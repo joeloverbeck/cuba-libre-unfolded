@@ -801,14 +801,15 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Active Attack or March, Event execution, card 18+, and card 17 decisions after 26July's
-/// opening use rows without section headings. Directorio's Kidnap handoff keeps the
-/// menu sections until it starts an action.
+/// Active Attack, March or Directorio Terror, Event execution, card 18+, and card 17
+/// decisions after 26July's opening use rows without section headings. Directorio's
+/// Kidnap handoff keeps the menu sections until it starts an action.
 /// During Assault the rows follow the map line and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && (view.attack.is_some()
             || view.march.is_some()
+            || view.directorio_terror.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -2749,7 +2750,7 @@ pub(super) fn panel(
             (label, (!choice.supported).then_some("INSPECT"))
         } else if view.march.is_some() {
             (choice.label.as_str(), None)
-        } else if directorio || event_pending {
+        } else if (directorio || event_pending) && view.directorio_terror.is_none() {
             let label = if act == "directorio:pass" {
                 "Pass"
             } else {

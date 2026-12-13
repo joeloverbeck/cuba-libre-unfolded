@@ -573,6 +573,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     let terror = app.table();
     assert_eq!(terror["observation"], *position);
     assert!(tag_text(&terror["table"]["briefing"]).contains("cannot take a Special Activity"));
+    choice_part(&terror, "section:event");
     assert!(choices.iter().any(|choice| {
         choice["id"] == format!("{revision}:directorio:terror") && choice["supported"] == true
     }));
@@ -637,6 +638,21 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         paid["observation"]["resources"][Faction::Directorio as usize],
         4
     );
+    let parts = paid["table"]["choice_parts"].as_array().unwrap();
+    assert!(!parts.iter().any(|part| part["part"] == "section:event"));
+    assert_eq!(
+        choice_part(&paid, "pill:directorio:assassinate-label")["text"],
+        "INSPECT"
+    );
+    let row_top = rect_of(&choice_part(&paid, "option:directorio:assassinate")["bounds"])[1];
+    for name in [
+        "directorio-terror-map-line",
+        "results-label:done",
+        "directorio-terror-done:havana",
+    ] {
+        let line = choice_part(&paid, name);
+        assert!(rect_of(&line["bounds"])[3] < row_top, "{line}");
+    }
     app.capture("limited-terror-paid");
     app.quit();
     app.launch_size("3840x2160");
