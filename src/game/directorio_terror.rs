@@ -2,6 +2,7 @@
 use super::*;
 
 mod assassinate;
+pub(crate) use assassinate::Assassination;
 pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
 
 pub(super) const OPEN: &str = "directorio:terror";
@@ -9,6 +10,15 @@ pub(super) const PREFIX: &str = "directorio:terror:";
 pub(super) const FINISH: &str = "directorio:terror:finish";
 const FACTION: Faction = Faction::Directorio;
 const RULE: &str = "R 3.3.4";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TerrorPhase {
+    Resolve,
+    AssassinateSpace,
+    AssassinateTarget,
+    CashOwner,
+    Commandeer,
+}
 
 /// The spaces in which this Operation has resolved, in the player's order. Markers
 /// already on the map do not record whether this Operation visited a space.
@@ -65,43 +75,42 @@ impl Game {
             .is_some_and(|terror| terror.assassinate.used())
     }
 
+    pub(super) fn assassination(&self) -> Option<&Assassination> {
+        self.directorio_terror.as_ref()?.assassinate.outcome()
+    }
+
+    pub(super) fn directorio_terror_phase(&self) -> Option<TerrorPhase> {
+        use assassinate::Assassinate::*;
+        Some(match &self.directorio_terror.as_ref()?.assassinate {
+            Available | Used(_) => TerrorPhase::Resolve,
+            ChoosingSpace => TerrorPhase::AssassinateSpace,
+            ChoosingTarget(_) => TerrorPhase::AssassinateTarget,
+            Cash(_) => TerrorPhase::CashOwner,
+            Commandeer(_) => TerrorPhase::Commandeer,
+        })
+    }
+
     pub(super) fn directorio_terror_reason(
         &self,
         space: &Space,
         here: &[&Choice],
     ) -> Option<String> {
-        let terror = self.directorio_terror.as_ref()?;
-        if matches!(terror.assassinate, assassinate::Assassinate::ChoosingSpace) {
-            let choice = here.first()?;
-            return Some(if choice.supported {
-                "Choose for Assassinate".into()
-            } else if total(&space.pieces, FACTION, Kind::Guerrilla)
-                <= total(&space.pieces, Faction::Government, Kind::Police)
-            {
-                "Guerrillas must outnumber Police".into()
-            } else {
-                "Cannot Assassinate here".into()
-            });
-        }
         let choice = here.first()?;
-        let reason = if terror.resolved.contains(&space.id) {
-            "Terror resolved"
-        } else if choice.supported {
-            if cost(space) == 0 {
-                "Terror · Free"
-            } else {
-                "Terror · 1 Resource"
-            }
-        } else if underground(space) == 0 {
-            "No Underground Guerrilla"
-        } else if !choice.remedies.is_empty() {
-            "Request a Resource transfer"
-        } else if self.directorio_terror_limited() && !terror.resolved.is_empty() {
-            "Limited Terror already resolved"
-        } else {
-            "Terror needs 1 Resource"
+        if !choice.supported {
+            return Some(
+                choice
+                    .remedies
+                    .first()
+                    .unwrap_or(&choice.explanation)
+                    .clone(),
+            );
+        }
+        let label = match self.directorio_terror_phase()? {
+            TerrorPhase::AssassinateSpace => "Choose for Assassinate",
+            _ if cost(space) == 0 => "Terror · Free",
+            _ => "Terror · 1 Resource",
         };
-        Some(reason.into())
+        Some(label.into())
     }
 
     pub(super) fn directorio_terror_offer(&self, limited: bool) -> Choice {
@@ -145,15 +154,15 @@ impl Game {
                 .filter(|(id, _)| *id != space.id)
                 .map_or(0, |(_, price)| price);
             let reason = if terror.resolved.contains(&space.id) {
-                Some("Terror has already resolved here.")
+                Some("Terror resolved")
             } else if limited && !terror.resolved.is_empty() {
-                Some("Limited Terror resolves in one space.")
+                Some("Limited Terror already resolved")
             } else if underground(space) == 0 {
-                Some("No Underground Directorio Guerrilla.")
+                Some("No Underground Guerrilla")
             } else if self.resources[FACTION.index()] < price {
-                Some("Terror here costs 1 Resource.")
+                Some("Terror needs 1 Resource")
             } else if self.resources[FACTION.index()] < price + reserve {
-                Some("Keep 1 Resource for the Terror that Assassinate owes.")
+                Some("Keep 1 Resource for owed Terror")
             } else {
                 None
             };
@@ -166,7 +175,7 @@ impl Game {
                     "Pay 1 Resource. Activate 1 Underground Guerrilla, place a Terror marker if available and shift one level toward Neutral."
                 }),
             );
-            let stopped_by_cost = reason == Some("Terror here costs 1 Resource.");
+            let stopped_by_cost = reason == Some("Terror needs 1 Resource");
             if stopped_by_cost && self.balance_after_transfers(FACTION) >= price {
                 choice.remedies.push(TRANSFER_REMEDY.into());
             }
@@ -331,7 +340,7 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn add(game: &mut Game, id: &str, faction: Faction, kind: Kind, state: State) {
@@ -442,31 +451,23 @@ mod tests {
         );
     }
 
-    fn cash_and_casinos() -> Game {
+    pub(crate) fn prepare_cash_and_casinos(game: &mut Game) {
         let id = "camaguey-province";
-        let mut game = Game::opening();
-        add(
-            &mut game,
-            id,
-            Faction::Government,
-            Kind::Troops,
-            State::Ordinary,
-        );
-        add(&mut game, id, Faction::M26, Kind::Guerrilla, State::Active);
-        add(&mut game, id, Faction::Syndicate, Kind::Casino, State::Open);
-        add(
-            &mut game,
-            id,
-            Faction::Syndicate,
-            Kind::Casino,
-            State::Closed,
-        );
+        add(game, id, Faction::Government, Kind::Troops, State::Ordinary);
+        add(game, id, Faction::M26, Kind::Guerrilla, State::Active);
+        add(game, id, Faction::Syndicate, Kind::Casino, State::Open);
+        add(game, id, Faction::Syndicate, Kind::Casino, State::Closed);
         cash::fixture::hold(
-            &mut game,
+            game,
             id,
             (Faction::Government, Kind::Troops, State::Ordinary),
             2,
         );
+    }
+
+    fn cash_and_casinos() -> Game {
+        let mut game = Game::opening();
+        prepare_cash_and_casinos(&mut game);
         for action in [
             "pass",
             OPEN,
@@ -477,6 +478,25 @@ mod tests {
             game.apply(action).unwrap();
         }
         game
+    }
+
+    #[test]
+    fn paid_terror_activates_and_shifts_when_the_marker_supply_is_full() {
+        let mut game = Game::opening();
+        let id = "havana";
+        game.spaces
+            .iter_mut()
+            .find(|space| space.id == id)
+            .unwrap()
+            .terror = MARKER_SUPPLY;
+        for action in ["pass", OPEN, "directorio:terror:havana"] {
+            game.apply(action).unwrap();
+        }
+        let space = game.space_named(id);
+        assert_eq!(space.terror, MARKER_SUPPLY);
+        assert_eq!(space.support, 1);
+        assert_eq!(underground(space), 1);
+        assert_eq!(game.resources[FACTION.index()], 4);
     }
 
     #[test]
@@ -563,6 +583,9 @@ mod tests {
                 .unwrap();
             let offer = game.observe();
             assert_eq!(offer.owner, Faction::Government);
+            let decoded: Game =
+                serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
+            assert_eq!(decoded.observe(), offer);
             assert!(
                 offer
                     .choices
@@ -579,6 +602,9 @@ mod tests {
             if commandeer {
                 game.apply("directorio:assassinate:cash:remove").unwrap();
                 assert_eq!(game.observe().owner, FACTION);
+                let decoded: Game =
+                    serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
+                assert_eq!(decoded.observe(), game.observe());
                 assert_eq!(game.space_named("camaguey-province").held_cash(), 2);
                 game.apply("directorio:assassinate:commandeer:directorio:active")
                     .unwrap();

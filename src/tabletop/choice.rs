@@ -1242,40 +1242,41 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         && view.removal.is_none()
         && view.transfer.is_none()
     {
-        let instructions = if view
-            .choices
-            .iter()
-            .any(|c| c.action().starts_with("directorio:assassinate:space:"))
-        {
-            "Choose an Assassinate space on the map."
-        } else if view
-            .choices
-            .iter()
-            .any(|c| c.action().starts_with("directorio:assassinate:target:"))
-        {
-            "Choose one enemy piece to remove or close."
-        } else if view
-            .choices
-            .iter()
-            .any(|c| c.action().starts_with("directorio:assassinate:cash:"))
-        {
-            "Transfer the target's Cash or remove it for Directorio."
-        } else if view
-            .choices
-            .iter()
-            .any(|c| c.action().starts_with("directorio:assassinate:commandeer:"))
-        {
-            "Choose a Directorio Guerrilla to hold the removed Cash."
-        } else if view.owed_terror.is_some() {
-            "Resolve the Terror that Assassinate owes."
-        } else if view
-            .choices
-            .iter()
-            .any(|c| c.supported && c.space().is_some())
-        {
-            super::execution::MAP_LINE
-        } else {
-            "Finish Terror to record Directorio's action."
+        use crate::game::TerrorPhase;
+        let instructions = match view.directorio_terror_phase {
+            Some(TerrorPhase::AssassinateSpace) => "Choose an Assassinate space on the map.",
+            Some(TerrorPhase::AssassinateTarget) => "Choose one enemy piece to remove or close.",
+            Some(TerrorPhase::CashOwner) => {
+                "Transfer the target's Cash or remove it for Directorio."
+            }
+            Some(TerrorPhase::Commandeer) => {
+                "Choose a Directorio Guerrilla to hold the removed Cash."
+            }
+            _ if view.owed_terror.is_some() => "Resolve the Terror that Assassinate owes.",
+            _ if view
+                .choices
+                .iter()
+                .any(|c| c.supported && c.space().is_some()) =>
+            {
+                super::execution::MAP_LINE
+            }
+            _ if view
+                .choices
+                .iter()
+                .any(|c| c.supported && c.action() == "directorio:terror:finish") =>
+            {
+                "Finish Terror to record Directorio's action."
+            }
+            _ if view.choices.iter().any(|c| {
+                c.space().is_some()
+                    && c.remedies
+                        .iter()
+                        .any(|remedy| remedy == "Request a Resource transfer")
+            }) =>
+            {
+                "Request a Resource transfer to fund Terror."
+            }
+            _ => "Resolve a Terror space before finishing.",
         };
         let mut text = PanelText::instructed("directorio-terror-map-line", instructions.into());
         text.done(resolved.iter().filter_map(|step| {
@@ -1289,6 +1290,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 ),
             ))
         }));
+        if let Some(outcome) = &view.assassination {
+            text.done([("assassinate-done".into(), outcome.effect())]);
+            if let Some(cash) = outcome.cash_effect() {
+                text.done([("assassinate-cash-done".into(), cash)]);
+            }
+        }
         return text;
     }
     if let Some(march) = &view.march
@@ -4120,6 +4127,24 @@ pub(super) fn observe(ui: &Interface) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn directorio_terror_without_resources_explains_funding() {
+        let mut game = crate::Game::opening();
+        for action in ["pass", "directorio:terror", "transfer", "give:0:5"] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let panel = super::panel_lines(&view);
+        assert!(panel.lines[0].words.contains("Resource transfer"));
+        let remove = view
+            .choices
+            .iter()
+            .find(|row| row.action() == "remove")
+            .unwrap();
+        assert!(!remove.supported);
+        assert_eq!(remove.remedies, ["Request a Resource transfer"]);
+    }
+
     use super::*;
 
     /// The layout's row tops step by the authored pitch (97.2 frame units, 36 px at

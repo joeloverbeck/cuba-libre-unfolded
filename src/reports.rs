@@ -234,6 +234,7 @@ struct Moment {
     subverted: bool,
     resolved: Vec<Resolved>,
     directorio_terror: Option<Vec<Resolved>>,
+    assassination: Option<crate::game::Assassination>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
     construct_launder_pending: bool,
@@ -262,6 +263,7 @@ impl Moment {
             executing: seen.executing,
             action: seen.action,
             directorio_terror: seen.directorio_terror.clone(),
+            assassination: seen.assassination.clone(),
             attack: seen.attack,
             march: seen.march.clone(),
             event_executor: seen.event_executor,
@@ -519,6 +521,10 @@ enum Item {
         markers: u8,
         sabotage: bool,
         support: Option<(i8, i8)>,
+    },
+    Assassinate {
+        space: String,
+        outcome: crate::game::Assassination,
     },
     Assault {
         space: String,
@@ -910,6 +916,14 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             });
         }
     }
+    if before.assassination.is_none()
+        && let Some(outcome) = &after.assassination
+    {
+        items.push(Item::Assassinate {
+            space: name(&outcome.space),
+            outcome: outcome.clone(),
+        });
+    }
     for paid in after.assault_paid.iter().skip(before.assault_paid.len()) {
         let (was, is) = (before.space(&paid.space), after.space(&paid.space));
         // An Assault closes an open Casino and removes every other piece (R 1.4.5).
@@ -1252,6 +1266,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Subvert { space, .. }
             | Item::Kidnap { space, .. }
             | Item::Terror { space, .. }
+            | Item::Assassinate { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }

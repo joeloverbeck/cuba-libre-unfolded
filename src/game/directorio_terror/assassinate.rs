@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::construct::cash_holders;
+use crate::game::construct::destinations_after_return;
 
 pub(in crate::game) const OPEN: &str = "directorio:assassinate";
 pub(in crate::game) const PREFIX: &str = "directorio:assassinate:";
@@ -20,15 +20,53 @@ pub(super) enum Assassinate {
     ChoosingTarget(String),
     Cash(CashPlacement),
     Commandeer(CashPlacement),
-    Used(String),
+    Used(Assassination),
+}
+
+/// One committed Assassinate and the disposition of its target's Cash (R 4.4.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Assassination {
+    pub(crate) space: String,
+    pub(crate) target: Group,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) cash: Option<ReturnedCash>,
+}
+
+impl Assassination {
+    pub(crate) fn effect(&self) -> String {
+        let target = target_label(self.target.faction, self.target.kind, self.target.state);
+        if self.target.kind == Kind::Casino {
+            format!("The {target} closes in place.")
+        } else {
+            format!("The {target} returns to Available Forces.")
+        }
+    }
+
+    pub(crate) fn cash_effect(&self) -> Option<String> {
+        let cash = self.cash.as_ref()?;
+        let CashDestination::Holder(to) = &cash.destination else {
+            return None;
+        };
+        Some(format!(
+            "{} owns {} Cash. It goes {}.",
+            to.faction.name(),
+            cash.cash,
+            to.under()
+        ))
+    }
 }
 
 impl Assassinate {
-    pub(super) fn used_space(&self) -> Option<&str> {
+    pub(super) fn outcome(&self) -> Option<&Assassination> {
         match self {
-            Self::Used(space) => Some(space),
+            Self::Used(outcome) => Some(outcome),
             _ => None,
         }
+    }
+
+    pub(super) fn used_space(&self) -> Option<&str> {
+        self.outcome().map(|outcome| outcome.space.as_str())
     }
 
     pub(super) fn used(&self) -> bool {
@@ -42,7 +80,7 @@ fn enemy_piece(group: &Group) -> bool {
         && (group.kind != Kind::Casino || group.state == State::Open)
 }
 
-fn original_piece(target: &CashPlacement) -> String {
+fn holder_selection(target: &CashPlacement) -> String {
     format!(
         "{}:{}:1:holder:{}",
         target.space,
@@ -73,15 +111,15 @@ impl Game {
         if total(&space.pieces, FACTION, Kind::Guerrilla)
             <= total(&space.pieces, Faction::Government, Kind::Police)
         {
-            Some("Directorio Guerrillas must outnumber Police.")
+            Some("Guerrillas must outnumber Police")
         } else if !space.pieces.iter().any(enemy_piece) {
-            Some("No enemy piece here can be removed or closed.")
+            Some("No removable enemy piece")
         } else if terror.resolved.contains(&space.id) {
             None
         } else if underground(space) == 0 {
-            Some("Select a Terror space with an Underground Directorio Guerrilla.")
+            Some("No Underground Guerrilla")
         } else if cost(space) > self.resources[FACTION.index()] {
-            Some("Keep enough Resources to resolve the accompanying Terror here.")
+            Some("Accompanying Terror needs funding")
         } else {
             None
         }
@@ -210,15 +248,12 @@ impl Game {
     }
 
     fn assassination_cash_choices(&self, target: &CashPlacement, commandeer: bool) -> Vec<Choice> {
-        let mut preview = self.clone();
-        preview
-            .return_pieces_with_cash(
-                target.faction,
-                &format!("{}:cash:available", original_piece(target)),
-            )
-            .expect("the pending Cash holder still occupies its space");
-        cash_holders(preview.space_named(&target.space))
+        destinations_after_return(&self.spaces, target.faction, &holder_selection(target))
             .into_iter()
+            .filter_map(|destination| match destination {
+                CashDestination::Holder(to) => Some(to),
+                CashDestination::Available => None,
+            })
             .filter(|to| !commandeer || to.faction == FACTION)
             .map(|to| {
                 let prefix = if commandeer { COMMANDEER } else { CASH };
@@ -279,7 +314,17 @@ impl Game {
                     } else {
                         self.return_own_pieces(faction, &format!("{space}:{piece}:1"))?;
                     }
-                    Assassinate::Used(space)
+                    let (kind, state) = removal_piece(piece).ok_or("Unknown target piece.")?;
+                    Assassinate::Used(Assassination {
+                        space,
+                        target: Group {
+                            faction,
+                            kind,
+                            state,
+                            count: 1,
+                        },
+                        cash: None,
+                    })
                 }
             }
             (Assassinate::Cash(target), REMOVE_CASH) => Assassinate::Commandeer(target.clone()),
@@ -289,11 +334,24 @@ impl Game {
                     .strip_prefix(CASH)
                     .or_else(|| action.strip_prefix(COMMANDEER))
                     .ok_or("Choose who receives the Cash.")?;
-                self.return_pieces_with_cash(
+                let selection = format!("{}:cash:{to}", holder_selection(&target));
+                let cash = crate::game::returned_cash(
+                    &self.spaces,
                     target.faction,
-                    &format!("{}:cash:{to}", original_piece(&target)),
-                )?;
-                Assassinate::Used(target.space)
+                    &format!("remove:{selection}"),
+                )
+                .ok_or("Unknown Cash disposition.")?;
+                self.return_pieces_with_cash(target.faction, &selection)?;
+                Assassinate::Used(Assassination {
+                    space: target.space,
+                    target: Group {
+                        faction: target.faction,
+                        kind: target.kind,
+                        state: target.state,
+                        count: 1,
+                    },
+                    cash: Some(cash),
+                })
             }
             _ => return Err("Assassinate is unavailable.".into()),
         };

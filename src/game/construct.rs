@@ -7,7 +7,7 @@ mod profit;
 
 pub(in crate::game) use holder_return::{
     CASH_MOVES, CHOOSE_DESTINATION, cash_words, destinations as cash_destinations,
-    no_own_holder_left,
+    destinations_after_return, no_own_holder_left,
 };
 pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{

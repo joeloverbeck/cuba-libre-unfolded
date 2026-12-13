@@ -10,6 +10,9 @@ pub(crate) mod cash;
 mod construct;
 mod counts;
 mod directorio_terror;
+#[cfg(all(test, feature = "tabletop"))]
+pub(crate) use directorio_terror::tests::prepare_cash_and_casinos;
+pub(crate) use directorio_terror::{Assassination, TerrorPhase};
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
@@ -1298,6 +1301,10 @@ pub struct Observation {
     pub subvert_open: bool,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
     pub directorio_terror: Option<Vec<Resolved>>,
+    #[serde(skip_serializing)]
+    pub(crate) directorio_terror_phase: Option<TerrorPhase>,
+    #[serde(skip_serializing)]
+    pub(crate) assassination: Option<Assassination>,
     pub removal: Option<Removal>,
     /// Whether the first effect has happened in the open Operation: in Terror, a
     /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
@@ -2485,6 +2492,8 @@ impl Game {
             kidnap_open: !after_card_18 && self.kidnap_open,
             infiltrate_open: self.selecting_infiltrate(),
             directorio_terror: self.directorio_terror_progress(),
+            directorio_terror_phase: self.directorio_terror_phase(),
+            assassination: self.assassination().cloned(),
             subvert_open: self.selecting_subvert(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
@@ -4986,13 +4995,20 @@ impl Game {
                 .directorio_terror_minimum(None)
                 .is_none_or(|cost| cost > self.resources[executor.index()])
         {
-            self.offer(
+            let mut choice = self.offer(
                 "remove",
                 "Remove own pieces",
                 false,
                 NEEDS_A_SPACE_RULE,
                 "A removal commits Terror. Keep an affordable Terror space before removing pieces.",
-            )
+            );
+            if self
+                .directorio_terror_minimum(None)
+                .is_some_and(|cost| cost <= self.balance_after_transfers(executor))
+            {
+                choice.remedies.push(TRANSFER_REMEDY.into());
+            }
+            choice
         } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
             let mut choice = self.offer(
                 "remove",
@@ -5939,6 +5955,10 @@ impl Game {
                             Some(Said::words(
                                 "Keep a Guerrilla that can make an affordable March move after a voluntary removal.",
                             ))
+                        } else if self.directorio_terror.is_some() {
+                            Some(Said::words(format!(
+                                "Keep an Underground Directorio Guerrilla for the Terror that is still required in {space_name}."
+                            )))
                         } else if self.holds_last_terror_guerrilla(&s.id, p) {
                             Some(Said::words(format!(
                                 "Terror needs a space before it can end, so {space_name}'s last Underground Guerrilla stays until Terror resolves one ({ORDINARY_POLICY})."

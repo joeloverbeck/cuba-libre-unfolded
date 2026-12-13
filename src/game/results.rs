@@ -163,6 +163,11 @@ impl Game {
             return self.profit_commit_items();
         }
         let mut items = self.preview_items(after, action, preview);
+        if self.assassination().is_none()
+            && let Some(cash) = after.assassination().and_then(Assassination::cash_effect)
+        {
+            items.push(ResultItem::new(cash));
+        }
         if action == fangio_shaded::COMMIT {
             items.extend(self.fangio_shaded_cash_items(after));
         }

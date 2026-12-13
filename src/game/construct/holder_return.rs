@@ -166,6 +166,16 @@ fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Re
     })
 }
 
+/// Surviving Cash recipients after the checked holder return, before any effects.
+pub(in crate::game) fn destinations_after_return(
+    spaces: &[Space],
+    executor: Faction,
+    selection: &str,
+) -> Vec<CashDestination> {
+    holder_return(spaces, executor, &format!("remove:{selection}"))
+        .map_or_else(Vec::new, |taken| destinations(&taken.after))
+}
+
 /// Where a returned holder's Cash went, for a report to state (R 4.5.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -77,12 +77,30 @@ fn an_event_earns_full_terror_and_an_operation_earns_only_one_space() {
             ][..],
             true,
         ),
+        (
+            "after-operation-and-activity",
+            &[
+                "terror",
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "end-terror",
+            ][..],
+            true,
+        ),
     ] {
         let path = dir.path().join(name);
         let mut play = Session::create_seeded(&path, 5).unwrap();
         for action in prefix {
             act(&mut play, action);
         }
+        assert_eq!(
+            play.observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == "event:shaded" && c.supported),
+            name == "after-operation-and-activity",
+        );
         act(&mut play, "directorio:terror");
         act(&mut play, "directorio:terror:havana");
         let one = play.observe();
@@ -94,6 +112,9 @@ fn an_event_earns_full_terror_and_an_operation_earns_only_one_space() {
         assert_eq!(other.supported, !limited);
         if limited {
             assert!(play.submit(one.owner, one.revision, &other.id).is_err());
+            assert_eq!(play.observe(), one);
+            drop(play);
+            play = Session::open(&path, None).unwrap();
             assert_eq!(play.observe(), one);
         } else {
             act(&mut play, "directorio:terror:camaguey-province");

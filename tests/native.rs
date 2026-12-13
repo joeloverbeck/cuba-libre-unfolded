@@ -570,8 +570,12 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         app.capture(option.replace(':', "-").as_str());
     }
     app.activate("option:directorio:terror", revision);
-    app.activate("choice-commit", revision);
-    assert_eq!(app.table()["observation"], *position);
+    let terror = app.table();
+    assert_eq!(terror["observation"], *position);
+    assert!(tag_text(&terror["table"]["briefing"]).contains("cannot take a Special Activity"));
+    assert!(choices.iter().any(|choice| {
+        choice["id"] == format!("{revision}:directorio:terror") && choice["supported"] == true
+    }));
     let shown = app.point("option:directorio:pass");
     assert_eq!(shown["table"]["briefing"]["option"], "directorio:pass");
     let contents = tag_text(&shown["table"]["briefing"]);
@@ -610,6 +614,52 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     let restarted = app.observe();
     assert_eq!(restarted["observation"], *position);
     assert_eq!(std::fs::read(&app.save).unwrap(), saved);
+    construct::choose_row(&mut app, "directorio:terror");
+    let paid = app.pick("havana", "directorio:terror:havana");
+    let choice = |action: &str| {
+        paid["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["id"]
+                    .as_str()
+                    .is_some_and(|id| id.split_once(':').is_some_and(|(_, seen)| seen == action))
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        choice("directorio:terror:camaguey-province")["supported"],
+        false
+    );
+    assert_eq!(choice("directorio:assassinate")["supported"], false);
+    assert_eq!(
+        paid["observation"]["resources"][Faction::Directorio as usize],
+        4
+    );
+    app.capture("limited-terror-paid");
+    app.quit();
+    app.launch_size("3840x2160");
+    assert_eq!(app.settled_table()["observation"], paid["observation"]);
+    construct::choose_row(&mut app, "directorio:terror:finish");
+    let settled = app.settled_table();
+    assert_eq!(
+        settled["observation"]["eligibility"]["directorio_box"],
+        "LimitedOperation"
+    );
+    assert!(
+        settled["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                row["id"]
+                    .as_str()
+                    .is_some_and(|id| id.ends_with(":advance-card"))
+                    && row["supported"] == true
+            })
+    );
+    app.capture("limited-terror-settled");
     app.quit();
 }
 

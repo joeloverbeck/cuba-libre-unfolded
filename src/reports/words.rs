@@ -83,6 +83,7 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
             Item::March { destinations, .. } => destinations.clone(),
             Item::AttackPayment { space }
             | Item::Terror { space, .. }
+            | Item::Assassinate { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::Rally {
@@ -384,6 +385,11 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     }),
                 );
                 Some(article(format!("Terror in {space}"), lines))
+            }
+            Item::Assassinate { space, outcome } => {
+                let mut lines = vec![outcome.effect()];
+                lines.extend(outcome.cash_effect());
+                Some(article(format!("Assassinate in {space}"), lines))
             }
             Item::Assault {
                 removed, closed, ..

@@ -6,6 +6,10 @@
 - `native_faction_seat_directorio_terror_after_the_event_settles` (#549) uses the
   Directorio faction seat after the shaded Event, checks the Assassinate refusal,
   pays for two spaces and checks the resulting Edition and settlement.
+- `native_prepared_assassinate_moves_cash_through_both_faction_seats` (#549)
+  prepares an otherwise unreachable Cash holder, selects it on the rendered
+  table, and submits Cash decisions through Government and Directorio's seats.
+  It reads the resulting Assassinate Edition and checks the played save's custody.
 
 One bullet per ignored native regression (checked by `scripts/check`). See [native-tests.md](native-tests.md) for running regressions, delivery gates and evidence rules.
 
