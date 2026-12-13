@@ -909,7 +909,7 @@ mod tests {
             let term = rest.split(" (").next().unwrap_or(rest);
             return Some(
                 box_of(before, actor) != box_of(after, actor)
-                    && box_of(after, actor).is_some_and(|b| b.term() == term),
+                    && box_of(after, actor).is_some_and(|b| b.name() == term),
             );
         }
         // "Directorio · Ineligible for card 18 · executed the Event".
@@ -1171,7 +1171,7 @@ mod tests {
             if box_of(before, f) != box_of(after, f)
                 && let Some(recorded) = box_of(after, f)
             {
-                let item = format!("Records {} (", recorded.term());
+                let item = format!("Records {} (", recorded.name());
                 out.push((format!("{} box {item}", f.name()), words(&[&[&item]])));
             }
             // Available Forces, by kind: an Available item, or a return to Available

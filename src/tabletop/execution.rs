@@ -371,7 +371,7 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
                         note("withdraws the request")
                     }
                     Some(c) if c.supported => match c.preview.as_ref().and_then(|p| p.records) {
-                        Some(record) => note(&format!("records {}", record.term())),
+                        Some(record) => note(&format!("records {}", record.name())),
                         None => note("ends the Operation"),
                     },
                     _ if owed.is_some() => {

@@ -296,7 +296,7 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
         (
             Action::Construct,
             "1st Eligible",
-            Some("Operation with Special Activity"),
+            Some("Operation + Special Activity"),
             true
         )
     );

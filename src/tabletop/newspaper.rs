@@ -1626,7 +1626,7 @@ mod tests {
         );
         assert_eq!(
             about(&terror),
-            "26July · 1st Eligible · Operation with Special Activity"
+            "26July · 1st Eligible · Operation + Special Activity"
         );
         assert_eq!(tab(&edition(&terror, 1)), "No. 1 · Terror ends");
         assert_eq!(about(&pass), "Government · 1st Eligible · Pass");
