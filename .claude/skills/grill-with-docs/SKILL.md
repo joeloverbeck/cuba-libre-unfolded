@@ -9,7 +9,7 @@ Name the measurement behind each cost or saving a recommendation rests on, or ca
 ## Existing workflow
 
 1. Check the documented procedure, the live interface, and the required inputs. Reproduce the reported failure when feasible. Before recommending a path as a default, trace its origin and check who maintains the files and whether they survive a fresh checkout.
-2. Give the working procedure and explain the discrepancy in the same round. State the recommended change and name the checkout where the repaired procedure must work. When that checkout is `main`, include PR creation, merge and pull in the original approval request. Ask only for decisions that still require owner authority.
+2. Give the working procedure and explain the discrepancy in the same round. State the recommended change and name the checkout where the repaired procedure must work. When that checkout is `main`, the original approval request carries PR creation, merge and pull, and every term of implement's [activation](../implement/SKILL.md#activation) batch, the follow-up review pass included. Ask only for decisions that still require owner authority.
 3. Apply the agreed changes when authorized. For an executable repair, follow the implementation sequence below: run focused checks, commit, use the repository’s code-review skill against the intended merge base, then run the final suite on the reviewed candidate. Verify the documented procedure against the interface. At handoff, name the checkout and revision that contain the fix and report what you exercised. [Implementation sequence](../implement/SKILL.md)
 
 ## Design

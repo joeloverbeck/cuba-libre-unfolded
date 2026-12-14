@@ -61,6 +61,8 @@ An inspection that keeps the gate records its suite's new mean here. A run above
 
 For comparisons such as [#316](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/316), keep the hardware, cards, renderer, worker settings and target warmth comparable, and [compare complete runs](#comparing-complete-runs) from their records. `scripts/native-shards` and `scripts/native-pair` record the evidence filesystem and the load at launch. For any other run, record them yourself with `df -T` and `/proc/loadavg`. Distinguish lock or queue wait, build time, runner time, focused-test time and observed decision delay. Use the [paired timing script](#paired-focused-timings) for selected cases.
 
+`scripts/native-shards` also records the three busiest processes by CPU over the second after it reads the load (`busiest at launch:`, or `unrecorded` when `top`'s table cannot be read; `top` itself can be one of the three). The load's first figure is a one-minute average, so it still carries a build that has just ended, which that second does not show. A statement about other work beside a run's launch cites the processes line.
+
 ## Before Vulkan
 
 Run affected integration selectors when changing a report article, choice family, seat brief, or faction-view field. Use `scripts/heavy cargo test --locked --test integration -- -q <selector>...` to run the affected selectors in one scope with compact passing output. `-q` prints only counts. To confirm a test the ticket names, rerun with `--exact MODULE::TEST` after the `--`, replacing the selectors; the full path includes its file's module, such as `fangio_rally::`. Apply the rest of the checks for the [ticket's handoff](#tickets-and-deliveries).

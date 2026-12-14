@@ -730,8 +730,31 @@ else
 fi
 BASH
   printf '#!/usr/bin/env bash\necho "Fixture GPU, 1.0, 0 %%, 40, 1000 MHz"\n' > "$fixture/bin/nvidia-smi"
+  # The launcher samples the busiest processes with two top frames and reads the second,
+  # the one that covers the interval. One command name has a space, as some real ones do.
+  cat > "$fixture/bin/top" <<'BASH'
+#!/usr/bin/env bash
+[[ ${CUBA_SHARD_FIXTURE_TOP:-} != fail ]] || exit 1
+header='    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND'
+# A user's own top configuration can put the columns in another order.
+if [[ ${CUBA_SHARD_FIXTURE_TOP:-} == layout ]]; then
+  header='    PID USER      PR  NI    VIRT    RES    SHR S  %MEM  %CPU     TIME+ COMMAND'
+fi
+for frame in first second; do
+  printf 'top - 00:00:00 up 1 min,  1 user,  load average: 0.00, 0.00, 0.00\n\n'
+  printf '%s\n' "$header"
+  if [[ $frame == first ]]; then
+    printf '      1 fixture   20   0    1000    100     10 S  99.0   0.1   0:01.00 first-frame\n'
+  else
+    printf '      2 fixture   20   0    1000    100     10 R 250.0   0.1   0:02.00 fixture-job\n'
+    printf '      3 fixture   20   0    1000    100     10 S  12.5   0.1   0:03.00 Web Content\n'
+    printf '      4 fixture   20   0    1000    100     10 S   6.2   0.1   0:04.00 top\n'
+    printf '      5 fixture   20   0    1000    100     10 S   1.0   0.1   0:05.00 fourth\n'
+  fi
+done
+BASH
   chmod +x -- "$fixture/scripts/heavy" "$fixture/scripts/native" "$fixture/bin/systemd-run" "$fixture/bin/cargo" \
-    "$fixture/bin/df" "$fixture/bin/nvidia-smi"
+    "$fixture/bin/df" "$fixture/bin/nvidia-smi" "$fixture/bin/top"
 
   # A tmpfs evidence parent is refused before any run directory or service exists.
   actual=0
@@ -838,8 +861,14 @@ BASH
     # An unset renderer becomes Vulkan; an explicit one is kept.
     renderer=(env -u WGPU_BACKEND)
     if [[ $case_name == parallel ]]; then renderer=(env WGPU_BACKEND=gl); fi
+    # One passing sequence runs without a working top and one with top's columns in another
+    # order: the record says unrecorded and the run goes on.
+    sampler=ok
+    if [[ $case_name == three ]]; then sampler=fail; fi
+    if [[ $case_name == four ]]; then sampler=layout; fi
     PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/$case_name" \
       CUBA_SHARD_FIXTURE_MODE="$case_name" CUBA_SHARD_FIXTURE_THREADS="$threads" \
+      CUBA_SHARD_FIXTURE_TOP="$sampler" \
       "${renderer[@]}" "$fixture/scripts/native-shards" "${args[@]}" > "$fixture/launch" 2>&1 || actual=$?
     run=$(sed -n 's/^Evidence //p' "$fixture/launch")
     if [[ $case_name == interrupted-admission ]]; then
@@ -919,6 +948,9 @@ BASH
           backend=vulkan
           if [[ $case_name == parallel ]]; then backend=gl; fi
           grep -Eq '^load at launch: [0-9.]+ [0-9.]+ [0-9.]+$' "$run/run.log"
+          busiest='fixture-job 250.0%, Web Content 12.5%, top 6.2%'
+          if [[ $sampler != ok ]]; then busiest=unrecorded; fi
+          grep -Fxq "busiest at launch: $busiest" "$run/run.log"
           grep -Fxq 'evidence filesystem: ext4' "$run/run.log"
           grep -Fxq 'evidence available: 50 GiB' "$run/run.log"
           grep -Fxq "renderer settings: WGPU_BACKEND=$backend VK_DRIVER_FILES=default CUBA_NATIVE_SOFTWARE_VULKAN=0" "$run/run.log"
