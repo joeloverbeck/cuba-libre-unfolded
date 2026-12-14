@@ -68,7 +68,7 @@ Keep one current status at the top of the existing handoff. Replace it in place 
 
 ## Delivery
 
-Before asking the owner to play a candidate, write the playtest steps as [Native owner handoff](../../../docs/agents/seat.md#native-owner-handoff) says. Take each step's expected result from the integration test that plays the same position, or from that position played and observed; `cuba-tools replay-save` writes a save at a position the owner should not reach by hand. In #563, a step promised that a Santiago Assault right after the opening Passes removes 26July pieces; there its Guerrillas are Underground, and `card_17_assault` asserts that Assault removes nothing.
+Hand a candidate to the owner for a playtest as soon as it has the playtest row's checks in the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries); the complete suite gates the merge. Before asking the owner to play a candidate, write the playtest steps as [Native owner handoff](../../../docs/agents/seat.md#native-owner-handoff) says. Take each step's expected result from the integration test that plays the same position, or from that position played and observed; `cuba-tools replay-save` writes a save at a position the owner should not reach by hand. In #563, a step promised that a Santiago Assault right after the opening Passes removes 26July pieces; there its Guerrillas are Underground, and `card_17_assault` asserts that Assault removes nothing.
 
 After review clears, use the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) to classify the handoff. Read native-changing from the verdict that `scripts/native --changed-since` prints, run from the work's base on the reviewed head; the activation comment records no classification. For a child going to a spec's integration branch, record its focused results in the ticket handoff. For a standalone delivery, [check the live base](../../../docs/agents/issue-tracker.md#final-base-check), merge it in if needed, and ensure `scripts/check` has passed on the reviewed delivery head (rerun through `scripts/heavy` or `scripts/detached` if a merge or fix changed the head). When the native guide requires a complete run, await an eligible run started alongside review on that same head, or start the required run if one is due. Reuse earlier full evidence only under the native suite reuse conditions. Use focused native checks for review when the delta from a candidate with complete native evidence is a [small follow-up limited to wording](../implement-spec/SKILL.md#small-follow-up) and the cards, renderer and environment match. A commit made after review, a merge that changes reviewed files or a fix for a failed suite is reviewed as code-review's "Fixes" describes.
 
@@ -80,10 +80,10 @@ If publication authority covers a draft, [start hosted CI alongside final native
 
 ### Launch the standalone native suite
 
-With `CUBA_TEST_CARDS` set, run this two-worker command on the RTX 2080 Ti.
+With `CUBA_TEST_CARDS` set, run this four-worker command on the RTX 2080 Ti.
 
 ```bash
-scripts/native-shards --test-threads=2 --check-live-base
+scripts/native-shards --test-threads=4 --check-live-base
 ```
 
-Use `--test-threads=1` when the [shard guide](../../../docs/agents/parallel-work.md#detached-native-shards) calls for one worker. As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true`. If the header reads `false`, stop that service and relaunch with `--check-live-base`.
+Use `--test-threads=2` or `--test-threads=1` when the [shard guide](../../../docs/agents/parallel-work.md#detached-native-shards) calls for fewer workers. As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true`. If the header reads `false`, stop that service and relaunch with `--check-live-base`.

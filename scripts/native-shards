@@ -32,7 +32,7 @@ if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
   exec "$@"
 fi
 
-if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; then
+if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ ]]; then
   run=$2 revision=$3 inputs=$4 apps=$5 check_live_base=$6
   exec > "$run/run.log" 2>&1
   evidence=
@@ -108,7 +108,8 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[12]$ && $6 =~ ^(true|false)$ ]]; the
   exit
 fi
 
-usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|--test-threads=2] [--check-live-base]'
+# The app workers of each shard, in the range scripts/native takes: one to four.
+usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|2|3|4] [--check-live-base]'
 if [[ $# == 1 && $1 == --help ]]; then
   printf '%s\n' "$usage"
   exit
@@ -121,7 +122,7 @@ threads=
 check_live_base=false
 for option in "$@"; do
   case $option in
-    --test-threads=[12])
+    --test-threads=[1-4])
       [[ -z $threads ]] || usage_error
       threads=${option#*=}
       ;;
