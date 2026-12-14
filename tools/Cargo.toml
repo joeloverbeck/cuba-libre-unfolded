@@ -29,7 +29,7 @@ quote = "1"
 serde_json = "1"
 syn = { version = "2", features = ["full"] }
 # At the same revision as the shared packages in the root `Cargo.toml`.
-unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "454ec5cc59a9b3aea351115eca683f2e714e0b1f" }
+unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "48a3d75ba13047d330de973861f3039f03f5f185" }
 
 [dev-dependencies]
 tempfile = "3"
