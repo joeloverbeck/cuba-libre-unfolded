@@ -162,8 +162,8 @@ fn native_prepared_assassinate_moves_cash_through_both_faction_seats() {
         "{article}"
     );
     assert_eq!(fs::read(&save).unwrap(), played);
-    // Outside `scripts/native-shards` and a worktree's `scripts/native` the variable is
-    // unset, as when README's `scripts/native` runs from a clone (#605).
+    // The variable may be unset: `scripts/native` exports a default only from a worktree,
+    // so README's `scripts/native` from a clone runs this without it (#605).
     let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
         .map(PathBuf::from)
         .unwrap_or_else(|| "local/verification/issue-549".into());
