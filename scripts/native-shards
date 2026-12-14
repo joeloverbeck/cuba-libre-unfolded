@@ -50,19 +50,21 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ ]]; th
   printf 'check live base: %s\n' "$check_live_base"
   # The conditions a timing comparison must match or disclose (docs/agents/native-tests.md).
   printf 'load at launch: %s\n' "$(cut -d ' ' -f 1-3 /proc/loadavg)"
-  # What holds that load: the three busiest processes over one second. top's first frame
-  # averages since each process started, so the second is read.
+  # The three busiest processes by CPU over the next second. top reports each task's share
+  # since its last screen update, so the second frame, one second after the first, is read.
+  # A table whose columns are in another order, as a user's own top configuration can give,
+  # is left unread.
   busiest=
   if frames=$(LC_ALL=C top -b -n 2 -d 1 -o %CPU -w 512 2> /dev/null); then
     busiest=$(awk '
-      /^top - / { frame++; rows = 0; next }
-      frame == 2 && $1 == "PID" { rows = 1; next }
-      frame == 2 && rows >= 1 && rows <= 3 && NF >= 12 {
+      /^top - / { frame++; in_table = 0; next }
+      frame == 2 && $1 == "PID" { in_table = ($9 == "%CPU" && $12 == "COMMAND"); next }
+      frame == 2 && in_table && listed < 3 && NF >= 12 {
         name = $12
         for (i = 13; i <= NF; i++) name = name " " $i
         printf "%s%s %s%%", sep, name, $9
         sep = ", "
-        rows++
+        listed++
       }' <<< "$frames")
   fi
   printf 'busiest at launch: %s\n' "${busiest:-unrecorded}"

@@ -735,9 +735,14 @@ BASH
   cat > "$fixture/bin/top" <<'BASH'
 #!/usr/bin/env bash
 [[ ${CUBA_SHARD_FIXTURE_TOP:-} != fail ]] || exit 1
+header='    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND'
+# A user's own top configuration can put the columns in another order.
+if [[ ${CUBA_SHARD_FIXTURE_TOP:-} == layout ]]; then
+  header='    PID USER      PR  NI    VIRT    RES    SHR S  %MEM  %CPU     TIME+ COMMAND'
+fi
 for frame in first second; do
   printf 'top - 00:00:00 up 1 min,  1 user,  load average: 0.00, 0.00, 0.00\n\n'
-  printf '    PID USER      PR  NI    VIRT    RES    SHR S  %%CPU  %%MEM     TIME+ COMMAND\n'
+  printf '%s\n' "$header"
   if [[ $frame == first ]]; then
     printf '      1 fixture   20   0    1000    100     10 S  99.0   0.1   0:01.00 first-frame\n'
   else
@@ -856,9 +861,11 @@ BASH
     # An unset renderer becomes Vulkan; an explicit one is kept.
     renderer=(env -u WGPU_BACKEND)
     if [[ $case_name == parallel ]]; then renderer=(env WGPU_BACKEND=gl); fi
-    # One passing sequence runs without a working top: the record says so and the run goes on.
+    # One passing sequence runs without a working top and one with top's columns in another
+    # order: the record says unrecorded and the run goes on.
     sampler=ok
     if [[ $case_name == three ]]; then sampler=fail; fi
+    if [[ $case_name == four ]]; then sampler=layout; fi
     PATH="$fixture/bin:$PATH" CUBA_TEST_CARDS="$fixture" CUBA_NATIVE_EVIDENCE="$fixture/$case_name" \
       CUBA_SHARD_FIXTURE_MODE="$case_name" CUBA_SHARD_FIXTURE_THREADS="$threads" \
       CUBA_SHARD_FIXTURE_TOP="$sampler" \
@@ -942,7 +949,7 @@ BASH
           if [[ $case_name == parallel ]]; then backend=gl; fi
           grep -Eq '^load at launch: [0-9.]+ [0-9.]+ [0-9.]+$' "$run/run.log"
           busiest='fixture-job 250.0%, Web Content 12.5%, top 6.2%'
-          if [[ $sampler == fail ]]; then busiest=unrecorded; fi
+          if [[ $sampler != ok ]]; then busiest=unrecorded; fi
           grep -Fxq "busiest at launch: $busiest" "$run/run.log"
           grep -Fxq 'evidence filesystem: ext4' "$run/run.log"
           grep -Fxq 'evidence available: 50 GiB' "$run/run.log"
