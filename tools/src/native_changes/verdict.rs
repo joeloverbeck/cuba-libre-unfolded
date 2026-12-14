@@ -35,15 +35,14 @@
 //!
 //! Every module of the library counts, whether or not the app calls it: the app builds the
 //! whole library.
-use super::{
-    APP_ROOT, Items, LIBRARY_ROOT, ModuleAt, Owner, Sources, Walk, collect, describe, impl_header,
-    impl_owner, inline_items, is_cfg_test, normalize,
-};
+use super::{APP_ROOT, LIBRARY_ROOT, Sources, describe};
 use anyhow::Result;
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use unfolded_dev_tools::source_analysis::{
+    ItemDiff, LoadedModule, Module, ModuleTree, non_test_items,
+};
 
 /// The binaries counted as game code, every module of each: the app, the player client the
 /// native harness runs, and `cuba-tools`, whose `seat` and `seat-wait` commands it runs.
@@ -105,10 +104,10 @@ enum Class {
 }
 
 struct Trees<'a> {
-    walk: Walk<'a>,
+    tree: ModuleTree<'a>,
     class: HashMap<String, Class>,
     /// Every game module, a file or an inline module inside one.
-    game: Vec<ModuleAt>,
+    game: Vec<Module>,
     /// Game files whose current text does not parse.
     unparsed: BTreeSet<String>,
     /// Each file game or harness code includes by a literal path, with a file that includes it.
@@ -120,24 +119,29 @@ struct Trees<'a> {
 }
 
 impl Trees<'_> {
-    fn visit(&mut self, at: &ModuleAt, class: Class) -> Result<()> {
+    fn visit(&mut self, at: &Module, class: Class) -> Result<()> {
         // A module reached again in a higher class, such as a library test module that an app
         // binary also declares as game code, is walked again in that class.
-        let key = (at.file.clone(), at.inline.clone());
+        let key = (at.file().to_string(), at.inline().to_vec());
         if self.visited.get(&key).is_some_and(|&seen| seen >= class) {
             return Ok(());
         }
         self.visited.insert(key, class);
-        if at.inline.is_empty() && self.walk.sources.current(&at.file)?.is_none() {
-            return Ok(());
-        }
-        let entry = self.class.entry(at.file.clone()).or_insert(class);
-        *entry = (*entry).max(class);
-        let Ok(items) = self.walk.items(at) else {
-            if class == Class::Game {
-                self.unparsed.insert(at.file.clone());
+        let items = match self.tree.load_module(at)? {
+            LoadedModule::Missing => return Ok(()),
+            LoadedModule::Unparsed => {
+                let entry = self.class.entry(at.file().to_string()).or_insert(class);
+                *entry = (*entry).max(class);
+                if class == Class::Game {
+                    self.unparsed.insert(at.file().to_string());
+                }
+                return Ok(());
             }
-            return Ok(());
+            LoadedModule::Loaded(items) => {
+                let entry = self.class.entry(at.file().to_string()).or_insert(class);
+                *entry = (*entry).max(class);
+                items
+            }
         };
         if matches!(class, Class::Game | Class::Harness) {
             if class == Class::Game {
@@ -145,10 +149,12 @@ impl Trees<'_> {
             }
             // Game code without its `#[cfg(test)]` parts; all of the harness. A `mod` item's
             // own attributes belong here, its content to the child module.
-            let kept = if class == Class::Game {
-                strip(&items)
+            let stripped;
+            let kept: &[syn::Item] = if class == Class::Game {
+                stripped = non_test_items(items);
+                &stripped
             } else {
-                items.clone()
+                items
             };
             let mut streams: Vec<TokenStream> = kept
                 .iter()
@@ -157,109 +163,104 @@ impl Trees<'_> {
                     other => other.to_token_stream(),
                 })
                 .collect();
-            if at.inline.is_empty() {
-                let attrs = &self.walk.parsed[&at.file].attrs;
-                streams.extend(attrs.iter().map(ToTokens::to_token_stream));
+            if at.is_file_root()
+                && let Some(file) = self.tree.parsed_file(at.file())
+            {
+                streams.extend(file.attrs.iter().map(ToTokens::to_token_stream));
             }
             let (mut found, mut opaque) = (Vec::new(), false);
             for stream in streams {
                 includes(stream, &mut found, &mut opaque);
             }
             if opaque {
-                self.opaque.insert(at.file.clone());
+                self.opaque.insert(at.file().to_string());
             }
-            let directory = Path::new(&at.file).parent().unwrap_or(Path::new(""));
             for path in found {
                 self.included
-                    .entry(normalize(&directory.join(path)))
-                    .or_insert_with(|| at.file.clone());
+                    .entry(at.resolve_file_relative(&path))
+                    .or_insert_with(|| at.file().to_string());
             }
         }
-        for item in &items {
-            let syn::Item::Mod(declared) = item else {
-                continue;
-            };
+        for declared in self.tree.children(at)? {
             let child_class = if class != Class::Game {
                 class
-            } else if is_cfg_test(&declared.attrs) {
+            } else if declared.cfg_test {
                 Class::Test
             } else {
                 class
             };
-            if let Some(child) = self.walk.child(at, declared)? {
+            if let Some(child) = declared.module {
                 self.visit(&child, child_class)?;
             }
         }
         Ok(())
     }
+}
 
-    /// The changed game items of one module, described.
-    fn compare(&self, at: &ModuleAt, base: Option<&syn::File>, verdict: &mut Verdict) {
-        let now_file = &self.walk.parsed[&at.file];
-        let now = collect(&strip(
-            &inline_items(&now_file.items, &at.inline).unwrap_or_default(),
-        ));
-        let was_items = base
-            .and_then(|f| inline_items(&f.items, &at.inline))
-            .unwrap_or_default();
-        let was = collect(&strip(&was_items));
-        let place = if at.module.is_empty() {
-            format!("the crate root ({})", at.file)
-        } else {
-            format!("module `{}` ({})", at.display(), at.file)
-        };
-        // Items are grouped by owner and name: `cfg` variants can share both.
-        let (before, after) = (by_key(&was), by_key(&now));
-        note_reattached_rustdoc(&was_items, &after, &place, &mut verdict.notes);
-        let out = &mut verdict.native;
-        let mut reported = HashSet::new();
-        for s in &now.symbols {
-            let key = (&s.owner, s.name.as_str());
-            if !reported.insert(key) {
-                continue;
-            }
-            let change = match before.get(&key) {
-                None => "new",
-                Some(tokens) if *tokens != after[&key] => "changed",
-                Some(_) => continue,
-            };
-            out.push(format!("{change} {} in {place}", describe(s)));
-        }
-        for s in &was.symbols {
-            let key = (&s.owner, s.name.as_str());
-            if !after.contains_key(&key) && reported.insert(key) {
-                out.push(format!("removed {} in {place}", describe(s)));
-            }
-        }
-        if now.rest != was.rest {
-            out.push(format!(
-                "{place} changed outside its named items (an item-level macro call, a glob \
-                 import or similar)"
-            ));
-        }
-        if now.declarations != was.declarations {
-            out.push(format!("a module declaration changed in {place}"));
-        }
-        if at.inline.is_empty() {
-            let attributes = |f: Option<&syn::File>| {
-                f.map(|f| super::attributes_text(&f.attrs))
-                    .unwrap_or_default()
-            };
-            if attributes(Some(now_file)) != attributes(base) {
-                out.push(format!("the inner attributes of {} changed", at.file));
-            }
-        }
+/// The changed game items of one module, described.
+fn compare(tree: &mut ModuleTree<'_>, at: &Module, verdict: &mut Verdict) -> Result<()> {
+    let place = if at.path().is_empty() {
+        format!("the crate root ({})", at.file())
+    } else {
+        format!("module `{}` ({})", at.display_path(), at.file())
+    };
+    let diff = tree.diff_non_test(at)?;
+    if let (Some(now_items), Some(was_items)) = (tree.cached_items(at), tree.cached_base_items(at))
+    {
+        note_reattached_rustdoc(was_items, now_items, &place, &mut verdict.notes);
     }
+    let out = &mut verdict.native;
+    for change in &diff.items {
+        let (verb, item) = match change {
+            ItemDiff::Added(item) => ("new", item),
+            ItemDiff::Changed(item) => ("changed", item),
+            ItemDiff::Removed(item) => ("removed", item),
+        };
+        out.push(format!("{verb} {} in {place}", describe(item)));
+    }
+    if diff.rest_changed {
+        out.push(format!(
+            "{place} changed outside its named items (an item-level macro call, a glob \
+             import or similar)"
+        ));
+    }
+    if diff.declarations_changed {
+        out.push(format!("a module declaration changed in {place}"));
+    }
+    if diff.inner_attrs_changed {
+        out.push(format!("the inner attributes of {} changed", at.file()));
+    }
+    Ok(())
 }
 
 /// A deleted method's outer Rustdoc can attach to the next method. Look for an otherwise
 /// identical successor with exactly those attributes prepended.
 fn note_reattached_rustdoc(
     was: &[syn::Item],
-    after: &ItemsByKey<'_>,
+    now: &[syn::Item],
     place: &str,
     notes: &mut Vec<String>,
 ) {
+    let mut after: HashMap<(String, String), Vec<String>> = HashMap::new();
+    for item in non_test_items(now) {
+        let syn::Item::Impl(block) = item else {
+            continue;
+        };
+        let header = impl_header(&block);
+        let owner = impl_owner(&block);
+        for inner in &block.items {
+            let ident = match inner {
+                syn::ImplItem::Fn(f) => &f.sig.ident,
+                syn::ImplItem::Const(c) => &c.ident,
+                syn::ImplItem::Type(t) => &t.ident,
+                _ => continue,
+            };
+            after
+                .entry((owner.clone(), ident.to_string()))
+                .or_default()
+                .push(format!("{header} {}", inner.to_token_stream()));
+        }
+    }
     for item in was {
         let syn::Item::Impl(block) = item else {
             continue;
@@ -268,23 +269,31 @@ fn note_reattached_rustdoc(
             continue;
         }
         let owner_name = impl_owner(block);
-        let owner = Some(Owner::Impl(owner_name.clone()));
         for pair in block.items.windows(2) {
             let [syn::ImplItem::Fn(removed), syn::ImplItem::Fn(next)] = pair else {
                 continue;
             };
             let removed_name = removed.sig.ident.to_string();
             let next_name = next.sig.ident.to_string();
-            if is_cfg_test(&removed.attrs) || after.contains_key(&(&owner, removed_name.as_str())) {
+            if is_cfg_test(&removed.attrs)
+                || after.contains_key(&(owner_name.clone(), removed_name.clone()))
+            {
                 continue;
             }
-            let Some([actual]) = after.get(&(&owner, next_name.as_str())).map(Vec::as_slice) else {
+            let Some([actual]) = after
+                .get(&(owner_name.clone(), next_name.clone()))
+                .map(Vec::as_slice)
+            else {
                 continue;
             };
-            let mut docs = removed.attrs.iter().filter(|attr| {
-                matches!(attr.style, syn::AttrStyle::Outer)
-                    && matches!(&attr.meta, syn::Meta::NameValue(attr) if attr.path.is_ident("doc"))
-            }).peekable();
+            let mut docs = removed
+                .attrs
+                .iter()
+                .filter(|attr| {
+                    matches!(attr.style, syn::AttrStyle::Outer)
+                        && matches!(&attr.meta, syn::Meta::NameValue(attr) if attr.path.is_ident("doc"))
+                })
+                .peekable();
             if docs.peek().is_none() {
                 continue;
             }
@@ -301,10 +310,31 @@ fn note_reattached_rustdoc(
     }
 }
 
+fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|a| {
+        a.path().is_ident("cfg")
+            && matches!(&a.meta, syn::Meta::List(list) if list.tokens.to_string() == "test")
+    })
+}
+
+fn impl_header(item: &syn::ItemImpl) -> String {
+    let mut header = item.clone();
+    header.items.clear();
+    header.to_token_stream().to_string()
+}
+
+fn impl_owner(item: &syn::ItemImpl) -> String {
+    let ty = item.self_ty.to_token_stream();
+    match &item.trait_ {
+        Some((_, path, _)) => format!("impl {} for {ty}", path.to_token_stream()),
+        None => format!("impl {ty}"),
+    }
+}
+
 /// Classifies each changed path.
 pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict> {
     let mut trees = Trees {
-        walk: Walk::new(sources),
+        tree: ModuleTree::new(sources),
         class: HashMap::new(),
         game: Vec::new(),
         unparsed: BTreeSet::new(),
@@ -317,7 +347,7 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
         .chain(APP_BINARIES.map(|r| (r, Class::Game)))
         .chain(OTHER_ROOTS.map(|r| (r, Class::Other)));
     for (root, class) in roots {
-        trees.visit(&ModuleAt::root(root), class)?;
+        trees.visit(&Module::root(root), class)?;
     }
     let mut verdict = Verdict::default();
     for &path in changed {
@@ -335,13 +365,8 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
                 .native
                 .push(format!("{path}: game code this tool cannot parse")),
             Some(Class::Game) => {
-                // A base that does not parse counts as absent: every game item is new.
-                let base = match sources.base(path)? {
-                    Some(text) => syn::parse_file(&text).ok(),
-                    None => None,
-                };
-                for at in trees.game.iter().filter(|at| at.file == path) {
-                    trees.compare(at, base.as_ref(), &mut verdict);
+                for at in trees.game.iter().filter(|at| at.file() == path) {
+                    compare(&mut trees.tree, at, &mut verdict)?;
                 }
             }
             Some(Class::Test | Class::Other) => {}
@@ -375,51 +400,6 @@ pub fn judge(sources: &dyn Sources, changed: &BTreeSet<&str>) -> Result<Verdict>
         ));
     }
     Ok(verdict)
-}
-
-/// The items without those gated by exactly `#[cfg(test)]`, inside `impl` blocks too.
-fn strip(items: &[syn::Item]) -> Vec<syn::Item> {
-    items
-        .iter()
-        .filter(|item| !is_cfg_test(item_attributes(item)))
-        .cloned()
-        .map(|mut item| {
-            if let syn::Item::Impl(block) = &mut item {
-                block.items.retain(|inner| {
-                    let attrs: &[syn::Attribute] = match inner {
-                        syn::ImplItem::Fn(f) => &f.attrs,
-                        syn::ImplItem::Const(c) => &c.attrs,
-                        syn::ImplItem::Type(t) => &t.attrs,
-                        syn::ImplItem::Macro(m) => &m.attrs,
-                        _ => &[],
-                    };
-                    !is_cfg_test(attrs)
-                });
-            }
-            item
-        })
-        .collect()
-}
-
-fn item_attributes(item: &syn::Item) -> &[syn::Attribute] {
-    match item {
-        syn::Item::Const(i) => &i.attrs,
-        syn::Item::Enum(i) => &i.attrs,
-        syn::Item::ExternCrate(i) => &i.attrs,
-        syn::Item::Fn(i) => &i.attrs,
-        syn::Item::ForeignMod(i) => &i.attrs,
-        syn::Item::Impl(i) => &i.attrs,
-        syn::Item::Macro(i) => &i.attrs,
-        syn::Item::Mod(i) => &i.attrs,
-        syn::Item::Static(i) => &i.attrs,
-        syn::Item::Struct(i) => &i.attrs,
-        syn::Item::Trait(i) => &i.attrs,
-        syn::Item::TraitAlias(i) => &i.attrs,
-        syn::Item::Type(i) => &i.attrs,
-        syn::Item::Union(i) => &i.attrs,
-        syn::Item::Use(i) => &i.attrs,
-        _ => &[],
-    }
 }
 
 /// The literal paths of `include_str!`, `include_bytes!` and `include!` calls in the tokens.
@@ -464,20 +444,4 @@ fn literal_path(arguments: TokenStream) -> Option<String> {
     syn::parse_str::<syn::LitStr>(&literal.to_string())
         .ok()
         .map(|s| s.value())
-}
-
-/// Each owner and name's item tokens, sorted.
-type ItemsByKey<'a> = HashMap<(&'a Option<Owner>, &'a str), Vec<&'a str>>;
-
-fn by_key(items: &Items) -> ItemsByKey<'_> {
-    let mut out = ItemsByKey::new();
-    for s in &items.symbols {
-        out.entry((&s.owner, s.name.as_str()))
-            .or_default()
-            .push(&s.tokens);
-    }
-    for tokens in out.values_mut() {
-        tokens.sort_unstable();
-    }
-    out
 }
