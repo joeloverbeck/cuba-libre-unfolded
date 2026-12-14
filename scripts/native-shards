@@ -50,6 +50,22 @@ if [[ ${1:-} == --run && $# == 6 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ ]]; th
   printf 'check live base: %s\n' "$check_live_base"
   # The conditions a timing comparison must match or disclose (docs/agents/native-tests.md).
   printf 'load at launch: %s\n' "$(cut -d ' ' -f 1-3 /proc/loadavg)"
+  # What holds that load: the three busiest processes over one second. top's first frame
+  # averages since each process started, so the second is read.
+  busiest=
+  if frames=$(LC_ALL=C top -b -n 2 -d 1 -o %CPU -w 512 2> /dev/null); then
+    busiest=$(awk '
+      /^top - / { frame++; rows = 0; next }
+      frame == 2 && $1 == "PID" { rows = 1; next }
+      frame == 2 && rows >= 1 && rows <= 3 && NF >= 12 {
+        name = $12
+        for (i = 13; i <= NF; i++) name = name " " $i
+        printf "%s%s %s%%", sep, name, $9
+        sep = ", "
+        rows++
+      }' <<< "$frames")
+  fi
+  printf 'busiest at launch: %s\n' "${busiest:-unrecorded}"
   printf 'evidence filesystem: %s\n' "$(df --output=fstype -- "$run" | tail -n 1)"
   avail_line=unrecorded
   if avail_gib=$(free_gib "$run"); then
