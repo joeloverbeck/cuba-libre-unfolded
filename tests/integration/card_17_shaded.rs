@@ -1229,7 +1229,7 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
         .submit(Syndicate, 5, "5:authorize:2")
         .unwrap();
     d.note_decision(Syndicate);
-    for (id, answer) in d.host.poll(&mut d.room, d.now) {
+    for (id, answer) in d.host.poll(&mut d.room, |_| false, d.now) {
         d.answers.insert(id, answer);
     }
     let gov_woke_2 = d

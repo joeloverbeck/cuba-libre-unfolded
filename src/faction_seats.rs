@@ -38,8 +38,8 @@ use std::{
     time::{Duration, Instant},
 };
 use unfolded_agent_players::seats::{
-    self, ClaimRefused, Ended, Event, Holder, Joining, Pending, Refusal, Released, Seats,
-    Submitted, Told, Waiting,
+    self, Accepted, AfterSubmit, ClaimRefused, Ended, Event, Heard, Holder, Joining, Outcome,
+    Pending, Refusal, Released, Seats, Submitted, Then, Told, Waiting,
 };
 
 /// Who plays a faction.
@@ -177,14 +177,12 @@ enum Request {
 pub struct Host<R> {
     seats: Seats<Faction, Chosen, R, (Chosen, Standing)>,
     sessions: Vec<Session>,
+    hung_up: fn(&R) -> bool,
 }
 
 impl<R> Default for Host<R> {
     fn default() -> Self {
-        Self {
-            seats: Seats::with_following(Faction::ALL),
-            sessions: Vec::new(),
-        }
+        Self::with_hung_up(|_| false)
     }
 }
 
@@ -257,6 +255,15 @@ fn decides(game: &Game) -> Option<Faction> {
 impl<R> Host<R> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A host whose [`receive`](Self::receive) polls check `hung_up` before telling any wait.
+    pub fn with_hung_up(hung_up: fn(&R) -> bool) -> Self {
+        Self {
+            seats: Seats::with_following(Faction::ALL),
+            sessions: Vec::new(),
+            hung_up,
+        }
     }
 
     pub fn player(&self, faction: Faction) -> Player {
@@ -360,25 +367,25 @@ impl<R> Host<R> {
         matches!(self.seats.holder(&faction), Holder::Session(id) if self.seats.waits(&id))
     }
 
-    /// Whether the client of a held wait has died, as `hung_up` says of its reply.
-    pub fn hung_up(&self, hung_up: impl Fn(&R) -> bool) -> bool {
-        self.seats.hung_up(hung_up)
-    }
-
-    /// End each held wait whose client has died, before anything is told to it: its seat's
-    /// silence counts from now, and what it would have been told stays to be told.
-    pub fn end_hung_up(&mut self, hung_up: impl Fn(&R) -> bool, now: Instant) {
-        self.seats.end_hung_up(hung_up, now);
-    }
-
     /// Whether [`poll`](Self::poll) would do anything now at a table that is `settled` or
-    /// not.
-    pub fn due(&self, game: &Game, settled: bool, now: Instant) -> bool {
-        self.seats.settle_due(game.revision, settled)
-            || self
-                .seats
-                .sessions()
-                .any(|id| self.seats.would_tell(id, self.events(id, game), now))
+    /// not, including ending a held wait whose client has died.
+    pub fn due(
+        &self,
+        game: &Game,
+        settled: bool,
+        hung_up: impl Fn(&R) -> bool,
+        now: Instant,
+    ) -> bool {
+        self.seats.due(
+            game.revision,
+            settled,
+            hung_up,
+            |id, &faction| {
+                decision_for(&self.sessions, Some(id), faction, game)
+                    .map(Event::<std::convert::Infallible>::Decision)
+            },
+            now,
+        )
     }
 
     /// Answer one request line now, or hold it: the answers to held ones come from here
@@ -399,12 +406,12 @@ impl<R> Host<R> {
                 let reason = format!(
                     "Not a request ({error}). A player may join, wait, observe, publish, choose or leave."
                 );
-                let answer = match player.filter(|id| self.seats.seat(id).is_some()) {
-                    Some(id) => {
-                        self.seats.heard(&id, now);
-                        self.answer(&id, "refused", Some(reason), table)
-                    }
-                    None => refused(reason),
+                let answer = if let Some(id) = player.as_deref()
+                    && let Heard::Seated(&faction) = self.seats.hear(id, now)
+                {
+                    self.answer(id, faction, "refused", Some(reason), table)
+                } else {
+                    refused(reason)
                 };
                 return vec![(reply, answer)];
             }
@@ -427,20 +434,22 @@ impl<R> Host<R> {
             | Request::Choose { player, .. }
             | Request::Leave { player } => player.clone(),
         };
-        let Some(&faction) = self.seats.seat(&id) else {
-            let answer = match self.seats.ended(&id) {
-                Some(reason) => closed(reason),
-                None => refused(format!(
-                    "No session {id} holds a seat at this table. Join first; an identity ends with its session."
-                )),
-            };
-            return vec![(reply, answer)];
+        let faction = match self.seats.hear(&id, now) {
+            Heard::Seated(&faction) => faction,
+            Heard::Ended(reason) => return vec![(reply, closed(reason))],
+            Heard::Unknown => {
+                return vec![(
+                    reply,
+                    refused(format!(
+                        "No session {id} holds a seat at this table. Join first; an identity ends with its session."
+                    )),
+                )];
+            }
         };
-        self.seats.heard(&id, now);
         match request {
             Request::Join { .. } => unreachable!("Answered above"),
             Request::Observe { .. } => {
-                vec![(reply, self.answer(&id, "observed", None, table))]
+                vec![(reply, self.answer(&id, faction, "observed", None, table))]
             }
             Request::Publish {
                 revision,
@@ -452,7 +461,7 @@ impl<R> Host<R> {
                     Ok(()) => ("published", None),
                     Err(error) => ("refused", Some(error)),
                 };
-                vec![(reply, self.answer(&id, status, error, table))]
+                vec![(reply, self.answer(&id, faction, status, error, table))]
             }
             Request::Leave { .. } => {
                 let left = self.seats.leave(&id);
@@ -475,7 +484,7 @@ impl<R> Host<R> {
                             "You were told of this decision, and it waits for you: choose.";
                         vec![(
                             reply,
-                            self.answer(&id, "refused", Some(reason.into()), table),
+                            self.answer(&id, faction, "refused", Some(reason.into()), table),
                         )]
                     }
                     Waiting::Held { replaced } => {
@@ -483,7 +492,7 @@ impl<R> Host<R> {
                             .map(|older| (older, replaced_by(&id)))
                             .into_iter()
                             .collect();
-                        answers.extend(self.poll(table, now));
+                        answers.extend(self.poll(table, self.hung_up, now));
                         answers
                     }
                 }
@@ -496,43 +505,55 @@ impl<R> Host<R> {
                 ..
             } => {
                 let submitted = self.choose(&id, revision, &choice, table);
-                let then = wait.then(|| timeout_seconds.map(Duration::from_secs));
-                self.submitted((&id, reply), submitted, then, table, now)
+                let then = if wait {
+                    Then::Wait(timeout_seconds.map(Duration::from_secs))
+                } else {
+                    Then::Answer
+                };
+                self.submitted((&id, reply), faction, submitted, then, table, now)
             }
         }
     }
 
-    /// Apply or release the choices whose moment has come, then answer every wait that has
-    /// something to be told.
-    pub fn poll(&mut self, table: &mut impl Table, now: Instant) -> Vec<Answer<R>> {
+    /// Apply or release the choices whose moment has come, end any held wait whose client
+    /// has died, and then answer every remaining wait that has something to be told.
+    pub fn poll(
+        &mut self,
+        table: &mut impl Table,
+        hung_up: impl Fn(&R) -> bool,
+        now: Instant,
+    ) -> Vec<Answer<R>> {
         self.settle(table);
         let game = table.game();
+        let frame = self.seats.frame(
+            hung_up,
+            |id, &faction| {
+                decision_for(&self.sessions, Some(id), faction, game)
+                    .map(Event::<std::convert::Infallible>::Decision)
+            },
+            now,
+        );
         let mut seen: Option<Observation> = None;
         let mut answers = Vec::new();
-        let waiting: Vec<String> = self.seats.sessions().map(str::to_owned).collect();
-        for id in waiting {
-            let events = self.events(&id, game);
-            let Some((reply, told, following)) = self.seats.tell_following(&id, events, now) else {
-                continue;
-            };
-            let (status, reason) = match told {
+        for woken in frame.answers {
+            let (status, reason) = match woken.told {
                 Told::Decision { .. } => ("decision", None),
                 Told::Released { released, .. } => ("released", Some(unapplied(&released))),
                 Told::Elapsed => {
-                    let mut answer = nothing_yet(&id);
-                    said_of(&mut answer, following);
-                    answers.push((reply, answer));
+                    let mut answer = nothing_yet(&woken.identity);
+                    said_of(&mut answer, woken.following);
+                    answers.push((woken.reply, answer));
                     continue;
                 }
                 Told::News(nothing) => match nothing {},
             };
             let seen = seen.get_or_insert_with(|| game.observe());
-            let mut answer = self.view_answer(&id, status, seen, table);
+            let mut answer = self.view_answer(&woken.identity, woken.seat, status, seen, table);
             if let Some(reason) = reason {
                 answer["reason"] = json!(reason);
             }
-            said_of(&mut answer, following);
-            answers.push((reply, answer));
+            said_of(&mut answer, woken.following);
+            answers.push((woken.reply, answer));
         }
         answers
     }
@@ -545,9 +566,8 @@ impl<R> Host<R> {
                     "You already play {}, and one session plays one faction. Nothing changed: go on with your identity.",
                     faction.name()
                 );
-                let id = id.to_owned();
-                self.seats.heard(&id, now);
-                return self.briefed(&id, "refused", Some(reason), table);
+                let _ = self.seats.hear(id, now);
+                return self.briefed(id, faction, "refused", Some(reason), table);
             }
             (Err(ClaimRefused::SameSession(faction)), _) => {
                 return refused(format!(
@@ -589,7 +609,7 @@ impl<R> Host<R> {
             id: id.clone(),
             set_aside: None,
         });
-        self.briefed(&id, "joined", None, table)
+        self.briefed(&id, faction, "joined", None, table)
     }
 
     fn choose(
@@ -614,12 +634,19 @@ impl<R> Host<R> {
             table,
             set_aside: None,
         };
-        let submitted = self.seats.submit(id, revision, chosen.clone(), &mut rules);
+        let submitted = self
+            .seats
+            .submit(id, revision, chosen.clone(), &mut rules, |standing| {
+                let standing = match standing {
+                    Accepted::Applied => Standing::Applied,
+                    Accepted::Held => Standing::Held,
+                };
+                (chosen.clone(), standing)
+            });
         let set_aside = rules.set_aside;
         self.keep_aside(set_aside);
         match submitted {
-            Submitted::Applied => Ok((chosen, Standing::Applied)),
-            Submitted::Held => Ok((chosen, Standing::Held)),
+            Submitted::Applied(submission) | Submitted::Held(submission) => Ok(submission),
             Submitted::Refused(refusal) => Err(why(&refusal)),
         }
     }
@@ -628,69 +655,49 @@ impl<R> Host<R> {
     /// its own next decision is not there to tell, hold its wait.
     fn submitted(
         &mut self,
-        (id, mut reply): (&str, R),
+        (id, reply): (&str, R),
+        faction: Faction,
         submitted: Result<(Chosen, Standing), String>,
-        then: Option<Option<Duration>>,
+        then: Then,
         table: &mut impl Table,
         now: Instant,
     ) -> Vec<Answer<R>> {
-        let faction = *self.seats.seat(id).expect("Seated");
-        // This answer shows the decision that is now its own.
-        if let Pending::Decision(revision) = self.pending(faction, table.game()) {
-            self.seats.told_in_answer(id, revision);
-        }
-        let (status, error) = match &submitted {
-            Ok((_, standing)) => (standing.word(), None),
-            Err(reason) => ("refused", Some(reason.clone())),
+        let decision = self.decision(faction, table.game());
+        let (status, error, following) = match submitted {
+            Ok(submission) => (submission.1.word(), None, Some(submission)),
+            Err(reason) => ("refused", Some(reason), None),
         };
         let mut answers = Vec::new();
-        if let Ok(submission) = submitted {
-            self.seats.accepted_submission(id, &submission);
-            if let Some(period) = then {
-                let pending = self.pending(faction, table.game());
-                match self
-                    .seats
-                    .wait_following(id, (reply, submission), period, pending, now)
-                {
-                    Waiting::Held { replaced } => {
-                        answers.extend(replaced.map(|older| (older, replaced_by(id))));
-                        answers.extend(self.poll(table, now));
-                        return answers;
-                    }
-                    Waiting::Refused(told) => reply = told,
-                }
+        match self
+            .seats
+            .after_submit(id, reply, following, then, decision, now)
+        {
+            AfterSubmit::Waiting { replaced } => {
+                answers.extend(replaced.map(|older| (older, replaced_by(id))));
+            }
+            AfterSubmit::Answer(reply) => {
+                answers.push((reply, self.answer(id, faction, status, error, table)));
             }
         }
-        answers.push((reply, self.answer(id, status, error, table)));
-        answers.extend(self.poll(table, now));
+        answers.extend(self.poll(table, self.hung_up, now));
         answers
     }
 
     /// Apply the held choices whose moment has come, and release those the match has
     /// passed or the rules now refuse.
     fn settle(&mut self, table: &mut impl Table) {
-        if !self
-            .seats
-            .settle_due(table.game().revision, table.settled())
-        {
-            return;
-        }
         let mut rules = Rules {
             table,
             set_aside: None,
         };
-        let settled = self.seats.settle(&mut rules);
+        let _ = self.seats.settle(&mut rules, |(_, standing), outcome| {
+            *standing = match outcome {
+                Outcome::Applied => Standing::Applied,
+                Outcome::Released => Standing::Released,
+            };
+        });
         let set_aside = rules.set_aside;
         self.keep_aside(set_aside);
-        for settled in settled {
-            if let Some((_, standing)) = self.seats.following_mut(&settled.identity) {
-                *standing = if settled.applied {
-                    Standing::Applied
-                } else {
-                    Standing::Released
-                };
-            }
-        }
     }
 
     fn keep_aside(&mut self, set_aside: Option<(Faction, u64)>) {
@@ -708,15 +715,11 @@ impl<R> Host<R> {
 
     /// The revision of `faction`'s own decision that its session may be told of.
     fn decision(&self, faction: Faction, game: &Game) -> Option<u64> {
-        let revision = game.revision;
-        let set_aside = match self.seats.holder(&faction) {
-            Holder::Session(id) => self
-                .sessions
-                .iter()
-                .any(|known| known.id == id && known.set_aside == Some(revision)),
-            _ => false,
+        let id = match self.seats.holder(&faction) {
+            Holder::Session(id) => Some(id),
+            _ => None,
         };
-        (decides(game) == Some(faction) && !set_aside).then_some(revision)
+        decision_for(&self.sessions, id.as_deref(), faction, game)
     }
 
     /// What there is for `faction`'s session as it waits.
@@ -725,22 +728,17 @@ impl<R> Host<R> {
             .map_or(Pending::Nothing, Pending::Decision)
     }
 
-    /// What a held wait of the session `id` may be told, beside its released choices.
-    fn events(&self, id: &str, game: &Game) -> Option<Event<std::convert::Infallible>> {
-        let faction = *self.seats.seat(id)?;
-        self.decision(faction, game).map(Event::Decision)
-    }
-
     /// An answer that is not a wait's: how the request went, with the view.
     fn answer(
         &mut self,
         id: &str,
+        faction: Faction,
         status: &str,
         error: Option<String>,
         table: &impl Table,
     ) -> Value {
-        let released = self.seats.read(id);
-        let mut answer = self.view_answer(id, status, &table.game().observe(), table);
+        let released = self.seats.read(id, None);
+        let mut answer = self.view_answer(id, faction, status, &table.game().observe(), table);
         if let Some(error) = error {
             answer["ok"] = json!(false);
             answer["error"] = json!(error);
@@ -761,23 +759,45 @@ impl<R> Host<R> {
     fn briefed(
         &mut self,
         id: &str,
+        faction: Faction,
         status: &str,
         error: Option<String>,
         table: &impl Table,
     ) -> Value {
-        let faction = *self.seats.seat(id).expect("Seated");
-        let mut answer = self.answer(id, status, error, table);
+        let mut answer = self.answer(id, faction, status, error, table);
         answer["brief"] = json!(Brief::of(&table.game().observe(), faction));
         answer
     }
 
-    fn view_answer(&self, id: &str, status: &str, seen: &Observation, table: &impl Table) -> Value {
-        let faction = *self.seats.seat(id).expect("Seated");
+    fn view_answer(
+        &self,
+        id: &str,
+        faction: Faction,
+        status: &str,
+        seen: &Observation,
+        table: &impl Table,
+    ) -> Value {
         json!({
             "ok": true, "mode": MODE, "status": status, "player": id,
             "view": View::of(seen, table.reports(), table.proclamations(), faction, self.players()),
         })
     }
+}
+
+/// The revision of `faction`'s own decision that its session `id` may be told of.
+fn decision_for(
+    sessions: &[Session],
+    id: Option<&str>,
+    faction: Faction,
+    game: &Game,
+) -> Option<u64> {
+    let revision = game.revision;
+    let set_aside = id.is_some_and(|id| {
+        sessions
+            .iter()
+            .any(|known| known.id == id && known.set_aside == Some(revision))
+    });
+    (decides(game) == Some(faction) && !set_aside).then_some(revision)
 }
 
 const MODE: &str = "faction";
