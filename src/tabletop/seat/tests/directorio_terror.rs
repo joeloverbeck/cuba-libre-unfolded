@@ -162,7 +162,12 @@ fn native_prepared_assassinate_moves_cash_through_both_faction_seats() {
         "{article}"
     );
     assert_eq!(fs::read(&save).unwrap(), played);
-    let evidence = PathBuf::from(std::env::var_os("CUBA_NATIVE_EVIDENCE").unwrap());
+    // Outside `scripts/native-shards` and a worktree's `scripts/native` the variable is
+    // unset, as when README's `scripts/native` runs from a clone (#605).
+    let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "local/verification/issue-549".into());
+    fs::create_dir_all(&evidence).unwrap();
     let capture = tempfile::Builder::new()
         .prefix("prepared-assassinate-")
         .tempdir_in(evidence)

@@ -148,13 +148,13 @@ git_common=$(git rev-parse --path-format=absolute --git-common-dir) &&
 scripts/native-shards
 ```
 
-For standalone delivery to `main` on the owner's RTX 2080 Ti with Vulkan, launch the complete gate with live-base checks and two app workers (#317).
+For standalone delivery to `main` on the owner's RTX 2080 Ti with Vulkan, launch the complete gate with live-base checks and four app workers ([#605](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/605)).
 
 ```bash
-scripts/native-shards --test-threads=2 --check-live-base
+scripts/native-shards --test-threads=4 --check-live-base
 ```
 
-Use `--test-threads=1` for a standalone harness change ([Tickets and deliveries](native-tests.md#tickets-and-deliveries)) or on any other host. Use one worker for serial diagnosis and fallback. Both worker settings run the shards in sequence and the library harness serially in shard 1.
+Use `--test-threads=2` after a capture timeout or renderer out-of-memory exit at four ([Serial diagnosis and fallback](#serial-diagnosis-and-fallback)). Use `--test-threads=1` for a standalone harness change ([Tickets and deliveries](native-tests.md#tickets-and-deliveries)), for serial diagnosis, and on any other host. Every worker setting runs the shards in sequence and the library harness serially in shard 1.
 
 As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true` for a standalone delivery. If it reads `false`, stop that service and relaunch with `--check-live-base`. Inside the heavy lock for admission and each shard, the service checks the pinned revision and suite inputs around [the live base check](issue-tracker.md#final-base-check). A changed checkout, missing live base or failed lookup ends the sequence at that checkpoint and keeps any earlier shard records. Compare the native suite inputs after updating the candidate to decide whether prior evidence still applies.
 
@@ -200,7 +200,7 @@ CUBA_NATIVE_EVIDENCE="$diagnosis" scripts/heavy scripts/native --test-threads=1 
 printf '%s\n' "$status" >"$diagnosis/exit"
 ```
 
-For complete fallback evidence, start a fresh one-worker `scripts/native-shards` sequence with the same revision, cards and renderer. Report it separately from the two-worker attempt. A serial pass supports the serial result only. Start serial when an earlier run at the selected worker count hit a timeout or renderer out-of-memory exit under comparable conditions. The [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) timeout came from a four-at-once `scripts/native` run ([PR #274](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/274)), before the shard launcher existed.
+For complete fallback evidence, start a fresh `scripts/native-shards` sequence with the same revision, cards and renderer at the next lower setting: two workers after a timeout or renderer out-of-memory exit at four, one worker after one at two. Report it separately from the failed attempt. A pass supports the result at its own worker count only. Record a failed four-worker run in the delivery's PR: two deliveries with one return the default to two workers until it is inspected ([#605](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/605)). The [#252](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/252#issuecomment-7226100633) timeout came from a four-at-once `scripts/native` run ([PR #274](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/274)), before the shard launcher existed.
 
 ## Art editors and Blender
 
