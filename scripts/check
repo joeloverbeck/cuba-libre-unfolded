@@ -3,15 +3,189 @@
 # failure. The ignored native tests need private cards and a GPU, so they stay
 # manual (README, "Checks and development seat"; docs/agents/native-tests.md).
 set -euo pipefail
+{
+usage() {
+  cat <<'EOF'
+Usage: scripts/check [--inputs | --full | -h | --help]
+
+Runs the repository's checks. Locally (when CI is unset), a clean-covered run
+reuses the covered compile, lint, test, layout-record and native-harness phases
+from an earlier clean pass whose `check inputs` fingerprint matches.
+
+  --inputs    Print `check inputs: <hash>` and exit (fails if covered files are dirty).
+  --full      Run all phases, bypassing any recorded pass (same as CUBA_CHECK_FULL=1).
+  -h, --help  Show this help text.
+EOF
+}
+
+mode=run
+full_flag=false
+while (($#)); do
+  case $1 in
+    --inputs)
+      if [[ $mode != run ]] || "$full_flag"; then
+        echo 'check: --inputs cannot be combined with other options' >&2
+        exit 2
+      fi
+      mode=inputs
+      ;;
+    --full)
+      if [[ $mode == inputs ]]; then
+        echo 'check: --full cannot be combined with --inputs' >&2
+        exit 2
+      fi
+      full_flag=true
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'check: unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+force_full=$full_flag
+if [[ -n ${CUBA_CHECK_FULL:-} && ${CUBA_CHECK_FULL} != 0 ]]; then
+  force_full=true
+fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+# Paths excluded from the `check inputs` fingerprint. Everything else — code,
+# Cargo/toolchain manifests, scripts, non-Markdown art assets (including
+# `art/atlas/` and `art/proposals/`), the 5 Markdown files read by tests or
+# covered check phases, and any newly added file outside these exclusions — is
+# covered by default.
+is_excluded_check_path() {
+  case $1 in
+    README.md|docs/player-instructions.md|docs/agents/saves.md|docs/agents/seat.md|docs/agents/native-catalogue.md)
+      return 1 ;;
+    *.md|.claude|.claude/*|.agents|.agents/*|.codex|.codex/*|.githooks|.githooks/*|.github|.github/*|.mcp.json|LICENSE)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
+# Exits 0 if any covered file is modified, staged, deleted or untracked;
+# exits 1 if all covered files are clean; exits 2 on a Git error.
+covered_files_dirty() {
+  local fd pid entry xy path orig dirty=1
+  exec {fd}< <(git status --porcelain -z --untracked-files=all)
+  pid=$!
+  while IFS= read -r -d '' entry <&"$fd"; do
+    xy=${entry:0:2}
+    path=${entry:3}
+    if ! is_excluded_check_path "$path"; then
+      dirty=0
+    fi
+    if [[ ${xy:0:1} == [RC] || ${xy:1:1} == [RC] ]]; then
+      if ! IFS= read -r -d '' orig <&"$fd" || ! is_excluded_check_path "$orig"; then
+        dirty=0
+      fi
+    fi
+  done
+  exec {fd}<&-
+  wait "$pid" || return 2
+  return "$dirty"
+}
+
+# Prints the 40-hex `check inputs` fingerprint, or exits nonzero with a reason
+# on stderr when the revision, covered files or tool versions cannot be hashed.
+check_inputs_fingerprint() {
+  local dirty_rc=0 rustc_bin rustc_ver cargo_ver figcraft_ver v fd pid entry path
+  if ! git rev-parse --verify --quiet HEAD >/dev/null; then
+    echo 'check: check inputs unavailable because HEAD has no commit' >&2
+    return 1
+  fi
+  covered_files_dirty || dirty_rc=$?
+  if ((dirty_rc == 0)); then
+    echo 'check: check inputs unavailable because covered files differ from the revision' >&2
+    return 1
+  elif ((dirty_rc != 1)); then
+    echo 'check: check inputs unavailable because git status failed' >&2
+    return 1
+  fi
+  rustc_bin=${RUSTC:-rustc}
+  if ! rustc_ver=$("$rustc_bin" -vV 2>/dev/null); then
+    printf 'check: check inputs unavailable because %s -vV failed\n' "$rustc_bin" >&2
+    return 1
+  fi
+  if ! cargo_ver=$(cargo -V 2>/dev/null); then
+    echo 'check: check inputs unavailable because cargo -V failed' >&2
+    return 1
+  fi
+  if command -v figcraft-cli >/dev/null 2>&1; then
+    if ! figcraft_ver=$(figcraft-cli --version 2>/dev/null); then
+      echo 'check: check inputs unavailable because figcraft-cli --version failed' >&2
+      return 1
+    fi
+    figcraft_ver="present:$figcraft_ver"
+  else
+    figcraft_ver='absent'
+  fi
+
+  {
+    printf 'check-inputs-v1\0'
+    printf 'rustc\0%s\0' "$rustc_ver"
+    printf 'cargo\0%s\0' "$cargo_ver"
+    printf 'figcraft\0%s\0' "$figcraft_ver"
+    for v in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTDOCFLAGS RUSTC RUSTUP_TOOLCHAIN; do
+      if [[ -n ${!v+x} ]]; then
+        printf 'env-set\0%s=%s\0' "$v" "${!v}"
+      else
+        printf 'env-unset\0%s\0' "$v"
+      fi
+    done
+    exec {fd}< <(env -0 | LC_ALL=C sort -z)
+    pid=$!
+    while IFS= read -r -d '' entry <&"$fd"; do
+      case ${entry%%=*} in
+        CARGO_PROFILE_*|CARGO_BUILD_*)
+          printf 'env-dyn\0%s\0' "$entry" ;;
+      esac
+    done
+    exec {fd}<&-
+    wait "$pid"
+    exec {fd}< <(git ls-files -s -z)
+    pid=$!
+    while IFS= read -r -d '' entry <&"$fd"; do
+      path=${entry#*$'\t'}
+      if ! is_excluded_check_path "$path"; then
+        printf 'file\0%s\0' "$entry"
+      fi
+    done
+    exec {fd}<&-
+    wait "$pid"
+  } | git hash-object --stdin
+}
+
+if [[ $mode == inputs ]]; then
+  hash=$(check_inputs_fingerprint)
+  printf 'check inputs: %s\n' "$hash"
+  exit 0
+fi
+
 # Name what was checked, so a saved log identifies its source.
-echo "revision: $(git rev-parse HEAD)"
+revision=$(git rev-parse --verify HEAD)
+echo "revision: $revision"
 changes=$(git status --porcelain --untracked-files=normal)
+clean_at_start=false
 if [[ -z $changes ]]; then
+  clean_at_start=true
   echo "working tree: clean"
 else
   echo "working tree: $(wc -l <<<"$changes") changed path(s) differ from the revision; this log checks uncommitted source"
+fi
+check_inputs_start=
+if check_inputs_start=$(check_inputs_fingerprint 2>/dev/null); then
+  printf 'check inputs: %s\n' "$check_inputs_start"
+else
+  check_inputs_start=
 fi
 echo 'check phase: source checks'
 # A merge's conflict markers left in any tracked text file (#71 committed some in
@@ -174,9 +348,99 @@ scripts/check-glossary
 .githooks/commit-msg-cases.sh
 # Foundation 3 sibling inspection helper and mudsong privacy guard (#604 retro).
 .claude/skills/implement/scripts/inspect-siblings-cases.sh
+
+main_root=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+pass_dir="$main_root/local/verification/check-passes"
+
+# Non-blocking local disk hygiene notice (#599 retro): warn when stale Cargo targets pile up
+# or free space drops below 50 GiB. Silent on clean CI clones without local/.
+print_local_targets_notice() {
+  local branch dir name keep active avail_gib kib
+  local -a active_targets=() stale_targets=()
+  if [[ ! -d $main_root/local ]]; then
+    return 0
+  fi
+  while IFS= read -r branch; do
+    active_targets+=("target-${branch//\//-}")
+  done < <(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p')
+  for dir in "$main_root"/local/target-*; do
+    [[ -d $dir ]] || continue
+    name=${dir##*/}
+    [[ $name == target-route-diff-base || $name == target-route-diff-candidate ]] && continue
+    keep=0
+    for active in ${active_targets[@]+"${active_targets[@]}"}; do
+      if [[ $name == "$active" ]]; then
+        keep=1
+        break
+      fi
+    done
+    ((keep)) || stale_targets+=("$name")
+  done
+  avail_gib=
+  if kib=$(df -B1024 --output=avail -- "$main_root/local" 2>/dev/null | tail -n 1 | tr -d '[:space:]') &&
+    [[ $kib =~ ^[0-9]+$ ]]; then
+    avail_gib=$((kib / 1048576))
+  fi
+  if ((${#stale_targets[@]} > 2)) || [[ -n $avail_gib && $avail_gib -lt 50 ]]; then
+    echo "local targets notice: ${#stale_targets[@]} inactive target(s) under local/target-*${avail_gib:+ ($avail_gib GiB free)}; reclaim finished targets with CARGO_TARGET_DIR=<target> cargo clean --manifest-path Cargo.toml (docs/agents/parallel-work.md, Disk)"
+  fi
+}
+
+# Validate a recorded pass receipt; populates reused_* variables on success.
+read_valid_receipt() {
+  local receipt=$1 expected=$2 line key val
+  local schema='' hash='' rev='' recorded='' checkout=''
+  if [[ -L $receipt ]]; then
+    printf 'check reuse: ignoring symlinked receipt %s\n' "$receipt" >&2
+    return 1
+  fi
+  if [[ ! -f $receipt ]]; then
+    return 1
+  fi
+  while IFS= read -r line || [[ -n $line ]]; do
+    key=${line%%: *}
+    val=${line#*: }
+    [[ $key != "$line" ]] || {
+      printf 'check reuse: ignoring malformed receipt %s\n' "$receipt" >&2
+      return 1
+    }
+    case $key in
+      schema) schema=$val ;;
+      check_inputs) hash=$val ;;
+      revision) rev=$val ;;
+      recorded_at) recorded=$val ;;
+      checkout) checkout=$val ;;
+      *)
+        printf 'check reuse: ignoring unexpected key %s in receipt %s\n' "$key" "$receipt" >&2
+        return 1
+        ;;
+    esac
+  done < "$receipt"
+  if [[ $schema != 1 || $hash != "$expected" || ! $rev =~ ^[0-9a-f]{40}$ || -z $recorded || -z $checkout ]]; then
+    printf 'check reuse: ignoring incomplete receipt %s\n' "$receipt" >&2
+    return 1
+  fi
+  reused_revision=$rev
+  reused_recorded_at=$recorded
+  reused_checkout=$checkout
+  return 0
+}
+
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
+
+if [[ -z ${CI:-} ]] && ! "$force_full" && [[ -n $check_inputs_start ]]; then
+  if read_valid_receipt "$pass_dir/$check_inputs_start" "$check_inputs_start"; then
+    printf 'reused covered phases from: revision %s (recorded %s, checkout %s)\n' \
+      "$reused_revision" "$reused_recorded_at" "$reused_checkout"
+    echo 'skipped covered phases: fmt, CI watcher, clippy (4), test build, tests, cuba-dev tests, layout record, native discovery and filters, native fixtures, native caller logs'
+    timings='covered phases reused'
+    print_local_targets_notice
+    exit 0
+  fi
+fi
+
 timed() {
   local name=$1 began=$SECONDS
   shift
@@ -318,34 +582,24 @@ check_native_caller_log 'combined help' 0 'Usage:' scripts/native -qh
 echo 'native caller logs: compiler failure, invalid options and help preserve previous bytes'
 timings+=", native caller logs $((SECONDS - began)) s"
 
-# Non-blocking local disk hygiene notice (#599 retro): warn when stale Cargo targets pile up
-# or free space drops below 50 GiB. Silent on clean CI clones without local/.
-main_root=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
-if [[ -d $main_root/local ]]; then
-  active_targets=()
-  while IFS= read -r branch; do
-    active_targets+=("target-${branch//\//-}")
-  done < <(git worktree list --porcelain | sed -n 's|^branch refs/heads/||p')
-  stale_targets=()
-  for dir in "$main_root"/local/target-*; do
-    [[ -d $dir ]] || continue
-    name=${dir##*/}
-    [[ $name == target-route-diff-base || $name == target-route-diff-candidate ]] && continue
-    keep=0
-    for active in ${active_targets[@]+"${active_targets[@]}"}; do
-      if [[ $name == "$active" ]]; then
-        keep=1
-        break
-      fi
-    done
-    ((keep)) || stale_targets+=("$name")
-  done
-  avail_gib=
-  if kib=$(df -B1024 --output=avail -- "$main_root/local" 2>/dev/null | tail -n 1 | tr -d '[:space:]') &&
-    [[ $kib =~ ^[0-9]+$ ]]; then
-    avail_gib=$((kib / 1048576))
-  fi
-  if ((${#stale_targets[@]} > 2)) || [[ -n $avail_gib && $avail_gib -lt 50 ]]; then
-    echo "local targets notice: ${#stale_targets[@]} inactive target(s) under local/target-*${avail_gib:+ ($avail_gib GiB free)}; reclaim finished targets with CARGO_TARGET_DIR=<target> cargo clean --manifest-path Cargo.toml (docs/agents/parallel-work.md, Disk)"
+if [[ -z ${CI:-} ]] && "$clean_at_start" && [[ -n $check_inputs_start ]] &&
+  [[ -z $(git status --porcelain --untracked-files=normal) ]]; then
+  check_inputs_end=
+  if check_inputs_end=$(check_inputs_fingerprint 2>/dev/null) &&
+    [[ $check_inputs_end == "$check_inputs_start" ]]; then
+    mkdir -p -- "$pass_dir"
+    tmp_receipt=$(mktemp -- "$pass_dir/.tmp.XXXXXX")
+    {
+      printf 'schema: 1\n'
+      printf 'check_inputs: %s\n' "$check_inputs_start"
+      printf 'revision: %s\n' "$revision"
+      printf 'recorded_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      printf 'checkout: %s\n' "$(git rev-parse --show-toplevel)"
+    } > "$tmp_receipt"
+    mv -f -- "$tmp_receipt" "$pass_dir/$check_inputs_start"
   fi
 fi
+
+print_local_targets_notice
+exit
+}
