@@ -711,12 +711,25 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     assert_by_hand(&app.save);
 
     // The development seat keeps the table running for it with the shared loop.
+    // Read its initial settled line before sending choices so the test does not race
+    // with the first observation.
     let mut kept = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
         .args(["seat-wait", app.socket.to_str().unwrap(), "--timeout", "60"])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     app.outside(super::Again::OtherDriver);
+    let mut stdout = std::io::BufReader::new(kept.stdout.take().unwrap());
+    let mut printed = String::new();
+    let bytes = std::io::BufRead::read_line(&mut stdout, &mut printed).unwrap();
+    assert!(
+        bytes > 0,
+        "seat-wait exited before its initial settled line: {:?}",
+        kept.wait().unwrap()
+    );
+    let first: Value = serde_json::from_str(&printed)
+        .unwrap_or_else(|error| panic!("invalid initial seat-wait line {printed:?}: {error}"));
+    assert_eq!(first["awaits"], "Directorio", "{printed}");
     for choice in ["event:shaded", "resolve-shaded"] {
         let at = decisions(&app.save).len().to_string();
         let mut asked = app.player(
@@ -738,9 +751,9 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
         }
     }
     // Only the card is left, which is the human's: the loop returns.
-    assert!(kept.wait().unwrap().success());
-    let mut printed = String::new();
-    std::io::Read::read_to_string(kept.stdout.as_mut().unwrap(), &mut printed).unwrap();
+    std::io::Read::read_to_string(&mut stdout, &mut printed).unwrap();
+    let status = kept.wait().unwrap();
+    assert!(status.success(), "seat-wait exited {status}: {printed}");
     let last: Value = serde_json::from_str(printed.lines().last().unwrap()).unwrap();
     assert_eq!(last["awaits"], Value::Null, "{printed}");
     assert!(printed.contains("\"awaits\":\"Directorio\""), "{printed}");
