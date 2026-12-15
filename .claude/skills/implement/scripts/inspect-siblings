@@ -4,8 +4,9 @@
 #
 # Fetches each sibling's origin/main (unless --no-fetch), prints each origin/main
 # revision, and optionally searches origin/main with `git grep -n -E`.
-# Private repository (`mudsong`) file paths and matched lines are never printed
-# to stdout; they are written only to the local private log under local/handoffs/.
+# Private repository (`mudsong`) file paths, matched lines, and grep stderr are
+# never printed to stdout/stderr; they are written only to `--private-log PATH`
+# (defaulting under `<main checkout>/local/handoffs/`).
 set -euo pipefail
 
 usage() {
@@ -58,7 +59,8 @@ if (($# > 1)); then
 fi
 pattern=${1:-}
 
-main_root=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+main_root=$(dirname -- "$(git -C "$script_dir" rev-parse --path-format=absolute --git-common-dir)")
 siblings_root=${CUBA_SIBLINGS_ROOT:-$(dirname -- "$main_root")}
 if [[ -z $private_log ]]; then
   private_log="$main_root/local/handoffs/mudsong-inspect.log"
@@ -81,6 +83,15 @@ if "$do_fetch"; then
   done
 fi
 
+resolve_origin_main() {
+  local name=$1 dir=$2 sha
+  if ! sha=$(git -C "$dir" rev-parse --verify origin/main 2>/dev/null); then
+    printf 'inspect-siblings: missing origin/main in %s\n' "$name" >&2
+    return 1
+  fi
+  printf '%s\n' "$sha"
+}
+
 grep_args=(grep -n -E --)
 pathspec=()
 if "$rust_only"; then
@@ -89,13 +100,15 @@ fi
 
 for name in "${public_siblings[@]}"; do
   dir="$siblings_root/$name"
-  sha=$(git -C "$dir" rev-parse --verify origin/main)
+  sha=$(resolve_origin_main "$name" "$dir")
   printf '%s: %s\n' "$name" "$sha"
   if [[ -n $pattern ]]; then
     rc=0
     out=$(git -C "$dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"}) || rc=$?
     if ((rc == 0)); then
-      sed 's/^/  /' <<<"$out"
+      while IFS= read -r line; do
+        printf '  %s\n' "$line"
+      done <<<"$out"
     elif ((rc == 1)); then
       echo "  (no matches)"
     else
@@ -106,10 +119,12 @@ for name in "${public_siblings[@]}"; do
 done
 
 mud_dir="$siblings_root/mudsong"
-mud_sha=$(git -C "$mud_dir" rev-parse --verify origin/main)
+mud_sha=$(resolve_origin_main mudsong "$mud_dir")
 if [[ -n $pattern ]]; then
+  mud_err_file=$(mktemp)
+  trap 'rm -f -- "${mud_err_file:?}"' EXIT
   rc=0
-  mud_out=$(git -C "$mud_dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"}) || rc=$?
+  mud_out=$(git -C "$mud_dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"} 2>"$mud_err_file") || rc=$?
   if ((rc == 0)); then
     count=$(wc -l <<<"$mud_out" | tr -d '[:space:]')
     mkdir -p -- "$(dirname -- "$private_log")"
@@ -121,9 +136,15 @@ if [[ -n $pattern ]]; then
     } > "$private_log"
     printf 'mudsong: %s (private: %s match(es) written to %s)\n' "$mud_sha" "$count" "$private_log"
   elif ((rc == 1)); then
+    rm -f -- "$private_log"
     printf 'mudsong: %s (private: 0 matches)\n' "$mud_sha"
   else
-    printf 'inspect-siblings: git grep failed in mudsong (exit %d)\n' "$rc" >&2
+    mkdir -p -- "$(dirname -- "$private_log")"
+    {
+      printf '# mudsong inspection error (private; exit %d)\n' "$rc"
+      cat -- "$mud_err_file"
+    } > "$private_log"
+    printf 'inspect-siblings: git grep failed in mudsong (exit %d); private details written to %s\n' "$rc" "$private_log" >&2
     exit "$rc"
   fi
 else
