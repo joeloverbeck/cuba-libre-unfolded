@@ -767,7 +767,7 @@ impl Game {
                         true,
                         RULE,
                         format!(
-                            "Add {} ({} → {}) to the Garrison move plan. Cubes move when you commit and pay.",
+                            "Add {} ({} → {}) to the Garrison move plan. Cubes move when Government commits and pays.",
                             cube_mix_words(*troops, *police),
                             origin_space.name,
                             dest_space.name
@@ -1001,7 +1001,14 @@ impl Game {
                 if govt_cubes(space) == 0 {
                     return Some("No Government cubes".into());
                 }
-                Some("No cubes left to move".into())
+                let (t, p) = garrison.remaining_cubes(space);
+                if t + p == 0 {
+                    return Some("All cubes already planned".into());
+                }
+                if garrison.moves.iter().any(|m| m.destination == space.id) {
+                    return Some("Planned destination space".into());
+                }
+                Some("Move to destination planned".into())
             }
             GarrisonPhase::PlanningDestination { origin } => {
                 if here.iter().any(|c| c.supported) {
@@ -1352,7 +1359,7 @@ impl Game {
         if garrison.phase != GarrisonPhase::PlanningOrigin {
             return Err("Finish or cancel the in-progress move before committing.".into());
         }
-        // Defensive guard (Q4 / #551): refuse rather than silently dropping Cash on moving cubes.
+        // Defensive guard (#551): refuse rather than silently dropping Cash on moving cubes.
         for mv in &garrison.moves {
             let origin = self.space_named(&mv.origin);
             if origin.cash.iter().any(|h| h.faction == FACTION) {
@@ -1432,7 +1439,11 @@ impl Game {
             })
             .map(|s| s.id.clone())
             .collect();
-        let limited_destination = moves.first().map(|m| m.destination.clone());
+        let limited_destination = if limited {
+            moves.first().map(|m| m.destination.clone())
+        } else {
+            None
+        };
         let garrison = self.garrison.as_mut().unwrap();
         garrison.paid = Some(cost);
         garrison.limited_destination = limited_destination;
@@ -1526,7 +1537,7 @@ impl Game {
             .into_iter()
             .find(|alloc| format_target_spec(alloc) == spec)
             .ok_or("That Assault target allocation is not legal under R 3.1 / 1.4.1 / 3.2.4.")?;
-        // Defensive guard (Q4 / #551): refuse rather than silently losing Cash Seizure.
+        // Defensive guard (#551): refuse rather than silently losing Cash Seizure.
         for &(faction, _) in &chosen {
             if space.cash.iter().any(|h| {
                 h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Active
@@ -2047,11 +2058,37 @@ mod tests {
             2
         );
 
-        // Embargoed rate (4 Resources total)
+        // Embargoed rate (4 Resources total): removal wait below 4 and reserve of 4 after removal.
         let mut emb = reach_first_eligible_govt();
         emb.alliance = UsAlliance::Embargoed;
-        emb.resources[FACTION.index()] = 4;
+        emb.resources[FACTION.index()] = 3; // short by 1 -> prepayment removal waits
         submit(&mut emb, OPEN);
+        let emb_short = emb.observe();
+        let emb_remove = emb_short
+            .choices
+            .iter()
+            .find(|c| c.action() == "remove")
+            .unwrap();
+        assert!(!emb_remove.supported);
+        assert!(emb_remove.remedies.iter().any(|r| r == TRANSFER_REMEDY));
+
+        emb.resources[FACTION.index()] = 4;
+        submit(&mut emb, "remove");
+        submit(&mut emb, "remove:las-villas:troops:1");
+        submit(&mut emb, "done-removal");
+        assert!(!emb.observe().choices.iter().any(|c| c.action() == BACK));
+        submit(&mut emb, "transfer");
+        let emb_give = emb
+            .observe()
+            .transfer_terms
+            .into_iter()
+            .find(|t| t.giver == FACTION && t.recipient == Faction::Syndicate)
+            .unwrap();
+        assert_eq!(emb_give.reserved, 4);
+        assert_eq!(emb_give.limit, 0);
+        assert_eq!(emb_give.bound, Bound::GarrisonPayment { limited: false });
+        submit(&mut emb, "back");
+
         submit(&mut emb, COMMIT_MOVES);
         assert_eq!(emb.resources[FACTION.index()], 0);
     }
@@ -2117,5 +2154,75 @@ mod tests {
                 .is_err()
         );
         assert_eq!(assault_game, before_assault);
+    }
+
+    #[test]
+    fn post_payment_partial_removal_reduces_activation_and_assault_capacity() {
+        let mut game = reach_first_eligible_govt();
+        put_piece(
+            &mut game,
+            "ec-oriente-sierra",
+            Faction::Government,
+            Kind::Troops,
+            State::Ordinary,
+            2,
+        );
+        put_piece(
+            &mut game,
+            "ec-oriente-sierra",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Underground,
+            2,
+        );
+        submit(&mut game, OPEN);
+        submit(&mut game, COMMIT_MOVES);
+        // Before partial removal, 2 cubes offer activating 2 M26 Underground Guerrillas.
+        assert!(
+            game.observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == "garrison:activate:ec-oriente-sierra:m26=2" && c.supported)
+        );
+        // Remove 1 of the 2 Troops: Activation capacity immediately drops from 2 to 1.
+        submit(&mut game, "remove");
+        submit(&mut game, "remove:ec-oriente-sierra:troops:1");
+        submit(&mut game, "done-removal");
+        let after_rem = game.observe();
+        assert!(
+            !after_rem
+                .choices
+                .iter()
+                .any(|c| c.action() == "garrison:activate:ec-oriente-sierra:m26=2")
+        );
+        assert!(
+            after_rem
+                .choices
+                .iter()
+                .any(|c| c.action() == "garrison:activate:ec-oriente-sierra:m26=1" && c.supported)
+        );
+        // Add a second Active M26 Guerrilla after Activation to verify Assault capacity is also 1.
+        submit(&mut game, "garrison:activate:ec-oriente-sierra:m26=1");
+        put_piece(
+            &mut game,
+            "ec-oriente-sierra",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            1,
+        );
+        let assault_view = game.observe();
+        assert!(
+            !assault_view
+                .choices
+                .iter()
+                .any(|c| c.action() == "garrison:assault:ec-oriente-sierra:m26=2")
+        );
+        assert!(
+            assault_view
+                .choices
+                .iter()
+                .any(|c| c.action() == "garrison:assault:ec-oriente-sierra:m26=1" && c.supported)
+        );
     }
 }

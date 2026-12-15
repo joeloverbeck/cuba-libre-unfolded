@@ -451,9 +451,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.garrison.is_some() {
-                if c.action() == "garrison:plan-move" {
-                    "Select at least 1 cube first".into()
-                } else if c.action() == "garrison:commit-moves" {
+                if matches!(c.action(), "garrison:commit-moves" | "remove") {
                     c.remedies
                         .first()
                         .cloned()
@@ -844,7 +842,7 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
-fn march_plan_lines(choice: &Choice) -> Option<Vec<String>> {
+fn undo_plan_lines(choice: &Choice) -> Option<Vec<String>> {
     (choice.action().starts_with("march:undo:") || choice.action().starts_with("garrison:undo:"))
         .then(|| {
             Column {
@@ -886,7 +884,7 @@ pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f
         .zip(tops)
         .scan(0., |down, (choice, top)| {
             let top = top + *down;
-            *down += row_height(march_plan_lines(choice).as_deref()) - fig::ROW_H;
+            *down += row_height(undo_plan_lines(choice).as_deref()) - fig::ROW_H;
             Some((choice, top))
         })
 }
@@ -897,7 +895,7 @@ fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal =
         pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
     panel_rows(view)
-        .map(|(choice, top)| top + row_height(march_plan_lines(choice).as_deref()))
+        .map(|(choice, top)| top + row_height(undo_plan_lines(choice).as_deref()))
         .chain(withdrawal.map(|top| top + fig::ROW_H))
         .reduce(f32::max)
 }
@@ -1334,45 +1332,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             }
         };
         let mut text = PanelText::instructed("garrison-map-line", instructions);
-        let mut done: Vec<(String, String)> = vec![];
-        if let Some(paid) = garrison.paid {
-            if garrison.moves.is_empty() {
-                done.push((
-                    "garrison-paid".into(),
-                    format!("Paid {} · moved 0 cubes", resources(paid)),
-                ));
-            } else {
-                done.push((
-                    "garrison-paid".into(),
-                    format!("Paid {} total", resources(paid)),
-                ));
-                for (index, group) in garrison.moves.iter().enumerate() {
-                    if let (Some(from), Some(to)) = (
-                        view.spaces.iter().find(|s| s.id == group.origin),
-                        view.spaces.iter().find(|s| s.id == group.destination),
-                    ) {
-                        done.push((
-                            format!("garrison-move:{index}"),
-                            group.summary(&from.name, &to.name),
-                        ));
-                    }
-                }
-            }
-        }
-        for act in &garrison.activations {
-            if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
-                done.push((
-                    format!("garrison-activate:{}", space.id),
-                    act.summary(&space.name),
-                ));
-            }
-        }
-        if let Some(outcome) = &garrison.assault_outcome
-            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
-        {
-            done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
-        }
-        text.done(done);
+        text.done(garrison_done_items(view, garrison));
         return text;
     }
     if let Some(train) = &view.train
@@ -2626,6 +2586,52 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
+/// The committed Garrison `DONE` entries shared by the decision panel and Finish briefing.
+pub(super) fn garrison_done_items(
+    view: &Observation,
+    garrison: &crate::GarrisonView,
+) -> Vec<(String, String)> {
+    let mut done: Vec<(String, String)> = vec![];
+    if let Some(paid) = garrison.paid {
+        if garrison.moves.is_empty() {
+            done.push((
+                "garrison-paid".into(),
+                format!("Paid {} · moved 0 cubes", resources(paid)),
+            ));
+        } else {
+            done.push((
+                "garrison-paid".into(),
+                format!("Paid {} total", resources(paid)),
+            ));
+            for (index, group) in garrison.moves.iter().enumerate() {
+                if let (Some(from), Some(to)) = (
+                    view.spaces.iter().find(|s| s.id == group.origin),
+                    view.spaces.iter().find(|s| s.id == group.destination),
+                ) {
+                    done.push((
+                        format!("garrison-move:{index}"),
+                        group.summary(&from.name, &to.name),
+                    ));
+                }
+            }
+        }
+    }
+    for act in &garrison.activations {
+        if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
+            done.push((
+                format!("garrison-activate:{}", space.id),
+                act.summary(&space.name),
+            ));
+        }
+    }
+    if let Some(outcome) = &garrison.assault_outcome
+        && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+    {
+        done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
+    }
+    done
+}
+
 /// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
 /// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
 /// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
@@ -2833,8 +2839,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         (choice.label.as_str(), None)
     } else if view.garrison.is_some() {
         let status = match act {
-            "garrison:plan-move" => (!choice.supported).then_some("CHOOSE FIRST"),
-            "garrison:commit-moves" => (!choice.supported).then_some("NEED FUNDS"),
+            "garrison:commit-moves" | "remove" => (!choice.supported).then_some("NEED FUNDS"),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -2884,7 +2889,7 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     let mut ui = Interface::default();
     let commit_max = fig::COMMIT[2] - fig::LABEL[0] * 2.;
     for choice in panel_options(view) {
-        if march_plan_lines(choice).is_some() {
+        if undo_plan_lines(choice).is_some() {
             continue;
         }
         let act = choice.action();
@@ -3139,7 +3144,7 @@ pub(super) fn panel(
         let act = choice.action();
         let name = format!("option:{act}");
         let (label, pill) = row_presentation(view, choice);
-        let plan_lines = march_plan_lines(choice);
+        let plan_lines = undo_plan_lines(choice);
         let row = rect(
             fig::ROW_X,
             top,
@@ -4110,7 +4115,7 @@ pub(super) fn draw(
                     fig::ROW_X,
                     top,
                     fig::ROW_W,
-                    row_height(march_plan_lines(choice).as_deref()),
+                    row_height(undo_plan_lines(choice).as_deref()),
                 ]
             })
     } else if super::execution::held(&view) == Some(option.as_str()) {
@@ -7340,5 +7345,20 @@ mod tests {
         game.apply("garrison:assault:ec-oriente-sierra:m26=1")
             .unwrap();
         check_view("Garrison AssaultDone", &game.observe());
+
+        // Unfunded Garrison (`NEED FUNDS` pill on commit and prepayment removal).
+        let mut short = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:garrison",
+            "transfer",
+            "give:3:5",
+        ] {
+            short.apply(action).unwrap();
+        }
+        let short_view = short.observe();
+        assert_eq!(short_view.resources[Faction::Government.index()], 1);
+        check_view("Garrison PlanningOrigin (unfunded NEED FUNDS)", &short_view);
     }
 }

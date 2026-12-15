@@ -1035,12 +1035,13 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                 .iter()
                 .map(|m| m.summary(&name(&m.origin), &name(&m.destination)))
                 .collect();
-            let mut destinations: Vec<String> = after_garrison
-                .moves
-                .iter()
-                .map(|m| name(&m.destination))
-                .collect();
-            destinations.dedup();
+            let mut destinations: Vec<String> = Vec::new();
+            for m in &after_garrison.moves {
+                let dest = name(&m.destination);
+                if !destinations.contains(&dest) {
+                    destinations.push(dest);
+                }
+            }
             items.push(Item::GarrisonMoves {
                 paid,
                 balance: balance(before, after, Faction::Government),

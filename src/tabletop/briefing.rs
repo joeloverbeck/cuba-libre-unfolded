@@ -141,32 +141,10 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
         && !choice.on_commit().is_empty()
         && let Some(garrison) = &view.garrison
     {
-        let mut done: Vec<String> = vec![];
-        if let Some(paid) = garrison.paid {
-            if garrison.moves.is_empty() {
-                done.push(format!("Paid {} · moved 0 cubes", crate::resources(paid)));
-            } else {
-                done.push(format!("Paid {} total", crate::resources(paid)));
-                for group in &garrison.moves {
-                    if let (Some(from), Some(to)) = (
-                        view.spaces.iter().find(|s| s.id == group.origin),
-                        view.spaces.iter().find(|s| s.id == group.destination),
-                    ) {
-                        done.push(group.summary(&from.name, &to.name));
-                    }
-                }
-            }
-        }
-        for act in &garrison.activations {
-            if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
-                done.push(act.summary(&space.name));
-            }
-        }
-        if let Some(outcome) = &garrison.assault_outcome
-            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
-        {
-            done.push(outcome.summary(&space.name));
-        }
+        let done: Vec<String> = super::choice::garrison_done_items(view, garrison)
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect();
         if !done.is_empty() {
             entries.push(texts(LineKind::DoneResult, done));
         }

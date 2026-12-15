@@ -92,7 +92,15 @@ fn limited_garrison_multi_origin_moves_activates_assaults_and_reopens() {
     let mut play = Session::open(&path, None).unwrap();
     assert_eq!(play.observe(), planned_one);
 
-    // Second origin: Santiago de Cuba. Limited Garrison enforces the single destination EC.
+    // Second origin: Santiago de Cuba. Limited Garrison enforces the single destination EC,
+    // and Havana (still holding 5T+4P, already planned to that destination) shows an accurate
+    // map reason instead of claiming no cubes remain.
+    let havana_reason = planned_one
+        .space_reasons
+        .iter()
+        .find(|r| r.space == "havana")
+        .map(|r| r.reason.as_str());
+    assert_eq!(havana_reason, Some("Move to destination planned"));
     act(&mut play, "garrison:origin:santiago");
     let second_dest = play.observe();
     let offered_dests: Vec<&str> = second_dest
@@ -252,7 +260,20 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
     }));
 
     act(&mut play, "government:garrison");
-    // Move 1 Troop + 1 Police from Havana -> Las Villas–Camagüey EC, and all 3 Troops from Las Villas -> Camagüey City.
+    let open_back = play
+        .observe()
+        .choices
+        .into_iter()
+        .find(|c| c.action() == "back-to-choice")
+        .unwrap();
+    assert!(
+        open_back.explanation.contains("Train, Garrison or Assault"),
+        "Full Garrison Back must not call Full options Limited: {}",
+        open_back.explanation
+    );
+    // Move 1 Troop + 1 Police from Havana -> Las Villas–Camagüey EC, all 3 Troops from Las Villas
+    // -> Camagüey City, and 1 Troop from Santiago -> Las Villas–Camagüey EC (interleaved duplicate
+    // destination to verify deduplicated report headlines).
     act(&mut play, "garrison:origin:havana");
     act(&mut play, "garrison:destination:ec-las-villas-camaguey");
     act(&mut play, "garrison:quantity:troops:add");
@@ -266,9 +287,23 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
     act(&mut play, "garrison:quantity:troops:add");
     act(&mut play, "garrison:plan-move");
 
-    // Commit pays 2 once total (Firm US Alliance: 6 -> 4) and moves both groups simultaneously.
+    act(&mut play, "garrison:origin:santiago");
+    act(&mut play, "garrison:destination:ec-las-villas-camaguey");
+    act(&mut play, "garrison:quantity:troops:add");
+    act(&mut play, "garrison:plan-move");
+
+    // Commit pays 2 once total (Firm US Alliance: 6 -> 4) and moves all groups simultaneously.
     act(&mut play, "garrison:commit-moves");
     let after_move = play.observe();
+    assert!(
+        after_move
+            .garrison
+            .as_ref()
+            .unwrap()
+            .limited_destination
+            .is_none(),
+        "Full Garrison must not populate limited_destination"
+    );
     assert_eq!(after_move.resources[Faction::Government as usize], 4);
     assert_eq!(
         piece_count(
@@ -278,7 +313,7 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
             Kind::Troops,
             State::Ordinary
         ),
-        1
+        2
     );
     assert_eq!(
         piece_count(
@@ -357,6 +392,162 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
     drop(play);
     let reopened = Session::open(&path, None).unwrap();
     assert_eq!(reopened.observe(), handoff);
+
+    // Verify interleaved destinations deduplicated cleanly in the committed Edition headline.
+    let reports = reopened.reports_since(2);
+    assert_eq!(reports.len(), 1);
+    assert_eq!(
+        reports[0].headline,
+        "Government executes Garrison in Las Villas–Camagüey EC and Camagüey City"
+    );
+}
+
+#[test]
+fn second_eligible_full_garrison_after_directorios_event_reopens_and_settles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("second-eligible-after-dr-event.json");
+    let mut play = Session::create_seeded(&path, 5).unwrap();
+
+    // 26July Passes -> Directorio executes Shaded Event as 1st Eligible -> Government is
+    // 2nd Eligible after Directorio's Event.
+    act(&mut play, "pass");
+    act(&mut play, "event:shaded");
+    act(&mut play, "resolve-shaded");
+
+    let menu = play.observe();
+    assert_eq!(menu.owner, Faction::Government);
+    assert!(menu.choices.iter().any(|c| {
+        c.action() == "government:garrison" && c.supported && c.label == "Garrison · Operation"
+    }));
+
+    act(&mut play, "government:garrison");
+    // Stale revision and wrong-seat submissions are refused without mutating state.
+    let open = play.observe();
+    let commit_id = open
+        .choices
+        .iter()
+        .find(|c| c.action() == "garrison:commit-moves")
+        .unwrap()
+        .id
+        .clone();
+    assert!(
+        play.submit(Faction::M26, open.revision, &commit_id)
+            .is_err()
+    );
+    assert!(
+        play.submit(
+            Faction::Government,
+            open.revision.saturating_sub(1),
+            &commit_id
+        )
+        .is_err()
+    );
+    assert_eq!(play.observe(), open);
+
+    // Move 1 Troop from Havana to Las Villas–Camagüey EC and commit.
+    act(&mut play, "garrison:origin:havana");
+    act(&mut play, "garrison:destination:ec-las-villas-camaguey");
+    act(&mut play, "garrison:quantity:troops:add");
+    act(&mut play, "garrison:plan-move");
+    act(&mut play, "garrison:commit-moves");
+    let paid = play.observe();
+    // Direct Assault on a City with Active Guerrillas (Santiago has 2 Active M26 after shaded
+    // Event) must be refused: Garrison free Assault is strictly Economic Centers only.
+    assert!(
+        play.submit(
+            Faction::Government,
+            paid.revision,
+            &format!("{}:garrison:assault:santiago:m26=2", paid.revision)
+        )
+        .is_err()
+    );
+    assert_eq!(play.observe(), paid);
+
+    // Reopen mid-Garrison after commit and finish -> settles card 17.
+    drop(play);
+    let mut play = Session::open(&path, None).unwrap();
+    assert_eq!(play.observe(), paid);
+    act(&mut play, "garrison:finish");
+    let settled = play.observe();
+    assert!(settled.eligibility.next_card.is_some());
+    assert_eq!(
+        settled
+            .eligibility
+            .card_actions
+            .last()
+            .map(|a| (a.faction, a.kind)),
+        Some((
+            Faction::Government,
+            CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Garrison,
+                special_activity: None,
+            }
+        ))
+    );
+}
+
+#[test]
+fn post_payment_partial_removal_updates_control_while_remaining_cube_activates_and_assaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("garrison-partial-removal.json");
+    let mut play = Session::create_seeded(&path, 5).unwrap();
+
+    // 26July Marches 1 Underground Guerrilla from Oriente into Oriente–Sierra Maestra EC.
+    for action in [
+        "march",
+        "march:origin:oriente",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0",
+        "march:finish",
+        "directorio:pass",
+    ] {
+        act(&mut play, action);
+    }
+
+    // Government moves 2 Troops from Havana -> Oriente–Sierra Maestra EC, commits (2 cubes there).
+    act(&mut play, "government:garrison");
+    act(&mut play, "garrison:origin:havana");
+    act(&mut play, "garrison:destination:ec-oriente-sierra");
+    act(&mut play, "garrison:quantity:troops:add");
+    act(&mut play, "garrison:quantity:troops:add");
+    act(&mut play, "garrison:plan-move");
+    act(&mut play, "garrison:commit-moves");
+    assert!(
+        play.observe()
+            .choices
+            .iter()
+            .any(|c| c.action() == "garrison:activate:ec-oriente-sierra:m26=1" && c.supported)
+    );
+
+    // Voluntarily remove 1 of the 2 Troops in Oriente–Sierra Maestra EC AND all 3 Troops from Las
+    // Villas: Las Villas drops Government Control, while the surviving Troop still Activates & Assaults.
+    act(&mut play, "remove");
+    act(&mut play, "remove:ec-oriente-sierra:troops:1");
+    act(&mut play, "remove:las-villas:troops:3");
+    act(&mut play, "done-removal");
+    let reduced = play.observe();
+    assert_eq!(control(&reduced, "las-villas"), None);
+    assert_eq!(
+        piece_count(
+            &reduced,
+            "ec-oriente-sierra",
+            Faction::Government,
+            Kind::Troops,
+            State::Ordinary
+        ),
+        1
+    );
+    assert!(
+        reduced
+            .choices
+            .iter()
+            .any(|c| c.action() == "garrison:activate:ec-oriente-sierra:m26=1" && c.supported)
+    );
+
+    act(&mut play, "garrison:activate:ec-oriente-sierra:m26=1");
+    act(&mut play, "garrison:assault:ec-oriente-sierra:m26=1");
+    act(&mut play, "garrison:finish");
+    assert!(play.observe().eligibility.next_card.is_some());
 }
 
 #[test]

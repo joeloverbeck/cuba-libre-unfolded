@@ -77,15 +77,17 @@ fn turned(count: u8, from: &str, to: &str) -> String {
 
 /// The spaces the Operation itself was executed in.
 fn operation_spaces(items: &[Item]) -> Vec<String> {
-    items
-        .iter()
-        .flat_map(|item| match item {
+    let mut spaces = Vec::new();
+    for item in items {
+        let here: Vec<String> = match item {
             Item::March { destinations, .. } | Item::GarrisonMoves { destinations, .. } => {
                 destinations.clone()
             }
             Item::AttackPayment { space }
             | Item::Terror { space, .. }
             | Item::TrainPlace { space, .. }
+            | Item::GarrisonActivate { space, .. }
+            | Item::GarrisonAssault { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::Rally {
@@ -94,8 +96,14 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
                 ..
             } => vec![space.clone()],
             _ => Vec::new(),
-        })
-        .collect()
+        };
+        for space in here {
+            if !spaces.contains(&space) {
+                spaces.push(space);
+            }
+        }
+    }
+    spaces
 }
 
 #[test]

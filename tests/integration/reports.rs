@@ -1041,6 +1041,82 @@ fn directorio_subvert_reports_its_gain_and_neutral_province() {
     }
 }
 
+#[test]
+fn garrison_moves_activation_and_assault_reports_pass_reader_check() {
+    let limited = Match::played(
+        5,
+        &[
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:garrison",
+            "garrison:origin:havana",
+            "garrison:destination:ec-oriente-sierra",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:origin:santiago",
+            "garrison:destination:ec-oriente-sierra",
+            "garrison:quantity:police:add",
+            "garrison:plan-move",
+            "garrison:commit-moves",
+            "garrison:activate:ec-oriente-sierra:m26=1",
+            "garrison:assault:ec-oriente-sierra:m26=1",
+            "garrison:finish",
+        ],
+    );
+    let limited_reports = limited.reports.since(0);
+    let gov = limited_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government Garrison report");
+    assert_eq!(
+        gov.headline,
+        "Government executes Garrison in Oriente–Sierra Maestra EC"
+    );
+    for report in &limited_reports {
+        reader::check(&limited, report).unwrap();
+    }
+
+    let interleaved = Match::played(
+        5,
+        &[
+            "pass",
+            "directorio:pass",
+            "government:garrison",
+            "garrison:origin:havana",
+            "garrison:destination:ec-las-villas-camaguey",
+            "garrison:quantity:troops:add",
+            "garrison:quantity:police:add",
+            "garrison:plan-move",
+            "garrison:origin:las-villas",
+            "garrison:destination:camaguey-city",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:origin:santiago",
+            "garrison:destination:ec-las-villas-camaguey",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:commit-moves",
+            "garrison:finish",
+        ],
+    );
+    let interleaved_reports = interleaved.reports.since(0);
+    let gov_full = interleaved_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government full Garrison report");
+    assert_eq!(
+        gov_full.headline,
+        "Government executes Garrison in Las Villas–Camagüey EC and Camagüey City"
+    );
+    for report in &interleaved_reports {
+        reader::check(&interleaved, report).unwrap();
+    }
+}
+
 /// Every report of many matches played at random, whole and from any revision, at any
 /// moment, says what was committed and nothing else, and each starts where the last ended.
 #[test]
@@ -3108,6 +3184,23 @@ mod reader {
                 names.push(group.destination.clone());
             }
         }
+        if let Some((_, moves)) = &done.garrison_moves {
+            for (_, dest, ..) in moves {
+                if !names.contains(dest) {
+                    names.push(dest.clone());
+                }
+            }
+        }
+        for (space, _) in &done.garrison_activations {
+            if !names.contains(space) {
+                names.push(space.clone());
+            }
+        }
+        if let Some((space, _)) = &done.garrison_assault
+            && !names.contains(space)
+        {
+            names.push(space.clone());
+        }
         let named = match names.len() {
             0 => String::new(),
             1..=3 => listing(&names),
@@ -3772,7 +3865,23 @@ mod reader {
             if moves.is_empty() {
                 same("Garrison 0 moves", &rest.to_vec(), &vec!["No cubes moved."])?;
             } else {
-                same("Garrison move count", &rest.len(), &moves.len())?;
+                let expected: Vec<String> = moves
+                    .iter()
+                    .map(|(origin, dest, troops, police)| {
+                        let mix = match (*troops, *police) {
+                            (t, 0) => several(t.into(), "Troop", "Troops"),
+                            (0, p) => several(p.into(), "Police cube", "Police cubes"),
+                            (t, p) => format!(
+                                "{} and {}",
+                                several(t.into(), "Troop", "Troops"),
+                                several(p.into(), "Police cube", "Police cubes")
+                            ),
+                        };
+                        format!("{origin} → {dest} · {mix}.")
+                    })
+                    .collect();
+                let expected_refs: Vec<&str> = expected.iter().map(String::as_str).collect();
+                same("Garrison move lines", &rest.to_vec(), &expected_refs)?;
                 for (origin, dest, troops, police) in moves {
                     position.add(
                         origin,

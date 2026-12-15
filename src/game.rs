@@ -4990,17 +4990,17 @@ impl Game {
     /// Assault" after Terror with Kidnap (R 2.3.4), "Pass or Limited Construct" after an
     /// Operation Only. `left` is the match as Back leaves it.
     pub(super) fn back_options(left: &Game, faction: Faction) -> String {
-        let offered: Vec<String> = left
+        let offered: Vec<Choice> = left
             .choices()
             .into_iter()
             .filter(|c| c.owner == faction && c.supported)
-            .map(|c| c.action().to_owned())
             .collect();
-        let has = |action: &str| offered.iter().any(|offer| offer == action);
+        let find = |action: &str| offered.iter().find(|offer| offer.action() == action);
+        let has = |action: &str| find(action).is_some();
         let mut options = vec![];
         if offered
             .iter()
-            .any(|offer| Faction::from_pass_action(offer).is_some())
+            .any(|offer| Faction::from_pass_action(offer.action()).is_some())
         {
             options.push("Pass".to_owned());
         }
@@ -5010,14 +5010,19 @@ impl Game {
             (false, true) => options.push("the shaded Event".into()),
             (false, false) => {}
         }
-        for (action, name) in [
-            (train::OPEN, "Limited Train"),
-            (garrison::OPEN, "Limited Garrison"),
-            (assault::OPEN, "Limited Assault"),
-            (construct::LIMITED, "Limited Construct"),
-            (paid_rally::LIMITED, "Limited Rally"),
+        for (action, full, limited) in [
+            (train::OPEN, "Train", "Limited Train"),
+            (garrison::OPEN, "Garrison", "Limited Garrison"),
+            (assault::OPEN, "Assault", "Limited Assault"),
+            (construct::LIMITED, "Limited Construct", "Limited Construct"),
+            (paid_rally::LIMITED, "Limited Rally", "Limited Rally"),
         ] {
-            if has(action) {
+            if let Some(choice) = find(action) {
+                let name = if choice.label.contains("Limited") {
+                    limited
+                } else {
+                    full
+                };
                 options.push(name.into());
             }
         }

@@ -417,7 +417,6 @@ const TOLD: &[&str] = &[
     "lasting",
     "latest",
     "limit",
-    "limited_destination",
     "lines",
     "m26_action_recorded",
     "m26_box",
