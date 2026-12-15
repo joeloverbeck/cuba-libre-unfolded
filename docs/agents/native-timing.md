@@ -8,6 +8,8 @@ Run `scripts/native-pair SELECTOR...` from the clean candidate with its own warm
 
 `scripts/native-composition EVIDENCE_DIR...` prints that table for any native evidence: one row per test root with its launches and seat requests by operation. Use it to see what a slow regression spends its time on before deciding what to shorten.
 
+Bevy's retained `*-quit-runtime.log` files wrap their ISO timestamps in ANSI colour escape codes (`\x1b[2m…`), so strip escapes first (`sed -E 's/\x1b\[[0-9;]*m//g'`) before matching line-start timestamps or passing them to `date` or `awk` ([#607](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/607)).
+
 For each side the script then prints the revision, load at launch, observed adapters and each selector's duration from the harness logs, and fails if a side recorded none. Quote those figures. Use the two launch records and runner logs together. Check that both runs are warm and account for every selected name. Compare the observed adapter, driver, filesystem and launch load. If a runner summary reports the adapter as `unreported`, read the app's `*-launch.stdout` records in that side's evidence directory. Use selector durations for the paired cost. Report Cargo time, lock wait and runner wall time from their own records. The card digests and raw logs stay in private evidence.
 
 ## Comparing complete runs

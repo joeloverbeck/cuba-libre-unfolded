@@ -41,6 +41,13 @@ gh pr view "$pr" --json body |
   jq -e --rawfile expected "$body_file" '.body == $expected'
 ```
 
+When `gh` runs unchained outside a sandbox, write the raw JSON response without `--jq` and run `jq` locally instead of piping `gh` directly or redirecting `--jq .body` ([#607](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/607)):
+
+```bash
+gh api "repos/joeloverbeck/cuba-libre-unfolded/issues/comments/$comment_id" > "$tmp_json"
+jq -e --rawfile expected "$body_file" '.body == $expected' "$tmp_json"
+```
+
 ## Operations
 
 - Create: `gh issue create --title "..." --body-file <file>`.
