@@ -108,16 +108,12 @@ pub fn checkout() -> PathBuf {
     checkout_from(Path::new(env!("CARGO_MANIFEST_DIR")))
 }
 
-/// Resolve the checkout to deny for a build at `built`: the nearest ancestor marked by a
-/// `.git` directory or file, widened to its owning checkout when a linked worktree is
-/// nested inside it.
+/// Resolve the checkout to deny for a build at `built`: the nearest ancestor carrying a
+/// `.git` entry, widened to its owning checkout when a linked worktree is nested inside it.
 pub fn checkout_from(built: &Path) -> PathBuf {
     let checkout = built
         .ancestors()
-        .find(|directory| {
-            let marker = directory.join(".git");
-            marker.is_dir() || marker.is_file()
-        })
+        .find(|directory| directory.join(".git").symlink_metadata().is_ok())
         .unwrap_or(built)
         .to_owned();
     enclosing_worktree_checkout(&checkout).unwrap_or(checkout)
@@ -129,9 +125,6 @@ pub fn checkout_from(built: &Path) -> PathBuf {
 fn enclosing_worktree_checkout(worktree: &Path) -> Option<PathBuf> {
     let marker = fs::read_to_string(worktree.join(".git")).ok()?;
     let git_dir_spec = marker.trim_end().strip_prefix("gitdir: ")?;
-    if git_dir_spec.is_empty() {
-        return None;
-    }
     let git_dir = worktree.join(git_dir_spec);
     let common = fs::read_to_string(git_dir.join("commondir")).ok()?;
     let common_spec = common.trim_end();
