@@ -34,11 +34,12 @@ A base from before the dump existed (before #517) gets a copy of the candidate's
 
 ## Per-test timing
 
-On this repository's pinned stable Rust toolchain, libtest's `-Z unstable-options --report-time` requires `RUSTC_BOOTSTRAP=1` (as `scripts/native` sets internally):
+On this repository's pinned stable Rust toolchain, libtest's `-Z unstable-options --report-time` requires `RUSTC_BOOTSTRAP=1` on the test executable only—setting `RUSTC_BOOTSTRAP=1` on `cargo` itself rebuilds Bevy. Pass it through Cargo's target runner (as `scripts/native` does) or set it only when invoking an already-built test binary directly:
 
 ```sh
-RUSTC_BOOTSTRAP=1 scripts/heavy cargo test --locked --features tabletop \
+scripts/heavy cargo test --locked --features tabletop \
+  --config "target.'cfg(target_os = \"linux\")'.runner=['env','RUSTC_BOOTSTRAP=1']" \
   --test integration --lib -- -Z unstable-options --report-time
 ```
 
-When estimating 4-vCPU hosted CI test time locally, run with `--test-threads=4` rather than scaling linearly from 24-thread host CPU sums (on PR #619, 24-thread host CPU scaling underestimated 4-vCPU hosted `tests` at ~250 s versus 329 s actual).
+When estimating 4-vCPU hosted CI test time locally, run with `--test-threads=4` rather than scaling linearly from 24-thread host CPU sums: in one cached `ubuntu-24.04` run on PR #619 (`f3f01cd4`, 2026-12-15), `scripts/check`'s `tests` phase (all targets, led by `--lib` and `--test integration`) took 329 s versus ~250 s extrapolated linearly from 24-thread host CPU sums.
