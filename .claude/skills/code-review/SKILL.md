@@ -79,7 +79,7 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 ### 4. Spawn both sub-agents in parallel
 
-Issue both sub-agent calls together, in the foreground, and aggregate the reports they return. In Antigravity sessions, spawn both reviewers with `TypeName: "self"` and explicit read-only instructions so they can run `git diff`, `git log`, and `rule` (`research` has no shell).
+Issue both sub-agent calls together, in the foreground, and aggregate the reports they return. In Antigravity sessions, spawn both reviewers with `TypeName: "self"`, `Model: "inherit"` (per the Antigravity standing choice in `CLAUDE.md`), and explicit read-only instructions so they can run `git diff`, `git log`, and `rule` (`research` has no shell).
 
 **Codex reviewers.** Start each approved reviewer in a persistent user service from the first launch. Write its prompt and save the issue or PR with its comments under `local/handoffs/`. Name that copy in the prompt so the review can run read-only. Use an absolute worktree and absolute paths for the prompt, log, report and exit file. Give every invocation a distinct unit name and new output paths.
 
