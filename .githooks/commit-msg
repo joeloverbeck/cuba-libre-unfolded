@@ -16,6 +16,6 @@ if grep -Eq "^(For|Part of) #${issue}[.]?([[:blank:]]|$)" -- "$1"; then
   exit 0
 fi
 
-printf 'Add "For #%s." or "Part of #%s." to the commit message for %s.\n' \
+printf 'Start a commit message line with "For #%s." or "Part of #%s." for %s.\n' \
   "$issue" "$issue" "$branch" >&2
 exit 1
