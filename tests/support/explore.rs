@@ -1,7 +1,8 @@
-//! The task's reachable states through the authority's own offered decisions, shared
-//! by the integration tests (`available_forces`, `honest_hints`, `marker_supply`,
-//! `seat_reference`) and the panel's discovery test (`src/tabletop/discovery.rs`). The
-//! includer brings `Choice`, `Faction`, `Game` and `TransferChoice` into scope.
+//! The task's reachable states through the authority's own offered decisions, included
+//! via `#[path]` from `tests/integration/main.rs`, `src/tabletop/discovery.rs`, and
+//! `src/tabletop/surface_dump.rs` (search both `src/` and `tests/` when inventorying
+//! callers). The includer brings `Choice`, `Faction`, `Game` and `TransferChoice` into
+//! scope.
 //!
 //! From each start, offered decisions are explored with at most one Resource
 //! transfer on any path (every Terror remedy here needs at most one), of 1 or of

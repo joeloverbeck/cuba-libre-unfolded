@@ -46,7 +46,7 @@ A premise that nothing of a kind exists ("no Casino choice carries a remedy") na
 
 A criterion that refuses a kind of input names how many items of that kind a real input holds. #571's brief made "a directory with no responses" exit 2; each of #567's two complete native runs held 14 such directories among 207, capture-only tests, so the tool would have refused both.
 
-A criterion that the native suite's output stays the same names its evidence: "no seat table change in the native suite" for recorded values, and a region pixel comparison where pixels matter ([native-tests.md](../../../docs/agents/native-tests.md#comparing-complete-runs)).
+A criterion that the native suite's output stays the same names its evidence: "no seat table change in the native suite" for recorded values, and a region pixel comparison where pixels matter ([native-timing.md](../../../docs/agents/native-timing.md#comparing-complete-runs)).
 
 ### Explicit scope boundaries
 
