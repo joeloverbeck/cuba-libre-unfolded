@@ -1032,23 +1032,29 @@ fn a_pending_request_reopens_and_back_withdraws_it() {
 fn no_card_17_position_offers_directorio_a_base_exchange_or_flip() {
     let mut rallies = 0;
     for crate::explore::Explored { start, nodes } in crate::explore::explored().iter() {
-        for node in nodes {
-            let v = node.game.observe();
-            if v.current_card != 17 || v.executing != Some(Directorio) {
-                continue;
-            }
-            for c in &v.choices {
-                let a = c.action();
-                if let Some(rest) = a.strip_prefix("paid-rally:") {
-                    rallies += 1;
-                    let parts: Vec<_> = rest.split(':').collect();
-                    assert!(
-                        !matches!(parts.get(1), Some(&"base" | &"flip")),
-                        "{start}: Directorio offered `{a}`"
-                    );
+        rallies += crate::explore::parallel_chunks(
+            nodes,
+            || 0usize,
+            |count, _, node| {
+                if node.current_card != 17 || node.executing != Some(Directorio) {
+                    return;
                 }
-            }
-        }
+                let v = node.game.observe();
+                for c in &v.choices {
+                    let a = c.action();
+                    if let Some(rest) = a.strip_prefix("paid-rally:") {
+                        *count += 1;
+                        let parts: Vec<_> = rest.split(':').collect();
+                        assert!(
+                            !matches!(parts.get(1), Some(&"base" | &"flip")),
+                            "{start}: Directorio offered `{a}`"
+                        );
+                    }
+                }
+            },
+        )
+        .into_iter()
+        .sum::<usize>();
     }
     assert!(rallies > 0, "the graph reaches Directorio's Rally");
 }

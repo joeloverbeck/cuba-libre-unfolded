@@ -10,6 +10,7 @@ use bevy::ui::widget::InlineImage;
 
 /// Which faction names in a text become emblems.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Hash))]
 pub(super) enum Naming {
     /// Running text, buttons, previews and notices: every name becomes its emblem.
     Emblems,

@@ -825,32 +825,19 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     route
 }
 
-/// A brief's marks are what the rules authority offers in play across cards 17–22. An
-/// Operation or Special Activity names every card on which a reached position offers a
-/// supported choice taking it (plus optional Profit on card 20 Construct), and keeps card
-/// 17's conditional free Rally grant distinct from ordinary paid Operations. Negative
-/// controls such as Government's inspection-only Assault on card 21 are never marked.
-#[test]
-fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
-    let explored = explore::all_explored().flat_map(|explored| &explored.nodes);
-    let later = later_positions();
-    let later = later.iter().map(|history| history.last().unwrap());
-    let routes = later_card_routes();
-    let mut found_ordinary: BTreeMap<(usize, &str), BTreeSet<u8>> = BTreeMap::new();
-    let mut found_optional: BTreeMap<(usize, &str), BTreeMap<u8, BTreeSet<String>>> =
-        BTreeMap::new();
-    let mut selected = BTreeSet::new();
-    let mut with_base = BTreeSet::new();
-    let mut saw_m26_free_rally = false;
-    let mut saw_card_21_assault_inspection = false;
-    // Where Resources may be transferred or own pieces removed: by whom, on which card.
-    let mut dealings: BTreeMap<&str, BTreeSet<(usize, u8)>> = BTreeMap::new();
+#[derive(Default)]
+struct OfferedSummary {
+    found_ordinary: BTreeMap<(usize, &'static str), BTreeSet<u8>>,
+    found_optional: BTreeMap<(usize, &'static str), BTreeMap<u8, BTreeSet<String>>>,
+    selected: BTreeSet<usize>,
+    with_base: BTreeSet<usize>,
+    saw_m26_free_rally: bool,
+    saw_card_21_assault_inspection: bool,
+    dealings: BTreeMap<&'static str, BTreeSet<(usize, u8)>>,
+}
 
-    for game in explored
-        .map(|node| &node.game)
-        .chain(later)
-        .chain(routes.iter().map(|(_, game)| game))
-    {
+impl OfferedSummary {
+    fn record(&mut self, game: &Game) {
         let seen = game.observe();
         for choice in &seen.choices {
             if seen.current_card == 21
@@ -861,7 +848,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
                     !choice.supported,
                     "Government Assault on Fangio must stay inspection-only"
                 );
-                saw_card_21_assault_inspection = true;
+                self.saw_card_21_assault_inspection = true;
             }
             if !choice.supported {
                 continue;
@@ -871,10 +858,10 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
                 && !choice.action().starts_with("rally:beneficiary:");
             if is_free_rally_action {
                 assert_eq!(choice.owner, M26);
-                saw_m26_free_rally = true;
+                self.saw_m26_free_rally = true;
             } else {
                 for (faction, name) in taken(choice) {
-                    found_ordinary
+                    self.found_ordinary
                         .entry((faction.index(), name))
                         .or_default()
                         .insert(seen.current_card);
@@ -887,7 +874,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
                         .any(|c| c.action() == "syndicate:construct" && c.supported),
                     "Construct without Profit must also be supported alongside Construct with Profit"
                 );
-                found_optional
+                self.found_optional
                     .entry((Syndicate.index(), "Construct"))
                     .or_default()
                     .entry(seen.current_card)
@@ -896,10 +883,10 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
             }
             match choice.action() {
                 "rally:beneficiary:26july" => {
-                    selected.insert(M26.index());
+                    self.selected.insert(M26.index());
                 }
                 "rally:beneficiary:directorio" => {
-                    selected.insert(Directorio.index());
+                    self.selected.insert(Directorio.index());
                 }
                 action @ ("transfer" | "remove") => {
                     let name = if action == "remove" {
@@ -909,7 +896,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
                     };
                     let executing = seen.executing.expect("R 1.5.1, 1.4.1");
                     assert_eq!(choice.owner, executing);
-                    dealings
+                    self.dealings
                         .entry(name)
                         .or_default()
                         .insert((executing.index(), seen.current_card));
@@ -921,11 +908,67 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         if seen.current_card == 17 {
             for group in seen.spaces.iter().flat_map(|space| &space.pieces) {
                 if group.kind == Kind::Base && group.count > 0 {
-                    with_base.insert(group.faction.index());
+                    self.with_base.insert(group.faction.index());
                 }
             }
         }
     }
+
+    fn merge(&mut self, other: Self) {
+        for (key, cards) in other.found_ordinary {
+            self.found_ordinary.entry(key).or_default().extend(cards);
+        }
+        for (key, by_card) in other.found_optional {
+            let entry = self.found_optional.entry(key).or_default();
+            for (card, activities) in by_card {
+                entry.entry(card).or_default().extend(activities);
+            }
+        }
+        self.selected.extend(other.selected);
+        self.with_base.extend(other.with_base);
+        self.saw_m26_free_rally |= other.saw_m26_free_rally;
+        self.saw_card_21_assault_inspection |= other.saw_card_21_assault_inspection;
+        for (name, places) in other.dealings {
+            self.dealings.entry(name).or_default().extend(places);
+        }
+    }
+}
+
+/// A brief's marks are what the rules authority offers in play across cards 17–22. An
+/// Operation or Special Activity names every card on which a reached position offers a
+/// supported choice taking it (plus optional Profit on card 20 Construct), and keeps card
+/// 17's conditional free Rally grant distinct from ordinary paid Operations. Negative
+/// controls such as Government's inspection-only Assault on card 21 are never marked.
+#[test]
+fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
+    let mut summary = OfferedSummary::default();
+    for explored in explore::all_explored() {
+        for chunk in
+            explore::parallel_chunks(&explored.nodes, OfferedSummary::default, |acc, _, node| {
+                acc.record(&node.game);
+            })
+        {
+            summary.merge(chunk);
+        }
+    }
+    let later = later_positions();
+    let routes = later_card_routes();
+    for game in later
+        .iter()
+        .map(|history| history.last().unwrap())
+        .chain(routes.iter().map(|(_, game)| game))
+    {
+        summary.record(game);
+    }
+    let OfferedSummary {
+        found_ordinary,
+        found_optional,
+        selected,
+        with_base,
+        saw_m26_free_rally,
+        saw_card_21_assault_inspection,
+        dealings,
+    } = summary;
 
     assert!(
         saw_m26_free_rally,

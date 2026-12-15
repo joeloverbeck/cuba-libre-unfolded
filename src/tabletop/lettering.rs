@@ -24,7 +24,33 @@
 //! emblem, breaks none of them.
 use super::emblems::{self, Naming, Segment};
 use std::ops::Range;
+#[cfg(test)]
+use std::{cell::RefCell, collections::HashMap, hash::Hash, thread::LocalKey};
 use unfolded_lettering::{Piece, Setting, filled, line};
+
+/// Bounded thread-local memoization for pure text shaping in library tests (`discovery`
+/// measures the same UI labels across ~220k explored positions). Compiled only under
+/// `#[cfg(test)]` so production layout holds no cache.
+#[cfg(test)]
+fn cached<K: Eq + Hash, V: Clone>(
+    cell: &'static LocalKey<RefCell<HashMap<K, V>>>,
+    key: K,
+    build: impl FnOnce() -> V,
+) -> V {
+    const CAP: usize = 4096;
+    if let Some(hit) = cell.with(|cache| cache.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let value = build();
+    cell.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if map.len() >= CAP {
+            map.clear();
+        }
+        map.insert(key, value.clone());
+    });
+    value
+}
 
 /// The Atlas's Lato Regular, Bold and Italic (the rule notes' face, spec #353), which
 /// every text broken here is drawn in. The binary carries the admitted files so that
@@ -37,6 +63,7 @@ const ITALIC: &[u8] = include_bytes!("../../art/atlas/Lato-Italic.ttf");
 
 /// The Lato face a text is set in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(test, derive(Hash))]
 pub(super) enum Face {
     Regular,
     Bold,
@@ -93,10 +120,32 @@ impl Column {
 
     /// [`Column::lines`] measured in `face`.
     pub(super) fn lines_in(self, face: Face, text: &str, seen: &[bool; 4]) -> Vec<String> {
-        let mut seen = *seen;
-        text.split('\n')
-            .flat_map(|paragraph| self.paragraph(face, paragraph, &mut seen))
-            .collect()
+        let compute = || {
+            let mut seen = *seen;
+            text.split('\n')
+                .flat_map(|paragraph| self.paragraph(face, paragraph, &mut seen))
+                .collect()
+        };
+        #[cfg(test)]
+        {
+            type Key = (Face, u32, u32, Naming, [bool; 4], String);
+            thread_local! {
+                static CACHE: RefCell<HashMap<Key, Vec<String>>> = RefCell::new(HashMap::new());
+            }
+            let key = (
+                face,
+                self.size.to_bits(),
+                self.width.to_bits(),
+                self.naming,
+                *seen,
+                text.to_owned(),
+            );
+            cached(&CACHE, key, compute)
+        }
+        #[cfg(not(test))]
+        {
+            compute()
+        }
     }
 
     /// [`Column::width_in`] Lato Regular, with which tests hold broken lines to the
@@ -164,19 +213,49 @@ pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) ->
 /// Breaks `words` at spaces alone (without gluing multi-word card titles or
 /// running-prose units) into lines no wider than `width` in `face` at `size`.
 pub(super) fn broken_plain(face: Face, size: f32, width: f32, words: &str) -> Vec<String> {
-    let setting = face.setting(size);
-    unfolded_lettering::broken(words, |_| width, |line| setting.shaped_width(line, 0.))
+    let compute = || {
+        let setting = face.setting(size);
+        unfolded_lettering::broken(words, |_| width, |line| setting.shaped_width(line, 0.))
+    };
+    #[cfg(test)]
+    {
+        type Key = (Face, u32, u32, String);
+        thread_local! {
+            static CACHE: RefCell<HashMap<Key, Vec<String>>> = RefCell::new(HashMap::new());
+        }
+        let key = (face, size.to_bits(), width.to_bits(), words.to_owned());
+        cached(&CACHE, key, compute)
+    }
+    #[cfg(not(test))]
+    {
+        compute()
+    }
 }
 
 fn measured(face: Face, words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
-    let setting = face.setting(size);
-    emblems::segments_after(words, naming, false, &mut seen.clone())
-        .iter()
-        .map(|segment| match segment {
-            Segment::Words(words) => setting.shaped_width(words, 0.),
-            Segment::Emblem(_) => emblems::HEIGHT * size,
-        })
-        .sum()
+    let compute = || {
+        let setting = face.setting(size);
+        emblems::segments_after(words, naming, false, &mut seen.clone())
+            .iter()
+            .map(|segment| match segment {
+                Segment::Words(words) => setting.shaped_width(words, 0.),
+                Segment::Emblem(_) => emblems::HEIGHT * size,
+            })
+            .sum()
+    };
+    #[cfg(test)]
+    {
+        type Key = (Face, u32, Naming, [bool; 4], String);
+        thread_local! {
+            static CACHE: RefCell<HashMap<Key, f32>> = RefCell::new(HashMap::new());
+        }
+        let key = (face, size.to_bits(), naming, *seen, words.to_owned());
+        cached(&CACHE, key, compute)
+    }
+    #[cfg(not(test))]
+    {
+        compute()
+    }
 }
 
 /// A paragraph's units, the smallest runs of its pieces a line holds: each piece the

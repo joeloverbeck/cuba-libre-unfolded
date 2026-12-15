@@ -6,6 +6,7 @@
 use super::view::{RULES, Rules};
 use crate::{Faction, Group, HeldCash, Kind, Observation, Played, PlayedOn, Standing, State};
 use serde::Serialize;
+use std::sync::LazyLock;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Brief {
@@ -78,10 +79,33 @@ pub struct Action {
     pub played: String,
 }
 
+/// Static per-faction Operation and Special Activity entries: `Played::of` and
+/// `Played::card_17_roles` depend only on the faction and action name, never on the
+/// current match observation.
+fn faction_actions(faction: Faction) -> &'static (Vec<Action>, Vec<Action>) {
+    static ACTIONS_BY_FACTION: LazyLock<[(Vec<Action>, Vec<Action>); 4]> = LazyLock::new(|| {
+        Faction::ALL.map(|f| {
+            let ops = operations(f)
+                .into_iter()
+                .map(|(name, rule, purpose)| Action::new(f, name, rule, purpose, None))
+                .collect();
+            let sas = special_activities(f)
+                .into_iter()
+                .map(|(name, rule, accompanies, purpose)| {
+                    Action::new(f, name, rule, purpose, Some(accompanies))
+                })
+                .collect();
+            (ops, sas)
+        })
+    });
+    &ACTIONS_BY_FACTION[faction.index()]
+}
+
 impl Brief {
     /// What `faction`'s player is told of `seen`.
     pub fn of(seen: &Observation, faction: Faction) -> Self {
         let own = |group: &&Group| group.faction == faction;
+        let (operations, special_activities) = faction_actions(faction);
         Self {
             faction,
             name: faction.name(),
@@ -114,16 +138,8 @@ impl Brief {
                 })
                 .collect(),
             actions: ACTIONS,
-            operations: operations(faction)
-                .into_iter()
-                .map(|(name, rule, purpose)| Action::new(faction, name, rule, purpose, None))
-                .collect(),
-            special_activities: special_activities(faction)
-                .into_iter()
-                .map(|(name, rule, accompanies, purpose)| {
-                    Action::new(faction, name, rule, purpose, Some(accompanies))
-                })
-                .collect(),
+            operations: operations.clone(),
+            special_activities: special_activities.clone(),
             dealings: DEALINGS,
             cash: Cash {
                 rule: CASH,

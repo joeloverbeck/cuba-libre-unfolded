@@ -2190,11 +2190,16 @@ impl Game {
         // No Capability or Momentum is in effect in this build.
         let capabilities: Vec<String> = vec![];
         let momentum: Vec<String> = vec![];
+        let standings = self.standings();
+        let standing_scores: [(Faction, i16, i16); 4] = Faction::ALL.map(|f| {
+            let s = &standings[f.index()];
+            (s.faction, s.score, s.margin)
+        });
         let choices: Vec<Choice> = self
             .choices()
             .into_iter()
             .map(|mut choice| {
-                choice.preview = self.preview(&choice);
+                choice.preview = self.preview_with_scores(&choice, &standing_scores);
                 self.commit_notes(&mut choice);
                 choice
             })
@@ -2308,7 +2313,7 @@ impl Game {
                 .map(|p| p.count as u16)
                 .sum(),
             available_piece_count: self.available.iter().map(|p| p.count as u16).sum(),
-            standings: self.standings(),
+            standings,
             current_card,
             preview_card: self.draw_deck[0],
             played_cards,
@@ -2920,7 +2925,16 @@ impl Game {
     /// The consequences of an irreversible choice, from a copy of the match. Kidnap's
     /// roll is never applied to a copy, so no future die result can show: opening it
     /// and its roll preview the stakes from current Resources instead.
+    #[cfg(test)]
     fn preview(&self, choice: &Choice) -> Option<Preview> {
+        let scores = self.standing_scores();
+        self.preview_with_scores(choice, &scores)
+    }
+    fn preview_with_scores(
+        &self,
+        choice: &Choice,
+        before_scores: &[(Faction, i16, i16); 4],
+    ) -> Option<Preview> {
         if !choice.supported {
             return None;
         }
@@ -2980,9 +2994,14 @@ impl Game {
         for step in steps {
             after.apply(step).ok()?;
         }
-        Some(self.consequences(&after, action))
+        Some(self.consequences(&after, action, before_scores))
     }
-    fn consequences(&self, after: &Game, action: &str) -> Preview {
+    fn consequences(
+        &self,
+        after: &Game,
+        action: &str,
+        before_scores: &[(Faction, i16, i16); 4],
+    ) -> Preview {
         let mut preview = Preview::default();
         for f in Faction::ALL {
             let (from, to) = (self.resources[f.index()], after.resources[f.index()]);
@@ -2999,70 +3018,78 @@ impl Game {
         } else {
             None
         };
+        let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
+            if before == now {
+                continue;
+            }
+            spaces_changed = true;
             let id = || before.id.clone();
-            for f in Faction::ALL {
-                for kind in [
-                    Kind::Troops,
-                    Kind::Police,
-                    Kind::Guerrilla,
-                    Kind::Base,
-                    Kind::Casino,
-                ] {
-                    // March moves groups between spaces. The plan describes that movement
-                    // directly; local count differences are neither returns nor in-place flips.
-                    if Some(f) == marching && kind == Kind::Guerrilla {
-                        continue;
-                    }
-                    let count = |space: &Space, state: Option<State>| -> u8 {
-                        space
-                            .pieces
-                            .iter()
-                            .filter(|p| {
-                                p.faction == f
-                                    && p.kind == kind
-                                    && state.is_none_or(|s| s == p.state)
-                            })
-                            .map(|p| p.count)
-                            .sum()
-                    };
-                    let total = (count(before, None), count(now, None));
-                    let states = [
-                        State::Ordinary,
-                        State::Underground,
-                        State::Active,
-                        State::Open,
-                        State::Closed,
-                    ];
-                    if total.1 < total.0 {
-                        for state in states {
-                            let (was, is) = (count(before, Some(state)), count(now, Some(state)));
-                            if is < was {
-                                preview.removed.push(Returned {
+            if before.pieces != now.pieces {
+                for f in Faction::ALL {
+                    for kind in [
+                        Kind::Troops,
+                        Kind::Police,
+                        Kind::Guerrilla,
+                        Kind::Base,
+                        Kind::Casino,
+                    ] {
+                        // March moves groups between spaces. The plan describes that movement
+                        // directly; local count differences are neither returns nor in-place flips.
+                        if Some(f) == marching && kind == Kind::Guerrilla {
+                            continue;
+                        }
+                        let count = |space: &Space, state: Option<State>| -> u8 {
+                            space
+                                .pieces
+                                .iter()
+                                .filter(|p| {
+                                    p.faction == f
+                                        && p.kind == kind
+                                        && state.is_none_or(|s| s == p.state)
+                                })
+                                .map(|p| p.count)
+                                .sum()
+                        };
+                        let total = (count(before, None), count(now, None));
+                        let states = [
+                            State::Ordinary,
+                            State::Underground,
+                            State::Active,
+                            State::Open,
+                            State::Closed,
+                        ];
+                        if total.1 < total.0 {
+                            for state in states {
+                                let (was, is) =
+                                    (count(before, Some(state)), count(now, Some(state)));
+                                if is < was {
+                                    preview.removed.push(Returned {
+                                        space: id(),
+                                        faction: f,
+                                        kind,
+                                        state,
+                                        count: was - is,
+                                    });
+                                }
+                            }
+                        } else if total.0 == total.1 {
+                            let lost = states
+                                .into_iter()
+                                .find(|&s| count(now, Some(s)) < count(before, Some(s)));
+                            let gained = states
+                                .into_iter()
+                                .find(|&s| count(now, Some(s)) > count(before, Some(s)));
+                            if let (Some(from), Some(to)) = (lost, gained) {
+                                preview.flips.push(Flip {
                                     space: id(),
                                     faction: f,
                                     kind,
-                                    state,
-                                    count: was - is,
+                                    from,
+                                    to,
+                                    count: count(before, Some(from)) - count(now, Some(from)),
                                 });
                             }
-                        }
-                    } else if total.0 == total.1 {
-                        let lost = states
-                            .into_iter()
-                            .find(|&s| count(now, Some(s)) < count(before, Some(s)));
-                        let gained = states
-                            .into_iter()
-                            .find(|&s| count(now, Some(s)) > count(before, Some(s)));
-                        if let (Some(from), Some(to)) = (lost, gained) {
-                            preview.flips.push(Flip {
-                                space: id(),
-                                faction: f,
-                                kind,
-                                from,
-                                to,
-                                count: count(before, Some(from)) - count(now, Some(from)),
-                            });
                         }
                     }
                 }
@@ -3090,15 +3117,22 @@ impl Game {
                 });
             }
         }
-        for (was, is) in self.standings().into_iter().zip(after.standings()) {
-            if (was.score, was.margin) != (is.score, is.margin) {
-                preview.standings.push(StandingChange {
-                    faction: was.faction,
-                    score_from: was.score,
-                    score_to: is.score,
-                    margin_from: was.margin,
-                    margin_to: is.margin,
-                });
+        if spaces_changed
+            || self.resources[Faction::Syndicate.index()]
+                != after.resources[Faction::Syndicate.index()]
+        {
+            for (&(faction, score_from, margin_from), (_, score_to, margin_to)) in
+                before_scores.iter().zip(after.standing_scores())
+            {
+                if (score_from, margin_from) != (score_to, margin_to) {
+                    preview.standings.push(StandingChange {
+                        faction,
+                        score_from,
+                        score_to,
+                        margin_from,
+                        margin_to,
+                    });
+                }
             }
         }
         self.project_sequence(after, &mut preview);
@@ -3867,50 +3901,85 @@ impl Game {
                 Some(Transfer::Selecting) => false,
             }
     }
+    /// One faction's R 7.2/7.3 victory score and margin, optionally recording its
+    /// contribution strings so `standings` and `standing_scores` share one authority.
+    fn faction_score_and_margin(
+        &self,
+        f: Faction,
+        mut contributions: Option<&mut Vec<String>>,
+    ) -> (i16, i16) {
+        let mut score = 0i16;
+        for s in &self.spaces {
+            let opinion = s.opinion_contribution();
+            let (multiplier, value) = match f {
+                Faction::Government => (opinion.support_multiplier, opinion.support),
+                Faction::M26 => (opinion.opposition_multiplier, opinion.opposition),
+                Faction::Directorio => {
+                    if s.control() == Some(f) {
+                        (1, i16::from(s.population))
+                    } else {
+                        (0, 0)
+                    }
+                }
+                Faction::Syndicate => (0, 0),
+            };
+            if value > 0 {
+                score += value;
+                if let Some(lines) = contributions.as_deref_mut() {
+                    lines.push(format!(
+                        "{}: {} × {} = {}",
+                        s.name, s.population, multiplier, value
+                    ));
+                }
+            }
+            for p in &s.pieces {
+                if p.faction == f
+                    && ((matches!(f, Faction::M26 | Faction::Directorio) && p.kind == Kind::Base)
+                        || (f == Faction::Syndicate
+                            && p.kind == Kind::Casino
+                            && p.state == State::Open))
+                {
+                    score += i16::from(p.count);
+                    if let Some(lines) = contributions.as_deref_mut() {
+                        lines.push(format!(
+                            "{}: {} {:?} = {}",
+                            s.name, p.count, p.kind, p.count
+                        ));
+                    }
+                }
+            }
+        }
+        let margin = match f {
+            Faction::Government => score - 18,
+            Faction::M26 => score - 15,
+            Faction::Directorio => score - 9,
+            Faction::Syndicate => {
+                let resources = i16::from(self.resources[Faction::Syndicate.index()]);
+                if let Some(lines) = contributions {
+                    lines.push(format!("Resources: {resources}"));
+                }
+                (score - 7).min(resources - 30)
+            }
+        };
+        (score, margin)
+    }
+
+    /// Numeric `(faction, score, margin)` for each faction without formatting
+    /// contribution strings, used by preview diffs.
+    fn standing_scores(&self) -> [(Faction, i16, i16); 4] {
+        Faction::ALL.map(|f| {
+            let (score, margin) = self.faction_score_and_margin(f, None);
+            (f, score, margin)
+        })
+    }
+
     pub fn standings(&self) -> Vec<Standing> {
         Faction::ALL
             .into_iter()
             .map(|f| {
-                let mut score = 0;
                 let mut contributions = vec![];
-                for s in &self.spaces {
-                    let opinion = s.opinion_contribution();
-                    let (multiplier, value) = match f {
-                        Faction::Government => (opinion.support_multiplier, opinion.support),
-                        Faction::M26 => (opinion.opposition_multiplier, opinion.opposition),
-                        Faction::Directorio => {
-                            if s.control() == Some(f) {
-                                (1, i16::from(s.population))
-                            } else {
-                                (0, 0)
-                            }
-                        }
-                        Faction::Syndicate => (0, 0),
-                    };
-                    if value > 0 {
-                        score += value;
-                        contributions.push(format!(
-                            "{}: {} × {} = {}",
-                            s.name, s.population, multiplier, value
-                        ));
-                    }
-                    for p in &s.pieces {
-                        if p.faction == f
-                            && ((matches!(f, Faction::M26 | Faction::Directorio)
-                                && p.kind == Kind::Base)
-                                || (f == Faction::Syndicate
-                                    && p.kind == Kind::Casino
-                                    && p.state == State::Open))
-                        {
-                            score += p.count as i16;
-                            contributions.push(format!(
-                                "{}: {} {:?} = {}",
-                                s.name, p.count, p.kind, p.count
-                            ));
-                        }
-                    }
-                }
-                let (threshold, margin, extra) = match f {
+                let (score, margin) = self.faction_score_and_margin(f, Some(&mut contributions));
+                let (threshold, extra) = match f {
                     Faction::Government => {
                         let cities = self
                             .spaces
@@ -3919,7 +3988,6 @@ impl Game {
                             .count();
                         (
                             "Support >18 and all Cities at Active Support".into(),
-                            score - 18,
                             format!(
                                 "Active Support cities {cities}/3 ({})",
                                 if cities == 3 { "met" } else { "not met" }
@@ -3928,20 +3996,16 @@ impl Game {
                     }
                     Faction::M26 => (
                         "Opposition + Bases >15".into(),
-                        score - 15,
                         "Opposition plus Bases".into(),
                     ),
                     Faction::Directorio => (
                         "Controlled population + Bases >9".into(),
-                        score - 9,
                         "Controlled population plus Bases".into(),
                     ),
                     Faction::Syndicate => {
-                        let resources = self.resources[Faction::Syndicate.index()] as i16;
-                        contributions.push(format!("Resources: {resources}"));
+                        let resources = i16::from(self.resources[Faction::Syndicate.index()]);
                         (
                             "Open Casinos >7 AND Resources >30".into(),
-                            (score - 7).min(resources - 30),
                             format!("Resources {resources}/>30 (not met)"),
                         )
                     }

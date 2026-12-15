@@ -11,7 +11,7 @@
 //! remedies' wording; the states explored are `support/explore.rs`'s. A disabled
 //! choice is judged where that path's one transfer is still unused.
 use crate::explore::{
-    Action, Explored, Node, action, choose, explored, parallel, predecessors, reaching,
+    Action, Explored, Node, action, explored, parallel, parallel_chunks, predecessors, reaching,
 };
 use cuba_libre_unfolded::{Choice, Faction, Game, TransferChoice};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -55,13 +55,34 @@ fn every_disabled_choice_s_remedies_are_exactly_what_this_task_allows() {
     }
 }
 
-/// Whether `wanted`, as an explored action, is supported in `game`: Kidnap's listing
-/// at the action choice (`terror:kidnap`) counts as Kidnap.
-fn action_supported(game: &Game, wanted: &Action) -> bool {
+/// Submits `wanted` if it is currently supported, observing once.
+fn try_choose(game: &mut Game, wanted: &str) -> bool {
+    let view = game.observe();
+    let Some(choice) = view
+        .choices
+        .iter()
+        .find(|c| c.supported && c.action() == wanted)
+    else {
+        return false;
+    };
+    game.submit(choice.owner, view.revision, &choice.id)
+        .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
+    true
+}
+
+/// Submits the supported choice `wanted`, panicking if it is absent or unsupported.
+fn choose_supported(game: &mut Game, wanted: &str) {
+    assert!(try_choose(game, wanted), "{wanted}: not offered");
+}
+
+/// Supported choices in `game`, mapped to explored actions.
+fn supported_actions(game: &Game) -> HashSet<Action> {
     game.observe()
         .choices
         .iter()
-        .any(|c| c.supported && action(c) == *wanted)
+        .filter(|c| c.supported)
+        .map(action)
+        .collect()
 }
 
 /// Whether a supported choice with exactly this action, as its id names it, is
@@ -94,12 +115,23 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         "Remove the remaining Government cubes" | "Remove the 26July Guerrilla" => {
             let mut resolving = game.clone();
             let mut removals = vec![];
-            while let Some(action) = ["attack:police", "attack:troop", "attack:guerrilla"]
-                .into_iter()
-                .find(|action| choice_offered(&resolving, action))
-            {
-                choose(&mut resolving, action);
-                removals.push(action.into());
+            loop {
+                let view = resolving.observe();
+                let Some(choice) = ["attack:police", "attack:troop", "attack:guerrilla"]
+                    .into_iter()
+                    .find_map(|wanted| {
+                        view.choices
+                            .iter()
+                            .find(|c| c.supported && c.action() == wanted)
+                    })
+                else {
+                    break;
+                };
+                let act = choice.action().to_owned();
+                resolving
+                    .submit(choice.owner, view.revision, &choice.id)
+                    .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
+                removals.push(act);
             }
             vec![removals]
         }
@@ -110,7 +142,7 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 ("attack", "attack:santiago")
             };
             let mut opened = game.clone();
-            choose(&mut opened, open);
+            choose_supported(&mut opened, open);
             let funding = if choice_offered(&opened, pay) {
                 vec![vec![]]
             } else {
@@ -142,12 +174,12 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             };
             for origin in at(game, "march:origin:") {
                 let mut from = game.clone();
-                choose(&mut from, &origin);
+                choose_supported(&mut from, &origin);
                 for destination in at(&from, "march:destination:") {
                     let mut to = from.clone();
-                    choose(&mut to, &destination);
+                    choose_supported(&mut to, &destination);
                     let group = at(&to, "march:group:").pop().unwrap();
-                    choose(&mut to, &group);
+                    choose_supported(&mut to, &group);
                     if choice_offered(&to, "march:finish") {
                         return vec![vec![origin, destination, group]];
                     }
@@ -159,7 +191,7 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         "Choose March" => vec![vec!["march".into()]],
         "Choose Rally and fund its first space" => {
             let mut opened = game.clone();
-            choose(&mut opened, "rally");
+            choose_supported(&mut opened, "rally");
             if choice_offered(&opened, "infiltrate") {
                 vec![vec!["rally".into()]]
             } else {
@@ -202,10 +234,9 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 .map(|mut funded| {
                     let mut after = game.clone();
                     for decision in &funded {
-                        if !choice_offered(&after, decision) {
+                        if !try_choose(&mut after, decision) {
                             return funded;
                         }
-                        choose(&mut after, decision);
                     }
                     if let Some(first) = after.observe().choices.into_iter().find(|c| pays(c)) {
                         funded.extend(steps_for(&first));
@@ -241,7 +272,7 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                     .flat_map(|done: Vec<String>| {
                         let mut after = game.clone();
                         for decision in &done {
-                            choose(&mut after, decision);
+                            choose_supported(&mut after, decision);
                         }
                         offered_with(&after, "profit:close:")
                             .into_iter()
@@ -284,10 +315,9 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                             .filter_map(|mut decisions| {
                                 let mut after = game.clone();
                                 for decision in &decisions {
-                                    if !choice_offered(&after, decision) {
+                                    if !try_choose(&mut after, decision) {
                                         return None;
                                     }
-                                    choose(&mut after, decision);
                                 }
                                 choice_offered(&after, target.action()).then(|| {
                                     decisions.push(target.action().to_owned());
@@ -323,10 +353,9 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 .filter_map(|mut decisions| {
                     let mut after = game.clone();
                     for decision in &decisions {
-                        if !choice_offered(&after, decision) {
+                        if !try_choose(&mut after, decision) {
                             return None;
                         }
-                        choose(&mut after, decision);
                     }
                     decisions.push(spaces(&after).into_iter().next()?);
                     Some(decisions)
@@ -334,16 +363,15 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 .collect()
         }
         "Request a Resource transfer" => {
-            if !choice_offered(game, "transfer") {
+            let mut opened = game.clone();
+            if !try_choose(&mut opened, "transfer") {
                 return vec![];
             }
-            let mut opened = game.clone();
-            choose(&mut opened, "transfer");
+            let view = opened.observe();
             [Faction::Government, Faction::Directorio, Faction::Syndicate]
                 .into_iter()
                 .filter_map(|giver| {
-                    let limit = opened
-                        .observe()
+                    let limit = view
                         .choices
                         .iter()
                         .filter_map(|c| match c.transfer()? {
@@ -374,70 +402,179 @@ fn offered_with(game: &Game, prefix: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Whether some performance of `remedy` makes `wanted` supported, each decision
-/// offered when it is made.
-fn performs(game: &Game, wanted: &Action, remedy: &str) -> bool {
-    performances(game, remedy).into_iter().any(|decisions| {
-        let mut after = game.clone();
-        for decision in &decisions {
-            if !choice_offered(&after, decision) {
-                return false;
-            }
-            choose(&mut after, decision);
-        }
-        action_supported(&after, wanted)
-    })
+/// Lazily evaluated performance outcomes for one base remedy from a fixed `Game`,
+/// shared across disabled choices on the same node that name the same remedy.
+struct LazyBase {
+    sequences: Vec<Vec<String>>,
+    outcomes: Vec<Option<HashSet<Action>>>,
 }
 
-/// Whether `remedy`, named in `game`, makes `wanted` available at the time it states.
-/// A remedy without timing must start now. One timed "once {giver} has decided" is
-/// named while a request awaits that giver: it cannot start before the decision,
-/// and works after each decision the giver may make (decline, nothing or its limit).
-fn works(game: &Game, wanted: &Action, remedy: &str) -> Result<(), String> {
-    let (base, giver) = timing(remedy);
-    let Some(giver) = giver else {
-        return if performs(game, wanted, base) {
-            Ok(())
-        } else {
-            Err("does not make it available from here, now".into())
+impl LazyBase {
+    fn new(game: &Game, base: &str) -> Self {
+        Self {
+            sequences: performances(game, base),
+            outcomes: vec![],
+        }
+    }
+
+    fn performs(&mut self, game: &Game, wanted: &Action) -> bool {
+        if self
+            .outcomes
+            .iter()
+            .flatten()
+            .any(|supported| supported.contains(wanted))
+        {
+            return true;
+        }
+        while self.outcomes.len() < self.sequences.len() {
+            let decisions = &self.sequences[self.outcomes.len()];
+            let mut after = game.clone();
+            let ok = decisions
+                .iter()
+                .all(|decision| try_choose(&mut after, decision));
+            if ok {
+                let supported = supported_actions(&after);
+                let matched = supported.contains(wanted);
+                self.outcomes.push(Some(supported));
+                if matched {
+                    return true;
+                }
+            } else {
+                self.outcomes.push(None);
+            }
+        }
+        false
+    }
+}
+
+struct RemedyCache {
+    game: Game,
+    bases: HashMap<String, LazyBase>,
+}
+
+impl RemedyCache {
+    fn new(game: Game) -> Self {
+        Self {
+            game,
+            bases: HashMap::new(),
+        }
+    }
+
+    fn performs(&mut self, wanted: &Action, base: &str) -> bool {
+        let entry = match self.bases.get_mut(base) {
+            Some(entry) => entry,
+            None => {
+                let built = LazyBase::new(&self.game, base);
+                self.bases.entry(base.to_owned()).or_insert(built)
+            }
         };
-    };
-    let view = game.observe();
-    match view.transfer {
-        Some(cuba_libre_unfolded::Transfer::Authorizing { giver: g, .. }) if g.name() == giver => {}
-        _ => {
+        entry.performs(&self.game, wanted)
+    }
+}
+
+struct TimedDecision {
+    decision: String,
+    after: Option<RemedyCache>,
+}
+
+struct TimedState {
+    awaiting: Option<Faction>,
+    decisions: Vec<TimedDecision>,
+}
+
+/// Per-node cache of remedy executions, so several disabled choices on one node naming
+/// the same remedy reuse its performance sequences, giver decisions, and resulting
+/// supported sets without weakening any check.
+struct NodeRemedyCache {
+    now: RemedyCache,
+    timed: Option<TimedState>,
+}
+
+impl NodeRemedyCache {
+    fn new(game: &Game) -> Self {
+        Self {
+            now: RemedyCache::new(game.clone()),
+            timed: None,
+        }
+    }
+
+    fn timed_state(&mut self) -> &mut TimedState {
+        let game = &self.now.game;
+        self.timed.get_or_insert_with(|| {
+            let view = game.observe();
+            let awaiting = match view.transfer {
+                Some(cuba_libre_unfolded::Transfer::Authorizing { giver, .. }) => Some(giver),
+                _ => None,
+            };
+            let mut decisions = vec![];
+            if awaiting.is_some() {
+                let mut names = vec!["decline".to_owned()];
+                names.extend(
+                    view.choices
+                        .iter()
+                        .filter_map(|c| match c.transfer()? {
+                            TransferChoice::Authorize { amount } => Some(amount),
+                            _ => None,
+                        })
+                        .filter(|&n| {
+                            n == 0 || Some(n) == view.transfer_terms.first().map(|t| t.limit)
+                        })
+                        .map(|n| format!("authorize:{n}")),
+                );
+                for decision in names {
+                    let mut decided = game.clone();
+                    let after =
+                        try_choose(&mut decided, &decision).then(|| RemedyCache::new(decided));
+                    decisions.push(TimedDecision { decision, after });
+                }
+            }
+            TimedState {
+                awaiting,
+                decisions,
+            }
+        })
+    }
+
+    /// Whether `remedy`, named in this node's game, makes `wanted` available at the time
+    /// it states. A remedy without timing must start now. One timed "once {giver} has
+    /// decided" is named while a request awaits that giver: it cannot start before the
+    /// decision, and works after each decision the giver may make (decline, nothing or
+    /// its limit).
+    fn works(&mut self, wanted: &Action, remedy: &str) -> Result<(), String> {
+        let (base, giver) = timing(remedy);
+        let Some(giver) = giver else {
+            return if self.now.performs(wanted, base) {
+                Ok(())
+            } else {
+                Err("does not make it available from here, now".into())
+            };
+        };
+        if !self
+            .timed_state()
+            .awaiting
+            .is_some_and(|g| g.name() == giver)
+        {
             return Err(format!(
                 "names {giver}'s decision, but no request awaits {giver}"
             ));
         }
-    }
-    if performs(game, wanted, base) {
-        return Err(format!("can start before {giver} has decided"));
-    }
-    let mut decisions = vec!["decline".to_owned()];
-    decisions.extend(
-        view.choices
-            .iter()
-            .filter_map(|c| match c.transfer()? {
-                TransferChoice::Authorize { amount } => Some(amount),
-                _ => None,
-            })
-            .filter(|&n| n == 0 || Some(n) == view.transfer_terms.first().map(|t| t.limit))
-            .map(|n| format!("authorize:{n}")),
-    );
-    for decision in decisions {
-        let mut decided = game.clone();
-        if !choice_offered(&decided, &decision) {
-            return Err(format!("{giver} cannot {decision}"));
+        if self.now.performs(wanted, base) {
+            return Err(format!("can start before {giver} has decided"));
         }
-        choose(&mut decided, &decision);
-        if !performs(&decided, wanted, base) {
-            return Err(format!(
-                "does not make it available after {giver}'s {decision}"
-            ));
+        let timed = self.timed_state();
+        for entry in &mut timed.decisions {
+            let Some(after) = &mut entry.after else {
+                return Err(format!("{giver} cannot {}", entry.decision));
+            };
+            if !after.performs(wanted, base) {
+                return Err(format!(
+                    "does not make it available after {giver}'s {}",
+                    entry.decision
+                ));
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Story 53's depth: not only does some remedy exist, each remedy a hint names works
@@ -448,24 +585,45 @@ fn works(game: &Game, wanted: &Action, remedy: &str) -> Result<(), String> {
 fn every_named_remedy_makes_its_choice_available() {
     let mut timed = BTreeSet::new();
     for Explored { start, nodes } in explored() {
-        let tried = parallel(nodes, |_, node| {
-            let mut tried = vec![];
-            for (wanted, label, remedies) in &node.disabled {
-                for remedy in remedies {
-                    let giver = timing(remedy).1.map(str::to_owned);
-                    let failure = works(&node.game, wanted, remedy).err().map(|why| {
-                        let (owner, name) = wanted;
-                        format!("{}: {label} ({name}): {remedy:?} {why}", owner.name())
-                    });
-                    tried.push((giver, failure));
+        let chunks = parallel_chunks(
+            nodes,
+            || (0usize, BTreeSet::<String>::new(), BTreeSet::<String>::new()),
+            |(count, chunk_timed, chunk_failed), _, node| {
+                if node
+                    .disabled
+                    .iter()
+                    .all(|(_, _, remedies)| remedies.is_empty())
+                {
+                    return;
                 }
-            }
-            tried
-        });
-        let tried: Vec<_> = tried.into_iter().flatten().collect();
-        assert!(!tried.is_empty(), "{start}: no remedy was named");
-        timed.extend(tried.iter().filter_map(|(giver, _)| giver.clone()));
-        let failed: BTreeSet<_> = tried.into_iter().filter_map(|(_, why)| why).collect();
+                let mut cache = NodeRemedyCache::new(&node.game);
+                for (wanted, label, remedies) in &node.disabled {
+                    for remedy in remedies {
+                        *count += 1;
+                        if let Some(giver) = timing(remedy).1
+                            && !chunk_timed.contains(giver)
+                        {
+                            chunk_timed.insert(giver.to_owned());
+                        }
+                        if let Err(why) = cache.works(wanted, remedy) {
+                            let (owner, name) = wanted;
+                            chunk_failed.insert(format!(
+                                "{}: {label} ({name}): {remedy:?} {why}",
+                                owner.name()
+                            ));
+                        }
+                    }
+                }
+            },
+        );
+        let mut total = 0usize;
+        let mut failed = BTreeSet::new();
+        for (count, chunk_timed, chunk_failed) in chunks {
+            total += count;
+            timed.extend(chunk_timed);
+            failed.extend(chunk_failed);
+        }
+        assert!(total > 0, "{start}: no remedy was named");
         assert!(
             failed.is_empty(),
             "{start}:\n{}",

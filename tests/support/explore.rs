@@ -60,7 +60,10 @@ use super::{Attack, Choice, Faction, Game, Observation, Operation, TransferChoic
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
 };
 
@@ -69,7 +72,12 @@ use std::{
 type StateId = ([u8; 32], bool);
 
 fn state_id(game: &Game, transferred: bool) -> StateId {
-    (Sha256::digest(key(game)).into(), transferred)
+    (state_digest(game), transferred)
+}
+
+/// The SHA-256 digest of `game`'s current decision without its revision.
+pub fn state_digest(game: &Game) -> [u8; 32] {
+    Sha256::digest(key(game)).into()
 }
 
 /// The current decision without its revision. Reopening and cancelling a side
@@ -85,26 +93,59 @@ pub fn key(game: &Game) -> String {
 }
 
 /// `work` on every item, shared among this machine's CPUs: the results in item order.
+/// Delegates to [`parallel_chunks`] for dynamic load balance across uneven per-item costs.
 pub fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Vec<R> {
-    let threads = thread::available_parallelism().map_or(1, usize::from);
-    let share = items.len().div_ceil(threads).max(1);
+    let parts = parallel_chunks(items, Vec::new, |out, i, item| out.push((i, work(i, item))));
+    let mut ordered: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
+    for part in parts {
+        for (i, value) in part {
+            ordered[i] = Some(value);
+        }
+    }
+    ordered.into_iter().map(Option::unwrap).collect()
+}
+
+/// Folds `work` over every item, shared among this machine's CPUs: one accumulator per
+/// worker, claiming small batches dynamically for load balance. Use this instead of
+/// `parallel` when each item would otherwise allocate a set or vector that only gets
+/// merged afterward.
+pub fn parallel_chunks<T: Sync, A: Send>(
+    items: &[T],
+    init: impl Fn() -> A + Sync,
+    work: impl Fn(&mut A, usize, &T) + Sync,
+) -> Vec<A> {
+    if items.is_empty() {
+        return vec![];
+    }
+    let threads = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(items.len());
+    let stride = (items.len() / (threads * 8)).clamp(1, 128);
+    let next = AtomicUsize::new(0);
+    let init = &init;
     let work = &work;
     thread::scope(|scope| {
-        let running: Vec<_> = items
-            .chunks(share)
-            .enumerate()
-            .map(|(nth, chunk)| {
-                scope.spawn(move || -> Vec<R> {
-                    (nth * share..)
-                        .zip(chunk)
-                        .map(|(i, item)| work(i, item))
-                        .collect()
+        let running: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut acc = init();
+                    loop {
+                        let start = next.fetch_add(stride, Ordering::Relaxed);
+                        if start >= items.len() {
+                            break;
+                        }
+                        let end = (start + stride).min(items.len());
+                        for (i, item) in (start..end).zip(&items[start..end]) {
+                            work(&mut acc, i, item);
+                        }
+                    }
+                    acc
                 })
             })
             .collect();
         running
             .into_iter()
-            .flat_map(|thread| {
+            .map(|thread| {
                 thread
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
@@ -405,6 +446,8 @@ pub fn transfers(choice: &Choice) -> bool {
 
 pub struct Node {
     pub game: Game,
+    pub current_card: u8,
+    pub executing: Option<Faction>,
     /// The disabled choices here: (action, label, remedies).
     pub disabled: Vec<(Action, String, Vec<String>)>,
     pub supported: HashSet<Action>,
@@ -442,9 +485,11 @@ fn explore(start: Game) -> Vec<Node> {
                 .filter(|c| c.supported)
                 .map(action)
                 .collect();
+            let current_card = view.current_card;
+            let executing = view.executing;
             let mut next = vec![];
-            if view.current_card == 18 {
-                return (disabled, supported, next);
+            if current_card == 18 {
+                return (current_card, executing, disabled, supported, next);
             }
             for choice in followed(&view.choices) {
                 if !starts_during_event
@@ -497,9 +542,11 @@ fn explore(start: Game) -> Vec<Node> {
                     None => Next::Found(id, Box::new(after)),
                 });
             }
-            (disabled, supported, next)
+            (current_card, executing, disabled, supported, next)
         });
-        for ((game, transferred), (disabled, supported, next)) in batch.into_iter().zip(expanded) {
+        for ((game, transferred), (current_card, executing, disabled, supported, next)) in
+            batch.into_iter().zip(expanded)
+        {
             let next = next
                 .into_iter()
                 .map(|next| match next {
@@ -515,6 +562,8 @@ fn explore(start: Game) -> Vec<Node> {
                 .collect();
             nodes.push(Node {
                 game,
+                current_card,
+                executing,
                 disabled,
                 supported,
                 next,
