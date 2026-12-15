@@ -41,7 +41,7 @@ gh pr view "$pr" --json body |
   jq -e --rawfile expected "$body_file" '.body == $expected'
 ```
 
-When `gh` runs unchained outside a sandbox—or whenever `gh ... --json` output will be piped into `jq`—write the raw JSON response to a file without `--jq` and run `jq` locally ([#607](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/607)). Redirecting stdout to a file also suppresses PTY spinner bytes that can break JSON parsing:
+When `gh` runs unchained outside a sandbox—or in a PTY where `gh ... --json` stdout will be captured and later parsed with `jq`—write the raw JSON response to a file without `--jq` and run `jq` locally ([#607](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/607), [#611](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/611)); redirecting stdout to a file also suppresses PTY spinner bytes:
 
 ```bash
 gh api "repos/joeloverbeck/cuba-libre-unfolded/issues/comments/$comment_id" > "$tmp_json"

@@ -203,5 +203,22 @@ else
   record "invalid --max-matches exits 2" 0 "exit $rc"
 fi
 
+# 11. --max-matches 0 is unlimited and leading zeros (e.g. 08) parse as base-10, not octal.
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 0 --private-log "$private_log" 'cap_line' 2>&1)
+rc=$?
+if ((rc == 0)) && [[ $out == *"cap_line 4"* && $out != *"more match(es) omitted"* ]]; then
+  record "--max-matches 0 shows all matches without omitting" 1 ""
+else
+  record "--max-matches 0 shows all matches without omitting" 0 "exit $rc"
+fi
+
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 08 --private-log "$private_log" 'cap_line' 2>&1)
+rc=$?
+if ((rc == 0)) && [[ $out == *"cap_line 4"* ]]; then
+  record "--max-matches 08 parses as decimal" 1 ""
+else
+  record "--max-matches 08 parses as decimal" 0 "exit $rc"
+fi
+
 printf 'inspect-siblings cases: %d/%d passed\n' "$pass" "$total"
 ((pass == total))

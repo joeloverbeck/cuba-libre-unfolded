@@ -3,86 +3,16 @@
 # behavior with CPU-only fixtures. Pass optional fixture names to run a subset
 # (`--list` prints all names; no arguments runs every fixture).
 set -euEo pipefail
-trap 'rc=$?; printf "check-native-fixtures: FAILED (exit %d) at line %d in %s: %s\n" "$rc" "$LINENO" "${FUNCNAME[0]:-main}" "$BASH_COMMAND" >&2' ERR
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-
-all_fixtures=(
-  check_native_inputs
-  check_native_scope
-  check_heavy_sccache
-  check_heavy_clean
-  check_heavy_competing_truncation
-  check_native_changed
-  check_native_shards
-  check_detached_wait
-  check_native_composition
-  check_native_compare
-  check_check_inputs
-  check_check_reuse
-)
-
-usage() {
-  cat <<'EOF'
-Usage: scripts/check-native-fixtures [--list | -h | --help | FIXTURE ...]
-
-Runs CPU-only fixture checks. With no arguments, runs every fixture.
-Pass one or more fixture names (see --list) to run only those fixtures.
-EOF
-}
-
-selected_fixtures=()
-while (($#)); do
-  case $1 in
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    --list)
-      if ((${#selected_fixtures[@]} > 0 || $# > 1)); then
-        echo 'check-native-fixtures: --list takes no other arguments' >&2
-        exit 2
-      fi
-      printf '%s\n' "${all_fixtures[@]}"
-      exit 0
-      ;;
-    -*)
-      printf 'check-native-fixtures: unknown option: %s\n' "$1" >&2
-      usage >&2
-      exit 2
-      ;;
-    *)
-      known=false
-      for f in "${all_fixtures[@]}"; do
-        if [[ $f == "$1" ]]; then
-          known=true
-          break
-        fi
-      done
-      if ! "$known"; then
-        printf 'check-native-fixtures: unknown fixture: %s (run --list to see names)\n' "$1" >&2
-        exit 2
-      fi
-      selected_fixtures+=("$1")
-      ;;
-  esac
-  shift
-done
-
-run_fixture() {
-  local name=$1 summary=$2 f
-  if ((${#selected_fixtures[@]} > 0)); then
-    local wanted=false
-    for f in "${selected_fixtures[@]}"; do
-      if [[ $f == "$name" ]]; then
-        wanted=true
-        break
-      fi
-    done
-    "$wanted" || return 0
+err_trap() {
+  local rc=$1 line=$2 fn=$3 cmd=$4
+  if ((BASH_SUBSHELL == 0)) && [[ $cmd == '( '* ]]; then
+    printf 'check-native-fixtures: %s failed (exit %d)\n' "$fn" "$rc" >&2
+    return 0
   fi
-  "$name"
-  printf '%s\n' "$summary"
+  printf 'check-native-fixtures: FAILED (exit %d) at line %d in %s: %s\n' "$rc" "$line" "$fn" "$cmd" >&2
 }
+trap 'err_trap $? $LINENO "${FUNCNAME[0]:-main}" "$BASH_COMMAND"' ERR
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 check_native_inputs() (
   local scratch fixture hash asset_hash launcher_hash manifest_hash launcher record
@@ -257,7 +187,7 @@ CARGO
   git -C "$fixture" checkout --quiet -- tools/Cargo.toml
   expect_fingerprint "$manifest_hash"
 )
-run_fixture check_native_inputs 'native inputs: check and observer edits preserve the hash, real inputs invalidate it'
+
 
 # Outside a heavy scope the runner reruns itself through scripts/heavy before Cargo starts,
 # `--help` and `--list` included. `--inputs` answers in place.
@@ -303,7 +233,7 @@ BASH
     fi
   done
 )
-run_fixture check_native_scope 'native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
+
 
 # An sccache daemon configured in Cargo (`build.rustc-wrapper` + `[env]` `SCCACHE_*`,
 # including `relative = true`) starts outside `scripts/heavy`'s systemd scope without
@@ -503,7 +433,7 @@ BASH
     return 1
   fi
 )
-run_fixture check_heavy_sccache 'heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
+
 
 # A target last used from another checkout loses the builds of each package that checkout's
 # workspace has: `cuba-dev` only where `tools/Cargo.toml` exists, so `scripts/heavy` still
@@ -548,7 +478,7 @@ BASH
   expected='clean --quiet --locked -p cuba-libre-unfolded -p cuba-dev'
   heavy_in_fixture "$expected"
 )
-run_fixture check_heavy_clean 'heavy clean: an unstamped target loses only the packages its checkout has'
+
 
 # Competing `rustc` invocations carry tens of kilobytes of `-L dependency=` and `--extern`
 # flags; `scripts/heavy` caps each reported command line so memory-scope diagnostics stay
@@ -603,7 +533,7 @@ BASH
     return 1
   fi
 )
-run_fixture check_heavy_competing_truncation 'heavy competing build: long rustc command lines are capped in scope diagnostics'
+
 
 # `--changed-since` hands the runner's listings and the changed paths to `cuba-dev
 # native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a
@@ -746,7 +676,7 @@ CARGO
     ((status == 2)) || fail "'$request' was not refused as a usage error (exit $status)"
   done
 )
-run_fixture check_native_changed 'native changed: --changed-since lists both binaries'"'"' regressions and runs exactly those, alone'
+
 
 reject_false_pass() {
   local expected=$1 log=$2 case_name=$3
@@ -1093,7 +1023,7 @@ BASH
     esac
   done
 )
-run_fixture check_native_shards 'native shards: worker selection, launch conditions, tmpfs and low-disk refusal, retained failure evidence and false-pass detection'
+
 
 check_detached_wait() (
   local fixture native_run check_run gate service_pid waiter_pid status
@@ -1225,7 +1155,7 @@ BASH
   [[ $status == 7 ]]
   grep -q '^scripts/heavy: memory scope 6G/7G: .*fixture$' "$fixture/observed"
 )
-run_fixture check_detached_wait 'detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation'
+
 
 check_native_composition() (
   local scratch root
@@ -1261,7 +1191,7 @@ check_native_composition() (
     return 1
   fi
 )
-run_fixture check_native_composition 'native composition: one row per evidence root, each record counted once by its operation'
+
 
 check_native_compare() (
   local scratch
@@ -1341,7 +1271,7 @@ check_native_compare() (
     return 1
   fi
 )
-run_fixture check_native_compare 'native compare: run conditions, differing settings, selector joins and duplicate passes'
+
 
 check_check_inputs() (
   local scratch fixture bin hash hash2 path orig
@@ -1578,19 +1508,7 @@ SH
   hash2=$(read_hash env FAKE_FIGCRAFT_VERSION=0.9.1)
   [[ $hash2 != "$hash_fig" ]] || { echo 'check inputs fixture: figcraft-cli version change ignored' >&2; return 1; }
   expect_unavailable 'broken figcraft-cli --version' env FAKE_FIGCRAFT_FAIL=1
-
-  # Verify check-native-fixtures CLI filtering (--list and unknown fixture exit 2).
-  scripts/check-native-fixtures --list > "$scratch/list"
-  grep -Fxq 'check_check_inputs' "$scratch/list"
-  grep -Fxq 'check_check_reuse' "$scratch/list"
-  status=0
-  scripts/check-native-fixtures bogus_fixture_name > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
-  if ((status != 2)) || ! grep -Fq 'unknown fixture: bogus_fixture_name' "$scratch/stderr"; then
-    echo "check inputs fixture: expected unknown fixture name to exit 2, got $status" >&2
-    return 1
-  fi
 )
-run_fixture check_check_inputs 'check inputs: excluded paths, covered files, file states, tool versions and env vars'
 
 check_check_reuse() (
   local scratch fixture bin log rev1 rev2 hash1 hash2 receipt pass_dir wt
@@ -1879,4 +1797,97 @@ SH
   run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
   [[ -s $log ]] || { echo 'check reuse fixture: figcraft-cli addition reused pass' >&2; return 1; }
 )
-run_fixture check_check_reuse 'check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'
+check_fixture_runner() (
+  local scratch status=0
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  scripts/check-native-fixtures --list > "$scratch/list"
+  grep -Fxq 'check_check_inputs' "$scratch/list"
+  grep -Fxq 'check_check_reuse' "$scratch/list"
+  grep -Fxq 'check_fixture_runner' "$scratch/list"
+  scripts/check-native-fixtures bogus_fixture_name > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+  if ((status != 2)) || ! grep -Fq 'unknown fixture: bogus_fixture_name' "$scratch/stderr"; then
+    echo "fixture runner check: expected unknown fixture name to exit 2, got $status" >&2
+    return 1
+  fi
+)
+
+# Single source of truth for fixture names and summaries (`name|summary`).
+fixtures=(
+  'check_native_inputs|native inputs: check and observer edits preserve the hash, real inputs invalidate it'
+  'check_native_scope|native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
+  'check_heavy_sccache|heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
+  'check_heavy_clean|heavy clean: an unstamped target loses only the packages its checkout has'
+  'check_heavy_competing_truncation|heavy competing build: long rustc command lines are capped in scope diagnostics'
+  "check_native_changed|native changed: --changed-since lists both binaries' regressions and runs exactly those, alone"
+  'check_native_shards|native shards: worker selection, launch conditions, tmpfs and low-disk refusal, retained failure evidence and false-pass detection'
+  'check_detached_wait|detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation'
+  'check_native_composition|native composition: one row per evidence root, each record counted once by its operation'
+  'check_native_compare|native compare: run conditions, differing settings, selector joins and duplicate passes'
+  'check_check_inputs|check inputs: excluded paths, covered files, file states, tool versions and env vars'
+  'check_check_reuse|check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'
+  'check_fixture_runner|fixture runner: --list, selective dispatch and unknown-name exit 2'
+)
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/check-native-fixtures [--list | -h | --help | FIXTURE ...]
+
+Runs CPU-only fixture checks. With no arguments, runs every fixture.
+Pass one or more fixture names (see --list) to run only those fixtures.
+EOF
+}
+
+in_list() {
+  local needle=$1 item
+  shift
+  for item in "$@"; do
+    [[ $item == "$needle" ]] && return 0
+  done
+  return 1
+}
+
+fixture_names=()
+for entry in "${fixtures[@]}"; do
+  fixture_names+=("${entry%%|*}")
+done
+
+selected_fixtures=()
+while (($#)); do
+  case $1 in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --list)
+      if ((${#selected_fixtures[@]} > 0 || $# > 1)); then
+        echo 'check-native-fixtures: --list takes no other arguments' >&2
+        exit 2
+      fi
+      printf '%s\n' "${fixture_names[@]}"
+      exit 0
+      ;;
+    -*)
+      printf 'check-native-fixtures: unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      if ! in_list "$1" "${fixture_names[@]}"; then
+        printf 'check-native-fixtures: unknown fixture: %s (run --list to see names)\n' "$1" >&2
+        exit 2
+      fi
+      selected_fixtures+=("$1")
+      ;;
+  esac
+  shift
+done
+
+for entry in "${fixtures[@]}"; do
+  name=${entry%%|*}
+  summary=${entry#*|}
+  if ((${#selected_fixtures[@]} == 0)) || in_list "$name" "${selected_fixtures[@]}"; then
+    "$name"
+    printf '%s\n' "$summary"
+  fi
+done

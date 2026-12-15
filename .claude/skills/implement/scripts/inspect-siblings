@@ -70,6 +70,7 @@ if [[ ! $max_matches =~ ^[0-9]+$ ]]; then
   printf 'inspect-siblings: --max-matches requires a non-negative integer, got %s\n' "$max_matches" >&2
   exit 2
 fi
+max_matches=$((10#$max_matches))
 
 if (($# > 1)); then
   echo "inspect-siblings: expected at most one PATTERN" >&2
@@ -133,11 +134,10 @@ for name in "${public_siblings[@]}"; do
   printf '%s: %s\n' "$name" "${sibling_shas[$name]}"
 done
 mud_sha=${sibling_shas[mudsong]}
+printf 'mudsong: %s (private)\n' "$mud_sha"
 if [[ -z $pattern ]]; then
-  printf 'mudsong: %s (private)\n' "$mud_sha"
   exit 0
 fi
-printf 'mudsong: %s (private)\n' "$mud_sha"
 
 for name in "${public_siblings[@]}"; do
   dir="$siblings_root/$name"
