@@ -3901,47 +3901,74 @@ impl Game {
                 Some(Transfer::Selecting) => false,
             }
     }
+    /// One faction's R 7.2/7.3 victory score and margin, optionally recording its
+    /// contribution strings so `standings` and `standing_scores` share one authority.
+    fn faction_score_and_margin(
+        &self,
+        f: Faction,
+        mut contributions: Option<&mut Vec<String>>,
+    ) -> (i16, i16) {
+        let mut score = 0i16;
+        for s in &self.spaces {
+            let opinion = s.opinion_contribution();
+            let (multiplier, value) = match f {
+                Faction::Government => (opinion.support_multiplier, opinion.support),
+                Faction::M26 => (opinion.opposition_multiplier, opinion.opposition),
+                Faction::Directorio => {
+                    if s.control() == Some(f) {
+                        (1, i16::from(s.population))
+                    } else {
+                        (0, 0)
+                    }
+                }
+                Faction::Syndicate => (0, 0),
+            };
+            if value > 0 {
+                score += value;
+                if let Some(lines) = contributions.as_deref_mut() {
+                    lines.push(format!(
+                        "{}: {} × {} = {}",
+                        s.name, s.population, multiplier, value
+                    ));
+                }
+            }
+            for p in &s.pieces {
+                if p.faction == f
+                    && ((matches!(f, Faction::M26 | Faction::Directorio) && p.kind == Kind::Base)
+                        || (f == Faction::Syndicate
+                            && p.kind == Kind::Casino
+                            && p.state == State::Open))
+                {
+                    score += i16::from(p.count);
+                    if let Some(lines) = contributions.as_deref_mut() {
+                        lines.push(format!(
+                            "{}: {} {:?} = {}",
+                            s.name, p.count, p.kind, p.count
+                        ));
+                    }
+                }
+            }
+        }
+        let margin = match f {
+            Faction::Government => score - 18,
+            Faction::M26 => score - 15,
+            Faction::Directorio => score - 9,
+            Faction::Syndicate => {
+                let resources = i16::from(self.resources[Faction::Syndicate.index()]);
+                if let Some(lines) = contributions {
+                    lines.push(format!("Resources: {resources}"));
+                }
+                (score - 7).min(resources - 30)
+            }
+        };
+        (score, margin)
+    }
+
     /// Numeric `(faction, score, margin)` for each faction without formatting
     /// contribution strings, used by preview diffs.
     fn standing_scores(&self) -> [(Faction, i16, i16); 4] {
         Faction::ALL.map(|f| {
-            let mut score = 0i16;
-            for s in &self.spaces {
-                let opinion = s.opinion_contribution();
-                let value = match f {
-                    Faction::Government => opinion.support,
-                    Faction::M26 => opinion.opposition,
-                    Faction::Directorio => {
-                        if s.control() == Some(f) {
-                            i16::from(s.population)
-                        } else {
-                            0
-                        }
-                    }
-                    Faction::Syndicate => 0,
-                };
-                score += value;
-                for p in &s.pieces {
-                    if p.faction == f
-                        && ((matches!(f, Faction::M26 | Faction::Directorio)
-                            && p.kind == Kind::Base)
-                            || (f == Faction::Syndicate
-                                && p.kind == Kind::Casino
-                                && p.state == State::Open))
-                    {
-                        score += i16::from(p.count);
-                    }
-                }
-            }
-            let margin = match f {
-                Faction::Government => score - 18,
-                Faction::M26 => score - 15,
-                Faction::Directorio => score - 9,
-                Faction::Syndicate => {
-                    let resources = i16::from(self.resources[Faction::Syndicate.index()]);
-                    (score - 7).min(resources - 30)
-                }
-            };
+            let (score, margin) = self.faction_score_and_margin(f, None);
             (f, score, margin)
         })
     }
@@ -3950,46 +3977,9 @@ impl Game {
         Faction::ALL
             .into_iter()
             .map(|f| {
-                let mut score = 0;
                 let mut contributions = vec![];
-                for s in &self.spaces {
-                    let opinion = s.opinion_contribution();
-                    let (multiplier, value) = match f {
-                        Faction::Government => (opinion.support_multiplier, opinion.support),
-                        Faction::M26 => (opinion.opposition_multiplier, opinion.opposition),
-                        Faction::Directorio => {
-                            if s.control() == Some(f) {
-                                (1, i16::from(s.population))
-                            } else {
-                                (0, 0)
-                            }
-                        }
-                        Faction::Syndicate => (0, 0),
-                    };
-                    if value > 0 {
-                        score += value;
-                        contributions.push(format!(
-                            "{}: {} × {} = {}",
-                            s.name, s.population, multiplier, value
-                        ));
-                    }
-                    for p in &s.pieces {
-                        if p.faction == f
-                            && ((matches!(f, Faction::M26 | Faction::Directorio)
-                                && p.kind == Kind::Base)
-                                || (f == Faction::Syndicate
-                                    && p.kind == Kind::Casino
-                                    && p.state == State::Open))
-                        {
-                            score += p.count as i16;
-                            contributions.push(format!(
-                                "{}: {} {:?} = {}",
-                                s.name, p.count, p.kind, p.count
-                            ));
-                        }
-                    }
-                }
-                let (threshold, margin, extra) = match f {
+                let (score, margin) = self.faction_score_and_margin(f, Some(&mut contributions));
+                let (threshold, extra) = match f {
                     Faction::Government => {
                         let cities = self
                             .spaces
@@ -3998,7 +3988,6 @@ impl Game {
                             .count();
                         (
                             "Support >18 and all Cities at Active Support".into(),
-                            score - 18,
                             format!(
                                 "Active Support cities {cities}/3 ({})",
                                 if cities == 3 { "met" } else { "not met" }
@@ -4007,20 +3996,16 @@ impl Game {
                     }
                     Faction::M26 => (
                         "Opposition + Bases >15".into(),
-                        score - 15,
                         "Opposition plus Bases".into(),
                     ),
                     Faction::Directorio => (
                         "Controlled population + Bases >9".into(),
-                        score - 9,
                         "Controlled population plus Bases".into(),
                     ),
                     Faction::Syndicate => {
-                        let resources = self.resources[Faction::Syndicate.index()] as i16;
-                        contributions.push(format!("Resources: {resources}"));
+                        let resources = i16::from(self.resources[Faction::Syndicate.index()]);
                         (
                             "Open Casinos >7 AND Resources >30".into(),
-                            (score - 7).min(resources - 30),
                             format!("Resources {resources}/>30 (not met)"),
                         )
                     }

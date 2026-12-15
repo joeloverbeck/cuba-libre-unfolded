@@ -298,16 +298,22 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
 
 // --- What is hidden -----------------------------------------------------------------
 
-/// The same match with another generator's state and another order of the cards under
-/// the preview: what nobody at the table may know.
-fn unseen_changed(game: &Game) -> Game {
-    let mut record = serde_json::to_value(game).unwrap();
+/// Perturbs the hidden fields of a serialized game record (`random`, `kidnap.random_before`,
+/// and the face-down deck order `draw_deck[1..]`).
+fn perturb_hidden(record: &mut Value) {
     let other = |state: &Value| json!(state.as_u64().unwrap() ^ 0x5a5a_5a5a_5a5a);
     record["random"] = other(&record["random"]);
     if !record["kidnap"].is_null() {
         record["kidnap"]["random_before"] = other(&record["kidnap"]["random_before"]);
     }
     record["draw_deck"].as_array_mut().unwrap()[1..].reverse();
+}
+
+/// The same match with another generator's state and another order of the cards under
+/// the preview: what nobody at the table may know.
+fn unseen_changed(game: &Game) -> Game {
+    let mut record = serde_json::to_value(game).unwrap();
+    perturb_hidden(&mut record);
     serde_json::from_value(record).unwrap()
 }
 
@@ -527,8 +533,9 @@ const TOLD: &[&str] = &[
 
 const HIDDEN_KEYS: [&str; 5] = ["random", "random_before", "draw_deck", "seed", "decisions"];
 
-/// Indexed lookup tables for one face-down deck order (`draw_deck[1..]`), cached per
-/// worker thread because almost all explored positions share the same few deck slices.
+/// Indexed lookup tables for one face-down deck order (`draw_deck[1..]`), cached in each
+/// `DeckCache` accumulator (one per worker chunk or `assert_hidden` call) because almost
+/// all explored positions share the same few deck slices.
 struct DeckIndex {
     face_down: Vec<u64>,
     pairs: [u64; 64],
@@ -676,14 +683,19 @@ impl<'a> Hidden<'a> {
 fn hidden_and_changed<'a>(game: &Game, decks: &'a mut DeckCache) -> (Hidden<'a>, Game) {
     let mut record = serde_json::to_value(game).unwrap();
     let hidden = Hidden::from_record(&record, decks);
-    let other = |state: &Value| json!(state.as_u64().unwrap() ^ 0x5a5a_5a5a_5a5a);
-    record["random"] = other(&record["random"]);
-    if !record["kidnap"].is_null() {
-        record["kidnap"]["random_before"] = other(&record["kidnap"]["random_before"]);
-    }
-    record["draw_deck"].as_array_mut().unwrap()[1..].reverse();
+    perturb_hidden(&mut record);
     let changed = serde_json::from_value(record).unwrap();
     (hidden, changed)
+}
+
+fn record_hidden_key(hidden: &Hidden<'_>, told: Option<&mut BTreeSet<String>>, key: &str) {
+    assert!(!HIDDEN_KEYS.contains(&key), "{key} is told");
+    hidden.check_text(key);
+    if let Some(told) = told
+        && !told.contains(key)
+    {
+        told.insert(key.to_owned());
+    }
 }
 
 #[derive(Debug)]
@@ -712,13 +724,7 @@ struct HiddenChecker<'a, 'b> {
 
 impl<'a, 'b> HiddenChecker<'a, 'b> {
     fn record_key(&mut self, key: &str) {
-        assert!(!HIDDEN_KEYS.contains(&key), "{key} is told");
-        self.hidden.check_text(key);
-        if let Some(told) = self.told.as_deref_mut()
-            && !told.contains(key)
-        {
-            told.insert(key.to_owned());
-        }
+        record_hidden_key(self.hidden, self.told.as_deref_mut(), key);
     }
 
     fn sub(&mut self) -> HiddenChecker<'a, '_> {
@@ -813,13 +819,7 @@ struct MapKeyChecker<'a, 'b> {
 
 impl<'a, 'b> MapKeyChecker<'a, 'b> {
     fn record_key(self, key: &str) -> Result<(), CheckError> {
-        assert!(!HIDDEN_KEYS.contains(&key), "{key} is told");
-        self.hidden.check_text(key);
-        if let Some(told) = self.told
-            && !told.contains(key)
-        {
-            told.insert(key.to_owned());
-        }
+        record_hidden_key(self.hidden, self.told, key);
         Ok(())
     }
 }
@@ -1311,8 +1311,8 @@ pub fn later_positions() -> Vec<History> {
     found
 }
 
-/// The reports of a match that stood at each of `history` in turn, given the already
-/// observed final state so single-position explored nodes do not observe twice.
+/// The reports of a match that stood at each state in `prefix` followed by `last_seen`,
+/// reusing the caller's final observation so single-position explored nodes do not observe twice.
 fn reports_with_last(prefix: &[Game], last_seen: &cuba_libre_unfolded::Observation) -> Vec<Report> {
     if prefix.is_empty() {
         return Reports::new(last_seen).all();

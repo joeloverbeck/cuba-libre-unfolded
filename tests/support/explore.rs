@@ -93,49 +93,11 @@ pub fn key(game: &Game) -> String {
 }
 
 /// `work` on every item, shared among this machine's CPUs: the results in item order.
-/// Workers claim small contiguous batches dynamically so uneven per-item costs (such as
-/// BFS states with different branching factors) do not leave threads idle behind one slow chunk.
+/// Delegates to [`parallel_chunks`] for dynamic load balance across uneven per-item costs.
 pub fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Vec<R> {
-    if items.is_empty() {
-        return vec![];
-    }
-    let threads = thread::available_parallelism()
-        .map_or(1, usize::from)
-        .min(items.len());
-    let stride = (items.len() / (threads * 8)).clamp(1, 64);
-    let next = AtomicUsize::new(0);
-    let work = &work;
-    let mut parts: Vec<Vec<(usize, R)>> = thread::scope(|scope| {
-        let running: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut out = vec![];
-                    loop {
-                        let start = next.fetch_add(stride, Ordering::Relaxed);
-                        if start >= items.len() {
-                            break;
-                        }
-                        let end = (start + stride).min(items.len());
-                        out.reserve(end - start);
-                        for (i, item) in (start..end).zip(&items[start..end]) {
-                            out.push((i, work(i, item)));
-                        }
-                    }
-                    out
-                })
-            })
-            .collect();
-        running
-            .into_iter()
-            .map(|thread| {
-                thread
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-            .collect()
-    });
+    let parts = parallel_chunks(items, Vec::new, |out, i, item| out.push((i, work(i, item))));
     let mut ordered: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
-    for part in parts.drain(..) {
+    for part in parts {
         for (i, value) in part {
             ordered[i] = Some(value);
         }
