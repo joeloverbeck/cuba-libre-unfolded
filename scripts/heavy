@@ -211,7 +211,8 @@ raise_scope() {
     echo "scripts/heavy: memory scope unchanged: not running in a heavy scope ($scope)" >&2
     return 0
   fi
-  while others=$({ pgrep -a -x cargo || true; pgrep -a -x rustc || true; } | head -3) &&
+  while others=$({ pgrep -a -x cargo || true; pgrep -a -x rustc || true; } | head -3 |
+    awk '{ if (length($0) > 160) $0 = substr($0, 1, 160) "..."; print }') &&
     [[ -n $others ]] && ((tries++ < 3)); do
     sleep 1
   done
