@@ -32,63 +32,6 @@ pub(super) fn run(options: Options) -> Result<(), String> {
     })
 }
 struct Table;
-/// The digits the transfer modal's amount field takes, as the seat names them.
-const DIGITS: [(&str, KeyCode, &str); 10] = [
-    ("0", KeyCode::Digit0, "0"),
-    ("1", KeyCode::Digit1, "1"),
-    ("2", KeyCode::Digit2, "2"),
-    ("3", KeyCode::Digit3, "3"),
-    ("4", KeyCode::Digit4, "4"),
-    ("5", KeyCode::Digit5, "5"),
-    ("6", KeyCode::Digit6, "6"),
-    ("7", KeyCode::Digit7, "7"),
-    ("8", KeyCode::Digit8, "8"),
-    ("9", KeyCode::Digit9, "9"),
-];
-// Names for the same printable keys the native proclamation field takes.
-const LETTERS: [(KeyCode, &str, &str); 26] = [
-    (KeyCode::KeyA, "a", "A"),
-    (KeyCode::KeyB, "b", "B"),
-    (KeyCode::KeyC, "c", "C"),
-    (KeyCode::KeyD, "d", "D"),
-    (KeyCode::KeyE, "e", "E"),
-    (KeyCode::KeyF, "f", "F"),
-    (KeyCode::KeyG, "g", "G"),
-    (KeyCode::KeyH, "h", "H"),
-    (KeyCode::KeyI, "i", "I"),
-    (KeyCode::KeyJ, "j", "J"),
-    (KeyCode::KeyK, "k", "K"),
-    (KeyCode::KeyL, "l", "L"),
-    (KeyCode::KeyM, "m", "M"),
-    (KeyCode::KeyN, "n", "N"),
-    (KeyCode::KeyO, "o", "O"),
-    (KeyCode::KeyP, "p", "P"),
-    (KeyCode::KeyQ, "q", "Q"),
-    (KeyCode::KeyR, "r", "R"),
-    (KeyCode::KeyS, "s", "S"),
-    (KeyCode::KeyT, "t", "T"),
-    (KeyCode::KeyU, "u", "U"),
-    (KeyCode::KeyV, "v", "V"),
-    (KeyCode::KeyW, "w", "W"),
-    (KeyCode::KeyX, "x", "X"),
-    (KeyCode::KeyY, "y", "Y"),
-    (KeyCode::KeyZ, "z", "Z"),
-];
-const PUNCTUATION: [(KeyCode, &str); 13] = [
-    (KeyCode::Digit1, "!"),
-    (KeyCode::Digit2, "@"),
-    (KeyCode::Digit9, "("),
-    (KeyCode::Digit0, ")"),
-    (KeyCode::Comma, ","),
-    (KeyCode::Period, "."),
-    (KeyCode::Quote, "'"),
-    (KeyCode::Quote, "\""),
-    (KeyCode::Semicolon, ";"),
-    (KeyCode::Semicolon, ":"),
-    (KeyCode::Slash, "/"),
-    (KeyCode::Slash, "?"),
-    (KeyCode::Minus, "-"),
-];
 /// The keys the seat may press: Tab moves keyboard focus through the action choice,
 /// the BRIEFING ribbon and its tabs, or the transfer modal; Enter and Space activate
 /// the focused control and can commit, so a request names that control (they skip
@@ -96,7 +39,8 @@ const PUNCTUATION: [(KeyCode, &str); 13] = [
 /// #74, #87); Escape unpins a
 /// briefing, closes the ribbon's tag or cancels the transfer (Wait in a giver's
 /// decision); Backspace and the digits edit the transfer amount. Then the shared
-/// camera's keys, none of which commits.
+/// printable keys, which the proclamation field also takes, and the shared camera's
+/// keys, none of which commits.
 static KEYS: LazyLock<Vec<SeatKey>> = LazyLock::new(|| {
     let key = |name, code, logical, commits| SeatKey {
         name,
@@ -121,27 +65,9 @@ static KEYS: LazyLock<Vec<SeatKey>> = LazyLock::new(|| {
         key("F4", KeyCode::F4, Key::F4, false),
     ]
     .into_iter()
-    // The transfer modal's amount field takes typed digits.
-    .chain(DIGITS.iter().map(|&(name, code, typed)| SeatKey {
-        name,
-        code,
-        logical: Logical::Typed(typed),
-        commits: false,
-    }))
-    .chain(LETTERS.iter().flat_map(|&(code, lower, upper)| {
-        [lower, upper].map(|typed| SeatKey {
-            name: typed,
-            code,
-            logical: Logical::Typed(typed),
-            commits: false,
-        })
-    }))
-    .chain(PUNCTUATION.iter().map(|&(code, typed)| SeatKey {
-        name: typed,
-        code,
-        logical: Logical::Typed(typed),
-        commits: false,
-    }))
+    // The digits, the letters by case and the punctuation, each named by its text:
+    // the transfer modal's amount field takes the digits.
+    .chain(shared::TYPED_KEYS.iter().cloned())
     .chain(unfolded_tabletop::camera::SEAT_KEYS.iter().cloned())
     .collect()
 });
