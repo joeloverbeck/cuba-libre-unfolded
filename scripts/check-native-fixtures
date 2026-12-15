@@ -1271,3 +1271,482 @@ check_native_compare() (
 )
 check_native_compare
 echo 'native compare: run conditions, differing settings, selector joins and duplicate passes'
+
+check_check_inputs() (
+  local scratch fixture bin hash hash2 path orig
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  bin=$scratch/bin
+  mkdir -p -- "$bin"
+
+  cat > "$bin/rustc" <<'SH'
+#!/usr/bin/env bash
+printf 'rustc %s\nhost: x86_64-unknown-linux-gnu\n' "${FAKE_RUSTC_VERSION:-1.100.0}"
+SH
+  cat > "$bin/cargo" <<'SH'
+#!/usr/bin/env bash
+printf 'cargo %s\n' "${FAKE_CARGO_VERSION:-1.100.0}"
+SH
+  chmod +x -- "$bin/rustc" "$bin/cargo"
+
+  # Isolate PATH so host figcraft-cli does not leak into the baseline check.
+  local base_path="$bin:/usr/bin:/bin"
+  run_inputs() {
+    env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOCFLAGS -u RUSTC -u RUSTUP_TOOLCHAIN \
+      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u CUBA_CHECK_FULL \
+      PATH="$base_path" "$@" "$fixture/scripts/check" --inputs
+  }
+
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts"
+  cp -- scripts/check "$fixture/scripts/check"
+
+  # Help and unknown option handling.
+  "$fixture/scripts/check" --help > "$scratch/stdout" 2> "$scratch/stderr"
+  grep -Fq 'Usage:' "$scratch/stdout"
+  [[ ! -s $scratch/stderr ]]
+  local status=0
+  "$fixture/scripts/check" --bogus > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+  if ((status != 2)) || [[ -s $scratch/stdout ]] || ! grep -Fq -- '--bogus' "$scratch/stderr"; then
+    echo "check inputs fixture: expected --bogus to exit 2 with stderr message, got $status" >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  # No commits yet -> unavailable.
+  if run_inputs > "$scratch/stdout" 2> "$scratch/stderr" || [[ -s $scratch/stdout || ! -s $scratch/stderr ]]; then
+    echo 'check inputs fixture: expected unborn HEAD to fail --inputs' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  commit_fixture() {
+    git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+      -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m "$1"
+  }
+  expect_hash() {
+    local expected=$1 label=$2
+    shift 2
+    if ! run_inputs "$@" > "$scratch/stdout" 2> "$scratch/stderr" || [[ -s $scratch/stderr ]]; then
+      echo "check inputs fixture: --inputs failed ($label)" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+    if [[ $(<"$scratch/stdout") != "check inputs: $expected" ]]; then
+      printf 'check inputs fixture (%s): expected %s, got %s\n' "$label" "$expected" "$(<"$scratch/stdout")" >&2
+      return 1
+    fi
+  }
+  expect_unavailable() {
+    local label=$1
+    shift
+    if run_inputs "$@" > "$scratch/stdout" 2> "$scratch/stderr" || [[ -s $scratch/stdout || ! -s $scratch/stderr ]]; then
+      echo "check inputs fixture: expected --inputs to fail for $label" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  }
+  read_hash() {
+    run_inputs "$@" > "$scratch/stdout" 2> "$scratch/stderr"
+    [[ ! -s $scratch/stderr ]]
+    local out=$(<"$scratch/stdout")
+    [[ $out =~ ^check\ inputs:\ ([0-9a-f]{40})$ ]] || {
+      echo "check inputs fixture: malformed output: $out" >&2
+      return 1
+    }
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  }
+
+  mkdir -p -- "$fixture/src" "$fixture/docs/agents" "$fixture/art/atlas" \
+    "$fixture/art/proposals/issue-64/graphics" "$fixture/.claude/hooks" \
+    "$fixture/.agents" "$fixture/.codex" "$fixture/.githooks" "$fixture/.github/workflows"
+  printf 'pub fn a() {}\n' > "$fixture/src/lib.rs"
+  printf '# README\n' > "$fixture/README.md"
+  printf '# Player\n' > "$fixture/docs/player-instructions.md"
+  printf '# Saves\n' > "$fixture/docs/agents/saves.md"
+  printf '# Seat\n' > "$fixture/docs/agents/seat.md"
+  printf '# Catalogue\n' > "$fixture/docs/agents/native-catalogue.md"
+  printf '# Parallel\n' > "$fixture/docs/agents/parallel-work.md"
+  printf '# Atlas doc\n' > "$fixture/art/atlas/CHOICE.md"
+  printf '{}\n' > "$fixture/art/atlas/layout.json"
+  printf 'png\n' > "$fixture/art/proposals/issue-64/graphics/sample.png"
+  printf '#!/usr/bin/env bash\n' > "$fixture/scripts/play"
+  printf '# CLAUDE\n' > "$fixture/CLAUDE.md"
+  printf '# GLOSSARY\n' > "$fixture/GLOSSARY.md"
+  printf '# hook\n' > "$fixture/.claude/hooks/heavy-cargo.sh"
+  printf '{}\n' > "$fixture/.agents/hooks.json"
+  printf '# codex\n' > "$fixture/.codex/config.toml"
+  printf '#!/usr/bin/env bash\n' > "$fixture/.githooks/commit-msg"
+  printf 'name: Check\n' > "$fixture/.github/workflows/check.yml"
+  printf '{}\n' > "$fixture/.mcp.json"
+  printf 'MIT\n' > "$fixture/LICENSE"
+  ln -s -- lib.rs "$fixture/src/link.rs"
+  git -C "$fixture" add -- .
+  commit_fixture 'Initial fixture'
+
+  hash=$(read_hash)
+
+  # Excluded files (dirty and committed) keep the exact same fingerprint.
+  for path in \
+    CLAUDE.md GLOSSARY.md docs/agents/parallel-work.md art/atlas/CHOICE.md \
+    .claude/hooks/heavy-cargo.sh .agents/hooks.json .codex/config.toml \
+    .githooks/commit-msg .github/workflows/check.yml .mcp.json LICENSE; do
+    printf 'edit\n' >> "$fixture/$path"
+    expect_hash "$hash" "dirty excluded $path"
+  done
+  mkdir -p -- "$fixture/docs/drafts"
+  printf '# Untracked draft\n' > "$fixture/docs/drafts/notes.md"
+  expect_hash "$hash" 'untracked excluded nested markdown'
+  git -C "$fixture" add -- .
+  commit_fixture 'Excluded edits'
+  expect_hash "$hash" 'committed excluded edits'
+
+  # Non-affecting env vars leave the fingerprint unchanged.
+  expect_hash "$hash" 'CARGO_TARGET_DIR' env CARGO_TARGET_DIR=/tmp/other-target
+  expect_hash "$hash" 'RUSTC_WRAPPER' env RUSTC_WRAPPER=/bin/true CUBA_RUSTC_WRAPPER=sccache CUBA_HEAVY_SCOPE=1 CI=1
+
+  # Every covered path (including the 5 read Markdown files) invalidates when dirty and changes hash when committed.
+  for path in \
+    README.md docs/player-instructions.md docs/agents/saves.md docs/agents/seat.md \
+    docs/agents/native-catalogue.md src/lib.rs art/atlas/layout.json \
+    art/proposals/issue-64/graphics/sample.png scripts/play; do
+    printf 'change\n' >> "$fixture/$path"
+    expect_unavailable "dirty covered $path"
+    git -C "$fixture" add -- "$path"
+    commit_fixture "Change $path"
+    hash2=$(read_hash)
+    [[ $hash2 != "$hash" ]] || { echo "check inputs fixture: $path did not change hash" >&2; return 1; }
+    hash=$hash2
+  done
+
+  # Untracked covered files (including spaces) and mode/symlink/rename changes.
+  printf '{}\n' > "$fixture/docs/new fixture.json"
+  expect_unavailable 'untracked covered file with space'
+  git -C "$fixture" add -- 'docs/new fixture.json'
+  commit_fixture 'Add covered file with space'
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: new covered file did not change hash' >&2; return 1; }
+  hash=$hash2
+
+  chmod +x -- "$fixture/scripts/play"
+  expect_unavailable 'executable mode bit change'
+  git -C "$fixture" add -- scripts/play
+  commit_fixture 'Chmod scripts/play'
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: mode change did not change hash' >&2; return 1; }
+  hash=$hash2
+
+  ln -sfn -- other.rs "$fixture/src/link.rs"
+  expect_unavailable 'symlink target change'
+  git -C "$fixture" add -- src/link.rs
+  commit_fixture 'Retarget symlink'
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: symlink change did not change hash' >&2; return 1; }
+  hash=$hash2
+
+  # Renaming a covered file to an excluded path must mark covered inputs dirty before commit.
+  git -C "$fixture" mv -- 'docs/new fixture.json' docs/renamed.md
+  expect_unavailable 'staged rename covered to excluded'
+  commit_fixture 'Rename covered to excluded'
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: rename covered->excluded did not change hash' >&2; return 1; }
+  hash=$hash2
+
+  # Tool versions and build-affecting environment variables change the fingerprint.
+  hash2=$(read_hash env FAKE_RUSTC_VERSION=1.101.0)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: rustc version ignored' >&2; return 1; }
+  hash2=$(read_hash env FAKE_CARGO_VERSION=1.101.0)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: cargo version ignored' >&2; return 1; }
+  hash2=$(read_hash env RUSTFLAGS=-Dwarnings)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: RUSTFLAGS ignored' >&2; return 1; }
+  hash2=$(read_hash env RUSTFLAGS=)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: empty RUSTFLAGS vs unset ignored' >&2; return 1; }
+  hash2=$(read_hash env CARGO_ENCODED_RUSTFLAGS=-Dwarnings)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: CARGO_ENCODED_RUSTFLAGS ignored' >&2; return 1; }
+  hash2=$(read_hash env RUSTDOCFLAGS=-Dwarnings)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: RUSTDOCFLAGS ignored' >&2; return 1; }
+  hash2=$(read_hash env RUSTUP_TOOLCHAIN=1.100.0)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: RUSTUP_TOOLCHAIN ignored' >&2; return 1; }
+  hash2=$(read_hash env CARGO_PROFILE_DEV_DEBUG=1)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: CARGO_PROFILE_* ignored' >&2; return 1; }
+  hash2=$(read_hash env CARGO_BUILD_JOBS=2)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: CARGO_BUILD_* ignored' >&2; return 1; }
+
+  # figcraft-cli absent -> present -> version change -> broken.
+  cat > "$bin/figcraft-cli" <<'SH'
+#!/usr/bin/env bash
+if [[ ${FAKE_FIGCRAFT_FAIL:-0} == 1 ]]; then echo 'broken' >&2; exit 1; fi
+printf 'figcraft-cli %s\n' "${FAKE_FIGCRAFT_VERSION:-0.9.0}"
+SH
+  chmod +x -- "$bin/figcraft-cli"
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: figcraft-cli presence ignored' >&2; return 1; }
+  local hash_fig=$hash2
+  hash2=$(read_hash env FAKE_FIGCRAFT_VERSION=0.9.1)
+  [[ $hash2 != "$hash_fig" ]] || { echo 'check inputs fixture: figcraft-cli version change ignored' >&2; return 1; }
+  expect_unavailable 'broken figcraft-cli --version' env FAKE_FIGCRAFT_FAIL=1
+)
+check_check_inputs
+echo 'check inputs: excluded paths, covered files, file states, tool versions and env vars'
+
+check_check_reuse() (
+  local scratch fixture bin log rev1 rev2 hash1 hash2 receipt pass_dir wt
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  bin=$scratch/bin
+  log=$scratch/covered.log
+  mkdir -p -- "$bin"
+
+  cat > "$bin/rustc" <<'SH'
+#!/usr/bin/env bash
+printf 'rustc %s\nhost: x86_64-unknown-linux-gnu\n' "${FAKE_RUSTC_VERSION:-1.100.0}"
+SH
+  cat > "$bin/cargo" <<'SH'
+#!/usr/bin/env bash
+if [[ ${1:-} == -V ]]; then
+  printf 'cargo %s\n' "${FAKE_CARGO_VERSION:-1.100.0}"
+  exit 0
+fi
+printf 'cargo %s\n' "$*" >> "$FAKE_COVERED_LOG"
+if [[ ${FAKE_CARGO_FAIL:-0} == 1 ]]; then
+  echo 'fake cargo failure' >&2
+  exit 1
+fi
+SH
+  cat > "$bin/rule" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+  chmod +x -- "$bin/rustc" "$bin/cargo" "$bin/rule"
+
+  local base_path="$bin:/usr/bin:/bin"
+  run_check() {
+    env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOCFLAGS -u RUSTC -u RUSTUP_TOOLCHAIN \
+      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u CUBA_CHECK_FULL \
+      PATH="$base_path" FAKE_COVERED_LOG="$log" "$@"
+  }
+
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$fixture/src/game" "$fixture/tests" \
+    "$fixture/docs/agents" "$fixture/.claude/hooks" "$fixture/.claude/skills/implement/scripts" \
+    "$fixture/.agents/hooks" "$fixture/.githooks" "$fixture/.github/workflows"
+  cp -- scripts/check "$fixture/scripts/check"
+
+  local pin='cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule'
+  printf '/local/\n' > "$fixture/.gitignore"
+  printf 'Rule `WORK-1`.\n%s\n' "$pin" > "$fixture/CLAUDE.md"
+  printf 'Install: %s\n' "$pin" > "$fixture/README.md"
+  printf 'run: %s\n' "$pin" > "$fixture/.github/workflows/check.yml"
+  printf -- '- `native_a`\n' > "$fixture/docs/agents/native-catalogue.md"
+  printf '# Notes\n' > "$fixture/docs/notes.md"
+  printf '#[ignore]\nfn native_a() {}\n' > "$fixture/src/lib.rs"
+  printf 'pub fn t() {}\n' > "$fixture/tests/t.rs"
+  printf 'pub fn g() {}\n' > "$fixture/src/game.rs"
+  printf 'pub fn m() {}\n' > "$fixture/src/game/mod.rs"
+  printf 'pub fn s() {}\n' > "$fixture/src/save.rs"
+
+  cat > "$fixture/scripts/markdown-lines" <<'SH'
+#!/usr/bin/env bash
+if [[ ${FAKE_SOURCE_FAIL:-0} == 1 ]]; then echo 'fake source failure' >&2; exit 1; fi
+echo 'markdown lines: ok'
+SH
+  for s in scripts/check-rule-policies scripts/check-markdown-links scripts/check-glossary \
+    .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-shell-cases.sh \
+    .claude/hooks/main-checkout-cases.sh .agents/hooks/adapter-cases.sh \
+    .githooks/commit-msg-cases.sh .claude/skills/implement/scripts/inspect-siblings-cases.sh; do
+    printf '#!/usr/bin/env bash\necho "%s: ok"\n' "$s" > "$fixture/$s"
+    chmod +x -- "$fixture/$s"
+  done
+  chmod +x -- "$fixture/scripts/markdown-lines"
+
+  cat > "$fixture/scripts/check-wait-ci" <<'SH'
+#!/usr/bin/env bash
+echo 'check-wait-ci' >> "$FAKE_COVERED_LOG"
+SH
+  cat > "$fixture/scripts/check-native-fixtures" <<'SH'
+#!/usr/bin/env bash
+echo 'check-native-fixtures' >> "$FAKE_COVERED_LOG"
+if [[ ${FAKE_MIDRUN_DIRTY:-0} == 1 ]]; then
+  printf '// midrun\n' >> src/lib.rs
+fi
+SH
+  cat > "$fixture/scripts/native" <<'SH'
+#!/usr/bin/env bash
+echo "native $*" >> "$FAKE_COVERED_LOG"
+if [[ ${RUSTC:-} == /bin/false ]]; then
+  echo '/bin/false -vV' >&2
+  exit 1
+fi
+case "${1:-}" in
+  --list)
+    if [[ " $* " == *" retro_missing_native_test "* ]]; then
+      echo "No ignored native test matches filter 'retro_missing_native_test'" >&2
+      exit 1
+    fi
+    printf 'native_a: test\n'
+    ;;
+  --bench)
+    echo 'Benchmark-only mode skips native regressions.' >&2
+    exit 2
+    ;;
+  --bogus)
+    echo "Unrecognized option: 'bogus'" >&2
+    exit 1
+    ;;
+  -qh)
+    echo 'Usage: native'
+    ;;
+esac
+SH
+  chmod +x -- "$fixture/scripts/check-wait-ci" "$fixture/scripts/check-native-fixtures" "$fixture/scripts/native"
+
+  commit_fixture() {
+    git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+      -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m "$1"
+  }
+  git -C "$fixture" add -- .
+  commit_fixture 'Initial runnable fixture'
+  rev1=$(git -C "$fixture" rev-parse HEAD)
+  pass_dir="$fixture/local/verification/check-passes"
+
+  # 1. First clean pass runs all covered phases and records a receipt.
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  hash1=$(sed -n 's/^check inputs: //p' "$scratch/out")
+  [[ $hash1 =~ ^[0-9a-f]{40}$ ]] || { echo 'check reuse fixture: missing check inputs line on first pass' >&2; cat "$scratch/out" "$scratch/err" >&2; return 1; }
+  [[ -s $log ]] || { echo 'check reuse fixture: expected first pass to run covered phases' >&2; return 1; }
+  receipt="$pass_dir/$hash1"
+  [[ -f $receipt && ! -L $receipt ]] || { echo 'check reuse fixture: receipt was not written' >&2; return 1; }
+  grep -Fxq "revision: $rev1" "$receipt" || { echo 'check reuse fixture: receipt missing revision' >&2; cat "$receipt" >&2; return 1; }
+  local orig_receipt
+  orig_receipt=$(<"$receipt")
+
+  # 2. Commit changing only excluded files reuses the pass and skips covered phases.
+  printf 'updated doc\n' >> "$fixture/docs/notes.md"
+  printf '# hook comment\n' >> "$fixture/.claude/hooks/heavy-cargo-cases.sh"
+  git -C "$fixture" add -- docs/notes.md .claude/hooks/heavy-cargo-cases.sh
+  commit_fixture 'Excluded-only commit'
+  rev2=$(git -C "$fixture" rev-parse HEAD)
+
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  if [[ -s $log ]]; then
+    echo 'check reuse fixture: covered phases ran on excluded-only commit' >&2
+    cat "$log" >&2
+    return 1
+  fi
+  grep -Fxq "check inputs: $hash1" "$scratch/out"
+  grep -Fq "reused covered phases from: revision $rev1" "$scratch/out"
+  grep -Fq 'check phase: source checks' "$scratch/out"
+  [[ $(<"$receipt") == "$orig_receipt" ]] || { echo 'check reuse fixture: reuse hit overwrote original receipt' >&2; return 1; }
+
+  # 3. Linked worktree with a different CARGO_TARGET_DIR reuses the main checkout's receipt.
+  wt="$scratch/linked-wt"
+  git -C "$fixture" worktree add --quiet -b wt-reuse "$wt" HEAD
+  : > "$log"
+  run_check env CARGO_TARGET_DIR="$scratch/other-target" "$wt/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  if [[ -s $log ]] || ! grep -Fq "reused covered phases from: revision $rev1" "$scratch/out"; then
+    echo 'check reuse fixture: linked worktree did not reuse pass' >&2
+    cat "$scratch/out" "$scratch/err" "$log" >&2
+    return 1
+  fi
+  git -C "$fixture" worktree remove --force "$wt"
+
+  # 4. Dirty excluded file still reuses and does not overwrite receipt; failing source checks still fail.
+  printf 'uncommitted doc\n' >> "$fixture/docs/notes.md"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ ! -s $log ]] && grep -Fq "reused covered phases from: revision $rev1" "$scratch/out"
+  if run_check env FAKE_SOURCE_FAIL=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"; then
+    echo 'check reuse fixture: failing source checks passed on reuse hit' >&2
+    return 1
+  fi
+  ! grep -Fq 'reused covered phases from:' "$scratch/out"
+  git -C "$fixture" checkout -- docs/notes.md
+
+  # 5. --full and CUBA_CHECK_FULL=1 bypass reuse and refresh receipt on clean pass.
+  : > "$log"
+  run_check "$fixture/scripts/check" --full > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: --full did not run covered phases' >&2; return 1; }
+  ! grep -Fq 'reused covered phases from:' "$scratch/out"
+  grep -Fxq "revision: $rev2" "$receipt"
+
+  : > "$log"
+  run_check env CUBA_CHECK_FULL=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: CUBA_CHECK_FULL=1 did not run covered phases' >&2; return 1; }
+  ! grep -Fq 'reused covered phases from:' "$scratch/out"
+
+  # 6. CI=1 never reuses and never writes a receipt.
+  : > "$log"
+  run_check env CI=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: CI=1 reused pass' >&2; return 1; }
+  rm -f -- "$receipt"
+  : > "$log"
+  run_check env CI=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]]
+  [[ ! -e $receipt ]] || { echo 'check reuse fixture: CI=1 wrote a receipt' >&2; return 1; }
+
+  # 7. Corrupt and symlinked receipts are rejected and replaced atomically on clean pass.
+  mkdir -p -- "$pass_dir"
+  printf 'garbage\n' > "$receipt"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: corrupt receipt was reused' >&2; return 1; }
+  grep -Fxq "revision: $rev2" "$receipt"
+
+  printf 'schema: 1\ncheck_inputs: %s\nrevision: %s\nrecorded_at: 2026-12-15T00:00:00Z\ncheckout: %s\n' \
+    "$hash1" "$rev1" "$fixture" > "$scratch/target-receipt"
+  ln -sfn -- "$scratch/target-receipt" "$receipt"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: symlinked receipt was reused' >&2; return 1; }
+  [[ -f $receipt && ! -L $receipt ]] || { echo 'check reuse fixture: symlinked receipt was not replaced with regular file' >&2; return 1; }
+
+  # 8. Dirty covered file refuses reuse and writes no receipt; mid-run dirty covered file writes no receipt.
+  printf '// dirty\n' >> "$fixture/src/lib.rs"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: dirty covered file reused pass' >&2; return 1; }
+  git -C "$fixture" checkout -- src/lib.rs
+
+  rm -f -- "$receipt"
+  : > "$log"
+  run_check env FAKE_MIDRUN_DIRTY=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ ! -e $receipt ]] || { echo 'check reuse fixture: mid-run covered edit still wrote a receipt' >&2; return 1; }
+  git -C "$fixture" checkout -- src/lib.rs
+
+  # 9. Covered-file change (README.md) misses old pass, fails without recording when cargo fails,
+  # then records a new receipt when passing; env/tool change also misses.
+  printf 'more\n' >> "$fixture/README.md"
+  git -C "$fixture" add -- README.md
+  commit_fixture 'Covered README change'
+  hash2=$(run_check "$fixture/scripts/check" --inputs | sed 's/^check inputs: //')
+  [[ $hash2 != "$hash1" ]]
+
+  if run_check env FAKE_CARGO_FAIL=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"; then
+    echo 'check reuse fixture: failing cargo passed' >&2
+    return 1
+  fi
+  [[ ! -e "$pass_dir/$hash2" ]] || { echo 'check reuse fixture: failed run wrote a receipt' >&2; return 1; }
+
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] && [[ -f "$pass_dir/$hash2" ]]
+
+  : > "$log"
+  run_check env RUSTFLAGS=-Dwarnings "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: RUSTFLAGS change reused pass' >&2; return 1; }
+
+  cat > "$bin/figcraft-cli" <<'SH'
+#!/usr/bin/env bash
+printf 'figcraft-cli 0.9.0\n'
+SH
+  chmod +x -- "$bin/figcraft-cli"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: figcraft-cli addition reused pass' >&2; return 1; }
+)
+check_check_reuse
+echo 'check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'

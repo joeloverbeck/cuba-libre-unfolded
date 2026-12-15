@@ -2,6 +2,8 @@
 //! docs/adr/0005-development-commands-live-in-their-own-crate.md). A new development command
 //! that the harness does not run belongs here rather than in `cuba-tools`, whose `seat` and
 //! `seat-wait` commands the harness runs.
+#[cfg(test)]
+mod check_inputs;
 mod native_changes;
 mod native_table_diff;
 mod surface_diff;
