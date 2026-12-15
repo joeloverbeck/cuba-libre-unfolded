@@ -1830,28 +1830,12 @@ mod tests {
         assert_eq!(decoded_keys, png_keys);
         assert_eq!(admitted.images.len(), 328);
         let back_bytes = &admitted.verified.files[assets::CARD_BACK.name];
-        let expected_scan =
-            image::load_from_memory_with_format(back_bytes, image::ImageFormat::Png).unwrap();
-        let expected_back = Image::from_dynamic(
-            expected_scan.resize_exact(600, 860, image::imageops::FilterType::Lanczos3),
-            true,
-            DRAWN_ONLY,
-        );
+        let expected_back = expected_card_back(back_bytes);
         let actual_back = image_from_decoded(
             assets::CARD_BACK.name,
             admitted.images[assets::CARD_BACK.name].clone(),
         );
-        assert_eq!(actual_back.size(), expected_back.size());
-        assert_eq!(
-            actual_back.texture_descriptor.format,
-            expected_back.texture_descriptor.format
-        );
-        assert_eq!(actual_back.data, expected_back.data);
-        assert_eq!(actual_back.asset_usage, expected_back.asset_usage);
-        assert_eq!(
-            format!("{:?}", actual_back.sampler),
-            format!("{:?}", expected_back.sampler)
-        );
+        assert_images_match(&actual_back, &expected_back, assets::CARD_BACK.name);
         drop(admitted);
 
         // Copy admitted Atlas assets into a temporary art root so we can tamper a

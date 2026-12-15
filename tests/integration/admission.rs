@@ -117,7 +117,7 @@ fn file_backed_glb_recheck_verifies_all_four_glbs_without_requiring_pngs() {
             "{missing}"
         );
 
-        // Symlink is refused as non-regular.
+        // Valid symlink is refused as non-regular, naming the asset.
         let target = art.path().join("linked-target.glb");
         std::fs::write(&target, &original).unwrap();
         std::os::unix::fs::symlink(&target, &path).unwrap();
@@ -128,6 +128,15 @@ fn file_backed_glb_recheck_verifies_all_four_glbs_without_requiring_pngs() {
         assert!(linked.contains(name), "{linked}");
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(&target).unwrap();
+
+        // Broken symlink is refused, naming the asset.
+        std::os::unix::fs::symlink(art.path().join("absent-target.glb"), &path).unwrap();
+        let broken = format!(
+            "{:#}",
+            assets::verify_file_backed_glbs(art.path()).unwrap_err()
+        );
+        assert!(broken.contains(name), "{broken}");
+        std::fs::remove_file(&path).unwrap();
 
         // Modified bytes are refused with the asset name.
         let mut changed = original.clone();
@@ -142,14 +151,32 @@ fn file_backed_glb_recheck_verifies_all_four_glbs_without_requiring_pngs() {
             "{tampered}"
         );
 
-        // Oversized (> 4 MiB) file is refused before hashing.
+        // Unreadable file is refused before hashing, naming the asset.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&path, &original).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let unreadable = assets::verify_file_backed_glbs(art.path());
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            let message = format!("{:#}", unreadable.unwrap_err());
+            assert!(
+                message.contains("Required art unreadable")
+                    && message.contains(name)
+                    && !message.contains("Required art changed"),
+                "{message}"
+            );
+        }
+
+        // Oversized (> 4 MiB) file is refused before hashing, naming the asset.
         std::fs::write(&path, vec![0u8; 4 * 1024 * 1024 + 1]).unwrap();
         let oversized = format!(
             "{:#}",
             assets::verify_file_backed_glbs(art.path()).unwrap_err()
         );
         assert!(
-            oversized.contains(name) || oversized.contains("too large"),
+            oversized.contains("Required art unreadable")
+                && oversized.contains(name)
+                && !oversized.contains("Required art changed"),
             "{oversized}"
         );
 

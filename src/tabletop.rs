@@ -2238,6 +2238,32 @@ fn test_play(save: PathBuf) -> Play {
 }
 
 #[cfg(test)]
+fn assert_images_match(actual: &Image, expected: &Image, label: &str) {
+    assert_eq!(actual.size(), expected.size(), "{label}");
+    assert_eq!(
+        actual.texture_descriptor.format, expected.texture_descriptor.format,
+        "{label}"
+    );
+    assert_eq!(actual.data, expected.data, "{label}");
+    assert_eq!(actual.asset_usage, expected.asset_usage, "{label}");
+    assert_eq!(
+        format!("{:?}", actual.sampler),
+        format!("{:?}", expected.sampler),
+        "{label}"
+    );
+}
+
+#[cfg(test)]
+fn expected_card_back(png_bytes: &[u8]) -> Image {
+    let scan = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png).unwrap();
+    Image::from_dynamic(
+        scan.resize_exact(600, 860, image::imageops::FilterType::Lanczos3),
+        true,
+        DRAWN_ONLY,
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use bevy::image::{CompressedImageFormats, ImageType};
@@ -2719,44 +2745,17 @@ mod tests {
             }
             let decoded = assets::decode_png(&bytes, key, None).unwrap();
             let actual = image_from_decoded(key, decoded);
-            assert_eq!(actual.size(), expected.size(), "{key}");
-            assert_eq!(
-                actual.texture_descriptor.format, expected.texture_descriptor.format,
-                "{key}"
-            );
-            assert_eq!(actual.data, expected.data, "{key}");
-            assert_eq!(actual.asset_usage, expected.asset_usage, "{key}");
-            assert_eq!(
-                format!("{:?}", actual.sampler),
-                format!("{:?}", expected.sampler),
-                "{key}"
-            );
+            assert_images_match(&actual, &expected, key);
         }
 
         // Card-back path: compare single-pass decoded `piles::back` against decoding raw
         // PNG bytes and resizing with Lanczos3 to 2x the tray's played-pile rect (600x860)
         // into `Image::from_dynamic(small, true, DRAWN_ONLY)`.
         let sample_bytes = std::fs::read("art/atlas/atlas-victory-ui.png").unwrap();
-        let expected_scan =
-            image::load_from_memory_with_format(&sample_bytes, image::ImageFormat::Png).unwrap();
-        let expected_back = Image::from_dynamic(
-            expected_scan.resize_exact(600, 860, image::imageops::FilterType::Lanczos3),
-            true,
-            DRAWN_ONLY,
-        );
+        let expected_back = expected_card_back(&sample_bytes);
         let decoded_back = assets::decode_png(&sample_bytes, assets::CARD_BACK.name, None).unwrap();
         let actual_back = image_from_decoded(assets::CARD_BACK.name, decoded_back);
-        assert_eq!(actual_back.size(), expected_back.size());
-        assert_eq!(
-            actual_back.texture_descriptor.format,
-            expected_back.texture_descriptor.format
-        );
-        assert_eq!(actual_back.data, expected_back.data);
-        assert_eq!(actual_back.asset_usage, expected_back.asset_usage);
-        assert_eq!(
-            format!("{:?}", actual_back.sampler),
-            format!("{:?}", expected_back.sampler)
-        );
+        assert_images_match(&actual_back, &expected_back, assets::CARD_BACK.name);
     }
 
     #[test]
