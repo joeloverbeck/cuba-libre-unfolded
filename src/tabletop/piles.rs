@@ -858,12 +858,10 @@ fn paper() -> StandardMaterial {
 /// The back as the tray draws it: the admitted scan made smaller once, to twice the
 /// card's size in the layout, so that drawing it does not skip four of every five of
 /// its printed dots. The same picture, not another one: only its size changes.
-pub(super) fn back(scan: &[u8]) -> Result<Image, String> {
-    let scan = image::load_from_memory_with_format(scan, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
+pub(super) fn back(scan: &image::DynamicImage) -> Image {
     let size = (2. * Vec2::new(fig::PLAYED[2], fig::PLAYED[3])).as_uvec2();
     let small = scan.resize_exact(size.x, size.y, image::imageops::FilterType::Lanczos3);
-    Ok(Image::from_dynamic(small, true, DRAWN_ONLY))
+    Image::from_dynamic(small, true, DRAWN_ONLY)
 }
 
 /// The pile shadow's export (`pile-shadow` in `atlas-main-view.figcraft`).

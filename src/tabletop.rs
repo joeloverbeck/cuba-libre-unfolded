@@ -16,9 +16,7 @@ use bevy::{
     },
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     gltf::GltfLoaderSettings,
-    image::{
-        CompressedImageFormats, ImageAddressMode, ImageSampler, ImageSamplerDescriptor, ImageType,
-    },
+    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
     picking::{events::PointerClick, hover::HoverMap, pointer::PointerId},
     prelude::*,
     render::{
@@ -397,7 +395,10 @@ pub fn run(options: Options) -> Result<(), String> {
     Ok(())
 }
 fn build(options: Options, windowless: bool) -> Result<App, String> {
-    let verified = assets::inspect(&options.art, &options.cards).map_err(|e| format!("{e:#}"))?;
+    let assets::VerifiedWithImages {
+        verified,
+        images: decoded_images,
+    } = assets::inspect_with_images(&options.art, &options.cards).map_err(|e| format!("{e:#}"))?;
     let mut app = App::new();
     // The asynchronous scene load consumes the same GLB bytes admitted above.
     let terrain = Dir::default();
@@ -436,33 +437,12 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         app.add_plugins(unfolded_tabletop::window_size::WindowSizeLogPlugin);
     }
     let mut images = BTreeMap::new();
-    for (key, bytes) in &verified.files {
-        if key.ends_with(".png") {
-            let mut decoded = if key == assets::CARD_BACK.name {
-                piles::back(bytes)?
-            } else {
-                Image::from_buffer(
-                    bytes,
-                    ImageType::Extension("png"),
-                    CompressedImageFormats::NONE,
-                    true,
-                    ImageSampler::linear(),
-                    DRAWN_ONLY,
-                )
-                .map_err(|e| e.to_string())?
-            };
-            if key.starts_with("water/") {
-                decoded.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                    address_mode_u: ImageAddressMode::Repeat,
-                    address_mode_v: ImageAddressMode::Repeat,
-                    ..ImageSamplerDescriptor::linear()
-                });
-            }
-            images.insert(
-                key.clone(),
-                app.world_mut().resource_mut::<Assets<Image>>().add(decoded),
-            );
-        }
+    for (key, decoded) in decoded_images {
+        let image = image_from_decoded(&key, decoded);
+        images.insert(
+            key,
+            app.world_mut().resource_mut::<Assets<Image>>().add(image),
+        );
     }
     let font = app
         .world_mut()
@@ -672,6 +652,24 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
     roundel::install(&mut app);
     Ok(app)
 }
+/// Converts one already-decoded admitted PNG into the Bevy `Image` the table uploads.
+fn image_from_decoded(key: &str, image: image::DynamicImage) -> Image {
+    if key == assets::CARD_BACK.name {
+        return piles::back(&image);
+    }
+    let mut decoded = Image::from_dynamic(image, true, DRAWN_ONLY);
+    decoded.sampler = if key.starts_with("water/") {
+        ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            ..ImageSamplerDescriptor::linear()
+        })
+    } else {
+        ImageSampler::linear()
+    };
+    decoded
+}
+
 /// How the table keeps an image it only draws. The renderer takes the pixels, so the app
 /// holds no second copy of them; the size stays, which the interface reads. An image any
 /// system reads after it loads uses the default instead, and says why. Nothing can
@@ -1222,7 +1220,11 @@ fn admit(
         return;
     }
     // Recheck file-backed scene identity after load, before creating/replacing a save.
-    let result = assets::inspect(&art.verified.root, &play.options.cards)
+    admit_session(&art.verified.root, &mut play, &mut ui);
+}
+
+fn admit_session(art_root: &Path, play: &mut Play, ui: &mut Interface) {
+    let result = assets::verify_file_backed_glbs(art_root)
         .map_err(|e| format!("{e:#}"))
         .and_then(|_| {
             Session::open(&play.options.save, play.options.recover.as_deref())
@@ -2238,6 +2240,7 @@ fn test_play(save: PathBuf) -> Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::image::{CompressedImageFormats, ImageType};
     use unfolded_tabletop::camera::Input;
 
     /// #161: with the counts on the ledger, the removal texts still say where the
@@ -2691,6 +2694,154 @@ mod tests {
             let s = reference_pixel(&window);
             assert!((s - scale).abs() < 1e-6, "{width}x{height}");
             assert!((bottom(&window).y - low).abs() < 1e-3, "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn single_pass_decoded_images_match_from_buffer_and_piles_back() {
+        for key in ["atlas-victory-ui.png", "water/water-c-00000.png"] {
+            let bytes = std::fs::read(Path::new("art/atlas").join(key)).unwrap();
+            let mut expected = Image::from_buffer(
+                &bytes,
+                ImageType::Extension("png"),
+                CompressedImageFormats::NONE,
+                true,
+                ImageSampler::linear(),
+                DRAWN_ONLY,
+            )
+            .unwrap();
+            if key.starts_with("water/") {
+                expected.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                    address_mode_u: ImageAddressMode::Repeat,
+                    address_mode_v: ImageAddressMode::Repeat,
+                    ..ImageSamplerDescriptor::linear()
+                });
+            }
+            let decoded = assets::decode_png(&bytes, key, None).unwrap();
+            let actual = image_from_decoded(key, decoded);
+            assert_eq!(actual.size(), expected.size(), "{key}");
+            assert_eq!(
+                actual.texture_descriptor.format, expected.texture_descriptor.format,
+                "{key}"
+            );
+            assert_eq!(actual.data, expected.data, "{key}");
+            assert_eq!(actual.asset_usage, expected.asset_usage, "{key}");
+            assert_eq!(
+                format!("{:?}", actual.sampler),
+                format!("{:?}", expected.sampler),
+                "{key}"
+            );
+        }
+
+        // Card-back path: compare single-pass decoded `piles::back` against decoding raw
+        // PNG bytes and resizing with Lanczos3 to 2x the tray's played-pile rect (600x860)
+        // into `Image::from_dynamic(small, true, DRAWN_ONLY)`.
+        let sample_bytes = std::fs::read("art/atlas/atlas-victory-ui.png").unwrap();
+        let expected_scan =
+            image::load_from_memory_with_format(&sample_bytes, image::ImageFormat::Png).unwrap();
+        let expected_back = Image::from_dynamic(
+            expected_scan.resize_exact(600, 860, image::imageops::FilterType::Lanczos3),
+            true,
+            DRAWN_ONLY,
+        );
+        let decoded_back = assets::decode_png(&sample_bytes, assets::CARD_BACK.name, None).unwrap();
+        let actual_back = image_from_decoded(assets::CARD_BACK.name, decoded_back);
+        assert_eq!(actual_back.size(), expected_back.size());
+        assert_eq!(
+            actual_back.texture_descriptor.format,
+            expected_back.texture_descriptor.format
+        );
+        assert_eq!(actual_back.data, expected_back.data);
+        assert_eq!(actual_back.asset_usage, expected_back.asset_usage);
+        assert_eq!(
+            format!("{:?}", actual_back.sampler),
+            format!("{:?}", expected_back.sampler)
+        );
+    }
+
+    #[test]
+    fn admit_session_verifies_file_backed_glbs_and_refuses_tampering() {
+        let unadmitted = |save: PathBuf| Play {
+            session: None,
+            options: Options {
+                art: PathBuf::new(),
+                cards: PathBuf::new(),
+                save,
+                recover: None,
+                socket: None,
+                players: None,
+                agent: false,
+                #[cfg(feature = "occupancy-review")]
+                occupancy_review: None,
+                seat_size: UVec2::new(1920, 1280),
+            },
+            error: None,
+            ready_frames: 5,
+            #[cfg(feature = "occupancy-review")]
+            review_ready: false,
+        };
+        let art = tempfile::tempdir().unwrap();
+        for name in assets::FILE_BACKED_GLBS {
+            std::fs::copy(Path::new("art/atlas").join(name), art.path().join(name)).unwrap();
+        }
+        let saves = tempfile::tempdir().unwrap();
+
+        // Intact file-backed GLBs admit a fresh save even with no PNGs in the art dir.
+        let fresh = saves.path().join("fresh.json");
+        assert!(!fresh.exists());
+        let mut play = unadmitted(fresh.clone());
+        let mut ui = Interface::default();
+        admit_session(art.path(), &mut play, &mut ui);
+        assert!(play.error.is_none(), "{:?}", play.error);
+        assert!(play.session.is_some());
+        assert!(ui.dirty);
+        assert!(fresh.exists());
+        let saved_bytes = std::fs::read(&fresh).unwrap();
+
+        // Tampering or removing any of the four file-backed GLBs refuses both fresh
+        // save creation and reopening an existing save without touching the file.
+        for name in assets::FILE_BACKED_GLBS {
+            let path = art.path().join(name);
+            let original = std::fs::read(&path).unwrap();
+
+            let mut changed = original.clone();
+            changed[original.len() / 2] ^= 1;
+            std::fs::write(&path, changed).unwrap();
+
+            let uncreated = saves.path().join(format!("tampered-{name}.json"));
+            let mut play = unadmitted(uncreated.clone());
+            let mut ui = Interface::default();
+            admit_session(art.path(), &mut play, &mut ui);
+            let error = play.error.as_deref().expect("tampered GLB must refuse");
+            assert!(
+                error.contains("Required art changed") && error.contains(name),
+                "{error}"
+            );
+            assert!(play.session.is_none());
+            assert!(ui.dirty);
+            assert!(!uncreated.exists(), "refused admit created {uncreated:?}");
+
+            let mut existing = unadmitted(fresh.clone());
+            let mut ui = Interface::default();
+            admit_session(art.path(), &mut existing, &mut ui);
+            assert!(existing.error.as_deref().is_some_and(|e| e.contains(name)));
+            assert!(existing.session.is_none());
+            assert_eq!(std::fs::read(&fresh).unwrap(), saved_bytes);
+
+            std::fs::remove_file(&path).unwrap();
+            let missing_save = saves.path().join(format!("missing-{name}.json"));
+            let mut missing = unadmitted(missing_save.clone());
+            let mut ui = Interface::default();
+            admit_session(art.path(), &mut missing, &mut ui);
+            let error = missing.error.as_deref().expect("missing GLB must refuse");
+            assert!(
+                error.contains("Required art missing") && error.contains(name),
+                "{error}"
+            );
+            assert!(missing.session.is_none());
+            assert!(!missing_save.exists());
+
+            std::fs::write(&path, original).unwrap();
         }
     }
 }

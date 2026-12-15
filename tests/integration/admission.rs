@@ -83,3 +83,78 @@ fn launch_refuses_any_missing_or_changed_admitted_file() {
         assert!(refused().contains("Required private card"));
     });
 }
+
+#[test]
+fn file_backed_glb_recheck_verifies_all_four_glbs_without_requiring_pngs() {
+    assert_eq!(
+        assets::FILE_BACKED_GLBS,
+        [
+            "atlas-terror-token.glb",
+            "atlas-cash-wad.glb",
+            "atlas-kidnap-die.glb",
+            "atlas-kidnap-tray.glb",
+        ]
+    );
+    let art = tempfile::tempdir().unwrap();
+    for name in assets::FILE_BACKED_GLBS {
+        std::fs::copy(Path::new("art/atlas").join(name), art.path().join(name)).unwrap();
+    }
+    // Intact file-backed GLBs pass even when no PNGs or other Atlas files exist.
+    assets::verify_file_backed_glbs(art.path()).unwrap();
+
+    for name in assets::FILE_BACKED_GLBS {
+        let path = art.path().join(name);
+        let original = std::fs::read(&path).unwrap();
+
+        // Missing file is refused with the asset name.
+        std::fs::remove_file(&path).unwrap();
+        let missing = format!(
+            "{:#}",
+            assets::verify_file_backed_glbs(art.path()).unwrap_err()
+        );
+        assert!(
+            missing.contains("Required art missing") && missing.contains(name),
+            "{missing}"
+        );
+
+        // Symlink is refused as non-regular.
+        let target = art.path().join("linked-target.glb");
+        std::fs::write(&target, &original).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let linked = format!(
+            "{:#}",
+            assets::verify_file_backed_glbs(art.path()).unwrap_err()
+        );
+        assert!(linked.contains(name), "{linked}");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(&target).unwrap();
+
+        // Modified bytes are refused with the asset name.
+        let mut changed = original.clone();
+        changed[original.len() / 2] ^= 1;
+        std::fs::write(&path, changed).unwrap();
+        let tampered = format!(
+            "{:#}",
+            assets::verify_file_backed_glbs(art.path()).unwrap_err()
+        );
+        assert!(
+            tampered.contains("Required art changed") && tampered.contains(name),
+            "{tampered}"
+        );
+
+        // Oversized (> 4 MiB) file is refused before hashing.
+        std::fs::write(&path, vec![0u8; 4 * 1024 * 1024 + 1]).unwrap();
+        let oversized = format!(
+            "{:#}",
+            assets::verify_file_backed_glbs(art.path()).unwrap_err()
+        );
+        assert!(
+            oversized.contains(name) || oversized.contains("too large"),
+            "{oversized}"
+        );
+
+        // Restore original and confirm clean pass.
+        std::fs::write(&path, original).unwrap();
+    }
+    assets::verify_file_backed_glbs(art.path()).unwrap();
+}
