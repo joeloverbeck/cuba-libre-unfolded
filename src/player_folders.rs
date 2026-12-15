@@ -5,7 +5,11 @@
 //! player-folders` writes them, and the line the human pastes names them.
 
 use anyhow::{Context, Result};
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+};
 use unfolded_agent_players::folder::{self, CODEX_WAIT, Folders};
 
 /// The client program's name, as the instructions in the checkout write it.
@@ -101,10 +105,43 @@ impl Places {
 /// The checkout this was built from or, for a worktree inside one, the checkout that holds
 /// it: saves and captures of either lie there.
 pub fn checkout() -> PathBuf {
-    let built = Path::new(env!("CARGO_MANIFEST_DIR"));
-    built
+    checkout_from(Path::new(env!("CARGO_MANIFEST_DIR")))
+}
+
+/// Resolve the checkout to deny for a build at `built`: the nearest ancestor marked by a
+/// `.git` directory or file, widened to its owning checkout when a linked worktree is
+/// nested inside it.
+pub fn checkout_from(built: &Path) -> PathBuf {
+    let checkout = built
         .ancestors()
-        .find(|directory| directory.join(".git").is_dir())
+        .find(|directory| {
+            let marker = directory.join(".git");
+            marker.is_dir() || marker.is_file()
+        })
         .unwrap_or(built)
-        .to_owned()
+        .to_owned();
+    enclosing_worktree_checkout(&checkout).unwrap_or(checkout)
+}
+
+/// When `worktree` has a `.git` file whose `gitdir` and `commondir` lead to an enclosing
+/// checkout's `.git` directory, return that enclosing checkout so its saves and captures
+/// remain denied as well.
+fn enclosing_worktree_checkout(worktree: &Path) -> Option<PathBuf> {
+    let marker = fs::read_to_string(worktree.join(".git")).ok()?;
+    let git_dir_spec = marker.trim_end().strip_prefix("gitdir: ")?;
+    if git_dir_spec.is_empty() {
+        return None;
+    }
+    let git_dir = worktree.join(git_dir_spec);
+    let common = fs::read_to_string(git_dir.join("commondir")).ok()?;
+    let common_spec = common.trim_end();
+    if common_spec.is_empty() {
+        return None;
+    }
+    let common_dir = git_dir.join(common_spec).canonicalize().ok()?;
+    let checkout = common_dir.parent()?;
+    (common_dir.is_dir()
+        && common_dir.file_name() == Some(OsStr::new(".git"))
+        && worktree.canonicalize().ok()?.starts_with(checkout))
+    .then(|| checkout.to_owned())
 }

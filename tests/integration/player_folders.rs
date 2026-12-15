@@ -3,7 +3,7 @@
 //! is measured in real sessions and not here.
 use cuba_libre_unfolded::{
     Faction, faction_seats,
-    player_folders::{Places, checkout},
+    player_folders::{Places, checkout, checkout_from},
 };
 use serde_json::{Value, json};
 use std::{
@@ -148,15 +148,223 @@ fn claude_code_is_denied_reading_the_saves_and_the_checkout() {
     );
 }
 
-/// A worktree's checkout is the one that holds it, so a session started by a build of a
-/// worktree is denied the main checkout's saves as well.
+/// The build's checkout is its nearest `.git` root, widened to the enclosing `.git`
+/// directory when the build runs from a worktree nested inside its owning checkout.
 #[test]
 fn the_checkout_is_the_one_that_holds_the_repository() {
     let built = Path::new(env!("CARGO_MANIFEST_DIR"));
     let checkout = checkout();
-    assert!(built.starts_with(&checkout));
-    let repository = built.ancestors().any(|at| at.join(".git").is_dir());
-    assert!(checkout.join(".git").is_dir() || (!repository && checkout == built));
+    let canon_built = built.canonicalize().unwrap();
+    let canon_checkout = checkout.canonicalize().unwrap();
+    assert!(canon_built.starts_with(&canon_checkout));
+
+    let nearest = built.ancestors().find(|at| {
+        let marker = at.join(".git");
+        marker.is_dir() || marker.is_file()
+    });
+    match nearest {
+        Some(at) if at.join(".git").is_dir() => assert_eq!(checkout, at),
+        Some(at) => {
+            // Use git's common directory as an independent oracle for nested vs external
+            // linked worktrees when git is available.
+            let common = Command::new("git")
+                .args([
+                    "-C",
+                    built.to_str().unwrap(),
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-common-dir",
+                ])
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .and_then(|out| String::from_utf8(out.stdout).ok())
+                .map(|path| PathBuf::from(path.trim_end()));
+            if let Some(common_dir) = common.filter(|path| path.is_dir())
+                && common_dir.file_name().and_then(|name| name.to_str()) == Some(".git")
+                && let Some(owner) = common_dir.parent()
+                && let Ok(canon_owner) = owner.canonicalize()
+            {
+                if at.canonicalize().unwrap().starts_with(&canon_owner) {
+                    assert_eq!(canon_checkout, canon_owner);
+                } else {
+                    assert_eq!(checkout, at);
+                }
+            } else {
+                assert!(checkout == at || checkout.join(".git").is_dir());
+            }
+        }
+        None => assert_eq!(checkout, built),
+    }
+}
+
+#[test]
+fn a_linked_worktree_outside_its_checkout_resolves_to_the_worktree_not_an_unrelated_ancestor() {
+    let dir = tempfile::tempdir().unwrap();
+    let unrelated = dir.path().join("unrelated");
+    fs::create_dir_all(unrelated.join(".git")).unwrap();
+
+    let owner_meta = dir.path().join("owner/.git/worktrees/linked");
+    fs::create_dir_all(&owner_meta).unwrap();
+    fs::write(owner_meta.join("commondir"), "../..\n").unwrap();
+
+    let worktree = unrelated.join("worktrees/linked");
+    let nested_dir = worktree.join("crates/sub");
+    fs::create_dir_all(&nested_dir).unwrap();
+    fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", owner_meta.display()),
+    )
+    .unwrap();
+
+    assert_eq!(checkout_from(&worktree), worktree);
+    assert_eq!(checkout_from(&nested_dir), worktree);
+}
+
+#[test]
+fn a_linked_worktree_nested_in_its_checkout_resolves_to_the_enclosing_checkout() {
+    let dir = tempfile::tempdir().unwrap();
+    let enclosing = dir.path().join("checkout");
+    let metadata = enclosing.join(".git/worktrees/linked");
+    fs::create_dir_all(&metadata).unwrap();
+    fs::write(metadata.join("commondir"), "../..\n").unwrap();
+
+    let worktree = enclosing.join("local/worktrees/linked");
+    let nested_dir = worktree.join("crates/sub");
+    fs::create_dir_all(&nested_dir).unwrap();
+    let expected = enclosing.canonicalize().unwrap();
+
+    // Absolute gitdir with relative commondir.
+    fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", metadata.display()),
+    )
+    .unwrap();
+    assert_eq!(checkout_from(&worktree), expected);
+    assert_eq!(checkout_from(&nested_dir), expected);
+
+    // Relative gitdir (git worktree.useRelativePaths) with relative commondir.
+    fs::write(
+        worktree.join(".git"),
+        "gitdir: ../../../.git/worktrees/linked\n",
+    )
+    .unwrap();
+    assert_eq!(checkout_from(&worktree), expected);
+    assert_eq!(checkout_from(&nested_dir), expected);
+
+    // Relative gitdir with absolute commondir.
+    fs::write(
+        metadata.join("commondir"),
+        format!("{}\n", enclosing.join(".git").display()),
+    )
+    .unwrap();
+    assert_eq!(checkout_from(&worktree), expected);
+    assert_eq!(checkout_from(&nested_dir), expected);
+}
+
+#[test]
+fn a_normal_checkout_and_a_directory_without_git_resolve_as_expected() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    let subdir = repo.join("src/deep");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::create_dir_all(&subdir).unwrap();
+
+    assert_eq!(checkout_from(&repo), repo);
+    assert_eq!(checkout_from(&subdir), repo);
+
+    let without_git = Path::new("/nonexistent/cuba-libre-unfolded-no-git/sub");
+    assert!(!without_git.ancestors().any(|at| at.join(".git").exists()));
+    assert_eq!(checkout_from(without_git), without_git);
+}
+
+#[test]
+fn a_malformed_or_incomplete_git_file_falls_back_to_the_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let unrelated = dir.path().join("unrelated");
+    fs::create_dir_all(unrelated.join(".git")).unwrap();
+
+    let worktree = unrelated.join("nested/linked");
+    let subdir = worktree.join("sub");
+    fs::create_dir_all(&subdir).unwrap();
+
+    // Missing prefix, empty path, dangling target.
+    for content in [
+        "not a gitdir file\n",
+        "gitdir: \n",
+        "gitdir: /nonexistent/cuba-libre-missing/gitdir\n",
+    ] {
+        fs::write(worktree.join(".git"), content).unwrap();
+        assert_eq!(checkout_from(&worktree), worktree, "{content:?}");
+        assert_eq!(checkout_from(&subdir), worktree, "{content:?}");
+    }
+
+    // Valid gitdir missing commondir, then with empty commondir.
+    let no_common = dir.path().join("meta-no-common");
+    fs::create_dir_all(&no_common).unwrap();
+    fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", no_common.display()),
+    )
+    .unwrap();
+    assert_eq!(checkout_from(&worktree), worktree);
+
+    fs::write(no_common.join("commondir"), "   \n").unwrap();
+    assert_eq!(checkout_from(&worktree), worktree);
+
+    // Bare-repo commondir (not named `.git`) enclosing the worktree.
+    let bare = dir.path().join("bare.git");
+    let bare_meta = bare.join("worktrees/linked");
+    let bare_worktree = bare.join("linked");
+    fs::create_dir_all(&bare_meta).unwrap();
+    fs::create_dir_all(&bare_worktree).unwrap();
+    fs::write(bare_meta.join("commondir"), "../..\n").unwrap();
+    fs::write(
+        bare_worktree.join(".git"),
+        format!("gitdir: {}\n", bare_meta.display()),
+    )
+    .unwrap();
+    assert_eq!(checkout_from(&bare_worktree), bare_worktree);
+
+    // `commondir` pointing to a `.git` file rather than a directory.
+    let fake_owner = unrelated.join("fake-owner");
+    let fake_meta = dir.path().join("fake-meta");
+    let fake_worktree = fake_owner.join("linked");
+    fs::create_dir_all(&fake_meta).unwrap();
+    fs::create_dir_all(&fake_worktree).unwrap();
+    fs::write(fake_owner.join(".git"), "not a dir\n").unwrap();
+    fs::write(
+        fake_meta.join("commondir"),
+        format!("{}\n", fake_owner.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(
+        fake_worktree.join(".git"),
+        format!("gitdir: {}\n", fake_meta.display()),
+    )
+    .unwrap();
+    assert_eq!(checkout_from(&fake_worktree), fake_worktree);
+}
+
+#[test]
+fn a_read_denial_covering_tmpdir_is_refused_before_anything_is_written() {
+    let data = tempfile::tempdir().unwrap();
+    let temp = data.path().join("cuba-libre-unfolded/saves/tmp");
+    fs::create_dir_all(&temp).unwrap();
+    let refused = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
+        .arg("player-folders")
+        .env("HOME", data.path().join("home"))
+        .env("XDG_DATA_HOME", data.path())
+        .env("TMPDIR", &temp)
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let error = String::from_utf8(refused.stderr).unwrap();
+    assert!(error.contains("TMPDIR"), "{error}");
+    assert!(error.contains(temp.to_str().unwrap()), "{error}");
+    assert!(files(data.path()).is_empty());
+    assert!(!data.path().join("cuba-libre-unfolded/player").exists());
+    assert!(!data.path().join("cuba-libre-unfolded/client").exists());
 }
 
 #[test]
