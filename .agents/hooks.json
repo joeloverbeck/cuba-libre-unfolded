@@ -12,5 +12,47 @@
         ]
       }
     ]
+  },
+  "main-checkout": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/main-checkout.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "checkout-in-use": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/checkout-in-use.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "checkout-in-use-shell": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/checkout-in-use-shell.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }
