@@ -5,8 +5,6 @@ use crate::faction_seats::Stands;
 use crate::save::Proclamation;
 use bevy::{
     clipboard::Clipboard,
-    ecs::message::MessageMutator,
-    input::keyboard::{Key, KeyboardInput},
     input_focus::{AcquireFocus, FocusCause, InputFocus},
     text::{EditableText, FontCx, Justify, LayoutCx, LineHeight, TextCursorStyle, TextLayoutInfo},
     ui::{prelude::AccessibleLabel, widget::NodeImageMode},
@@ -177,32 +175,17 @@ fn tabs() -> [Press; 7] {
     ]
 }
 
-/// Keep a reader's input outside the editor. The shared development seat puts a
-/// printable key in the logical key without a winit text payload, so complete
-/// that event before Bevy's focused editor dispatch.
+/// Keep a reader's input outside the editor: the writing field gives up focus
+/// while a proclamation is read, before Bevy's focused editor dispatch. The text
+/// of a key the development seat presses comes with the key from the shared seat.
 pub(super) fn prepare_input(
-    mut events: MessageMutator<KeyboardInput>,
     ui: Res<Interface>,
-    play: Res<Play>,
     fields: Query<Entity, With<Editor>>,
     mut focus: ResMut<InputFocus>,
 ) {
-    let interrupted = ui.proclamation_reader.is_open();
-    if interrupted && focus.get().is_some_and(|entity| fields.contains(entity)) {
+    if ui.proclamation_reader.is_open() && focus.get().is_some_and(|entity| fields.contains(entity))
+    {
         focus.clear();
-    }
-    if interrupted || !ui.composer.is_open() || !play.options.agent {
-        events.clear();
-        return;
-    }
-    for event in events.read() {
-        if event.text.is_none() {
-            event.text = match &event.logical_key {
-                Key::Character(text) => Some(text.clone()),
-                Key::Space => Some(" ".into()),
-                _ => None,
-            };
-        }
     }
 }
 
