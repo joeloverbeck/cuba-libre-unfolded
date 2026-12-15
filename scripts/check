@@ -389,7 +389,7 @@ print_local_targets_notice() {
 # Validate a recorded pass receipt; populates reused_* variables on success.
 read_valid_receipt() {
   local receipt=$1 expected=$2 line key val
-  local schema='' hash='' rev='' recorded='' checkout='' run=''
+  local schema='' hash='' rev='' recorded='' checkout=''
   if [[ -L $receipt ]]; then
     printf 'check reuse: ignoring symlinked receipt %s\n' "$receipt" >&2
     return 1
@@ -410,21 +410,19 @@ read_valid_receipt() {
       revision) rev=$val ;;
       recorded_at) recorded=$val ;;
       checkout) checkout=$val ;;
-      run) run=$val ;;
       *)
         printf 'check reuse: ignoring unexpected key %s in receipt %s\n' "$key" "$receipt" >&2
         return 1
         ;;
     esac
   done < "$receipt"
-  if [[ $schema != 1 || $hash != "$expected" || ! $rev =~ ^[0-9a-f]{40}$ || -z $recorded ]]; then
+  if [[ $schema != 1 || $hash != "$expected" || ! $rev =~ ^[0-9a-f]{40}$ || -z $recorded || -z $checkout ]]; then
     printf 'check reuse: ignoring incomplete receipt %s\n' "$receipt" >&2
     return 1
   fi
   reused_revision=$rev
   reused_recorded_at=$recorded
   reused_checkout=$checkout
-  reused_run=$run
   return 0
 }
 
@@ -434,10 +432,8 @@ trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
 
 if [[ -z ${CI:-} ]] && ! "$force_full" && [[ -n $check_inputs_start ]]; then
   if read_valid_receipt "$pass_dir/$check_inputs_start" "$check_inputs_start"; then
-    printf 'reused covered phases from: revision %s (recorded %s%s%s)\n' \
-      "$reused_revision" "$reused_recorded_at" \
-      "${reused_run:+, run $reused_run}" \
-      "${reused_checkout:+, checkout $reused_checkout}"
+    printf 'reused covered phases from: revision %s (recorded %s, checkout %s)\n' \
+      "$reused_revision" "$reused_recorded_at" "$reused_checkout"
     echo 'skipped covered phases: fmt, CI watcher, clippy (4), test build, tests, cuba-dev tests, layout record, native discovery and filters, native fixtures, native caller logs'
     timings='covered phases reused'
     print_local_targets_notice
@@ -595,9 +591,6 @@ if [[ -z ${CI:-} ]] && "$clean_at_start" && [[ -n $check_inputs_start ]] &&
       printf 'revision: %s\n' "$revision"
       printf 'recorded_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
       printf 'checkout: %s\n' "$(git rev-parse --show-toplevel)"
-      if [[ -n ${CUBA_DETACHED_RUN:-} ]]; then
-        printf 'run: %s\n' "$CUBA_DETACHED_RUN"
-      fi
     } > "$tmp_receipt"
     mv -f -- "$tmp_receipt" "$pass_dir/$check_inputs_start"
   fi

@@ -1420,13 +1420,22 @@ SH
     hash=$hash2
   done
 
-  # Untracked covered files (including spaces) and mode/symlink/rename changes.
+  # Untracked covered files (including spaces), staged-only add/modify, delete, mode, symlink and rename.
   printf '{}\n' > "$fixture/docs/new fixture.json"
   expect_unavailable 'untracked covered file with space'
   git -C "$fixture" add -- 'docs/new fixture.json'
+  expect_unavailable 'staged-only added covered file'
   commit_fixture 'Add covered file with space'
   hash2=$(read_hash)
   [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: new covered file did not change hash' >&2; return 1; }
+  hash=$hash2
+
+  printf '{"v":2}\n' > "$fixture/docs/new fixture.json"
+  git -C "$fixture" add -- 'docs/new fixture.json'
+  expect_unavailable 'staged-only modified covered file'
+  commit_fixture 'Modify covered file'
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: modified covered file did not change hash' >&2; return 1; }
   hash=$hash2
 
   chmod +x -- "$fixture/scripts/play"
@@ -1453,9 +1462,21 @@ SH
   [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: rename covered->excluded did not change hash' >&2; return 1; }
   hash=$hash2
 
+  # Deleting a covered file (unstaged, staged and committed).
+  rm -- "$fixture/src/link.rs"
+  expect_unavailable 'unstaged deleted covered file'
+  git -C "$fixture" rm --quiet -- src/link.rs
+  expect_unavailable 'staged deleted covered file'
+  commit_fixture 'Delete covered file'
+  hash2=$(read_hash)
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: deleted covered file did not change hash' >&2; return 1; }
+  hash=$hash2
+
   # Tool versions and build-affecting environment variables change the fingerprint.
   hash2=$(read_hash env FAKE_RUSTC_VERSION=1.101.0)
   [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: rustc version ignored' >&2; return 1; }
+  hash2=$(read_hash env RUSTC="$bin/rustc")
+  [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: RUSTC env var ignored' >&2; return 1; }
   hash2=$(read_hash env FAKE_CARGO_VERSION=1.101.0)
   [[ $hash2 != "$hash" ]] || { echo 'check inputs fixture: cargo version ignored' >&2; return 1; }
   hash2=$(read_hash env RUSTFLAGS=-Dwarnings)
@@ -1654,11 +1675,16 @@ SH
   fi
   git -C "$fixture" worktree remove --force "$wt"
 
-  # 4. Dirty excluded file still reuses and does not overwrite receipt; failing source checks still fail.
+  # 4. Dirty excluded file still reuses, does not record on --full, and failing source checks still fail.
   printf 'uncommitted doc\n' >> "$fixture/docs/notes.md"
   : > "$log"
   run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
   [[ ! -s $log ]] && grep -Fq "reused covered phases from: revision $rev1" "$scratch/out"
+  rm -f -- "$receipt"
+  : > "$log"
+  run_check "$fixture/scripts/check" --full > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: --full on dirty excluded file skipped covered phases' >&2; return 1; }
+  [[ ! -e $receipt ]] || { echo 'check reuse fixture: dirty excluded file wrote a receipt on --full' >&2; return 1; }
   if run_check env FAKE_SOURCE_FAIL=1 "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"; then
     echo 'check reuse fixture: failing source checks passed on reuse hit' >&2
     return 1
@@ -1688,13 +1714,20 @@ SH
   [[ -s $log ]]
   [[ ! -e $receipt ]] || { echo 'check reuse fixture: CI=1 wrote a receipt' >&2; return 1; }
 
-  # 7. Corrupt and symlinked receipts are rejected and replaced atomically on clean pass.
+  # 7. Corrupt, incomplete (missing checkout) and symlinked receipts are rejected and replaced atomically.
   mkdir -p -- "$pass_dir"
   printf 'garbage\n' > "$receipt"
   : > "$log"
   run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
   [[ -s $log ]] || { echo 'check reuse fixture: corrupt receipt was reused' >&2; return 1; }
   grep -Fxq "revision: $rev2" "$receipt"
+
+  printf 'schema: 1\ncheck_inputs: %s\nrevision: %s\nrecorded_at: 2026-12-15T00:00:00Z\n' \
+    "$hash1" "$rev1" > "$receipt"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: receipt missing checkout was reused' >&2; return 1; }
+  grep -Fxq "checkout: $fixture" "$receipt"
 
   printf 'schema: 1\ncheck_inputs: %s\nrevision: %s\nrecorded_at: 2026-12-15T00:00:00Z\ncheckout: %s\n' \
     "$hash1" "$rev1" "$fixture" > "$scratch/target-receipt"
@@ -1704,12 +1737,29 @@ SH
   [[ -s $log ]] || { echo 'check reuse fixture: symlinked receipt was reused' >&2; return 1; }
   [[ -f $receipt && ! -L $receipt ]] || { echo 'check reuse fixture: symlinked receipt was not replaced with regular file' >&2; return 1; }
 
-  # 8. Dirty covered file refuses reuse and writes no receipt; mid-run dirty covered file writes no receipt.
+  # 8. Dirty covered file, untracked covered file and mid-run covered edit refuse reuse and write no receipt.
   printf '// dirty\n' >> "$fixture/src/lib.rs"
   : > "$log"
   run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
   [[ -s $log ]] || { echo 'check reuse fixture: dirty covered file reused pass' >&2; return 1; }
+  rm -f -- "$receipt"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] && [[ ! -e $receipt ]] || { echo 'check reuse fixture: dirty covered file wrote a receipt' >&2; return 1; }
   git -C "$fixture" checkout -- src/lib.rs
+
+  # Re-record clean pass, then verify an untracked covered file refuses reuse and writes no receipt.
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -f $receipt ]]
+  printf '{}\n' > "$fixture/docs/untracked.json"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] || { echo 'check reuse fixture: untracked covered file reused pass' >&2; return 1; }
+  rm -f -- "$receipt"
+  : > "$log"
+  run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
+  [[ -s $log ]] && [[ ! -e $receipt ]] || { echo 'check reuse fixture: untracked covered file wrote a receipt' >&2; return 1; }
+  rm -f -- "$fixture/docs/untracked.json"
 
   rm -f -- "$receipt"
   : > "$log"

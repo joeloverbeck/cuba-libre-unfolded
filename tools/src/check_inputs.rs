@@ -1,13 +1,20 @@
 //! Drift guard for `scripts/check`'s `check inputs` fingerprint (#611).
 //!
-//! Parses every Rust source file in `src/`, `tests/` and `tools/src/` and
-//! verifies that every path read via `include_str!`, `include_bytes!`,
-//! `include!`, `concat!(env!("CARGO_MANIFEST_DIR"), ...)` or
-//! `Path::new(env!("CARGO_MANIFEST_DIR")).join(...)` is covered by
-//! `scripts/check --inputs`.
+//! Scans every `.rs` file under `src/`, `tests/` and `tools/` and verifies that
+//! every repo-relative path resolved from:
+//! - `include_str!`, `include_bytes!`, and `include!` (string literals or literal `concat!`),
+//! - `concat!(env!("CARGO_MANIFEST_DIR"), ...)` (and `option_env!`), and
+//! - literal `.join("...")` / `.push("...")` calls (including `.parent()` chains and
+//!   lexically scoped `let` bindings) anchored at `Path::new(env!("CARGO_MANIFEST_DIR"))`
+//!   or `PathBuf::from(env!("CARGO_MANIFEST_DIR"))`
+//!
+//! is covered by `scripts/check --inputs`. Non-literal `include_*!` and non-literal
+//! `CARGO_MANIFEST_DIR` `concat!` calls fail as opaque. Dynamic runtime expressions
+//! (such as `format!`, `std::env::var`, or variable `.join(expr)`) stay outside static
+//! token scanning and are caught by unconditional hosted `Rust checks`.
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -35,9 +42,14 @@ fn manifest_dir_for(repo_rel_file: &str) -> &'static Path {
     }
 }
 
-fn normalize_repo_path(base: &Path, rel: &str) -> Option<String> {
+/// Normalizes `base.join(rel)` inside the repository root. Returns `Some("")` for the
+/// repository root itself, `Some("a/b")` for a path below it, or `None` if `..` escapes
+/// above the repository root or an absolute path is given.
+fn normalize_repo_base(base: &Path, rel: &str) -> Option<PathBuf> {
     let mut parts: Vec<String> = Vec::new();
-    let joined = if base.as_os_str().is_empty() {
+    let joined = if rel.is_empty() {
+        base.to_path_buf()
+    } else if base.as_os_str().is_empty() {
         PathBuf::from(rel)
     } else {
         base.join(rel)
@@ -52,10 +64,20 @@ fn normalize_repo_path(base: &Path, rel: &str) -> Option<String> {
             Component::RootDir | Component::Prefix(_) => return None,
         }
     }
-    if parts.is_empty() {
+    let mut out = PathBuf::new();
+    for part in parts {
+        out.push(part);
+    }
+    Some(out)
+}
+
+fn normalize_repo_path(base: &Path, rel: &str) -> Option<String> {
+    let normalized = normalize_repo_base(base, rel)?;
+    let text = normalized.to_str()?;
+    if text.is_empty() {
         None
     } else {
-        Some(parts.join("/"))
+        Some(text.to_owned())
     }
 }
 
@@ -86,7 +108,8 @@ fn split_comma_args(stream: TokenStream) -> Vec<Vec<TokenTree>> {
     args
 }
 
-/// Returns true when `tokens` is `env!("CARGO_MANIFEST_DIR")` (with optional `std::`/`core::` prefix).
+/// Returns true when `tokens` is `env!("CARGO_MANIFEST_DIR")` or
+/// `option_env!("CARGO_MANIFEST_DIR")` (with optional `std::`/`core::` prefix).
 fn is_env_manifest_dir(tokens: &[TokenTree]) -> bool {
     let n = tokens.len();
     if n < 3 {
@@ -110,7 +133,7 @@ fn is_env_manifest_dir(tokens: &[TokenTree]) -> bool {
     let TokenTree::Group(group) = &tokens[n - 1] else {
         return false;
     };
-    if name != "env" || bang.as_char() != '!' {
+    if (name != "env" && name != "option_env") || bang.as_char() != '!' {
         return false;
     }
     let args = split_comma_args(group.stream());
@@ -160,7 +183,6 @@ fn eval_concat(group_stream: TokenStream) -> ConcatValue {
 /// returning the index immediately after the closing paren group.
 fn match_manifest_path_ctor(trees: &[TokenTree], start: usize) -> Option<usize> {
     let mut i = start;
-    // Skip optional path segments like `std::path::` or `::std::path::`.
     if matches!(trees.get(i), Some(TokenTree::Punct(p)) if p.as_char() == ':')
         && matches!(trees.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == ':')
     {
@@ -205,39 +227,71 @@ fn match_manifest_path_ctor(trees: &[TokenTree], start: usize) -> Option<usize> 
     None
 }
 
-/// Consumes any chained `.join("...")` calls starting at `trees[start..]`.
-fn collect_chained_joins(trees: &[TokenTree], mut i: usize) -> Option<String> {
-    let mut parts = Vec::new();
+struct ChainResult {
+    base: PathBuf,
+    next_index: usize,
+    joined_any: bool,
+}
+
+/// Walks a chain of `.parent()`, `.unwrap()`, `.expect(...)`, `.to_path_buf()`, `.as_path()`,
+/// and literal `.join("...")` / `.push("...")` calls starting at `trees[start..]`.
+/// Returns `None` if a `.parent()` escapes above the repository root.
+fn walk_path_chain(trees: &[TokenTree], start: usize, initial_base: &Path) -> Option<ChainResult> {
+    let mut i = start;
+    let mut base = initial_base.to_path_buf();
+    let mut joined_any = false;
     while let (
         Some(TokenTree::Punct(dot)),
         Some(TokenTree::Ident(method)),
         Some(TokenTree::Group(group)),
     ) = (trees.get(i), trees.get(i + 1), trees.get(i + 2))
     {
-        if dot.as_char() != '.' || method != "join" || group.delimiter() != Delimiter::Parenthesis {
+        if dot.as_char() != '.' || group.delimiter() != Delimiter::Parenthesis {
             break;
         }
-        let args = split_comma_args(group.stream());
-        if args.len() == 1
-            && args[0].len() == 1
-            && let Some(lit) = parse_lit_str(&args[0][0])
-        {
-            parts.push(lit);
-            i += 3;
-        } else {
-            break;
+        match method.to_string().as_str() {
+            "parent" if group.stream().is_empty() => {
+                base = normalize_repo_base(&base, "..")?;
+                i += 3;
+            }
+            "unwrap" | "to_path_buf" | "as_path" if group.stream().is_empty() => {
+                i += 3;
+            }
+            "expect" => {
+                i += 3;
+            }
+            "join" | "push" => {
+                let args = split_comma_args(group.stream());
+                if args.len() == 1
+                    && args[0].len() == 1
+                    && let Some(lit) = parse_lit_str(&args[0][0])
+                {
+                    let trimmed = lit.trim_start_matches('/');
+                    base = normalize_repo_base(&base, trimmed)?;
+                    joined_any = true;
+                    i += 3;
+                } else {
+                    break;
+                }
+            }
+            _ => break,
         }
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("/"))
-    }
+    Some(ChainResult {
+        base,
+        next_index: i,
+        joined_any,
+    })
 }
 
-/// Checks if `trees[i..]` starts with `let [mut] <var> [: Type] = Path::new(env!("CARGO_MANIFEST_DIR"))`,
-/// returning `<var>` when matched.
-fn match_manifest_let_binding(trees: &[TokenTree], i: usize) -> Option<String> {
+/// Checks if `trees[i..]` is `let [mut] <var> [: Type] = <manifest_ctor><chain>;` where the
+/// entire initializer consists solely of recognized path-chain operations ending cleanly at `;`.
+/// Returns `Some((var, resolved_base, joined_any, end_index))`.
+fn match_manifest_let_binding(
+    trees: &[TokenTree],
+    i: usize,
+    manifest_dir: &Path,
+) -> Option<(String, PathBuf, bool, usize)> {
     let TokenTree::Ident(kw) = trees.get(i)? else {
         return None;
     };
@@ -266,13 +320,25 @@ fn match_manifest_let_binding(trees: &[TokenTree], i: usize) -> Option<String> {
         }
         k += 1;
     }
-    match_manifest_path_ctor(trees, k).map(|_| var.to_string())
+    let after_ctor = match_manifest_path_ctor(trees, k)?;
+    let chain = walk_path_chain(trees, after_ctor, manifest_dir)?;
+    // Require the initializer to terminate cleanly at `;` so unrecognized trailing calls
+    // (such as `.foo()` or `.canonicalize()`) never mis-anchor the binding.
+    if !matches!(trees.get(chain.next_index), Some(TokenTree::Punct(p)) if p.as_char() == ';') {
+        return None;
+    }
+    Some((
+        var.to_string(),
+        chain.base,
+        chain.joined_any,
+        chain.next_index,
+    ))
 }
 
 fn scan_tokens(
     repo_rel_file: &str,
     tokens: TokenStream,
-    inherited_bindings: &BTreeSet<String>,
+    inherited_bindings: &BTreeMap<String, PathBuf>,
     out: &mut ScanResult,
 ) {
     let file_dir = Path::new(repo_rel_file).parent().unwrap_or(Path::new(""));
@@ -281,9 +347,20 @@ fn scan_tokens(
     let mut bindings = inherited_bindings.clone();
     let mut i = 0;
     while i < trees.len() {
-        // Track lexical `let root = Path::new(env!("CARGO_MANIFEST_DIR"))` bindings within this block.
-        if let Some(var) = match_manifest_let_binding(&trees, i) {
-            bindings.insert(var);
+        // Track lexically scoped `let [mut] var = Path::new(env!("CARGO_MANIFEST_DIR"))...;`
+        // bindings with their exact resolved base path (including `.parent()` / `.join()`).
+        if let Some((var, base, joined_any, end_idx)) =
+            match_manifest_let_binding(&trees, i, manifest_dir)
+        {
+            if joined_any && let Some(path) = base.to_str().filter(|s| !s.is_empty()) {
+                out.paths
+                    .entry(path.to_owned())
+                    .or_default()
+                    .push(repo_rel_file.to_owned());
+            }
+            bindings.insert(var, base);
+            i = end_idx + 1;
+            continue;
         }
 
         // 1. include_str! / include_bytes! / include!
@@ -362,27 +439,33 @@ fn scan_tokens(
             }
         }
 
-        // 3. Direct Path::new(env!("CARGO_MANIFEST_DIR")).join("...")
+        // 3. Direct Path::new(env!("CARGO_MANIFEST_DIR"))[.parent()...].join("...")
         if let Some(after) = match_manifest_path_ctor(&trees, i)
-            && let Some(joined) = collect_chained_joins(&trees, after)
-            && let Some(path) = normalize_repo_path(manifest_dir, joined.trim_start_matches('/'))
+            && let Some(chain) = walk_path_chain(&trees, after, manifest_dir)
+            && chain.joined_any
+            && let Some(path) = chain.base.to_str().filter(|s| !s.is_empty())
         {
             out.paths
-                .entry(path)
+                .entry(path.to_owned())
                 .or_default()
                 .push(repo_rel_file.to_owned());
+            i = chain.next_index;
+            continue;
         }
 
-        // 4. Bound variable `<var>.join("...")` where `<var>` holds `Path::new(env!("CARGO_MANIFEST_DIR"))`
+        // 4. Bound variable `<var>[.parent()...].join("...")` / `<var>.push("...")`
         if let TokenTree::Ident(var) = &trees[i]
-            && bindings.contains(&var.to_string())
-            && let Some(joined) = collect_chained_joins(&trees, i + 1)
-            && let Some(path) = normalize_repo_path(manifest_dir, joined.trim_start_matches('/'))
+            && let Some(bound_base) = bindings.get(&var.to_string()).cloned()
+            && let Some(chain) = walk_path_chain(&trees, i + 1, &bound_base)
+            && chain.joined_any
+            && let Some(path) = chain.base.to_str().filter(|s| !s.is_empty())
         {
             out.paths
-                .entry(path)
+                .entry(path.to_owned())
                 .or_default()
                 .push(repo_rel_file.to_owned());
+            i = chain.next_index;
+            continue;
         }
 
         if let TokenTree::Group(g) = &trees[i] {
@@ -396,7 +479,7 @@ fn scan_rust_source(repo_rel_file: &str, source: &str) -> ScanResult {
     let tokens: TokenStream = source
         .parse()
         .unwrap_or_else(|e| panic!("lexing {repo_rel_file}: {e}"));
-    let bindings = BTreeSet::new();
+    let bindings = BTreeMap::new();
     let mut out = ScanResult {
         paths: BTreeMap::new(),
         opaque: Vec::new(),
@@ -413,6 +496,9 @@ fn collect_rs_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
+            if path.file_name().is_some_and(|n| n == "target") {
+                continue;
+            }
             collect_rs_files(root, &path, out);
         } else if path.extension().is_some_and(|e| e == "rs") {
             let rel = path
@@ -525,7 +611,7 @@ fn find_uncovered_paths(check_script: &Path, paths: &[String]) -> Vec<String> {
 fn every_rust_file_read_is_covered_by_scripts_check_inputs() {
     let root = repo_root();
     let mut rs_files = Vec::new();
-    for dir in ["src", "tests", "tools/src"] {
+    for dir in ["src", "tests", "tools"] {
         collect_rs_files(&root, &root.join(dir), &mut rs_files);
     }
     assert!(!rs_files.is_empty(), "expected Rust source files");
@@ -609,15 +695,19 @@ fn drift_guard_catches_excluded_reads_and_ignores_comments_and_strings() {
         const FAKE: &str = r#"include_str!("../docs/playing.md")"#;
         const A: &str = include_str!("../docs/playing.md");
         const B: &[u8] = include_bytes!("../.claude/hooks/heavy-cargo.sh");
+        include!("../docs/agents/parallel-work.md");
         fn read_docs() {
             let _ = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/GLOSSARY.md"));
+            let _ = std::fs::read_to_string(concat!(option_env!("CARGO_MANIFEST_DIR"), "/.mcp.json"));
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
             let _ = root.join(".githooks/commit-msg");
+            let mut buf = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            buf.push("CLAUDE.md");
             let _ = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("LICENSE");
         }
         fn unrelated_tempdir_root() {
             let root = tempdir();
-            let _ = root.join("CLAUDE.md");
+            let _ = root.join("AGENTS.md");
         }
     "##;
     let scan = scan_rust_source("src/example.rs", synthetic);
@@ -632,10 +722,32 @@ fn drift_guard_catches_excluded_reads_and_ignores_comments_and_strings() {
         vec![
             ".claude/hooks/heavy-cargo.sh",
             ".githooks/commit-msg",
+            ".mcp.json",
+            "CLAUDE.md",
             "GLOSSARY.md",
             "LICENSE",
+            "docs/agents/parallel-work.md",
             "docs/playing.md",
         ]
+    );
+
+    // Chained `.parent()` from `tools/` must resolve to repo root, not `tools/`.
+    let tools_chained = r##"
+        fn from_tools() {
+            let r = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let _ = r.join(".claude/hooks/heavy-cargo.sh");
+            let _ = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("GLOSSARY.md");
+            // Unrecognized trailing method must not silently mis-anchor to `tools/`.
+            let other = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize().unwrap();
+            let _ = other.join("should-not-anchor.md");
+        }
+    "##;
+    let tools_scan = scan_rust_source("tools/src/example.rs", tools_chained);
+    assert!(tools_scan.opaque.is_empty());
+    let tools_found: Vec<String> = tools_scan.paths.keys().cloned().collect();
+    assert_eq!(
+        tools_found,
+        vec![".claude/hooks/heavy-cargo.sh", "GLOSSARY.md"]
     );
 
     let uncovered = find_uncovered_paths(&repo_root().join("scripts/check"), &found);
@@ -643,6 +755,8 @@ fn drift_guard_catches_excluded_reads_and_ignores_comments_and_strings() {
         uncovered, found,
         "every synthetic excluded read must be reported uncovered by scripts/check --inputs"
     );
+    let tools_uncovered = find_uncovered_paths(&repo_root().join("scripts/check"), &tools_found);
+    assert_eq!(tools_uncovered, tools_found);
 
     let opaque = scan_rust_source("src/opaque.rs", "const X: &str = include_str!(other!());");
     assert_eq!(opaque.opaque.len(), 1);
