@@ -761,196 +761,260 @@ const OPENINGS: [&str; 10] = [
 #[test]
 fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
     use std::collections::{HashMap, VecDeque};
+    /// States expanded at a time; merging each batch sequentially preserves exact BFS order.
+    const BATCH: usize = 1024;
     /// 26July's first effect, and the other executing faction's with its own.
     /// The other faction's Operation is (executor, effected, transferred in it).
     type Flags = (bool, Option<(Faction, bool, bool)>);
+    struct Step {
+        opening_entry: Option<(String, u8)>,
+        back_to_choice: bool,
+        flags: Flags,
+        digest: [u8; 32],
+        since: usize,
+        m26_transferred: bool,
+        after: Box<Game>,
+    }
+    struct Expanded {
+        compared: Option<(Faction, bool)>,
+        wrong: Option<String>,
+        after_effect: bool,
+        steps: Vec<Step>,
+    }
     let mut wrong = vec![];
-    let mut seen: HashMap<String, Flags> = HashMap::new();
+    let mut seen: HashMap<[u8; 32], Flags> = HashMap::new();
     let mut after_effect = 0;
     // Positions compared inside each other faction's Operation, and those in which
     // its first effect has happened.
     let mut compared_other: HashMap<Faction, (usize, usize)> = HashMap::new();
     let mut entries: HashMap<(String, u8), usize> = HashMap::new();
     let opening = Game::opening_with_seed(5);
-    seen.insert(crate::explore::key(&opening), (false, None));
+    seen.insert(crate::explore::state_digest(&opening), (false, None));
     // Each queued position also says whether its path transferred during 26July's
     // action, which only limits the search.
     let mut queue: VecDeque<(Game, Flags, usize, bool)> =
         VecDeque::from([(opening, (false, None), 0, false)]);
-    while let Some((game, (m26, other), since, m26_transferred)) = queue.pop_front() {
-        let view = game.observe();
-        let expected = match (view.executing, other) {
-            (Some(f), Some((executor, effected, ..))) if f != Faction::M26 && f == executor => {
+    while !queue.is_empty() {
+        let batch: Vec<_> = queue.drain(..queue.len().min(BATCH)).collect();
+        let expanded = crate::explore::parallel(
+            &batch,
+            |_, (game, (m26, other), since, m26_transferred)| {
+                let (m26, other, since, m26_transferred) = (*m26, *other, *since, *m26_transferred);
+                let view = game.observe();
+                let mut compared = None;
+                let expected = match (view.executing, other) {
+                    (Some(f), Some((executor, effected, ..)))
+                        if f != Faction::M26 && f == executor =>
+                    {
+                        compared = Some((f, effected));
+                        Some(effected)
+                    }
+                    (None, Some(_)) => None,
+                    _ => Some(m26),
+                };
+                let wrong = expected.filter(|&e| view.effected != e).map(|expected| {
+                    format!(
+                        "revision {} executing {:?} action {:?} resources {:?}: observed {}, decisions say {expected}",
+                        view.revision, view.executing, view.action, view.resources, view.effected
+                    )
+                });
+                if since > 1 {
+                    return Expanded {
+                        compared,
+                        wrong,
+                        after_effect: m26,
+                        steps: vec![],
+                    };
+                }
+                // Transfers are followed at amounts up to 2: none, a short one and Assault's
+                // cost (or both of 26July's Terror targets); larger amounts commit the same
+                // way, which is to say nothing (#530, #531).
+                let inside = view.executing.is_some_and(|f| f != Faction::M26);
+                // A transfer commits no Operation (#530, #531), so its paths would chain
+                // transfers without end: one is followed in each other faction's Operation,
+                // and one in 26July's action.
+                let transferred_here = if inside {
+                    matches!(other, Some((.., true)))
+                } else {
+                    m26_transferred
+                };
+                let mut steps = vec![];
+                for choice in view.choices.iter().filter(|c| {
+                    c.supported
+                        && !(transferred_here
+                            && (c.action() == "transfer" || crate::explore::transfers(c)))
+                        && !(["ask:", "give:", "authorize:"]
+                            .iter()
+                            .any(|kind| c.action().starts_with(kind))
+                            && c.action()
+                                .rsplit(':')
+                                .next()
+                                .and_then(|n| n.parse::<u8>().ok())
+                                .is_some_and(|n| n > 2))
+                }) {
+                    // The staged quantities are reversible. Follow one group, plus
+                    // the existing side choices, at this first-effect seam.
+                    if view.march.is_some()
+                        && choice.action().starts_with("march:")
+                        && choice.action() != "march:resolve-plan"
+                        && crate::explore::representative_march_step(&view)
+                            .is_none_or(|picked| picked.id != choice.id)
+                    {
+                        continue;
+                    }
+                    // Train's cube stepper is reversible until confirm; follow one City, one
+                    // no-Base Province, one reversible step, one removal and confirm/cancel/finish
+                    // at this first-effect seam so the BFS stays bounded.
+                    if let Some(train) = &view.train {
+                        let action = choice.action();
+                        if action.starts_with("train:select:")
+                            && (!train.paid.is_empty()
+                                || !matches!(
+                                    action,
+                                    "train:select:havana" | "train:select:las-villas"
+                                ))
+                        {
+                            continue;
+                        }
+                        if !train.paid.is_empty()
+                            && matches!(
+                                action,
+                                "transfer"
+                                    | "remove"
+                                    | "train:followup:base"
+                                    | "train:followup:civic-action"
+                            )
+                        {
+                            continue;
+                        }
+                        if view.removal.is_some()
+                            && action.starts_with("remove:")
+                            && action != "remove:havana:troops:1"
+                        {
+                            continue;
+                        }
+                        if matches!(
+                            action,
+                            "train:place:troops:remove"
+                                | "train:place:police:add"
+                                | "train:place:police:remove"
+                        ) {
+                            continue;
+                        }
+                        if action == "train:place:troops:add"
+                            && train.placing.as_ref().is_some_and(|p| p.troops > 0)
+                        {
+                            continue;
+                        }
+                    }
+                    let mut after = game.clone();
+                    after
+                        .submit(choice.owner, view.revision, &choice.id)
+                        .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
+                    let made = m26 || effect(choice);
+                    let after_view = after.observe();
+                    let executing = after_view.executing;
+                    let was = other;
+                    // Each other faction's Operation is followed from the first two positions
+                    // at which a given decision opens it with a given balance of its executor.
+                    let opening_entry = executing
+                        .filter(|_| OPENINGS.contains(&choice.action()))
+                        .map(|f| (choice.action().to_owned(), after_view.resources[f.index()]));
+                    let next_other = match (executing, other) {
+                        (Some(f), _) if OPENINGS.contains(&choice.action()) => {
+                            Some((f, false, false))
+                        }
+                        (Some(f), Some((executor, effected, transferred))) if f == executor => {
+                            Some((
+                                f,
+                                effected || operation_effect(choice),
+                                transferred || crate::explore::transfers(choice),
+                            ))
+                        }
+                        // The decision that ends the Operation still counts its own effect, so
+                        // finishing March agrees with moving first and then finishing (#548).
+                        (_, Some((executor, effected, transferred))) => {
+                            Some((executor, effected || operation_effect(choice), transferred))
+                        }
+                        // Back returns to an action choice between Operations, which is not
+                        // compared; after a transfer (#530, #531) it is a new one.
+                        (_, other) => other,
+                    };
+                    let flags = (made, next_other);
+                    let digest = crate::explore::state_digest(&after);
+                    // A path is followed one decision past the first effect of its phase:
+                    // 26July's action, then each other faction's Operation from its opening.
+                    let opened =
+                        next_other.is_some_and(|(f, ..)| !was.is_some_and(|(w, ..)| w == f));
+                    let phase_effected = next_other.map_or(made, |(_, effected, ..)| effected);
+                    let next_since = if choice.action() == "back-to-choice" {
+                        // Back after a transfer reaches a new action choice: it is checked
+                        // but not followed, since it would open every branch again.
+                        2
+                    } else if opened {
+                        0
+                    } else {
+                        since + usize::from(phase_effected)
+                    };
+                    let next_m26_transferred =
+                        m26_transferred || (!inside && crate::explore::transfers(choice));
+                    steps.push(Step {
+                        opening_entry,
+                        back_to_choice: choice.action() == "back-to-choice",
+                        flags,
+                        digest,
+                        since: next_since,
+                        m26_transferred: next_m26_transferred,
+                        after: Box::new(after),
+                    });
+                }
+                Expanded {
+                    compared,
+                    wrong,
+                    after_effect: m26,
+                    steps,
+                }
+            },
+        );
+        for parent in expanded {
+            if let Some((f, effected)) = parent.compared {
                 let counts = compared_other.entry(f).or_default();
                 counts.0 += 1;
                 counts.1 += usize::from(effected);
-                Some(effected)
             }
-            (None, Some(_)) => None,
-            _ => Some(m26),
-        };
-        if let Some(expected) = expected
-            && view.effected != expected
-        {
-            wrong.push(format!(
-                "revision {} executing {:?} action {:?} resources {:?}: observed {}, decisions say {expected}",
-                view.revision, view.executing, view.action, view.resources, view.effected
-            ));
-        }
-        after_effect += usize::from(m26);
-        if since > 1 {
-            continue;
-        }
-        // Transfers are followed at amounts up to 2: none, a short one and Assault's
-        // cost (or both of 26July's Terror targets); larger amounts commit the same
-        // way, which is to say nothing (#530, #531).
-        let inside = view.executing.is_some_and(|f| f != Faction::M26);
-        // A transfer commits no Operation (#530, #531), so its paths would chain
-        // transfers without end: one is followed in each other faction's Operation,
-        // and one in 26July's action.
-        let transferred_here = if inside {
-            matches!(other, Some((.., true)))
-        } else {
-            m26_transferred
-        };
-        for choice in view.choices.iter().filter(|c| {
-            c.supported
-                && !(transferred_here && (c.action() == "transfer" || crate::explore::transfers(c)))
-                && !(["ask:", "give:", "authorize:"]
-                    .iter()
-                    .any(|kind| c.action().starts_with(kind))
-                    && c.action()
-                        .rsplit(':')
-                        .next()
-                        .and_then(|n| n.parse::<u8>().ok())
-                        .is_some_and(|n| n > 2))
-        }) {
-            // The staged quantities are reversible. Follow one group, plus
-            // the existing side choices, at this first-effect seam.
-            if view.march.is_some()
-                && choice.action().starts_with("march:")
-                && choice.action() != "march:resolve-plan"
-                && crate::explore::representative_march_step(&view)
-                    .is_none_or(|picked| picked.id != choice.id)
-            {
-                continue;
+            if let Some(mismatch) = parent.wrong {
+                wrong.push(mismatch);
             }
-            // Train's cube stepper is reversible until confirm; follow one City, one
-            // no-Base Province, one reversible step, one removal and confirm/cancel/finish
-            // at this first-effect seam so the BFS stays bounded.
-            if let Some(train) = &view.train {
-                let action = choice.action();
-                if action.starts_with("train:select:")
-                    && (!train.paid.is_empty()
-                        || !matches!(action, "train:select:havana" | "train:select:las-villas"))
-                {
+            after_effect += usize::from(parent.after_effect);
+            for step in parent.steps {
+                if let Some(entry) = step.opening_entry {
+                    let opened = entries.entry(entry).or_insert(0usize);
+                    *opened += 1;
+                    if *opened > 2 {
+                        continue;
+                    }
+                }
+                // Back returns to the position its Operation opened from, whose flags
+                // are already known.
+                if step.back_to_choice && seen.contains_key(&step.digest) {
                     continue;
                 }
-                if !train.paid.is_empty()
-                    && matches!(
-                        action,
-                        "transfer"
-                            | "remove"
-                            | "train:followup:base"
-                            | "train:followup:civic-action"
-                    )
-                {
+                if let Some(known) = seen.get(&step.digest) {
+                    // Whether a path transferred only limits the search, so it is not
+                    // compared.
+                    let decided = |(m26, other): Flags| (m26, other.map(|(f, e, _)| (f, e)));
+                    assert_eq!(
+                        decided(*known),
+                        decided(step.flags),
+                        "two paths disagree at {}",
+                        crate::explore::key(&step.after)
+                    );
                     continue;
                 }
-                if view.removal.is_some()
-                    && action.starts_with("remove:")
-                    && action != "remove:havana:troops:1"
-                {
-                    continue;
-                }
-                if matches!(
-                    action,
-                    "train:place:troops:remove"
-                        | "train:place:police:add"
-                        | "train:place:police:remove"
-                ) {
-                    continue;
-                }
-                if action == "train:place:troops:add"
-                    && train.placing.as_ref().is_some_and(|p| p.troops > 0)
-                {
-                    continue;
-                }
+                seen.insert(step.digest, step.flags);
+                assert!(seen.len() < 40_000, "the explored task grew unexpectedly");
+                queue.push_back((*step.after, step.flags, step.since, step.m26_transferred));
             }
-            let mut after = game.clone();
-            after
-                .submit(choice.owner, view.revision, &choice.id)
-                .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
-            let made = m26 || effect(choice);
-            let executing = after.observe().executing;
-            let was = other;
-            // Each other faction's Operation is followed from the first two positions
-            // at which a given decision opens it with a given balance of its executor.
-            if let Some(f) = executing
-                && OPENINGS.contains(&choice.action())
-            {
-                let opened = entries
-                    .entry((
-                        choice.action().to_owned(),
-                        after.observe().resources[f.index()],
-                    ))
-                    .or_insert(0usize);
-                *opened += 1;
-                if *opened > 2 {
-                    continue;
-                }
-            }
-            let other = match (executing, other) {
-                (Some(f), _) if OPENINGS.contains(&choice.action()) => Some((f, false, false)),
-                (Some(f), Some((executor, effected, transferred))) if f == executor => Some((
-                    f,
-                    effected || operation_effect(choice),
-                    transferred || crate::explore::transfers(choice),
-                )),
-                // The decision that ends the Operation still counts its own effect, so
-                // finishing March agrees with moving first and then finishing (#548).
-                (_, Some((executor, effected, transferred))) => {
-                    Some((executor, effected || operation_effect(choice), transferred))
-                }
-                // Back returns to an action choice between Operations, which is not
-                // compared; after a transfer (#530, #531) it is a new one.
-                (_, other) => other,
-            };
-            let flags = (made, other);
-            let key = crate::explore::key(&after);
-            // Back returns to the position its Operation opened from, whose flags
-            // are already known.
-            if choice.action() == "back-to-choice" && seen.contains_key(&key) {
-                continue;
-            }
-            if let Some(known) = seen.get(&key) {
-                // Whether a path transferred only limits the search, so it is not
-                // compared.
-                let decided = |(m26, other): Flags| (m26, other.map(|(f, e, _)| (f, e)));
-                assert_eq!(
-                    decided(*known),
-                    decided(flags),
-                    "two paths disagree at {key}"
-                );
-                continue;
-            }
-            seen.insert(key, flags);
-            assert!(seen.len() < 40_000, "the explored task grew unexpectedly");
-            // A path is followed one decision past the first effect of its phase:
-            // 26July's action, then each other faction's Operation from its opening.
-            let opened = other.is_some_and(|(f, ..)| !was.is_some_and(|(w, ..)| w == f));
-            let phase_effected = other.map_or(made, |(_, effected, ..)| effected);
-            let since = if choice.action() == "back-to-choice" {
-                // Back after a transfer reaches a new action choice: it is checked
-                // but not followed, since it would open every branch again.
-                2
-            } else if opened {
-                0
-            } else {
-                since + usize::from(phase_effected)
-            };
-            let m26_transferred = m26_transferred || (!inside && crate::explore::transfers(choice));
-            queue.push_back((after, flags, since, m26_transferred));
         }
     }
     assert!(seen.len() > 100, "reached only {} positions", seen.len());

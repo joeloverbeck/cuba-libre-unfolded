@@ -13,9 +13,14 @@
 //! Card 18 visits the open Assault on the inherited board, with one paid space,
 //! representative side choices, and an unfunded Limited Construct path. A family
 //! appearing only in another state will fail the stale check if the table lists it.
-use crate::explore::{self, Explored, parallel};
+use crate::explore::{self, Explored, parallel_chunks};
 use cuba_libre_unfolded::{Choice, Faction, Game, Observation, TransferChoice};
+use serde::{
+    Serialize,
+    ser::{self, SerializeMap, SerializeStruct},
+};
 use std::collections::BTreeSet;
+use std::fmt;
 
 /// A choice's id family, as the table writes it without `<revision>:`. Only the
 /// authority's own id parsers place a placeholder, so an id they do not parse stays
@@ -184,34 +189,419 @@ fn family(choice: &Choice) -> String {
 
 /// The families offered in `game`'s current state.
 fn families(game: &Game) -> BTreeSet<String> {
-    view_families(&game.observe())
+    let mut found = BTreeSet::new();
+    view_families(&game.observe(), &mut found);
+    found
 }
 
-fn view_families(view: &Observation) -> BTreeSet<String> {
-    view.choices.iter().map(family).collect()
+fn view_families(view: &Observation, out: &mut BTreeSet<String>) {
+    for choice in &view.choices {
+        let name = family(choice);
+        if !out.contains(name.as_str()) {
+            out.insert(name);
+        }
+    }
 }
 
-fn view_observation_keys(view: &Observation) -> BTreeSet<String> {
-    serde_json::to_value(view)
-        .unwrap()
-        .as_object()
-        .unwrap()
-        .keys()
-        .cloned()
-        .collect()
+#[derive(Debug)]
+struct KeyError(String);
+
+impl fmt::Display for KeyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for KeyError {}
+
+impl ser::Error for KeyError {
+    fn custom<T: fmt::Display>(msg: T) -> Self {
+        Self(msg.to_string())
+    }
+}
+
+/// Captures top-level serialized object keys directly from `Serialize` without allocating
+/// a `serde_json::Value` tree for nested field values.
+struct TopLevelKeys<'a>(&'a mut BTreeSet<String>);
+
+struct StructKeys<'a>(&'a mut BTreeSet<String>);
+
+struct MapKeys<'a>(&'a mut BTreeSet<String>);
+
+struct SingleKey<'a>(&'a mut BTreeSet<String>);
+
+impl<'a> SerializeStruct for StructKeys<'a> {
+    type Ok = ();
+    type Error = KeyError;
+
+    fn serialize_field<T: ?Sized + Serialize>(
+        &mut self,
+        key: &'static str,
+        _value: &T,
+    ) -> Result<(), KeyError> {
+        if !self.0.contains(key) {
+            self.0.insert(key.to_owned());
+        }
+        Ok(())
+    }
+
+    fn end(self) -> Result<(), KeyError> {
+        Ok(())
+    }
+}
+
+impl<'a> SerializeMap for MapKeys<'a> {
+    type Ok = ();
+    type Error = KeyError;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), KeyError> {
+        key.serialize(SingleKey(self.0))
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, _value: &T) -> Result<(), KeyError> {
+        Ok(())
+    }
+
+    fn end(self) -> Result<(), KeyError> {
+        Ok(())
+    }
+}
+
+impl<'a> ser::Serializer for SingleKey<'a> {
+    type Ok = ();
+    type Error = KeyError;
+    type SerializeSeq = ser::Impossible<(), KeyError>;
+    type SerializeTuple = ser::Impossible<(), KeyError>;
+    type SerializeTupleStruct = ser::Impossible<(), KeyError>;
+    type SerializeTupleVariant = ser::Impossible<(), KeyError>;
+    type SerializeMap = ser::Impossible<(), KeyError>;
+    type SerializeStruct = ser::Impossible<(), KeyError>;
+    type SerializeStructVariant = ser::Impossible<(), KeyError>;
+
+    fn serialize_str(self, v: &str) -> Result<(), KeyError> {
+        if !self.0.contains(v) {
+            self.0.insert(v.to_owned());
+        }
+        Ok(())
+    }
+
+    fn serialize_bool(self, _: bool) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_i8(self, _: i8) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_i16(self, _: i16) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_i32(self, _: i32) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_i64(self, _: i64) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_u8(self, _: u8) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_u16(self, _: u16) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_u32(self, _: u32) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_u64(self, _: u64) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_f32(self, _: f32) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_f64(self, _: f64) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_char(self, _: char) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_bytes(self, _: &[u8]) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_none(self) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_some<T: ?Sized + Serialize>(self, _: &T) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_unit(self) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_unit_struct(self, _: &'static str) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+    ) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        value: &T,
+    ) -> Result<(), KeyError> {
+        value.serialize(self)
+    }
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: &T,
+    ) -> Result<(), KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleStruct, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleVariant, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStruct, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, KeyError> {
+        Err(ser::Error::custom("expected string key"))
+    }
+}
+
+impl<'a> ser::Serializer for TopLevelKeys<'a> {
+    type Ok = ();
+    type Error = KeyError;
+    type SerializeSeq = ser::Impossible<(), KeyError>;
+    type SerializeTuple = ser::Impossible<(), KeyError>;
+    type SerializeTupleStruct = ser::Impossible<(), KeyError>;
+    type SerializeTupleVariant = ser::Impossible<(), KeyError>;
+    type SerializeMap = MapKeys<'a>;
+    type SerializeStruct = StructKeys<'a>;
+    type SerializeStructVariant = ser::Impossible<(), KeyError>;
+
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, KeyError> {
+        Ok(MapKeys(self.0))
+    }
+
+    fn serialize_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStruct, KeyError> {
+        Ok(StructKeys(self.0))
+    }
+
+    fn serialize_bool(self, _: bool) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_i8(self, _: i8) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_i16(self, _: i16) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_i32(self, _: i32) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_i64(self, _: i64) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_u8(self, _: u8) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_u16(self, _: u16) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_u32(self, _: u32) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_u64(self, _: u64) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_f32(self, _: f32) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_f64(self, _: f64) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_char(self, _: char) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_str(self, _: &str) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_bytes(self, _: &[u8]) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_none(self) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_some<T: ?Sized + Serialize>(self, _: &T) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_unit(self) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_unit_struct(self, _: &'static str) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+    ) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        value: &T,
+    ) -> Result<(), KeyError> {
+        value.serialize(self)
+    }
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: &T,
+    ) -> Result<(), KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleStruct, KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleVariant, KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, KeyError> {
+        Err(ser::Error::custom(
+            "Observation must serialize as an object",
+        ))
+    }
+}
+
+fn view_observation_keys(view: &Observation, out: &mut BTreeSet<String>) {
+    view.serialize(TopLevelKeys(out)).unwrap();
 }
 
 /// Collects items from every explored card 17 state and continuation path.
-fn explored_items(extract: fn(&Observation) -> BTreeSet<String>) -> BTreeSet<String> {
+fn explored_items(extract: fn(&Observation, &mut BTreeSet<String>)) -> BTreeSet<String> {
     let mut items = BTreeSet::new();
     for Explored { nodes, .. } in explore::all_explored() {
-        items.extend(
-            parallel(nodes, |_, node| extract(&node.game.observe()))
-                .into_iter()
-                .flatten(),
-        );
+        for chunk in parallel_chunks(nodes, BTreeSet::new, |acc, _, node| {
+            extract(&node.game.observe(), acc);
+        }) {
+            items.extend(chunk);
+        }
     }
-    visit_continuations(|view| items.extend(extract(view)));
+    visit_continuations(|view| extract(view, &mut items));
     items
 }
 
@@ -707,6 +1097,18 @@ fn the_seat_reference_lists_every_offered_choice_family() {
 
 #[test]
 fn the_seat_reference_lists_every_observation_field() {
+    let opening = Game::opening().observe();
+    let expected: BTreeSet<String> = serde_json::to_value(&opening)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    let mut direct = BTreeSet::new();
+    view_observation_keys(&opening, &mut direct);
+    assert_eq!(direct, expected, "TopLevelKeys must match serde_json keys");
+
     let serialized = explored_items(view_observation_keys);
     let documented = documented_table(
         "\n### Observation fields\n",

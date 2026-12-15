@@ -26,7 +26,7 @@ pub(super) const RULES: Rules = Rules {
 };
 
 /// Everything one faction's session is told of the match.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct View {
     /// The faction this view is for, as choices and states name it.
     pub faction: Faction,
@@ -46,7 +46,7 @@ pub struct View {
     pub choices: Vec<Offer>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Seat {
     pub faction: Faction,
     pub name: &'static str,
@@ -56,7 +56,7 @@ pub struct Seat {
 }
 
 /// The public words of each faction and whether this faction may publish now.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct PublicProclamations {
     pub note: &'static str,
     pub limit: usize,
@@ -76,7 +76,7 @@ pub enum Stands {
     BuildEnds,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Decision {
     /// The faction in the decision context, if one remains.
     pub faction: Option<Faction>,
@@ -87,7 +87,7 @@ pub struct Decision {
 }
 
 /// The position, as the rules make it public.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct State {
     pub operation: String,
     /// The displayed 26July action on card 17 or Raúl.
@@ -160,14 +160,14 @@ pub struct State {
 }
 
 /// A face-up card: what its tag shows, and what each text of its Event does.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Card {
     #[serde(flatten)]
     pub facts: CardFacts,
     pub texts: Vec<EventStatement>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Space {
     pub id: String,
     pub name: String,
@@ -183,7 +183,7 @@ pub struct Space {
     pub sabotage: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Offer {
     pub id: String,
     pub label: String,

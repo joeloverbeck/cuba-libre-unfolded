@@ -4,7 +4,7 @@
 //! match opens at the prepared position (Resources Government 6, 26July 0, Directorio 5,
 //! Syndicate 15), and seed 5's Kidnap die is a 3.
 
-use crate::explore::{self, parallel};
+use crate::explore::{self, parallel_chunks};
 use cuba_libre_unfolded::{
     Faction, Game,
     faction_seats::{Answer, Brief, Host, Player, SeatState, Stands, Table, View},
@@ -13,9 +13,17 @@ use cuba_libre_unfolded::{
     save::{Proclamation, Session},
     title,
 };
+use serde::{
+    Serialize,
+    ser::{
+        self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
+        SerializeTupleStruct, SerializeTupleVariant,
+    },
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -517,62 +525,721 @@ const TOLD: &[&str] = &[
     "troops",
 ];
 
-fn keys(value: &Value, found: &mut BTreeSet<String>) {
-    match value {
-        Value::Object(fields) => {
-            for (key, field) in fields {
-                found.insert(key.clone());
-                keys(field, found);
+const HIDDEN_KEYS: [&str; 5] = ["random", "random_before", "draw_deck", "seed", "decisions"];
+
+/// Indexed lookup tables for one face-down deck order (`draw_deck[1..]`), cached per
+/// worker thread because almost all explored positions share the same few deck slices.
+struct DeckIndex {
+    face_down: Vec<u64>,
+    pairs: [u64; 64],
+    first_byte_mask: [u64; 4],
+    by_first_byte: Box<[Vec<(u8, &'static str)>; 256]>,
+    min_title_len: usize,
+}
+
+impl DeckIndex {
+    fn new(face_down: Vec<u64>) -> Self {
+        let mut pairs = [0u64; 64];
+        for pair in face_down.windows(2) {
+            if pair[0] < 64 && pair[1] < 64 {
+                pairs[pair[0] as usize] |= 1u64 << pair[1];
             }
         }
-        Value::Array(items) => items.iter().for_each(|item| keys(item, found)),
-        _ => {}
+        let mut first_byte_mask = [0u64; 4];
+        let mut by_first_byte: Box<[Vec<(u8, &'static str)>; 256]> =
+            vec![Vec::new(); 256].into_boxed_slice().try_into().unwrap();
+        let mut min_title_len = usize::MAX;
+        for &raw in &face_down {
+            let card = raw as u8;
+            if is_propaganda(card) {
+                continue;
+            }
+            let name = title(card);
+            let bytes = name.as_bytes();
+            if let Some(&first) = bytes.first() {
+                first_byte_mask[(first >> 6) as usize] |= 1u64 << (first & 63);
+                by_first_byte[usize::from(first)].push((card, name));
+                min_title_len = min_title_len.min(bytes.len());
+            }
+        }
+        Self {
+            face_down,
+            pairs,
+            first_byte_mask,
+            by_first_byte,
+            min_title_len,
+        }
     }
+
+    fn has_pair(&self, a: u64, b: u64) -> bool {
+        if a < 64 && b < 64 {
+            (self.pairs[a as usize] & (1u64 << b)) != 0
+        } else {
+            self.face_down.windows(2).any(|cards| cards == [a, b])
+        }
+    }
+}
+
+#[derive(Default)]
+struct DeckCache {
+    entries: Vec<DeckIndex>,
+}
+
+impl DeckCache {
+    fn get(&mut self, face_down: &[Value]) -> &DeckIndex {
+        if let Some(pos) = self.entries.iter().position(|entry| {
+            entry.face_down.len() == face_down.len()
+                && entry
+                    .face_down
+                    .iter()
+                    .zip(face_down)
+                    .all(|(&a, b)| b.as_u64() == Some(a))
+        }) {
+            return &self.entries[pos];
+        }
+        let deck: Vec<u64> = face_down.iter().map(|v| v.as_u64().unwrap()).collect();
+        self.entries.push(DeckIndex::new(deck));
+        self.entries.last().unwrap()
+    }
+}
+
+/// The hidden state of one position, extracted once from its serialized game record.
+struct Hidden<'a> {
+    secrets: Vec<String>,
+    min_secret: u64,
+    deck: &'a DeckIndex,
+}
+
+impl<'a> Hidden<'a> {
+    fn from_record(record: &Value, decks: &'a mut DeckCache) -> Self {
+        let mut raw_secrets = vec![record["random"].as_u64().unwrap()];
+        raw_secrets.extend(record["kidnap"]["random_before"].as_u64());
+        // A seed as small as a test's would be found in any list of numbers; the states
+        // after a roll are large.
+        let mut secrets = Vec::new();
+        let mut min_secret = u64::MAX;
+        for secret in raw_secrets.into_iter().filter(|secret| *secret > 1_000_000) {
+            min_secret = min_secret.min(secret);
+            secrets.push(secret.to_string());
+        }
+        let deck_arr = record["draw_deck"].as_array().unwrap();
+        let deck = decks.get(&deck_arr[1..]);
+        Self {
+            secrets,
+            min_secret,
+            deck,
+        }
+    }
+
+    fn check_text(&self, s: &str) {
+        for secret in &self.secrets {
+            assert!(!s.contains(secret.as_str()), "a generator state");
+        }
+        let bytes = s.as_bytes();
+        if bytes.len() < self.deck.min_title_len {
+            return;
+        }
+        let mask = &self.deck.first_byte_mask;
+        for (i, &b) in bytes.iter().enumerate() {
+            if (mask[(b >> 6) as usize] & (1u64 << (b & 63))) != 0 {
+                let tail = &bytes[i..];
+                for &(card, name) in &self.deck.by_first_byte[usize::from(b)] {
+                    if tail.starts_with(name.as_bytes()) {
+                        panic!("face-down card {card} is named");
+                    }
+                }
+            }
+        }
+    }
+
+    fn check_u64(&self, n: u64) {
+        if !self.secrets.is_empty() && n >= self.min_secret {
+            let text = n.to_string();
+            for secret in &self.secrets {
+                assert!(!text.contains(secret.as_str()), "a generator state");
+            }
+        }
+    }
+
+    fn check_neg_i64(&self, n: i64) {
+        if !self.secrets.is_empty() && n.unsigned_abs() >= self.min_secret {
+            let text = n.to_string();
+            for secret in &self.secrets {
+                assert!(!text.contains(secret.as_str()), "a generator state");
+            }
+        }
+    }
+}
+
+/// Extracts `game`'s hidden state and produces `unseen_changed(game)` from one
+/// `serde_json::Value` serialization instead of serializing `game` repeatedly.
+fn hidden_and_changed<'a>(game: &Game, decks: &'a mut DeckCache) -> (Hidden<'a>, Game) {
+    let mut record = serde_json::to_value(game).unwrap();
+    let hidden = Hidden::from_record(&record, decks);
+    let other = |state: &Value| json!(state.as_u64().unwrap() ^ 0x5a5a_5a5a_5a5a);
+    record["random"] = other(&record["random"]);
+    if !record["kidnap"].is_null() {
+        record["kidnap"]["random_before"] = other(&record["kidnap"]["random_before"]);
+    }
+    record["draw_deck"].as_array_mut().unwrap()[1..].reverse();
+    let changed = serde_json::from_value(record).unwrap();
+    (hidden, changed)
+}
+
+#[derive(Debug)]
+struct CheckError(String);
+
+impl fmt::Display for CheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CheckError {}
+
+impl ser::Error for CheckError {
+    fn custom<T: fmt::Display>(msg: T) -> Self {
+        Self(msg.to_string())
+    }
+}
+
+/// Streaming `serde::Serializer` that enforces `assert_hidden`'s invariants and collects
+/// serialized object keys in one pass without allocating a `serde_json::Value` tree.
+struct HiddenChecker<'a, 'b> {
+    hidden: &'a Hidden<'a>,
+    told: Option<&'b mut BTreeSet<String>>,
+}
+
+impl<'a, 'b> HiddenChecker<'a, 'b> {
+    fn record_key(&mut self, key: &str) {
+        assert!(!HIDDEN_KEYS.contains(&key), "{key} is told");
+        self.hidden.check_text(key);
+        if let Some(told) = self.told.as_deref_mut()
+            && !told.contains(key)
+        {
+            told.insert(key.to_owned());
+        }
+    }
+
+    fn sub(&mut self) -> HiddenChecker<'a, '_> {
+        HiddenChecker {
+            hidden: self.hidden,
+            told: self.told.as_deref_mut(),
+        }
+    }
+}
+
+struct SeqChecker<'a, 'b> {
+    hidden: &'a Hidden<'a>,
+    told: Option<&'b mut BTreeSet<String>>,
+    prev_u64: Option<u64>,
+}
+
+impl<'a, 'b> SeqChecker<'a, 'b> {
+    fn check_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CheckError> {
+        let cur = value.serialize(HiddenChecker {
+            hidden: self.hidden,
+            told: self.told.as_deref_mut(),
+        })?;
+        if let Some(cur) = cur {
+            if let Some(prev) = self.prev_u64 {
+                assert!(
+                    !self.hidden.deck.has_pair(prev, cur),
+                    "face-down cards are told in order: [{prev}, {cur}]"
+                );
+            }
+            self.prev_u64 = Some(cur);
+        }
+        Ok(())
+    }
+}
+
+impl<'a, 'b> SerializeSeq for SeqChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CheckError> {
+        self.check_element(value)
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+impl<'a, 'b> SerializeTuple for SeqChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CheckError> {
+        self.check_element(value)
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+impl<'a, 'b> SerializeTupleStruct for SeqChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CheckError> {
+        self.check_element(value)
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+impl<'a, 'b> SerializeTupleVariant for SeqChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CheckError> {
+        self.check_element(value)
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+struct MapKeyChecker<'a, 'b> {
+    hidden: &'a Hidden<'a>,
+    told: Option<&'b mut BTreeSet<String>>,
+}
+
+impl<'a, 'b> MapKeyChecker<'a, 'b> {
+    fn record_key(self, key: &str) -> Result<(), CheckError> {
+        assert!(!HIDDEN_KEYS.contains(&key), "{key} is told");
+        self.hidden.check_text(key);
+        if let Some(told) = self.told
+            && !told.contains(key)
+        {
+            told.insert(key.to_owned());
+        }
+        Ok(())
+    }
+}
+
+impl<'a, 'b> ser::Serializer for MapKeyChecker<'a, 'b> {
+    type Ok = ();
+    type Error = CheckError;
+    type SerializeSeq = ser::Impossible<(), CheckError>;
+    type SerializeTuple = ser::Impossible<(), CheckError>;
+    type SerializeTupleStruct = ser::Impossible<(), CheckError>;
+    type SerializeTupleVariant = ser::Impossible<(), CheckError>;
+    type SerializeMap = ser::Impossible<(), CheckError>;
+    type SerializeStruct = ser::Impossible<(), CheckError>;
+    type SerializeStructVariant = ser::Impossible<(), CheckError>;
+
+    fn serialize_str(self, v: &str) -> Result<(), CheckError> {
+        self.record_key(v)
+    }
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+    ) -> Result<(), CheckError> {
+        self.record_key(variant)
+    }
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        value: &T,
+    ) -> Result<(), CheckError> {
+        value.serialize(self)
+    }
+    fn serialize_bool(self, v: bool) -> Result<(), CheckError> {
+        self.record_key(if v { "true" } else { "false" })
+    }
+    fn serialize_i8(self, v: i8) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_i16(self, v: i16) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_i32(self, v: i32) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_i64(self, v: i64) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_u8(self, v: u8) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_u16(self, v: u16) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_u32(self, v: u32) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_u64(self, v: u64) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_f32(self, v: f32) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_f64(self, v: f64) -> Result<(), CheckError> {
+        self.record_key(&v.to_string())
+    }
+    fn serialize_char(self, v: char) -> Result<(), CheckError> {
+        let mut buf = [0u8; 4];
+        self.record_key(v.encode_utf8(&mut buf))
+    }
+    fn serialize_bytes(self, _: &[u8]) -> Result<(), CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_none(self) -> Result<(), CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<(), CheckError> {
+        value.serialize(self)
+    }
+    fn serialize_unit(self) -> Result<(), CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_unit_struct(self, _: &'static str) -> Result<(), CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: &T,
+    ) -> Result<(), CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleStruct, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleVariant, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStruct, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, CheckError> {
+        Err(ser::Error::custom("unsupported map key"))
+    }
+}
+
+struct ObjectChecker<'a, 'b> {
+    hidden: &'a Hidden<'a>,
+    told: Option<&'b mut BTreeSet<String>>,
+}
+
+impl<'a, 'b> SerializeMap for ObjectChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), CheckError> {
+        key.serialize(MapKeyChecker {
+            hidden: self.hidden,
+            told: self.told.as_deref_mut(),
+        })
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), CheckError> {
+        value.serialize(HiddenChecker {
+            hidden: self.hidden,
+            told: self.told.as_deref_mut(),
+        })?;
+        Ok(())
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+impl<'a, 'b> SerializeStruct for ObjectChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_field<T: ?Sized + Serialize>(
+        &mut self,
+        key: &'static str,
+        value: &T,
+    ) -> Result<(), CheckError> {
+        let mut checker = HiddenChecker {
+            hidden: self.hidden,
+            told: self.told.as_deref_mut(),
+        };
+        checker.record_key(key);
+        value.serialize(checker)?;
+        Ok(())
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+impl<'a, 'b> SerializeStructVariant for ObjectChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+
+    fn serialize_field<T: ?Sized + Serialize>(
+        &mut self,
+        key: &'static str,
+        value: &T,
+    ) -> Result<(), CheckError> {
+        let mut checker = HiddenChecker {
+            hidden: self.hidden,
+            told: self.told.as_deref_mut(),
+        };
+        checker.record_key(key);
+        value.serialize(checker)?;
+        Ok(())
+    }
+
+    fn end(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+}
+
+impl<'a, 'b> ser::Serializer for HiddenChecker<'a, 'b> {
+    type Ok = Option<u64>;
+    type Error = CheckError;
+    type SerializeSeq = SeqChecker<'a, 'b>;
+    type SerializeTuple = SeqChecker<'a, 'b>;
+    type SerializeTupleStruct = SeqChecker<'a, 'b>;
+    type SerializeTupleVariant = SeqChecker<'a, 'b>;
+    type SerializeMap = ObjectChecker<'a, 'b>;
+    type SerializeStruct = ObjectChecker<'a, 'b>;
+    type SerializeStructVariant = ObjectChecker<'a, 'b>;
+
+    fn serialize_bool(self, _: bool) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+    fn serialize_i8(self, v: i8) -> Result<Option<u64>, CheckError> {
+        self.serialize_i64(i64::from(v))
+    }
+    fn serialize_i16(self, v: i16) -> Result<Option<u64>, CheckError> {
+        self.serialize_i64(i64::from(v))
+    }
+    fn serialize_i32(self, v: i32) -> Result<Option<u64>, CheckError> {
+        self.serialize_i64(i64::from(v))
+    }
+    fn serialize_i64(self, v: i64) -> Result<Option<u64>, CheckError> {
+        if v >= 0 {
+            let n = v as u64;
+            self.hidden.check_u64(n);
+            Ok(Some(n))
+        } else {
+            self.hidden.check_neg_i64(v);
+            Ok(None)
+        }
+    }
+    fn serialize_u8(self, v: u8) -> Result<Option<u64>, CheckError> {
+        let n = u64::from(v);
+        self.hidden.check_u64(n);
+        Ok(Some(n))
+    }
+    fn serialize_u16(self, v: u16) -> Result<Option<u64>, CheckError> {
+        let n = u64::from(v);
+        self.hidden.check_u64(n);
+        Ok(Some(n))
+    }
+    fn serialize_u32(self, v: u32) -> Result<Option<u64>, CheckError> {
+        let n = u64::from(v);
+        self.hidden.check_u64(n);
+        Ok(Some(n))
+    }
+    fn serialize_u64(self, v: u64) -> Result<Option<u64>, CheckError> {
+        self.hidden.check_u64(v);
+        Ok(Some(v))
+    }
+    fn serialize_f32(self, v: f32) -> Result<Option<u64>, CheckError> {
+        if !self.hidden.secrets.is_empty() {
+            self.hidden.check_text(&v.to_string());
+        }
+        Ok(None)
+    }
+    fn serialize_f64(self, v: f64) -> Result<Option<u64>, CheckError> {
+        if !self.hidden.secrets.is_empty() {
+            self.hidden.check_text(&v.to_string());
+        }
+        Ok(None)
+    }
+    fn serialize_char(self, v: char) -> Result<Option<u64>, CheckError> {
+        let mut buf = [0u8; 4];
+        self.hidden.check_text(v.encode_utf8(&mut buf));
+        Ok(None)
+    }
+    fn serialize_str(self, v: &str) -> Result<Option<u64>, CheckError> {
+        self.hidden.check_text(v);
+        Ok(None)
+    }
+    fn serialize_bytes(self, v: &[u8]) -> Result<Option<u64>, CheckError> {
+        for pair in v.windows(2) {
+            assert!(
+                !self
+                    .hidden
+                    .deck
+                    .has_pair(u64::from(pair[0]), u64::from(pair[1])),
+                "face-down cards are told in order: [{}, {}]",
+                pair[0],
+                pair[1]
+            );
+        }
+        Ok(None)
+    }
+    fn serialize_none(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<Option<u64>, CheckError> {
+        value.serialize(self)
+    }
+    fn serialize_unit(self) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+    fn serialize_unit_struct(self, _: &'static str) -> Result<Option<u64>, CheckError> {
+        Ok(None)
+    }
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+    ) -> Result<Option<u64>, CheckError> {
+        self.hidden.check_text(variant);
+        Ok(None)
+    }
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        value: &T,
+    ) -> Result<Option<u64>, CheckError> {
+        value.serialize(self)
+    }
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        mut self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+        value: &T,
+    ) -> Result<Option<u64>, CheckError> {
+        self.record_key(variant);
+        value.serialize(self.sub())?;
+        Ok(None)
+    }
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, CheckError> {
+        Ok(SeqChecker {
+            hidden: self.hidden,
+            told: self.told,
+            prev_u64: None,
+        })
+    }
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, CheckError> {
+        Ok(SeqChecker {
+            hidden: self.hidden,
+            told: self.told,
+            prev_u64: None,
+        })
+    }
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleStruct, CheckError> {
+        Ok(SeqChecker {
+            hidden: self.hidden,
+            told: self.told,
+            prev_u64: None,
+        })
+    }
+    fn serialize_tuple_variant(
+        mut self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleVariant, CheckError> {
+        self.record_key(variant);
+        Ok(SeqChecker {
+            hidden: self.hidden,
+            told: self.told,
+            prev_u64: None,
+        })
+    }
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, CheckError> {
+        Ok(ObjectChecker {
+            hidden: self.hidden,
+            told: self.told,
+        })
+    }
+    fn serialize_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStruct, CheckError> {
+        Ok(ObjectChecker {
+            hidden: self.hidden,
+            told: self.told,
+        })
+    }
+    fn serialize_struct_variant(
+        mut self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, CheckError> {
+        self.record_key(variant);
+        Ok(ObjectChecker {
+            hidden: self.hidden,
+            told: self.told,
+        })
+    }
+}
+
+fn check_hidden<T: Serialize>(value: &T, hidden: &Hidden<'_>, told: Option<&mut BTreeSet<String>>) {
+    value.serialize(HiddenChecker { hidden, told }).unwrap();
 }
 
 /// No text or number of `value` is a generator state of `game`, no list of it holds two
 /// cards that lie next to each other face down, and no text of it names an Event card that
 /// lies face down.
-fn assert_hidden(value: &Value, game: &Game) {
+fn assert_hidden<T: Serialize>(value: &T, game: &Game) {
     let record = serde_json::to_value(game).unwrap();
-    let mut secrets = vec![record["random"].as_u64().unwrap()];
-    secrets.extend(record["kidnap"]["random_before"].as_u64());
-    let text = value.to_string();
-    // A seed as small as a test's would be found in any list of numbers; the states
-    // after a roll are large.
-    for secret in secrets.into_iter().filter(|secret| *secret > 1_000_000) {
-        assert!(!text.contains(&secret.to_string()), "a generator state");
-    }
-    let deck: Vec<u64> = serde_json::from_value(record["draw_deck"].clone()).unwrap();
-    assert_no_order(value, &deck[1..]);
-    for card in deck[1..].iter().map(|card| *card as u8) {
-        assert!(
-            is_propaganda(card) || !text.contains(title(card)),
-            "face-down card {card} is named"
-        );
-    }
-    let mut told = BTreeSet::new();
-    keys(value, &mut told);
-    for hidden in ["random", "random_before", "draw_deck", "seed", "decisions"] {
-        assert!(!told.contains(hidden), "{hidden} is told");
-    }
-}
-
-fn assert_no_order(value: &Value, face_down: &[u64]) {
-    match value {
-        Value::Array(items) => {
-            let numbers: Vec<u64> = items.iter().filter_map(Value::as_u64).collect();
-            for pair in numbers.windows(2) {
-                assert!(
-                    !face_down.windows(2).any(|cards| cards == pair),
-                    "face-down cards are told in order: {value}"
-                );
-            }
-            items.iter().for_each(|i| assert_no_order(i, face_down));
-        }
-        Value::Object(fields) => fields.values().for_each(|f| assert_no_order(f, face_down)),
-        _ => {}
-    }
+    let mut decks = DeckCache::default();
+    let hidden = Hidden::from_record(&record, &mut decks);
+    check_hidden(value, &hidden, None);
 }
 
 /// A match's positions, from its opening to the one it stands at.
@@ -644,40 +1311,37 @@ pub fn later_positions() -> Vec<History> {
     found
 }
 
-/// The explored positions, each as if its match opened there, and the later ones.
-fn positions() -> Vec<History> {
-    let mut all: Vec<History> = explore::all_explored()
-        .flat_map(|explored| &explored.nodes)
-        .map(|node| vec![node.game.clone()])
-        .collect();
-    all.extend(later_positions());
-    all
-}
-
-/// The reports of a match that stood at each of `history` in turn.
-fn reports(history: &[Game]) -> Vec<Report> {
-    let mut reports = Reports::new(&history[0].observe());
-    for game in &history[1..] {
+/// The reports of a match that stood at each of `history` in turn, given the already
+/// observed final state so single-position explored nodes do not observe twice.
+fn reports_with_last(prefix: &[Game], last_seen: &cuba_libre_unfolded::Observation) -> Vec<Report> {
+    if prefix.is_empty() {
+        return Reports::new(last_seen).all();
+    }
+    let mut reports = Reports::new(&prefix[0].observe());
+    for game in &prefix[1..] {
         reports.record(&game.observe());
     }
+    reports.record(last_seen);
     reports.all()
 }
 
 const PLAYERS: [Player; 4] = [Player::Human, Player::Agent, Player::Nobody, Player::Agent];
 
-/// Every view of every explored position is the same whatever lies face down and
-/// whatever the generator's state is, holds neither, and names only listed fields.
-/// Together the four views carry every choice the rules offer but turning the card.
-#[test]
-fn no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice() {
-    let positions = positions();
-    let found: Vec<(bool, BTreeSet<String>)> = parallel(&positions, |nth, history| {
-        let game = history.last().unwrap();
+#[derive(Default)]
+struct ViewCheckAcc {
+    rolled: usize,
+    told: BTreeSet<String>,
+    decks: DeckCache,
+}
+
+impl ViewCheckAcc {
+    fn check_position(&mut self, nth: usize, prefix: &[Game], game: &Game) {
         let seen = game.observe();
-        let others: History = history.iter().map(unseen_changed).collect();
-        let other = others.last().unwrap().observe();
-        let (told_of, others) = (reports(history), reports(&others));
-        let mut told = BTreeSet::new();
+        let (hidden, other_game) = hidden_and_changed(game, &mut self.decks);
+        let other = other_game.observe();
+        let other_prefix: Vec<Game> = prefix.iter().map(unseen_changed).collect();
+        let told_of = reports_with_last(prefix, &seen);
+        let others = reports_with_last(&other_prefix, &other);
         let mut offered = BTreeSet::new();
         for faction in Faction::ALL {
             let view = View::of(&seen, told_of.clone(), &[], faction, PLAYERS);
@@ -716,13 +1380,9 @@ fn no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice() {
             // What is written out, for the decider and each other faction in turn: the
             // four views of a position share their state.
             if faction == seen.owner || faction.index() == nth % 4 {
-                let view = serde_json::to_value(view).unwrap();
-                let same =
-                    serde_json::to_value(View::of(&other, others.clone(), &[], faction, PLAYERS))
-                        .unwrap();
+                let same = View::of(&other, others.clone(), &[], faction, PLAYERS);
                 assert_eq!(view, same, "a view shows what is hidden");
-                assert_hidden(&view, game);
-                keys(&view, &mut told);
+                check_hidden(&view, &hidden, Some(&mut self.told));
             }
         }
         let all: BTreeSet<String> = seen
@@ -732,11 +1392,37 @@ fn no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice() {
             .map(|c| c.id.clone())
             .collect();
         assert_eq!(offered, all, "choices no view carries");
-        (seen.kidnap.is_some(), told)
-    });
-    let rolled = found.iter().filter(|(rolled, _)| *rolled).count();
+        self.rolled += usize::from(seen.kidnap.is_some());
+    }
+}
+
+/// Every view of every explored position is the same whatever lies face down and
+/// whatever the generator's state is, holds neither, and names only listed fields.
+/// Together the four views carry every choice the rules offer but turning the card.
+#[test]
+fn no_view_depends_on_what_is_hidden_and_together_they_carry_every_choice() {
+    let mut rolled = 0usize;
+    let mut told = BTreeSet::new();
+    let mut base_nth = 0usize;
+    for explored in explore::all_explored() {
+        let chunks = parallel_chunks(&explored.nodes, ViewCheckAcc::default, |acc, i, node| {
+            acc.check_position(base_nth + i, &[], &node.game);
+        });
+        base_nth += explored.nodes.len();
+        for chunk in chunks {
+            rolled += chunk.rolled;
+            told.extend(chunk.told);
+        }
+    }
+    let later = later_positions();
+    let mut later_acc = ViewCheckAcc::default();
+    for (i, history) in later.iter().enumerate() {
+        let (last, prefix) = history.split_last().unwrap();
+        later_acc.check_position(base_nth + i, prefix, last);
+    }
+    rolled += later_acc.rolled;
+    told.extend(later_acc.told);
     assert!(rolled > 100, "{rolled} positions after a rolled Kidnap");
-    let told: BTreeSet<String> = found.into_iter().flat_map(|(_, told)| told).collect();
     let listed: BTreeSet<String> = TOLD.iter().map(|key| (*key).to_owned()).collect();
     assert_eq!(told, listed, "the fields told are not those listed");
 }
@@ -783,17 +1469,17 @@ const BRIEFED: &[&str] = &[
     "who",
 ];
 
-/// Every faction's seat brief (#204) in every explored position is the same whatever lies
-/// face down and whatever the generator's state is, holds neither, and names only listed
-/// fields.
-#[test]
-fn no_brief_depends_on_what_is_hidden() {
-    let positions = positions();
-    let found: Vec<BTreeSet<String>> = parallel(&positions, |_, history| {
-        let game = history.last().unwrap();
+#[derive(Default)]
+struct BriefCheckAcc {
+    told: BTreeSet<String>,
+    decks: DeckCache,
+}
+
+impl BriefCheckAcc {
+    fn check_position(&mut self, game: &Game) {
         let seen = game.observe();
-        let other = unseen_changed(game).observe();
-        let mut told = BTreeSet::new();
+        let (hidden, other_game) = hidden_and_changed(game, &mut self.decks);
+        let other = other_game.observe();
         for faction in Faction::ALL {
             let brief = Brief::of(&seen, faction);
             assert_eq!(
@@ -801,13 +1487,29 @@ fn no_brief_depends_on_what_is_hidden() {
                 Brief::of(&other, faction),
                 "a brief shows what is hidden"
             );
-            let brief = serde_json::to_value(brief).unwrap();
-            assert_hidden(&brief, game);
-            keys(&brief, &mut told);
+            check_hidden(&brief, &hidden, Some(&mut self.told));
         }
-        told
-    });
-    let told: BTreeSet<String> = found.into_iter().flatten().collect();
+    }
+}
+
+/// Every faction's seat brief (#204) in every explored position is the same whatever lies
+/// face down and whatever the generator's state is, holds neither, and names only listed
+/// fields.
+#[test]
+fn no_brief_depends_on_what_is_hidden() {
+    let mut told = BTreeSet::new();
+    for explored in explore::all_explored() {
+        for chunk in parallel_chunks(&explored.nodes, BriefCheckAcc::default, |acc, _, node| {
+            acc.check_position(&node.game);
+        }) {
+            told.extend(chunk.told);
+        }
+    }
+    let mut later_acc = BriefCheckAcc::default();
+    for history in later_positions() {
+        later_acc.check_position(history.last().unwrap());
+    }
+    told.extend(later_acc.told);
     let listed: BTreeSet<String> = BRIEFED.iter().map(|key| (*key).to_owned()).collect();
     assert_eq!(told, listed, "the fields told are not those listed");
 }
@@ -819,15 +1521,47 @@ fn a_planted_leak_is_found() {
     let state = game.random_state();
     for leak in [
         json!({"choices": [{"explanation": format!("state {state}")}]}),
+        json!({"choices": [{"secret": state}]}),
         json!({"results": [{"articles": [{"random_before": 5}]}]}),
         json!({"deck": [19, 20, 21]}),
         json!({"deck": {"next": [36, 51]}}),
+        json!({"deck": [36, "spacer", 51]}),
         json!({"state": {"preview_card": {"texts": [{"statement": "Sierra Maestra Manifesto"}]}}}),
     ] {
         let found = std::panic::catch_unwind(|| assert_hidden(&leak, &game));
         assert!(found.is_err(), "{leak}");
     }
     assert_ne!(unseen_changed(&game), game);
+
+    // Streaming key collection matches serde_json::Value traversal on both View and Brief.
+    fn value_keys(value: &Value, found: &mut BTreeSet<String>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    found.insert(key.clone());
+                    value_keys(field, found);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| value_keys(item, found)),
+            _ => {}
+        }
+    }
+    let seen = game.observe();
+    let record = serde_json::to_value(&game).unwrap();
+    let mut decks = DeckCache::default();
+    let hidden = Hidden::from_record(&record, &mut decks);
+    let view = View::of(&seen, Reports::new(&seen).all(), &[], M26, PLAYERS);
+    let mut streamed_view = BTreeSet::new();
+    check_hidden(&view, &hidden, Some(&mut streamed_view));
+    let mut dom_view = BTreeSet::new();
+    value_keys(&serde_json::to_value(&view).unwrap(), &mut dom_view);
+    assert_eq!(streamed_view, dom_view);
+    let brief = Brief::of(&seen, M26);
+    let mut streamed_brief = BTreeSet::new();
+    check_hidden(&brief, &hidden, Some(&mut streamed_brief));
+    let mut dom_brief = BTreeSet::new();
+    value_keys(&serde_json::to_value(&brief).unwrap(), &mut dom_brief);
+    assert_eq!(streamed_brief, dom_brief);
 }
 
 // --- Claims -------------------------------------------------------------------------

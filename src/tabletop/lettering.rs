@@ -23,7 +23,7 @@
 //! layout record fixes (#362): Bevy, which always allows a break after an inline
 //! emblem, breaks none of them.
 use super::emblems::{self, Naming, Segment};
-use std::ops::Range;
+use std::{cell::RefCell, collections::HashMap, ops::Range};
 use unfolded_lettering::{Piece, Setting, filled, line};
 
 /// The Atlas's Lato Regular, Bold and Italic (the rule notes' face, spec #353), which
@@ -36,7 +36,7 @@ const BOLD: &[u8] = include_bytes!("../../art/atlas/Lato-Bold.ttf");
 const ITALIC: &[u8] = include_bytes!("../../art/atlas/Lato-Italic.ttf");
 
 /// The Lato face a text is set in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Face {
     Regular,
     Bold,
@@ -93,10 +93,35 @@ impl Column {
 
     /// [`Column::lines`] measured in `face`.
     pub(super) fn lines_in(self, face: Face, text: &str, seen: &[bool; 4]) -> Vec<String> {
+        const CAP: usize = 4096;
+        type Key = (Face, u32, u32, Naming, [bool; 4], String);
+        thread_local! {
+            static CACHE: RefCell<HashMap<Key, Vec<String>>> = RefCell::new(HashMap::new());
+        }
+        let key = (
+            face,
+            self.size.to_bits(),
+            self.width.to_bits(),
+            self.naming,
+            *seen,
+            text.to_owned(),
+        );
+        if let Some(hit) = CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+            return hit;
+        }
         let mut seen = *seen;
-        text.split('\n')
+        let out: Vec<String> = text
+            .split('\n')
             .flat_map(|paragraph| self.paragraph(face, paragraph, &mut seen))
-            .collect()
+            .collect();
+        CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if map.len() >= CAP {
+                map.clear();
+            }
+            map.insert(key, out.clone());
+        });
+        out
     }
 
     /// [`Column::width_in`] Lato Regular, with which tests hold broken lines to the
@@ -164,19 +189,53 @@ pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) ->
 /// Breaks `words` at spaces alone (without gluing multi-word card titles or
 /// running-prose units) into lines no wider than `width` in `face` at `size`.
 pub(super) fn broken_plain(face: Face, size: f32, width: f32, words: &str) -> Vec<String> {
+    const CAP: usize = 4096;
+    type Key = (Face, u32, u32, String);
+    thread_local! {
+        static CACHE: RefCell<HashMap<Key, Vec<String>>> = RefCell::new(HashMap::new());
+    }
+    let key = (face, size.to_bits(), width.to_bits(), words.to_owned());
+    if let Some(hit) = CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return hit;
+    }
     let setting = face.setting(size);
-    unfolded_lettering::broken(words, |_| width, |line| setting.shaped_width(line, 0.))
+    let out = unfolded_lettering::broken(words, |_| width, |line| setting.shaped_width(line, 0.));
+    CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if map.len() >= CAP {
+            map.clear();
+        }
+        map.insert(key, out.clone());
+    });
+    out
 }
 
 fn measured(face: Face, words: &str, size: f32, naming: Naming, seen: &[bool; 4]) -> f32 {
+    const CAP: usize = 4096;
+    type Key = (Face, u32, Naming, [bool; 4], String);
+    thread_local! {
+        static CACHE: RefCell<HashMap<Key, f32>> = RefCell::new(HashMap::new());
+    }
+    let key = (face, size.to_bits(), naming, *seen, words.to_owned());
+    if let Some(hit) = CACHE.with(|cache| cache.borrow().get(&key).copied()) {
+        return hit;
+    }
     let setting = face.setting(size);
-    emblems::segments_after(words, naming, false, &mut seen.clone())
+    let width: f32 = emblems::segments_after(words, naming, false, &mut seen.clone())
         .iter()
         .map(|segment| match segment {
             Segment::Words(words) => setting.shaped_width(words, 0.),
             Segment::Emblem(_) => emblems::HEIGHT * size,
         })
-        .sum()
+        .sum();
+    CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if map.len() >= CAP {
+            map.clear();
+        }
+        map.insert(key, width);
+    });
+    width
 }
 
 /// A paragraph's units, the smallest runs of its pieces a line holds: each piece the
