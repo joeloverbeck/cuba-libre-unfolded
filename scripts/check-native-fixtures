@@ -1810,6 +1810,13 @@ check_fixture_runner() (
     echo "fixture runner check: expected unknown fixture name to exit 2, got $status" >&2
     return 1
   fi
+  scripts/check-native-fixtures check_native_compare > "$scratch/selected" 2> "$scratch/stderr"
+  if [[ $(wc -l < "$scratch/selected") != 1 ]] ||
+    ! grep -Fq 'native compare:' "$scratch/selected" || [[ -s $scratch/stderr ]]; then
+    echo 'fixture runner check: expected selective dispatch to run only check_native_compare' >&2
+    cat "$scratch/selected" "$scratch/stderr" >&2
+    return 1
+  fi
 )
 
 # Single source of truth for fixture names and summaries (`name|summary`).
