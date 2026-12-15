@@ -360,10 +360,27 @@ fn controls(world: &mut World) -> Vec<(Entity, Control, Vec2)> {
     }
     result
 }
+fn sort_surfaces(surfaces: &mut [serde_json::Value]) {
+    surfaces.sort_by(|a, b| {
+        (
+            a["space"].as_str(),
+            a["material"].as_str(),
+            a["textured"].as_bool(),
+            a["uv"].as_bool(),
+        )
+            .cmp(&(
+                b["space"].as_str(),
+                b["material"].as_str(),
+                b["textured"].as_bool(),
+                b["uv"].as_bool(),
+            ))
+    });
+}
+
 impl SeatGame for Table {
     fn observe(&self, world: &mut World) -> Observed {
         // Inspect actual loaded region surfaces, including their side faces.
-        let surfaces = world
+        let mut surfaces = world
             .query::<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>()
             .iter(world)
             .filter_map(|(entity, mesh, material)| {
@@ -389,6 +406,7 @@ impl SeatGame for Table {
                 None
             })
             .collect::<Vec<_>>();
+        sort_surfaces(&mut surfaces);
         let controls = controls(world)
             .into_iter()
             .map(|(_, c, p)| json!({"name":c.name,"choice":c.choice,"position":[p.x,p.y]}))
@@ -1888,5 +1906,21 @@ mod tests {
             "{refusal}"
         );
         assert!(!save.exists(), "refused admission created a save");
+    }
+
+    #[test]
+    fn sort_surfaces_orders_ecs_entries_deterministically() {
+        let mut a = vec![
+            json!({"space": "havana", "material": "Atlas_havana_fill", "textured": false, "uv": false}),
+            json!({"space": "camaguey-city", "material": "Atlas_camaguey-city_stroke", "textured": false, "uv": false}),
+            json!({"space": "camaguey-city", "material": "Atlas_camaguey-city_fill", "textured": true, "uv": true}),
+        ];
+        let mut b = vec![a[2].clone(), a[0].clone(), a[1].clone()];
+        sort_surfaces(&mut a);
+        sort_surfaces(&mut b);
+        assert_eq!(a, b);
+        assert_eq!(a[0]["material"], "Atlas_camaguey-city_fill");
+        assert_eq!(a[1]["material"], "Atlas_camaguey-city_stroke");
+        assert_eq!(a[2]["material"], "Atlas_havana_fill");
     }
 }

@@ -80,7 +80,7 @@ Take the next gameplay work from the GitHub milestone that names the current pla
 
 ## Checking WORK-3
 
-Count completed non-primary work items since the last owner-accepted primary-path merge from GitHub rather than a local counter (`GOV-2`). Run `gh pr list --state merged --limit 10 --json number,title,mergedAt` to find that merge and count subsequent non-primary merges; inspect the last primary spec's closing comment (start with `gh issue view <N> --json state,comments --jq '{state, last: .comments[-1].body}'`, reading earlier comments only if a later note followed closure) only when the reset is not clear from the titles.
+Count completed non-primary work items since the last owner-accepted primary-path merge from GitHub rather than a local counter (`GOV-2`). Run `gh pr list --state merged --limit 20 --json number,title,mergedAt` (raising `--limit` if the last primary merge is not listed) and number the rows (`jq -r '.[] | "\(.number)\t\(.mergedAt)\t\(.title)"' | nl -ba`) so counts do not drift by eye; inspect the last primary spec's closing comment (start with `gh issue view <N> --json state,comments --jq '{state, last: .comments[-1].body}'`, reading earlier comments only if a later note followed closure) only when the reset is not clear from the titles.
 
 ## Workflow change walkthroughs
 

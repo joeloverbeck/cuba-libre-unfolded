@@ -473,6 +473,62 @@ BASH
 check_heavy_clean
 echo 'heavy clean: an unstamped target loses only the packages its checkout has'
 
+# Competing `rustc` invocations carry tens of kilobytes of `-L dependency=` and `--extern`
+# flags; `scripts/heavy` caps each reported command line so memory-scope diagnostics stay
+# readable in logs and tool previews (#621 retro).
+check_heavy_competing_truncation() (
+  local scratch fixture unit line
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$scratch/bin" "$scratch/target"
+  cp -- scripts/heavy scripts/checkout-runs scripts/rustc-unlocked "$fixture/scripts/"
+  git -C "$fixture" add -- scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Heavy truncation fixture'
+  unit=$("$fixture/scripts/checkout-runs" --unit "$fixture")
+  printf '%s\n' "$fixture" > "$scratch/target/.heavy-checkout"
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+while (($#)) && [[ $1 != -- ]]; do shift; done
+shift
+exec "$@"
+BASH
+  cat > "$scratch/bin/sleep" <<'BASH'
+#!/usr/bin/env bash
+exit 0
+BASH
+  cat > "$scratch/bin/pgrep" <<'BASH'
+#!/usr/bin/env bash
+if [[ ${3:-} == rustc ]]; then
+  printf '424242 /usr/bin/rustc --crate-name demo_crate %s\n' "$(printf -- '-L dependency=/tmp/dep-%04d ' {1..120})"
+fi
+BASH
+  cat > "$scratch/bin/awk" <<'BASH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ $arg == /proc/self/cgroup ]]; then
+    printf '%s-999.scope\n' "$CUBA_FIXTURE_UNIT"
+    exit 0
+  fi
+done
+exec /usr/bin/awk "$@"
+BASH
+  chmod +x -- "$scratch/bin/systemd-run" "$scratch/bin/sleep" "$scratch/bin/pgrep" "$scratch/bin/awk"
+  (cd -- "$fixture" && PATH="$scratch/bin:$PATH" RUSTC_WRAPPER= \
+    CARGO_TARGET_DIR="$scratch/target" CUBA_FIXTURE_UNIT="$unit" \
+    scripts/heavy true > "$scratch/output" 2>&1)
+  line=$(grep '^scripts/heavy: memory scope 6G/7G:' "$scratch/output" || true)
+  if [[ -z $line || $line != *'--crate-name demo_crate'* || $line != *'...'* || ${#line} -gt 280 ]]; then
+    echo "heavy truncation check: unexpected scope diagnostic (${#line} bytes): $line" >&2
+    cat "$scratch/output" >&2
+    return 1
+  fi
+)
+check_heavy_competing_truncation
+echo 'heavy competing build: long rustc command lines are capped in scope diagnostics'
+
 # `--changed-since` hands the runner's listings and the changed paths to `cuba-dev
 # native-changes`, here a fake that names regressions from CUBA_FIXTURE_CHANGES and prints a
 # native-changing verdict, and runs exactly those, one at a time; both modes show the verdict.
