@@ -170,6 +170,10 @@ scripts/check-glossary
 .claude/hooks/main-checkout-cases.sh
 # Antigravity PreToolUse hook adapters for main-checkout and checkout-in-use (#599 retro).
 .agents/hooks/adapter-cases.sh
+# Git commit-msg hook enforcement and error wording (#604 retro).
+.githooks/commit-msg-cases.sh
+# Foundation 3 sibling inspection helper and mudsong privacy guard (#604 retro).
+.claude/skills/implement/scripts/inspect-siblings-cases.sh
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
