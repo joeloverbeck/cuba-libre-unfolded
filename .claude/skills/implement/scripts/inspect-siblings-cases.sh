@@ -151,5 +151,74 @@ else
   record "unknown option exits 2" 0 "exit $rc"
 fi
 
+# 9. vendor/ and docs/principles/ are excluded by default and included with --all-paths.
+{
+  mkdir -p "$siblings/unfolded-tabletop/vendor/wgpu" "$siblings/unfolded-tabletop/docs/principles" &&
+    printf 'pub fn vendor_noise() {}\n' > "$siblings/unfolded-tabletop/vendor/wgpu/lib.rs" &&
+    printf 'principle_noise\n' > "$siblings/unfolded-tabletop/docs/principles/rules.md" &&
+    git_as_cases -C "$siblings/unfolded-tabletop" add -A &&
+    git_as_cases -C "$siblings/unfolded-tabletop" commit -q -m 'add vendor and principles' &&
+    git_as_cases -C "$siblings/unfolded-tabletop" push -q origin main
+} || { echo "inspect-siblings cases: vendor setup failed" >&2; exit 1; }
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --private-log "$private_log" 'vendor_noise|principle_noise' 2>&1)
+rc=$?
+if ((rc == 0)) && [[ $out != *"vendor_noise"* && $out != *"principle_noise"* ]]; then
+  record "vendor/ and docs/principles/ excluded by default" 1 ""
+else
+  record "vendor/ and docs/principles/ excluded by default" 0 "exit $rc"
+fi
+
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --all-paths --private-log "$private_log" 'vendor_noise|principle_noise' 2>&1)
+rc=$?
+if ((rc == 0)) && [[ $out == *"vendor_noise"* && $out == *"principle_noise"* ]]; then
+  record "--all-paths includes vendor/ and docs/principles/" 1 ""
+else
+  record "--all-paths includes vendor/ and docs/principles/" 0 "exit $rc"
+fi
+
+# 10. All four SHAs print before grep output, --max-matches caps lines, and invalid value exits 2.
+{
+  printf 'cap_line 1\ncap_line 2\ncap_line 3\ncap_line 4\n' >> "$pusher/NOTES.md" &&
+    git_as_cases -C "$pusher" add NOTES.md &&
+    git_as_cases -C "$pusher" commit -q -m 'add cap lines' &&
+    git_as_cases -C "$pusher" push -q origin main
+} || { echo "inspect-siblings cases: cap_line setup failed" >&2; exit 1; }
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --max-matches 2 --private-log "$private_log" 'cap_line' 2>&1)
+rc=$?
+header=$(head -n 4 <<<"$out")
+if ((rc == 0)) &&
+  [[ $header == *"arkham-unfolded: "* && $header == *"netrunner-unfolded: "* && $header == *"unfolded-tabletop: "* && $header == *"mudsong: "* ]] &&
+  [[ $out == *"2 more match(es) omitted"* ]] &&
+  [[ $out != *"cap_line 3"* ]]; then
+  record "SHAs print first and --max-matches caps per-sibling output" 1 ""
+else
+  record "SHAs print first and --max-matches caps per-sibling output" 0 "exit $rc"
+fi
+
+rc=0
+out=$("$tool" --max-matches abc 2>&1) || rc=$?
+if ((rc == 2)) && [[ $out == *"non-negative integer"* ]]; then
+  record "invalid --max-matches exits 2" 1 ""
+else
+  record "invalid --max-matches exits 2" 0 "exit $rc"
+fi
+
+# 11. --max-matches 0 is unlimited and leading zeros (e.g. 08) parse as base-10, not octal.
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 0 --private-log "$private_log" 'cap_line' 2>&1)
+rc=$?
+if ((rc == 0)) && [[ $out == *"cap_line 4"* && $out != *"more match(es) omitted"* ]]; then
+  record "--max-matches 0 shows all matches without omitting" 1 ""
+else
+  record "--max-matches 0 shows all matches without omitting" 0 "exit $rc"
+fi
+
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 08 --private-log "$private_log" 'cap_line' 2>&1)
+rc=$?
+if ((rc == 0)) && [[ $out == *"cap_line 4"* ]]; then
+  record "--max-matches 08 parses as decimal" 1 ""
+else
+  record "--max-matches 08 parses as decimal" 0 "exit $rc"
+fi
+
 printf 'inspect-siblings cases: %d/%d passed\n' "$pass" "$total"
 ((pass == total))

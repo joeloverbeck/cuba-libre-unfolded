@@ -336,18 +336,36 @@ elif ((rc > 1)); then
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
 scripts/check-glossary
-# The Claude Code hook that refuses a bare Cargo build (#388), before any build.
-.claude/hooks/heavy-cargo-cases.sh
-# The Claude Code hook that reports a shell change to a checkout a run reads (#508 retro).
-.claude/hooks/checkout-in-use-shell-cases.sh
-# The Claude Code hook that keeps the main checkout on main and clean (#521 retro).
-.claude/hooks/main-checkout-cases.sh
-# Antigravity PreToolUse hook adapters for main-checkout and checkout-in-use (#599 retro).
-.agents/hooks/adapter-cases.sh
-# Git commit-msg hook enforcement and error wording (#604 retro).
-.githooks/commit-msg-cases.sh
-# Foundation 3 sibling inspection helper and mudsong privacy guard (#604 retro).
-.claude/skills/implement/scripts/inspect-siblings-cases.sh
+# Run the 6 independent hook and script fixture suites in parallel, printing output in
+# deterministic order and failing if any suite fails (#611 retro).
+run_hook_suites() (
+  local -a suites=(
+    .claude/hooks/heavy-cargo-cases.sh
+    .claude/hooks/checkout-in-use-shell-cases.sh
+    .claude/hooks/main-checkout-cases.sh
+    .agents/hooks/adapter-cases.sh
+    .githooks/commit-msg-cases.sh
+    .claude/skills/implement/scripts/inspect-siblings-cases.sh
+  )
+  local -a pids=()
+  local dir i status=0 rc
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  for i in "${!suites[@]}"; do
+    "${suites[$i]}" >"$dir/$i.out" 2>&1 &
+    pids[$i]=$!
+  done
+  for i in "${!suites[@]}"; do
+    rc=0
+    wait "${pids[$i]}" || rc=$?
+    cat -- "$dir/$i.out"
+    if ((rc != 0)); then
+      status=$rc
+    fi
+  done
+  return "$status"
+)
+run_hook_suites
 
 main_root=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
 pass_dir="$main_root/local/verification/check-passes"
