@@ -285,6 +285,46 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
+    // The full first-Eligible route represents Garrison here. The checked
+    // card_17_garrison routes cover full and Limited play as second Eligible,
+    // multi-origin/multi-destination moves, Activation, free Assault and removals
+    // without multiplying every preceding Operation.
+    if choice.action() == "government:garrison" && view.eligibility.first != Faction::Government {
+        return true;
+    }
+    if let Some(garrison) = &view.garrison {
+        return match choice.action() {
+            "remove" => true,
+            "transfer" => {
+                garrison.paid.is_some()
+                    || view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == "garrison:commit-moves" && c.supported)
+            }
+            "garrison:quantity:troops:remove"
+            | "garrison:quantity:police:add"
+            | "garrison:quantity:police:remove"
+            | "garrison:cancel-move" => true,
+            "garrison:quantity:troops:add" => {
+                garrison.planning.as_ref().is_some_and(|p| p.troops > 0)
+            }
+            act if act.starts_with("garrison:undo:") => true,
+            act if act.starts_with("garrison:origin:") => {
+                !garrison.moves.is_empty() || act != "garrison:origin:havana"
+            }
+            act if act.starts_with("garrison:destination:") => {
+                act != "garrison:destination:ec-las-villas-camaguey"
+            }
+            act if act.starts_with("garrison:activate:") => {
+                first_payable.is_none_or(|first| first.id != choice.id)
+            }
+            act if act.starts_with("garrison:assault:") => {
+                first_payable.is_none_or(|first| first.id != choice.id)
+            }
+            _ => false,
+        };
+    }
     // The full first-Eligible route represents Train here. The checked
     // card_17_train routes cover full and Limited play as second Eligible,
     // multi-space placement, Base exchange and Civic Action without multiplying
@@ -361,7 +401,10 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         && view.eligibility.card_actions.iter().any(|a| {
             (a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror"))
                 || (a.faction == Faction::Government
-                    && a.kind.operation() == Some(Operation::Train))
+                    && matches!(
+                        a.kind.operation(),
+                        Some(Operation::Train | Operation::Garrison)
+                    ))
         })
     {
         return true;

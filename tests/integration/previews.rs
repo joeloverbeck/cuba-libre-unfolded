@@ -675,6 +675,11 @@ fn effect(choice: &Choice) -> bool {
         | ["march", "finish" | "resolve-plan"]
         | ["infiltrate", _, "remove" | "replace"] => true,
         ["terror", space] => space != "kidnap",
+        // Garrison (#551): movement planning is reversible until `garrison:commit-moves`
+        // pays the flat US Alliance cost; Activation and free Assault commit per step.
+        ["garrison", "commit-moves"]
+        | ["garrison", "activate", _, _]
+        | ["garrison", "assault", _, _] => true,
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
         // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
@@ -718,21 +723,27 @@ fn operation_effect(choice: &Choice) -> bool {
         | ["train", "base", "commit"]
         | ["train", "civic", "space", _]
         | ["train", "civic", "step"] => true,
+        // Garrison (#551): movement planning is reversible until `garrison:commit-moves`
+        // pays the flat US Alliance cost; Activation and free Assault commit per step.
+        ["garrison", "commit-moves"]
+        | ["garrison", "activate", _, _]
+        | ["garrison", "assault", _, _] => true,
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
 }
 
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
-/// and Limited Rally, Government's Train and Assault (Limited or not) and Syndicate's
-/// Construct, with Profit or Limited.
-const OPENINGS: [&str; 10] = [
+/// and Limited Rally, Government's Train, Garrison and Assault (Limited or not) and
+/// Syndicate's Construct, with Profit or Limited.
+const OPENINGS: [&str; 11] = [
     "directorio:attack",
     "directorio:march",
     "directorio:rally",
     "directorio:limited-operation",
     "directorio:terror",
     "government:train",
+    "government:garrison",
     "government:assault",
     "syndicate:construct",
     "syndicate:construct-profit",
@@ -903,6 +914,44 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         }
                         if action == "train:place:troops:add"
                             && train.placing.as_ref().is_some_and(|p| p.troops > 0)
+                        {
+                            continue;
+                        }
+                    }
+                    // Garrison's movement planning is reversible until `garrison:commit-moves`;
+                    // follow one origin, one destination, one cube add, plan/cancel/undo, one
+                    // removal, and commit/finish so the first-effect BFS stays bounded.
+                    if let Some(garrison) = &view.garrison {
+                        let action = choice.action();
+                        if garrison.paid.is_some() && matches!(action, "transfer" | "remove") {
+                            continue;
+                        }
+                        if action.starts_with("garrison:origin:")
+                            && (!garrison.moves.is_empty() || action != "garrison:origin:havana")
+                        {
+                            continue;
+                        }
+                        if action.starts_with("garrison:destination:")
+                            && action != "garrison:destination:ec-las-villas-camaguey"
+                        {
+                            continue;
+                        }
+                        if matches!(
+                            action,
+                            "garrison:quantity:troops:remove"
+                                | "garrison:quantity:police:add"
+                                | "garrison:quantity:police:remove"
+                        ) {
+                            continue;
+                        }
+                        if action == "garrison:quantity:troops:add"
+                            && garrison.planning.as_ref().is_some_and(|p| p.troops > 0)
+                        {
+                            continue;
+                        }
+                        if view.removal.is_some()
+                            && action.starts_with("remove:")
+                            && action != "remove:havana:troops:1"
                         {
                             continue;
                         }

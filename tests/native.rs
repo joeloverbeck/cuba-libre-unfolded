@@ -25,6 +25,8 @@ mod card_17_attack;
 mod card_17_construct;
 #[path = "native/card_17_directorio_rally.rs"]
 mod card_17_directorio_rally;
+#[path = "native/card_17_garrison.rs"]
+mod card_17_garrison;
 #[path = "native/card_17_infiltrate.rs"]
 mod card_17_infiltrate;
 #[path = "native/card_17_limited.rs"]

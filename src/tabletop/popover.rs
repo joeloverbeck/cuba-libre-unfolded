@@ -740,6 +740,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Unshaded Event".into())
         } else if view.train.is_some() {
             (choice.label.clone(), "Train".into())
+        } else if view.garrison.is_some() {
+            (choice.label.clone(), "Garrison".into())
         } else if assault {
             // The plan's own label: the factions targeted and a short capacity's
             // split, or "Removes nothing".
@@ -807,6 +809,23 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         format!("Choose cubes for Base in {}", place.name)
                     } else if action.starts_with("train:civic:space:") {
                         format!("Pay 4 · Civic Action in {}", place.name)
+                    } else {
+                        choice.label.clone()
+                    }
+                } else if view.garrison.is_some() {
+                    let action = choice.action();
+                    if action.starts_with("garrison:origin:") {
+                        format!("Move cubes from {}", place.name)
+                    } else if action.starts_with("garrison:destination:") {
+                        format!("Garrison to {} · choose cubes", place.name)
+                    } else if action.starts_with("garrison:activate:") {
+                        if action.ends_with(":none") {
+                            format!("Activate none in {}", place.name)
+                        } else {
+                            format!("Activate in {}", place.name)
+                        }
+                    } else if action.starts_with("garrison:assault:") {
+                        format!("Free Assault in {}", place.name)
                     } else {
                         choice.label.clone()
                     }
@@ -906,6 +925,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             | crate::ActiveOperation::PaidRally
             | crate::ActiveOperation::DirectorioTerror
             | crate::ActiveOperation::GovernmentTrain
+            | crate::ActiveOperation::GovernmentGarrison
             | crate::ActiveOperation::GovernmentAssault
             | crate::ActiveOperation::SyndicateConstruct,
         )
@@ -959,6 +979,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         )
     } else if view.train.is_some() {
         let operation = super::choice::operation_heading(view, Faction::Government, "Train");
+        format!(
+            "{terrain} · Government executing {operation} · Government has {}",
+            plural(view.resources[Faction::Government.index()], "Resource")
+        )
+    } else if view.garrison.is_some() {
+        let operation = super::choice::operation_heading(view, Faction::Government, "Garrison");
         format!(
             "{terrain} · Government executing {operation} · Government has {}",
             plural(view.resources[Faction::Government.index()], "Resource")
@@ -3849,5 +3875,66 @@ mod tests {
             "{:?}",
             santiago_pop.rows
         );
+    }
+
+    #[test]
+    fn government_garrison_popovers_briefings_and_transfer_header_never_say_train() {
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:garrison",
+        ] {
+            choose(&mut game, action);
+        }
+        let view = game.observe();
+        assert!(!view.government_assaults());
+        // Rolled Kidnap from 26July's Terror must not leak into Government's Santiago popover.
+        let santiago = content(&view, "santiago", None).expect("Santiago Garrison origin popover");
+        assert_eq!(
+            santiago.rows[0].button.as_deref(),
+            Some("Move cubes from Santiago de Cuba")
+        );
+        assert!(
+            santiago
+                .rows
+                .iter()
+                .all(|r| !r.head.contains("Kidnap") && !r.head.contains("Train")),
+            "{:?}",
+            santiago.rows
+        );
+
+        let transfer_open = {
+            let mut copy = game.clone();
+            choose(&mut copy, "transfer");
+            copy.observe()
+        };
+        let (_, transfer_sub) = super::super::transfer::header_text(&transfer_open);
+        assert!(transfer_sub.contains("executes Garrison"), "{transfer_sub}");
+        assert!(!transfer_sub.contains("Train"), "{transfer_sub}");
+
+        choose(&mut game, "garrison:origin:havana");
+        let dest = content(&game.observe(), "ec-las-villas-camaguey", None)
+            .expect("Las Villas–Camagüey EC destination popover");
+        assert_eq!(
+            dest.rows[0].button.as_deref(),
+            Some("Garrison to Las Villas–Camagüey EC · choose cubes")
+        );
+        choose(&mut game, "garrison:cancel-move");
+        choose(&mut game, "garrison:commit-moves");
+        let finish_brief = super::super::briefing::content(&game.observe(), "garrison:finish")
+            .expect("Finish Garrison briefing");
+        assert!(
+            finish_brief
+                .entries
+                .iter()
+                .any(|e| matches!(e.kind, crate::tabletop::results::LineKind::DoneResult)),
+            "{finish_brief:?}"
+        );
+        assert!(!finish_brief.rules.contains("Train"));
     }
 }

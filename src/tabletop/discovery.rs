@@ -297,6 +297,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             crate::ActiveOperation::March => "March",
             crate::ActiveOperation::PaidRally => "Rally",
             crate::ActiveOperation::GovernmentTrain => "Train",
+            crate::ActiveOperation::GovernmentGarrison => "Garrison",
             crate::ActiveOperation::GovernmentAssault => "Assault",
             crate::ActiveOperation::SyndicateConstruct => "Construct",
         };
@@ -325,6 +326,15 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         {
                             batch.violations.push(format!(
                                     "{start} ({step}, GovernmentTrain, space {}): Assault text leaked into popover ({:?}, {:?})",
+                                    target.space, row.head, row.button
+                                ));
+                        }
+                        if active == crate::ActiveOperation::GovernmentGarrison
+                            && (row.head.contains("Train")
+                                || row.button.as_deref().is_some_and(|b| b.contains("Train")))
+                        {
+                            batch.violations.push(format!(
+                                    "{start} ({step}, GovernmentGarrison, space {}): Train text leaked into popover ({:?}, {:?})",
                                     target.space, row.head, row.button
                                 ));
                         }
@@ -358,6 +368,16 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     {
                         batch.violations.push(format!(
                                 "{start} ({step}, GovernmentTrain, option `{}`): Assault text leaked into briefing ({:?})",
+                                option.action(),
+                                content.title
+                            ));
+                    }
+                    if active == crate::ActiveOperation::GovernmentGarrison
+                        && option.action() != "back-to-choice"
+                        && mentions("Train")
+                    {
+                        batch.violations.push(format!(
+                                "{start} ({step}, GovernmentGarrison, option `{}`): Train text leaked into briefing ({:?})",
                                 option.action(),
                                 content.title
                             ));

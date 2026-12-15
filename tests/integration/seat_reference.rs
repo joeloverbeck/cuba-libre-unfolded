@@ -72,6 +72,19 @@ fn family(choice: &Choice) -> String {
         ["train", "civic", "space", space] if choice.space() == Some(*space) => {
             Some("train:civic:space:<space>")
         }
+        ["garrison", "origin", space] if choice.space() == Some(*space) => {
+            Some("garrison:origin:<space>")
+        }
+        ["garrison", "destination", space] if choice.space() == Some(*space) => {
+            Some("garrison:destination:<space>")
+        }
+        ["garrison", "undo", _] => Some("garrison:undo:<group>"),
+        ["garrison", "activate", space, _] if choice.space() == Some(*space) => {
+            Some("garrison:activate:<space>:<plan>")
+        }
+        ["garrison", "assault", space, _] if choice.space() == Some(*space) => {
+            Some("garrison:assault:<space>:<plan>")
+        }
         _ => None,
     };
     if let Some(family) = march_family {
@@ -888,6 +901,47 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     visit_rally_cash_exchange(&mut observe);
     visit_raul_construct_launder(&mut observe);
     visit_train(&mut observe);
+    visit_garrison(&mut observe);
+}
+
+/// Played card 17 Government Garrison routes (#551): visits multi-origin move planning,
+/// quantity adjustment, cancel/undo, flat-cost commit, all-EC Activation, optional free
+/// Assault and Finish choice families and `observation.garrison`.
+fn visit_garrison(observe: &mut impl FnMut(&Game)) {
+    let mut limited = Game::opening_with_seed(19);
+    for action in [
+        "march",
+        "march:origin:oriente",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0",
+        "march:finish",
+        "directorio:pass",
+        "government:garrison",
+        "garrison:origin:havana",
+        "garrison:cancel-move",
+        "garrison:origin:havana",
+        "garrison:destination:ec-oriente-sierra",
+        "garrison:quantity:troops:add",
+        "garrison:quantity:troops:remove",
+        "garrison:quantity:troops:add",
+        "garrison:quantity:police:add",
+        "garrison:quantity:police:remove",
+        "garrison:quantity:police:add",
+        "garrison:plan-move",
+        "garrison:undo:0",
+        "garrison:origin:havana",
+        "garrison:destination:ec-oriente-sierra",
+        "garrison:quantity:troops:add",
+        "garrison:quantity:police:add",
+        "garrison:plan-move",
+        "garrison:commit-moves",
+        "garrison:activate:ec-oriente-sierra:m26=1",
+        "garrison:assault:ec-oriente-sierra:m26=1",
+        "garrison:finish",
+    ] {
+        explore::choose(&mut limited, action);
+        observe(&limited);
+    }
 }
 
 /// Played card 17 Government Train routes (#550): visits cube staging, Base exchange,
