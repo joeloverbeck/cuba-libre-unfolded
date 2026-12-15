@@ -236,6 +236,10 @@ run_tests_with_summary() (
 )
 timed "tests" run_tests_with_summary
 timed "cuba-dev tests" cargo test --locked -p cuba-dev
+# One Bevy version and one wgpu version in Cargo.lock, the one lockfile that holds Bevy,
+# with unfolded-tabletop's `wgpu-hal` patch. `bevy = "=…"` holds only the `bevy` package,
+# and the game takes each Bevy release together with unfolded-tabletop (its ADR 0001).
+timed "Bevy version" cargo run --locked --quiet -p cuba-dev -- bevy-version Cargo.lock
 # The execution record's ended panels against their saved FigCraft design (#366). With
 # `tabletop` the test build above already built `cuba-tools`. CI has no FigCraft, so it
 # says the check did not run rather than pass it.
