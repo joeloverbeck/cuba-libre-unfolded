@@ -1806,4 +1806,87 @@ mod tests {
         drawn_on_its_place(&root.join("refused.png"), &refused);
         assert_eq!(files(&saves), before, "the refused launch changed a file");
     }
+
+    /// #621: single-pass admission retains all 328 decoded PNGs (including the private
+    /// card back matching `Lanczos3` resize), and `tabletop::admit` refuses a file-backed
+    /// `.glb` tampered on disk after `build()` succeeds without creating a save.
+    #[test]
+    #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer"]
+    fn native_admit_refuses_a_file_backed_glb_tampered_after_build() {
+        let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
+            .expect("Set CUBA_TEST_CARDS")
+            .into();
+
+        // Single-pass admission decodes every admitted PNG (320 Atlas + 8 private cards)
+        // and produces an identical card-back Image to raw-bytes decode + Lanczos3 resize.
+        let admitted = assets::inspect_with_images(Path::new("art/atlas"), &cards).unwrap();
+        let png_keys: Vec<&String> = admitted
+            .verified
+            .files
+            .keys()
+            .filter(|k| k.ends_with(".png"))
+            .collect();
+        let decoded_keys: Vec<&String> = admitted.images.keys().collect();
+        assert_eq!(decoded_keys, png_keys);
+        assert_eq!(admitted.images.len(), 328);
+        let back_bytes = &admitted.verified.files[assets::CARD_BACK.name];
+        let expected_back = expected_card_back(back_bytes);
+        let actual_back = image_from_decoded(
+            assets::CARD_BACK.name,
+            admitted.images[assets::CARD_BACK.name].clone(),
+        );
+        assert_images_match(&actual_back, &expected_back, assets::CARD_BACK.name);
+        drop(admitted);
+
+        // Copy admitted Atlas assets into a temporary art root so we can tamper a
+        // file-backed `.glb` after `build()`'s initial admission succeeds.
+        let art = tempfile::tempdir().unwrap();
+        for line in assets::MANIFESTS.iter().flat_map(|m| m.lines()) {
+            let (_, path) = line.split_once("  ").unwrap();
+            let relative = path.strip_prefix("art/atlas/").unwrap();
+            let dest = art.path().join(relative);
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::copy(path, dest).unwrap();
+        }
+        let saves = tempfile::tempdir().unwrap();
+        let save = saves.path().join("tampered-glb.json");
+        let size = UVec2::new(1920, 1280);
+        let mut app = build(
+            Options {
+                art: art.path().to_path_buf(),
+                cards,
+                save: save.clone(),
+                recover: None,
+                socket: None,
+                players: None,
+                agent: true,
+                #[cfg(feature = "occupancy-review")]
+                occupancy_review: None,
+                seat_size: size,
+            },
+            true,
+        )
+        .unwrap();
+        // Replace `atlas-terror-token.glb` with another valid looped `.glb` (`Scene0` +
+        // `Animation0`) so `AssetServer` loads valid glTF and `tabletop::admit`'s SHA-256
+        // post-load recheck is what refuses launch.
+        std::fs::copy(
+            "art/atlas/atlas-cash-wad.glb",
+            art.path().join("atlas-terror-token.glb"),
+        )
+        .unwrap();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        capture::install::<Camera2d>(&mut app, size);
+        let mut seat = shared::Seat::open(Table, &mut app).unwrap();
+        let refusal = match seat.admit(&mut app, Duration::from_secs(180)) {
+            Err(shared::Unadmitted::Refused(reason)) => reason,
+            Err(shared::Unadmitted::Unfinished) => panic!("admission ran out of time"),
+            Ok(()) => panic!("a tampered file-backed GLB was admitted"),
+        };
+        assert!(
+            refusal.contains("Required art changed") && refusal.contains("atlas-terror-token.glb"),
+            "{refusal}"
+        );
+        assert!(!save.exists(), "refused admission created a save");
+    }
 }

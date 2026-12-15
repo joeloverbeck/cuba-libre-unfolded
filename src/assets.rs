@@ -163,6 +163,16 @@ pub(crate) fn card_face(number: u8) -> &'static CardFace {
     &CARD_FACES[usize::from(number - 17)]
 }
 
+/// File-backed scene `.glb` assets loaded from disk by Bevy's `AssetServer`
+/// (`atlas-terrain-map.glb` is served from `MemoryAssetReader`, and `atlas-map.glb`
+/// is admitted in `MANIFEST` but not loaded by `AssetServer`).
+pub const FILE_BACKED_GLBS: [&str; 4] = [
+    "atlas-terror-token.glb",
+    "atlas-cash-wad.glb",
+    "atlas-kidnap-die.glb",
+    "atlas-kidnap-tray.glb",
+];
+
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -170,28 +180,90 @@ pub struct Verified {
     pub root: PathBuf,
     pub files: BTreeMap<String, Vec<u8>>,
 }
-pub fn inspect(root: &Path, cards: &Path) -> Result<Verified> {
-    let mut files = BTreeMap::new();
-    for line in MANIFESTS.iter().flat_map(|manifest| manifest.lines()) {
-        let (hash, path) = line
-            .split_once("  ")
-            .context("Invalid compiled art manifest")?;
-        let local = path
-            .strip_prefix("art/atlas/")
-            .context("Invalid art path")?;
-        let bytes = read_bounded(
-            &regular_file(root, local)
-                .with_context(|| format!("Required art missing: {}", root.join(local).display()))?,
-            4 * 1024 * 1024,
-        )?;
-        if digest(&bytes) != hash {
-            bail!(
-                "Required art changed: {}. Restore the selected Atlas asset.",
-                root.join(local).display()
-            );
+
+/// Admitted asset bytes together with the once-decoded `DynamicImage` for every PNG,
+/// used by the tabletop build so each admitted PNG is decoded once per launch.
+pub struct VerifiedWithImages {
+    pub verified: Verified,
+    pub images: BTreeMap<String, image::DynamicImage>,
+}
+
+fn manifest_entries() -> impl Iterator<Item = Result<(&'static str, &'static str)>> {
+    MANIFESTS
+        .iter()
+        .flat_map(|manifest| manifest.lines())
+        .map(|line| {
+            let (hash, path) = line
+                .split_once("  ")
+                .context("Invalid compiled art manifest")?;
+            let local = path
+                .strip_prefix("art/atlas/")
+                .context("Invalid art path")?;
+            Ok((local, hash))
+        })
+}
+
+fn read_atlas_file(root: &Path, local: &str, hash: &str) -> Result<Vec<u8>> {
+    let bytes = read_bounded(
+        &regular_file(root, local)
+            .with_context(|| format!("Required art missing: {}", root.join(local).display()))?,
+        4 * 1024 * 1024,
+    )
+    .with_context(|| format!("Required art unreadable: {}", root.join(local).display()))?;
+    if digest(&bytes) != hash {
+        bail!(
+            "Required art changed: {}. Restore the selected Atlas asset.",
+            root.join(local).display()
+        );
+    }
+    Ok(bytes)
+}
+
+/// Re-verifies only the file-backed `.glb` scene assets read from disk by `AssetServer`,
+/// checking regular-file status, size bound, and SHA-256 hash against `MANIFESTS`.
+pub fn verify_file_backed_glbs(root: &Path) -> Result<()> {
+    let mut expected = BTreeMap::new();
+    for entry in manifest_entries() {
+        let (local, hash) = entry?;
+        if FILE_BACKED_GLBS.contains(&local) {
+            expected.insert(local, hash);
         }
+    }
+    for local in FILE_BACKED_GLBS {
+        let hash = expected
+            .get(local)
+            .with_context(|| format!("File-backed GLB missing from compiled manifests: {local}"))?;
+        read_atlas_file(root, local, hash)?;
+    }
+    Ok(())
+}
+
+pub fn inspect(root: &Path, cards: &Path) -> Result<Verified> {
+    inspect_inner(root, cards, false).map(|(verified, _)| verified)
+}
+
+/// Admits all required Atlas assets and private cards while retaining the once-decoded
+/// `DynamicImage` of every PNG for tabletop upload.
+pub fn inspect_with_images(root: &Path, cards: &Path) -> Result<VerifiedWithImages> {
+    inspect_inner(root, cards, true)
+        .map(|(verified, images)| VerifiedWithImages { verified, images })
+}
+
+fn inspect_inner(
+    root: &Path,
+    cards: &Path,
+    retain_images: bool,
+) -> Result<(Verified, BTreeMap<String, image::DynamicImage>)> {
+    let mut files = BTreeMap::new();
+    let mut images = BTreeMap::new();
+    for entry in manifest_entries() {
+        let (local, hash) = entry?;
+        let bytes = read_atlas_file(root, local, hash)?;
         if local.ends_with(".png") {
-            decode(&bytes, local, None)?;
+            let decoded = decode_png(&bytes, local, None)?;
+            if retain_images {
+                images.insert(local.to_owned(), decoded);
+            }
         }
         files.insert(local.to_owned(), bytes);
     }
@@ -202,7 +274,10 @@ pub fn inspect(root: &Path, cards: &Path) -> Result<Verified> {
                 cards.join(face.name).display(), face.name, crate::title(face.number), face.hash,
             )
         })?;
-        decode(&bytes, face.name, Some(face.size))?;
+        let decoded = decode_png(&bytes, face.name, Some(face.size))?;
+        if retain_images {
+            images.insert(face.name.into(), decoded);
+        }
         files.insert(face.name.into(), bytes);
     }
     let back = &CARD_BACK;
@@ -214,14 +289,25 @@ pub fn inspect(root: &Path, cards: &Path) -> Result<Verified> {
             back.hash,
         )
     })?;
-    decode(&bytes, back.name, Some(back.size))?;
+    let decoded = decode_png(&bytes, back.name, Some(back.size))?;
+    if retain_images {
+        images.insert(back.name.into(), decoded);
+    }
     files.insert(back.name.into(), bytes);
-    Ok(Verified {
-        root: root.canonicalize()?,
-        files,
-    })
+    Ok((
+        Verified {
+            root: root.canonicalize()?,
+            files,
+        },
+        images,
+    ))
 }
-fn decode(bytes: &[u8], name: &str, size: Option<(u32, u32)>) -> Result<()> {
+
+pub(crate) fn decode_png(
+    bytes: &[u8],
+    name: &str,
+    size: Option<(u32, u32)>,
+) -> Result<image::DynamicImage> {
     let mut reader =
         image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
@@ -235,5 +321,5 @@ fn decode(bytes: &[u8], name: &str, size: Option<(u32, u32)>) -> Result<()> {
     if size.is_some_and(|expected| expected != (image.width(), image.height())) {
         bail!("Wrong dimensions for {name}");
     }
-    Ok(())
+    Ok(image)
 }
