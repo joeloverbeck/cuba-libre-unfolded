@@ -29,10 +29,15 @@ if [[ $present == absent ]]; then
 fi
 ```
 
-To verify a comment posted with `--body-file`, use the numeric `issuecomment-` suffix from its URL and compare the decoded API body with the original file.
+To verify a comment or pull-request body written with `--body-file`, compare the decoded JSON `.body` directly against the file (avoid piping `gh ... --jq .body` into `diff`, which appends a trailing newline and reports a false diff):
 
 ```bash
+# Comment (using the numeric issuecomment- suffix from its URL):
 gh api "repos/joeloverbeck/cuba-libre-unfolded/issues/comments/$comment_id" |
+  jq -e --rawfile expected "$body_file" '.body == $expected'
+
+# Pull request body:
+gh pr view "$pr" --json body |
   jq -e --rawfile expected "$body_file" '.body == $expected'
 ```
 
@@ -51,7 +56,7 @@ gh api "repos/joeloverbeck/cuba-libre-unfolded/issues/comments/$comment_id" |
 - Merge: first run the `code-review` skill against the PR's merge-base. Fix each finding, or record in the PR why it stays (a linked ticket or a stated reason). The review must cover the head you merge: review commits pushed after it with `code-review` from the last reviewed commit.
 
   After a push, use the pull request's checkout and an execution context where `gh pr view <n>` can read GitHub. Start `scripts/wait-ci <n>` in the background in that context. It follows a returned head SHA or pending check through propagation and requires the checkout's exact head to pass `Rust checks`.
-  Hosted `Rust checks` with its cache took 855 s on PR #617 (one cached run on 2026-12-15; [#606](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/606) tracks cutting test time, and the older "about three minutes" comment in `scripts/wait-ci` is stale), and `scripts/wait-ci` writes nothing to stdout while polling until the check finishes, so an empty task log is normal; set any background notification timeout above 15 minutes rather than polling early.
+  Hosted `Rust checks` with its cache took 582 s (`tests 329 s`; `scripts/wait-ci` wall 628 s) on PR #619 ([#606](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/606), one cached `ubuntu-24.04` run on 2026-12-15; down from 855 s on PR #617, and the older "about three minutes" comment in `scripts/wait-ci` stays stale so doc-only diffs do not alter native suite inputs), and `scripts/wait-ci` writes nothing to stdout while polling until the check finishes, so an empty task log is normal; set any background notification timeout above 15 minutes rather than polling early.
   The five-minute notice means the check is still absent. Keep the existing watcher running on the same head and use its eventual exit to decide whether CI cleared.
 
   GitHub deletes the PR's head branch automatically; delete only the local branch.
@@ -80,7 +85,7 @@ For native runner or launcher changes, start with `scripts/check-native-fixtures
 
 Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result.
 
-Before merging a change to the README launch command, its implementation, or the required private card set, record the exact candidate revision and the result of the [desktop launch smoke](native-tests.md#desktop-launch-smoke) in the PR. This smoke is required alongside the public Rust checks.
+Before merging a change to the README launch command, its implementation, or the required private card set, record the exact candidate revision and the result of the [desktop launch smoke](native-desktop-smoke.md#desktop-launch-smoke) in the PR. This smoke is required alongside the public Rust checks.
 
 ### Draft PR during final verification
 

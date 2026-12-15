@@ -17,7 +17,7 @@ native-changes: for scripts/native --changed-since (docs/agents/native-tests.md,
 
 surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/library-tests.md, \"Seat-text parity\"). Each line has a string key, an optional label and a record, or same_as naming an earlier line's key. Pairs records by key and prints the keys found on one side only, then the differing JSON paths, array indices as [*], each with the number of records and up to three different examples. Output stays bounded; every distinct change goes to FILE, by default CAND.diff.txt. Exits 0 when nothing differs, 1 when something does, 2 on any error.
 
-native-table-diff: compares two native runs' recorded seat tables per test, table.NAME (--field is required), settled replies only unless --all-replies (docs/agents/native-tests.md, \"Comparing complete runs\"; the rules are in the native_table_diff module's documentation). FILE, by default RUN_B.table-diff.txt beside RUN_B, holds the complete lists. Shows only that the recorded values match, not the pixels. Exits 0 when nothing differs, 1 when something does, 2 on any error.";
+native-table-diff: compares two native runs' recorded seat tables per test, table.NAME (--field is required), settled replies only unless --all-replies (docs/agents/native-timing.md, \"Comparing complete runs\"; the rules are in the native_table_diff module's documentation). FILE, by default RUN_B.table-diff.txt beside RUN_B, holds the complete lists. Shows only that the recorded values match, not the pixels. Exits 0 when nothing differs, 1 when something does, 2 on any error.";
 
 fn changed_regressions(args: &[String]) -> Result<u8> {
     let lines = |path: &str| -> Result<Vec<String>> {
