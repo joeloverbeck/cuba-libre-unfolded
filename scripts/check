@@ -452,7 +452,7 @@ if [[ -z ${CI:-} ]] && ! "$force_full" && [[ -n $check_inputs_start ]]; then
   if read_valid_receipt "$pass_dir/$check_inputs_start" "$check_inputs_start"; then
     printf 'reused covered phases from: revision %s (recorded %s, checkout %s)\n' \
       "$reused_revision" "$reused_recorded_at" "$reused_checkout"
-    echo 'skipped covered phases: fmt, CI watcher, clippy (4), test build, tests, cuba-dev tests, layout record, native discovery and filters, native fixtures, native caller logs'
+    echo 'skipped covered phases: fmt, CI watcher, clippy (4), test build, tests, cuba-dev tests, Bevy version, layout record, native discovery and filters, native fixtures, native caller logs'
     timings='covered phases reused'
     print_local_targets_notice
     exit 0
@@ -518,6 +518,11 @@ run_tests_with_summary() (
 )
 timed "tests" run_tests_with_summary
 timed "cuba-dev tests" cargo test --locked -p cuba-dev
+# One Bevy version and one wgpu version in Cargo.lock, the one lockfile that holds Bevy,
+# with unfolded-tabletop's `wgpu-hal` patch. `bevy = "=…"` holds only the `bevy` package,
+# and the game takes each Bevy release together with unfolded-tabletop (its
+# docs/adr/0001-keep-every-game-on-the-newest-bevy.md).
+timed "Bevy version" cargo run --locked --quiet -p cuba-dev -- bevy-version Cargo.lock
 # The execution record's ended panels against their saved FigCraft design (#366). With
 # `tabletop` the test build above already built `cuba-tools`. CI has no FigCraft, so it
 # says the check did not run rather than pass it.
