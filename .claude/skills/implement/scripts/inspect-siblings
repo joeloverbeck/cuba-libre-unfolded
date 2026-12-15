@@ -11,11 +11,13 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-usage: inspect-siblings [--no-fetch] [--rust] [--private-log PATH] [--] [PATTERN]
+usage: inspect-siblings [--no-fetch] [--rust] [--all-paths] [--max-matches N] [--private-log PATH] [--] [PATTERN]
 
 Options:
   --no-fetch          Skip `git fetch origin main` in each sibling.
   --rust              Limit `git grep` to `*.rs` files.
+  --all-paths         Include `vendor/` and `docs/principles/` in `git grep` (excluded by default).
+  --max-matches N     Cap printed matches per public sibling at N lines (default: 30; 0 = unlimited).
   --private-log PATH  Write private `mudsong` grep details to PATH
                       (default: <main checkout>/local/handoffs/mudsong-inspect.log).
   -h, --help          Show this help text.
@@ -27,11 +29,23 @@ EOF
 
 do_fetch=true
 rust_only=false
+all_paths=false
+max_matches=30
 private_log=
 while (($# > 0)); do
   case "$1" in
     --no-fetch) do_fetch=false; shift ;;
     --rust) rust_only=true; shift ;;
+    --all-paths) all_paths=true; shift ;;
+    --max-matches)
+      (($# >= 2)) || { echo "inspect-siblings: --max-matches requires a non-negative integer" >&2; exit 2; }
+      max_matches=$2
+      shift 2
+      ;;
+    --max-matches=*)
+      max_matches=${1#--max-matches=}
+      shift
+      ;;
     --private-log)
       (($# >= 2)) || { echo "inspect-siblings: --private-log requires a path" >&2; exit 2; }
       private_log=$2
@@ -51,6 +65,11 @@ while (($# > 0)); do
     *) break ;;
   esac
 done
+
+if [[ ! $max_matches =~ ^[0-9]+$ ]]; then
+  printf 'inspect-siblings: --max-matches requires a non-negative integer, got %s\n' "$max_matches" >&2
+  exit 2
+fi
 
 if (($# > 1)); then
   echo "inspect-siblings: expected at most one PATTERN" >&2
@@ -95,58 +114,82 @@ resolve_origin_main() {
 grep_args=(grep -n -E --)
 pathspec=()
 if "$rust_only"; then
-  pathspec=(-- '*.rs')
+  if "$all_paths"; then
+    pathspec=(-- '*.rs')
+  else
+    pathspec=(-- '*.rs' ':(exclude)vendor' ':(exclude)docs/principles')
+  fi
+elif ! "$all_paths"; then
+  pathspec=(-- . ':(exclude)vendor' ':(exclude)docs/principles')
 fi
+
+declare -A sibling_shas
+for name in "${all_siblings[@]}"; do
+  sibling_shas[$name]=$(resolve_origin_main "$name" "$siblings_root/$name")
+done
+
+# Print all four origin/main SHAs up front so grep output truncation never drops a revision.
+for name in "${public_siblings[@]}"; do
+  printf '%s: %s\n' "$name" "${sibling_shas[$name]}"
+done
+mud_sha=${sibling_shas[mudsong]}
+if [[ -z $pattern ]]; then
+  printf 'mudsong: %s (private)\n' "$mud_sha"
+  exit 0
+fi
+printf 'mudsong: %s (private)\n' "$mud_sha"
 
 for name in "${public_siblings[@]}"; do
   dir="$siblings_root/$name"
-  sha=$(resolve_origin_main "$name" "$dir")
-  printf '%s: %s\n' "$name" "$sha"
-  if [[ -n $pattern ]]; then
-    rc=0
-    out=$(git -C "$dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"}) || rc=$?
-    if ((rc == 0)); then
-      while IFS= read -r line; do
+  printf '%s:\n' "$name"
+  rc=0
+  out=$(git -C "$dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"}) || rc=$?
+  if ((rc == 0)); then
+    shown=0
+    total=0
+    while IFS= read -r line; do
+      total=$((total + 1))
+      if ((max_matches == 0 || shown < max_matches)); then
         printf '  %s\n' "$line"
-      done <<<"$out"
-    elif ((rc == 1)); then
-      echo "  (no matches)"
-    else
-      printf 'inspect-siblings: git grep failed in %s (exit %d)\n' "$name" "$rc" >&2
-      exit "$rc"
+        shown=$((shown + 1))
+      fi
+    done <<<"$out"
+    if ((max_matches > 0 && total > max_matches)); then
+      printf '  ... (%d more match(es) omitted; rerun with --max-matches 0 or a narrower pattern)\n' \
+        "$((total - max_matches))"
     fi
+  elif ((rc == 1)); then
+    echo "  (no matches)"
+  else
+    printf 'inspect-siblings: git grep failed in %s (exit %d)\n' "$name" "$rc" >&2
+    exit "$rc"
   fi
 done
 
 mud_dir="$siblings_root/mudsong"
-mud_sha=$(resolve_origin_main mudsong "$mud_dir")
-if [[ -n $pattern ]]; then
-  mud_err_file=$(mktemp)
-  trap 'rm -f -- "${mud_err_file:?}"' EXIT
-  rc=0
-  mud_out=$(git -C "$mud_dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"} 2>"$mud_err_file") || rc=$?
-  if ((rc == 0)); then
-    count=$(wc -l <<<"$mud_out" | tr -d '[:space:]')
-    mkdir -p -- "$(dirname -- "$private_log")"
-    {
-      printf '# mudsong inspection (private; do not copy paths or code into public issues/PRs)\n'
-      printf '# revision: %s\n' "$mud_sha"
-      printf '# pattern: %s (rust_only=%s)\n' "$pattern" "$rust_only"
-      printf '%s\n' "$mud_out"
-    } > "$private_log"
-    printf 'mudsong: %s (private: %s match(es) written to %s)\n' "$mud_sha" "$count" "$private_log"
-  elif ((rc == 1)); then
-    rm -f -- "$private_log"
-    printf 'mudsong: %s (private: 0 matches)\n' "$mud_sha"
-  else
-    mkdir -p -- "$(dirname -- "$private_log")"
-    {
-      printf '# mudsong inspection error (private; exit %d)\n' "$rc"
-      cat -- "$mud_err_file"
-    } > "$private_log"
-    printf 'inspect-siblings: git grep failed in mudsong (exit %d); private details written to %s\n' "$rc" "$private_log" >&2
-    exit "$rc"
-  fi
+mud_err_file=$(mktemp)
+trap 'rm -f -- "${mud_err_file:?}"' EXIT
+rc=0
+mud_out=$(git -C "$mud_dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"} 2>"$mud_err_file") || rc=$?
+if ((rc == 0)); then
+  count=$(wc -l <<<"$mud_out" | tr -d '[:space:]')
+  mkdir -p -- "$(dirname -- "$private_log")"
+  {
+    printf '# mudsong inspection (private; do not copy paths or code into public issues/PRs)\n'
+    printf '# revision: %s\n' "$mud_sha"
+    printf '# pattern: %s (rust_only=%s, all_paths=%s)\n' "$pattern" "$rust_only" "$all_paths"
+    printf '%s\n' "$mud_out"
+  } > "$private_log"
+  printf 'mudsong: %s (private: %s match(es) written to %s)\n' "$mud_sha" "$count" "$private_log"
+elif ((rc == 1)); then
+  rm -f -- "$private_log"
+  printf 'mudsong: %s (private: 0 matches)\n' "$mud_sha"
 else
-  printf 'mudsong: %s (private)\n' "$mud_sha"
+  mkdir -p -- "$(dirname -- "$private_log")"
+  {
+    printf '# mudsong inspection error (private; exit %d)\n' "$rc"
+    cat -- "$mud_err_file"
+  } > "$private_log"
+  printf 'inspect-siblings: git grep failed in mudsong (exit %d); private details written to %s\n' "$rc" "$private_log" >&2
+  exit "$rc"
 fi
