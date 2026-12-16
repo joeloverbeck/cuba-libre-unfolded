@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use unfolded_random::SeededRandom;
 
-mod assault;
+pub(crate) mod assault;
 mod attack;
 pub use attack::{Attack, AttackSite};
 mod cards;
@@ -35,6 +35,16 @@ pub(crate) mod sweep;
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
+
+/// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
+/// (#552 retrospective: keeps UI dispatch from drifting onto invented string literals).
+pub(crate) mod actions {
+    pub(crate) const BACK_TO_CHOICE: &str = "back-to-choice";
+    pub(crate) const TRANSFER: &str = "transfer";
+    pub(crate) const REMOVE: &str = "remove";
+    pub(crate) const DONE_REMOVAL: &str = "done-removal";
+    pub(crate) const CASH_TRANSFER: &str = "cash-transfer";
+}
 pub use assault::AssaultResolution;
 use cards::{
     CARD_20_ORDER, CARD_21_ORDER, FANGIO_SHADED, FANGIO_UNSHADED, THE_TWELVE_SHADED,
@@ -6744,7 +6754,7 @@ impl Game {
             }
             _ if self.transfer.is_some()
                 || self.removal.is_some()
-                || matches!(action, "transfer" | "remove") =>
+                || matches!(action, actions::TRANSFER | actions::REMOVE) =>
             {
                 return self.execute(action, next_revision);
             }
@@ -6764,7 +6774,7 @@ impl Game {
         // bound the space, group and quantity to a supported removal.
         let executor = self.executing().ok_or("No faction is executing.")?;
         if self.removal.is_some() {
-            if action == "done-removal" {
+            if action == actions::DONE_REMOVAL {
                 self.removal = None;
                 if self.current_card == 17
                     && let Some(EventProgress::Rally(rally)) = &self.event
@@ -6802,7 +6812,7 @@ impl Game {
             return Ok(());
         }
         match self.transfer.clone() {
-            None if action == "remove" => self.removal = Some(Removal::Selecting),
+            None if action == actions::REMOVE => self.removal = Some(Removal::Selecting),
             None if action == "kidnap" => self.kidnap_open = true,
             None if action == "kidnap:cancel" => self.kidnap_open = false,
             None if action == "kidnap:roll" => {
@@ -6832,7 +6842,7 @@ impl Game {
                 self.resources[Faction::M26.index()] -= TERROR_COST;
                 self.effect = true;
             }
-            None if action == "transfer" => self.transfer = Some(Transfer::Selecting),
+            None if action == actions::TRANSFER => self.transfer = Some(Transfer::Selecting),
             None => return Err("Unknown execution choice.".into()),
             Some(_) if action == "back" || action == "decline" => self.transfer = None,
             // The request's giver can set it aside or reopen it without moving

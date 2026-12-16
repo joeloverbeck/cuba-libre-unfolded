@@ -250,7 +250,7 @@ fn santiago_base_exchange_with_zero_cubes_placed_loses_government_control() {
 }
 
 #[test]
-fn second_eligible_after_event_gets_full_train_and_after_operation_gets_limited_train_with_terror_removal()
+fn second_eligible_after_event_gets_ordinary_train_and_after_operation_gets_limited_train_with_terror_removal()
  {
     let dir = tempfile::tempdir().unwrap();
 

@@ -21,8 +21,8 @@ use super::*;
 use crate::game::pile_facts::ordinal;
 
 pub(super) const OPEN: &str = "government:train";
-pub(super) const FINISH: &str = "train:finish";
-const BACK: &str = "back-to-choice";
+pub(crate) const FINISH: &str = "train:finish";
+const BACK: &str = super::actions::BACK_TO_CHOICE;
 pub(super) const SELECT_PREFIX: &str = "train:select:";
 pub(super) const PLACE_TROOPS_ADD: &str = "train:place:troops:add";
 pub(super) const PLACE_TROOPS_REMOVE: &str = "train:place:troops:remove";

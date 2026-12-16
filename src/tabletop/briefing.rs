@@ -126,7 +126,8 @@ fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
 }
 
-/// Shared briefing builder for Government's multi-step card-17 Operations (Train, Garrison, Sweep).
+/// Shared briefing builder for Government's multi-step Operations (Train, Garrison, Sweep on
+/// card 17, and Assault on cards 17 and 18).
 fn operation_briefing(
     view: &Observation,
     option: &str,
@@ -136,9 +137,9 @@ fn operation_briefing(
     done: Vec<String>,
 ) -> Briefing {
     let label = match option {
-        opt if opt == finish_action || opt == crate::game::sweep::BACK => "OPTION",
-        "transfer" => "GIVER'S DECISION",
-        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+        opt if opt == finish_action || opt == crate::game::actions::BACK_TO_CHOICE => "OPTION",
+        crate::game::actions::TRANSFER => "GIVER'S DECISION",
+        crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => "VOLUNTARY REMOVAL",
         _ if view.transfer.is_some() => "GIVER'S DECISION",
         _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
         _ => default_label,
@@ -192,7 +193,14 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
                 .collect()
         })
         .unwrap_or_default();
-    operation_briefing(view, option, choice, "garrison:finish", "GARRISON", done)
+    operation_briefing(
+        view,
+        option,
+        choice,
+        crate::game::garrison::FINISH,
+        "GARRISON",
+        done,
+    )
 }
 
 /// The briefing of a step while Government executes Train on card 17 (#550).
@@ -214,38 +222,30 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
             done.push(outcome.summary(&space.name));
         }
     }
-    operation_briefing(view, option, choice, "train:finish", "TRAIN", done)
+    operation_briefing(
+        view,
+        option,
+        choice,
+        crate::game::train::FINISH,
+        "TRAIN",
+        done,
+    )
 }
 
 /// The briefing of a step while Government executes Assault, on card 17 or 18.
 fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let label = match option {
-        "end-assault" | "back-to-choice" => "OPTION",
-        "transfer" => "GIVER'S DECISION",
-        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
-        _ if view.transfer.is_some() => "GIVER'S DECISION",
-        _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
-        _ => "ASSAULT",
-    };
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
     // its space's popover previews it (#169).
-    let mut entries = vec![];
-    if option == "end-assault" && !choice.on_commit().is_empty() {
-        let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
-        if !done.is_empty() {
-            entries.push(texts(LineKind::DoneResult, done));
-        }
-    }
-    let (commit, rules) = option_entries(choice, label);
-    entries.extend(commit);
-    Briefing {
-        option: option.into(),
-        title: choice.label.clone(),
-        rule: choice.rule,
-        entries,
-        rules,
-    }
+    let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
+    operation_briefing(
+        view,
+        option,
+        choice,
+        crate::game::assault::FINISH,
+        "ASSAULT",
+        done,
+    )
 }
 
 /// "A, B or C".
@@ -685,12 +685,17 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         // A step beside the card's options: the label its explanation goes under.
         let label = if matches!(
             option,
-            crate::game::VOLUNTARY_CASH_TRANSFER | "back-to-choice" | "paid-rally:withdraw"
+            crate::game::VOLUNTARY_CASH_TRANSFER
+                | crate::game::actions::BACK_TO_CHOICE
+                | "paid-rally:withdraw"
         ) {
             Some("OPTION")
-        } else if option == "transfer" || view.transfer.is_some() {
+        } else if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
             Some("GIVER'S DECISION")
-        } else if option == "remove" || option == "done-removal" || option.starts_with("remove:") {
+        } else if option == crate::game::actions::REMOVE
+            || option == crate::game::actions::DONE_REMOVAL
+            || option.starts_with("remove:")
+        {
             Some("VOLUNTARY REMOVAL")
         } else if matches!(
             option,
@@ -873,11 +878,15 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         let choice = listed(view, option)?;
         let label = match option {
             "resolve-shaded" => "EVENT EFFECT",
-            "transfer" => "GIVER'S DECISION",
-            "remove" | "done-removal" if view.executing == Some(Faction::Syndicate) => {
+            crate::game::actions::TRANSFER => "GIVER'S DECISION",
+            crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL
+                if view.executing == Some(Faction::Syndicate) =>
+            {
                 "PIECE MANAGEMENT"
             }
-            "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+            crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => {
+                "VOLUNTARY REMOVAL"
+            }
             _ if matches!(
                 view.event,
                 Some(crate::EventProgress::ChooseRallyBeneficiary)
@@ -906,9 +915,12 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     // card 21.
     if view.current_card == 17 && view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
         let choice = listed(view, option)?;
-        let label = if option == "transfer" || view.transfer.is_some() {
+        let label = if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
             "GIVER'S DECISION"
-        } else if option == "remove" || option == "done-removal" || option.starts_with("remove:") {
+        } else if option == crate::game::actions::REMOVE
+            || option == crate::game::actions::DONE_REMOVAL
+            || option.starts_with("remove:")
+        {
             "VOLUNTARY REMOVAL"
         } else {
             "OPTION"

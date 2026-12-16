@@ -264,7 +264,7 @@ impl State {
     /// pinned: the pieces it removes are on the map's east, which the tag covers.
     pub fn decided(&mut self, view: &Observation) {
         self.pinned = super::execution::held(view)
-            .filter(|step| *step != "remove")
+            .filter(|step| *step != crate::game::actions::REMOVE)
             .map(str::to_owned);
         self.drawn = self.pinned.is_some();
         self.focus = None;
@@ -454,7 +454,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.garrison.is_some() {
-                if matches!(c.action(), "garrison:commit-moves" | "remove") {
+                if matches!(
+                    c.action(),
+                    crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE
+                ) {
                     c.remedies
                         .first()
                         .cloned()
@@ -463,7 +466,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     "Inspection only".into()
                 }
             } else if view.sweep.is_some() {
-                if c.action() == "sweep:commit" {
+                if c.action() == crate::game::sweep::COMMIT {
                     if view.sweep.as_ref().is_some_and(|s| s.destinations.is_empty()) {
                         "Select a space first".into()
                     } else {
@@ -472,7 +475,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                             .cloned()
                             .unwrap_or_else(|| "Not enough Resources".into())
                     }
-                } else if c.action() == "remove" {
+                } else if c.action() == crate::game::actions::REMOVE {
                     c.remedies
                         .first()
                         .cloned()
@@ -626,7 +629,10 @@ fn panel_options(view: &Observation) -> impl Iterator<Item = &Choice> {
         choice.site.is_none()
             && view.transfer.is_none()
             && (view.removal.is_none()
-                || matches!(choice.action(), "done-removal" | "cash-transfer"))
+                || matches!(
+                    choice.action(),
+                    crate::game::actions::DONE_REMOVAL | crate::game::actions::CASH_TRANSFER
+                ))
             && !unselected_tag(choice)
     })
 }
@@ -1297,7 +1303,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 if view
                     .choices
                     .iter()
-                    .any(|c| c.action() == "garrison:commit-moves" && c.supported)
+                    .any(|c| c.action() == crate::game::garrison::COMMIT_MOVES && c.supported)
                 {
                     if garrison.moves.is_empty() {
                         "Click a space with Government cubes to plan a move, or pay now to move 0 cubes."
@@ -1306,7 +1312,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                         "Plan more cube moves on the map, remove a plan, or commit & pay.".into()
                     }
                 } else if view.choices.iter().any(|c| {
-                    c.action() == "garrison:commit-moves"
+                    c.action() == crate::game::garrison::COMMIT_MOVES
                         && c.remedies
                             .iter()
                             .any(|r| r == "Request a Resource transfer")
@@ -3018,13 +3024,15 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         (choice.label.as_str(), None)
     } else if view.garrison.is_some() {
         let status = match act {
-            "garrison:commit-moves" | "remove" => (!choice.supported).then_some("NEED FUNDS"),
+            crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE => {
+                (!choice.supported).then_some("NEED FUNDS")
+            }
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
     } else if view.sweep.is_some() {
         let status = match act {
-            "sweep:commit" => {
+            crate::game::sweep::COMMIT => {
                 if choice.supported {
                     None
                 } else if view
@@ -3037,7 +3045,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
                     Some("NEED FUNDS")
                 }
             }
-            "remove" => (!choice.supported).then_some("NEED FUNDS"),
+            crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)

@@ -1107,7 +1107,7 @@ fn garrison_moves_activation_and_assault_reports_pass_reader_check() {
     let gov_full = interleaved_reports
         .iter()
         .find(|r| r.faction == Faction::Government)
-        .expect("Government full Garrison report");
+        .expect("Government ordinary Garrison report");
     assert_eq!(
         gov_full.headline,
         "Government executes Garrison in Las Villas–Camagüey EC and Camagüey City"

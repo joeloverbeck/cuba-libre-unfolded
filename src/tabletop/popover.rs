@@ -1248,7 +1248,9 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
                 .iter()
                 .map(|u| match u.choice.as_str() {
                     "kidnap" => "Kidnap".to_owned(),
-                    "back-to-choice" => "going back to the action choice".to_owned(),
+                    crate::game::actions::BACK_TO_CHOICE => {
+                        "going back to the action choice".to_owned()
+                    }
                     choice => choice
                         .strip_prefix("terror:")
                         .map_or_else(|| u.label.clone(), |at| format!("Terror in {}", name(at))),

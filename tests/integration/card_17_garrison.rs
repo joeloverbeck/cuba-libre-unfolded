@@ -244,7 +244,8 @@ fn limited_garrison_multi_origin_moves_activates_assaults_and_reopens() {
 }
 
 #[test]
-fn first_eligible_full_garrison_multi_destination_control_change_finish_and_syndicate_handoff() {
+fn first_eligible_ordinary_garrison_multi_destination_control_change_finish_and_syndicate_handoff()
+{
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("first-eligible-garrison.json");
     let mut play = Session::create_seeded(&path, 5).unwrap();
@@ -270,7 +271,7 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
         open_back
             .explanation
             .contains("Train, Garrison, Sweep or Assault"),
-        "Full Garrison Back must not call Full options Limited: {}",
+        "Ordinary Garrison Back must not call ordinary options Limited: {}",
         open_back.explanation
     );
     // Move 1 Troop + 1 Police from Havana -> Las Villas–Camagüey EC, all 3 Troops from Las Villas
@@ -304,7 +305,7 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
             .unwrap()
             .limited_destination
             .is_none(),
-        "Full Garrison must not populate limited_destination"
+        "Ordinary Garrison must not populate limited_destination"
     );
     assert_eq!(after_move.resources[Faction::Government as usize], 4);
     assert_eq!(
@@ -405,7 +406,7 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
 }
 
 #[test]
-fn second_eligible_full_garrison_after_directorios_event_reopens_and_settles() {
+fn second_eligible_ordinary_garrison_after_directorios_event_reopens_and_settles() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("second-eligible-after-dr-event.json");
     let mut play = Session::create_seeded(&path, 5).unwrap();
@@ -553,7 +554,7 @@ fn post_payment_partial_removal_updates_control_while_remaining_cube_activates_a
 }
 
 #[test]
-fn second_eligible_full_garrison_after_event_zero_moves_settles_card_17() {
+fn second_eligible_ordinary_garrison_after_event_zero_moves_settles_card_17() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("second-eligible-after-event.json");
     let mut play = Session::create_seeded(&path, 5).unwrap();
@@ -563,7 +564,7 @@ fn second_eligible_full_garrison_after_event_zero_moves_settles_card_17() {
     act(&mut play, "rally:beneficiary:directorio");
     act(&mut play, "directorio:pass");
 
-    // Government is 2nd Eligible after Event: full Garrison (0 moves allowed) recorded as
+    // Government is 2nd Eligible after Event: ordinary Garrison (0 moves allowed) recorded as
     // OperationWithSpecialActivity { operation: Garrison, special_activity: None } (local policy).
     let menu = play.observe();
     assert_eq!(menu.owner, Faction::Government);
@@ -574,7 +575,7 @@ fn second_eligible_full_garrison_after_event_zero_moves_settles_card_17() {
     act(&mut play, "garrison:commit-moves");
     let paid = play.observe();
     assert_eq!(paid.resources[Faction::Government as usize], 4);
-    // Full Garrison with 0 moves still evaluates all 3 ECs for OptionalAssault (all `:none` here).
+    // Ordinary Garrison with 0 moves still evaluates all 3 ECs for OptionalAssault (all `:none` here).
     let none_choices: Vec<&str> = paid
         .choices
         .iter()
