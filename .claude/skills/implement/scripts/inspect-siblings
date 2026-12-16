@@ -141,9 +141,10 @@ for name in "${private_siblings[@]}"; do
   printf '%s: %s (private)\n' "$name" "${sibling_shas[$name]}"
 done
 
-# Print the name of each entry in a Cargo manifest on stdin whose git source names
-# joeloverbeck/unfolded-tabletop, ignoring comments: the key of an inline table
-# (`name = { git = ... }`), or the last segment of the header of the table holding `git = ...`.
+# Print the name of each entry in a Cargo manifest on stdin whose `git = "..."` URL names
+# joeloverbeck/unfolded-tabletop, ignoring comments and other keys: the last segment of the
+# header of the table holding `git = ...`, or the entry's key for an inline table
+# (`name = { git = ... }`) or a dotted key (`name.git = ...`).
 tabletop_entries() {
   awk '
     { line = $0; sub(/#.*/, "", line) }
@@ -155,14 +156,16 @@ tabletop_entries() {
       gsub(/[[:space:]"]/, "", table)
       next
     }
-    line ~ /joeloverbeck\/unfolded-tabletop/ {
+    line ~ /(^|[{,.[:space:]])git[[:space:]]*=[[:space:]]*"[^"]*joeloverbeck\/unfolded-tabletop/ {
       if (line ~ /^[[:space:]]*git[[:space:]]*=/) {
         print table
       } else {
         key = line
         sub(/=.*/, "", key)
         gsub(/[[:space:]"]/, "", key)
-        print key
+        sub(/\.git$/, "", key)
+        count = split(key, segment, ".")
+        print segment[count]
       }
     }'
 }
@@ -180,17 +183,23 @@ for dir in "$siblings_root"/*/; do
   name=${dir##*/}
   [[ -d $dir/.git && -z ${listed[$name]:-} ]] || continue
   [[ $dir -ef $main_root ]] && continue
-  ref=origin/main
-  if ! git -C "$dir" rev-parse -q --verify "$ref" >/dev/null 2>&1; then
-    ref=HEAD
-    git -C "$dir" rev-parse -q --verify "$ref" >/dev/null 2>&1 || continue
-  fi
+  ref=
+  for candidate in origin/main HEAD; do
+    if git -C "$dir" rev-parse -q --verify "$candidate" >/dev/null 2>&1; then
+      ref=$candidate
+      break
+    fi
+  done
+  [[ -n $ref ]] || continue
   manifests=$(git -C "$dir" grep -l -I -F -e 'joeloverbeck/unfolded-tabletop' "$ref" -- '*Cargo.toml' 2>/dev/null) || continue
-  entries=$(while IFS= read -r manifest; do
+  # A manifest that cannot be read counts as a pin, so the checkout is still named.
+  if ! entries=$(while IFS= read -r manifest; do
     git -C "$dir" show "$manifest" | tabletop_entries
-  done <<<"$manifests")
+  done <<<"$manifests"); then
+    entries=unreadable
+  fi
   if command grep -q -v -x -e 'wgpu-hal' -e '' <<<"$entries"; then
-    printf 'inspect-siblings: %s pins unfolded-tabletop at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings.\n' "$name" "$ref" >&2
+    printf 'inspect-siblings: %s pins unfolded-tabletop at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings, and adding one changes that foundation.\n' "$name" "$ref" >&2
   fi
 done
 
