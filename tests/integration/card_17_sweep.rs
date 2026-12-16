@@ -251,7 +251,7 @@ fn second_eligible_limited_sweep_multi_origin_forest_control_flip_reopen_and_set
 }
 
 #[test]
-fn first_eligible_full_sweep_multi_destination_leaving_space_police_activation_and_syndicate_handoff()
+fn first_eligible_ordinary_sweep_multi_destination_leaving_space_police_activation_and_syndicate_handoff()
  {
     let (_dir, path, mut session) = open();
     act(&mut session, "pass");
@@ -312,7 +312,7 @@ fn first_eligible_full_sweep_multi_destination_leaving_space_police_activation_a
 }
 
 #[test]
-fn second_eligible_full_sweep_after_event_in_place_havana_settles_card_17() {
+fn second_eligible_ordinary_sweep_after_event_in_place_havana_settles_card_17() {
     let (_dir, path, mut session) = open();
     // 26July shaded Event -> Directorio Pass -> Government 2nd Eligible Sweep.
     act(&mut session, "event:shaded");
@@ -517,9 +517,27 @@ fn back_transfers_prepayment_removal_reserve_and_postpayment_recalculation() {
 }
 
 #[test]
-fn sweep_stays_inspection_only_on_cards_18_and_21_and_sa_stay_inspection_only() {
+fn sweep_stays_inspection_only_on_card_18_and_government_sa_stay_inspection_only() {
     let (_dir, _path, mut session) = open();
-    // Reach card 18 (Pact of Caracas) with Government 1st Eligible.
+    // On card 17 (Government 1st Eligible), Sweep is playable while Government SAs stay
+    // inspection-only.
+    act(&mut session, "pass");
+    act(&mut session, "directorio:pass");
+    let card17 = session.observe();
+    assert_eq!(card17.current_card, 17);
+    assert_eq!(card17.owner, Government);
+    assert!(offered(&card17, "government:sweep").supported);
+    for sa in [
+        "government:transport",
+        "government:air-strike",
+        "government:reprisal",
+    ] {
+        assert!(!offered(&card17, sa).supported);
+    }
+
+    // Reach card 18 (Pact of Caracas) with Government 1st Eligible (card 21 Fangio is
+    // checked by `fangio_advance::construct_without_profit_advances_to_fangio_and_reopens_without_repeat`).
+    let (_dir2, _path2, mut session2) = open();
     for step in [
         "terror",
         "kidnap",
@@ -530,9 +548,9 @@ fn sweep_stays_inspection_only_on_cards_18_and_21_and_sa_stay_inspection_only() 
         "resolve-shaded",
         "advance-card",
     ] {
-        act(&mut session, step);
+        act(&mut session2, step);
     }
-    let card18 = session.observe();
+    let card18 = session2.observe();
     assert_eq!(card18.current_card, 18);
     assert_eq!(card18.owner, Government);
     assert!(!offered(&card18, "government:sweep").supported);

@@ -285,8 +285,8 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
-    // The full first-Eligible route represents Sweep here. The checked
-    // card_17_sweep routes cover full and Limited play as second Eligible,
+    // The ordinary first-Eligible route represents Sweep here. The checked
+    // card_17_sweep routes cover ordinary and Limited play as second Eligible,
     // multi-origin/multi-destination moves, Forest rounding, Activation and removals
     // without multiplying every preceding Operation.
     if choice.action() == "government:sweep" && view.eligibility.first != Faction::Government {

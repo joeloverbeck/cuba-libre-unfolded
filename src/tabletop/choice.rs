@@ -1377,18 +1377,18 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 let back_open = view
                     .choices
                     .iter()
-                    .any(|c| c.action() == "sweep:back" && c.supported);
+                    .any(|c| c.action() == crate::game::sweep::BACK && c.supported);
+                let multi_dest = sweep.destinations.len() > 1;
                 if sweep.destinations.is_empty() {
                     "Click a City or Province on the map to select a Sweep destination.".into()
                 } else if view
                     .choices
                     .iter()
-                    .any(|c| c.action() == "sweep:commit" && c.supported)
+                    .any(|c| c.action() == crate::game::sweep::COMMIT && c.supported)
                 {
-                    let can_add_more = view
-                        .choices
-                        .iter()
-                        .any(|c| c.action().starts_with("sweep:dest:add:") && c.supported);
+                    let can_add_more = view.choices.iter().any(|c| {
+                        c.action().starts_with(crate::game::sweep::DEST_ADD_PREFIX) && c.supported
+                    });
                     if can_add_more {
                         "Select more spaces or move adjacent Troops on the map, or commit & pay."
                             .into()
@@ -1396,21 +1396,37 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                         "Move adjacent Troops on the map, or commit & pay.".into()
                     }
                 } else if view.choices.iter().any(|c| {
-                    c.action() == "sweep:commit"
+                    c.action() == crate::game::sweep::COMMIT
                         && c.remedies
                             .iter()
                             .any(|r| r == "Request a Resource transfer")
                 }) {
-                    if back_open {
-                        "Request a Resource transfer, remove a destination, or go back.".into()
-                    } else {
-                        "Request a Resource transfer or remove a destination.".into()
+                    match (multi_dest, back_open) {
+                        (true, true) => {
+                            "Request a Resource transfer, remove a destination, or go back.".into()
+                        }
+                        (true, false) => {
+                            "Request a Resource transfer or remove a destination.".into()
+                        }
+                        (false, true) => "Request a Resource transfer or go back.".into(),
+                        (false, false) => "Request a Resource transfer.".into(),
                     }
-                } else if back_open {
-                    "Not enough Resources for the selected spaces. Remove a space or go back."
-                        .into()
                 } else {
-                    "Not enough Resources for the selected spaces. Remove a destination.".into()
+                    match (multi_dest, back_open) {
+                        (true, true) => {
+                            "Not enough Resources for the selected spaces. Remove a space or go back."
+                                .into()
+                        }
+                        (true, false) => {
+                            "Not enough Resources for the selected spaces. Remove a destination."
+                                .into()
+                        }
+                        (false, true) => {
+                            "Not enough Resources for this space. Go back to the action choice."
+                                .into()
+                        }
+                        (false, false) => "Not enough Resources for this space.".into(),
+                    }
                 }
             }
             SweepPhaseView::PlanningOrigin => match space_name(sweep.destination.as_deref()) {
@@ -7591,7 +7607,9 @@ mod tests {
             .unwrap();
         check_view("Sweep Done", &game.observe());
 
-        // Unfunded Sweep (`NEED FUNDS` pill on commit and prepayment removal).
+        // Unfunded Sweep (`NEED FUNDS` pill on commit and prepayment removal), checking both
+        // Back-open (1-destination and 2-destination) and Back-closed (after prepayment removal)
+        // instruction lines and commit explanations.
         let mut short = Game::opening_with_seed(5);
         for action in [
             "pass",
@@ -7605,6 +7623,110 @@ mod tests {
         }
         let short_view = short.observe();
         assert_eq!(short_view.resources[Faction::Government.index()], 1);
-        check_view("Sweep Planning (unfunded NEED FUNDS)", &short_view);
+        let short_lines = panel_lines(&short_view);
+        assert!(
+            short_lines
+                .lines
+                .iter()
+                .any(|line| line.words == "Request a Resource transfer or go back."),
+            "{short_lines:?}"
+        );
+        let short_commit = short_view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::sweep::COMMIT)
+            .unwrap();
+        assert!(
+            short_commit
+                .explanation
+                .ends_with("Request Resources or go back."),
+            "{}",
+            short_commit.explanation
+        );
+        check_view("Sweep Planning (unfunded 1-dest, Back open)", &short_view);
+
+        // Two destinations above a 2-Resource balance: Back open first, then closed by prepayment removal.
+        let mut two = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:sweep",
+            "transfer",
+            "give:3:4",
+            "sweep:dest:add:havana",
+            "sweep:dest:add:santiago",
+        ] {
+            two.apply(action).unwrap();
+        }
+        let open_back_view = two.observe();
+        let open_back_lines = panel_lines(&open_back_view);
+        assert!(
+            open_back_lines.lines.iter().any(|line| line.words
+                == "Request a Resource transfer, remove a destination, or go back."),
+            "{open_back_lines:?}"
+        );
+        let open_commit = open_back_view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::sweep::COMMIT)
+            .unwrap();
+        assert!(
+            open_commit
+                .explanation
+                .ends_with("Request Resources, remove a destination, or go back."),
+            "{}",
+            open_commit.explanation
+        );
+        check_view(
+            "Sweep Planning (unfunded 2-dest, Back open)",
+            &open_back_view,
+        );
+
+        for action in [
+            "remove",
+            "remove:havana:troops:1",
+            "done-removal",
+            "sweep:dest:add:havana",
+            "sweep:dest:add:santiago",
+        ] {
+            two.apply(action).unwrap();
+        }
+        let closed_back_view = two.observe();
+        let closed_back_lines = panel_lines(&closed_back_view);
+        assert!(
+            closed_back_lines
+                .lines
+                .iter()
+                .any(|line| line.words == "Request a Resource transfer or remove a destination."),
+            "{closed_back_lines:?}"
+        );
+        assert!(
+            !closed_back_lines
+                .lines
+                .iter()
+                .any(|line| line.words.contains("go back")),
+            "{closed_back_lines:?}"
+        );
+        let closed_commit = closed_back_view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::sweep::COMMIT)
+            .unwrap();
+        assert!(
+            closed_commit
+                .explanation
+                .ends_with("Request Resources or remove a destination."),
+            "{}",
+            closed_commit.explanation
+        );
+        assert!(
+            !closed_commit.explanation.contains("go back"),
+            "{}",
+            closed_commit.explanation
+        );
+        check_view(
+            "Sweep Planning (unfunded 2-dest, Back closed)",
+            &closed_back_view,
+        );
     }
 }

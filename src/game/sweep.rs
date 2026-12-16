@@ -21,7 +21,7 @@ use super::march;
 use super::*;
 
 pub(super) const OPEN: &str = "government:sweep";
-pub(super) const DEST_ADD_PREFIX: &str = "sweep:dest:add:";
+pub(crate) const DEST_ADD_PREFIX: &str = "sweep:dest:add:";
 pub(super) const DEST_REMOVE_PREFIX: &str = "sweep:dest:remove:";
 pub(super) const MOVE_FOR_PREFIX: &str = "sweep:move:";
 pub(super) const ORIGIN_PREFIX: &str = "sweep:origin:";
@@ -30,10 +30,10 @@ pub(super) const TROOPS_REMOVE: &str = "sweep:quantity:troops:remove";
 pub(super) const PLAN_MOVE: &str = "sweep:plan-move";
 pub(super) const CANCEL_MOVE: &str = "sweep:cancel-move";
 pub(super) const UNDO_PREFIX: &str = "sweep:undo:";
-pub(super) const COMMIT: &str = "sweep:commit";
+pub(crate) const COMMIT: &str = "sweep:commit";
 pub(super) const ACTIVATE_PREFIX: &str = "sweep:activate:";
-pub(super) const FINISH: &str = "sweep:finish";
-const BACK: &str = "back-to-choice";
+pub(crate) const FINISH: &str = "sweep:finish";
+pub(crate) const BACK: &str = "back-to-choice";
 
 const FACTION: Faction = Faction::Government;
 const RULE: &str = "R 3.2.3";
@@ -47,13 +47,16 @@ pub(crate) fn troops_words(count: u8) -> String {
     }
 }
 
-pub(super) fn activation_capacity(space: &Space) -> u8 {
-    let cubes = govt_cubes(space);
-    if space.terrain == Terrain::Forest {
+fn capacity_for(terrain: Terrain, cubes: u8) -> u8 {
+    if terrain == Terrain::Forest {
         cubes / 2
     } else {
         cubes
     }
+}
+
+pub(super) fn activation_capacity(space: &Space) -> u8 {
+    capacity_for(space.terrain, govt_cubes(space))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,11 +214,7 @@ impl Sweep {
             .any(|o| march::adjacent(&o.id, &dest.id) && self.remaining_troops(o) > 0);
         let net_cubes =
             self.remaining_troops(dest) + count(dest, FACTION, Kind::Police, State::Ordinary);
-        let net_cap = if dest.terrain == Terrain::Forest {
-            net_cubes / 2
-        } else {
-            net_cubes
-        };
+        let net_cap = capacity_for(dest.terrain, net_cubes);
         has_adj_troops
             || (net_cap > 0 && !guerrillas_by_faction(dest, State::Underground).is_empty())
     }
@@ -531,14 +530,50 @@ impl Game {
                         self.alliance.name()
                     )
                 } else if !funded {
+                    let can_transfer = self.balance_after_transfers(FACTION) >= total_cost;
+                    let can_remove = dest_count > 1 && balance >= cost;
+                    let can_back = self.sweep_may_go_back();
+                    let mut options = Vec::new();
+                    if can_transfer {
+                        options.push("request Resources");
+                    }
+                    if can_remove {
+                        options.push("remove a destination");
+                    }
+                    if can_back {
+                        options.push("go back");
+                    }
+                    let guidance = match options.as_slice() {
+                        [] => String::new(),
+                        [only] => {
+                            let mut chars = only.chars();
+                            let first = chars.next().unwrap().to_uppercase();
+                            format!(" {first}{}.", chars.as_str())
+                        }
+                        [first_opt, second] => {
+                            let mut chars = first_opt.chars();
+                            let first = chars.next().unwrap().to_uppercase();
+                            format!(" {first}{} or {second}.", chars.as_str())
+                        }
+                        [first_opt, middle @ .., last] => {
+                            let mut chars = first_opt.chars();
+                            let first = chars.next().unwrap().to_uppercase();
+                            format!(
+                                " {first}{}, {}, or {last}.",
+                                chars.as_str(),
+                                middle.join(", ")
+                            )
+                        }
+                    };
                     format!(
-                        "Sweeping {} {} costs {} ({} per space at {} US Alliance, R 6.3.1), and Government has {}. Request Resources, remove a destination, or go back.",
+                        "Sweeping {} {} costs {} ({} per space at {} US Alliance, R 6.3.1), and Government has {}.{}",
                         dest_count,
                         if dest_count == 1 { "space" } else { "spaces" },
                         resources(total_cost),
                         resources(cost),
                         self.alliance.name(),
-                        resources(balance)
+                        resources(balance),
+                        guidance,
                     )
                 } else {
                     let dest_names: Vec<&str> = sweep
