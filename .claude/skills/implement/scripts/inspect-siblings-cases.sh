@@ -243,12 +243,10 @@ else
   record "--max-matches 08 parses as decimal" 0 "exit $rc"
 fi
 
-# 12. An unlisted checkout beside the siblings whose committed Cargo manifests name
-# joeloverbeck/unfolded-tabletop (https or SSH) outside comments, at origin/main or, with no
-# origin/main, at HEAD, is named on stderr and never searched. It is silent only when every
-# such line is a one-line inline `wgpu-hal = { ... }` entry: the patch tools borrow, in the
-# form unfolded_dev_tools::shared_pins requires of every declaration. Any other mention warns.
-# An uncommitted pin, a plain directory and a linked worktree are ignored.
+# 12. The unlisted-checkout tripwire (its rule is above the script's loop over unlisted
+# checkouts). Rows: each form a game or tool can write, comments, a `#` inside a string, letter
+# case, CRLF endings, no origin/main; an uncommitted pin, a plain directory and a linked
+# worktree are ignored.
 drift_root=$tmp/drift
 cp -a "$siblings" "$drift_root"
 url='https://github.com/joeloverbeck/unfolded-tabletop'
@@ -282,10 +280,15 @@ unfolded-lettering.rev = \"0123\"" &&
 'unfolded-seat-client' = { git = '$url', rev = '0123' }" &&
     add_checkout patch-inline "# Borrowed from $url, like the games.
 [patch.crates-io]
-wgpu-hal = { git = \"$url\", rev = \"0123\" } # see $url
-
-[dependencies]
+wgpu-hal = { git = \"$url\", rev = \"0123\" } # see $url" &&
+    add_checkout patch-crlf "[patch.crates-io]"$'\r'"
+wgpu-hal = { git = \"$url\", rev = \"0123\" }"$'\r' &&
+    add_checkout comment-tail "[dependencies]
 serde = \"1\" # see $url" &&
+    add_checkout hash-string "[dependencies]
+unfolded-tabletop = { branch = \"a#b\", git = \"$url\" }" &&
+    add_checkout upper-game "[dependencies]
+unfolded-tabletop = { git = \"https://github.com/JoelOverbeck/Unfolded-Tabletop\", rev = \"0123\" }" &&
     add_checkout patch-literal "[patch.crates-io]
   wgpu-hal = { git = '$url', rev = '0123' }" &&
     add_checkout patch-table "[patch.crates-io.wgpu-hal]
@@ -317,6 +320,8 @@ if ((rc == 0)) &&
   [[ $out == *"literal-game names unfolded-tabletop"* ]] &&
   [[ $out == *"patch-table names unfolded-tabletop"* && $out == *"patch-described names unfolded-tabletop"* ]] &&
   [[ $out == *"patch-dotted names unfolded-tabletop"* && $out == *"patch-multiline names unfolded-tabletop"* ]] &&
+  [[ $out == *"comment-tail names unfolded-tabletop"* && $out == *"hash-string names unfolded-tabletop"* ]] &&
+  [[ $out == *"upper-game names unfolded-tabletop"* && $out != *"patch-crlf"* ]] &&
   [[ $out != *"patch-inline"* && $out != *"patch-literal"* && $out != *"uncommitted"* ]] &&
   [[ $out != *"plain-dir"* && $out != *"linked-tree"* && $out != *"lib.rs"* ]]; then
   record "unlisted unfolded-tabletop consumers warn and are not searched" 1 ""
@@ -326,12 +331,13 @@ fi
 
 # 13. Foundation 3 and this script name the same siblings, and the same private ones. Foundation 3's
 # "Before every feature" paragraph begins "Inspect the siblings"; its privacy paragraph holds
-# "are private repositories". Each paragraph's first sentence lists the names: a sibling name is
-# a backticked lowercase word with hyphens there. Later sentences may name other things.
+# "are private repositories". Each paragraph's first sentence is its list of names: a sibling
+# name is a backticked word of lowercase letters, digits and hyphens there. Later sentences are
+# not read, since they name other things (`wgpu-hal`).
 foundation=$here/../../../../docs/foundation/03-engineering-and-reuse.md
 names_in() {
   command grep -m1 -F -- "$1" "$foundation" | sed 's/\. .*//' |
-    command grep -o '`[a-z][a-z-]*`' | tr -d '`' | sort -u
+    command grep -o '`[a-z0-9][a-z0-9-]*`' | tr -d '`' | sort -u
 }
 array_names() {
   command grep -m1 -E "^$1=\(" "$tool" | sed -E 's/^[a-z_]+=\(([^)]*)\).*/\1/' | tr ' ' '\n' | sed '/^$/d' | sort -u
