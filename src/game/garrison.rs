@@ -28,11 +28,11 @@ pub(super) const POLICE_REMOVE: &str = "garrison:quantity:police:remove";
 pub(super) const PLAN_MOVE: &str = "garrison:plan-move";
 pub(super) const CANCEL_MOVE: &str = "garrison:cancel-move";
 pub(super) const UNDO_PREFIX: &str = "garrison:undo:";
-pub(super) const COMMIT_MOVES: &str = "garrison:commit-moves";
+pub(crate) const COMMIT_MOVES: &str = "garrison:commit-moves";
 pub(super) const ACTIVATE_PREFIX: &str = "garrison:activate:";
 pub(super) const ASSAULT_PREFIX: &str = "garrison:assault:";
-pub(super) const FINISH: &str = "garrison:finish";
-const BACK: &str = "back-to-choice";
+pub(crate) const FINISH: &str = "garrison:finish";
+const BACK: &str = super::actions::BACK_TO_CHOICE;
 
 const FACTION: Faction = Faction::Government;
 const RULE: &str = "R 3.2.2";
@@ -1749,7 +1749,7 @@ mod tests {
     }
 
     #[test]
-    fn full_garrison_zero_cubes_activates_and_assaults_any_ec() {
+    fn ordinary_garrison_zero_cubes_activates_and_assaults_any_ec() {
         let mut game = reach_first_eligible_govt();
         put_piece(
             &mut game,

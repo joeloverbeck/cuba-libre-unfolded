@@ -26,7 +26,7 @@ pub(in crate::game) const CASH_MOVES: &str = "A removed piece's Cash goes at onc
 pub(in crate::game) const CHOOSE_DESTINATION: &str =
     "Choose who receives its Cash, or remove it to Available (R 4.5.2).";
 /// The inspection-only voluntary transfer (R 1.5.1, 4.5.2).
-pub(crate) const VOLUNTARY: &str = "cash-transfer";
+pub(crate) const VOLUNTARY: &str = crate::game::actions::CASH_TRANSFER;
 const VOLUNTARY_POLICY: &str = "This build offers voluntary Cash transfers for inspection only: Cash moves only when the executing faction returns the piece holding it (local policy, “Voluntary Cash transfers”).";
 
 /// Where a removed holder's Cash goes (R 4.5.2).

@@ -33,7 +33,7 @@ pub(super) const UNDO_PREFIX: &str = "sweep:undo:";
 pub(crate) const COMMIT: &str = "sweep:commit";
 pub(super) const ACTIVATE_PREFIX: &str = "sweep:activate:";
 pub(crate) const FINISH: &str = "sweep:finish";
-pub(crate) const BACK: &str = "back-to-choice";
+pub(crate) const BACK: &str = super::actions::BACK_TO_CHOICE;
 
 const FACTION: Faction = Faction::Government;
 const RULE: &str = "R 3.2.3";

@@ -33,3 +33,19 @@ fi
 mkdir -p -- "$1"
 install -m 755 -- "${bins[@]}" "$1/"
 printf '%s\n' "$revision" > "$1/revision"
+
+# Write a playtest launcher that pins this checkout's resolved art/atlas directory and
+# defaults --cards so running from inside the package directory never hits missing art
+# (#552 retrospective). Later arguments in "$@" override earlier flags in cuba-libre.
+art_dir=$(realpath -- art/atlas)
+cat > "$1/play.sh" <<SH
+#!/usr/bin/env bash
+# Packaged playtest launcher for revision $revision.
+set -euo pipefail
+dir=\$(cd -- "\$(dirname -- "\${BASH_SOURCE[0]}")" && pwd -P)
+exec "\$dir/cuba-libre" \\
+  --art $(printf '%q' "$art_dir") \\
+  --cards "\${CUBA_TEST_CARDS:-\${XDG_DATA_HOME:-\$HOME/.local/share}/cuba-libre-unfolded/cards}" \\
+  "\$@"
+SH
+chmod 755 -- "$1/play.sh"

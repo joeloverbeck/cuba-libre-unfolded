@@ -168,7 +168,7 @@ fn opening_march_to_an_economic_center_needs_no_resources() {
 }
 
 #[test]
-fn directorio_full_march_activates_at_passive_support_with_three_cubes() {
+fn directorio_ordinary_march_activates_at_passive_support_with_three_cubes() {
     for lead in ["pass", "shaded", "unshaded"] {
         let temp = tempfile::tempdir().unwrap();
         let mut play = Session::create_seeded(&temp.path().join("march.json"), 5).unwrap();

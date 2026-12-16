@@ -76,6 +76,17 @@ fi
 # in the heavy scope. `--inputs` stays above: the shard launcher reads it while a shard
 # holds the lock. CI checks run on their own machine, without a user systemd.
 if [[ -z ${CUBA_HEAVY_SCOPE:-} && -z ${CI:-} ]]; then
+  # Fail fast before entering scripts/heavy when `--changed-since REV` targets clean HEAD
+  # (typically an accidental invocation from the main checkout instead of a ticket worktree;
+  # #552 retrospective).
+  if [[ ${1:-} == --changed-since && -n ${2:-} ]]; then
+    if resolved_since=$(git rev-parse --verify --quiet "${2}^{commit}") &&
+      [[ $resolved_since == "$revision" && -z $(git status --porcelain --untracked-files=normal) ]]; then
+      printf 'native: --changed-since %s matches clean HEAD (%s) in %s; run from the ticket worktree or pass an earlier base revision\n' \
+        "$2" "$revision" "$PWD" >&2
+      exit 2
+    fi
+  fi
   echo 'scripts/native: rerunning through scripts/heavy, the memory scope and lock for builds' >&2
   exec scripts/heavy scripts/native "$@"
 fi

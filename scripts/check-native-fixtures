@@ -1945,6 +1945,113 @@ check_fixture_runner() (
   fi
 )
 
+# #552 retrospective guardrails:
+# 1. `scripts/native --changed-since REV` fails fast before `scripts/heavy` when REV matches clean HEAD.
+# 2. `scripts/heavy` refuses builds in the main checkout while ticket worktrees exist (ignoring
+#    `local/worktrees/route-diff/*`, honoring `CUBA_ALLOW_MAIN_BUILD=1`).
+# 3. `scripts/package-review-binaries` writes an executable `play.sh` launcher wired to `art/atlas`.
+check_retro_552_guardrails() (
+  local scratch fixture pkg art_dir status
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$fixture/art/atlas" "$scratch/bin"
+  cp -- scripts/native scripts/heavy scripts/checkout-runs scripts/rustc-unlocked \
+    scripts/package-review-binaries "$fixture/scripts/"
+  chmod +x -- "$fixture/scripts/"*
+  git -C "$fixture" add -- scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Guardrails'
+
+  # 1. `scripts/native --changed-since HEAD --list` fails fast without invoking scripts/heavy.
+  mkdir -- "$scratch/trace"
+  cat > "$scratch/bin/cargo" <<'BASH'
+#!/usr/bin/env bash
+printf 'cargo %s\n' "$*" >> "$CUBA_FIXTURE_TRACE/cargo"
+BASH
+  chmod +x -- "$scratch/bin/cargo"
+  status=0
+  env -u CUBA_HEAVY_SCOPE -u CI PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
+    "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+  if ((status != 2)) || ! grep -Fq 'matches clean HEAD' "$scratch/stderr" || [[ -e $scratch/trace/cargo ]]; then
+    echo "retro-552 guardrails: expected --changed-since HEAD to fail fast (exit 2) without Cargo, got $status" >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  # 2. `scripts/heavy` ignores route-diff worktrees, refuses ticket worktrees, honors CUBA_ALLOW_MAIN_BUILD=1.
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+while (($#)); do
+  if [[ $1 == -- ]]; then shift; break; fi
+  shift
+done
+exec "$@"
+BASH
+  chmod +x -- "$scratch/bin/systemd-run"
+  git -C "$fixture" worktree add --quiet --detach "$fixture/local/worktrees/route-diff/base" HEAD
+  if ! (cd -- "$fixture" && env -u CARGO_TARGET_DIR -u CUBA_ALLOW_MAIN_BUILD -u CI PATH="$scratch/bin:$PATH" \
+    ./scripts/heavy echo route-diff-ok > "$scratch/stdout" 2> "$scratch/stderr"); then
+    echo 'retro-552 guardrails: route-diff worktree alone should not block scripts/heavy on main' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  git -C "$fixture" worktree add --quiet -b ticket-1 "$fixture/local/worktrees/ticket-1" HEAD
+  status=0
+  (cd -- "$fixture" && env -u CARGO_TARGET_DIR -u CUBA_ALLOW_MAIN_BUILD -u CI PATH="$scratch/bin:$PATH" \
+    ./scripts/heavy echo blocked > "$scratch/stdout" 2> "$scratch/stderr") || status=$?
+  if ((status != 2)) || ! grep -Fq 'refusing to build in the main checkout' "$scratch/stderr"; then
+    echo "retro-552 guardrails: expected main-checkout refusal with ticket worktree, got $status" >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if ! (cd -- "$fixture" && env -u CARGO_TARGET_DIR -u CI CUBA_ALLOW_MAIN_BUILD=1 PATH="$scratch/bin:$PATH" \
+    ./scripts/heavy echo allowed > "$scratch/stdout" 2> "$scratch/stderr") ||
+    ! grep -Fxq 'allowed' "$scratch/stdout"; then
+    echo 'retro-552 guardrails: CUBA_ALLOW_MAIN_BUILD=1 should allow main-checkout build' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  # 3. `scripts/package-review-binaries` emits executable `play.sh` wired to `art/atlas`.
+  mkdir -p -- "$scratch/fake-bins"
+  for bin in cuba-libre cuba-tools cuba-player; do
+    cat > "$scratch/fake-bins/$bin" <<'BASH'
+#!/usr/bin/env bash
+printf '%s\n' "$@"
+BASH
+    chmod 755 -- "$scratch/fake-bins/$bin"
+  done
+  cat > "$scratch/bin/cargo" <<BASH
+#!/usr/bin/env bash
+printf '{"reason":"compiler-artifact","target":{"name":"cuba-libre"},"executable":"%s/cuba-libre"}\n' "$scratch/fake-bins"
+printf '{"reason":"compiler-artifact","target":{"name":"cuba-tools"},"executable":"%s/cuba-tools"}\n' "$scratch/fake-bins"
+printf '{"reason":"compiler-artifact","target":{"name":"cuba-player"},"executable":"%s/cuba-player"}\n' "$scratch/fake-bins"
+BASH
+  chmod +x -- "$scratch/bin/cargo"
+  pkg=$scratch/pkg
+  if ! (cd -- "$fixture" && PATH="$scratch/bin:$PATH" ./scripts/package-review-binaries "$pkg" > "$scratch/stdout" 2> "$scratch/stderr"); then
+    echo 'retro-552 guardrails: package-review-binaries failed in fixture' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  art_dir=$(realpath -- "$fixture/art/atlas")
+  if [[ ! -x $pkg/play.sh ]]; then
+    echo 'retro-552 guardrails: expected executable play.sh in review package' >&2
+    return 1
+  fi
+  if ! (cd -- "$pkg" && ./play.sh --save ./demo.save > "$scratch/play-args"); then
+    echo 'retro-552 guardrails: play.sh failed from inside package directory' >&2
+    return 1
+  fi
+  if ! grep -Fxq "$art_dir" "$scratch/play-args" || ! grep -Fxq './demo.save' "$scratch/play-args"; then
+    echo 'retro-552 guardrails: play.sh did not pass resolved --art and forwarded --save' >&2
+    cat "$scratch/play-args" >&2
+    return 1
+  fi
+)
+
 # Single source of truth for fixture names and summaries (`name|summary`).
 fixtures=(
   'check_native_inputs|native inputs: check and observer edits preserve the hash, real inputs invalidate it'
@@ -1960,6 +2067,7 @@ fixtures=(
   'check_check_inputs|check inputs: excluded paths, covered files, file states, tool versions and env vars'
   'check_check_reuse|check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'
   'check_fixture_runner|fixture runner: --list, selective dispatch and unknown-name exit 2'
+  'check_retro_552_guardrails|retro-552 guardrails: --changed-since HEAD fail-fast, heavy main-checkout refusal, packaged play.sh'
 )
 
 usage() {

@@ -34,6 +34,27 @@ if [[ $1 == --stop ]]; then
   exit 0
 fi
 
+# Prevent accidental cold builds in the main checkout while ticket worktrees exist
+# (#552 retrospective). `route-diff` caches are excluded; set CUBA_ALLOW_MAIN_BUILD=1 (or
+# CARGO_TARGET_DIR) when intentionally building on main.
+if [[ $1 != --in-scope && $checkout == "$main" && -z ${CUBA_ALLOW_MAIN_BUILD:-} && -z ${CI:-} && -z ${CARGO_TARGET_DIR:-} ]]; then
+  mapfile -t active_worktrees < <(
+    git -C "$main" worktree list --porcelain 2>/dev/null |
+      sed -n 's/^worktree //p' |
+      while IFS= read -r wt; do
+        [[ $wt == "$main" ]] && continue
+        [[ $wt == "$main/local/worktrees/route-diff/"* ]] && continue
+        printf '%s\n' "$wt"
+      done
+  )
+  if ((${#active_worktrees[@]} > 0)); then
+    printf 'scripts/heavy: refusing to build in the main checkout (%s) while worktree(s) exist: %s\n' \
+      "$main" "${active_worktrees[*]}" >&2
+    echo 'scripts/heavy: cd into your worktree, or set CUBA_ALLOW_MAIN_BUILD=1 to build on main intentionally.' >&2
+    exit 2
+  fi
+fi
+
 cargo_config_json() {
   command -v cargo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
   (cd -- "$checkout" 2>/dev/null && (cargo config get --format json 2>/dev/null ||

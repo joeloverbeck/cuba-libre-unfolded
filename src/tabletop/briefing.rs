@@ -136,9 +136,9 @@ fn operation_briefing(
     done: Vec<String>,
 ) -> Briefing {
     let label = match option {
-        opt if opt == finish_action || opt == crate::game::sweep::BACK => "OPTION",
-        "transfer" => "GIVER'S DECISION",
-        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+        opt if opt == finish_action || opt == crate::game::actions::BACK_TO_CHOICE => "OPTION",
+        crate::game::actions::TRANSFER => "GIVER'S DECISION",
+        crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => "VOLUNTARY REMOVAL",
         _ if view.transfer.is_some() => "GIVER'S DECISION",
         _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
         _ => default_label,
@@ -192,7 +192,14 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
                 .collect()
         })
         .unwrap_or_default();
-    operation_briefing(view, option, choice, "garrison:finish", "GARRISON", done)
+    operation_briefing(
+        view,
+        option,
+        choice,
+        crate::game::garrison::FINISH,
+        "GARRISON",
+        done,
+    )
 }
 
 /// The briefing of a step while Government executes Train on card 17 (#550).
@@ -214,38 +221,23 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
             done.push(outcome.summary(&space.name));
         }
     }
-    operation_briefing(view, option, choice, "train:finish", "TRAIN", done)
+    operation_briefing(
+        view,
+        option,
+        choice,
+        crate::game::train::FINISH,
+        "TRAIN",
+        done,
+    )
 }
 
 /// The briefing of a step while Government executes Assault, on card 17 or 18.
 fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let label = match option {
-        "end-assault" | "back-to-choice" => "OPTION",
-        "transfer" => "GIVER'S DECISION",
-        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
-        _ if view.transfer.is_some() => "GIVER'S DECISION",
-        _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
-        _ => "ASSAULT",
-    };
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
     // its space's popover previews it (#169).
-    let mut entries = vec![];
-    if option == "end-assault" && !choice.on_commit().is_empty() {
-        let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
-        if !done.is_empty() {
-            entries.push(texts(LineKind::DoneResult, done));
-        }
-    }
-    let (commit, rules) = option_entries(choice, label);
-    entries.extend(commit);
-    Briefing {
-        option: option.into(),
-        title: choice.label.clone(),
-        rule: choice.rule,
-        entries,
-        rules,
-    }
+    let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
+    operation_briefing(view, option, choice, "end-assault", "ASSAULT", done)
 }
 
 /// "A, B or C".
