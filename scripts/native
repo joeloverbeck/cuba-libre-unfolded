@@ -77,13 +77,22 @@ fi
 # holds the lock. CI checks run on their own machine, without a user systemd.
 if [[ -z ${CUBA_HEAVY_SCOPE:-} && -z ${CI:-} ]]; then
   # Fail fast before entering scripts/heavy when `--changed-since REV` targets clean HEAD
-  # (typically an accidental invocation from the main checkout instead of a ticket worktree;
-  # #552 retrospective).
-  if [[ ${1:-} == --changed-since && -n ${2:-} ]]; then
-    if resolved_since=$(git rev-parse --verify --quiet "${2}^{commit}") &&
+  # (including after `--test-threads=1` or `--test-threads 1`, typically an accidental
+  # invocation from the main checkout instead of a ticket worktree; #552 retrospective).
+  since_arg=''
+  prev_opt=''
+  for arg in "$@"; do
+    if [[ $prev_opt == --changed-since ]]; then
+      since_arg=$arg
+      break
+    fi
+    prev_opt=$arg
+  done
+  if [[ -n $since_arg ]]; then
+    if resolved_since=$(git rev-parse --verify --quiet "${since_arg}^{commit}") &&
       [[ $resolved_since == "$revision" && -z $(git status --porcelain --untracked-files=normal) ]]; then
       printf 'native: --changed-since %s matches clean HEAD (%s) in %s; run from the ticket worktree or pass an earlier base revision\n' \
-        "$2" "$revision" "$PWD" >&2
+        "$since_arg" "$revision" "$PWD" >&2
       exit 2
     fi
   fi

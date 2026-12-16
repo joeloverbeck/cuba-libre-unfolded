@@ -1303,7 +1303,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 if view
                     .choices
                     .iter()
-                    .any(|c| c.action() == "garrison:commit-moves" && c.supported)
+                    .any(|c| c.action() == crate::game::garrison::COMMIT_MOVES && c.supported)
                 {
                     if garrison.moves.is_empty() {
                         "Click a space with Government cubes to plan a move, or pay now to move 0 cubes."
@@ -1312,7 +1312,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                         "Plan more cube moves on the map, remove a plan, or commit & pay.".into()
                     }
                 } else if view.choices.iter().any(|c| {
-                    c.action() == "garrison:commit-moves"
+                    c.action() == crate::game::garrison::COMMIT_MOVES
                         && c.remedies
                             .iter()
                             .any(|r| r == "Request a Resource transfer")

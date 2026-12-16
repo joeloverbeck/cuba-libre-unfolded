@@ -1738,11 +1738,11 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         "remove" if owner == Faction::Syndicate => {
             "Piece management is open. Select a Syndicate piece on the map. Saved.".into()
         }
-        "remove" => format!(
+        crate::game::actions::REMOVE => format!(
             "Removal mode: click a corner-marked {} piece on the map. Saved.",
             owner.name()
         ),
-        "done-removal"
+        crate::game::actions::DONE_REMOVAL
             if matches!(previous.event, Some(crate::EventProgress::Rally(_)))
                 && matches!(after.event, Some(crate::EventProgress::Complete(_))) =>
         {
@@ -1755,13 +1755,17 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 )
             }
         }
-        "done-removal" if owner == Faction::Syndicate && after.current_card == 17 => {
+        crate::game::actions::DONE_REMOVAL
+            if owner == Faction::Syndicate && after.current_card == 17 =>
+        {
             "Returned to Event. Piece changes are saved.".into()
         }
-        "done-removal" if owner == Faction::Syndicate => {
+        crate::game::actions::DONE_REMOVAL if owner == Faction::Syndicate => {
             "Returned to Construct. Piece changes are saved.".into()
         }
-        "done-removal" => "Removal mode closed; removed pieces stay in Available. Saved.".into(),
+        crate::game::actions::DONE_REMOVAL => {
+            "Removal mode closed; removed pieces stay in Available. Saved.".into()
+        }
         "pass" => {
             // The record Pass committed: its Resources, 26July's Eligibility for the
             // next card and the next faction's role.
@@ -1811,7 +1815,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 let open = after
                     .choices
                     .iter()
-                    .any(|c| c.supported && c.action() == "transfer");
+                    .any(|c| c.supported && c.action() == crate::game::actions::TRANSFER);
                 format!(
                     "Terror chosen: {} is executing{}. Saved.",
                     executing.name(),
@@ -1821,7 +1825,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             None => "Terror chosen. Saved.".into(),
         },
         // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
-        "back-to-choice" => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
+        crate::game::actions::BACK_TO_CHOICE => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         "end-terror" => match after.eligibility.m26_box {
             Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
             None => "Terror ended. Saved.".into(),

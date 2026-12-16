@@ -1964,23 +1964,37 @@ check_retro_552_guardrails() (
   git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
     -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Guardrails'
 
-  # 1. `scripts/native --changed-since HEAD --list` fails fast without invoking scripts/heavy.
+  # 1. `scripts/native --changed-since HEAD` (bare and after `--test-threads=1`) fails fast
+  #    without invoking scripts/heavy; a dirty working tree proceeds into scripts/heavy.
   mkdir -- "$scratch/trace"
   cat > "$scratch/bin/cargo" <<'BASH'
 #!/usr/bin/env bash
 printf 'cargo %s\n' "$*" >> "$CUBA_FIXTURE_TRACE/cargo"
 BASH
   chmod +x -- "$scratch/bin/cargo"
-  status=0
+  for flags in '--changed-since HEAD --list' '--test-threads=1 --changed-since HEAD --list'; do
+    status=0
+    # shellcheck disable=SC2086
+    env -u CUBA_HEAVY_SCOPE -u CI PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
+      "$fixture/scripts/native" $flags > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+    if ((status != 2)) || ! grep -Fq 'matches clean HEAD' "$scratch/stderr" || [[ -e $scratch/trace/cargo ]]; then
+      echo "retro-552 guardrails: expected '$flags' to fail fast (exit 2) without Cargo, got $status" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  done
+  printf '// dirty\n' > "$fixture/dirty.rs"
   env -u CUBA_HEAVY_SCOPE -u CI PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
-    "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
-  if ((status != 2)) || ! grep -Fq 'matches clean HEAD' "$scratch/stderr" || [[ -e $scratch/trace/cargo ]]; then
-    echo "retro-552 guardrails: expected --changed-since HEAD to fail fast (exit 2) without Cargo, got $status" >&2
+    "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/stdout" 2> "$scratch/stderr" || true
+  if ! grep -Fq 'rerunning through scripts/heavy' "$scratch/stderr"; then
+    echo 'retro-552 guardrails: dirty tree should not trigger clean-HEAD fail-fast' >&2
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
+  rm -f -- "$fixture/dirty.rs" "$scratch/trace/cargo"
 
-  # 2. `scripts/heavy` ignores route-diff worktrees, refuses ticket worktrees, honors CUBA_ALLOW_MAIN_BUILD=1.
+  # 2. `scripts/heavy` ignores route-diff worktrees, refuses main when a ticket worktree exists,
+  #    runs normally inside the ticket worktree, and honors CUBA_ALLOW_MAIN_BUILD=1.
   cat > "$scratch/bin/systemd-run" <<'BASH'
 #!/usr/bin/env bash
 while (($#)); do
@@ -2006,6 +2020,13 @@ BASH
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
+  if ! (cd -- "$fixture/local/worktrees/ticket-1" && env -u CARGO_TARGET_DIR -u CUBA_ALLOW_MAIN_BUILD -u CI PATH="$scratch/bin:$PATH" \
+    ./scripts/heavy echo worktree-ok > "$scratch/stdout" 2> "$scratch/stderr") ||
+    ! grep -Fxq 'worktree-ok' "$scratch/stdout"; then
+    echo 'retro-552 guardrails: scripts/heavy should succeed inside the ticket worktree' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
   if ! (cd -- "$fixture" && env -u CARGO_TARGET_DIR -u CI CUBA_ALLOW_MAIN_BUILD=1 PATH="$scratch/bin:$PATH" \
     ./scripts/heavy echo allowed > "$scratch/stdout" 2> "$scratch/stderr") ||
     ! grep -Fxq 'allowed' "$scratch/stdout"; then
@@ -2014,7 +2035,7 @@ BASH
     return 1
   fi
 
-  # 3. `scripts/package-review-binaries` emits executable `play.sh` wired to `art/atlas`.
+  # 3. `scripts/package-review-binaries` emits executable `play.sh` wired to `--art` and `--cards`.
   mkdir -p -- "$scratch/fake-bins"
   for bin in cuba-libre cuba-tools cuba-player; do
     cat > "$scratch/fake-bins/$bin" <<'BASH'
@@ -2036,17 +2057,22 @@ BASH
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
-  art_dir=$(realpath -- "$fixture/art/atlas")
+  art_dir=$(realpath -e -- "$fixture/art/atlas")
   if [[ ! -x $pkg/play.sh ]]; then
     echo 'retro-552 guardrails: expected executable play.sh in review package' >&2
     return 1
   fi
-  if ! (cd -- "$pkg" && ./play.sh --save ./demo.save > "$scratch/play-args"); then
+  if ! (cd -- "$pkg" && CUBA_TEST_CARDS=/tmp/cards ./play.sh --save ./demo.save > "$scratch/play-args"); then
     echo 'retro-552 guardrails: play.sh failed from inside package directory' >&2
     return 1
   fi
-  if ! grep -Fxq "$art_dir" "$scratch/play-args" || ! grep -Fxq './demo.save' "$scratch/play-args"; then
-    echo 'retro-552 guardrails: play.sh did not pass resolved --art and forwarded --save' >&2
+  if ! grep -Fxq -- '--art' "$scratch/play-args" ||
+    ! grep -Fxq -- "$art_dir" "$scratch/play-args" ||
+    ! grep -Fxq -- '--cards' "$scratch/play-args" ||
+    ! grep -Fxq -- '/tmp/cards' "$scratch/play-args" ||
+    ! grep -Fxq -- '--save' "$scratch/play-args" ||
+    ! grep -Fxq -- './demo.save' "$scratch/play-args"; then
+    echo 'retro-552 guardrails: play.sh did not pass --art, --cards and forwarded --save' >&2
     cat "$scratch/play-args" >&2
     return 1
   fi

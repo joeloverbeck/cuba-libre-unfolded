@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use unfolded_random::SeededRandom;
 
-mod assault;
+pub(crate) mod assault;
 mod attack;
 pub use attack::{Attack, AttackSite};
 mod cards;

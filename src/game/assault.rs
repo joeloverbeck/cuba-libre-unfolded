@@ -5,8 +5,8 @@ use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";
-pub(super) const FINISH: &str = "end-assault";
-const BACK: &str = "back-to-choice";
+pub(crate) const FINISH: &str = "end-assault";
+const BACK: &str = super::actions::BACK_TO_CHOICE;
 /// The plan id of the one plan that removes nothing: `assault:<space>:none`.
 const NOTHING: &str = "none";
 /// The citation of the Limited Construct Back and partial-funding policies that spec
