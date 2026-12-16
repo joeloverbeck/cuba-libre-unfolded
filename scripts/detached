@@ -61,7 +61,7 @@ case ${1:-} in
     exec "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/detached-wait" "${@:2}"
     ;;
   '' | -h | --help)
-    sed -n '2,17p' -- "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' -- "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
 esac
@@ -97,7 +97,7 @@ revision=$(git rev-parse --verify HEAD)
 mkdir -p -- "$main/local/verification"
 
 if [[ $1 == --ci ]]; then
-  [[ $# == 2 && ${#setenv[@]} == 0 ]] || die "usage: scripts/detached --ci PR"
+  [[ $# == 2 && ${#setenv[@]} == 0 ]] || die "usage: scripts/detached [--follow] --ci PR"
   pr=$2
   run=$(mktemp -d -- "$main/local/verification/ci-$pr.XXXXXX")
   command=(unguarded "$run" "$revision" "$checkout/scripts/wait-ci" "$pr")

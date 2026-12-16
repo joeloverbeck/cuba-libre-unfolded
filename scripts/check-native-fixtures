@@ -2104,11 +2104,86 @@ BASH
 )
 
 check_retro_553_guardrails() (
-  local scratch fixture status run
+  local scratch fixture status unit
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
 
-  # 1. `scripts/native-shards --check-scope` refuses 4 workers in a 6G/7G scope without
+  # 1. `scripts/heavy` exports CUBA_HEAVY_MEMORY_SCOPE as 6G/7G, 10G/12G, or unset when
+  #    outside a heavy scope (clearing any inherited value).
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$fixture/subdir" "$scratch/bin" "$scratch/target"
+  printf '/local/\n' > "$fixture/.gitignore"
+  cp -- scripts/heavy scripts/checkout-runs scripts/rustc-unlocked \
+    scripts/detached scripts/detached-wait scripts/native-shards scripts/native \
+    "$fixture/scripts/"
+  cat > "$fixture/scripts/wait-ci" <<'BASH'
+#!/usr/bin/env bash
+printf 'waited ci pr=%s\n' "$1"
+exit "${CUBA_FIXTURE_CI_EXIT:-0}"
+BASH
+  chmod +x -- "$fixture/scripts/wait-ci"
+  git -C "$fixture" add -- .gitignore scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Base'
+  unit=$("$fixture/scripts/checkout-runs" --unit "$fixture")
+  printf '%s\n' "$fixture" > "$scratch/target/.heavy-checkout"
+
+  mkdir -p -- "$scratch/heavy-bin"
+  cat > "$scratch/heavy-bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+while (($#)) && [[ $1 != -- ]]; do shift; done
+shift
+exec "$@"
+BASH
+  cat > "$scratch/heavy-bin/sleep" <<'BASH'
+#!/usr/bin/env bash
+exit 0
+BASH
+  cat > "$scratch/heavy-bin/pgrep" <<'BASH'
+#!/usr/bin/env bash
+if [[ ${CUBA_FIXTURE_HEAVY_MODE:-} == competing && ${3:-} == rustc ]]; then
+  printf '424242 /usr/bin/rustc --crate-name competing\n'
+fi
+BASH
+  cat > "$scratch/heavy-bin/systemctl" <<'BASH'
+#!/usr/bin/env bash
+exit 0
+BASH
+  cat > "$scratch/heavy-bin/awk" <<'BASH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ $arg == /proc/self/cgroup ]]; then
+    if [[ ${CUBA_FIXTURE_HEAVY_MODE:-} == outside ]]; then
+      printf 'user.slice/other.scope\n'
+    else
+      printf '%s-999.scope\n' "$CUBA_FIXTURE_UNIT"
+    fi
+    exit 0
+  fi
+  if [[ $arg == /proc/meminfo ]]; then
+    printf '20\n'
+    exit 0
+  fi
+done
+exec /usr/bin/awk "$@"
+BASH
+  chmod +x -- "$scratch/heavy-bin/"*
+  for mode_expected in 'competing:6G/7G' 'raised:10G/12G' 'outside:UNSET'; do
+    local mode=${mode_expected%%:*} expected=${mode_expected#*:}
+    (cd -- "$fixture" && PATH="$scratch/heavy-bin:$PATH" RUSTC_WRAPPER= \
+      CARGO_TARGET_DIR="$scratch/target" CUBA_FIXTURE_UNIT="$unit" \
+      CUBA_FIXTURE_HEAVY_MODE="$mode" CUBA_HEAVY_MEMORY_SCOPE=6G/7G \
+      ./scripts/heavy bash -c 'printf "SCOPE=%s\n" "${CUBA_HEAVY_MEMORY_SCOPE:-UNSET}"' \
+      > "$scratch/stdout" 2> "$scratch/stderr")
+    if ! grep -Fxq "SCOPE=$expected" "$scratch/stdout"; then
+      echo "retro-553 guardrails: scripts/heavy ($mode) expected SCOPE=$expected" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  done
+
+  # 2. `scripts/native-shards --check-scope` refuses 4 workers in a 6G/7G scope without
   #    invoking the wrapped command, while allowing 2 workers in 6G/7G, 4 in 10G/12G, and
   #    4 when CUBA_HEAVY_MEMORY_SCOPE is unset.
   status=0
@@ -2136,21 +2211,58 @@ check_retro_553_guardrails() (
     fi
   done
 
-  # 2. `scripts/detached --follow` launches, prints Service/Evidence/Wait, follows to exit,
-  #    propagates non-zero status, and rejects conflicting flags.
-  fixture=$scratch/checkout
-  git init --quiet --template= "$fixture"
-  mkdir -p -- "$fixture/scripts" "$scratch/bin"
-  printf '/local/\n' > "$fixture/.gitignore"
-  cp -- scripts/detached scripts/detached-wait scripts/native-shards scripts/native "$fixture/scripts/"
+  # 3. `scripts/native-shards --run` wired through --check-scope exits 2 on shard 1 when
+  #    scripts/heavy grants 6G/7G for 4 workers, without invoking scripts/native.
+  local wired_run=$scratch/wired-run
+  mkdir -p -- "$wired_run"
+  local fixture_rev fixture_inputs
+  fixture_rev=$(git -C "$fixture" rev-parse HEAD)
+  fixture_inputs=$("$fixture/scripts/native" --inputs)
+  cat > "$scratch/bin/cargo" <<'BASH'
+#!/usr/bin/env bash
+exit 0
+BASH
+  cat > "$fixture/scripts/heavy" <<'BASH'
+#!/usr/bin/env bash
+export CUBA_HEAVY_MEMORY_SCOPE=6G/7G
+exec "$@"
+BASH
+  cat > "$fixture/scripts/native" <<BASH
+#!/usr/bin/env bash
+if [[ \${1:-} == --inputs ]]; then
+  printf '%s\n' "$fixture_inputs"
+  exit 0
+fi
+touch -- "$scratch/native-ran-under-6g"
+exit 0
+BASH
+  chmod +x -- "$scratch/bin/cargo" "$fixture/scripts/heavy" "$fixture/scripts/native"
+  status=0
+  (cd -- "$fixture" && PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch" \
+    ./scripts/native-shards --run "$wired_run" "$fixture_rev" "$fixture_inputs" 4 false main false) || status=$?
+  if ((status != 2)) || [[ -e $scratch/native-ran-under-6g ]] ||
+    ! grep -Fq 'refusing --test-threads=4 in 6G/7G memory scope' "$wired_run/shard-1/run.log"; then
+    echo "retro-553 guardrails: expected --run shard 1 to refuse 4 workers in 6G/7G (exit 2), got $status" >&2
+    cat "$wired_run/run.log" "$wired_run/shard-1/run.log" 2>/dev/null >&2 || true
+    return 1
+  fi
+  git -C "$fixture" checkout -- scripts/heavy scripts/native
+
+  # 4. `scripts/detached --help` keeps its full header; `--follow` launches, follows to
+  #    exit (including --ci PR), propagates non-zero status, and rejects bad flag combos.
+  if ! "$fixture/scripts/detached" --help | grep -Fq 'pre-commit hook'; then
+    echo 'retro-553 guardrails: scripts/detached --help truncated its final header line' >&2
+    "$fixture/scripts/detached" --help >&2
+    return 1
+  fi
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
 exec "$@"
 BASH
   chmod +x -- "$fixture/scripts/heavy"
-  git -C "$fixture" add -- .gitignore scripts
+  git -C "$fixture" add -- scripts/heavy
   git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
-    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Base'
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Pass-through heavy for detached fixture'
   cat > "$scratch/bin/systemd-run" <<'BASH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -2182,6 +2294,16 @@ BASH
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
+  if ! (cd -- "$fixture" && PATH="$scratch/bin:$PATH" ./scripts/detached --follow --ci 42 > "$scratch/stdout" 2> "$scratch/stderr"); then
+    echo 'retro-553 guardrails: scripts/detached --follow --ci 42 failed' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if ! grep -Fxq 'exit: 0' "$scratch/stdout" || ! grep -Fq 'waited ci pr=42' "$scratch/stdout"; then
+    echo 'retro-553 guardrails: scripts/detached --follow --ci 42 output missing wait-ci result' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
   status=0
   (cd -- "$fixture" && PATH="$scratch/bin:$PATH" ./scripts/detached --follow bash -c 'echo fail-body; exit 7' > "$scratch/stdout" 2> "$scratch/stderr") || status=$?
   if ((status != 7)) || ! grep -Fxq 'exit: 7' "$scratch/stdout"; then
@@ -2199,27 +2321,29 @@ BASH
     fi
   done
 
-  # 3. `scripts/native-shards --follow` rejects duplicate --follow and follows a finished run.
+  # 5. `scripts/native-shards --follow` rejects duplicate --follow, passes
+  #    UnsetEnvironment=CUBA_HEAVY_MEMORY_SCOPE to systemd-run, and works via a relative
+  #    path invoked from a subdirectory.
   status=0
   (cd -- "$fixture" && CUBA_TEST_CARDS="$scratch" ./scripts/native-shards --follow --follow > "$scratch/stdout" 2> "$scratch/stderr") || status=$?
   if ((status != 2)); then
     echo "retro-553 guardrails: expected duplicate native-shards --follow to exit 2, got $status" >&2
     return 1
   fi
-  cat > "$scratch/bin/systemd-run" <<'BASH'
+  cat > "$scratch/bin/systemd-run" <<BASH
 #!/usr/bin/env bash
 set -euo pipefail
-while [[ ${1:-} == --* ]]; do shift; done
-# Simulate completed run for `--run RUN ...`
-run_dir=$3
-printf 'revision: test\nAll three native shards passed.\n' > "$run_dir/run.log"
-printf '0\n' > "$run_dir/exit"
+printf '%s\n' "\$@" > "$scratch/shard-systemd-args"
+while [[ \${1:-} == --* ]]; do shift; done
+run_dir=\$3
+printf 'revision: test\nAll three native shards passed.\n' > "\$run_dir/run.log"
+printf '0\n' > "\$run_dir/exit"
 BASH
   chmod +x -- "$scratch/bin/systemd-run"
-  if ! (cd -- "$fixture" && PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch" \
+  if ! (cd -- "$fixture/subdir" && PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch" \
     CUBA_NATIVE_MIN_FREE_GIB=0 CUBA_NATIVE_EVIDENCE="$scratch/shards" \
-    ./scripts/native-shards --follow > "$scratch/stdout" 2> "$scratch/stderr"); then
-    echo 'retro-553 guardrails: scripts/native-shards --follow failed on completed run' >&2
+    ../scripts/native-shards --follow > "$scratch/stdout" 2> "$scratch/stderr"); then
+    echo 'retro-553 guardrails: relative ../scripts/native-shards --follow failed' >&2
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
@@ -2228,8 +2352,13 @@ BASH
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
+  if ! grep -Eq '^--property=UnsetEnvironment=.*CUBA_HEAVY_MEMORY_SCOPE' "$scratch/shard-systemd-args"; then
+    echo 'retro-553 guardrails: scripts/native-shards did not pass UnsetEnvironment=CUBA_HEAVY_MEMORY_SCOPE' >&2
+    cat "$scratch/shard-systemd-args" >&2
+    return 1
+  fi
 
-  # 4. `scripts/check-glossary` catches faction-qualified `full <Faction> Operation` forms
+  # 6. `scripts/check-glossary` catches faction-qualified `full <Faction> Operation` forms
   #    while accepting ordinary phrasing.
   for bad_phrase in 'full Government Operation' 'full 26July Rally' 'full Syndicate multi-destination Construct'; do
     printf '%s\n' "$bad_phrase" > "$scratch/glossary.txt"

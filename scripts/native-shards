@@ -278,7 +278,7 @@ if ! avail_gib=$(free_gib "$root"); then
   exit 2
 fi
 if ((avail_gib < min_free_gib)); then
-  printf 'native shards: evidence parent %s has only %s GiB free (need at least %s GiB; run scripts/heavy cargo run --locked --quiet -p cuba-dev -- prune-verification --apply [from main with active worktrees, set CARGO_TARGET_DIR=local/target-<branch> or run that target'\''s debug/cuba-dev], or override with CUBA_NATIVE_MIN_FREE_GIB)\n' \
+  printf 'native shards: evidence parent %s has only %s GiB free (need at least %s GiB; run scripts/heavy cargo run --locked --quiet -p cuba-dev -- prune-verification --apply [from main with active worktrees, run an existing target'\''s debug/cuba-dev directly or pass an unused warm CARGO_TARGET_DIR], or override with CUBA_NATIVE_MIN_FREE_GIB)\n' \
     "$root" "$avail_gib" "$min_free_gib" >&2
   exit 2
 fi
@@ -306,5 +306,5 @@ systemd-run --user --collect --property=Type=exec --expand-environment=no --unit
   --working-directory="$PWD" "${environment[@]}" \
   "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs" "$apps" "$check_live_base" "$branch" "$keep_captures"
 if [[ $follow == true ]]; then
-  exec "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/detached" --wait "$run"
+  exec "$PWD/scripts/detached" --wait "$run"
 fi
