@@ -121,11 +121,12 @@ else
   record "--rust omits markdown matches in stdout and private log" 0 "exit $rc"
 fi
 
-# 4. 0 matches in a private sibling clears its stale private log from an earlier run.
+# 4. 0 matches in a private sibling clears its stale private log from an earlier run and notes
+# no log was written.
 out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --private-dir "$private_dir" 'definitely_no_match_anywhere' 2>&1)
 rc=$?
-if ((rc == 0)) && [[ $out == *"mudsong:"*"(private: 0 matches)"* && ! -e $private_log ]] &&
-  [[ $out == *"between-tides-unfolded:"*"(private: 0 matches)"* && ! -e $tides_log ]]; then
+if ((rc == 0)) && [[ $out == *"mudsong:"*"(private: 0 matches; no log written)"* && ! -e $private_log ]] &&
+  [[ $out == *"between-tides-unfolded:"*"(private: 0 matches; no log written)"* && ! -e $tides_log ]]; then
   record "0 private matches removes each stale private log" 1 ""
 else
   record "0 private matches removes each stale private log" 0 "exit $rc or stale log present"

@@ -255,7 +255,7 @@ for name in "${private_siblings[@]}"; do
     printf '%s: %s (private: %s match(es) written to %s)\n' "$name" "$sha" "$count" "$log"
   elif ((rc == 1)); then
     rm -f -- "$log"
-    printf '%s: %s (private: 0 matches)\n' "$name" "$sha"
+    printf '%s: %s (private: 0 matches; no log written)\n' "$name" "$sha"
   else
     mkdir -p -- "$private_dir"
     {
