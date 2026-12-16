@@ -377,6 +377,7 @@ const TOLD: &[&str] = &[
     "decision",
     "deck",
     "destination",
+    "destinations",
     "die",
     "directorio_box",
     "earliest",
@@ -534,6 +535,11 @@ const TOLD: &[&str] = &[
     "police",
     "train",
     "troops",
+    // Government's Sweep on card 17 (#552): the open Sweep view and Activation fields.
+    "activated",
+    "activations",
+    "pending_spaces",
+    "sweep",
 ];
 
 const HIDDEN_KEYS: [&str; 5] = ["random", "random_before", "draw_deck", "seed", "decisions"];

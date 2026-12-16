@@ -1117,6 +1117,100 @@ fn garrison_moves_activation_and_assault_reports_pass_reader_check() {
     }
 }
 
+#[test]
+fn sweep_moves_and_activation_reports_pass_reader_check() {
+    let limited = Match::played(
+        5,
+        &[
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:sweep",
+            "sweep:dest:add:camaguey-province",
+            "sweep:move:camaguey-province",
+            "sweep:origin:camaguey-city",
+            "sweep:quantity:troops:add",
+            "sweep:plan-move",
+            "sweep:move:camaguey-province",
+            "sweep:origin:las-villas",
+            "sweep:quantity:troops:add",
+            "sweep:plan-move",
+            "sweep:commit",
+            "sweep:activate:camaguey-province:directorio=1",
+            "sweep:finish",
+        ],
+    );
+    let limited_reports = limited.reports.since(0);
+    let gov = limited_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government Limited Sweep report");
+    assert_eq!(
+        gov.headline,
+        "Government executes Sweep in Camagüey Province"
+    );
+    for report in &limited_reports {
+        reader::check(&limited, report).unwrap();
+    }
+
+    let full = Match::played(
+        5,
+        &[
+            "pass",
+            "directorio:pass",
+            "government:sweep",
+            "sweep:dest:add:santiago",
+            "sweep:dest:add:sierra-maestra",
+            "sweep:move:sierra-maestra",
+            "sweep:origin:santiago",
+            "sweep:quantity:troops:add",
+            "sweep:quantity:troops:add",
+            "sweep:plan-move",
+            "sweep:commit",
+            "sweep:activate:santiago:m26=1",
+            "sweep:finish",
+        ],
+    );
+    let full_reports = full.reports.since(0);
+    let gov_full = full_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government ordinary Sweep report");
+    assert_eq!(
+        gov_full.headline,
+        "Government executes Sweep in Santiago de Cuba and Sierra Maestra"
+    );
+    for report in &full_reports {
+        reader::check(&full, report).unwrap();
+    }
+
+    let in_place = Match::played(
+        5,
+        &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:sweep",
+            "sweep:dest:add:havana",
+            "sweep:commit",
+            "sweep:activate:havana:directorio=2",
+            "sweep:finish",
+        ],
+    );
+    let in_place_reports = in_place.reports.since(0);
+    let gov_in_place = in_place_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government in-place Sweep report");
+    assert_eq!(gov_in_place.headline, "Government executes Sweep in Havana");
+    for report in &in_place_reports {
+        reader::check(&in_place, report).unwrap();
+    }
+}
+
 /// Deterministic multi-step March routes (two origins into one destination, and two-wave
 /// March through `march:resolve-plan`) verified by `reader::check`, complementing the
 /// random walks (#551 retro).
@@ -1916,6 +2010,7 @@ mod reader {
     }
 
     type GarrisonMoves = (i32, Vec<(String, String, u8, u8)>);
+    type SweepMoves = (i32, Vec<String>, Vec<(String, String, u8)>);
 
     /// What the decisions of a span did, in order.
     #[derive(Default)]
@@ -1936,6 +2031,9 @@ mod reader {
         garrison_moves: Option<GarrisonMoves>,
         garrison_activations: Vec<(String, Vec<(Faction, u8)>)>,
         garrison_assault: Option<(String, Vec<(Faction, u8)>)>,
+        /// Sweep (#552): committed `(balance_before, destinations, moves)` and Activations.
+        sweep_moves: Option<SweepMoves>,
+        sweep_activations: Vec<(String, Vec<(Faction, u8)>)>,
         /// The Casino effects of this Construct's payments, keyed by space.
         constructed: Vec<ConstructPayment>,
         casino_management: Vec<CasinoAction>,
@@ -2282,6 +2380,40 @@ mod reader {
                                 let here = name(&outcome.space);
                                 done.at(&here);
                                 done.garrison_assault = Some((here, outcome.removed.clone()));
+                            }
+                        }
+                        _ => {}
+                    },
+                    ("sweep", _) => match parts.as_slice() {
+                        ["sweep", "commit"] => {
+                            if let Some(after_s) = &next.sweep
+                                && after_s.paid.is_some()
+                            {
+                                let destinations: Vec<String> = after_s
+                                    .destinations
+                                    .iter()
+                                    .map(|id| {
+                                        let d = name(id);
+                                        done.at(&d);
+                                        d
+                                    })
+                                    .collect();
+                                let moves: Vec<(String, String, u8)> = after_s
+                                    .moves
+                                    .iter()
+                                    .map(|m| (name(&m.origin), name(&m.destination), m.troops))
+                                    .collect();
+                                done.sweep_moves =
+                                    Some((held(Faction::Government), destinations, moves));
+                            }
+                        }
+                        ["sweep", "activate", _, _] => {
+                            if let Some(after_s) = &next.sweep
+                                && let Some(act) = after_s.activations.last()
+                            {
+                                let here = name(&act.space);
+                                done.at(&here);
+                                done.sweep_activations.push((here, act.activated.clone()));
                             }
                         }
                         _ => {}
@@ -2673,13 +2805,17 @@ mod reader {
                         | "directorio:terror:finish"
                 )
             });
-        // #524, #550: Government's finished 1st Eligible Assault or Train hands
-        // Syndicate the card as its Pass does.
+        // #524, #550, #551, #552: Government's finished 1st Eligible Assault, Train, Garrison
+        // or Sweep hands Syndicate the card as its Pass does.
         let card_17_gov_passed = card == 17
             && played.decisions[..from].iter().any(|(_, a)| {
                 matches!(
                     a.as_str(),
-                    "government:pass" | "end-assault" | "train:finish"
+                    "government:pass"
+                        | "end-assault"
+                        | "train:finish"
+                        | "garrison:finish"
+                        | "sweep:finish"
                 )
             });
         let card_17_dir_passed = card == 17
@@ -2842,6 +2978,7 @@ mod reader {
                         "government:assault" => Some("Assault"),
                         "government:train" => Some("Train"),
                         "government:garrison" => Some("Garrison"),
+                        "government:sweep" => Some("Sweep"),
                         "back-to-choice" => Some(""),
                         _ => None,
                     })
@@ -2930,6 +3067,7 @@ mod reader {
                     "end-assault",
                     "train:finish",
                     "garrison:finish",
+                    "sweep:finish",
                     "resolve-shaded",
                 ],
             ),
@@ -2963,6 +3101,7 @@ mod reader {
                 | "end-assault"
                 | "train:finish"
                 | "garrison:finish"
+                | "sweep:finish"
                 | "syndicate:pass"
                 | "directorio:pass"
                 | "construct:decline-launder"
@@ -3007,13 +3146,17 @@ mod reader {
             }
             "march:finish" | "attack:finish" => Some("Operation Only"),
             "end-terror" if kidnapped => Some("Operation + Special Activity"),
-            // R 2.3.4–5: card 17's Assault, Train and Garrison after 26July's Operation are
+            // R 2.3.4–5: card 17's Assault, Train, Garrison and Sweep after 26July's Operation are
             // Limited Operations; after another faction's Event they take the
             // Operation + Special Activity box (local policy, #521).
-            "end-assault" | "train:finish" | "garrison:finish" if card_17_after_terror => {
+            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
+                if card_17_after_terror =>
+            {
                 Some("Limited Operation")
             }
-            "end-assault" | "train:finish" | "garrison:finish" if card_17_after_first => {
+            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
+                if card_17_after_first =>
+            {
                 Some("Operation + Special Activity (local policy)")
             }
             "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
@@ -3024,6 +3167,7 @@ mod reader {
             | "end-assault"
             | "train:finish"
             | "garrison:finish"
+            | "sweep:finish"
             | "directorio:terror:finish" => Some("Operation Only"),
             // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
             // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
@@ -3057,6 +3201,7 @@ mod reader {
                                 | "end-assault"
                                 | "train:finish"
                                 | "garrison:finish"
+                                | "sweep:finish"
                         )
                     }) =>
             {
@@ -3095,7 +3240,7 @@ mod reader {
             let after_gov_op = played.decisions[..from].iter().any(|(_, a)| {
                 matches!(
                     a.as_str(),
-                    "end-assault" | "train:finish" | "garrison:finish"
+                    "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
                 )
             });
             if card_17_after_first || after_gov_op {
@@ -3250,6 +3395,18 @@ mod reader {
         {
             names.push(space.clone());
         }
+        if let Some((_, destinations, _)) = &done.sweep_moves {
+            for dest in destinations {
+                if !names.contains(dest) {
+                    names.push(dest.clone());
+                }
+            }
+        }
+        for (space, _) in &done.sweep_activations {
+            if !names.contains(space) {
+                names.push(space.clone());
+            }
+        }
         let named = match names.len() {
             0 => String::new(),
             1..=3 => listing(&names),
@@ -3389,6 +3546,12 @@ mod reader {
         }
         if let Some((space, _)) = &done.garrison_assault {
             due.push(format!("Free Assault in {space}"));
+        }
+        if done.sweep_moves.is_some() {
+            due.push("Sweep movement".into());
+        }
+        for (space, _) in &done.sweep_activations {
+            due.push(format!("Activation in {space}"));
         }
         for (space, _) in &done.executed {
             if !done.unchanged.contains(space) {
@@ -3964,13 +4127,53 @@ mod reader {
             }
             return Ok(());
         }
+        if title == "Sweep movement" {
+            let (bal, destinations, moves) =
+                done.sweep_moves.as_ref().ok_or("no Sweep movement")?;
+            let [payment, rest @ ..] = &lines[..] else {
+                return Err("sentences left out".into());
+            };
+            pays(payment, Faction::Government, *bal, position)?;
+            let mut expected: Vec<String> = vec![];
+            if !destinations.is_empty() {
+                expected.push(format!("Swept {}.", destinations.join(", ")));
+            }
+            if moves.is_empty() {
+                expected.push("No Troops moved.".into());
+            } else {
+                for (origin, dest, troops) in moves {
+                    let count = several((*troops).into(), "Troop", "Troops");
+                    expected.push(format!("{origin} → {dest} · {count}."));
+                }
+            }
+            let expected_refs: Vec<&str> = expected.iter().map(String::as_str).collect();
+            same("Sweep move lines", &rest.to_vec(), &expected_refs)?;
+            for (origin, dest, troops) in moves {
+                position.add(
+                    origin,
+                    Faction::Government,
+                    Kind::Troops,
+                    State::Ordinary,
+                    -i32::from(*troops),
+                );
+                position.add(
+                    dest,
+                    Faction::Government,
+                    Kind::Troops,
+                    State::Ordinary,
+                    i32::from(*troops),
+                );
+            }
+            return Ok(());
+        }
         if let Some(held) = scan(title, "Activation in {}") {
             let space = held[0];
             let (_, activated) = done
                 .garrison_activations
                 .iter()
+                .chain(done.sweep_activations.iter())
                 .find(|(s, _)| s == space)
-                .ok_or("no Garrison Activation in this space")?;
+                .ok_or("no Activation in this space")?;
             for (faction, count) in activated {
                 position.add(
                     space,

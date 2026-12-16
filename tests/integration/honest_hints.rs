@@ -189,6 +189,54 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         }
         "Choose Terror" => vec![vec!["terror".into()]],
         "Choose March" => vec![vec!["march".into()]],
+        "Select a Sweep destination" => {
+            let add = |g: &Game| {
+                g.observe()
+                    .choices
+                    .into_iter()
+                    .find(|c| c.supported && c.action().starts_with("sweep:dest:add:"))
+                    .map(|c| c.action().to_owned())
+            };
+            if let Some(first) = add(game) {
+                let mut picked = game.clone();
+                choose_supported(&mut picked, &first);
+                if choice_offered(&picked, "sweep:commit") {
+                    vec![vec![first]]
+                } else {
+                    performances(&picked, "Request a Resource transfer")
+                        .into_iter()
+                        .map(|mut funded| {
+                            funded.insert(0, first.clone());
+                            funded
+                        })
+                        .collect()
+                }
+            } else {
+                Vec::new()
+            }
+        }
+        "Remove a Sweep destination" => {
+            let mut trimmed = game.clone();
+            let mut steps = vec![];
+            while !choice_offered(&trimmed, "sweep:commit") {
+                let Some(rem) = trimmed
+                    .observe()
+                    .choices
+                    .into_iter()
+                    .find(|c| c.supported && c.action().starts_with("sweep:dest:remove:"))
+                    .map(|c| c.action().to_owned())
+                else {
+                    break;
+                };
+                choose_supported(&mut trimmed, &rem);
+                steps.push(rem);
+            }
+            if steps.is_empty() {
+                Vec::new()
+            } else {
+                vec![steps]
+            }
+        }
         "Choose Rally and fund its first space" => {
             let mut opened = game.clone();
             choose_supported(&mut opened, "rally");

@@ -747,6 +747,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Train".into())
         } else if view.garrison.is_some() {
             (choice.label.clone(), "Garrison".into())
+        } else if view.sweep.is_some() {
+            (choice.label.clone(), "Sweep".into())
         } else if assault {
             // The plan's own label: the targeted factions and, when competing
             // exhaust-one-faction-first spillover plans exist, their counts, or
@@ -832,6 +834,25 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         }
                     } else if action.starts_with("garrison:assault:") {
                         "Free Assault · 0 Resources".into()
+                    } else {
+                        choice.label.clone()
+                    }
+                } else if view.sweep.is_some() {
+                    let action = choice.action();
+                    if action.starts_with("sweep:dest:add:") {
+                        "Select for Sweep".into()
+                    } else if action.starts_with("sweep:move:") {
+                        "Move adjacent Troops here".into()
+                    } else if action.starts_with("sweep:dest:remove:") {
+                        "Remove from Sweep".into()
+                    } else if action.starts_with("sweep:origin:") {
+                        "Move Troops from here".into()
+                    } else if action.starts_with("sweep:activate:") {
+                        if action.ends_with(":none") {
+                            "Activate none here".into()
+                        } else {
+                            "Activate here".into()
+                        }
                     } else {
                         choice.label.clone()
                     }
@@ -938,6 +959,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             | crate::ActiveOperation::DirectorioTerror
             | crate::ActiveOperation::GovernmentTrain
             | crate::ActiveOperation::GovernmentGarrison
+            | crate::ActiveOperation::GovernmentSweep
             | crate::ActiveOperation::GovernmentAssault
             | crate::ActiveOperation::SyndicateConstruct,
         )
@@ -997,6 +1019,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         )
     } else if view.garrison.is_some() {
         let operation = super::choice::operation_heading(view, Faction::Government, "Garrison");
+        format!(
+            "{terrain} · Government {operation} · {}",
+            plural(view.resources[Faction::Government.index()], "Resource")
+        )
+    } else if view.sweep.is_some() {
+        let operation = super::choice::operation_heading(view, Faction::Government, "Sweep");
         format!(
             "{terrain} · Government {operation} · {}",
             plural(view.resources[Faction::Government.index()], "Resource")
@@ -4088,5 +4116,183 @@ mod tests {
             Some("Free Assault · 0 Resources")
         );
         check_card("Limited Garrison free Assault", &assault_card);
+    }
+
+    #[test]
+    fn government_sweep_popovers_briefings_and_transfer_header_never_say_train_or_garrison() {
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:sweep",
+        ] {
+            choose(&mut game, action);
+        }
+        let view = game.observe();
+        assert!(!view.government_assaults());
+        // Rolled Kidnap from 26July's Terror must not leak into Government's Santiago popover.
+        let santiago =
+            content(&view, "santiago", None).expect("Santiago Sweep destination popover");
+        assert_eq!(santiago.rows[0].button.as_deref(), Some("Select for Sweep"));
+        assert!(
+            santiago.rows.iter().all(|r| !r.head.contains("Kidnap")
+                && !r.head.contains("Train")
+                && !r.head.contains("Garrison")),
+            "{:?}",
+            santiago.rows
+        );
+
+        let transfer_open = {
+            let mut copy = game.clone();
+            choose(&mut copy, "transfer");
+            copy.observe()
+        };
+        let (_, transfer_sub) = super::super::transfer::header_text(&transfer_open);
+        assert!(transfer_sub.contains("executes Sweep"), "{transfer_sub}");
+        assert!(!transfer_sub.contains("Train"), "{transfer_sub}");
+        assert!(!transfer_sub.contains("Garrison"), "{transfer_sub}");
+
+        choose(&mut game, "sweep:dest:add:santiago");
+        choose(&mut game, "sweep:commit");
+        choose(&mut game, "sweep:activate:santiago:m26=1");
+        let finish_brief = super::super::briefing::content(&game.observe(), "sweep:finish")
+            .expect("Finish Sweep briefing");
+        assert!(
+            finish_brief
+                .entries
+                .iter()
+                .any(|e| matches!(e.kind, crate::tabletop::results::LineKind::DoneResult)),
+            "{finish_brief:?}"
+        );
+        assert!(!finish_brief.rules.contains("Train"));
+        assert!(!finish_brief.rules.contains("Garrison"));
+    }
+
+    #[test]
+    fn sweep_popover_buttons_and_subtitles_fit_inside_card() {
+        let button_max = frame::TEXT - 24.;
+        let button_col = lettering::Column {
+            size: 14.,
+            width: button_max,
+            naming: Naming::Emblems,
+        };
+        let subtitle_col = lettering::Column {
+            size: 11.,
+            width: frame::TEXT,
+            naming: Naming::Emblems,
+        };
+        let check_card = |label: &str, card: &Card| {
+            let sub_lines =
+                subtitle_col.lines_in(lettering::Face::Regular, &card.subtitle, &[false; 4]);
+            assert_eq!(
+                sub_lines.len(),
+                1,
+                "{label} subtitle wrapped into {sub_lines:?} (raw: {:?})",
+                card.subtitle
+            );
+            for row in &card.rows {
+                if let Some(btn) = &row.button {
+                    let w = button_col.width_in(lettering::Face::Bold, btn, &[false; 4]);
+                    assert!(
+                        w <= button_max,
+                        "{label} button {btn:?} measures {w:.1} > {button_max:.1}"
+                    );
+                }
+            }
+        };
+
+        // Limited Sweep across longest-named spaces (Camagüey Province, Sierra Maestra, Camagüey City).
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:sweep",
+        ] {
+            choose(&mut game, action);
+        }
+        for space_id in [
+            "camaguey-province",
+            "sierra-maestra",
+            "pinar-del-rio",
+            "havana",
+        ] {
+            let card = content(&game.observe(), space_id, None).unwrap();
+            assert_eq!(card.rows[0].button.as_deref(), Some("Select for Sweep"));
+            check_card(&format!("Limited Sweep select {space_id}"), &card);
+        }
+        choose(&mut game, "sweep:dest:add:camaguey-province");
+        let selected_move = content(
+            &game.observe(),
+            "camaguey-province",
+            Some("sweep:move:camaguey-province"),
+        )
+        .unwrap();
+        assert_eq!(
+            selected_move.rows[0].button.as_deref(),
+            Some("Move adjacent Troops here")
+        );
+        check_card("Limited Sweep move row Camagüey Province", &selected_move);
+
+        let selected_remove = content(
+            &game.observe(),
+            "camaguey-province",
+            Some("sweep:dest:remove:camaguey-province"),
+        )
+        .unwrap();
+        assert_eq!(
+            selected_remove.rows[1].button.as_deref(),
+            Some("Remove from Sweep")
+        );
+        check_card(
+            "Limited Sweep remove row Camagüey Province",
+            &selected_remove,
+        );
+
+        choose(&mut game, "sweep:move:camaguey-province");
+        for origin_id in ["camaguey-city", "las-villas"] {
+            let card = content(&game.observe(), origin_id, None).unwrap();
+            assert_eq!(
+                card.rows[0].button.as_deref(),
+                Some("Move Troops from here")
+            );
+            check_card(&format!("Limited Sweep origin {origin_id}"), &card);
+        }
+        choose(&mut game, "sweep:origin:las-villas");
+        choose(&mut game, "sweep:quantity:troops:add");
+        choose(&mut game, "sweep:quantity:troops:add");
+        choose(&mut game, "sweep:plan-move");
+        choose(&mut game, "sweep:commit");
+
+        let act_target = content(
+            &game.observe(),
+            "camaguey-province",
+            Some("sweep:activate:camaguey-province:directorio=1"),
+        )
+        .unwrap();
+        assert_eq!(act_target.rows[0].button.as_deref(), Some("Activate here"));
+        check_card(
+            "Limited Sweep Activate target Camagüey Province",
+            &act_target,
+        );
+
+        let act_none = content(
+            &game.observe(),
+            "camaguey-province",
+            Some("sweep:activate:camaguey-province:none"),
+        )
+        .unwrap();
+        assert_eq!(
+            act_none.rows[1].button.as_deref(),
+            Some("Activate none here")
+        );
+        check_card("Limited Sweep Activate none Camagüey Province", &act_none);
     }
 }

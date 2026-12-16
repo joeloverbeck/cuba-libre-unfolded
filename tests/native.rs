@@ -37,6 +37,8 @@ mod card_17_march;
 mod card_17_rally;
 #[path = "native/card_17_subvert.rs"]
 mod card_17_subvert;
+#[path = "native/card_17_sweep.rs"]
+mod card_17_sweep;
 #[path = "native/card_17_terror.rs"]
 mod card_17_terror;
 #[path = "native/card_17_train.rs"]

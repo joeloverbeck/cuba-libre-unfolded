@@ -364,7 +364,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Sweep",
                 "R 3.2.3",
-                "Moves adjacent Troops into selected Cities and Provinces, then Activates Guerrillas there.",
+                "Pays the US Alliance rate per selected City or Province: moves any desired adjacent Troops into selected destinations (Police stay and count; Troops may move from adjacent Cities, Provinces or Economic Centers, and eligible Troops may stay in place), then Activates 1 Guerrilla per cube outside Forest or 1 per 2 cubes rounded down in Forest (exhausting each targeted faction before spillover). On card 17, Government may take it as 1st Eligible (Operation Only), as 2nd Eligible after the 1st Eligible's Event (Operation + Special Activity box, local policy), or as a Limited Operation after the 1st Eligible's Operation (1 destination space, with adjacent Troops from one or more spaces).",
             ),
             (
                 "Assault",

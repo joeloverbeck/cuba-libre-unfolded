@@ -152,8 +152,12 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
         "{}",
         assault.explanation
     );
-    // The other Operations and the Special Activities stay inspection-only.
-    for other in ["government:sweep", "government:air-strike"] {
+    // The Special Activities stay inspection-only.
+    for other in [
+        "government:transport",
+        "government:air-strike",
+        "government:reprisal",
+    ] {
         assert!(!offered(&menu, other).supported, "{other}");
     }
 
@@ -376,7 +380,7 @@ fn a_limited_assault_in_santiago_removes_only_the_activated_guerrilla() {
             (
                 "government:sweep".to_owned(),
                 "Sweep · Limited Operation".to_owned(),
-                false
+                true
             ),
             (
                 "government:assault".to_owned(),
@@ -698,6 +702,7 @@ fn back_from_a_limited_assault_after_kidnap_names_the_event_texts_it_returns_to(
             "event:shaded",
             "government:train",
             "government:garrison",
+            "government:sweep",
             "government:assault"
         ]
     );
@@ -705,7 +710,7 @@ fn back_from_a_limited_assault_after_kidnap_names_the_event_texts_it_returns_to(
     let back = offered(&session.game().observe(), "back-to-choice").clone();
     assert!(
         back.explanation.contains(
-            "Government may choose Pass, either Event text, Limited Train, Limited Garrison or Limited Assault"
+            "Government may choose Pass, either Event text, Limited Train, Limited Garrison, Limited Sweep or Limited Assault"
         ),
         "{}",
         back.explanation

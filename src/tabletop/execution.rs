@@ -1514,17 +1514,19 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
-    // Government's 2nd Eligible Train (#550) or Garrison (#551) settled card 17: a Limited
-    // Operation, or after the 1st Eligible's Event the Operation + Special Activity box.
+    // Government's 2nd Eligible Train (#550), Garrison (#551) or Sweep (#552) settled card 17:
+    // a Limited Operation, or after the 1st Eligible's Event the Operation + Special Activity box.
     if view.card_17_complete()
         && let Some(op_name) = e.card_actions.last().and_then(|last| {
-            (last.faction == Faction::Government)
-                .then_some(last.kind.operation()?)?
-                .eq(&crate::Operation::Garrison)
-                .then_some("Garrison")
-                .or_else(|| {
-                    (last.kind.operation() == Some(crate::Operation::Train)).then_some("Train")
-                })
+            if last.faction != Faction::Government {
+                return None;
+            }
+            match last.kind.operation()? {
+                crate::Operation::Train => Some("Train"),
+                crate::Operation::Garrison => Some("Garrison"),
+                crate::Operation::Sweep => Some("Sweep"),
+                _ => None,
+            }
         })
         && let Some(results) = e.next_card
     {

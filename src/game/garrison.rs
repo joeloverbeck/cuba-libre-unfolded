@@ -278,7 +278,7 @@ fn faction_key(faction: Faction) -> &'static str {
     }
 }
 
-fn format_target_spec(allocation: &[(Faction, u8)]) -> String {
+pub(super) fn format_target_spec(allocation: &[(Faction, u8)]) -> String {
     allocation
         .iter()
         .map(|(f, n)| format!("{}={n}", faction_key(*f)))
@@ -286,7 +286,7 @@ fn format_target_spec(allocation: &[(Faction, u8)]) -> String {
         .join("+")
 }
 
-fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
+pub(super) fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
     space
         .pieces
         .iter()
@@ -295,12 +295,12 @@ fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
         .sum()
 }
 
-fn govt_cubes(space: &Space) -> u8 {
+pub(super) fn govt_cubes(space: &Space) -> u8 {
     count(space, FACTION, Kind::Troops, State::Ordinary)
         + count(space, FACTION, Kind::Police, State::Ordinary)
 }
 
-fn guerrillas_by_faction(space: &Space, state: State) -> Vec<(Faction, u8)> {
+pub(super) fn guerrillas_by_faction(space: &Space, state: State) -> Vec<(Faction, u8)> {
     ENEMIES
         .into_iter()
         .filter_map(|faction| {
@@ -310,7 +310,7 @@ fn guerrillas_by_faction(space: &Space, state: State) -> Vec<(Faction, u8)> {
         .collect()
 }
 
-fn target_plan_label(verb: &str, allocation: &[(Faction, u8)]) -> String {
+pub(super) fn target_plan_label(verb: &str, allocation: &[(Faction, u8)]) -> String {
     let parts: Vec<String> = allocation
         .iter()
         .map(|(f, n)| format!("{n} {}", f.name()))

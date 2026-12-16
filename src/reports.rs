@@ -47,6 +47,7 @@ pub enum Action {
     PaidRally,
     Train,
     Garrison,
+    Sweep,
     Assault,
     Construct,
 }
@@ -239,6 +240,7 @@ struct Moment {
     assassination: Option<crate::game::Assassination>,
     train: Option<crate::TrainView>,
     garrison: Option<crate::GarrisonView>,
+    sweep: Option<crate::SweepView>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
     construct_launder_pending: bool,
@@ -296,6 +298,7 @@ impl Moment {
             resolved: seen.resolved.clone(),
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
+            sweep: seen.sweep.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
             construct_launder_pending: seen.construct_launder_pending,
@@ -400,6 +403,14 @@ impl Moment {
                     }) =>
             {
                 Action::Garrison
+            }
+            Faction::Government
+                if self.sweep.is_some()
+                    || self.eligibility.card_actions.iter().any(|a| {
+                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Sweep)
+                    }) =>
+            {
+                Action::Sweep
             }
             Faction::Government
                 if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>
@@ -648,6 +659,16 @@ enum Item {
     GarrisonAssault {
         space: String,
         removed: Vec<(Faction, u8)>,
+    },
+    SweepMoves {
+        paid: u8,
+        balance: Balance,
+        moves: Vec<String>,
+        destinations: Vec<String>,
+    },
+    SweepActivate {
+        space: String,
+        activated: Vec<(Faction, u8)>,
     },
 }
 
@@ -1069,6 +1090,32 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             });
         }
     }
+    if let Some(after_sweep) = &after.sweep {
+        if before.sweep.as_ref().and_then(|s| s.paid).is_none()
+            && let Some(paid) = after_sweep.paid
+        {
+            let moves: Vec<String> = after_sweep
+                .moves
+                .iter()
+                .map(|m| m.summary(&name(&m.origin), &name(&m.destination)))
+                .collect();
+            let destinations: Vec<String> =
+                after_sweep.destinations.iter().map(|id| name(id)).collect();
+            items.push(Item::SweepMoves {
+                paid,
+                balance: balance(before, after, Faction::Government),
+                moves,
+                destinations,
+            });
+        }
+        let before_acts = before.sweep.as_ref().map_or(0, |s| s.activations.len());
+        for act in after_sweep.activations.iter().skip(before_acts) {
+            items.push(Item::SweepActivate {
+                space: name(&act.space),
+                activated: act.activated.clone(),
+            });
+        }
+    }
     for paid in after.assault_paid.iter().skip(before.assault_paid.len()) {
         let (was, is) = (before.space(&paid.space), after.space(&paid.space));
         // An Assault closes an open Casino and removes every other piece (R 1.4.5).
@@ -1417,6 +1464,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::TrainCivicAction { space, .. }
             | Item::GarrisonActivate { space, .. }
             | Item::GarrisonAssault { space, .. }
+            | Item::SweepActivate { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }
@@ -1435,9 +1483,9 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Transfers(_)
             | Item::Granted(_)
             | Item::NoRally(_) => vec![],
-            Item::March { destinations, .. } | Item::GarrisonMoves { destinations, .. } => {
-                destinations.iter().collect()
-            }
+            Item::March { destinations, .. }
+            | Item::GarrisonMoves { destinations, .. }
+            | Item::SweepMoves { destinations, .. } => destinations.iter().collect(),
         };
         for space in here {
             if !names.contains(space) {

@@ -680,6 +680,8 @@ fn effect(choice: &Choice) -> bool {
         ["garrison", "commit-moves"]
         | ["garrison", "activate", _, _]
         | ["garrison", "assault", _, _] => true,
+        // Sweep (#552): planning is reversible until `sweep:commit` pays and moves Troops.
+        ["sweep", "commit"] | ["sweep", "activate", _, _] => true,
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
         // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
@@ -728,15 +730,17 @@ fn operation_effect(choice: &Choice) -> bool {
         ["garrison", "commit-moves"]
         | ["garrison", "activate", _, _]
         | ["garrison", "assault", _, _] => true,
+        // Sweep (#552): planning is reversible until `sweep:commit` pays and moves Troops.
+        ["sweep", "commit"] | ["sweep", "activate", _, _] => true,
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
 }
 
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
-/// and Limited Rally, Government's Train, Garrison and Assault (Limited or not) and
+/// and Limited Rally, Government's Train, Garrison, Sweep and Assault (Limited or not) and
 /// Syndicate's Construct, with Profit or Limited.
-const OPENINGS: [&str; 11] = [
+const OPENINGS: [&str; 12] = [
     "directorio:attack",
     "directorio:march",
     "directorio:rally",
@@ -744,6 +748,7 @@ const OPENINGS: [&str; 11] = [
     "directorio:terror",
     "government:train",
     "government:garrison",
+    "government:sweep",
     "government:assault",
     "syndicate:construct",
     "syndicate:construct-profit",
@@ -946,6 +951,43 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         }
                         if action == "garrison:quantity:troops:add"
                             && garrison.planning.as_ref().is_some_and(|p| p.troops > 0)
+                        {
+                            continue;
+                        }
+                        if view.removal.is_some()
+                            && action.starts_with("remove:")
+                            && action != "remove:havana:troops:1"
+                        {
+                            continue;
+                        }
+                    }
+                    // Sweep's destination and Troop planning is reversible until `sweep:commit`;
+                    // follow one destination, one adjacent origin, one Troop add, plan/cancel/undo,
+                    // one removal, and commit/finish so the first-effect BFS stays bounded.
+                    if let Some(sweep) = &view.sweep {
+                        let action = choice.action();
+                        if sweep.paid.is_some() && matches!(action, "transfer" | "remove") {
+                            continue;
+                        }
+                        if action.starts_with("sweep:dest:add:")
+                            && (!sweep.destinations.is_empty()
+                                || action != "sweep:dest:add:camaguey-province")
+                        {
+                            continue;
+                        }
+                        if action.starts_with("sweep:move:") && !sweep.moves.is_empty() {
+                            continue;
+                        }
+                        if action.starts_with("sweep:origin:")
+                            && action != "sweep:origin:las-villas"
+                        {
+                            continue;
+                        }
+                        if action == "sweep:quantity:troops:remove" {
+                            continue;
+                        }
+                        if action == "sweep:quantity:troops:add"
+                            && sweep.planning.as_ref().is_some_and(|p| p.troops > 0)
                         {
                             continue;
                         }
