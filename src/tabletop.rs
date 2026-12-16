@@ -557,7 +557,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         .add_systems(Startup, (setup, highlights::setup, popover::setup))
         .add_systems(
             PreUpdate,
-            proclamation_composer::prepare_input
+            proclamation_composer::unfocus_field_while_reading
                 .after(bevy::input::InputSystems)
                 .before(bevy::input_focus::InputFocusSystems::Dispatch),
         )

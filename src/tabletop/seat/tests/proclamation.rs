@@ -1,5 +1,7 @@
 //! The shared seat advances each individual input in its own frame. Queue the
-//! window's ordinary input messages together here to cover the frame boundary.
+//! window's ordinary input messages here to cover the frame boundary, then press a
+//! printable key through the seat: its press's frame reads them together, and the
+//! key's text is the one the shared seat sends.
 use super::*;
 use bevy::picking::pointer::PointerButton;
 use std::{
@@ -50,12 +52,22 @@ fn press_button(
     position
 }
 
+/// Press the printable key named `name` through the seat's `key` request, in the frame
+/// after the input queued before it.
+fn type_key(seat: &mut shared::Seat<Table>, app: &mut App, revision: u64, name: &str) {
+    let typed = ask(
+        seat,
+        app,
+        json!({"op":"key","revision":revision,"key":name}),
+    );
+    assert_eq!(typed["status"], "pressed", "{typed}");
+}
+
 fn click_with_edit(
     app: &mut App,
     seat: &mut shared::Seat<Table>,
     revision: u64,
     component: &str,
-    code: KeyCode,
     text: &str,
 ) -> Value {
     let position = press_button(app, seat, revision, component);
@@ -69,13 +81,12 @@ fn click_with_edit(
                 .is_some()),
         "the writing field receives text through the release frame",
     );
-    key(app, code, Key::Character(text.into()), Some(text));
     pointer(
         app,
         position,
         PointerAction::Release(PointerButton::Primary),
     );
-    ask(seat, app, json!({"op":"advance","steps":1}));
+    type_key(seat, app, revision, text);
     settled(seat, app)
 }
 
@@ -311,6 +322,11 @@ fn native_proclamation_publish_raced_by_delivery_requires_explicit_retry() {
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
     let joined = claim_directorio(&mut app, &mut seat, &socket, revision);
     let before = open_composer(&mut seat, &mut app, revision);
+    // Typed before the race, since the seat presses no key while the faction request is
+    // due. Backspace, which types no text, is the race frame's pending edit.
+    for name in ["a", "b"] {
+        type_key(&mut seat, &mut app, revision, name);
+    }
     let position = press_button(&mut app, &mut seat, revision, "proclamation:publish");
     let incoming = queue_faction_request(
         &mut app,
@@ -321,12 +337,7 @@ fn native_proclamation_publish_raced_by_delivery_requires_explicit_retry() {
             "card":17,"text":"We heard your request.",
         }),
     );
-    key(
-        &mut app,
-        KeyCode::KeyA,
-        Key::Character("á".into()),
-        Some("á"),
-    );
+    key(&mut app, KeyCode::Backspace, Key::Backspace);
     pointer(
         &mut app,
         position,
@@ -343,7 +354,7 @@ fn native_proclamation_publish_raced_by_delivery_requires_explicit_retry() {
     );
     let restored = ask(&mut seat, &mut app, json!({"op":"settle"}));
     let composer = &restored["table"]["proclamation_composer"];
-    assert_eq!(composer["draft"], "á");
+    assert_eq!(composer["draft"], "a");
     assert_eq!(composer["focus"], "proclamation:field");
     assert_eq!(
         composer["refusal"],
@@ -366,7 +377,7 @@ fn native_proclamation_publish_raced_by_delivery_requires_explicit_retry() {
     let published = ask(&mut seat, &mut app, json!({"op":"settle"}));
     assert_eq!(
         published["table"]["proclamations"]["documents"][1]["text"],
-        "á"
+        "a"
     );
     assert!(published["table"]["proclamation_composer"].is_null());
     assert_eq!(published["observation"], before["observation"]);
@@ -404,8 +415,7 @@ fn native_proclamation_editor_keeps_same_frame_edits() {
         &mut seat,
         revision,
         "proclamation:compose:return",
-        KeyCode::KeyA,
-        "á",
+        "a",
     );
     let reopened = open_composer(&mut seat, &mut app, revision);
     let after_return = &reopened["table"]["proclamation_composer"]["draft"];
@@ -415,7 +425,6 @@ fn native_proclamation_editor_keeps_same_frame_edits() {
         &mut seat,
         revision,
         "proclamation:author:26july",
-        KeyCode::KeyB,
         "b",
     );
     let switched = ask(
@@ -428,21 +437,14 @@ fn native_proclamation_editor_keeps_same_frame_edits() {
     let restored = ask(&mut seat, &mut app, json!({"op":"settle"}));
     let after_switch = &restored["table"]["proclamation_composer"]["draft"];
 
-    let published = click_with_edit(
-        &mut app,
-        &mut seat,
-        revision,
-        "proclamation:publish",
-        KeyCode::KeyC,
-        "c",
-    );
+    let published = click_with_edit(&mut app, &mut seat, revision, "proclamation:publish", "c");
     assert_eq!(
         json!([
             after_return,
             after_switch,
             published["table"]["proclamations"]["documents"][0]["text"]
         ]),
-        json!(["á", "áb", "ábc"]),
+        json!(["a", "ab", "abc"]),
     );
     assert!(published["table"]["proclamation_composer"].is_null());
     assert_eq!(published["observation"], opened["observation"]);
@@ -471,12 +473,12 @@ fn native_proclamation_opening_consumes_the_giver_confirmation() {
     );
     assert_eq!(tab["table"]["transfer"]["state"]["focus"], "transfer:field");
     let before = ask(&mut seat, &mut app, json!({"op":"settle"}));
-    for (code, text) in [(KeyCode::KeyR, "r"), (KeyCode::KeyP, "p")] {
-        key(&mut app, code, Key::Character(text.into()), Some(text));
-        key(&mut app, KeyCode::Enter, Key::Enter, None);
+    for text in ["r", "p"] {
+        key(&mut app, KeyCode::Enter, Key::Enter);
+        type_key(&mut seat, &mut app, revision, text);
         let opened = ask(&mut seat, &mut app, json!({"op":"advance","steps":1}));
         assert_eq!(opened["observation"], before["observation"], "{text}+Enter");
-        if code == KeyCode::KeyR {
+        if text == "r" {
             assert_eq!(opened["table"]["proclamations"]["open"], 1);
         } else {
             assert_eq!(opened["table"]["proclamation_composer"]["draft"], "");
