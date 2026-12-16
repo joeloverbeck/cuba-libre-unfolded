@@ -65,6 +65,8 @@ status=$(<"$run/exit")
 echo "exit: $status"
 if [[ $native == false ]]; then
   grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
+  grep -m1 '^evidence:' "$run/run.log" || true
+  grep -m1 '^runner wall time:' "$run/run.log" || true
   tail -n 3 -- "$run/run.log"
 fi
 exit "$status"

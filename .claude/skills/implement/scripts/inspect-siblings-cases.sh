@@ -101,10 +101,10 @@ else
   record "--rust omits markdown matches in stdout and private log" 0 "exit $rc"
 fi
 
-# 4. 0 mudsong matches clears any stale private log from an earlier run.
+# 4. 0 mudsong matches clears any stale private log from an earlier run and notes no log was written.
 out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --private-log "$private_log" 'definitely_no_match_anywhere' 2>&1)
 rc=$?
-if ((rc == 0)) && [[ $out == *"mudsong:"*"(private: 0 matches)"* && ! -e $private_log ]]; then
+if ((rc == 0)) && [[ $out == *"mudsong:"*"(private: 0 matches; no log written)"* && ! -e $private_log ]]; then
   record "0 mudsong matches removes stale private log" 1 ""
 else
   record "0 mudsong matches removes stale private log" 0 "exit $rc or stale log present"
