@@ -69,17 +69,25 @@ fn native_limited_garrison_multi_origin_moves_activates_assaults_reopens_and_set
     assert_eq!(open["observation"]["garrison"]["phase"], "planning-origin");
     app.capture("garrison-limited-open");
 
-    // Inspect Havana origin popover (verifies Garrison button wording, never Train).
+    // Inspect Havana origin popover (verifies concise Garrison button wording, never Train).
     let rev = open["observation"]["revision"].as_u64().unwrap();
     let hav_pop = app.activate("space:havana", rev);
     assert_eq!(
         hav_pop["table"]["popover"]["card"]["rows"][0]["button"],
-        "Move cubes from Havana"
+        "Move cubes from here"
     );
     app.capture("garrison-origin-popover");
 
-    // Select Havana -> Oriente–Sierra Maestra EC and stage 1 Troop.
-    app.pick("havana", "garrison:origin:havana");
+    // Select Havana -> inspect Oriente–Sierra Maestra EC destination popover before committing
+    // to verify button and single-line subtitle fit at 3840x2160.
+    let origin_picked = app.pick("havana", "garrison:origin:havana");
+    let dest_rev = origin_picked["observation"]["revision"].as_u64().unwrap();
+    let ec_pop = app.activate("space:ec-oriente-sierra", dest_rev);
+    assert_eq!(
+        ec_pop["table"]["popover"]["card"]["rows"][0]["button"],
+        "Garrison here · choose cubes"
+    );
+    app.capture("garrison-destination-popover");
     let dest_view = app.pick(
         "ec-oriente-sierra",
         "garrison:destination:ec-oriente-sierra",

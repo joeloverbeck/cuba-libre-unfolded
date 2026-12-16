@@ -815,17 +815,17 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 } else if view.garrison.is_some() {
                     let action = choice.action();
                     if action.starts_with("garrison:origin:") {
-                        format!("Move cubes from {}", place.name)
+                        "Move cubes from here".into()
                     } else if action.starts_with("garrison:destination:") {
-                        format!("Garrison to {} · choose cubes", place.name)
+                        "Garrison here · choose cubes".into()
                     } else if action.starts_with("garrison:activate:") {
                         if action.ends_with(":none") {
-                            format!("Activate none in {}", place.name)
+                            "Activate none here".into()
                         } else {
-                            format!("Activate in {}", place.name)
+                            "Activate here".into()
                         }
                     } else if action.starts_with("garrison:assault:") {
-                        format!("Free Assault in {}", place.name)
+                        "Free Assault · 0 Resources".into()
                     } else {
                         choice.label.clone()
                     }
@@ -853,6 +853,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if view.march.is_some() && choice.action().starts_with("march:group:") {
                     "Plan move".into()
+                } else if view.march.is_some() && choice.action().starts_with("march:destination:")
+                {
+                    match choice.label.split_once(" · ") {
+                        Some((_, cost)) => format!("March here · {cost}"),
+                        None => "March here".into(),
+                    }
                 } else if infiltrate || subvert || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
@@ -986,7 +992,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     } else if view.garrison.is_some() {
         let operation = super::choice::operation_heading(view, Faction::Government, "Garrison");
         format!(
-            "{terrain} · Government executing {operation} · Government has {}",
+            "{terrain} · Government {operation} · {}",
             plural(view.resources[Faction::Government.index()], "Resource")
         )
     } else if assault {
@@ -3897,7 +3903,7 @@ mod tests {
         let santiago = content(&view, "santiago", None).expect("Santiago Garrison origin popover");
         assert_eq!(
             santiago.rows[0].button.as_deref(),
-            Some("Move cubes from Santiago de Cuba")
+            Some("Move cubes from here")
         );
         assert!(
             santiago
@@ -3922,7 +3928,7 @@ mod tests {
             .expect("Las Villas–Camagüey EC destination popover");
         assert_eq!(
             dest.rows[0].button.as_deref(),
-            Some("Garrison to Las Villas–Camagüey EC · choose cubes")
+            Some("Garrison here · choose cubes")
         );
         choose(&mut game, "garrison:cancel-move");
         choose(&mut game, "garrison:commit-moves");
@@ -3936,5 +3942,113 @@ mod tests {
             "{finish_brief:?}"
         );
         assert!(!finish_brief.rules.contains("Train"));
+    }
+
+    #[test]
+    fn garrison_and_march_popover_buttons_and_subtitles_fit_inside_card() {
+        let button_max = frame::TEXT - 24.;
+        let button_col = lettering::Column {
+            size: 14.,
+            width: button_max,
+            naming: Naming::Emblems,
+        };
+        let subtitle_col = lettering::Column {
+            size: 11.,
+            width: frame::TEXT,
+            naming: Naming::Emblems,
+        };
+        let check_card = |label: &str, card: &Card| {
+            let sub_lines =
+                subtitle_col.lines_in(lettering::Face::Regular, &card.subtitle, &[false; 4]);
+            assert_eq!(
+                sub_lines.len(),
+                1,
+                "{label} subtitle wrapped into {sub_lines:?} (raw: {:?})",
+                card.subtitle
+            );
+            for row in &card.rows {
+                if let Some(btn) = &row.button {
+                    let w = button_col.width_in(lettering::Face::Bold, btn, &[false; 4]);
+                    assert!(
+                        w <= button_max,
+                        "{label} button {btn:?} measures {w:.1} > {button_max:.1}"
+                    );
+                }
+            }
+        };
+
+        // 1. March destination popover on Oriente–Sierra Maestra EC (playtest screenshot 05-46-43).
+        let mut march = Game::opening_with_seed(5);
+        choose(&mut march, "march");
+        choose(&mut march, "march:origin:oriente");
+        let march_ec = content(&march.observe(), "ec-oriente-sierra", None)
+            .expect("Oriente–Sierra Maestra EC March popover");
+        assert_eq!(
+            march_ec.rows[0].button.as_deref(),
+            Some("March here · 0 Resources")
+        );
+        check_card("March -> ec-oriente-sierra", &march_ec);
+
+        // 2. Limited Garrison across origin, all 3 EC destinations, Activation (target & none),
+        //    and optional free Assault (playtest screenshots 05-47-50, 05-48-53, 05-52-24).
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:garrison",
+        ] {
+            choose(&mut game, action);
+        }
+        check_card(
+            "Limited Garrison origin Havana",
+            &content(&game.observe(), "havana", None).unwrap(),
+        );
+        choose(&mut game, "garrison:origin:havana");
+        for ec in [
+            "ec-pinar-la-habana",
+            "ec-las-villas-camaguey",
+            "ec-oriente-sierra",
+        ] {
+            let card = content(&game.observe(), ec, None).unwrap();
+            assert_eq!(
+                card.rows[0].button.as_deref(),
+                Some("Garrison here · choose cubes")
+            );
+            check_card(&format!("Limited Garrison destination {ec}"), &card);
+        }
+        choose(&mut game, "garrison:destination:ec-oriente-sierra");
+        choose(&mut game, "garrison:quantity:troops:add");
+        choose(&mut game, "garrison:plan-move");
+        choose(&mut game, "garrison:commit-moves");
+        let act_target = content(
+            &game.observe(),
+            "ec-oriente-sierra",
+            Some("garrison:activate:ec-oriente-sierra:m26=1"),
+        )
+        .unwrap();
+        assert_eq!(act_target.rows[0].button.as_deref(), Some("Activate here"));
+        check_card("Limited Garrison Activate target", &act_target);
+        let act_none = content(
+            &game.observe(),
+            "ec-oriente-sierra",
+            Some("garrison:activate:ec-oriente-sierra:none"),
+        )
+        .unwrap();
+        assert_eq!(
+            act_none.rows[1].button.as_deref(),
+            Some("Activate none here")
+        );
+        check_card("Limited Garrison Activate none", &act_none);
+        choose(&mut game, "garrison:activate:ec-oriente-sierra:m26=1");
+        let assault_card = content(&game.observe(), "ec-oriente-sierra", None).unwrap();
+        assert_eq!(
+            assault_card.rows[0].button.as_deref(),
+            Some("Free Assault · 0 Resources")
+        );
+        check_card("Limited Garrison free Assault", &assault_card);
     }
 }
