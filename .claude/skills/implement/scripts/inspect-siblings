@@ -1,37 +1,44 @@
 #!/usr/bin/env bash
-# Read-only Foundation 3 sibling inspection across arkham-unfolded, mudsong,
-# netrunner-unfolded, and unfolded-tabletop (#604 retro).
+# Read-only Foundation 3 sibling inspection across the siblings that foundation 3
+# names (#604 retro, #640): the public and private lists below.
 #
 # Fetches each sibling's origin/main (unless --no-fetch), prints each origin/main
 # revision, and optionally searches origin/main with `git grep -n -E`.
-# Private repository (`mudsong`) file paths, matched lines, and grep stderr are
-# never printed to stdout/stderr; they are written only to `--private-log PATH`
-# (defaulting under `<main checkout>/local/handoffs/`).
+# A private sibling's file paths, matched lines, and grep stderr are never printed
+# to stdout/stderr; they are written only to `<private dir>/<name>-inspect.log`
+# (the directory defaults to `<main checkout>/local/handoffs/`).
+# A checkout beside the siblings whose origin/main pins an unfolded-tabletop
+# package, but which is not listed here, is named on stderr and never searched.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-usage: inspect-siblings [--no-fetch] [--rust] [--all-paths] [--max-matches N] [--private-log PATH] [--] [PATTERN]
+usage: inspect-siblings [--no-fetch] [--rust] [--all-paths] [--max-matches N] [--private-dir DIR] [--] [PATTERN]
 
 Options:
   --no-fetch          Skip `git fetch origin main` in each sibling.
   --rust              Limit `git grep` to `*.rs` files.
   --all-paths         Include `vendor/` and `docs/principles/` in `git grep` (excluded by default).
   --max-matches N     Cap printed matches per public sibling at N lines (default: 30; 0 = unlimited).
-  --private-log PATH  Write private `mudsong` grep details to PATH
-                      (default: <main checkout>/local/handoffs/mudsong-inspect.log).
+  --private-dir DIR   Write each private sibling's grep details to DIR/<name>-inspect.log
+                      (default: <main checkout>/local/handoffs).
   -h, --help          Show this help text.
 
 Environment:
-  CUBA_SIBLINGS_ROOT  Override parent directory holding the four sibling checkouts.
+  CUBA_SIBLINGS_ROOT  Override the parent directory holding the sibling checkouts.
 EOF
 }
+
+# Foundation 3 ("Before every feature") names these siblings; keep the two in step.
+public_siblings=(arkham-unfolded baseball-highlights-unfolded campaign-unfolded netrunner-unfolded unfolded-tabletop)
+private_siblings=(between-tides-unfolded mudsong)
+all_siblings=("${public_siblings[@]}" "${private_siblings[@]}")
 
 do_fetch=true
 rust_only=false
 all_paths=false
 max_matches=30
-private_log=
+private_dir=
 while (($# > 0)); do
   case "$1" in
     --no-fetch) do_fetch=false; shift ;;
@@ -46,13 +53,13 @@ while (($# > 0)); do
       max_matches=${1#--max-matches=}
       shift
       ;;
-    --private-log)
-      (($# >= 2)) || { echo "inspect-siblings: --private-log requires a path" >&2; exit 2; }
-      private_log=$2
+    --private-dir)
+      (($# >= 2)) || { echo "inspect-siblings: --private-dir requires a directory" >&2; exit 2; }
+      private_dir=$2
       shift 2
       ;;
-    --private-log=*)
-      private_log=${1#--private-log=}
+    --private-dir=*)
+      private_dir=${1#--private-dir=}
       shift
       ;;
     -h|--help) usage; exit 0 ;;
@@ -82,12 +89,9 @@ pattern=${1:-}
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 main_root=$(dirname -- "$(git -C "$script_dir" rev-parse --path-format=absolute --git-common-dir)")
 siblings_root=${CUBA_SIBLINGS_ROOT:-$(dirname -- "$main_root")}
-if [[ -z $private_log ]]; then
-  private_log="$main_root/local/handoffs/mudsong-inspect.log"
+if [[ -z $private_dir ]]; then
+  private_dir="$main_root/local/handoffs"
 fi
-
-public_siblings=(arkham-unfolded netrunner-unfolded unfolded-tabletop)
-all_siblings=(arkham-unfolded mudsong netrunner-unfolded unfolded-tabletop)
 
 for name in "${all_siblings[@]}"; do
   dir="$siblings_root/$name"
@@ -129,12 +133,77 @@ for name in "${all_siblings[@]}"; do
   sibling_shas[$name]=$(resolve_origin_main "$name" "$siblings_root/$name")
 done
 
-# Print all four origin/main SHAs up front so grep output truncation never drops a revision.
+# Print every origin/main SHA up front so grep output truncation never drops a revision.
 for name in "${public_siblings[@]}"; do
   printf '%s: %s\n' "$name" "${sibling_shas[$name]}"
 done
-mud_sha=${sibling_shas[mudsong]}
-printf 'mudsong: %s (private)\n' "$mud_sha"
+for name in "${private_siblings[@]}"; do
+  printf '%s: %s (private)\n' "$name" "${sibling_shas[$name]}"
+done
+
+# Print the name of each entry in a Cargo manifest on stdin whose `git` string (basic "..." or
+# literal '...') names joeloverbeck/unfolded-tabletop, ignoring comments and other keys: the
+# last segment of the header of the table holding `git = ...`, or the entry's key for a
+# single-line inline table (`name = { git = ... }`) or a dotted key (`name.git = ...`).
+# This is a tripwire for those single-line forms. A TOML 1.1 multi-line inline table is outside
+# them: its `git` line is named by the enclosing table, or by the key that begins that line
+# (which may be the entry's own), so a wgpu-hal patch written that way can warn.
+tabletop_entries() {
+  awk '
+    { line = $0; sub(/#.*/, "", line) }
+    line ~ /^[[:space:]]*\[/ {
+      header = line
+      gsub(/^[[:space:]]*\[+|\][[:space:]]*$|\]/, "", header)
+      count = split(header, segment, ".")
+      table = segment[count]
+      gsub(/[[:space:]"\047]/, "", table)
+      next
+    }
+    line ~ /(^|[{,.[:space:]])git[[:space:]]*=[[:space:]]*["\047][^"\047]*joeloverbeck\/unfolded-tabletop/ {
+      if (line ~ /^[[:space:]]*git[[:space:]]*=/) {
+        print table
+      } else {
+        key = line
+        sub(/=.*/, "", key)
+        gsub(/[[:space:]"\047]/, "", key)
+        sub(/\.git$/, "", key)
+        count = split(key, segment, ".")
+        print segment[count]
+      }
+    }'
+}
+
+# Name any other checkout here whose committed manifests pin an unfolded-tabletop package, at
+# origin/main or, without one, HEAD. An entry named `wgpu-hal` (the patch tools borrow) is not
+# a pin of a sibling. A linked worktree (`.git` is a file) is skipped: its repository has its
+# own checkout. Never search a named checkout: it may be private.
+declare -A listed
+for name in "${all_siblings[@]}"; do
+  listed[$name]=1
+done
+for dir in "$siblings_root"/*/; do
+  dir=${dir%/}
+  name=${dir##*/}
+  [[ -d $dir/.git && -z ${listed[$name]:-} ]] || continue
+  [[ $dir -ef $main_root ]] && continue
+  ref=
+  for candidate in origin/main HEAD; do
+    if git -C "$dir" rev-parse -q --verify "$candidate" >/dev/null 2>&1; then
+      ref=$candidate
+      break
+    fi
+  done
+  [[ -n $ref ]] || continue
+  manifests=$(git -C "$dir" grep -l -I -F -e 'joeloverbeck/unfolded-tabletop' "$ref" -- '*Cargo.toml' 2>/dev/null) || continue
+  # Each manifest that cannot be read counts as a pin, so the checkout is still named.
+  entries=$(while IFS= read -r manifest; do
+    git -C "$dir" show "$manifest" 2>/dev/null | tabletop_entries || echo unreadable
+  done <<<"$manifests")
+  if command grep -q -v -x -e 'wgpu-hal' -e '' <<<"$entries"; then
+    printf 'inspect-siblings: %s pins unfolded-tabletop at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings, and adding one changes that foundation.\n' "$name" "$ref" >&2
+  fi
+done
+
 if [[ -z $pattern ]]; then
   exit 0
 fi
@@ -166,30 +235,34 @@ for name in "${public_siblings[@]}"; do
   fi
 done
 
-mud_dir="$siblings_root/mudsong"
-mud_err_file=$(mktemp)
-trap 'rm -f -- "${mud_err_file:?}"' EXIT
-rc=0
-mud_out=$(git -C "$mud_dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"} 2>"$mud_err_file") || rc=$?
-if ((rc == 0)); then
-  count=$(wc -l <<<"$mud_out" | tr -d '[:space:]')
-  mkdir -p -- "$(dirname -- "$private_log")"
-  {
-    printf '# mudsong inspection (private; do not copy paths or code into public issues/PRs)\n'
-    printf '# revision: %s\n' "$mud_sha"
-    printf '# pattern: %s (rust_only=%s, all_paths=%s)\n' "$pattern" "$rust_only" "$all_paths"
-    printf '%s\n' "$mud_out"
-  } > "$private_log"
-  printf 'mudsong: %s (private: %s match(es) written to %s)\n' "$mud_sha" "$count" "$private_log"
-elif ((rc == 1)); then
-  rm -f -- "$private_log"
-  printf 'mudsong: %s (private: 0 matches; no log written)\n' "$mud_sha"
-else
-  mkdir -p -- "$(dirname -- "$private_log")"
-  {
-    printf '# mudsong inspection error (private; exit %d)\n' "$rc"
-    cat -- "$mud_err_file"
-  } > "$private_log"
-  printf 'inspect-siblings: git grep failed in mudsong (exit %d); private details written to %s\n' "$rc" "$private_log" >&2
-  exit "$rc"
-fi
+err_file=$(mktemp)
+trap 'rm -f -- "${err_file:?}"' EXIT
+for name in "${private_siblings[@]}"; do
+  dir="$siblings_root/$name"
+  sha=${sibling_shas[$name]}
+  log="$private_dir/$name-inspect.log"
+  rc=0
+  out=$(git -C "$dir" "${grep_args[@]}" "$pattern" origin/main ${pathspec[@]+"${pathspec[@]}"} 2>"$err_file") || rc=$?
+  if ((rc == 0)); then
+    count=$(wc -l <<<"$out" | tr -d '[:space:]')
+    mkdir -p -- "$private_dir"
+    {
+      printf '# %s inspection (private; do not copy paths or code into public issues/PRs)\n' "$name"
+      printf '# revision: %s\n' "$sha"
+      printf '# pattern: %s (rust_only=%s, all_paths=%s)\n' "$pattern" "$rust_only" "$all_paths"
+      printf '%s\n' "$out"
+    } > "$log"
+    printf '%s: %s (private: %s match(es) written to %s)\n' "$name" "$sha" "$count" "$log"
+  elif ((rc == 1)); then
+    rm -f -- "$log"
+    printf '%s: %s (private: 0 matches; no log written)\n' "$name" "$sha"
+  else
+    mkdir -p -- "$private_dir"
+    {
+      printf '# %s inspection error (private; exit %d)\n' "$name" "$rc"
+      cat -- "$err_file"
+    } > "$log"
+    printf 'inspect-siblings: git grep failed in %s (exit %d); private details written to %s\n' "$name" "$rc" "$log" >&2
+    exit "$rc"
+  fi
+done

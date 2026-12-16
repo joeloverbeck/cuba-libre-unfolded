@@ -4,14 +4,14 @@ This foundation specializes `EVID-6`, `BOUND`, `INT`, `AGENT-1`, and `OPS-7`. Al
 
 ## Before every feature
 
-Inspect `arkham-unfolded`, `mudsong`, `netrunner-unfolded`, and `unfolded-tabletop` for the behavior and tooling needed by the feature. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features) to fetch all four siblings, cap public matches, and route private `mudsong` output only to `local/handoffs/`. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
+Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong` and `netrunner-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features). It fetches every sibling, caps public matches, and routes each private sibling's output only to `local/handoffs/`. As a tripwire, it also warns about an unlisted checkout beside this one whose committed Cargo manifests pin `unfolded-tabletop` in a single-line form, and does not search it. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
 
 - Already shared: consume the existing mechanism at an immutable revision.
 - Implemented in a sibling: extract the common mechanism into `unfolded-tabletop` and migrate every involved existing implementation.
 - Similar but game-specific: identify the actual semantic difference and retain that policy in its owning game.
 - Absent: implement the smallest Cuba Libre-specific path justified by the issue.
 
-`mudsong` is a private repository and this one is public. Its record in an issue, PR or commit is its inspected revision and its disposition; its source locations, and the names and descriptions of its code, stay in local notes under `local/handoffs/`. An extraction that involves it names it as producer or consumer and links its own work, which holds those details.
+`mudsong` and `between-tides-unfolded` are private repositories and this one is public. A private sibling's record in an issue, PR or commit is its inspected revision and its disposition; its source locations, and the names and descriptions of its code, stay in local notes under `local/handoffs/`. An extraction that involves one names it as producer or consumer and links its own work, which holds those details.
 
 Never copy an existing mechanism here as a temporary substitute. Discovery is read-only until the extraction's bounded work is ready; do not disturb another task's uncommitted work. A sibling checkout helps investigation, but ordinary builds use versioned dependencies and a lockfile rather than a live `../` dependency.
 
@@ -56,6 +56,8 @@ Carry this accepted decision into each participating repository's own records be
 On 2026-11-22, during [#137](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7086673254), the owner read the Scope row as covering a mechanism whose Cuba Libre consumer is already ticketed in an active, owner-approved spec, so its extraction may merge before Cuba Libre uses it. The extraction's issue names that ticket and an end condition: what happens to the mechanism if the spec ends without the ticket using it. The owner gave the reading for card motion (consumer #145; it would have moved back to Arkham). The orchestrator then applied it to the card shape's corner-fraction variants (consumer #143; they would have been removed) and [reported that](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7088435004) to the owner. Both consumers were built.
 
 On 2026-11-25, during [#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7161227757), the owner accepted that this extension, as read on 2026-11-22, covers two mechanisms #197 does not name: `seat-wait`, which keeps a windowless table running while agents play (consumers #203, #205 and #209), and the notice that a waiting client has died (consumers #201, #203 and #206).
+
+This extension ends for each mechanism a fifth game uses; `unfolded-tabletop`'s [`docs/governance.md`](https://github.com/joeloverbeck/unfolded-tabletop/blob/main/docs/governance.md) records the later games' own owner-accepted `EVID-6` extensions and waivers and which boundary covers each shared mechanism.
 
 ## Minimal engineering start
 

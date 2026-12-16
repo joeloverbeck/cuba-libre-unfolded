@@ -29,7 +29,10 @@ make_sibling() {
   make_sibling arkham-unfolded lib.rs 'pub fn shared_token() {} // -dash_token' 'Arkham note' &&
     make_sibling mudsong mudsong_only.rs 'pub fn secret_mudsong_token() {}' 'secret_mudsong_md' &&
     make_sibling netrunner-unfolded lib.rs 'pub fn other() {}' 'shared_token in docs' &&
-    make_sibling unfolded-tabletop lib.rs 'pub fn shared_token() {}' 'Tabletop note'
+    make_sibling unfolded-tabletop lib.rs 'pub fn shared_token() {}' 'Tabletop note' &&
+    make_sibling baseball-highlights-unfolded lib.rs 'pub fn baseball_token() {}' 'Baseball note' &&
+    make_sibling campaign-unfolded lib.rs 'pub fn campaign_token() {}' 'Campaign note' &&
+    make_sibling between-tides-unfolded tides_only.rs 'pub fn secret_tides_token() {}' 'secret_tides_md'
 } || { echo "inspect-siblings cases: scratch setup failed" >&2; exit 1; }
 
 # Push a second commit to arkham-unfolded remote from a temp clone so fetch can be verified.
@@ -44,7 +47,9 @@ pusher=$tmp/pusher
 
 remote_arkham_sha=$(git -C "$remotes/arkham-unfolded.git" rev-parse refs/heads/main)
 old_arkham_sha=$(git -C "$siblings/arkham-unfolded" rev-parse origin/main)
-private_log=$tmp/private/mudsong.log
+private_dir=$tmp/private
+private_log=$private_dir/mudsong-inspect.log
+tides_log=$private_dir/between-tides-unfolded-inspect.log
 
 fail() {
   printf 'FAIL %s: %s\n' "$1" "$2"
@@ -71,7 +76,7 @@ else
 fi
 
 # 2. Default fetch advances arkham-unfolded and keeps mudsong private details off stdout.
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --private-log "$private_log" 'token|fetched_marker' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --private-dir "$private_dir" 'token|fetched_marker' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"arkham-unfolded: $remote_arkham_sha"* && $out == *"fetched_marker"* && $out == *"NOTES.md"* ]]; then
   record "fetch advances origin/main and shows public hits" 1 ""
@@ -91,8 +96,23 @@ else
   record "mudsong private details are written to private log" 0 "missing expected private log lines"
 fi
 
+if [[ $out != *"secret_tides"* && $out != *"tides_only.rs"* &&
+  $out == *"between-tides-unfolded: "*"(private: 1 match(es) written to $tides_log)"* ]] &&
+  [[ -f $tides_log ]] && grep -q "tides_only.rs" "$tides_log" && grep -q "secret_tides_token" "$tides_log" &&
+  ! grep -q "secret_mudsong" "$tides_log" && ! grep -q "secret_tides" "$private_log"; then
+  record "each private sibling's details go only to its own log" 1 ""
+else
+  record "each private sibling's details go only to its own log" 0 "unexpected stdout or private logs"
+fi
+
+if [[ $out == *"baseball-highlights-unfolded:"*"baseball_token"* && $out == *"campaign-unfolded:"*"campaign_token"* ]]; then
+  record "public Baseball and Campaign siblings are searched" 1 ""
+else
+  record "public Baseball and Campaign siblings are searched" 0 "missing public sibling hits"
+fi
+
 # 3. --rust restricts matches to *.rs (drops NOTES.md hits in both public stdout and private log).
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --rust --private-log "$private_log" 'shared_token|secret_mudsong' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --rust --private-dir "$private_dir" 'shared_token|secret_mudsong' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out != *"NOTES.md"* && $out == *"netrunner-unfolded:"*"(no matches)"* ]] &&
   [[ -f $private_log ]] && ! grep -q "secret_mudsong_md" "$private_log" && grep -q "secret_mudsong_token" "$private_log"; then
@@ -101,17 +121,19 @@ else
   record "--rust omits markdown matches in stdout and private log" 0 "exit $rc"
 fi
 
-# 4. 0 mudsong matches clears any stale private log from an earlier run and notes no log was written.
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --private-log "$private_log" 'definitely_no_match_anywhere' 2>&1)
+# 4. 0 matches in a private sibling clears its stale private log from an earlier run and notes
+# no log was written.
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --private-dir "$private_dir" 'definitely_no_match_anywhere' 2>&1)
 rc=$?
-if ((rc == 0)) && [[ $out == *"mudsong:"*"(private: 0 matches; no log written)"* && ! -e $private_log ]]; then
-  record "0 mudsong matches removes stale private log" 1 ""
+if ((rc == 0)) && [[ $out == *"mudsong:"*"(private: 0 matches; no log written)"* && ! -e $private_log ]] &&
+  [[ $out == *"between-tides-unfolded:"*"(private: 0 matches; no log written)"* && ! -e $tides_log ]]; then
+  record "0 private matches removes each stale private log" 1 ""
 else
-  record "0 mudsong matches removes stale private log" 0 "exit $rc or stale log present"
+  record "0 private matches removes each stale private log" 0 "exit $rc or stale log present"
 fi
 
 # 5. Leading-dash pattern after `--` works.
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --rust --private-log "$private_log" -- '-dash_token' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --rust --private-dir "$private_dir" -- '-dash_token' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"-dash_token"* ]]; then
   record "leading-dash pattern after -- matches" 1 ""
@@ -160,7 +182,7 @@ fi
     git_as_cases -C "$siblings/unfolded-tabletop" commit -q -m 'add vendor and principles' &&
     git_as_cases -C "$siblings/unfolded-tabletop" push -q origin main
 } || { echo "inspect-siblings cases: vendor setup failed" >&2; exit 1; }
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --private-log "$private_log" 'vendor_noise|principle_noise' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --private-dir "$private_dir" 'vendor_noise|principle_noise' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out != *"vendor_noise"* && $out != *"principle_noise"* ]]; then
   record "vendor/ and docs/principles/ excluded by default" 1 ""
@@ -168,7 +190,7 @@ else
   record "vendor/ and docs/principles/ excluded by default" 0 "exit $rc"
 fi
 
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --all-paths --private-log "$private_log" 'vendor_noise|principle_noise' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --all-paths --private-dir "$private_dir" 'vendor_noise|principle_noise' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"vendor_noise"* && $out == *"principle_noise"* ]]; then
   record "--all-paths includes vendor/ and docs/principles/" 1 ""
@@ -183,11 +205,12 @@ fi
     git_as_cases -C "$pusher" commit -q -m 'add cap lines' &&
     git_as_cases -C "$pusher" push -q origin main
 } || { echo "inspect-siblings cases: cap_line setup failed" >&2; exit 1; }
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --max-matches 2 --private-log "$private_log" 'cap_line' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --max-matches 2 --private-dir "$private_dir" 'cap_line' 2>&1)
 rc=$?
-header=$(head -n 4 <<<"$out")
+header=$(head -n 7 <<<"$out")
 if ((rc == 0)) &&
   [[ $header == *"arkham-unfolded: "* && $header == *"netrunner-unfolded: "* && $header == *"unfolded-tabletop: "* && $header == *"mudsong: "* ]] &&
+  [[ $header == *"baseball-highlights-unfolded: "* && $header == *"campaign-unfolded: "* && $header == *"between-tides-unfolded: "* ]] &&
   [[ $out == *"2 more match(es) omitted"* ]] &&
   [[ $out != *"cap_line 3"* ]]; then
   record "SHAs print first and --max-matches caps per-sibling output" 1 ""
@@ -204,7 +227,7 @@ else
 fi
 
 # 11. --max-matches 0 is unlimited and leading zeros (e.g. 08) parse as base-10, not octal.
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 0 --private-log "$private_log" 'cap_line' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 0 --private-dir "$private_dir" 'cap_line' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"cap_line 4"* && $out != *"more match(es) omitted"* ]]; then
   record "--max-matches 0 shows all matches without omitting" 1 ""
@@ -212,12 +235,89 @@ else
   record "--max-matches 0 shows all matches without omitting" 0 "exit $rc"
 fi
 
-out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 08 --private-log "$private_log" 'cap_line' 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch --max-matches 08 --private-dir "$private_dir" 'cap_line' 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"cap_line 4"* ]]; then
   record "--max-matches 08 parses as decimal" 1 ""
 else
   record "--max-matches 08 parses as decimal" 0 "exit $rc"
+fi
+
+# 12. A checkout beside the siblings whose committed manifest pins an unfolded-tabletop package,
+# but which is not listed, is named on stderr and never searched. A pin is a `git` key whose
+# string (basic or literal quotes) names joeloverbeck/unfolded-tabletop (https or SSH), outside
+# comments, in a single-line inline table, a dotted key or a table of its own, at origin/main
+# or, with no origin/main, at HEAD.
+# Other keys naming the URL (repository, description) are not pins. An entry named wgpu-hal
+# (the patch tools borrow) is exempt in every form. An uncommitted pin, a plain
+# directory and a linked worktree are ignored.
+drift_root=$tmp/drift
+cp -a "$siblings" "$drift_root"
+url='https://github.com/joeloverbeck/unfolded-tabletop'
+add_checkout() {
+  local name=$1 manifest=$2 manifest_path=${3:-Cargo.toml}
+  git_as_cases init -q -b main "$drift_root/$name" &&
+    mkdir -p "$(dirname -- "$drift_root/$name/$manifest_path")" &&
+    printf '%s\n' "$manifest" > "$drift_root/$name/$manifest_path" &&
+    printf 'pub fn unlisted_token() {}\n' > "$drift_root/$name/lib.rs" &&
+    git_as_cases -C "$drift_root/$name" add -A &&
+    git_as_cases -C "$drift_root/$name" commit -q -m init &&
+    git -C "$drift_root/$name" update-ref refs/remotes/origin/main HEAD
+}
+{
+  add_checkout new-game "[dependencies]
+unfolded-tabletop = { git = \"$url\", rev = \"0123\" }" &&
+    add_checkout new-tool "[dependencies.unfolded-dev-tools]
+git = \"$url\"
+rev = \"0123\"" &&
+    add_checkout ssh-game "[workspace.dependencies]
+unfolded-assets = { git = \"ssh://git@github.com/joeloverbeck/unfolded-tabletop.git\", rev = \"0123\" }" &&
+    add_checkout nested-game "[dependencies]
+unfolded-random = { git = \"$url\", rev = \"0123\" } # shared" crates/app/Cargo.toml &&
+    add_checkout master-game "[dependencies]
+unfolded-tabletop = { git = \"$url\", rev = \"0123\" }" &&
+    git -C "$drift_root/master-game" update-ref -d refs/remotes/origin/main &&
+    add_checkout patch-only "[patch.crates-io]
+wgpu-hal = { git = \"$url\", rev = \"0123\" }" &&
+    add_checkout patch-table "# Borrowed from $url, like the games.
+[patch.crates-io.wgpu-hal]
+git = \"$url\" # its wgpu-hal patch
+rev = \"0123\"
+
+[dependencies]
+serde = \"1\" # see $url" &&
+    add_checkout patch-dotted "[package]
+repository = \"$url\"
+description = \"Built beside $url\"
+
+[patch.crates-io]
+wgpu-hal.git = \"$url\"
+wgpu-hal.rev = \"0123\"" &&
+    add_checkout dotted-game "[dependencies]
+unfolded-lettering.git = \"$url\"
+unfolded-lettering.rev = \"0123\"" &&
+    add_checkout literal-game "[dependencies]
+'unfolded-seat-client' = { git = '$url', rev = '0123' }" &&
+    add_checkout literal-patch "[patch.'https://github.com/gfx-rs/wgpu'.wgpu-hal]
+git = '$url'" &&
+    add_checkout uncommitted 'name = "uncommitted"' &&
+    printf 'unfolded-tabletop = { git = "%s" }\n' "$url" >> "$drift_root/uncommitted/Cargo.toml" &&
+    mkdir -p "$drift_root/plain-dir" &&
+    printf 'unfolded-tabletop = { git = "%s" }\n' "$url" > "$drift_root/plain-dir/Cargo.toml" &&
+    git -C "$drift_root/new-game" worktree add -q "$drift_root/linked-tree" 2>/dev/null
+} || { echo "inspect-siblings cases: drift setup failed" >&2; exit 1; }
+out=$(CUBA_SIBLINGS_ROOT="$drift_root" "$tool" --no-fetch --private-dir "$private_dir" 'unlisted_token' 2>&1)
+rc=$?
+if ((rc == 0)) &&
+  [[ $out == *"new-game pins unfolded-tabletop"* && $out == *"new-tool pins unfolded-tabletop"* ]] &&
+  [[ $out == *"ssh-game pins unfolded-tabletop"* && $out == *"nested-game pins unfolded-tabletop"* ]] &&
+  [[ $out == *"master-game pins unfolded-tabletop"* && $out == *"dotted-game pins unfolded-tabletop"* ]] &&
+  [[ $out == *"literal-game pins unfolded-tabletop"* && $out != *"literal-patch"* ]] &&
+  [[ $out != *"patch-only"* && $out != *"patch-table"* && $out != *"patch-dotted"* && $out != *"uncommitted"* ]] &&
+  [[ $out != *"plain-dir"* && $out != *"linked-tree"* && $out != *"lib.rs"* ]]; then
+  record "unlisted unfolded-tabletop consumers warn and are not searched" 1 ""
+else
+  record "unlisted unfolded-tabletop consumers warn and are not searched" 0 "exit $rc"
 fi
 
 printf 'inspect-siblings cases: %d/%d passed\n' "$pass" "$total"
