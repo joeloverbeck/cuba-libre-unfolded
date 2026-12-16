@@ -141,9 +141,36 @@ for name in "${private_siblings[@]}"; do
   printf '%s: %s (private)\n' "$name" "${sibling_shas[$name]}"
 done
 
-# Name any other checkout here whose origin/main pins an unfolded-tabletop package. A pin of
-# only the `wgpu-hal` patch (as in tools that borrow it) is not a sibling. Never search it:
-# it may be private.
+# Print the name of each entry in a Cargo manifest on stdin whose git source names
+# joeloverbeck/unfolded-tabletop, ignoring comments: the key of an inline table
+# (`name = { git = ... }`), or the last segment of the header of the table holding `git = ...`.
+tabletop_entries() {
+  awk '
+    { line = $0; sub(/#.*/, "", line) }
+    line ~ /^[[:space:]]*\[/ {
+      header = line
+      gsub(/^[[:space:]]*\[+|\][[:space:]]*$|\]/, "", header)
+      count = split(header, segment, ".")
+      table = segment[count]
+      gsub(/[[:space:]"]/, "", table)
+      next
+    }
+    line ~ /joeloverbeck\/unfolded-tabletop/ {
+      if (line ~ /^[[:space:]]*git[[:space:]]*=/) {
+        print table
+      } else {
+        key = line
+        sub(/=.*/, "", key)
+        gsub(/[[:space:]"]/, "", key)
+        print key
+      }
+    }'
+}
+
+# Name any other checkout here whose committed manifests pin an unfolded-tabletop package, at
+# origin/main or, without one, HEAD. An entry named `wgpu-hal` (the patch tools borrow) is not
+# a pin of a sibling. A linked worktree (`.git` is a file) is skipped: its repository has its
+# own checkout. Never search a named checkout: it may be private.
 declare -A listed
 for name in "${all_siblings[@]}"; do
   listed[$name]=1
@@ -153,10 +180,17 @@ for dir in "$siblings_root"/*/; do
   name=${dir##*/}
   [[ -d $dir/.git && -z ${listed[$name]:-} ]] || continue
   [[ $dir -ef $main_root ]] && continue
-  git -C "$dir" rev-parse -q --verify origin/main >/dev/null 2>&1 || continue
-  pins=$(git -C "$dir" grep -h -I -F -e 'github.com/joeloverbeck/unfolded-tabletop' origin/main -- '*Cargo.toml' 2>/dev/null) || continue
-  if command grep -q -v -E '^[[:space:]]*wgpu-hal[[:space:]]*=' <<<"$pins"; then
-    printf 'inspect-siblings: %s pins unfolded-tabletop on its origin/main but is not a listed sibling; not searched. Add it to foundation 3 and this script, as private if its repository is.\n' "$name" >&2
+  ref=origin/main
+  if ! git -C "$dir" rev-parse -q --verify "$ref" >/dev/null 2>&1; then
+    ref=HEAD
+    git -C "$dir" rev-parse -q --verify "$ref" >/dev/null 2>&1 || continue
+  fi
+  manifests=$(git -C "$dir" grep -l -I -F -e 'joeloverbeck/unfolded-tabletop' "$ref" -- '*Cargo.toml' 2>/dev/null) || continue
+  entries=$(while IFS= read -r manifest; do
+    git -C "$dir" show "$manifest" | tabletop_entries
+  done <<<"$manifests")
+  if command grep -q -v -x -e 'wgpu-hal' -e '' <<<"$entries"; then
+    printf 'inspect-siblings: %s pins unfolded-tabletop at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings.\n' "$name" "$ref" >&2
   fi
 done
 

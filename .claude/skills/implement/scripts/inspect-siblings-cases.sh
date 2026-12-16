@@ -242,16 +242,20 @@ else
   record "--max-matches 08 parses as decimal" 0 "exit $rc"
 fi
 
-# 12. A checkout beside the siblings that pins an unfolded-tabletop package on its origin/main,
-# but is not listed, is named on stderr and never searched. One that pins only the wgpu-hal
-# patch, one pinning it only in an uncommitted working tree, and a plain directory are ignored.
+# 12. A checkout beside the siblings whose committed manifest pins an unfolded-tabletop package,
+# but which is not listed, is named on stderr and never searched. A pin is an entry whose git
+# source names joeloverbeck/unfolded-tabletop (https or SSH), outside comments, in an inline
+# table or a table of its own, at origin/main or, with no origin/main, at HEAD. An entry named
+# wgpu-hal (the patch tools borrow) is exempt in either form. An uncommitted pin, a plain
+# directory and a linked worktree are ignored.
 drift_root=$tmp/drift
 cp -a "$siblings" "$drift_root"
-pin='https://github.com/joeloverbeck/unfolded-tabletop", rev = "0123"'
+url='https://github.com/joeloverbeck/unfolded-tabletop'
 add_checkout() {
-  local name=$1 manifest=$2
+  local name=$1 manifest=$2 manifest_path=${3:-Cargo.toml}
   git_as_cases init -q -b main "$drift_root/$name" &&
-    printf '%s\n' "$manifest" > "$drift_root/$name/Cargo.toml" &&
+    mkdir -p "$(dirname -- "$drift_root/$name/$manifest_path")" &&
+    printf '%s\n' "$manifest" > "$drift_root/$name/$manifest_path" &&
     printf 'pub fn unlisted_token() {}\n' > "$drift_root/$name/lib.rs" &&
     git_as_cases -C "$drift_root/$name" add -A &&
     git_as_cases -C "$drift_root/$name" commit -q -m init &&
@@ -259,21 +263,40 @@ add_checkout() {
 }
 {
   add_checkout new-game "[dependencies]
-unfolded-tabletop = { git = \"$pin }" &&
+unfolded-tabletop = { git = \"$url\", rev = \"0123\" }" &&
     add_checkout new-tool "[dependencies.unfolded-dev-tools]
-git = \"$pin" &&
+git = \"$url\"
+rev = \"0123\"" &&
+    add_checkout ssh-game "[workspace.dependencies]
+unfolded-assets = { git = \"ssh://git@github.com/joeloverbeck/unfolded-tabletop.git\", rev = \"0123\" }" &&
+    add_checkout nested-game "[dependencies]
+unfolded-random = { git = \"$url\", rev = \"0123\" } # shared" crates/app/Cargo.toml &&
+    add_checkout master-game "[dependencies]
+unfolded-tabletop = { git = \"$url\", rev = \"0123\" }" &&
+    git -C "$drift_root/master-game" update-ref -d refs/remotes/origin/main &&
     add_checkout patch-only "[patch.crates-io]
-wgpu-hal = { git = \"$pin }" &&
+wgpu-hal = { git = \"$url\", rev = \"0123\" }" &&
+    add_checkout patch-table "# Borrowed from $url, like the games.
+[patch.crates-io.wgpu-hal]
+git = \"$url\" # its wgpu-hal patch
+rev = \"0123\"
+
+[dependencies]
+serde = \"1\" # see $url" &&
     add_checkout uncommitted 'name = "uncommitted"' &&
-    printf 'unfolded-tabletop = { git = "%s }\n' "$pin" >> "$drift_root/uncommitted/Cargo.toml" &&
+    printf 'unfolded-tabletop = { git = "%s" }\n' "$url" >> "$drift_root/uncommitted/Cargo.toml" &&
     mkdir -p "$drift_root/plain-dir" &&
-    printf 'unfolded-tabletop = { git = "%s }\n' "$pin" > "$drift_root/plain-dir/Cargo.toml"
+    printf 'unfolded-tabletop = { git = "%s" }\n' "$url" > "$drift_root/plain-dir/Cargo.toml" &&
+    git -C "$drift_root/new-game" worktree add -q "$drift_root/linked-tree" 2>/dev/null
 } || { echo "inspect-siblings cases: drift setup failed" >&2; exit 1; }
 out=$(CUBA_SIBLINGS_ROOT="$drift_root" "$tool" --no-fetch --private-dir "$private_dir" 'unlisted_token' 2>&1)
 rc=$?
 if ((rc == 0)) &&
   [[ $out == *"new-game pins unfolded-tabletop"* && $out == *"new-tool pins unfolded-tabletop"* ]] &&
-  [[ $out != *"patch-only"* && $out != *"uncommitted"* && $out != *"plain-dir"* && $out != *"lib.rs"* ]]; then
+  [[ $out == *"ssh-game pins unfolded-tabletop"* && $out == *"nested-game pins unfolded-tabletop"* ]] &&
+  [[ $out == *"master-game pins unfolded-tabletop"* ]] &&
+  [[ $out != *"patch-only"* && $out != *"patch-table"* && $out != *"uncommitted"* ]] &&
+  [[ $out != *"plain-dir"* && $out != *"linked-tree"* && $out != *"lib.rs"* ]]; then
   record "unlisted unfolded-tabletop consumers warn and are not searched" 1 ""
 else
   record "unlisted unfolded-tabletop consumers warn and are not searched" 0 "exit $rc"

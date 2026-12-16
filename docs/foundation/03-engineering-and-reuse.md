@@ -4,7 +4,7 @@ This foundation specializes `EVID-6`, `BOUND`, `INT`, `AGENT-1`, and `OPS-7`. Al
 
 ## Before every feature
 
-Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong` and `netrunner-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features). It fetches every sibling, caps public matches, and routes each private sibling's output only to `local/handoffs/`. It also warns about a checkout beside this one that pins `unfolded-tabletop` but is not listed; add such a game here and in the script before relying on the inspection. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
+Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong` and `netrunner-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features). It fetches every sibling, caps public matches, and routes each private sibling's output only to `local/handoffs/`. It also warns about a checkout beside this one that pins `unfolded-tabletop` but is not listed, and does not search it. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
 
 - Already shared: consume the existing mechanism at an immutable revision.
 - Implemented in a sibling: extract the common mechanism into `unfolded-tabletop` and migrate every involved existing implementation.
@@ -57,7 +57,7 @@ On 2026-11-22, during [#137](https://github.com/joeloverbeck/cuba-libre-unfolded
 
 On 2026-11-25, during [#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7161227757), the owner accepted that this extension, as read on 2026-11-22, covers two mechanisms #197 does not name: `seat-wait`, which keeps a windowless table running while agents play (consumers #203, #205 and #209), and the notice that a waiting client has died (consumers #201, #203 and #206).
 
-Later games brought their own owner-accepted waivers: Baseball Highlights (2026-11-27), Between Tides (2026-11-30) and Campaign (2026-12-11, widened 2026-12-15). `unfolded-tabletop`'s [`docs/governance.md`](https://github.com/joeloverbeck/unfolded-tabletop/blob/main/docs/governance.md) records them and which boundary covers each shared mechanism. Read it before relying on this waiver for a mechanism a later game also uses.
+This extension ends for each mechanism a fifth game uses; `unfolded-tabletop`'s [`docs/governance.md`](https://github.com/joeloverbeck/unfolded-tabletop/blob/main/docs/governance.md) records the later games' own owner-accepted `EVID-6` extensions and waivers and which boundary covers each shared mechanism.
 
 ## Minimal engineering start
 

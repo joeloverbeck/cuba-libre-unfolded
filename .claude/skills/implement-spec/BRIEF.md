@@ -32,7 +32,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 - Execution contexts: <where a GitHub read, the systemd user bus and the chosen Vulkan renderer were verified, as applicable>. Use the host execution route directly for command families the orchestrator already verified as host-only in this session (such as `.git` writes, `gh`, `scripts/heavy`, `scripts/detached`, and private card access under `~/.local/share/cuba-libre-unfolded/cards`), without re-probing them in the sandbox; keep the relative `cd local/worktrees/<branch>` prefix from `docs/agents/parallel-work.md` ("Checkouts").
 - The owner's saves in `~/.local/share/cuba-libre-unfolded/saves/` are read-only: copy one into your run directory and use the copy.
 - Evidence goes in a fresh run directory under `local/verification/issue-<N>/<run>/` in the main checkout, except native captures, which `scripts/native` places itself. Existing evidence stays as it is.
-- `mudsong` and `between-tides-unfolded` are private and this repository is public: commits, issue comments and done notes give only a private sibling's revision and disposition (foundation 3, "Before every feature"). `exploration.md` records its inspected source pointers and stays local; `inspection.md` is the published inspection.
+- A private sibling (foundation 3 names them) stays private in this public repository: commits, issue comments and done notes give only its revision and disposition (foundation 3, "Before every feature"). `exploration.md` records its inspected source pointers and stays local; `inspection.md` is the published inspection.
 - Card faces, the card back and unredacted captures stay out of Git.
 
 ## Limits
