@@ -243,14 +243,12 @@ else
   record "--max-matches 08 parses as decimal" 0 "exit $rc"
 fi
 
-# 12. A checkout beside the siblings whose committed manifest pins an unfolded-tabletop package,
-# but which is not listed, is named on stderr and never searched. A pin is a `git` key whose
-# string (basic or literal quotes) names joeloverbeck/unfolded-tabletop (https or SSH), outside
-# comments, in a single-line inline table, a dotted key or a table of its own, at origin/main
-# or, with no origin/main, at HEAD.
-# Other keys naming the URL (repository, description) are not pins. An entry named wgpu-hal
-# (the patch tools borrow) is exempt in every form. An uncommitted pin, a plain
-# directory and a linked worktree are ignored.
+# 12. An unlisted checkout beside the siblings whose committed Cargo manifests name
+# joeloverbeck/unfolded-tabletop (https or SSH) outside comments, at origin/main or, with no
+# origin/main, at HEAD, is named on stderr and never searched. It is silent only when every
+# such line is a one-line inline `wgpu-hal = { ... }` entry: the patch tools borrow, in the
+# form unfolded_dev_tools::shared_pins requires of every declaration. Any other mention warns.
+# An uncommitted pin, a plain directory and a linked worktree are ignored.
 drift_root=$tmp/drift
 cp -a "$siblings" "$drift_root"
 url='https://github.com/joeloverbeck/unfolded-tabletop'
@@ -277,29 +275,33 @@ unfolded-random = { git = \"$url\", rev = \"0123\" } # shared" crates/app/Cargo.
     add_checkout master-game "[dependencies]
 unfolded-tabletop = { git = \"$url\", rev = \"0123\" }" &&
     git -C "$drift_root/master-game" update-ref -d refs/remotes/origin/main &&
-    add_checkout patch-only "[patch.crates-io]
-wgpu-hal = { git = \"$url\", rev = \"0123\" }" &&
-    add_checkout patch-table "# Borrowed from $url, like the games.
-[patch.crates-io.wgpu-hal]
-git = \"$url\" # its wgpu-hal patch
-rev = \"0123\"
-
-[dependencies]
-serde = \"1\" # see $url" &&
-    add_checkout patch-dotted "[package]
-repository = \"$url\"
-description = \"Built beside $url\"
-
-[patch.crates-io]
-wgpu-hal.git = \"$url\"
-wgpu-hal.rev = \"0123\"" &&
     add_checkout dotted-game "[dependencies]
 unfolded-lettering.git = \"$url\"
 unfolded-lettering.rev = \"0123\"" &&
     add_checkout literal-game "[dependencies]
 'unfolded-seat-client' = { git = '$url', rev = '0123' }" &&
-    add_checkout literal-patch "[patch.'https://github.com/gfx-rs/wgpu'.wgpu-hal]
-git = '$url'" &&
+    add_checkout patch-inline "# Borrowed from $url, like the games.
+[patch.crates-io]
+wgpu-hal = { git = \"$url\", rev = \"0123\" } # see $url
+
+[dependencies]
+serde = \"1\" # see $url" &&
+    add_checkout patch-literal "[patch.crates-io]
+  wgpu-hal = { git = '$url', rev = '0123' }" &&
+    add_checkout patch-table "[patch.crates-io.wgpu-hal]
+git = \"$url\"
+rev = \"0123\"" &&
+    add_checkout patch-dotted "[patch.crates-io]
+wgpu-hal.git = \"$url\"
+wgpu-hal.rev = \"0123\"" &&
+    add_checkout patch-multiline "[patch.crates-io]
+wgpu-hal = { git = \"$url\",
+  rev = \"0123\" }" &&
+    add_checkout patch-described "[package]
+description = \"Built beside $url\"
+
+[patch.crates-io]
+wgpu-hal = { git = \"$url\", rev = \"0123\" }" &&
     add_checkout uncommitted 'name = "uncommitted"' &&
     printf 'unfolded-tabletop = { git = "%s" }\n' "$url" >> "$drift_root/uncommitted/Cargo.toml" &&
     mkdir -p "$drift_root/plain-dir" &&
@@ -309,15 +311,40 @@ git = '$url'" &&
 out=$(CUBA_SIBLINGS_ROOT="$drift_root" "$tool" --no-fetch --private-dir "$private_dir" 'unlisted_token' 2>&1)
 rc=$?
 if ((rc == 0)) &&
-  [[ $out == *"new-game pins unfolded-tabletop"* && $out == *"new-tool pins unfolded-tabletop"* ]] &&
-  [[ $out == *"ssh-game pins unfolded-tabletop"* && $out == *"nested-game pins unfolded-tabletop"* ]] &&
-  [[ $out == *"master-game pins unfolded-tabletop"* && $out == *"dotted-game pins unfolded-tabletop"* ]] &&
-  [[ $out == *"literal-game pins unfolded-tabletop"* && $out != *"literal-patch"* ]] &&
-  [[ $out != *"patch-only"* && $out != *"patch-table"* && $out != *"patch-dotted"* && $out != *"uncommitted"* ]] &&
+  [[ $out == *"new-game names unfolded-tabletop"* && $out == *"new-tool names unfolded-tabletop"* ]] &&
+  [[ $out == *"ssh-game names unfolded-tabletop"* && $out == *"nested-game names unfolded-tabletop"* ]] &&
+  [[ $out == *"master-game names unfolded-tabletop"* && $out == *"dotted-game names unfolded-tabletop"* ]] &&
+  [[ $out == *"literal-game names unfolded-tabletop"* ]] &&
+  [[ $out == *"patch-table names unfolded-tabletop"* && $out == *"patch-described names unfolded-tabletop"* ]] &&
+  [[ $out == *"patch-dotted names unfolded-tabletop"* && $out == *"patch-multiline names unfolded-tabletop"* ]] &&
+  [[ $out != *"patch-inline"* && $out != *"patch-literal"* && $out != *"uncommitted"* ]] &&
   [[ $out != *"plain-dir"* && $out != *"linked-tree"* && $out != *"lib.rs"* ]]; then
   record "unlisted unfolded-tabletop consumers warn and are not searched" 1 ""
 else
   record "unlisted unfolded-tabletop consumers warn and are not searched" 0 "exit $rc"
+fi
+
+# 13. Foundation 3 and this script name the same siblings, and the same private ones. Foundation 3's
+# "Before every feature" paragraph begins "Inspect the siblings"; its privacy paragraph holds
+# "are private repositories". Each paragraph's first sentence lists the names: a sibling name is
+# a backticked lowercase word with hyphens there. Later sentences may name other things.
+foundation=$here/../../../../docs/foundation/03-engineering-and-reuse.md
+names_in() {
+  command grep -m1 -F -- "$1" "$foundation" | sed 's/\. .*//' |
+    command grep -o '`[a-z][a-z-]*`' | tr -d '`' | sort -u
+}
+array_names() {
+  command grep -m1 -E "^$1=\(" "$tool" | sed -E 's/^[a-z_]+=\(([^)]*)\).*/\1/' | tr ' ' '\n' | sed '/^$/d' | sort -u
+}
+doc_all=$(names_in 'Inspect the siblings')
+doc_private=$(names_in 'are private repositories')
+script_all=$( { array_names public_siblings; array_names private_siblings; } | sort -u)
+script_private=$(array_names private_siblings)
+if [[ -n $doc_all && -n $doc_private && $doc_all == "$script_all" && $doc_private == "$script_private" ]]; then
+  record "foundation 3 and the script list the same siblings and private siblings" 1 ""
+else
+  out="foundation: $(tr '\n' ' ' <<<"$doc_all")| private: $(tr '\n' ' ' <<<"$doc_private")| script: $(tr '\n' ' ' <<<"$script_all")| private: $(tr '\n' ' ' <<<"$script_private")"
+  record "foundation 3 and the script list the same siblings and private siblings" 0 "lists differ"
 fi
 
 printf 'inspect-siblings cases: %d/%d passed\n' "$pass" "$total"
