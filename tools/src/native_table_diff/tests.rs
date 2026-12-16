@@ -522,3 +522,381 @@ fn an_array_that_grows_is_shown_at_its_first_differing_element() {
     );
     assert!(out.contains(r#"→ "Rally""#), "{out}");
 }
+
+/// Packs all test directories inside `dir` (excluding `run.log`, `exit`, `timing-*`, and `*.png`)
+/// into `dir/evidence.tar.zst` and removes the packed directories, matching `scripts/native-shards`.
+fn compact_dir(dir: &Path) {
+    let entries: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            name != "run.log"
+                && name != "exit"
+                && name != "evidence.tar.zst"
+                && !name.starts_with("timing-")
+        })
+        .collect();
+    assert!(
+        !entries.is_empty(),
+        "nothing to compact in {}",
+        dir.display()
+    );
+    let archive = dir.join("evidence.tar.zst");
+    let mut tar = std::process::Command::new("tar")
+        .arg("-cf")
+        .arg("-")
+        .arg("-C")
+        .arg(dir)
+        .arg("--exclude=*.png")
+        .arg("--")
+        .args(&entries)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let tar_out = tar.stdout.take().unwrap();
+    let zstd = std::process::Command::new("zstd")
+        .args(["-q", "-o"])
+        .arg(&archive)
+        .stdin(std::process::Stdio::from(tar_out))
+        .status()
+        .unwrap();
+    let tar_status = tar.wait().unwrap();
+    assert!(tar_status.success(), "tar failed");
+    assert!(zstd.success(), "zstd failed");
+    for name in entries {
+        let path = dir.join(name);
+        if path.is_dir() {
+            fs::remove_dir_all(&path).unwrap();
+        } else {
+            fs::remove_file(&path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_compacted_sharded_run_matches_its_unpacked_run_identically() {
+    let (_dir, a, b) = two_runs();
+    for run in [&a, &b] {
+        fs::create_dir_all(run.join("shard-1/timing-abc123")).unwrap();
+        fs::write(
+            run.join("shard-1/timing-abc123/summary.txt"),
+            "result: passed\n",
+        )
+        .unwrap();
+        fs::write(run.join("shard-1/run.log"), "ok\n").unwrap();
+        fs::write(run.join("shard-1/exit"), "0\n").unwrap();
+        reply(run, "shard-1/removal-Ab3xYz", "002", true, json!("B"));
+        reply(run, "shard-1/removal-Ab3xYz", "001", true, json!("A"));
+        reply(run, "shard-1/removal-Ab3xYz", "003", false, json!("moving"));
+        reply(
+            run,
+            "shard-1/donated-terror-Gu3BoN/late-oriente-first",
+            "001",
+            true,
+            json!("C"),
+        );
+        fs::create_dir_all(run.join("shard-1/capture-only-Zu6rCY")).unwrap();
+        fs::write(run.join("shard-1/capture-only-Zu6rCY/shot.png"), "png").unwrap();
+
+        fs::create_dir_all(run.join("shard-2")).unwrap();
+        reply(
+            run,
+            "shard-2/rally-Qq9w0e",
+            "001",
+            true,
+            json!({"title": "Rally"}),
+        );
+    }
+    compact_dir(&b.join("shard-1"));
+    compact_dir(&b.join("shard-2"));
+    assert!(b.join("shard-1/evidence.tar.zst").is_file());
+    assert!(!b.join("shard-1/removal-Ab3xYz").exists());
+
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 0, "{out}");
+    assert!(out.contains("3 keys compared, 0 differ"), "{out}");
+    // Identical directory, reply, unsettled, and capture-only counts on both sides.
+    let base_line = out.lines().find(|l| l.starts_with("base: ")).unwrap();
+    let cand_line = out.lines().find(|l| l.starts_with("candidate: ")).unwrap();
+    fn stats(line: &str) -> &str {
+        line.split_once(": ").unwrap().1.split_once(": ").unwrap().1
+    }
+    assert_eq!(stats(base_line), stats(cand_line), "{out}");
+}
+
+#[test]
+fn two_compacted_runs_report_differing_values_and_single_run_archive_works() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "rally-Ab3xYz", "001", true, json!({"title": "Rally"}));
+    reply(&b, "rally-Qq9w0e", "001", true, json!({"title": "March"}));
+    compact_dir(&a);
+    compact_dir(&b);
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 1, "{out}");
+    assert!(
+        out.contains(r#"rally: value 1 at title: "Rally" → "March""#),
+        "{out}"
+    );
+}
+
+#[test]
+fn long_paths_inside_compacted_archive_are_read_without_truncation() {
+    let (_dir, a, b) = two_runs();
+    let long_test = format!("{}-Ab3xYz", "very_long_native_regression_name".repeat(3));
+    let long_sub = format!("{}/{}", "nested_subdir_segment".repeat(2), "leaf_step");
+    let rel = format!("{long_test}/{long_sub}");
+    assert!(rel.len() > 130);
+    reply(&a, &rel, "001", true, json!("ok"));
+    reply(&b, &rel, "001", true, json!("ok"));
+    compact_dir(&b);
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 0, "{out}");
+    assert!(out.contains("1 keys compared, 0 differ"), "{out}");
+}
+
+#[test]
+fn malformed_reply_or_corrupt_archive_or_symlink_archive_exits_2() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    // Corrupt zstd bytes
+    fs::create_dir_all(&b).unwrap();
+    fs::write(b.join("evidence.tar.zst"), b"not-zstd-at-all").unwrap();
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("evidence.tar.zst"), "{msg}");
+    assert_eq!(run(&arguments(&a, &b, &["--field", "popover"])), 2);
+
+    // Symlink evidence.tar.zst refused
+    fs::remove_file(b.join("evidence.tar.zst")).unwrap();
+    let outside = b.parent().unwrap().join("outside.tar.zst");
+    fs::write(&outside, b"anything").unwrap();
+    std::os::unix::fs::symlink(&outside, b.join("evidence.tar.zst")).unwrap();
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("archive is a link"), "{msg}");
+    fs::remove_file(b.join("evidence.tar.zst")).unwrap();
+
+    // Missing table.<field> inside a valid archive
+    let bad = b.join("removal-Qq9w0e");
+    fs::create_dir_all(&bad).unwrap();
+    fs::write(
+        bad.join("001-response.jsonl"),
+        format!("{}\n", json!({"settled": true, "table": {}})),
+    )
+    .unwrap();
+    compact_dir(&b);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("no table.popover"), "{msg}");
+    assert!(msg.contains("001-response.jsonl"), "{msg}");
+}
+
+/// Builds a minimal raw 512-byte ustar tar archive with one entry and compresses it with zstd.
+fn write_raw_tar_zst(dest: &Path, name: &str, typeflag: u8, payload: &[u8]) {
+    let mut tar_bytes = Vec::new();
+    push_tar_entry(&mut tar_bytes, name, "", b"ustar\0", typeflag, payload);
+    tar_bytes.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(dest, &tar_bytes);
+}
+
+#[test]
+fn unsafe_paths_and_links_inside_archive_are_refused() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    fs::create_dir_all(&b).unwrap();
+    let archive = b.join("evidence.tar.zst");
+
+    for (name, typeflag, expected) in [
+        ("../escape/001-response.jsonl", b'0', "parent traversal"),
+        ("/etc/001-response.jsonl", b'0', "absolute archive path"),
+        ("removal-Ab3xYz/link", b'2', "refusing link entry"),
+    ] {
+        let _ = fs::remove_file(&archive);
+        write_raw_tar_zst(&archive, name, typeflag, b"");
+        let msg = error(&a, &b, &["--field", "popover"]);
+        assert!(msg.contains(expected), "{name}: {msg}");
+    }
+}
+
+/// Appends one tar entry (with configurable magic and ustar prefix) to `buf`.
+fn push_tar_entry(
+    buf: &mut Vec<u8>,
+    name: &str,
+    prefix: &str,
+    magic: &[u8; 6],
+    typeflag: u8,
+    payload: &[u8],
+) {
+    let mut header = [0u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    let size = format!("{:011o}\0", payload.len());
+    header[124..136].copy_from_slice(size.as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = typeflag;
+    header[257..263].copy_from_slice(magic);
+    if magic == b"ustar\0" {
+        header[263..265].copy_from_slice(b"00");
+    }
+    header[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
+    let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
+    let chk = format!("{sum:06o}\0 ");
+    header[148..156].copy_from_slice(chk.as_bytes());
+    buf.extend_from_slice(&header);
+    buf.extend_from_slice(payload);
+    let pad = (512 - (payload.len() % 512)) % 512;
+    buf.extend(std::iter::repeat_n(0u8, pad));
+}
+
+fn write_tar_bytes_zst(dest: &Path, tar_bytes: &[u8]) {
+    let mut zstd = std::process::Command::new("zstd")
+        .args(["-q", "-o"])
+        .arg(dest)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    zstd.stdin.take().unwrap().write_all(tar_bytes).unwrap();
+    assert!(zstd.wait().unwrap().success());
+}
+
+#[test]
+fn ustar_prefix_pax_header_and_non_ustar_header_are_parsed_correctly() {
+    let (_dir, a, b) = two_runs();
+    let payload = format!("{}\n", json!({"settled": true, "table": {"popover": "ok"}}));
+
+    // 1. ustar prefix with ustar\0 magic
+    reply(&a, "ustar-test-Ab3xYz/nested", "001", true, json!("ok"));
+    // 2. non-ustar GNU header with garbage in bytes 345..500 (must ignore prefix!)
+    reply(&a, "gnu-old-Ab3xYz", "001", true, json!("ok"));
+    // 3. PAX extended header setting path and size
+    reply(&a, "pax-test-Ab3xYz/deep/sub", "001", true, json!("ok"));
+
+    fs::create_dir_all(&b).unwrap();
+    let mut tar = Vec::new();
+    push_tar_entry(
+        &mut tar,
+        "001-response.jsonl",
+        "ustar-test-Qq9w0e/nested",
+        b"ustar\0",
+        b'0',
+        payload.as_bytes(),
+    );
+    push_tar_entry(
+        &mut tar,
+        "gnu-old-Qq9w0e/001-response.jsonl",
+        "ignored-gnu-atime-garbage",
+        b"ustar ",
+        b'0',
+        payload.as_bytes(),
+    );
+    let pax_path = "pax-test-Qq9w0e/deep/sub/001-response.jsonl";
+    let pax_rec = format!("path={pax_path}\n");
+    let pax_len = pax_rec.len() + 1 + (pax_rec.len() + 3).to_string().len();
+    let pax_payload = format!("{pax_len} {pax_rec}");
+    assert_eq!(pax_payload.len(), pax_len);
+    push_tar_entry(
+        &mut tar,
+        "PaxHeader",
+        "",
+        b"ustar\0",
+        b'x',
+        pax_payload.as_bytes(),
+    );
+    push_tar_entry(
+        &mut tar,
+        "placeholder",
+        "",
+        b"ustar\0",
+        b'0',
+        payload.as_bytes(),
+    );
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(&b.join("evidence.tar.zst"), &tar);
+
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 0, "{out}");
+    assert!(out.contains("3 keys compared, 0 differ"), "{out}");
+}
+
+#[test]
+fn non_utf8_long_name_and_truncated_tar_streams_exit_2() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    fs::create_dir_all(&b).unwrap();
+    let archive = b.join("evidence.tar.zst");
+
+    // Non-UTF-8 GNU long name
+    let mut tar = Vec::new();
+    push_tar_entry(
+        &mut tar,
+        "././@LongLink",
+        "",
+        b"ustar ",
+        b'L',
+        &[0xff, 0xfe, 0],
+    );
+    push_tar_entry(&mut tar, "ignored", "", b"ustar ", b'0', b"");
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(&archive, &tar);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("non-UTF-8 GNU long name"), "{msg}");
+
+    // Truncated tar header (< 512 bytes)
+    let _ = fs::remove_file(&archive);
+    write_tar_bytes_zst(&archive, &[b'x'; 200]);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("truncated tar header"), "{msg}");
+
+    // Truncated tar entry payload
+    let _ = fs::remove_file(&archive);
+    let mut trunc = Vec::new();
+    push_tar_entry(
+        &mut trunc,
+        "removal-Qq9w0e/001-response.jsonl",
+        "",
+        b"ustar\0",
+        b'0',
+        &vec![b'a'; 2048],
+    );
+    trunc.truncate(600);
+    write_tar_bytes_zst(&archive, &trunc);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("truncated tar entry"), "{msg}");
+}
+
+#[test]
+fn early_error_in_large_archive_is_not_masked_by_zstd_sigpipe() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    fs::create_dir_all(&b).unwrap();
+    let archive = b.join("evidence.tar.zst");
+
+    // Put a malformed reply first, followed by >256 KiB of payload so closing stdout triggers SIGPIPE in zstd.
+    let mut tar = Vec::new();
+    let bad = format!("{}\n", json!({"settled": true, "table": {}}));
+    push_tar_entry(
+        &mut tar,
+        "removal-Qq9w0e/001-response.jsonl",
+        "",
+        b"ustar\0",
+        b'0',
+        bad.as_bytes(),
+    );
+    let filler = vec![b'Z'; 512 * 1024];
+    push_tar_entry(
+        &mut tar,
+        "other-Qq9w0e/blob.bin",
+        "",
+        b"ustar\0",
+        b'0',
+        &filler,
+    );
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(&archive, &tar);
+
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(
+        msg.contains("no table.popover") && msg.contains("001-response.jsonl"),
+        "early parse diagnostic was masked: {msg}"
+    );
+}
