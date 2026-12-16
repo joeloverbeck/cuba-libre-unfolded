@@ -451,6 +451,13 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
+            } else if c.action() == crate::game::transport::OPEN {
+                c.remedies
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Transport is unavailable".into())
+            } else if c.action() == "government:transport" && !c.remedies.is_empty() {
+                "Choose an Operation first".into()
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.garrison.is_some() {
@@ -1238,7 +1245,8 @@ fn assault_lines(view: &Observation) -> PanelText {
     text.done(
         view.assault_paid
             .iter()
-            .map(|paid| (format!("assault-record:{}", paid.space), paid.summary())),
+            .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+            .chain(transport_done_item(view)),
     );
     text
 }
@@ -1284,6 +1292,33 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "subvert-map-line",
             "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
         );
+    }
+    if let Some(transport) = &view.transport {
+        match transport.phase {
+            crate::TransportPhaseView::SelectingOrigin => {
+                return PanelText::instructed(
+                    "transport-map-line",
+                    "Choose a City or Government Base with Troops on the map.".into(),
+                );
+            }
+            crate::TransportPhaseView::SelectingDestination => {
+                let origin = transport
+                    .origin
+                    .as_deref()
+                    .and_then(|id| {
+                        view.spaces
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.as_str())
+                    })
+                    .unwrap_or("the selected origin");
+                return PanelText::instructed(
+                    "transport-map-line",
+                    format!("Transport from {origin}: choose any other space on the map."),
+                );
+            }
+            crate::TransportPhaseView::Used => {}
+        }
     }
     if let Some(garrison) = &view.garrison
         && view.removal.is_none()
@@ -1579,6 +1614,9 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
         {
             done.push(("train-civic-done".into(), outcome.summary(&space.name)));
+        }
+        if let Some(item) = transport_done_item(view) {
+            done.push(item);
         }
         text.done(done);
         return text;
@@ -2420,6 +2458,15 @@ pub(super) fn panel_subtitle(
     if view.subvert_open {
         return "Special Activity · gains Resources".into();
     }
+    if view.transport.as_ref().is_some_and(|t| {
+        matches!(
+            t.phase,
+            crate::TransportPhaseView::SelectingOrigin
+                | crate::TransportPhaseView::SelectingDestination
+        )
+    }) {
+        return "Special Activity · 0 Resources".into();
+    }
     if let Some(attack) = view.attack {
         let faction = attack.faction();
         let role = if view.eligibility.first == faction {
@@ -2712,6 +2759,18 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
+/// The committed Transport `DONE` entry shared by Government's four Operation panels,
+/// Finish briefings, and settled card-17 records (#553).
+pub(super) fn transport_done_item(view: &Observation) -> Option<(String, String)> {
+    let outcome = view.transport.as_ref()?.outcome.as_ref()?;
+    let from = view.spaces.iter().find(|s| s.id == outcome.origin)?;
+    let to = view.spaces.iter().find(|s| s.id == outcome.destination)?;
+    Some((
+        "transport-done".into(),
+        outcome.summary(&from.name, &to.name),
+    ))
+}
+
 /// The committed Garrison `DONE` entries shared by the decision panel and Finish briefing.
 pub(super) fn garrison_done_items(
     view: &Observation,
@@ -2754,6 +2813,9 @@ pub(super) fn garrison_done_items(
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
     {
         done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
+    }
+    if let Some(item) = transport_done_item(view) {
+        done.push(item);
     }
     done
 }
@@ -2810,6 +2872,9 @@ pub(super) fn sweep_done_items(
             ));
         }
     }
+    if let Some(item) = transport_done_item(view) {
+        done.push(item);
+    }
     done
 }
 
@@ -2833,6 +2898,15 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
     }
     if view.subvert_open {
         return "Directorio · Subvert".into();
+    }
+    if view.transport.as_ref().is_some_and(|t| {
+        matches!(
+            t.phase,
+            crate::TransportPhaseView::SelectingOrigin
+                | crate::TransportPhaseView::SelectingDestination
+        )
+    }) {
+        return "Government · Transport".into();
     }
     if let Some(march) = &view.march {
         let faction = march.faction();
@@ -3027,6 +3101,13 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
             crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE => {
                 (!choice.supported).then_some("NEED FUNDS")
             }
+            crate::game::transport::OPEN => {
+                (!choice.supported).then_some(if choice.remedies.is_empty() {
+                    "UNAVAILABLE"
+                } else {
+                    "NEED FUNDS"
+                })
+            }
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3046,6 +3127,13 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
                 }
             }
             crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
+            crate::game::transport::OPEN => {
+                (!choice.supported).then_some(if choice.remedies.is_empty() {
+                    "UNAVAILABLE"
+                } else {
+                    "NEED FUNDS"
+                })
+            }
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3069,6 +3157,12 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         };
         let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
             Some("WITH ATTACK")
+        } else if act == crate::game::transport::OPEN && !choice.supported {
+            Some(if choice.remedies.is_empty() {
+                "UNAVAILABLE"
+            } else {
+                "NEED FUNDS"
+            })
         } else {
             (!choice.supported).then_some("INSPECT")
         };

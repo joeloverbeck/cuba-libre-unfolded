@@ -648,11 +648,21 @@ impl Game {
         after
     }
 
+    pub(super) fn mark_assault_transport_committed(&mut self) {
+        if let Some(assault) = self.assault.as_mut()
+            && assault.paid.is_empty()
+        {
+            assault.side_effect_committed = true;
+        }
+    }
+
     /// Records Government's finished Assault in the box its role on the current card
-    /// gives an Operation without a Special Activity (R 2.3.4–5).
+    /// gives (R 2.3.4–5), with Transport when used (R 4.1, 4.2.1).
     fn record_assault(&mut self) {
-        let kind = self.sequence.operation_without_activity(Operation::Assault);
-        self.sequence.record(Faction::Government, kind);
+        if !self.record_with_transport(Operation::Assault) {
+            let kind = self.sequence.operation_without_activity(Operation::Assault);
+            self.sequence.record(Faction::Government, kind);
+        }
     }
 
     /// The status once Assault is finished and the Sequence of Play hands a decision to
@@ -818,14 +828,20 @@ impl Game {
         } else if owed {
             format!("Pay for a space on the map before finishing Assault ({NEEDS_A_SPACE_SOURCE}).")
         } else {
+            let mut parts: Vec<String> = assault
+                .paid
+                .iter()
+                .map(AssaultResolution::finished)
+                .collect();
+            if let Some(t) = self.transport_outcome() {
+                parts.push(t.summary(
+                    &self.space_named(&t.origin).name,
+                    &self.space_named(&t.destination).name,
+                ));
+            }
             format!(
                 "{}. Government has {} left.",
-                assault
-                    .paid
-                    .iter()
-                    .map(AssaultResolution::finished)
-                    .collect::<Vec<_>>()
-                    .join(". "),
+                parts.join(". "),
                 resources(balance),
             )
         };
@@ -891,17 +907,18 @@ impl Game {
         if unpaid && fundable {
             remove.remedies.push(TRANSFER_REMEDY.to_owned());
         }
-        let mut steps = vec![
-            finish,
-            self.offer(
-                "transfer",
-                "Resource transfer",
-                true,
-                TRANSFER_RULE,
-                Said::words("Government may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
-            ),
-            remove,
-        ];
+        let mut steps = vec![finish];
+        if let Some(transport) = self.transport_offer(limited, !owed) {
+            steps.push(transport);
+        }
+        steps.push(self.offer(
+            "transfer",
+            "Resource transfer",
+            true,
+            TRANSFER_RULE,
+            Said::words("Government may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
+        ));
+        steps.push(remove);
         if self.assault_may_go_back() {
             steps.push(self.assault_back_choice());
         }
@@ -940,6 +957,7 @@ impl Game {
     fn leave_assault(&mut self) {
         self.assault = None;
         self.transfer = None;
+        self.transport = None;
     }
 
     pub(crate) fn assault_payment_space(action: &str) -> Option<&str> {

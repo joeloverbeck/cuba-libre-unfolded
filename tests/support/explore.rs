@@ -166,6 +166,7 @@ pub fn action(choice: &Choice) -> Action {
         "rally:infiltrate" | "march:infiltrate" => "infiltrate",
         "directorio:subvert" => "subvert",
         "directorio:ambush" => "attack:ambush",
+        "government:transport" => "transport",
         other => other,
     };
     (choice.owner, name.into())
@@ -294,7 +295,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     }
     if let Some(sweep) = &view.sweep {
         return match choice.action() {
-            "remove" => true,
+            "remove" | "transport" => true,
             "transfer" => {
                 sweep.paid.is_some()
                     || sweep.destinations.is_empty()
@@ -326,7 +327,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     }
     if let Some(garrison) = &view.garrison {
         return match choice.action() {
-            "remove" => true,
+            "remove" | "transport" => true,
             "transfer" => {
                 garrison.paid.is_some()
                     || view
@@ -366,7 +367,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     }
     if let Some(train) = &view.train {
         return match choice.action() {
-            "remove" => true,
+            "remove" | "transport" => true,
             "transfer" => !train.paid.is_empty() || first_payable.is_some(),
             "train:place:troops:add"
             | "train:place:troops:remove"
@@ -465,7 +466,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         return false;
     }
     let paid = !view.assault_paid.is_empty();
-    choice.action() == "remove"
+    matches!(choice.action(), "remove" | "transport")
         || (choice.action() == "transfer" && (paid || first_payable.is_some()))
         || (choice.space().is_some()
             && (paid || first_payable.is_some_and(|first| first.id != choice.id)))

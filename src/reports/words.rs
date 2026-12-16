@@ -392,6 +392,18 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     format!("{} → Neutral.", crate::game::support_level(*level)),
                 ],
             )),
+            Item::Transport {
+                origin,
+                destination,
+                troops,
+            } => Some(article(
+                "Transport",
+                vec![format!(
+                    "Government moved {} {} from {origin} to {destination}.",
+                    troops,
+                    if *troops == 1 { "Troop" } else { "Troops" }
+                )],
+            )),
             Item::AttackPayment { space } => Some(article(format!("Attack in {space}"), vec![format!("{} paid 1 Resource.", faction.name())])),
             Item::AttackResolution { space, face, strength, activated } => {
                 let (title, outcome) = match face {

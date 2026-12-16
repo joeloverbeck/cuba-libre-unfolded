@@ -163,6 +163,13 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             vec!["directorio:rally".into()],
             vec!["directorio:march".into()],
         ],
+        // Government's Transport is chosen inside its Train, Garrison, Sweep or Assault (#553).
+        "Choose Train, Garrison, Sweep or Assault" => vec![
+            vec!["government:train".into()],
+            vec!["government:garrison".into()],
+            vec!["government:sweep".into()],
+            vec!["government:assault".into()],
+        ],
         "Plan a March group" => {
             let at = |game: &Game, prefix: &str| -> Vec<String> {
                 game.observe()

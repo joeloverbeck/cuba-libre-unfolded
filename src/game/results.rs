@@ -452,6 +452,11 @@ impl Game {
         if let Some(march) = march {
             items.extend(march.group_texts(&self.spaces));
         }
+        items.extend(
+            self.transport_commit_items(after, action)
+                .into_iter()
+                .map(|item| item.text),
+        );
         // Pieces placed: a kind whose number in a space grows, each face that grows.
         let mut placed = vec![];
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
@@ -459,6 +464,12 @@ impl Game {
                 for kind in KINDS {
                     if kind == Kind::Guerrilla
                         && march.is_some_and(|march| march.faction() == faction)
+                    {
+                        continue;
+                    }
+                    if faction == Faction::Government
+                        && kind == Kind::Troops
+                        && action.starts_with(transport::MOVE_PREFIX)
                     {
                         continue;
                     }

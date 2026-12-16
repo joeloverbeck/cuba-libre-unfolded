@@ -373,6 +373,41 @@ impl Game {
         self.garrison = Some(garrison);
     }
 
+    pub(super) fn update_garrison_after_transport(&mut self) {
+        let Some(mut garrison) = self.garrison.take() else {
+            return;
+        };
+        if garrison.paid.is_none() {
+            // Early Transport commits Garrison and clears stale uncommitted move plans.
+            garrison.moves.clear();
+            garrison.phase = GarrisonPhase::PlanningOrigin;
+            garrison.side_effect_committed = true;
+        } else if let GarrisonPhase::Activating {
+            ref mut pending_ecs,
+        } = garrison.phase
+        {
+            pending_ecs.retain(|ec_id| {
+                let space = self.space_named(ec_id);
+                govt_cubes(space) > 0
+                    && !guerrillas_by_faction(space, State::Underground).is_empty()
+            });
+            for space in &self.spaces {
+                if space.terrain == Terrain::EconomicCenter
+                    && !pending_ecs.iter().any(|id| id == &space.id)
+                    && !garrison.activations.iter().any(|a| a.space == space.id)
+                    && govt_cubes(space) > 0
+                    && !guerrillas_by_faction(space, State::Underground).is_empty()
+                {
+                    pending_ecs.push(space.id.clone());
+                }
+            }
+            if pending_ecs.is_empty() {
+                garrison.phase = GarrisonPhase::OptionalAssault;
+            }
+        }
+        self.garrison = Some(garrison);
+    }
+
     fn garrison_policy(&self) -> &'static str {
         if self.garrison_limited() {
             LIMITED_POLICY
@@ -385,10 +420,12 @@ impl Game {
         let mut after = self.clone();
         after.garrison = None;
         after.transfer = None;
-        let kind = after
-            .sequence
-            .operation_without_activity(Operation::Garrison);
-        after.sequence.record(FACTION, kind);
+        if !after.record_with_transport(Operation::Garrison) {
+            let kind = after
+                .sequence
+                .operation_without_activity(Operation::Garrison);
+            after.sequence.record(FACTION, kind);
+        }
         after
     }
 
@@ -811,6 +848,17 @@ impl Game {
             }
         }
 
+        // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Garrison)
+        if matches!(
+            garrison.phase,
+            GarrisonPhase::PlanningOrigin
+                | GarrisonPhase::Activating { .. }
+                | GarrisonPhase::OptionalAssault
+                | GarrisonPhase::AssaultDone
+        ) {
+            choices.extend(self.transport_offer(limited, garrison.paid.is_some()));
+        }
+
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(
             "transfer",
@@ -903,6 +951,12 @@ impl Game {
             } else {
                 summary.push("Decline optional Assault".into());
             }
+        }
+        if let Some(t) = self.transport_outcome() {
+            summary.push(t.summary(
+                &self.space_named(&t.origin).name,
+                &self.space_named(&t.destination).name,
+            ));
         }
         self.offer(
             FINISH,
@@ -1112,6 +1166,7 @@ impl Game {
             }
             self.garrison = None;
             self.transfer = None;
+            self.transport = None;
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1128,10 +1183,12 @@ impl Game {
             ) {
                 return Err("Finish Garrison is not available in this phase.".into());
             }
-            let kind = self
-                .sequence
-                .operation_without_activity(Operation::Garrison);
-            self.sequence.record(FACTION, kind);
+            if !self.record_with_transport(Operation::Garrison) {
+                let kind = self
+                    .sequence
+                    .operation_without_activity(Operation::Garrison);
+                self.sequence.record(FACTION, kind);
+            }
             self.garrison = None;
             self.transfer = None;
             return Ok(());

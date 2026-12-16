@@ -2054,6 +2054,8 @@ mod reader {
         /// Subvert (R 4.4.1): the Province, its level and Population, and Directorio's
         /// Resources before it.
         subvert: Option<(String, i8, u8, u8)>,
+        /// Transport (R 4.2.1): origin space name, destination space name, and Troop count.
+        transport: Option<(String, String, u8)>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -2224,6 +2226,21 @@ mod reader {
                             target.population,
                             seen.resources[Faction::Directorio.index()],
                         ));
+                    }
+                    ("transport", _)
+                        if let ["transport", "move", dest_id, n] = parts.as_slice() =>
+                    {
+                        let origin_id = seen
+                            .transport
+                            .as_ref()
+                            .and_then(|t| t.origin.as_deref())
+                            .unwrap();
+                        let origin = seen.spaces.iter().find(|s| s.id == origin_id).unwrap();
+                        let dest = seen.spaces.iter().find(|s| s.id == *dest_id).unwrap();
+                        let troops: u8 = n.parse().unwrap();
+                        done.at(&origin.name);
+                        done.at(&dest.name);
+                        done.transport = Some((origin.name.clone(), dest.name.clone(), troops));
                     }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
@@ -3118,6 +3135,8 @@ mod reader {
             && all().any(|a| a.starts_with("infiltrate:") && a != "infiltrate:cancel");
         let subverted = executor == Faction::Directorio
             && all().any(|a| a.starts_with("subvert:") && a != "subvert:cancel");
+        let transported =
+            executor == Faction::Government && all().any(|a| a.starts_with("transport:move:"));
         // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
         // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
         let card_17_first_event = card == 17
@@ -3158,6 +3177,9 @@ mod reader {
                 if card_17_after_first =>
             {
                 Some("Operation + Special Activity (local policy)")
+            }
+            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish" if transported => {
+                Some("Operation + Special Activity")
             }
             "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
             "directorio:terror:finish" if card_17_after_first => {
@@ -3496,6 +3518,9 @@ mod reader {
         }
         if let Some((space, ..)) = &done.subvert {
             due.push(format!("Subvert in {space}"));
+        }
+        if done.transport.is_some() {
+            due.push("Transport".into());
         }
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
@@ -3845,6 +3870,32 @@ mod reader {
                     ),
                     format!("{level} → Neutral."),
                 ],
+            );
+        }
+        if title == "Transport" {
+            let (origin, dest, troops) = done.transport.as_ref().ok_or("no committed Transport")?;
+            same("die", &article.die, &None)?;
+            let noun = if *troops == 1 { "Troop" } else { "Troops" };
+            position.add(
+                origin,
+                Faction::Government,
+                Kind::Troops,
+                State::Ordinary,
+                -i32::from(*troops),
+            );
+            position.add(
+                dest,
+                Faction::Government,
+                Kind::Troops,
+                State::Ordinary,
+                i32::from(*troops),
+            );
+            return same(
+                "Transport lines",
+                &article.lines,
+                &vec![format!(
+                    "Government moved {troops} {noun} from {origin} to {dest}."
+                )],
             );
         }
         let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");

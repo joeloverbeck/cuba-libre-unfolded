@@ -427,7 +427,7 @@ fn special_activities(faction: Faction) -> [SpecialActivity; 3] {
                 "Transport",
                 "R 4.2.1",
                 ANY_OPERATION,
-                "Moves up to 3 Troops from a City or Base to any 1 other space.",
+                "Before, during, or after Train, Garrison, Sweep or Assault: moves 1 to 3 Government Troops (never Police) from 1 City or Government Base to any 1 other space. Using Transport as 1st Eligible opens the Event to the 2nd Eligible faction.",
             ),
             (
                 "Air Strike",

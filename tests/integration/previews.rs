@@ -682,6 +682,8 @@ fn effect(choice: &Choice) -> bool {
         | ["garrison", "assault", _, _] => true,
         // Sweep (#552): planning is reversible until `sweep:commit` pays and moves Troops.
         ["sweep", "commit"] | ["sweep", "activate", _, _] => true,
+        // Transport (#553): origin selection is reversible until `transport:move` moves Troops.
+        ["transport", "move", _, _] => true,
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
         // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
@@ -732,6 +734,8 @@ fn operation_effect(choice: &Choice) -> bool {
         | ["garrison", "assault", _, _] => true,
         // Sweep (#552): planning is reversible until `sweep:commit` pays and moves Troops.
         ["sweep", "commit"] | ["sweep", "activate", _, _] => true,
+        // Transport (#553): origin selection is reversible until `transport:move` moves Troops.
+        ["transport", "move", _, _] => true,
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
@@ -994,6 +998,21 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         if view.removal.is_some()
                             && action.starts_with("remove:")
                             && action != "remove:havana:troops:1"
+                        {
+                            continue;
+                        }
+                    }
+                    // Transport (#553): follow one origin and one destination/count so the
+                    // first-effect BFS checks Transport's commit/reversibility without exploding.
+                    if view.transport.is_some() {
+                        let action = choice.action();
+                        if action.starts_with("transport:origin:")
+                            && action != "transport:origin:havana"
+                        {
+                            continue;
+                        }
+                        if action.starts_with("transport:move:")
+                            && action != "transport:move:sierra-maestra:2"
                         {
                             continue;
                         }

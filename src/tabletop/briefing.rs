@@ -138,6 +138,9 @@ fn operation_briefing(
 ) -> Briefing {
     let label = match option {
         opt if opt == finish_action || opt == crate::game::actions::BACK_TO_CHOICE => "OPTION",
+        crate::game::transport::OPEN
+        | crate::game::transport::CHANGE_ORIGIN
+        | crate::game::transport::CANCEL => "TRANSPORT",
         crate::game::actions::TRANSFER => "GIVER'S DECISION",
         crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => "VOLUNTARY REMOVAL",
         _ if view.transfer.is_some() => "GIVER'S DECISION",
@@ -221,6 +224,9 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         {
             done.push(outcome.summary(&space.name));
         }
+        if let Some((_, line)) = super::choice::transport_done_item(view) {
+            done.push(line);
+        }
     }
     operation_briefing(
         view,
@@ -237,7 +243,10 @@ fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefi
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
     // its space's popover previews it (#169).
-    let done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
+    let mut done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
+    if let Some((_, line)) = super::choice::transport_done_item(view) {
+        done.push(line);
+    }
     operation_briefing(
         view,
         option,

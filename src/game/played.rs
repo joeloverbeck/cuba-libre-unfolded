@@ -36,6 +36,8 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     // Directorio's card-17 roles: 1st Eligible, and 2nd Eligible after Kidnap (#523).
     let mut card_17_directorio = game.card_17_first_choices(Faction::Directorio);
     card_17_directorio.extend(game.directorio_choices(true));
+    let mut card_18 = Game::opening();
+    card_18.current_card = 18;
     let mut card_21 = Game::opening();
     card_21.current_card = 21;
     let mut card_22 = Game::opening();
@@ -54,14 +56,14 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
             17,
             game.card_17_first_choices(Faction::Syndicate),
         ),
-        (Faction::Government, 18, game.government_choices()),
+        (Faction::Government, 18, card_18.government_choices()),
         (Faction::Syndicate, 18, card_18_syndicate),
         (Faction::M26, 19, game.manifesto_choices()),
         (Faction::Directorio, 19, game.manifesto_directorio_choices()),
         (Faction::M26, 20, game.the_twelve_choices()),
         (Faction::Syndicate, 20, game.twelve_syndicate_choices()),
         (Faction::Government, 20, game.twelve_government_choices()),
-        (Faction::Government, 21, game.fangio_choices()),
+        (Faction::Government, 21, card_21.fangio_choices()),
         (Faction::Directorio, 21, card_21.fangio_directorio_choices()),
         (Faction::M26, 22, card_22.raul_choices()),
         (Faction::Syndicate, 22, card_22.syndicate_options(false)),
