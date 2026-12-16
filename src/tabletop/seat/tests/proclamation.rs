@@ -493,3 +493,40 @@ fn native_proclamation_opening_consumes_the_giver_confirmation() {
         assert_eq!(restored["table"]["transfer"], before["table"]["transfer"]);
     }
 }
+
+/// Covers non-ASCII typed text in the focused proclamation field directly, rather
+/// than through the shared seat, whose `TYPED_KEYS` holds only ASCII keys (#635).
+#[test]
+#[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer"]
+fn native_proclamation_field_keeps_non_ascii_typed_text() {
+    let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
+        .expect("Set CUBA_TEST_CARDS")
+        .into();
+    let directory = tempfile::tempdir().unwrap();
+    let save = directory.path().join("table.json");
+    let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
+    claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), 0);
+
+    let opened = open_composer(&mut seat, &mut app, 0);
+    assert_eq!(
+        opened["table"]["proclamation_composer"]["focus"],
+        "proclamation:field"
+    );
+
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)
+        .unwrap();
+    world.write_message(KeyboardInput {
+        key_code: KeyCode::KeyA,
+        logical_key: Key::Character("á".into()),
+        state: ButtonState::Pressed,
+        text: Some("á".into()),
+        repeat: false,
+        window,
+    });
+
+    let typed = ask(&mut seat, &mut app, json!({"op":"advance","steps":1}));
+    assert_eq!(typed["table"]["proclamation_composer"]["draft"], "á");
+}
