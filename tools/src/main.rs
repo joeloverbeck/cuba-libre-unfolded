@@ -85,3 +85,24 @@ fn main() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn top_level_usage_matches_subcommand_usage_lines() {
+        for (name, line) in [
+            ("surface-diff", surface_diff::USAGE_LINE),
+            ("native-table-diff", native_table_diff::USAGE_LINE),
+            ("prune-verification", prune_verification::USAGE_LINE),
+        ] {
+            assert!(
+                USAGE
+                    .lines()
+                    .any(|l| l.trim() == line || l.trim() == format!("Usage: {line}")),
+                "top-level USAGE in tools/src/main.rs drifted from {name}::{line}"
+            );
+        }
+    }
+}

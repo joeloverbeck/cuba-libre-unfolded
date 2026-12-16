@@ -17,7 +17,7 @@ use std::os::unix::fs::MetadataExt;
 pub const PASSING_SHARD_CEILING_BYTES: u64 = 100 * 1024 * 1024;
 pub const STEADY_STATE_CEILING_BYTES: u64 = 15 * 1024 * 1024 * 1024;
 const MAX_HANDOFF_SCAN_BYTES: u64 = 2 * 1024 * 1024;
-const USAGE: &str = "usage: cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]";
+pub const USAGE_LINE: &str = "cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]";
 
 #[derive(Clone)]
 pub enum ActiveServices {
@@ -102,6 +102,7 @@ struct ActionRow {
 }
 
 fn parse(args: &[String]) -> Result<Option<Options>> {
+    let usage = format!("usage: {USAGE_LINE}");
     let mut opts = Options::default();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -111,17 +112,23 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
             "--native-shards-only" => opts.native_shards_only = true,
             "--include-failed" => opts.include_failed = true,
             "--older-than-days" => {
-                let raw = iter.next().context(USAGE)?;
+                let raw = iter.next().context(usage.clone())?;
                 opts.older_than_days = raw.parse().with_context(|| {
                     format!("--older-than-days expects a non-negative integer, got '{raw}'")
                 })?;
             }
-            "--root" => opts.root = Some(PathBuf::from(iter.next().context(USAGE)?)),
-            "--shards-dir" => opts.shards_dir = Some(PathBuf::from(iter.next().context(USAGE)?)),
-            "--handoffs" => opts.handoffs = Some(PathBuf::from(iter.next().context(USAGE)?)),
-            "--repo" => opts.repo = PathBuf::from(iter.next().context(USAGE)?),
-            "--current-branch" => opts.current_branch = Some(iter.next().context(USAGE)?.clone()),
-            other => bail!("unknown argument '{other}'\n{USAGE}"),
+            "--root" => opts.root = Some(PathBuf::from(iter.next().context(usage.clone())?)),
+            "--shards-dir" => {
+                opts.shards_dir = Some(PathBuf::from(iter.next().context(usage.clone())?))
+            }
+            "--handoffs" => {
+                opts.handoffs = Some(PathBuf::from(iter.next().context(usage.clone())?))
+            }
+            "--repo" => opts.repo = PathBuf::from(iter.next().context(usage.clone())?),
+            "--current-branch" => {
+                opts.current_branch = Some(iter.next().context(usage.clone())?.clone())
+            }
+            other => bail!("unknown argument '{other}'\n{usage}"),
         }
     }
     if opts.native_shards_only && opts.include_failed {
@@ -913,7 +920,7 @@ pub fn run(args: &[String]) -> u8 {
     let opts = match parse(args) {
         Ok(Some(opts)) => opts,
         Ok(None) => {
-            println!("{USAGE}");
+            println!("usage: {USAGE_LINE}");
             return 0;
         }
         Err(err) => {

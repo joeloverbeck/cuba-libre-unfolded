@@ -663,9 +663,11 @@ impl Run {
     }
 }
 
+pub const USAGE_LINE: &str =
+    "cuba-dev native-table-diff RUN_A RUN_B --field NAME [--all-replies] [--list FILE]";
+
 fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)> {
-    let usage =
-        "usage: cuba-dev native-table-diff RUN_A RUN_B --field NAME [--all-replies] [--list FILE]";
+    let usage = format!("usage: {USAGE_LINE}");
     let [a, b, rest @ ..] = args else {
         bail!("{usage}");
     };
@@ -673,8 +675,8 @@ fn parse(args: &[String]) -> Result<(PathBuf, PathBuf, Options, Option<PathBuf>)
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
-            "--field" => field = Some(rest.next().context(usage)?.clone()),
-            "--list" => list = Some(PathBuf::from(rest.next().context(usage)?)),
+            "--field" => field = Some(rest.next().context(usage.clone())?.clone()),
+            "--list" => list = Some(PathBuf::from(rest.next().context(usage.clone())?)),
             "--all-replies" => all_replies = true,
             _ => bail!("{usage}"),
         }

@@ -13,6 +13,11 @@ for top in "$@"; do
     echo "native-composition: $top is not a directory" >&2
     exit 2
   fi
+  if [[ -z $(find "$top" -type f \( -name '*-request.json' -o -name '*-launch.stdout' \) -print -quit) ]] &&
+    [[ -n $(find "$top" -type f -name 'evidence.tar.zst' -print -quit) ]]; then
+    echo "native-composition: $top holds compacted evidence.tar.zst without unpacked records; rerun scripts/native-shards with --keep-captures or unpack shard-N/evidence.tar.zst first" >&2
+    exit 2
+  fi
 done
 ops=(settle observe key point activate capture advance)
 printf 'root\tlaunches\trequests'
