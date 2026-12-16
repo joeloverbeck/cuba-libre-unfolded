@@ -900,7 +900,7 @@ impl Game {
             }
             (false, false) => " and needs a Resource transfer to pay for a space.",
             (true, true) => {
-                ". Select one City or Province on the map (R 2.3.5); you may still use the Base exchange or Civic Action follow-up in that space."
+                ". Select one City or Province on the map (R 2.3.5); Government may still use the Base exchange or Civic Action follow-up in that space."
             }
             (true, false) => " and needs a Resource transfer to pay for its one space (R 2.3.5).",
         };

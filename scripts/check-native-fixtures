@@ -932,6 +932,12 @@ BASH
       CUBA_SHARD_FIXTURE_TOP="$sampler" \
       "${renderer[@]}" "$fixture/scripts/native-shards" "${args[@]}" > "$fixture/launch" 2>&1 || actual=$?
     run=$(sed -n 's/^Evidence //p' "$fixture/launch")
+    if [[ $case_name == serial ]] &&
+      ! grep -Fxq "Wait scripts/detached --wait $run" "$fixture/launch"; then
+      cat "$fixture/launch" >&2
+      echo 'native shards: launch output did not print Wait scripts/detached --wait <run>' >&2
+      return 1
+    fi
     if [[ $case_name == interrupted-admission ]]; then
       # Release admission after the service exits, even when the check fails.
       printf '\n' >&"$admission_gate"

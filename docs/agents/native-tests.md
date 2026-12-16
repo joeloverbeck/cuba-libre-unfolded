@@ -149,7 +149,7 @@ Point to the assertion or captured observation for each player-visible transitio
 
 Choose preceding actions that change a legal choice, carry a different menu into execution, or change the completed result's wording. For #544, 26July's Rally adds a Camagüey Attack target. Its Attack with Ambush leaves an Event offer in Directorio's opening menu and must still be credited as Attack when Directorio finishes.
 
-For an authored layout comparison, link the measured bounds and the native capture. Check each required fixed detail using the rendered pixels when the seat reports no bounds for it. The [paid Rally exchange regression](../../tests/native/card_advance.rs) checks the divider above the selected row this way.
+For an authored layout comparison, link the measured bounds and the native capture. Check each required fixed detail using the rendered pixels when the seat reports no bounds for it. The [paid Rally exchange regression](../../tests/native/card_advance.rs) checks the divider above the selected row this way. When capturing a new or changed space popover button variant, include a longest-named reachable space (such as an Economic Center or `camaguey-province`) alongside any route space so horizontal overflow and subtitle wrapping are visually checked.
 
 When the ticket promises an owner package, link the [complete packaged rehearsal](seat.md#native-owner-handoff) before review. Show the promised previews, a committed result and reopening of its isolated run copy when the route includes those steps. Verify that reopening preserves the package seed.
 
