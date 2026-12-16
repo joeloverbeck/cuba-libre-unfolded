@@ -80,14 +80,15 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
     let mut spaces = Vec::new();
     for item in items {
         let here: Vec<String> = match item {
-            Item::March { destinations, .. } | Item::GarrisonMoves { destinations, .. } => {
-                destinations.clone()
-            }
+            Item::March { destinations, .. }
+            | Item::GarrisonMoves { destinations, .. }
+            | Item::SweepMoves { destinations, .. } => destinations.clone(),
             Item::AttackPayment { space }
             | Item::Terror { space, .. }
             | Item::TrainPlace { space, .. }
             | Item::GarrisonActivate { space, .. }
             | Item::GarrisonAssault { space, .. }
+            | Item::SweepActivate { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::Rally {
@@ -161,6 +162,7 @@ pub(super) fn headline(
         Action::PaidRally => ("Rally", true),
         Action::Train => ("Train", true),
         Action::Garrison => ("Garrison", true),
+        Action::Sweep => ("Sweep", true),
         Action::Assault => ("Assault", true),
         Action::Construct => (construct, true),
     };
@@ -536,6 +538,38 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     )
                 )],
             )),
+            Item::SweepMoves {
+                paid,
+                balance,
+                moves,
+                destinations,
+            } => {
+                let mut lines = vec![pays(faction, *paid, *balance)];
+                if !destinations.is_empty() {
+                    lines.push(format!("Swept {}.", destinations.join(", ")));
+                }
+                if moves.is_empty() {
+                    lines.push("No Troops moved.".into());
+                } else {
+                    lines.extend(moves.iter().map(|m| format!("{m}.")));
+                }
+                Some(article("Sweep movement", lines))
+            }
+            Item::SweepActivate { space, activated } => {
+                let line = if activated.is_empty() {
+                    "Ignored all factions; no Guerrillas Activated.".into()
+                } else {
+                    format!(
+                        "Activated {}.",
+                        crate::game::garrison::faction_guerrilla_list(
+                            activated,
+                            "Guerrilla",
+                            "Guerrillas",
+                        )
+                    )
+                };
+                Some(article(format!("Activation in {space}"), vec![line]))
+            }
             Item::Assault {
                 removed, closed, ..
             } if removed.is_empty() && *closed == 0 => None,

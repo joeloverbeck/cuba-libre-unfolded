@@ -85,6 +85,20 @@ fn family(choice: &Choice) -> String {
         ["garrison", "assault", space, _] if choice.space() == Some(*space) => {
             Some("garrison:assault:<space>:<plan>")
         }
+        ["sweep", "dest", "add", space] if choice.space() == Some(*space) => {
+            Some("sweep:dest:add:<space>")
+        }
+        ["sweep", "dest", "remove", space] if choice.space() == Some(*space) => {
+            Some("sweep:dest:remove:<space>")
+        }
+        ["sweep", "move", space] if choice.space() == Some(*space) => Some("sweep:move:<space>"),
+        ["sweep", "origin", space] if choice.space() == Some(*space) => {
+            Some("sweep:origin:<space>")
+        }
+        ["sweep", "undo", _] => Some("sweep:undo:<group>"),
+        ["sweep", "activate", space, _] if choice.space() == Some(*space) => {
+            Some("sweep:activate:<space>:<plan>")
+        }
         _ => None,
     };
     if let Some(family) = march_family {
@@ -902,6 +916,46 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     visit_raul_construct_launder(&mut observe);
     visit_train(&mut observe);
     visit_garrison(&mut observe);
+    visit_sweep(&mut observe);
+}
+
+/// Played card 17 Government Sweep routes (#552): visits destination add/remove,
+/// adjacent Troop origin/quantity/cancel/undo, commit, Activation and Finish choice
+/// families and `observation.sweep`.
+fn visit_sweep(observe: &mut impl FnMut(&Game)) {
+    let mut limited = Game::opening_with_seed(19);
+    for action in [
+        "march",
+        "march:origin:oriente",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0",
+        "march:finish",
+        "directorio:pass",
+        "government:sweep",
+        "sweep:dest:add:camaguey-province",
+        "sweep:dest:remove:camaguey-province",
+        "sweep:dest:add:camaguey-province",
+        "sweep:move:camaguey-province",
+        "sweep:cancel-move",
+        "sweep:move:camaguey-province",
+        "sweep:origin:las-villas",
+        "sweep:quantity:troops:add",
+        "sweep:quantity:troops:remove",
+        "sweep:quantity:troops:add",
+        "sweep:plan-move",
+        "sweep:undo:0",
+        "sweep:move:camaguey-province",
+        "sweep:origin:las-villas",
+        "sweep:quantity:troops:add",
+        "sweep:quantity:troops:add",
+        "sweep:plan-move",
+        "sweep:commit",
+        "sweep:activate:camaguey-province:directorio=1",
+        "sweep:finish",
+    ] {
+        explore::choose(&mut limited, action);
+        observe(&limited);
+    }
 }
 
 /// Played card 17 Government Garrison routes (#551): visits multi-origin move planning,

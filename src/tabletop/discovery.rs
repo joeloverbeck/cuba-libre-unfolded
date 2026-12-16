@@ -360,6 +360,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 crate::ActiveOperation::PaidRally => "Rally",
                 crate::ActiveOperation::GovernmentTrain => "Train",
                 crate::ActiveOperation::GovernmentGarrison => "Garrison",
+                crate::ActiveOperation::GovernmentSweep => "Sweep",
                 crate::ActiveOperation::GovernmentAssault => "Assault",
                 crate::ActiveOperation::SyndicateConstruct => "Construct",
             };
@@ -424,6 +425,18 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                                     target.space, row.head, row.button
                                 ));
                             }
+                            if active == crate::ActiveOperation::GovernmentSweep
+                                && (row.head.contains("Train")
+                                    || row.head.contains("Garrison")
+                                    || row.button.as_deref().is_some_and(|b| {
+                                        b.contains("Train") || b.contains("Garrison")
+                                    }))
+                            {
+                                batch.violations.push(format!(
+                                    "{start} ({step}, GovernmentSweep, space {}): sibling op text leaked into popover ({:?}, {:?})",
+                                    target.space, row.head, row.button
+                                ));
+                            }
                             if active == crate::ActiveOperation::GovernmentAssault
                                 && (row.head.contains("Train")
                                     || row.button.as_deref().is_some_and(|b| b.contains("Train")))
@@ -485,6 +498,16 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         {
                             batch.violations.push(format!(
                                 "{start} ({step}, GovernmentGarrison, option `{}`): Train text leaked into briefing ({:?})",
+                                option.action(),
+                                content.title
+                            ));
+                        }
+                        if active == crate::ActiveOperation::GovernmentSweep
+                            && option.action() != "back-to-choice"
+                            && (mentions("Train") || mentions("Garrison"))
+                        {
+                            batch.violations.push(format!(
+                                "{start} ({step}, GovernmentSweep, option `{}`): sibling op text leaked into briefing ({:?})",
                                 option.action(),
                                 content.title
                             ));

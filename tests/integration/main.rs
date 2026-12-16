@@ -49,6 +49,7 @@ mod card_17_rally;
 mod card_17_seats;
 mod card_17_shaded;
 mod card_17_subvert;
+mod card_17_sweep;
 mod card_17_terror;
 mod card_17_train;
 mod card_17_unshaded;

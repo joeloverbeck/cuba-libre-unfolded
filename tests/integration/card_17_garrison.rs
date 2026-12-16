@@ -267,7 +267,9 @@ fn first_eligible_full_garrison_multi_destination_control_change_finish_and_synd
         .find(|c| c.action() == "back-to-choice")
         .unwrap();
     assert!(
-        open_back.explanation.contains("Train, Garrison or Assault"),
+        open_back
+            .explanation
+            .contains("Train, Garrison, Sweep or Assault"),
         "Full Garrison Back must not call Full options Limited: {}",
         open_back.explanation
     );

@@ -1082,7 +1082,7 @@ fn native_card_17_passes_wake_faction_seats_reopen_and_settle_at_4k() {
             ("6:event:shaded", true),
             ("6:government:train", true),
             ("6:government:garrison", true),
-            ("6:government:sweep", false),
+            ("6:government:sweep", true),
             ("6:government:assault", true),
         ]
     );

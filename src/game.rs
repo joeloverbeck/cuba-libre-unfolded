@@ -31,6 +31,7 @@ mod raul;
 mod results;
 mod said;
 mod sequence;
+pub(crate) mod sweep;
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
@@ -76,6 +77,7 @@ pub use results::{CARD_17_RALLY_BOX, CARD_20_CONSTRUCT_BOX, ResultItem, next_car
 pub use said::{Gist, Lead, Note, NoteKind, Said};
 pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, rally_recorded};
 use sequence::{EventEligibility, Sequence};
+pub use sweep::{SweepActivation, SweepMove, SweepPhaseView, SweepPlanning, SweepView};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 pub use train::{
@@ -711,6 +713,7 @@ pub enum EligibilityReason {
     ExecutedEvent,
     ExecutedTrain,
     ExecutedGarrison,
+    ExecutedSweep,
     ExecutedAssault,
     ExecutedConstruct,
     ExecutedRally,
@@ -727,6 +730,7 @@ impl EligibilityReason {
             Self::ExecutedEvent => "executed the Event",
             Self::ExecutedTrain => "executed Train",
             Self::ExecutedGarrison => "executed Garrison",
+            Self::ExecutedSweep => "executed Sweep",
             Self::ExecutedAssault => "executed Assault",
             Self::ExecutedConstruct => "executed Construct",
             Self::ExecutedRally => "executed Rally",
@@ -907,6 +911,8 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     garrison: Option<garrison::Garrison>,
     #[serde(deserialize_with = "Option::deserialize")]
+    sweep: Option<sweep::Sweep>,
+    #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1058,6 +1064,9 @@ pub enum Bound {
     TrainPayment { limited: bool },
     /// The Resources Government keeps for the Garrison payment that a removal committed.
     GarrisonPayment { limited: bool },
+    /// The Resources Government keeps for the Sweep payment that a removal committed:
+    /// a Limited Sweep's one space or an ordinary Sweep's first space.
+    SweepPayment { limited: bool },
     /// The Resources Government keeps for the Assault payment that a removal
     /// committed: a Limited Assault's one space or an ordinary one's first.
     AssaultPayment { limited: bool },
@@ -1082,6 +1091,7 @@ impl From<Bound> for &'static str {
             Bound::MarchPayment => "MarchPayment",
             Bound::TrainPayment { .. } => "TrainPayment",
             Bound::GarrisonPayment { .. } => "GarrisonPayment",
+            Bound::SweepPayment { .. } => "SweepPayment",
             Bound::AssaultPayment { .. } => "AssaultPayment",
             Bound::TerrorPayment => "TerrorPayment",
             Bound::ProfitConstruct => "ProfitConstruct",
@@ -1132,6 +1142,7 @@ impl TransferTerms {
             | Bound::MarchPayment
             | Bound::TrainPayment { .. }
             | Bound::GarrisonPayment { .. }
+            | Bound::SweepPayment { .. }
             | Bound::AssaultPayment { .. }
             | Bound::TerrorPayment
             | Bound::ProfitConstruct
@@ -1208,6 +1219,18 @@ impl TransferTerms {
                 };
                 return Some(format!(
                     "{amount} is more than {}. A removal committed this {operation}, which needs {} total. Pay first to give more ({policy}).",
+                    self.limit,
+                    resources(self.reserved),
+                ));
+            }
+            Bound::SweepPayment { limited } => {
+                let (operation, space, policy) = if limited {
+                    ("Limited Sweep", "its one space", sweep::LIMITED_POLICY)
+                } else {
+                    ("Sweep", "its first space", ORDINARY_POLICY)
+                };
+                return Some(format!(
+                    "{amount} is more than {}. A removal committed this {operation}, which needs {} for {space}. Pay first to give more ({policy}).",
                     self.limit,
                     resources(self.reserved),
                 ));
@@ -1332,6 +1355,9 @@ pub struct Observation {
     /// Open Government Garrison Operation state (R 3.2.2), present only while Garrison is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub garrison: Option<GarrisonView>,
+    /// Open Government Sweep Operation state (R 3.2.3), present only while Sweep is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<SweepView>,
     /// Paid Construct spaces in order, with the Casino action that each payment resolved.
     pub construct_paid: Vec<ConstructResolution>,
     /// The Sequence of Play box Construct's Finish records, while Construct is open.
@@ -1413,6 +1439,7 @@ pub(crate) enum ActiveOperation {
     DirectorioTerror,
     GovernmentTrain,
     GovernmentGarrison,
+    GovernmentSweep,
     GovernmentAssault,
     SyndicateConstruct,
 }
@@ -2179,6 +2206,7 @@ impl Game {
             directorio_terror: None,
             train: None,
             garrison: None,
+            sweep: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2457,6 +2485,10 @@ impl Game {
                     "Government executes Limited Garrison"
                 }
                 _ if self.garrison_open() => "Government executes Garrison",
+                _ if self.sweep_open() && self.sweep_limited() => {
+                    "Government executes Limited Sweep"
+                }
+                _ if self.sweep_open() => "Government executes Sweep",
                 _ if self.assault_open() => "Government executes Assault",
                 _ if self.march.is_some() && self.march_limited() => {
                     "Limited March · one destination"
@@ -2558,6 +2590,7 @@ impl Game {
             },
             train: self.train_view(),
             garrison: self.garrison_view(),
+            sweep: self.sweep_view(),
             construct_paid: if !matches!(current_card, 17 | 18 | 20 | 22) {
                 vec![]
             } else {
@@ -2598,6 +2631,8 @@ impl Game {
                 self.train_committed()
             } else if self.garrison_open() {
                 self.garrison_committed()
+            } else if self.sweep_open() {
+                self.sweep_committed()
             } else if self.assault_open() {
                 self.assault_committed()
             } else if let Some(attack) = self.attack {
@@ -2684,6 +2719,8 @@ impl Game {
                     self.train_reason(space, &here)
                 } else if self.garrison_open() {
                     self.garrison_reason(space, &here)
+                } else if self.sweep_open() {
+                    self.sweep_reason(space, &here)
                 } else if self.assault.is_some() {
                     self.assault_reason(space, &here)
                 } else if let Some(EventProgress::Rally(free_rally)) = &self.event {
@@ -2809,6 +2846,7 @@ impl Game {
                     || self.directorio_terror.is_some()
                     || self.train_open()
                     || self.garrison_open()
+                    || self.sweep_open()
                     || self.assault_open()
                     || self.construct_is_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
@@ -2900,6 +2938,7 @@ impl Game {
             || self.sequence.actions().is_empty()
             || self.train_open()
             || self.garrison_open()
+            || self.sweep_open()
             || self.assault_open()
             || self.construct_is_open()
         {
@@ -3017,6 +3056,9 @@ impl Game {
                 || action == garrison::FINISH
                 || action.starts_with(garrison::ACTIVATE_PREFIX)
                 || action.starts_with(garrison::ASSAULT_PREFIX)
+                || action == sweep::COMMIT
+                || action == sweep::FINISH
+                || action.starts_with(sweep::ACTIVATE_PREFIX)
                 || self.train_select_commits_immediately(action)
                 || Self::base_mix_commits_immediately(action)
                 || action.starts_with(train::CIVIC_SPACE_PREFIX)
@@ -3064,6 +3106,7 @@ impl Game {
             None
         };
         let garrison_moving = action == garrison::COMMIT_MOVES;
+        let sweep_moving = action == sweep::COMMIT;
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             if before == now {
@@ -3089,6 +3132,9 @@ impl Game {
                             && f == Faction::Government
                             && matches!(kind, Kind::Troops | Kind::Police)
                         {
+                            continue;
+                        }
+                        if sweep_moving && f == Faction::Government && kind == Kind::Troops {
                             continue;
                         }
                         let count = |space: &Space, state: Option<State>| -> u8 {
@@ -3292,6 +3338,8 @@ impl Game {
                     | train::FINISH
                     | garrison::COMMIT_MOVES
                     | garrison::FINISH
+                    | sweep::COMMIT
+                    | sweep::FINISH
                     | "event:shaded"
                     | "resolve-shaded"
                     | construct::FINISH
@@ -3304,6 +3352,7 @@ impl Game {
             || action.starts_with(train::CIVIC_SPACE_PREFIX)
             || action.starts_with(garrison::ACTIVATE_PREFIX)
             || action.starts_with(garrison::ASSAULT_PREFIX)
+            || action.starts_with(sweep::ACTIVATE_PREFIX)
             || Self::assault_payment_space(action).is_some()
     }
 
@@ -3415,6 +3464,8 @@ impl Game {
             notes.extend(train);
         } else if let Some(garrison) = self.garrison_notes(after, action) {
             notes.extend(garrison);
+        } else if let Some(sweep) = self.sweep_notes(after, action) {
+            notes.extend(sweep);
         } else if let Some(assault) = self.assault_notes(after, action) {
             notes.extend(assault);
         } else if self.current_card == 21 {
@@ -3678,6 +3729,9 @@ impl Game {
             return Some(Faction::Government);
         }
         if self.garrison_open() {
+            return Some(Faction::Government);
+        }
+        if self.sweep_open() {
             return Some(Faction::Government);
         }
         if self.assault_open() {
@@ -4089,7 +4143,7 @@ impl Game {
             giver
         } else if self.directorio_terror.is_some() {
             self.assassination_owner().unwrap_or(Faction::Directorio)
-        } else if self.train_open() || self.garrison_open() {
+        } else if self.train_open() || self.garrison_open() || self.sweep_open() {
             Faction::Government
         } else if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             rally.faction
@@ -4539,6 +4593,7 @@ impl Game {
                 .government_first_operations_and_activities(
                     self.train_opening(false),
                     self.garrison_opening(false),
+                    self.sweep_opening(false),
                     self.assault_opening(),
                 )
                 .into(),
@@ -5013,6 +5068,7 @@ impl Game {
         for (action, full, limited) in [
             (train::OPEN, "Train", "Limited Train"),
             (garrison::OPEN, "Garrison", "Limited Garrison"),
+            (sweep::OPEN, "Sweep", "Limited Sweep"),
             (assault::OPEN, "Assault", "Limited Assault"),
             (construct::LIMITED, "Limited Construct", "Limited Construct"),
             (paid_rally::LIMITED, "Limited Rally", "Limited Rally"),
@@ -5124,6 +5180,9 @@ impl Game {
         }
         if self.garrison_open() {
             return self.garrison_choices();
+        }
+        if self.sweep_open() {
+            return self.sweep_choices();
         }
         if self.assault_open() {
             return self.assault_choices();
@@ -5374,13 +5433,17 @@ impl Game {
                     "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
                 )
             },
-            limited(
-                "government:sweep",
-                "Sweep · Limited Operation",
-                "R 2.3.5, 3.2.3",
-                "per space",
-                "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
-            ),
+            if self.current_card == 17 {
+                self.sweep_opening(true)
+            } else {
+                limited(
+                    "government:sweep",
+                    "Sweep · Limited Operation",
+                    "R 2.3.5, 3.2.3",
+                    "per space",
+                    "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
+                )
+            },
             self.assault_opening(),
         ]
     }
@@ -5389,6 +5452,7 @@ impl Game {
         &self,
         train: Choice,
         garrison: Choice,
+        sweep: Choice,
         assault: Choice,
     ) -> [Choice; 7] {
         let balance = self.resources[Faction::Government.index()];
@@ -5413,12 +5477,7 @@ impl Game {
         [
             train,
             garrison,
-            self.government_operation_inspection(
-                "government:sweep",
-                "Sweep · Operation",
-                "R 3.2.3",
-                "per space",
-            ),
+            sweep,
             assault,
             activity(
                 "government:transport",
@@ -5479,13 +5538,21 @@ impl Game {
             "R 3.2.2",
             "total",
         );
+        let sweep = self.government_operation_inspection(
+            "government:sweep",
+            "Sweep · Operation",
+            "R 3.2.3",
+            "per space",
+        );
         let assault = self.government_operation_inspection(
             "government:assault",
             "Assault · Operation",
             "R 3.2.4",
             "per space",
         );
-        choices.extend(self.government_first_operations_and_activities(train, garrison, assault));
+        choices.extend(
+            self.government_first_operations_and_activities(train, garrison, sweep, assault),
+        );
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
@@ -5525,9 +5592,16 @@ impl Game {
             "R 3.2.2",
             "total",
         );
+        let sweep = self.government_operation_inspection(
+            "government:sweep",
+            "Sweep · Operation",
+            "R 3.2.3",
+            "per space",
+        );
         choices.extend(self.government_first_operations_and_activities(
             train,
             garrison,
+            sweep,
             self.assault_opening(),
         ));
         choices
@@ -5954,6 +6028,11 @@ impl Game {
                         back.label = "Government withdraws · back to action choice".into();
                         choices.push(back);
                     }
+                    Some(ActiveOperation::GovernmentSweep) if self.sweep_may_go_back() => {
+                        let mut back = self.sweep_back_choice();
+                        back.label = "Government withdraws · back to action choice".into();
+                        choices.push(back);
+                    }
                     Some(ActiveOperation::PaidRally) => {
                         if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
                             choices.push(self.paid_rally_withdrawal(rally));
@@ -5966,7 +6045,8 @@ impl Game {
                         | ActiveOperation::SyndicateConstruct
                         | ActiveOperation::GovernmentAssault
                         | ActiveOperation::GovernmentTrain
-                        | ActiveOperation::GovernmentGarrison,
+                        | ActiveOperation::GovernmentGarrison
+                        | ActiveOperation::GovernmentSweep,
                     )
                     | None => {}
                 }
@@ -6590,6 +6670,8 @@ impl Game {
             _ if self.train_open() => return self.apply_train(action, next_revision),
             garrison::OPEN => return self.apply_garrison(action, next_revision),
             _ if self.garrison_open() => return self.apply_garrison(action, next_revision),
+            sweep::OPEN => return self.apply_sweep(action, next_revision),
+            _ if self.sweep_open() => return self.apply_sweep(action, next_revision),
             "march" => self.march = Some(March::open(Faction::M26)),
             "directorio:march" => self.march = Some(March::open(Faction::Directorio)),
             directorio_terror::OPEN => self.directorio_terror = Some(Default::default()),
@@ -6715,6 +6797,7 @@ impl Game {
                 self.mark_assault_side_effect();
                 self.mark_train_side_effect();
                 self.update_garrison_after_removal();
+                self.update_sweep_after_removal();
             }
             return Ok(());
         }
@@ -6866,6 +6949,9 @@ impl Game {
         if self.garrison_open() {
             return Some(ActiveOperation::GovernmentGarrison);
         }
+        if self.sweep_open() {
+            return Some(ActiveOperation::GovernmentSweep);
+        }
         if self.assault_open() {
             return Some(ActiveOperation::GovernmentAssault);
         }
@@ -6911,6 +6997,7 @@ impl Game {
             Some(ActiveOperation::GovernmentAssault) => self.assault_may_go_back(),
             Some(ActiveOperation::GovernmentTrain) => self.train_may_go_back(),
             Some(ActiveOperation::GovernmentGarrison) => self.garrison_may_go_back(),
+            Some(ActiveOperation::GovernmentSweep) => self.sweep_may_go_back(),
             Some(ActiveOperation::PaidRally) => self
                 .paid_rally
                 .as_ref()
@@ -7000,6 +7087,16 @@ impl Game {
                 self.coin_cost(),
                 Bound::GarrisonPayment {
                     limited: self.garrison_limited(),
+                },
+            )
+        } else if giver == Faction::Government
+            && self.sweep_payment_owed()
+            && self.sweep_committed()
+        {
+            (
+                self.coin_cost(),
+                Bound::SweepPayment {
+                    limited: self.sweep_limited(),
                 },
             )
         } else if giver == Faction::Government

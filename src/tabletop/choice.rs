@@ -407,7 +407,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
-                act if act.starts_with("march:undo:") || act.starts_with("garrison:undo:") => {
+                act if act.starts_with("march:undo:")
+                    || act.starts_with("garrison:undo:")
+                    || act.starts_with("sweep:undo:") =>
+                {
                     "Remove plan".into()
                 }
                 _ => c.label.clone(),
@@ -452,6 +455,24 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
             } else if view.garrison.is_some() {
                 if matches!(c.action(), "garrison:commit-moves" | "remove") {
+                    c.remedies
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "Not enough Resources".into())
+                } else {
+                    "Inspection only".into()
+                }
+            } else if view.sweep.is_some() {
+                if c.action() == "sweep:commit" {
+                    if view.sweep.as_ref().is_some_and(|s| s.destinations.is_empty()) {
+                        "Select a space first".into()
+                    } else {
+                        c.remedies
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| "Not enough Resources".into())
+                    }
+                } else if c.action() == "remove" {
                     c.remedies
                         .first()
                         .cloned()
@@ -825,6 +846,7 @@ fn card_17_compact_rows(view: &Observation) -> bool {
             || view.directorio_terror.is_some()
             || view.train.is_some()
             || view.garrison.is_some()
+            || view.sweep.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -843,15 +865,17 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
 }
 
 fn undo_plan_lines(choice: &Choice) -> Option<Vec<String>> {
-    (choice.action().starts_with("march:undo:") || choice.action().starts_with("garrison:undo:"))
-        .then(|| {
-            Column {
-                size: fig::LABEL_SIZE,
-                width: fig::ROW_W - 2. * fig::LABEL[0],
-                naming: Naming::Names,
-            }
-            .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
-        })
+    (choice.action().starts_with("march:undo:")
+        || choice.action().starts_with("garrison:undo:")
+        || choice.action().starts_with("sweep:undo:"))
+    .then(|| {
+        Column {
+            size: fig::LABEL_SIZE,
+            width: fig::ROW_W - 2. * fig::LABEL[0],
+            naming: Naming::Names,
+        }
+        .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
+    })
 }
 
 fn row_height(lines: Option<&[String]>) -> f32 {
@@ -1333,6 +1357,102 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         };
         let mut text = PanelText::instructed("garrison-map-line", instructions);
         text.done(garrison_done_items(view, garrison));
+        return text;
+    }
+    if let Some(sweep) = &view.sweep
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        use crate::SweepPhaseView;
+        let space_name = |id: Option<&str>| -> Option<&str> {
+            id.and_then(|id| {
+                view.spaces
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.name.as_str())
+            })
+        };
+        let instructions: String = match sweep.phase {
+            SweepPhaseView::Planning => {
+                let back_open = view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == crate::game::sweep::BACK && c.supported);
+                let multi_dest = sweep.destinations.len() > 1;
+                if sweep.destinations.is_empty() {
+                    "Click a City or Province on the map to select a Sweep destination.".into()
+                } else if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == crate::game::sweep::COMMIT && c.supported)
+                {
+                    let can_add_more = view.choices.iter().any(|c| {
+                        c.action().starts_with(crate::game::sweep::DEST_ADD_PREFIX) && c.supported
+                    });
+                    if can_add_more {
+                        "Select more spaces or move adjacent Troops on the map, or commit & pay."
+                            .into()
+                    } else {
+                        "Move adjacent Troops on the map, or commit & pay.".into()
+                    }
+                } else if view.choices.iter().any(|c| {
+                    c.action() == crate::game::sweep::COMMIT
+                        && c.remedies
+                            .iter()
+                            .any(|r| r == "Request a Resource transfer")
+                }) {
+                    match (multi_dest, back_open) {
+                        (true, true) => {
+                            "Request a Resource transfer, remove a destination, or go back.".into()
+                        }
+                        (true, false) => {
+                            "Request a Resource transfer or remove a destination.".into()
+                        }
+                        (false, true) => "Request a Resource transfer or go back.".into(),
+                        (false, false) => "Request a Resource transfer.".into(),
+                    }
+                } else {
+                    match (multi_dest, back_open) {
+                        (true, true) => {
+                            "Not enough Resources for the selected spaces. Remove a space or go back."
+                                .into()
+                        }
+                        (true, false) => {
+                            "Not enough Resources for the selected spaces. Remove a destination."
+                                .into()
+                        }
+                        (false, true) => {
+                            "Not enough Resources for this space. Go back to the action choice."
+                                .into()
+                        }
+                        (false, false) => "Not enough Resources for this space.".into(),
+                    }
+                }
+            }
+            SweepPhaseView::PlanningOrigin => match space_name(sweep.destination.as_deref()) {
+                Some(name) => {
+                    format!("Choose an adjacent space on the map to move Troops into {name}.")
+                }
+                None => "Choose an adjacent space on the map to move Troops.".into(),
+            },
+            SweepPhaseView::PlanningQuantity => match &sweep.planning {
+                Some(plan) => {
+                    let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
+                    let to =
+                        space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
+                    format!("Choose Troops to move from {from} to {to}, then plan or cancel.")
+                }
+                None => "Choose Troops to move, then plan or cancel.".into(),
+            },
+            SweepPhaseView::Activating => {
+                "Choose a selected space on the map to Activate Underground Guerrillas.".into()
+            }
+            SweepPhaseView::Done => {
+                "Sweep complete. Finish Sweep to record Government's action.".into()
+            }
+        };
+        let mut text = PanelText::instructed("sweep-map-line", instructions);
+        text.done(sweep_done_items(view, sweep));
         return text;
     }
     if let Some(train) = &view.train
@@ -2632,6 +2752,61 @@ pub(super) fn garrison_done_items(
     done
 }
 
+/// The committed Sweep `DONE` entries shared by the decision panel and Finish briefing.
+pub(super) fn sweep_done_items(
+    view: &Observation,
+    sweep: &crate::SweepView,
+) -> Vec<(String, String)> {
+    let mut done: Vec<(String, String)> = vec![];
+    if let Some(paid) = sweep.paid {
+        let dest_names: Vec<&str> = sweep
+            .destinations
+            .iter()
+            .filter_map(|id| {
+                view.spaces
+                    .iter()
+                    .find(|s| s.id == *id)
+                    .map(|s| s.name.as_str())
+            })
+            .collect();
+        if sweep.moves.is_empty() {
+            done.push((
+                "sweep-paid".into(),
+                format!(
+                    "Paid {} ({}) · moved 0 Troops",
+                    resources(paid),
+                    dest_names.join(", ")
+                ),
+            ));
+        } else {
+            done.push((
+                "sweep-paid".into(),
+                format!("Paid {} ({})", resources(paid), dest_names.join(", ")),
+            ));
+            for (index, group) in sweep.moves.iter().enumerate() {
+                if let (Some(from), Some(to)) = (
+                    view.spaces.iter().find(|s| s.id == group.origin),
+                    view.spaces.iter().find(|s| s.id == group.destination),
+                ) {
+                    done.push((
+                        format!("sweep-move:{index}"),
+                        group.summary(&from.name, &to.name),
+                    ));
+                }
+            }
+        }
+    }
+    for act in &sweep.activations {
+        if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
+            done.push((
+                format!("sweep-activate:{}", space.id),
+                act.summary(&space.name),
+            ));
+        }
+    }
+    done
+}
+
 /// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
 /// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
 /// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
@@ -2741,6 +2916,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             "Government · {}",
             operation_heading(view, Faction::Government, "Garrison")
         ),
+        _ if view.sweep.is_some() => format!(
+            "Government · {}",
+            operation_heading(view, Faction::Government, "Sweep")
+        ),
         _ if view.government_assaults() => format!(
             "Government · {}",
             operation_heading(view, Faction::Government, "Assault")
@@ -2840,6 +3019,25 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
     } else if view.garrison.is_some() {
         let status = match act {
             "garrison:commit-moves" | "remove" => (!choice.supported).then_some("NEED FUNDS"),
+            _ => (!choice.supported).then_some("INSPECT"),
+        };
+        (choice.label.as_str(), status)
+    } else if view.sweep.is_some() {
+        let status = match act {
+            "sweep:commit" => {
+                if choice.supported {
+                    None
+                } else if view
+                    .sweep
+                    .as_ref()
+                    .is_some_and(|s| s.destinations.is_empty())
+                {
+                    Some("SELECT")
+                } else {
+                    Some("NEED FUNDS")
+                }
+            }
+            "remove" => (!choice.supported).then_some("NEED FUNDS"),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -7360,5 +7558,175 @@ mod tests {
         let short_view = short.observe();
         assert_eq!(short_view.resources[Faction::Government.index()], 1);
         check_view("Garrison PlanningOrigin (unfunded NEED FUNDS)", &short_view);
+    }
+
+    #[test]
+    fn sweep_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
+        let check_view = |label: &str, view: &Observation| {
+            let violations = check_panel_row_and_commit_fit(view);
+            assert!(
+                violations.is_empty(),
+                "{label} panel fit violations:\n{}",
+                violations.join("\n")
+            );
+        };
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:sweep",
+        ] {
+            game.apply(action).unwrap();
+        }
+        check_view("Sweep Planning (empty SELECT)", &game.observe());
+
+        game.apply("sweep:dest:add:camaguey-province").unwrap();
+        check_view("Sweep Planning (1 destination)", &game.observe());
+
+        game.apply("sweep:move:camaguey-province").unwrap();
+        check_view("Sweep PlanningOrigin", &game.observe());
+
+        game.apply("sweep:origin:las-villas").unwrap();
+        check_view("Sweep PlanningQuantity (0 Troops)", &game.observe());
+
+        game.apply("sweep:quantity:troops:add").unwrap();
+        game.apply("sweep:quantity:troops:add").unwrap();
+        check_view("Sweep PlanningQuantity (2 Troops)", &game.observe());
+
+        game.apply("sweep:plan-move").unwrap();
+        check_view("Sweep Planning (1 planned move)", &game.observe());
+
+        game.apply("sweep:commit").unwrap();
+        check_view("Sweep Activating", &game.observe());
+
+        game.apply("sweep:activate:camaguey-province:directorio=1")
+            .unwrap();
+        check_view("Sweep Done", &game.observe());
+
+        // Unfunded Sweep (`NEED FUNDS` pill on commit and prepayment removal), checking both
+        // Back-open (1-destination and 2-destination) and Back-closed (after prepayment removal)
+        // instruction lines and commit explanations.
+        let mut short = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:sweep",
+            "sweep:dest:add:havana",
+            "transfer",
+            "give:3:5",
+        ] {
+            short.apply(action).unwrap();
+        }
+        let short_view = short.observe();
+        assert_eq!(short_view.resources[Faction::Government.index()], 1);
+        let short_lines = panel_lines(&short_view);
+        assert!(
+            short_lines
+                .lines
+                .iter()
+                .any(|line| line.words == "Request a Resource transfer or go back."),
+            "{short_lines:?}"
+        );
+        let short_commit = short_view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::sweep::COMMIT)
+            .unwrap();
+        assert!(
+            short_commit
+                .explanation
+                .ends_with("Request Resources or go back."),
+            "{}",
+            short_commit.explanation
+        );
+        check_view("Sweep Planning (unfunded 1-dest, Back open)", &short_view);
+
+        // Two destinations above a 2-Resource balance: Back open first, then closed by prepayment removal.
+        let mut two = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:sweep",
+            "transfer",
+            "give:3:4",
+            "sweep:dest:add:havana",
+            "sweep:dest:add:santiago",
+        ] {
+            two.apply(action).unwrap();
+        }
+        let open_back_view = two.observe();
+        let open_back_lines = panel_lines(&open_back_view);
+        assert!(
+            open_back_lines.lines.iter().any(|line| line.words
+                == "Request a Resource transfer, remove a destination, or go back."),
+            "{open_back_lines:?}"
+        );
+        let open_commit = open_back_view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::sweep::COMMIT)
+            .unwrap();
+        assert!(
+            open_commit
+                .explanation
+                .ends_with("Request Resources, remove a destination, or go back."),
+            "{}",
+            open_commit.explanation
+        );
+        check_view(
+            "Sweep Planning (unfunded 2-dest, Back open)",
+            &open_back_view,
+        );
+
+        for action in [
+            "remove",
+            "remove:havana:troops:1",
+            "done-removal",
+            "sweep:dest:add:havana",
+            "sweep:dest:add:santiago",
+        ] {
+            two.apply(action).unwrap();
+        }
+        let closed_back_view = two.observe();
+        let closed_back_lines = panel_lines(&closed_back_view);
+        assert!(
+            closed_back_lines
+                .lines
+                .iter()
+                .any(|line| line.words == "Request a Resource transfer or remove a destination."),
+            "{closed_back_lines:?}"
+        );
+        assert!(
+            !closed_back_lines
+                .lines
+                .iter()
+                .any(|line| line.words.contains("go back")),
+            "{closed_back_lines:?}"
+        );
+        let closed_commit = closed_back_view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::sweep::COMMIT)
+            .unwrap();
+        assert!(
+            closed_commit
+                .explanation
+                .ends_with("Request Resources or remove a destination."),
+            "{}",
+            closed_commit.explanation
+        );
+        assert!(
+            !closed_commit.explanation.contains("go back"),
+            "{}",
+            closed_commit.explanation
+        );
+        check_view(
+            "Sweep Planning (unfunded 2-dest, Back closed)",
+            &closed_back_view,
+        );
     }
 }

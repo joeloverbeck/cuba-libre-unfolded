@@ -126,28 +126,26 @@ fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
 }
 
-/// The briefing of a step while Government executes Garrison on card 17 (#551).
-fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+/// Shared briefing builder for Government's multi-step card-17 Operations (Train, Garrison, Sweep).
+fn operation_briefing(
+    view: &Observation,
+    option: &str,
+    choice: &Choice,
+    finish_action: &str,
+    default_label: &'static str,
+    done: Vec<String>,
+) -> Briefing {
     let label = match option {
-        "garrison:finish" | "back-to-choice" => "OPTION",
+        opt if opt == finish_action || opt == crate::game::sweep::BACK => "OPTION",
         "transfer" => "GIVER'S DECISION",
         "remove" | "done-removal" => "VOLUNTARY REMOVAL",
         _ if view.transfer.is_some() => "GIVER'S DECISION",
         _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
-        _ => "GARRISON",
+        _ => default_label,
     };
     let mut entries = vec![];
-    if option == "garrison:finish"
-        && !choice.on_commit().is_empty()
-        && let Some(garrison) = &view.garrison
-    {
-        let done: Vec<String> = super::choice::garrison_done_items(view, garrison)
-            .into_iter()
-            .map(|(_, line)| line)
-            .collect();
-        if !done.is_empty() {
-            entries.push(texts(LineKind::DoneResult, done));
-        }
+    if option == finish_action && !choice.on_commit().is_empty() && !done.is_empty() {
+        entries.push(texts(LineKind::DoneResult, done));
     }
     let (commit, rules) = option_entries(choice, label);
     entries.extend(commit);
@@ -160,29 +158,51 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
     }
 }
 
+/// The briefing of a step while Government executes Sweep on card 17 (#552).
+fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+    let done = view
+        .sweep
+        .as_ref()
+        .map(|sweep| {
+            super::choice::sweep_done_items(view, sweep)
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect()
+        })
+        .unwrap_or_default();
+    operation_briefing(
+        view,
+        option,
+        choice,
+        crate::game::sweep::FINISH,
+        "SWEEP",
+        done,
+    )
+}
+
+/// The briefing of a step while Government executes Garrison on card 17 (#551).
+fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+    let done = view
+        .garrison
+        .as_ref()
+        .map(|garrison| {
+            super::choice::garrison_done_items(view, garrison)
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect()
+        })
+        .unwrap_or_default();
+    operation_briefing(view, option, choice, "garrison:finish", "GARRISON", done)
+}
+
 /// The briefing of a step while Government executes Train on card 17 (#550).
 fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let label = match option {
-        "train:finish" | "back-to-choice" => "OPTION",
-        "transfer" => "GIVER'S DECISION",
-        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
-        _ if view.transfer.is_some() => "GIVER'S DECISION",
-        _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
-        _ => "TRAIN",
-    };
-    let mut entries = vec![];
-    if option == "train:finish"
-        && !choice.on_commit().is_empty()
-        && let Some(train) = &view.train
-    {
-        let mut done: Vec<String> = train
-            .paid
-            .iter()
-            .filter_map(|step| {
-                let space = view.spaces.iter().find(|s| s.id == step.space)?;
-                Some(step.summary(&space.name))
-            })
-            .collect();
+    let mut done = vec![];
+    if let Some(train) = &view.train {
+        done.extend(train.paid.iter().filter_map(|step| {
+            let space = view.spaces.iter().find(|s| s.id == step.space)?;
+            Some(step.summary(&space.name))
+        }));
         if let Some(outcome) = &train.base_outcome
             && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
         {
@@ -193,19 +213,8 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         {
             done.push(outcome.summary(&space.name));
         }
-        if !done.is_empty() {
-            entries.push(texts(LineKind::DoneResult, done));
-        }
     }
-    let (commit, rules) = option_entries(choice, label);
-    entries.extend(commit);
-    Briefing {
-        option: option.into(),
-        title: choice.label.clone(),
-        rule: choice.rule,
-        entries,
-        rules,
-    }
+    operation_briefing(view, option, choice, "train:finish", "TRAIN", done)
 }
 
 /// The briefing of a step while Government executes Assault, on card 17 or 18.
@@ -846,6 +855,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.garrison.is_some() {
         return Some(garrison_briefing(view, option, listed(view, option)?));
+    }
+    if view.sweep.is_some() {
+        return Some(sweep_briefing(view, option, listed(view, option)?));
     }
     if view.government_assaults() {
         return Some(assault_briefing(view, option, listed(view, option)?));

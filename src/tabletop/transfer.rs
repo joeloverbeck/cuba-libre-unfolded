@@ -384,6 +384,11 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                     "Garrison"
                 }
             ),
+            Bound::SweepPayment { limited } => format!(
+                "Limit {}: pay for {} first to give more",
+                terms.limit,
+                if limited { "Limited Sweep" } else { "Sweep" }
+            ),
             Bound::AssaultPayment { limited } => format!(
                 "Limit {}: pay for {} first to give more",
                 terms.limit,
@@ -1143,6 +1148,7 @@ pub(super) fn activity(view: &Observation) -> &'static str {
             crate::ActiveOperation::PaidRally => "Rally",
             crate::ActiveOperation::GovernmentTrain => "Train",
             crate::ActiveOperation::GovernmentGarrison => "Garrison",
+            crate::ActiveOperation::GovernmentSweep => "Sweep",
             crate::ActiveOperation::GovernmentAssault => "Assault",
             crate::ActiveOperation::SyndicateConstruct => "Construct",
         };

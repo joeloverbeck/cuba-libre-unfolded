@@ -285,6 +285,38 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     {
         return true;
     }
+    // The ordinary first-Eligible route represents Sweep here. The checked
+    // card_17_sweep routes cover ordinary and Limited play as second Eligible,
+    // multi-origin/multi-destination moves, Forest rounding, Activation and removals
+    // without multiplying every preceding Operation.
+    if choice.action() == "government:sweep" && view.eligibility.first != Faction::Government {
+        return true;
+    }
+    if let Some(sweep) = &view.sweep {
+        return match choice.action() {
+            "remove" => true,
+            "transfer" => {
+                sweep.paid.is_some()
+                    || sweep.destinations.is_empty()
+                    || view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == "sweep:commit" && c.supported)
+            }
+            "sweep:quantity:troops:remove" | "sweep:cancel-move" => true,
+            "sweep:quantity:troops:add" => sweep.planning.as_ref().is_some_and(|p| p.troops > 1),
+            act if act.starts_with("sweep:undo:") || act.starts_with("sweep:dest:remove:") => true,
+            act if act.starts_with("sweep:dest:add:") => {
+                !sweep.destinations.is_empty() || act != "sweep:dest:add:camaguey-province"
+            }
+            act if act.starts_with("sweep:move:") => !sweep.moves.is_empty(),
+            act if act.starts_with("sweep:origin:") => act != "sweep:origin:las-villas",
+            act if act.starts_with("sweep:activate:") => {
+                first_payable.is_none_or(|first| first.id != choice.id)
+            }
+            _ => false,
+        };
+    }
     // The full first-Eligible route represents Garrison here. The checked
     // card_17_garrison routes cover full and Limited play as second Eligible,
     // multi-origin/multi-destination moves, Activation, free Assault and removals
@@ -403,7 +435,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
                 || (a.faction == Faction::Government
                     && matches!(
                         a.kind.operation(),
-                        Some(Operation::Train | Operation::Garrison)
+                        Some(Operation::Train | Operation::Garrison | Operation::Sweep)
                     ))
         })
     {

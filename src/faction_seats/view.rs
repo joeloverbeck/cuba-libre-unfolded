@@ -108,6 +108,8 @@ pub struct State {
     pub train: Option<crate::TrainView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub garrison: Option<crate::GarrisonView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<crate::SweepView>,
     /// The shaded Event of The Twelve on card 20: the tied spaces, each one's quota
     /// and groups while it is open, then what it returned.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -477,6 +479,7 @@ impl State {
             paid_rally: seen.paid_rally.clone(),
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
+            sweep: seen.sweep.clone(),
             the_twelve: seen.the_twelve.clone(),
             fangio_shaded: seen.fangio_shaded.clone(),
             fangio: seen.fangio.clone(),
