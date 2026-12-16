@@ -43,6 +43,8 @@ mod card_17_sweep;
 mod card_17_terror;
 #[path = "native/card_17_train.rs"]
 mod card_17_train;
+#[path = "native/card_17_transport.rs"]
+mod card_17_transport;
 #[path = "native/card_advance.rs"]
 mod card_advance;
 #[path = "native/card_piles.rs"]

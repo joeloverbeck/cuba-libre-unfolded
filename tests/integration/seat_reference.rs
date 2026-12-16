@@ -57,6 +57,8 @@ fn family(choice: &Choice) -> String {
         ["infiltrate", _, "remove"] => Some("infiltrate:<space>:remove"),
         ["infiltrate", _, "replace"] => Some("infiltrate:<space>:replace"),
         ["subvert", space] if *space != "cancel" => Some("subvert:<space>"),
+        ["transport", "origin", _] => Some("transport:origin:<space>"),
+        ["transport", "move", _, _] => Some("transport:move:<space>:<n>"),
         ["directorio", "terror", space] if choice.space() == Some(*space) => {
             Some("directorio:terror:<space>")
         }
@@ -656,6 +658,19 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut subvert, action);
         observe(&subvert);
+    }
+    // #553: Transport opens inside Government's card-17 Operations (Train, Garrison, Sweep, Assault).
+    let mut transport = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "transport",
+        "transport:origin:havana",
+        "transport:move:sierra-maestra:2",
+    ] {
+        explore::choose(&mut transport, action);
+        observe(&transport);
     }
     let mut camaguey_attack = Game::opening_with_seed(19);
     for action in [

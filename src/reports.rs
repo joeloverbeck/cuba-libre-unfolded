@@ -235,6 +235,7 @@ struct Moment {
     kidnap: Option<Kidnap>,
     infiltrated: bool,
     subverted: bool,
+    transport_outcome: Option<crate::TransportOutcome>,
     resolved: Vec<Resolved>,
     directorio_terror: Option<Vec<Resolved>>,
     assassination: Option<crate::game::Assassination>,
@@ -295,6 +296,7 @@ impl Moment {
             kidnap: seen.kidnap.clone(),
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
             subverted: seen.special_activity.as_deref() == Some("Subvert"),
+            transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
             resolved: seen.resolved.clone(),
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
@@ -541,6 +543,11 @@ enum Item {
         /// The Province's level before Subvert set it to Neutral (R 1.6).
         level: i8,
         resources: FromTo,
+    },
+    Transport {
+        origin: String,
+        destination: String,
+        troops: u8,
     },
     Kidnap {
         space: String,
@@ -918,6 +925,15 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                 },
             });
         }
+    }
+    if before.transport_outcome.is_none()
+        && let Some(outcome) = &after.transport_outcome
+    {
+        items.push(Item::Transport {
+            origin: name(&outcome.origin),
+            destination: name(&outcome.destination),
+            troops: outcome.troops,
+        });
     }
     if let Some(attack) = after.attack
         && let Some(site) = attack.site()
@@ -1486,6 +1502,11 @@ fn spaces(items: &[Item]) -> Vec<String> {
             Item::March { destinations, .. }
             | Item::GarrisonMoves { destinations, .. }
             | Item::SweepMoves { destinations, .. } => destinations.iter().collect(),
+            Item::Transport {
+                origin,
+                destination,
+                ..
+            } => vec![origin, destination],
         };
         for space in here {
             if !names.contains(space) {

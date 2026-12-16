@@ -312,6 +312,40 @@ impl Game {
         self.sweep = Some(sweep);
     }
 
+    pub(super) fn update_sweep_after_transport(&mut self) {
+        let Some(mut sweep) = self.sweep.take() else {
+            return;
+        };
+        if sweep.paid.is_none() {
+            // Early Transport commits Sweep and clears stale uncommitted Troop move plans
+            // while preserving already-selected Sweep destinations.
+            sweep.moves.clear();
+            sweep.phase = SweepPhase::Planning;
+            sweep.side_effect_committed = true;
+        } else {
+            // Recompute unresolved selected destinations from both `Activating` and `Done`
+            // (supporting Oerjan BGG #1849404/#1624751 and #2239116 mid-Sweep Transport).
+            let pending_spaces: Vec<String> = sweep
+                .destinations
+                .iter()
+                .filter(|dest| {
+                    !sweep.activations.iter().any(|a| a.space == **dest) && {
+                        let space = self.space_named(dest);
+                        activation_capacity(space) > 0
+                            && !guerrillas_by_faction(space, State::Underground).is_empty()
+                    }
+                })
+                .cloned()
+                .collect();
+            sweep.phase = if pending_spaces.is_empty() {
+                SweepPhase::Done
+            } else {
+                SweepPhase::Activating { pending_spaces }
+            };
+        }
+        self.sweep = Some(sweep);
+    }
+
     fn sweep_policy(&self) -> &'static str {
         if self.sweep_limited() {
             LIMITED_POLICY
@@ -324,8 +358,10 @@ impl Game {
         let mut after = self.clone();
         after.sweep = None;
         after.transfer = None;
-        let kind = after.sequence.operation_without_activity(Operation::Sweep);
-        after.sequence.record(FACTION, kind);
+        if !after.record_with_transport(Operation::Sweep) {
+            let kind = after.sequence.operation_without_activity(Operation::Sweep);
+            after.sequence.record(FACTION, kind);
+        }
         after
     }
 
@@ -787,6 +823,9 @@ impl Game {
             }
         }
 
+        // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Sweep)
+        choices.extend(self.transport_offer(limited, sweep.paid.is_some()));
+
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(
             "transfer",
@@ -880,6 +919,12 @@ impl Game {
         }
         for act in &sweep.activations {
             summary.push(act.summary(&self.space_named(&act.space).name));
+        }
+        if let Some(t) = self.transport_outcome() {
+            summary.push(t.summary(
+                &self.space_named(&t.origin).name,
+                &self.space_named(&t.destination).name,
+            ));
         }
         self.offer(
             FINISH,
@@ -1066,6 +1111,7 @@ impl Game {
             }
             self.sweep = None;
             self.transfer = None;
+            self.transport = None;
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1081,8 +1127,10 @@ impl Game {
                     "Finish Sweep is not available while Activation or payment remains.".into(),
                 );
             }
-            let kind = self.sequence.operation_without_activity(Operation::Sweep);
-            self.sequence.record(FACTION, kind);
+            if !self.record_with_transport(Operation::Sweep) {
+                let kind = self.sequence.operation_without_activity(Operation::Sweep);
+                self.sequence.record(FACTION, kind);
+            }
             self.sweep = None;
             self.transfer = None;
             return Ok(());

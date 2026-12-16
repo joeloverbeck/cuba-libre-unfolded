@@ -66,6 +66,7 @@ pub enum SpecialActivity {
     Infiltrate,
     Profit,
     Subvert,
+    Transport,
 }
 impl SpecialActivity {
     pub fn name(self) -> &'static str {
@@ -76,6 +77,7 @@ impl SpecialActivity {
             Self::Infiltrate => "Infiltrate",
             Self::Profit => "Profit",
             Self::Subvert => "Subvert",
+            Self::Transport => "Transport",
         }
     }
 }

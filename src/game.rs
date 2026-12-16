@@ -35,6 +35,8 @@ pub(crate) mod sweep;
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
+pub(crate) mod transport;
+pub use transport::{TransportOutcome, TransportPhaseView, TransportView};
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
 /// (#552 retrospective: keeps UI dispatch from drifting onto invented string literals).
@@ -924,6 +926,9 @@ pub struct Game {
     sweep: Option<sweep::Sweep>,
     #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
+    /// Government's Transport in its open Train, Garrison, Sweep or Assault (R 4.2.1).
+    #[serde(deserialize_with = "Option::deserialize")]
+    transport: Option<transport::Transport>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
     construct: Option<construct::Construct>,
@@ -1394,6 +1399,9 @@ pub struct Observation {
     pub infiltrate_open: bool,
     /// Subvert is open and awaits a map decision or Back to Operation.
     pub subvert_open: bool,
+    /// Government's Transport state while selecting or once committed in an open Operation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<TransportView>,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
     pub directorio_terror: Option<Vec<Resolved>>,
     #[serde(skip_serializing)]
@@ -2218,6 +2226,7 @@ impl Game {
             garrison: None,
             sweep: None,
             assault: None,
+            transport: None,
             construct: None,
             the_twelve: None,
             fangio_shaded: None,
@@ -2530,6 +2539,15 @@ impl Game {
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
                 _ if self
                     .sequence
+                    .action_of(Faction::Government)
+                    .is_some_and(|kind| {
+                        kind.special_activity() == Some(SpecialActivity::Transport)
+                    }) =>
+                {
+                    "Government finished its Operation with Transport"
+                }
+                _ if self
+                    .sequence
                     .action_of(Faction::Directorio)
                     .is_some_and(|kind| {
                         kind.special_activity() == Some(SpecialActivity::Subvert)
@@ -2615,6 +2633,8 @@ impl Game {
                 Some("Assassinate".into())
             } else if self.subverted() {
                 Some("Subvert".into())
+            } else if self.transported() {
+                Some("Transport".into())
             } else if self.profit_committed() {
                 Some("Profit".into())
             } else {
@@ -2634,6 +2654,7 @@ impl Game {
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),
             subvert_open: self.selecting_subvert(),
+            transport: self.transport_view(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
@@ -2687,6 +2708,7 @@ impl Game {
         });
         if !self.selecting_infiltrate()
             && !self.selecting_subvert()
+            && !self.selecting_transport()
             && rally.is_none()
             && choices.iter().all(|c| c.site.is_none())
         {
@@ -2703,6 +2725,8 @@ impl Game {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
                     Some(self.subvert_reason(space))
+                } else if self.selecting_transport() {
+                    Some(self.transport_reason(space))
                 } else if self.directorio_terror.is_some() {
                     self.directorio_terror_reason(space, &here)
                 } else if let Some(rally) = rally {
@@ -3080,6 +3104,7 @@ impl Game {
                 || manifesto::is_placement(action)
                 || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
                 || subvert::resolves(action)
+                || transport::resolves(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
             {
@@ -3117,6 +3142,7 @@ impl Game {
         };
         let garrison_moving = action == garrison::COMMIT_MOVES;
         let sweep_moving = action == sweep::COMMIT;
+        let transporting = transport::resolves(action);
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             if before == now {
@@ -3144,7 +3170,10 @@ impl Game {
                         {
                             continue;
                         }
-                        if sweep_moving && f == Faction::Government && kind == Kind::Troops {
+                        if (sweep_moving || transporting)
+                            && f == Faction::Government
+                            && kind == Kind::Troops
+                        {
                             continue;
                         }
                         let count = |space: &Space, state: Option<State>| -> u8 {
@@ -3337,6 +3366,7 @@ impl Game {
             || action.starts_with("rally:")
             || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
             || subvert::resolves(action)
+            || transport::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
             || matches!(
@@ -3465,6 +3495,10 @@ impl Game {
                 notes.push("Directorio still owes a paid Rally space (R 4.1).");
             } else if after.march.as_ref().is_some_and(|march| !march.has_moved()) {
                 notes.push("Directorio still owes a March destination (R 4.1).");
+            }
+        } else if after.transported() && !self.transported() {
+            if let Some(owed) = after.transport_owed_note() {
+                notes.push(owed);
             }
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
@@ -5185,6 +5219,9 @@ impl Game {
         if self.construct_is_open() {
             return self.construct_choices();
         }
+        if self.selecting_transport() {
+            return self.transport_choices();
+        }
         if self.train_open() {
             return self.train_choices();
         }
@@ -5489,12 +5526,16 @@ impl Game {
             garrison,
             sweep,
             assault,
-            activity(
-                "government:transport",
-                "Transport · Special Activity",
-                "R 4.1, 4.2.1",
-                "Transport may accompany any Government Operation (R 4.2.1).",
-            ),
+            if self.current_card == 17 {
+                self.government_transport_preview()
+            } else {
+                activity(
+                    "government:transport",
+                    "Transport · Special Activity",
+                    "R 4.1, 4.2.1",
+                    "Transport may accompany any Government Operation (R 4.2.1).",
+                )
+            },
             activity(
                 "government:air-strike",
                 "Air Strike · Special Activity",
@@ -5508,6 +5549,24 @@ impl Game {
                 "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
             ),
         ]
+    }
+
+    /// Transport at Government's card-17 action choice: chosen from within Train,
+    /// Garrison, Sweep or Assault (R 4.1, 4.2.1).
+    fn government_transport_preview(&self) -> Choice {
+        let mut choice = self.offer(
+            "government:transport",
+            "Transport · Special Activity",
+            false,
+            "R 4.1, 4.2.1",
+            Said::colon(
+                "choose Train, Garrison, Sweep or Assault, then Transport before, during or after it to move 1 to 3 Troops from 1 City or Government Base to any 1 other space.",
+            ),
+        );
+        choice
+            .remedies
+            .push("Choose Train, Garrison, Sweep or Assault".into());
+        choice
     }
 
     /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
@@ -6554,6 +6613,7 @@ impl Game {
                     self.attack = None;
                     self.march = None;
                     self.assault = None;
+                    self.transport = None;
                     self.construct = None;
                     self.transfer = None;
                     self.removal = None;
@@ -6621,6 +6681,15 @@ impl Game {
             subvert::CANCEL => self.subvert = None,
             _ if self.selecting_subvert() && subvert::resolves(action) => {
                 self.apply_subvert(action)?;
+            }
+            transport::OPEN => self.apply_transport_open()?,
+            transport::CHANGE_ORIGIN => self.apply_transport_change_origin()?,
+            transport::CANCEL => self.apply_transport_cancel()?,
+            _ if self.selecting_transport() && action.starts_with(transport::ORIGIN_PREFIX) => {
+                self.apply_transport_origin(action)?;
+            }
+            _ if self.selecting_transport() && transport::resolves(action) => {
+                self.apply_transport_move(action)?;
             }
             paid_rally::FINISH => {
                 let open_launder = self
