@@ -20,7 +20,7 @@ Options:
   --rust              Limit `git grep` to `*.rs` files.
   --all-paths         Include `vendor/` and `docs/principles/` in `git grep` (excluded by default).
   --max-matches N     Cap printed matches per public sibling at N lines (default: 30; 0 = unlimited).
-  --private-dir DIR   Write each private sibling's grep details to DIR/<name>-inspect.log
+  --private-dir DIR   Write each private sibling's fetch/grep details to DIR/<name>-inspect.log
                       (default: <main checkout>/local/handoffs).
   -h, --help          Show this help text.
 
@@ -106,8 +106,19 @@ for name in "${private_siblings[@]}"; do
   is_private[$name]=1
 done
 
+write_private_error() {
+  local name=$1 op=$2 rc=$3 err_path=$4 log="$private_dir/$1-inspect.log"
+  mkdir -p -- "$private_dir"
+  {
+    printf '# %s %s error (private; exit %d)\n' "$name" "$op" "$rc"
+    cat -- "$err_path"
+  } > "$log"
+  printf 'inspect-siblings: git %s failed in %s (exit %d); private details written to %s\n' \
+    "$op" "$name" "$rc" "$log" >&2
+}
+
 fetch_all_siblings() (
-  local fetch_dir i name rc status=0 log
+  local fetch_dir i name rc status=0
   local -a pids=()
   fetch_dir=$(mktemp -d)
   trap 'rm -rf -- "${fetch_dir:?}"' EXIT
@@ -123,14 +134,7 @@ fetch_all_siblings() (
     wait "${pids[$i]}" || rc=$?
     if ((rc != 0)); then
       if [[ -n ${is_private[$name]:-} ]]; then
-        log="$private_dir/$name-inspect.log"
-        mkdir -p -- "$private_dir"
-        {
-          printf '# %s fetch error (private; exit %d)\n' "$name" "$rc"
-          cat -- "$fetch_dir/$i.err"
-        } > "$log"
-        printf 'inspect-siblings: git fetch failed in %s (exit %d); private details written to %s\n' \
-          "$name" "$rc" "$log" >&2
+        write_private_error "$name" fetch "$rc" "$fetch_dir/$i.err"
       else
         cat -- "$fetch_dir/$i.err" >&2
         printf 'inspect-siblings: git fetch failed in %s (exit %d)\n' "$name" "$rc" >&2
@@ -271,12 +275,7 @@ for name in "${private_siblings[@]}"; do
     rm -f -- "$log"
     printf '%s: %s (private: 0 matches; no log written)\n' "$name" "$sha"
   else
-    mkdir -p -- "$private_dir"
-    {
-      printf '# %s inspection error (private; exit %d)\n' "$name" "$rc"
-      cat -- "$err_file"
-    } > "$log"
-    printf 'inspect-siblings: git grep failed in %s (exit %d); private details written to %s\n' "$name" "$rc" "$log" >&2
+    write_private_error "$name" grep "$rc" "$err_file"
     exit "$rc"
   fi
 done

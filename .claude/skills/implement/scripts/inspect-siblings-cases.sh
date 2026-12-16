@@ -354,24 +354,23 @@ else
 fi
 
 # 14. Parallel fetch advances multiple siblings together and isolates private fetch stderr.
-fetch_fail_root=$tmp/fetch-fail
-cp -a "$siblings" "$fetch_fail_root"
-# Advance a second remote (unfolded-tabletop) in parallel with a third (mudsong).
+parallel_root=$tmp/parallel-fetch
+cp -a "$siblings" "$parallel_root"
+advance_remote() {
+  local name=$1 rel=$2 line=$3 clone="$tmp/pusher-$1"
+  git_as_cases clone -q "$remotes/$name.git" "$clone" &&
+    printf '%s\n' "$line" >> "$clone/$rel" &&
+    git_as_cases -C "$clone" add "$rel" &&
+    git_as_cases -C "$clone" commit -q -m "remote advance $name" &&
+    git_as_cases -C "$clone" push -q origin main
+}
 {
-  git_as_cases clone -q "$remotes/unfolded-tabletop.git" "$tmp/pusher-tabletop" &&
-    printf 'pub fn parallel_tabletop_marker() {}\n' >> "$tmp/pusher-tabletop/src/lib.rs" &&
-    git_as_cases -C "$tmp/pusher-tabletop" add src/lib.rs &&
-    git_as_cases -C "$tmp/pusher-tabletop" commit -q -m 'remote advance tabletop' &&
-    git_as_cases -C "$tmp/pusher-tabletop" push -q origin main &&
-    git_as_cases clone -q "$remotes/mudsong.git" "$tmp/pusher-mudsong" &&
-    printf 'pub fn parallel_mudsong_marker() {}\n' >> "$tmp/pusher-mudsong/src/mudsong_only.rs" &&
-    git_as_cases -C "$tmp/pusher-mudsong" add src/mudsong_only.rs &&
-    git_as_cases -C "$tmp/pusher-mudsong" commit -q -m 'remote advance mudsong' &&
-    git_as_cases -C "$tmp/pusher-mudsong" push -q origin main
+  advance_remote unfolded-tabletop src/lib.rs 'pub fn parallel_tabletop_marker() {}' &&
+    advance_remote mudsong src/mudsong_only.rs 'pub fn parallel_mudsong_marker() {}'
 } || { echo "inspect-siblings cases: parallel remote advance failed" >&2; exit 1; }
 new_tabletop_sha=$(git -C "$remotes/unfolded-tabletop.git" rev-parse refs/heads/main)
 new_mudsong_sha=$(git -C "$remotes/mudsong.git" rev-parse refs/heads/main)
-out=$(CUBA_SIBLINGS_ROOT="$fetch_fail_root" "$tool" --private-dir "$tmp/parallel-private" 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$parallel_root" "$tool" --private-dir "$tmp/parallel-private" 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"unfolded-tabletop: $new_tabletop_sha"* && $out == *"mudsong: $new_mudsong_sha (private)"* ]]; then
   record "parallel fetch advances multiple sibling remotes in one run" 1 ""
@@ -380,11 +379,11 @@ else
 fi
 
 # Break one public and one private remote; public stderr shows, private stderr stays in private log.
-git -C "$fetch_fail_root/arkham-unfolded" remote set-url origin "$tmp/missing-public-remote.git"
-git -C "$fetch_fail_root/mudsong" remote set-url origin "$tmp/secret-private-remote-url.git"
+git -C "$parallel_root/arkham-unfolded" remote set-url origin "$tmp/missing-public-remote.git"
+git -C "$parallel_root/mudsong" remote set-url origin "$tmp/secret-private-remote-url.git"
 fail_private_dir=$tmp/fetch-fail-private
 fail_mudsong_log=$fail_private_dir/mudsong-inspect.log
-out=$(CUBA_SIBLINGS_ROOT="$fetch_fail_root" "$tool" --private-dir "$fail_private_dir" 2>&1)
+out=$(CUBA_SIBLINGS_ROOT="$parallel_root" "$tool" --private-dir "$fail_private_dir" 2>&1)
 rc=$?
 if ((rc != 0)) &&
   [[ $out == *"inspect-siblings: git fetch failed in arkham-unfolded"* ]] &&
