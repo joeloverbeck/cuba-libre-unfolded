@@ -14,6 +14,7 @@
 //!    Limited Garrison, any Assault must be in the single destination EC; moving to a City
 //!    or moving `0` cubes leaves no destination EC and offers no Assault (local policy,
 //!    #551).
+use super::counts::ordered_target_plans;
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
 
@@ -284,79 +285,6 @@ fn format_target_spec(allocation: &[(Faction, u8)]) -> String {
         .map(|(f, n)| format!("{}={n}", faction_key(*f)))
         .collect::<Vec<_>>()
         .join("+")
-}
-
-/// Every legal multi-faction outcome under Living Rules §§3.1 & 1.4.1 (BGG #1237024,
-/// #3555816): Government chooses an ordered subset of enemy factions present with
-/// eligible pieces, and affects each targeted faction to the maximum extent possible
-/// before any leftover cube capacity spills to the next targeted faction.
-///
-/// Deduplicates identical resulting allocations in canonical `ENEMIES` order (`M26`,
-/// `Directorio`, `Syndicate`) so equivalent orderings appear as one choice.
-pub(crate) fn ordered_target_plans(
-    present: &[(Faction, u8)],
-    capacity: u8,
-) -> Vec<Vec<(Faction, u8)>> {
-    if capacity == 0 || present.is_empty() {
-        return vec![];
-    }
-    let mut results: Vec<Vec<(Faction, u8)>> = vec![];
-    let n = present.len();
-    let mut used = vec![false; n];
-    let mut current: Vec<(Faction, u8)> = vec![];
-
-    fn backtrack(
-        present: &[(Faction, u8)],
-        used: &mut [bool],
-        current: &mut Vec<(Faction, u8)>,
-        rem: u8,
-        results: &mut Vec<Vec<(Faction, u8)>>,
-    ) {
-        if !current.is_empty() {
-            let mut canonical = current.clone();
-            canonical
-                .sort_by_key(|(f, _)| ENEMIES.iter().position(|e| e == f).expect("enemy faction"));
-            if !results.contains(&canonical) {
-                results.push(canonical);
-            }
-        }
-        if rem == 0 {
-            return;
-        }
-        for i in 0..present.len() {
-            if used[i] {
-                continue;
-            }
-            let (faction, avail) = present[i];
-            if avail == 0 {
-                continue;
-            }
-            let take = rem.min(avail);
-            used[i] = true;
-            current.push((faction, take));
-            backtrack(present, used, current, rem - take, results);
-            current.pop();
-            used[i] = false;
-        }
-    }
-
-    backtrack(present, &mut used, &mut current, capacity, &mut results);
-    results.sort_by(|a, b| {
-        a.len().cmp(&b.len()).then_with(|| {
-            let key = |list: &[(Faction, u8)]| -> Vec<(usize, std::cmp::Reverse<u8>)> {
-                list.iter()
-                    .map(|(f, c)| {
-                        (
-                            ENEMIES.iter().position(|e| e == f).unwrap(),
-                            std::cmp::Reverse(*c),
-                        )
-                    })
-                    .collect()
-            };
-            key(a).cmp(&key(b))
-        })
-    });
-    results
 }
 
 fn count(space: &Space, faction: Faction, kind: Kind, state: State) -> u8 {
