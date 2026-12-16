@@ -495,11 +495,13 @@ pub fn resolved(path: &Path) -> PathBuf {
     }
 }
 
+pub const USAGE_LINE: &str = "cuba-dev surface-diff BASE CAND [--list FILE]";
+
 fn compare(args: &[String]) -> Result<u8> {
     let (base, candidate, list) = match args {
         [base, candidate] => (base, candidate, None),
         [base, candidate, flag, list] if flag == "--list" => (base, candidate, Some(list)),
-        _ => bail!("usage: cuba-dev surface-diff BASE CAND [--list FILE]"),
+        _ => bail!("usage: {USAGE_LINE}"),
     };
     let (base, candidate) = (PathBuf::from(base), PathBuf::from(candidate));
     let list = list.map_or_else(

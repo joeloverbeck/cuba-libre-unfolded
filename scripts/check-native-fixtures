@@ -1306,6 +1306,16 @@ check_native_composition() (
     echo 'native composition check: expected a missing directory to fail before any output' >&2
     return 1
   fi
+  mkdir -p -- "$scratch/compacted/shard-1"
+  printf 'placeholder\n' > "$scratch/compacted/shard-1/evidence.tar.zst"
+  if scripts/native-composition "$scratch/compacted" > "$scratch/stdout" 2> "$scratch/stderr" ||
+    [[ -s $scratch/stdout ]] ||
+    ! grep -Fq 'evidence.tar.zst' "$scratch/stderr" ||
+    ! grep -Fq -- '--keep-captures' "$scratch/stderr"; then
+    echo 'native composition check: expected compacted shard dir without unpacked records to exit nonzero with hint' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
 )
 
 
