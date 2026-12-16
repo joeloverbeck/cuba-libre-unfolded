@@ -716,6 +716,7 @@ exec "$@"
 BASH
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
+export CUBA_SHARD_FIXTURE_IN_HEAVY=1
 if [[ $1 == scripts/native-shards && $2 == --after-lock ]]; then
   # The shard argument comes last. Admission ends with the card directory.
   work_item=${!#}
@@ -737,6 +738,7 @@ exec "$@"
 BASH
   cat > "$fixture/bin/cargo" <<'BASH'
 #!/usr/bin/env bash
+[[ ${CUBA_SHARD_FIXTURE_IN_HEAVY:-0} == 1 ]] || { echo 'cargo invoked outside scripts/heavy' >&2; exit 9; }
 if [[ $* == "run --locked --quiet -p cuba-dev -- prune-verification --native-shards-only --apply --shards-dir "* ]]; then
   if [[ -n ${CUBA_SHARD_FIXTURE_PRUNE_LOG:-} ]]; then
     printf '%s\n' "$*" >> "$CUBA_SHARD_FIXTURE_PRUNE_LOG"

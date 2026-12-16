@@ -741,3 +741,189 @@ fn unsafe_paths_and_links_inside_archive_are_refused() {
         assert!(msg.contains(expected), "{name}: {msg}");
     }
 }
+
+/// Appends one tar entry (with configurable magic and ustar prefix) to `buf`.
+fn push_tar_entry(
+    buf: &mut Vec<u8>,
+    name: &str,
+    prefix: &str,
+    magic: &[u8; 6],
+    typeflag: u8,
+    payload: &[u8],
+) {
+    let mut header = [0u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    let size = format!("{:011o}\0", payload.len());
+    header[124..136].copy_from_slice(size.as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = typeflag;
+    header[257..263].copy_from_slice(magic);
+    if magic == b"ustar\0" {
+        header[263..265].copy_from_slice(b"00");
+    }
+    header[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
+    let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
+    let chk = format!("{sum:06o}\0 ");
+    header[148..156].copy_from_slice(chk.as_bytes());
+    buf.extend_from_slice(&header);
+    buf.extend_from_slice(payload);
+    let pad = (512 - (payload.len() % 512)) % 512;
+    buf.extend(std::iter::repeat_n(0u8, pad));
+}
+
+fn write_tar_bytes_zst(dest: &Path, tar_bytes: &[u8]) {
+    let mut zstd = std::process::Command::new("zstd")
+        .args(["-q", "-o"])
+        .arg(dest)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    zstd.stdin.take().unwrap().write_all(tar_bytes).unwrap();
+    assert!(zstd.wait().unwrap().success());
+}
+
+#[test]
+fn ustar_prefix_pax_header_and_non_ustar_header_are_parsed_correctly() {
+    let (_dir, a, b) = two_runs();
+    let payload = format!("{}\n", json!({"settled": true, "table": {"popover": "ok"}}));
+
+    // 1. ustar prefix with ustar\0 magic
+    reply(&a, "ustar-test-Ab3xYz/nested", "001", true, json!("ok"));
+    // 2. non-ustar GNU header with garbage in bytes 345..500 (must ignore prefix!)
+    reply(&a, "gnu-old-Ab3xYz", "001", true, json!("ok"));
+    // 3. PAX extended header setting path and size
+    reply(&a, "pax-test-Ab3xYz/deep/sub", "001", true, json!("ok"));
+
+    fs::create_dir_all(&b).unwrap();
+    let mut tar = Vec::new();
+    push_tar_entry(
+        &mut tar,
+        "001-response.jsonl",
+        "ustar-test-Qq9w0e/nested",
+        b"ustar\0",
+        b'0',
+        payload.as_bytes(),
+    );
+    push_tar_entry(
+        &mut tar,
+        "gnu-old-Qq9w0e/001-response.jsonl",
+        "ignored-gnu-atime-garbage",
+        b"ustar ",
+        b'0',
+        payload.as_bytes(),
+    );
+    let pax_path = "pax-test-Qq9w0e/deep/sub/001-response.jsonl";
+    let pax_rec = format!("path={pax_path}\n");
+    let pax_len = pax_rec.len() + 1 + (pax_rec.len() + 3).to_string().len();
+    let pax_payload = format!("{pax_len} {pax_rec}");
+    assert_eq!(pax_payload.len(), pax_len);
+    push_tar_entry(
+        &mut tar,
+        "PaxHeader",
+        "",
+        b"ustar\0",
+        b'x',
+        pax_payload.as_bytes(),
+    );
+    push_tar_entry(
+        &mut tar,
+        "placeholder",
+        "",
+        b"ustar\0",
+        b'0',
+        payload.as_bytes(),
+    );
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(&b.join("evidence.tar.zst"), &tar);
+
+    let (status, out) = command(&a, &b, &["--field", "popover"]);
+    assert_eq!(status, 0, "{out}");
+    assert!(out.contains("3 keys compared, 0 differ"), "{out}");
+}
+
+#[test]
+fn non_utf8_long_name_and_truncated_tar_streams_exit_2() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    fs::create_dir_all(&b).unwrap();
+    let archive = b.join("evidence.tar.zst");
+
+    // Non-UTF-8 GNU long name
+    let mut tar = Vec::new();
+    push_tar_entry(
+        &mut tar,
+        "././@LongLink",
+        "",
+        b"ustar ",
+        b'L',
+        &[0xff, 0xfe, 0],
+    );
+    push_tar_entry(&mut tar, "ignored", "", b"ustar ", b'0', b"");
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(&archive, &tar);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("non-UTF-8 GNU long name"), "{msg}");
+
+    // Truncated tar header (< 512 bytes)
+    let _ = fs::remove_file(&archive);
+    write_tar_bytes_zst(&archive, &[b'x'; 200]);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("truncated tar header"), "{msg}");
+
+    // Truncated tar entry payload
+    let _ = fs::remove_file(&archive);
+    let mut trunc = Vec::new();
+    push_tar_entry(
+        &mut trunc,
+        "removal-Qq9w0e/001-response.jsonl",
+        "",
+        b"ustar\0",
+        b'0',
+        &vec![b'a'; 2048],
+    );
+    trunc.truncate(600);
+    write_tar_bytes_zst(&archive, &trunc);
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(msg.contains("truncated tar entry"), "{msg}");
+}
+
+#[test]
+fn early_error_in_large_archive_is_not_masked_by_zstd_sigpipe() {
+    let (_dir, a, b) = two_runs();
+    reply(&a, "removal-Ab3xYz", "001", true, json!("A"));
+    fs::create_dir_all(&b).unwrap();
+    let archive = b.join("evidence.tar.zst");
+
+    // Put a malformed reply first, followed by >256 KiB of payload so closing stdout triggers SIGPIPE in zstd.
+    let mut tar = Vec::new();
+    let bad = format!("{}\n", json!({"settled": true, "table": {}}));
+    push_tar_entry(
+        &mut tar,
+        "removal-Qq9w0e/001-response.jsonl",
+        "",
+        b"ustar\0",
+        b'0',
+        bad.as_bytes(),
+    );
+    let filler = vec![b'Z'; 512 * 1024];
+    push_tar_entry(
+        &mut tar,
+        "other-Qq9w0e/blob.bin",
+        "",
+        b"ustar\0",
+        b'0',
+        &filler,
+    );
+    tar.extend(std::iter::repeat_n(0u8, 1024));
+    write_tar_bytes_zst(&archive, &tar);
+
+    let msg = error(&a, &b, &["--field", "popover"]);
+    assert!(
+        msg.contains("no table.popover") && msg.contains("001-response.jsonl"),
+        "early parse diagnostic was masked: {msg}"
+    );
+}

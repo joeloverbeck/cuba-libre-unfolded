@@ -182,7 +182,7 @@ fn dry_run_deletes_nothing_and_apply_prunes_only_unprotected_superseded_runs() {
         handoffs: Some(handoffs.clone()),
         repo: repo.clone(),
         current_branch: Some("issue-637".into()),
-        active_units: Some(active.clone()),
+        active_services: ActiveServices::Known(active.clone()),
         now: SystemTime::now(),
         ..Options::default()
     };
@@ -295,7 +295,7 @@ fn focused_native_branches_protect_unmerged_worktrees_handoffs_keep_and_symlinks
         root: Some(root.clone()),
         handoffs: Some(handoffs),
         repo,
-        active_units: Some(BTreeSet::new()),
+        active_services: ActiveServices::Known(BTreeSet::new()),
         ..Options::default()
     };
     execute(&opts, &mut out).unwrap();
@@ -351,7 +351,7 @@ fn stale_top_dirs_respect_age_active_services_handoffs_keep_and_baselines() {
         root: Some(root.clone()),
         handoffs: Some(handoffs.clone()),
         repo: repo.clone(),
-        active_units: Some(active.clone()),
+        active_services: ActiveServices::Known(active.clone()),
         older_than_days: 7,
         now: SystemTime::now(),
         ..Options::default()
@@ -437,7 +437,7 @@ fn include_failed_prunes_only_old_unreferenced_failures_and_is_refused_with_shar
         shards_dir: Some(shards.clone()),
         handoffs: Some(handoffs),
         repo,
-        active_units: Some(BTreeSet::new()),
+        active_services: ActiveServices::Known(BTreeSet::new()),
         now: SystemTime::now() + Duration::from_secs(10 * 86_400),
         ..Options::default()
     };
@@ -485,7 +485,7 @@ fn evid8_warnings_report_passing_shard_and_steady_state_ceilings_excluding_basel
         shards_dir: Some(shards.clone()),
         handoffs: Some(handoffs.clone()),
         repo: repo.clone(),
-        active_units: Some(BTreeSet::new()),
+        active_services: ActiveServices::Known(BTreeSet::new()),
         passing_shard_ceiling: 8_192,
         steady_state_ceiling: 60_000,
         ..Options::default()
@@ -513,4 +513,129 @@ fn evid8_warnings_report_passing_shard_and_steady_state_ceilings_excluding_basel
         text2.contains("EVID-8 warning: steady-state verification size"),
         "{text2}"
     );
+}
+
+#[test]
+fn nested_keep_markers_protect_focused_runs_and_exclude_nested_baselines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_repo(&repo);
+    let root = repo.join("local/verification");
+    let native = root.join("native");
+    let handoffs = repo.join("local/handoffs");
+    fs::create_dir_all(&native).unwrap();
+    fs::create_dir_all(&handoffs).unwrap();
+
+    // A merged/gone branch holding a child focused run pinned by `.keep` must survive.
+    let nested_run = native.join("gone-branch/abc1234-20261216-120000-XXXXXX");
+    fs::create_dir_all(&nested_run).unwrap();
+    fs::write(nested_run.join("shot.png"), "png").unwrap();
+    fs::write(nested_run.join(".keep"), "").unwrap();
+
+    // A top-level directory whose baseline subdirectory holds `.keep` is excluded from steady-state.
+    let nested_baseline = root.join("custom-baseline/record");
+    fs::create_dir_all(&nested_baseline).unwrap();
+    fs::write(nested_baseline.join("big.bin"), vec![1u8; 65_536]).unwrap();
+    fs::write(nested_baseline.join(".keep"), "").unwrap();
+
+    let mut out = Vec::new();
+    let opts = Options {
+        apply: true,
+        root: Some(root),
+        handoffs: Some(handoffs),
+        repo,
+        active_services: ActiveServices::Known(BTreeSet::new()),
+        steady_state_ceiling: 32_768,
+        ..Options::default()
+    };
+    execute(&opts, &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(nested_run.join("shot.png").exists(), "{text}");
+    assert!(
+        !text.contains("EVID-8 warning: steady-state verification size"),
+        "nested baseline must be excluded from steady-state:\n{text}"
+    );
+}
+
+#[test]
+fn unavailable_systemd_protects_runs_without_exit_and_symlinks_everywhere_are_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let (main_rev, _) = init_repo(&repo);
+    let root = repo.join("local/verification");
+    let shards = root.join("native-shards");
+    let native = root.join("native");
+    let handoffs = repo.join("local/handoffs");
+    fs::create_dir_all(&shards).unwrap();
+    fs::create_dir_all(&native).unwrap();
+    fs::create_dir_all(&handoffs).unwrap();
+
+    // Active/in-flight runs lacking `exit` must be protected when systemd is unavailable,
+    // even with --include-failed and aged past --older-than-days.
+    let inflight_shard = shards.join("native-shards.infl01");
+    fs::create_dir_all(&inflight_shard).unwrap();
+    fs::write(
+        inflight_shard.join("run.log"),
+        format!("revision: {main_rev}\n"),
+    )
+    .unwrap();
+
+    let inflight_check = root.join("check.infl02");
+    fs::create_dir_all(&inflight_check).unwrap();
+    fs::write(inflight_check.join("run.log"), "running\n").unwrap();
+
+    // Broken symlinks and valid symlinks across native-shards/, native/, and top-level check.*
+    let external = tmp.path().join("external");
+    fs::create_dir_all(&external).unwrap();
+    fs::write(external.join("keep.txt"), "ok").unwrap();
+    std::os::unix::fs::symlink(&external, shards.join("native-shards.sym001")).unwrap();
+    std::os::unix::fs::symlink(
+        tmp.path().join("missing-target"),
+        native.join("broken-link"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&external, root.join("check.sym002")).unwrap();
+
+    // native/timing-* and native/detached age-gating
+    fs::create_dir_all(native.join("timing-abc123")).unwrap();
+    fs::create_dir_all(native.join("detached")).unwrap();
+
+    let mut out = Vec::new();
+    let opts = Options {
+        apply: true,
+        include_failed: true,
+        older_than_days: 7,
+        root: Some(root.clone()),
+        shards_dir: Some(shards.clone()),
+        handoffs: Some(handoffs),
+        repo,
+        active_services: ActiveServices::Unavailable,
+        now: SystemTime::now() + Duration::from_secs(10 * 86_400),
+        ..Options::default()
+    };
+    execute(&opts, &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("user systemd unavailable"), "{text}");
+    assert!(inflight_shard.exists(), "{text}");
+    assert!(inflight_check.exists(), "{text}");
+    assert!(
+        shards
+            .join("native-shards.sym001")
+            .symlink_metadata()
+            .is_ok(),
+        "{text}"
+    );
+    assert!(
+        native.join("broken-link").symlink_metadata().is_ok(),
+        "{text}"
+    );
+    assert!(
+        root.join("check.sym002").symlink_metadata().is_ok(),
+        "{text}"
+    );
+    assert!(external.join("keep.txt").exists(), "{text}");
+    assert!(!native.join("timing-abc123").exists(), "{text}");
+    assert!(!native.join("detached").exists(), "{text}");
 }

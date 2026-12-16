@@ -38,8 +38,11 @@ use std::{
     fs,
     io::{self, BufReader, Cursor, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
 };
+
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
 
 pub struct Options {
     /// The compared `table` field: the command never compares whole tables (#578).
@@ -104,7 +107,34 @@ fn is_shard(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// The archive file name written by `scripts/native-shards` on passing compacted shards.
+struct ArchivedReply {
+    request: u64,
+    filename: String,
+    value: Option<Value>,
+}
+
+fn is_sigpipe(status: ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        status.signal() == Some(13)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        false
+    }
+}
+
+fn zstd_error(archive: &Path, status: ExitStatus, stderr: &[u8]) -> anyhow::Error {
+    let stderr_text = String::from_utf8_lossy(stderr);
+    anyhow::anyhow!(
+        "{}: zstd failed ({}): {}",
+        archive.display(),
+        status,
+        stderr_text.trim()
+    )
+}
+
 const ARCHIVE_NAME: &str = "evidence.tar.zst";
 
 impl Run {
@@ -177,28 +207,37 @@ impl Run {
         let status = child
             .wait()
             .with_context(|| format!("waiting for zstd on {}", archive.display()))?;
-        if let Err(err) = parse_result {
-            if !status.success() {
-                let stderr_text = String::from_utf8_lossy(&err_bytes);
-                bail!(
-                    "{}: zstd failed ({}): {}",
-                    archive.display(),
-                    status,
-                    stderr_text.trim()
-                );
+        match parse_result {
+            Err(err) => {
+                // Only prefer zstd's error when zstd itself failed to decompress (non-SIGPIPE
+                // with stderr output); early tar/JSON errors close stdout and may SIGPIPE zstd.
+                if !status.success() && !is_sigpipe(status) && !err_bytes.is_empty() {
+                    return Err(zstd_error(archive, status, &err_bytes));
+                }
+                return Err(err);
             }
-            return Err(err);
-        }
-        if !status.success() {
-            let stderr_text = String::from_utf8_lossy(&err_bytes);
-            bail!(
-                "{}: zstd failed ({}): {}",
-                archive.display(),
-                status,
-                stderr_text.trim()
-            );
+            Ok(()) if !status.success() => return Err(zstd_error(archive, status, &err_bytes)),
+            Ok(()) => {}
         }
         Ok(())
+    }
+
+    fn record_reply_sequence(
+        &mut self,
+        key: String,
+        parsed: impl IntoIterator<Item = Option<Value>>,
+    ) {
+        self.directories += 1;
+        let mut sequence: Vec<Value> = vec![];
+        for item in parsed {
+            self.replies += 1;
+            match item {
+                None => self.unsettled += 1,
+                Some(value) if sequence.last() != Some(&value) => sequence.push(value),
+                Some(_) => {}
+            }
+        }
+        self.keys.entry(key).or_default().push(sequence);
     }
 
     fn read_tar_stream(
@@ -208,7 +247,7 @@ impl Run {
         options: &Options,
     ) -> Result<()> {
         let mut archived_top_dirs: BTreeSet<String> = BTreeSet::new();
-        let mut dir_replies: BTreeMap<String, Vec<(u64, String, Option<Value>)>> = BTreeMap::new();
+        let mut dir_replies: BTreeMap<String, Vec<ArchivedReply>> = BTreeMap::new();
         let mut next_long_name: Option<String> = None;
         let mut next_pax_path: Option<String> = None;
         let mut next_pax_size: Option<u64> = None;
@@ -276,11 +315,14 @@ impl Run {
                             let label = format!("{}:{}", archive.display(), components.join("/"));
                             let value = parse_reply(&bytes, &label, options)?;
                             let dir_path = components[..components.len() - 1].join("/");
-                            dir_replies.entry(dir_path).or_default().push((
-                                n,
-                                filename.clone(),
-                                value,
-                            ));
+                            dir_replies
+                                .entry(dir_path)
+                                .or_default()
+                                .push(ArchivedReply {
+                                    request: n,
+                                    filename: filename.clone(),
+                                    value,
+                                });
                             continue;
                         }
                     }
@@ -294,7 +336,11 @@ impl Run {
 
         let mut top_dirs_with_replies: BTreeSet<String> = BTreeSet::new();
         for (dir_path, mut replies) in dir_replies {
-            replies.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            replies.sort_by(|a, b| {
+                a.request
+                    .cmp(&b.request)
+                    .then_with(|| a.filename.cmp(&b.filename))
+            });
             let mut parts = dir_path.split('/');
             let first = parts.next().expect("non-empty dir_path");
             top_dirs_with_replies.insert(first.to_string());
@@ -303,17 +349,7 @@ impl Run {
                 key.push('/');
                 key.push_str(rest);
             }
-            self.directories += 1;
-            let mut sequence: Vec<Value> = vec![];
-            for (_, _, parsed) in replies {
-                self.replies += 1;
-                match parsed {
-                    None => self.unsettled += 1,
-                    Some(value) if sequence.last() != Some(&value) => sequence.push(value),
-                    Some(_) => {}
-                }
-            }
-            self.keys.entry(key).or_default().push(sequence);
+            self.record_reply_sequence(key, replies.into_iter().map(|r| r.value));
         }
         for top in archived_top_dirs {
             if !top_dirs_with_replies.contains(&top) {
@@ -334,17 +370,11 @@ impl Run {
         }
         replies.sort();
         if !replies.is_empty() {
-            self.directories += 1;
-            let mut sequence: Vec<Value> = vec![];
+            let mut parsed = Vec::with_capacity(replies.len());
             for (_, path) in &replies {
-                self.replies += 1;
-                match read_reply(path, options)? {
-                    None => self.unsettled += 1,
-                    Some(value) if sequence.last() != Some(&value) => sequence.push(value),
-                    Some(_) => {}
-                }
+                parsed.push(read_reply(path, options)?);
             }
-            self.keys.entry(key.to_string()).or_default().push(sequence);
+            self.record_reply_sequence(key.to_string(), parsed);
         }
         for sub in subdirectories(dir)? {
             self.read_tree(&sub, &format!("{key}/{}", file_name(&sub)), options)?;
@@ -426,12 +456,13 @@ fn parse_ustar_path(header: &[u8; 512]) -> String {
         String::from_utf8_lossy(&slice[..end]).into_owned()
     };
     let name = cstr(&header[0..100]);
-    let prefix = cstr(&header[345..500]);
-    if prefix.is_empty() {
-        name
-    } else {
-        format!("{prefix}/{name}")
+    if &header[257..263] == b"ustar\0" {
+        let prefix = cstr(&header[345..500]);
+        if !prefix.is_empty() {
+            return format!("{prefix}/{name}");
+        }
     }
+    name
 }
 
 fn parse_pax_records(

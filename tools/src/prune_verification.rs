@@ -19,6 +19,15 @@ pub const STEADY_STATE_CEILING_BYTES: u64 = 15 * 1024 * 1024 * 1024;
 const MAX_HANDOFF_SCAN_BYTES: u64 = 2 * 1024 * 1024;
 const USAGE: &str = "usage: cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]";
 
+#[derive(Clone)]
+pub enum ActiveServices {
+    QuerySystemd,
+    #[cfg(test)]
+    Known(BTreeSet<String>),
+    #[cfg(test)]
+    Unavailable,
+}
+
 pub struct Options {
     pub apply: bool,
     pub native_shards_only: bool,
@@ -29,7 +38,7 @@ pub struct Options {
     pub handoffs: Option<PathBuf>,
     pub repo: PathBuf,
     pub current_branch: Option<String>,
-    pub active_units: Option<BTreeSet<String>>,
+    pub active_services: ActiveServices,
     pub now: SystemTime,
     pub passing_shard_ceiling: u64,
     pub steady_state_ceiling: u64,
@@ -47,12 +56,18 @@ impl Default for Options {
             handoffs: None,
             repo: PathBuf::from("."),
             current_branch: None,
-            active_units: None,
+            active_services: ActiveServices::QuerySystemd,
             now: SystemTime::now(),
             passing_shard_ceiling: PASSING_SHARD_CEILING_BYTES,
             steady_state_ceiling: STEADY_STATE_CEILING_BYTES,
         }
     }
+}
+
+struct KeptPassingShard {
+    name: String,
+    size: u64,
+    keep_captures: bool,
 }
 
 #[derive(Default)]
@@ -332,6 +347,47 @@ fn scan_handoffs(dir: &Path, refs: &mut HandoffRefs) {
     }
 }
 
+/// Returns true if `dir` or any non-symlink descendant directory contains a `.keep` marker.
+fn contains_keep_marker(dir: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return false;
+    }
+    if fs::symlink_metadata(dir.join(".keep")).is_ok() {
+        return true;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(m) = fs::symlink_metadata(&path)
+            && !m.file_type().is_symlink()
+            && m.is_dir()
+            && contains_keep_marker(&path)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn push_symlink_skip(
+    rows: &mut Vec<ActionRow>,
+    display: String,
+    path: PathBuf,
+    meta: &fs::Metadata,
+) {
+    rows.push(ActionRow {
+        display,
+        path,
+        size: entry_size(meta),
+        decision: Decision::Keep("symlink (skipped)".into()),
+    });
+}
+
 fn read_shard_entry(path: &Path, name: String) -> ShardEntry {
     let size = disk_bytes(path);
     let mtime = latest_mtime(path);
@@ -358,7 +414,7 @@ fn read_shard_entry(path: &Path, name: String) -> ShardEntry {
             passed_line = true;
         }
     }
-    let pinned = fs::symlink_metadata(path.join(".keep")).is_ok();
+    let pinned = contains_keep_marker(path);
     ShardEntry {
         name,
         path: path.to_path_buf(),
@@ -374,7 +430,7 @@ fn read_shard_entry(path: &Path, name: String) -> ShardEntry {
 }
 
 fn is_named_baseline_top(name: &str, path: &Path) -> bool {
-    name == "issue-309" || fs::symlink_metadata(path.join(".keep")).is_ok()
+    name == "issue-309" || contains_keep_marker(path)
 }
 
 fn is_stale_top_dir(name: &str) -> bool {
@@ -471,9 +527,12 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
     let mut handoff_refs = HandoffRefs::default();
     scan_handoffs(&handoffs_dir, &mut handoff_refs);
 
-    let (active_units, systemd_available) = match &options.active_units {
-        Some(units) => (units.clone(), true),
-        None => match query_active_systemd_units() {
+    let (active_units, systemd_available) = match &options.active_services {
+        #[cfg(test)]
+        ActiveServices::Known(units) => (units.clone(), true),
+        #[cfg(test)]
+        ActiveServices::Unavailable => (BTreeSet::new(), false),
+        ActiveServices::QuerySystemd => match query_active_systemd_units() {
             Some(units) => (units, true),
             None => (BTreeSet::new(), false),
         },
@@ -488,7 +547,7 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
     let head_rev = git_output(&options.repo, &["rev-parse", "--verify", "--quiet", "HEAD"]);
 
     let mut rows: Vec<ActionRow> = Vec::new();
-    let mut kept_passing_shards: Vec<(String, u64, bool)> = Vec::new();
+    let mut kept_passing_shards: Vec<KeptPassingShard> = Vec::new();
 
     // 1. Evaluate `native-shards.*` entries.
     if let Ok(entries) = fs::read_dir(&shards_dir) {
@@ -500,12 +559,7 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 continue;
             };
             if meta.file_type().is_symlink() {
-                rows.push(ActionRow {
-                    display: format!("native-shards/{name}"),
-                    path,
-                    size: entry_size(&meta),
-                    decision: Decision::Keep("symlink (skipped)".into()),
-                });
+                push_symlink_skip(&mut rows, format!("native-shards/{name}"), path, &meta);
                 continue;
             }
             if !meta.is_dir() || !name.starts_with("native-shards.") {
@@ -581,7 +635,11 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
             };
 
             if matches!(decision, Decision::Keep(_)) && entry.passed {
-                kept_passing_shards.push((entry.name.clone(), entry.size, entry.keep_captures));
+                kept_passing_shards.push(KeptPassingShard {
+                    name: entry.name.clone(),
+                    size: entry.size,
+                    keep_captures: entry.keep_captures,
+                });
             }
             rows.push(ActionRow {
                 display,
@@ -608,12 +666,7 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 };
                 let display = format!("native/{name}");
                 if meta.file_type().is_symlink() {
-                    rows.push(ActionRow {
-                        display,
-                        path,
-                        size: entry_size(&meta),
-                        decision: Decision::Keep("symlink (skipped)".into()),
-                    });
+                    push_symlink_skip(&mut rows, display, path, &meta);
                     continue;
                 }
                 if !meta.is_dir() {
@@ -621,7 +674,7 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 }
                 let size = disk_bytes(&path);
                 let mtime = latest_mtime(&path);
-                let pinned = fs::symlink_metadata(path.join(".keep")).is_ok();
+                let pinned = contains_keep_marker(&path);
                 let decision = if pinned {
                     Decision::Keep("pinned by .keep".into())
                 } else if handoff_refs.native_branches.contains(&name) {
@@ -673,12 +726,7 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                     continue;
                 };
                 if meta.file_type().is_symlink() {
-                    rows.push(ActionRow {
-                        display: name,
-                        path,
-                        size: entry_size(&meta),
-                        decision: Decision::Keep("symlink (skipped)".into()),
-                    });
+                    push_symlink_skip(&mut rows, name, path, &meta);
                     continue;
                 }
                 if !meta.is_dir() {
@@ -686,7 +734,7 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 }
                 let size = disk_bytes(&path);
                 let mtime = latest_mtime(&path);
-                let pinned = fs::symlink_metadata(path.join(".keep")).is_ok();
+                let pinned = contains_keep_marker(&path);
                 let has_exit = fs::symlink_metadata(path.join("exit")).is_ok();
                 let active =
                     active_service_for_top(&name).is_some_and(|unit| active_units.contains(&unit));
@@ -808,17 +856,18 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
         )?;
     }
 
-    for (name, size, keep_captures) in &kept_passing_shards {
-        if *size > options.passing_shard_ceiling {
-            let note = if *keep_captures {
+    for kept in &kept_passing_shards {
+        if kept.size > options.passing_shard_ceiling {
+            let note = if kept.keep_captures {
                 " [keep-captures opt-in]"
             } else {
                 ""
             };
             writeln!(
                 out,
-                "EVID-8 warning: passing shard run {name} is {} (ceiling: {}){note}",
-                format_size(*size),
+                "EVID-8 warning: passing shard run {} is {} (ceiling: {}){note}",
+                kept.name,
+                format_size(kept.size),
                 format_size(options.passing_shard_ceiling),
             )?;
         }
