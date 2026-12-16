@@ -14,7 +14,7 @@
 //!    Limited Garrison, any Assault must be in the single destination EC; moving to a City
 //!    or moving `0` cubes leaves no destination EC and offers no Assault (local policy,
 //!    #551).
-use super::counts::ordered_target_plans;
+use super::counts::{ENEMIES, ordered_target_plans};
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
 
@@ -36,7 +36,6 @@ const BACK: &str = "back-to-choice";
 
 const FACTION: Faction = Faction::Government;
 const RULE: &str = "R 3.2.2";
-const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530, #551";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

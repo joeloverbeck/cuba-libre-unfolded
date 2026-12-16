@@ -1,7 +1,7 @@
 //! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
 //! current card's Sequence of Play gives the box Finish records and the decision it
 //! hands over (R 2.3.4–5); Pact of Caracas offers it as 1st Eligible.
-use super::counts::ordered_target_plans;
+use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";
@@ -12,7 +12,6 @@ const NOTHING: &str = "none";
 /// The citation of the Limited Construct Back and partial-funding policies that spec
 /// #521 extends to Limited Assault.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
-const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1186,8 +1185,6 @@ mod reason_tests {
         let active = |faction, count| (faction, Kind::Guerrilla, State::Active, count);
         let base = |faction, count| (faction, Kind::Base, State::Ordinary, count);
         let casino = |count| (Faction::Syndicate, Kind::Casino, State::Open, count);
-        let actions =
-            |s: &Space| -> Vec<String> { plans(s).into_iter().map(|p| p.action).collect() };
 
         // BGG #3555816: 4 Troops vs 3 M26 + 3 Directorio -> 3, 3, 3-1, 1-3, none; never 2-2.
         let bgg = space(
@@ -1219,24 +1216,48 @@ mod reason_tests {
             ]
         );
 
-        // Exact/excess capacity: 4 Troops vs 2 M26 + 2 Directorio -> single deduplicated pair.
-        let exact = space(
-            Terrain::Grassland,
-            &[
-                with(TROOPS, 4),
-                active(Faction::M26, 2),
-                active(Faction::Directorio, 2),
-            ],
-        );
-        assert_eq!(
-            actions(&exact),
-            [
-                "assault:probe:26july",
-                "assault:probe:directorio",
-                "assault:probe:26july+directorio",
-                "assault:probe:none",
-            ]
-        );
+        // Exact capacity (cap == sum) and excess capacity (cap > sum): 4 or 6 Troops vs
+        // 2 M26 + 2 Directorio -> single deduplicated pair removing 2 + 2.
+        for troops in [4, 6] {
+            let sufficient = space(
+                Terrain::Grassland,
+                &[
+                    with(TROOPS, troops),
+                    active(Faction::M26, 2),
+                    active(Faction::Directorio, 2),
+                ],
+            );
+            let sufficient_plans = plans(&sufficient);
+            assert_eq!(
+                sufficient_plans
+                    .iter()
+                    .map(|p| p.action.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    "assault:probe:26july",
+                    "assault:probe:directorio",
+                    "assault:probe:26july+directorio",
+                    "assault:probe:none",
+                ]
+            );
+            assert_eq!(
+                sufficient_plans[2].detail.removed,
+                vec![
+                    Group {
+                        faction: Faction::M26,
+                        kind: Kind::Guerrilla,
+                        state: State::Active,
+                        count: 2,
+                    },
+                    Group {
+                        faction: Faction::Directorio,
+                        kind: Kind::Guerrilla,
+                        state: State::Active,
+                        count: 2,
+                    },
+                ]
+            );
+        }
 
         // Asymmetric spillover: 3 Troops vs 1 M26 + 3 Directorio -> only M26->DR spills over,
         // so the single 2-faction allocation (1 M26 + 2 DR) needs no count suffix.
@@ -1377,6 +1398,74 @@ mod reason_tests {
             ]
         );
 
+        // Mixed active + underground + Base / open Casino with spillover: the Underground
+        // Guerrilla shelters that faction's Base or open Casino ("Bases last"), capping its
+        // reachable pool at its Active Guerrillas so spillover leaves the sheltered Base/Casino
+        // untouched.
+        let sheltered_base = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 3),
+                active(Faction::M26, 1),
+                (Faction::M26, Kind::Guerrilla, State::Underground, 1),
+                base(Faction::M26, 1),
+                active(Faction::Directorio, 2),
+            ],
+        );
+        let sheltered_base_plans = plans(&sheltered_base);
+        assert_eq!(
+            sheltered_base_plans
+                .iter()
+                .map(|p| p.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "assault:probe:26july",
+                "assault:probe:directorio",
+                "assault:probe:26july+directorio",
+                "assault:probe:none",
+            ]
+        );
+        assert_eq!(
+            sheltered_base_plans[2].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+            ]
+        );
+        let sheltered_casino = space(
+            Terrain::City,
+            &[
+                with(TROOPS, 3),
+                active(Faction::Directorio, 2),
+                active(Faction::Syndicate, 1),
+                (Faction::Syndicate, Kind::Guerrilla, State::Underground, 1),
+                casino(1),
+            ],
+        );
+        let sheltered_casino_plans = plans(&sheltered_casino);
+        assert_eq!(
+            sheltered_casino_plans
+                .iter()
+                .map(|p| (p.action.as_str(), p.detail.closed))
+                .collect::<Vec<_>>(),
+            [
+                ("assault:probe:directorio", 0),
+                ("assault:probe:syndicate", 0),
+                ("assault:probe:directorio+syndicate", 0),
+                ("assault:probe:none", 0),
+            ]
+        );
+
         // Three reachable enemy factions, single 3-faction spillover: 5 Troops vs 2 M26 + 2 DR
         // + 3 Syndicate -> 2/2/1 is the only 3-faction plan (no count suffix); 2-1-2 and 1-2-2
         // are absent.
@@ -1389,8 +1478,12 @@ mod reason_tests {
                 active(Faction::Syndicate, 3),
             ],
         );
+        let three_single_plans = plans(&three_single);
         assert_eq!(
-            actions(&three_single),
+            three_single_plans
+                .iter()
+                .map(|p| p.action.as_str())
+                .collect::<Vec<_>>(),
             [
                 "assault:probe:26july",
                 "assault:probe:directorio",
@@ -1400,6 +1493,29 @@ mod reason_tests {
                 "assault:probe:directorio+syndicate",
                 "assault:probe:26july+directorio+syndicate",
                 "assault:probe:none",
+            ]
+        );
+        assert_eq!(
+            three_single_plans[6].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+                Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
             ]
         );
 
@@ -1947,6 +2063,41 @@ mod handoff_tests {
             State::Active,
             2,
         );
+        // Camagüey City starts with 1 Troop + 2 Police = 3 capacity; add 2 Police for 5
+        // capacity and place 3 enemy factions (2 M26 + 2 Directorio + 3 Syndicate) to test
+        // 3-faction spillover offer and refusals.
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::Government,
+            Kind::Police,
+            State::Ordinary,
+            2,
+        );
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            2,
+        );
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+            2,
+        );
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::Syndicate,
+            Kind::Guerrilla,
+            State::Active,
+            3,
+        );
 
         let before = game.clone();
         let view = game.observe();
@@ -1966,6 +2117,28 @@ mod handoff_tests {
                 "assault:ec-las-villas-camaguey:none",
             ]
         );
+        let spill_preview = view
+            .choices
+            .iter()
+            .find(|c| c.action() == "assault:ec-las-villas-camaguey:26july+directorio:3-1")
+            .expect("3-1 spillover choice")
+            .preview
+            .as_ref()
+            .expect("3-1 spillover preview")
+            .assault
+            .as_ref()
+            .expect("3-1 assault preview");
+        assert!(
+            spill_preview
+                .arithmetic
+                .contains("1 Troops + 3 Police = 4 in an Economic Center"),
+            "{}",
+            spill_preview.arithmetic
+        );
+        assert_eq!(
+            spill_preview.effect,
+            "R 3.2.4: Return 3 26July Active Guerrillas to Available Forces. Return 1 Directorio Active Guerrilla to Available Forces."
+        );
         let lv_actions: Vec<&str> = view
             .choices
             .iter()
@@ -1980,14 +2153,36 @@ mod handoff_tests {
                 "assault:las-villas:none",
             ]
         );
+        let cam_actions: Vec<&str> = view
+            .choices
+            .iter()
+            .filter(|c| c.space() == Some("camaguey-city"))
+            .map(|c| c.action())
+            .collect();
+        assert_eq!(
+            cam_actions,
+            [
+                "assault:camaguey-city:26july",
+                "assault:camaguey-city:directorio",
+                "assault:camaguey-city:syndicate",
+                "assault:camaguey-city:26july+directorio",
+                "assault:camaguey-city:26july+syndicate",
+                "assault:camaguey-city:directorio+syndicate",
+                "assault:camaguey-city:26july+directorio+syndicate",
+                "assault:camaguey-city:none",
+            ]
+        );
 
-        // Illegal mid-faction splits and zero-count duplicates are refused without mutation.
+        // Illegal mid-faction splits (2- and 3-faction) and zero-count duplicates are refused
+        // without mutation.
         for illegal in [
             "assault:ec-las-villas-camaguey:26july+directorio:2-2",
             "assault:ec-las-villas-camaguey:26july+directorio:0-3",
             "assault:las-villas:26july+directorio:1-1",
             "assault:las-villas:26july+directorio:0-2",
             "assault:las-villas:26july+directorio:2-0",
+            "assault:camaguey-city:26july+directorio+syndicate:2-1-2",
+            "assault:camaguey-city:26july+directorio+syndicate:1-2-2",
         ] {
             let err = game.submit(
                 view.owner,

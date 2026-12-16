@@ -1,6 +1,6 @@
 use super::Faction;
 
-const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
+pub(super) const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
 
 /// Every division of `remaining` within the ordered limits, in ascending
 /// lexicographic order. Each division has one count per limit, including zeros.
