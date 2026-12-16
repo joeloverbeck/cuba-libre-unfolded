@@ -77,13 +77,17 @@ fn turned(count: u8, from: &str, to: &str) -> String {
 
 /// The spaces the Operation itself was executed in.
 fn operation_spaces(items: &[Item]) -> Vec<String> {
-    items
-        .iter()
-        .flat_map(|item| match item {
-            Item::March { destinations, .. } => destinations.clone(),
+    let mut spaces = Vec::new();
+    for item in items {
+        let here: Vec<String> = match item {
+            Item::March { destinations, .. } | Item::GarrisonMoves { destinations, .. } => {
+                destinations.clone()
+            }
             Item::AttackPayment { space }
             | Item::Terror { space, .. }
             | Item::TrainPlace { space, .. }
+            | Item::GarrisonActivate { space, .. }
+            | Item::GarrisonAssault { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::Rally {
@@ -92,8 +96,14 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
                 ..
             } => vec![space.clone()],
             _ => Vec::new(),
-        })
-        .collect()
+        };
+        for space in here {
+            if !spaces.contains(&space) {
+                spaces.push(space);
+            }
+        }
+    }
+    spaces
 }
 
 #[test]
@@ -150,6 +160,7 @@ pub(super) fn headline(
         Action::Terror => ("Terror", true),
         Action::PaidRally => ("Rally", true),
         Action::Train => ("Train", true),
+        Action::Garrison => ("Garrison", true),
         Action::Assault => ("Assault", true),
         Action::Construct => (construct, true),
     };
@@ -485,6 +496,46 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 }
                 Some(article(format!("Civic Action in {space}"), lines))
             }
+            Item::GarrisonMoves {
+                paid,
+                balance,
+                moves,
+                ..
+            } => {
+                let mut lines = vec![pays(faction, *paid, *balance)];
+                if moves.is_empty() {
+                    lines.push("No cubes moved.".into());
+                } else {
+                    lines.extend(moves.iter().map(|m| format!("{m}.")));
+                }
+                Some(article("Garrison movement", lines))
+            }
+            Item::GarrisonActivate { space, activated } => {
+                let line = if activated.is_empty() {
+                    "Ignored all factions; no Guerrillas Activated.".into()
+                } else {
+                    format!(
+                        "Activated {}.",
+                        crate::game::garrison::faction_guerrilla_list(
+                            activated,
+                            "Guerrilla",
+                            "Guerrillas",
+                        )
+                    )
+                };
+                Some(article(format!("Activation in {space}"), vec![line]))
+            }
+            Item::GarrisonAssault { space, removed } => Some(article(
+                format!("Free Assault in {space}"),
+                vec![format!(
+                    "Removed {} (0 Resources).",
+                    crate::game::garrison::faction_guerrilla_list(
+                        removed,
+                        "Active Guerrilla",
+                        "Active Guerrillas",
+                    )
+                )],
+            )),
             Item::Assault {
                 removed, closed, ..
             } if removed.is_empty() && *closed == 0 => None,

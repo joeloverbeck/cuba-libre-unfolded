@@ -407,7 +407,9 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
-                act if act.starts_with("march:undo:") => "Remove plan".into(),
+                act if act.starts_with("march:undo:") || act.starts_with("garrison:undo:") => {
+                    "Remove plan".into()
+                }
                 _ => c.label.clone(),
             },
             action: Action::Commit(c.owner, view.revision),
@@ -448,6 +450,15 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "Profit is unavailable now".into()
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
+            } else if view.garrison.is_some() {
+                if matches!(c.action(), "garrison:commit-moves" | "remove") {
+                    c.remedies
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "Not enough Resources".into())
+                } else {
+                    "Inspection only".into()
+                }
             } else if view.current_card >= 18
                 || view.directorio_terror.is_some()
                 || view.train.is_some()
@@ -813,6 +824,7 @@ fn card_17_compact_rows(view: &Observation) -> bool {
             || view.march.is_some()
             || view.directorio_terror.is_some()
             || view.train.is_some()
+            || view.garrison.is_some()
             || (!view.eligibility.directorio_handoff()
                 && (view.owner != Faction::M26
                     || view.event.as_ref().is_some_and(EventProgress::pending))))
@@ -830,15 +842,16 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
-fn march_plan_lines(choice: &Choice) -> Option<Vec<String>> {
-    choice.action().starts_with("march:undo:").then(|| {
-        Column {
-            size: fig::LABEL_SIZE,
-            width: fig::ROW_W - 2. * fig::LABEL[0],
-            naming: Naming::Names,
-        }
-        .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
-    })
+fn undo_plan_lines(choice: &Choice) -> Option<Vec<String>> {
+    (choice.action().starts_with("march:undo:") || choice.action().starts_with("garrison:undo:"))
+        .then(|| {
+            Column {
+                size: fig::LABEL_SIZE,
+                width: fig::ROW_W - 2. * fig::LABEL[0],
+                naming: Naming::Names,
+            }
+            .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
+        })
 }
 
 fn row_height(lines: Option<&[String]>) -> f32 {
@@ -871,7 +884,7 @@ pub(super) fn panel_rows(view: &Observation) -> impl Iterator<Item = (&Choice, f
         .zip(tops)
         .scan(0., |down, (choice, top)| {
             let top = top + *down;
-            *down += row_height(march_plan_lines(choice).as_deref()) - fig::ROW_H;
+            *down += row_height(undo_plan_lines(choice).as_deref()) - fig::ROW_H;
             Some((choice, top))
         })
 }
@@ -882,7 +895,7 @@ fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal =
         pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
     panel_rows(view)
-        .map(|(choice, top)| top + row_height(march_plan_lines(choice).as_deref()))
+        .map(|(choice, top)| top + row_height(undo_plan_lines(choice).as_deref()))
         .chain(withdrawal.map(|top| top + fig::ROW_H))
         .reduce(f32::max)
 }
@@ -1241,6 +1254,86 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "subvert-map-line",
             "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
         );
+    }
+    if let Some(garrison) = &view.garrison
+        && view.removal.is_none()
+        && view.transfer.is_none()
+    {
+        use crate::GarrisonPhaseView;
+        let space_name = |id: Option<&str>| -> Option<&str> {
+            id.and_then(|id| {
+                view.spaces
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.name.as_str())
+            })
+        };
+        let instructions: String = match garrison.phase {
+            GarrisonPhaseView::PlanningOrigin => {
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == "garrison:commit-moves" && c.supported)
+                {
+                    if garrison.moves.is_empty() {
+                        "Click a space with Government cubes to plan a move, or pay now to move 0 cubes."
+                            .into()
+                    } else {
+                        "Plan more cube moves on the map, remove a plan, or commit & pay.".into()
+                    }
+                } else if view.choices.iter().any(|c| {
+                    c.action() == "garrison:commit-moves"
+                        && c.remedies
+                            .iter()
+                            .any(|r| r == "Request a Resource transfer")
+                }) {
+                    "Request a Resource transfer to pay for Garrison, or go back.".into()
+                } else {
+                    "Government cannot afford Garrison. Go back to the action choice.".into()
+                }
+            }
+            GarrisonPhaseView::PlanningDestination => {
+                match space_name(garrison.origin.as_deref()) {
+                    Some(name) => format!(
+                        "Choose a destination City or Economic Center on the map for cubes from {name}."
+                    ),
+                    None => "Choose a destination City or Economic Center on the map.".into(),
+                }
+            }
+            GarrisonPhaseView::PlanningQuantity => match &garrison.planning {
+                Some(plan) => {
+                    let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
+                    let to =
+                        space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
+                    format!(
+                        "Choose Troops and Police to move from {from} to {to}, then plan or cancel."
+                    )
+                }
+                None => "Choose Troops and Police to move, then plan or cancel.".into(),
+            },
+            GarrisonPhaseView::Activating => {
+                "Choose an Economic Center on the map to Activate Underground Guerrillas.".into()
+            }
+            GarrisonPhaseView::OptionalAssault => {
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.supported && c.action().starts_with("garrison:assault:"))
+                {
+                    "Choose 1 Economic Center on the map for an optional free Assault, or Finish Garrison."
+                        .into()
+                } else {
+                    "No eligible Economic Center has removable Active Guerrillas. Finish Garrison."
+                        .into()
+                }
+            }
+            GarrisonPhaseView::AssaultDone => {
+                "Free Assault complete. Finish Garrison to record Government's action.".into()
+            }
+        };
+        let mut text = PanelText::instructed("garrison-map-line", instructions);
+        text.done(garrison_done_items(view, garrison));
+        return text;
     }
     if let Some(train) = &view.train
         && view.removal.is_none()
@@ -2493,6 +2586,52 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
+/// The committed Garrison `DONE` entries shared by the decision panel and Finish briefing.
+pub(super) fn garrison_done_items(
+    view: &Observation,
+    garrison: &crate::GarrisonView,
+) -> Vec<(String, String)> {
+    let mut done: Vec<(String, String)> = vec![];
+    if let Some(paid) = garrison.paid {
+        if garrison.moves.is_empty() {
+            done.push((
+                "garrison-paid".into(),
+                format!("Paid {} · moved 0 cubes", resources(paid)),
+            ));
+        } else {
+            done.push((
+                "garrison-paid".into(),
+                format!("Paid {} total", resources(paid)),
+            ));
+            for (index, group) in garrison.moves.iter().enumerate() {
+                if let (Some(from), Some(to)) = (
+                    view.spaces.iter().find(|s| s.id == group.origin),
+                    view.spaces.iter().find(|s| s.id == group.destination),
+                ) {
+                    done.push((
+                        format!("garrison-move:{index}"),
+                        group.summary(&from.name, &to.name),
+                    ));
+                }
+            }
+        }
+    }
+    for act in &garrison.activations {
+        if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
+            done.push((
+                format!("garrison-activate:{}", space.id),
+                act.summary(&space.name),
+            ));
+        }
+    }
+    if let Some(outcome) = &garrison.assault_outcome
+        && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+    {
+        done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
+    }
+    done
+}
+
 /// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
 /// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
 /// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
@@ -2598,6 +2737,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             "Government · {}",
             operation_heading(view, Faction::Government, "Train")
         ),
+        _ if view.garrison.is_some() => format!(
+            "Government · {}",
+            operation_heading(view, Faction::Government, "Garrison")
+        ),
         _ if view.government_assaults() => format!(
             "Government · {}",
             operation_heading(view, Faction::Government, "Assault")
@@ -2694,6 +2837,12 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         (label, (!choice.supported).then_some("INSPECT"))
     } else if view.march.is_some() {
         (choice.label.as_str(), None)
+    } else if view.garrison.is_some() {
+        let status = match act {
+            "garrison:commit-moves" | "remove" => (!choice.supported).then_some("NEED FUNDS"),
+            _ => (!choice.supported).then_some("INSPECT"),
+        };
+        (choice.label.as_str(), status)
     } else if (directorio || event_pending) && view.directorio_terror.is_none() {
         let label = if act == "directorio:pass" {
             "Pass"
@@ -2740,7 +2889,7 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     let mut ui = Interface::default();
     let commit_max = fig::COMMIT[2] - fig::LABEL[0] * 2.;
     for choice in panel_options(view) {
-        if march_plan_lines(choice).is_some() {
+        if undo_plan_lines(choice).is_some() {
             continue;
         }
         let act = choice.action();
@@ -2995,7 +3144,7 @@ pub(super) fn panel(
         let act = choice.action();
         let name = format!("option:{act}");
         let (label, pill) = row_presentation(view, choice);
-        let plan_lines = march_plan_lines(choice);
+        let plan_lines = undo_plan_lines(choice);
         let row = rect(
             fig::ROW_X,
             top,
@@ -3966,7 +4115,7 @@ pub(super) fn draw(
                     fig::ROW_X,
                     top,
                     fig::ROW_W,
-                    row_height(march_plan_lines(choice).as_deref()),
+                    row_height(undo_plan_lines(choice).as_deref()),
                 ]
             })
     } else if super::execution::held(&view) == Some(option.as_str()) {
@@ -7146,5 +7295,70 @@ mod tests {
             "SelectingSpace(FOLLOWUP_BASE unsupported)",
             &no_base.observe(),
         );
+    }
+
+    #[test]
+    fn garrison_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
+        let check_view = |label: &str, view: &Observation| {
+            let violations = check_panel_row_and_commit_fit(view);
+            assert!(
+                violations.is_empty(),
+                "{label} panel fit violations:\n{}",
+                violations.join("\n")
+            );
+        };
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:garrison",
+        ] {
+            game.apply(action).unwrap();
+        }
+        check_view("Garrison PlanningOrigin (empty)", &game.observe());
+
+        game.apply("garrison:origin:havana").unwrap();
+        check_view("Garrison PlanningDestination", &game.observe());
+
+        game.apply("garrison:destination:ec-oriente-sierra")
+            .unwrap();
+        check_view("Garrison PlanningQuantity (0 cubes)", &game.observe());
+
+        game.apply("garrison:quantity:troops:add").unwrap();
+        game.apply("garrison:quantity:police:add").unwrap();
+        check_view("Garrison PlanningQuantity (1T 1P)", &game.observe());
+
+        game.apply("garrison:plan-move").unwrap();
+        check_view("Garrison PlanningOrigin (1 planned move)", &game.observe());
+
+        game.apply("garrison:commit-moves").unwrap();
+        check_view("Garrison Activating", &game.observe());
+
+        game.apply("garrison:activate:ec-oriente-sierra:m26=1")
+            .unwrap();
+        check_view("Garrison OptionalAssault", &game.observe());
+
+        game.apply("garrison:assault:ec-oriente-sierra:m26=1")
+            .unwrap();
+        check_view("Garrison AssaultDone", &game.observe());
+
+        // Unfunded Garrison (`NEED FUNDS` pill on commit and prepayment removal).
+        let mut short = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:garrison",
+            "transfer",
+            "give:3:5",
+        ] {
+            short.apply(action).unwrap();
+        }
+        let short_view = short.observe();
+        assert_eq!(short_view.resources[Faction::Government.index()], 1);
+        check_view("Garrison PlanningOrigin (unfunded NEED FUNDS)", &short_view);
     }
 }

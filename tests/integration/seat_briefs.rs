@@ -403,7 +403,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         Government,
         [
             ("Train", "R 3.2.1", GOVERNMENT_TRAIN),
-            ("Garrison", "R 3.2.2", NOT),
+            ("Garrison", "R 3.2.2", GOVERNMENT_TRAIN),
             ("Sweep", "R 3.2.3", NOT),
             ("Assault", "R 3.2.4", GOVERNMENT_ASSAULT),
         ],
@@ -587,6 +587,15 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         "government:train" => vec![(choice.owner, "Train")],
         "train:finish" => vec![],
         train if train.starts_with("train:") => vec![(Faction::Government, "Train")],
+        "government:garrison" => vec![(choice.owner, "Garrison")],
+        "garrison:finish" => vec![],
+        garrison if garrison.starts_with("garrison:assault:") => {
+            vec![
+                (Faction::Government, "Garrison"),
+                (Faction::Government, "Assault"),
+            ]
+        }
+        garrison if garrison.starts_with("garrison:") => vec![(Faction::Government, "Garrison")],
         "government:assault" => vec![(choice.owner, "Assault")],
         "syndicate:limited-operation" | "syndicate:construct" => {
             vec![(choice.owner, "Construct")]

@@ -46,6 +46,7 @@ pub enum Action {
     Manifesto,
     PaidRally,
     Train,
+    Garrison,
     Assault,
     Construct,
 }
@@ -237,6 +238,7 @@ struct Moment {
     directorio_terror: Option<Vec<Resolved>>,
     assassination: Option<crate::game::Assassination>,
     train: Option<crate::TrainView>,
+    garrison: Option<crate::GarrisonView>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
     construct_launder_pending: bool,
@@ -293,6 +295,7 @@ impl Moment {
             subverted: seen.special_activity.as_deref() == Some("Subvert"),
             resolved: seen.resolved.clone(),
             train: seen.train.clone(),
+            garrison: seen.garrison.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
             construct_launder_pending: seen.construct_launder_pending,
@@ -388,6 +391,15 @@ impl Moment {
                     }) =>
             {
                 Action::Train
+            }
+            Faction::Government
+                if self.garrison.is_some()
+                    || self.eligibility.card_actions.iter().any(|a| {
+                        a.faction == faction
+                            && a.kind.operation() == Some(crate::Operation::Garrison)
+                    }) =>
+            {
+                Action::Garrison
             }
             Faction::Government
                 if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>
@@ -622,6 +634,20 @@ enum Item {
         removed_terror: bool,
         support_from: i8,
         support_to: i8,
+    },
+    GarrisonMoves {
+        paid: u8,
+        balance: Balance,
+        moves: Vec<String>,
+        destinations: Vec<String>,
+    },
+    GarrisonActivate {
+        space: String,
+        activated: Vec<(Faction, u8)>,
+    },
+    GarrisonAssault {
+        space: String,
+        removed: Vec<(Faction, u8)>,
     },
 }
 
@@ -1000,6 +1026,49 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             }
         }
     }
+    if let Some(after_garrison) = &after.garrison {
+        if before.garrison.as_ref().and_then(|g| g.paid).is_none()
+            && let Some(paid) = after_garrison.paid
+        {
+            let moves: Vec<String> = after_garrison
+                .moves
+                .iter()
+                .map(|m| m.summary(&name(&m.origin), &name(&m.destination)))
+                .collect();
+            let mut destinations: Vec<String> = Vec::new();
+            for m in &after_garrison.moves {
+                let dest = name(&m.destination);
+                if !destinations.contains(&dest) {
+                    destinations.push(dest);
+                }
+            }
+            items.push(Item::GarrisonMoves {
+                paid,
+                balance: balance(before, after, Faction::Government),
+                moves,
+                destinations,
+            });
+        }
+        let before_acts = before.garrison.as_ref().map_or(0, |g| g.activations.len());
+        for act in after_garrison.activations.iter().skip(before_acts) {
+            items.push(Item::GarrisonActivate {
+                space: name(&act.space),
+                activated: act.activated.clone(),
+            });
+        }
+        if before
+            .garrison
+            .as_ref()
+            .and_then(|g| g.assault_outcome.as_ref())
+            .is_none()
+            && let Some(outcome) = &after_garrison.assault_outcome
+        {
+            items.push(Item::GarrisonAssault {
+                space: name(&outcome.space),
+                removed: outcome.removed.clone(),
+            });
+        }
+    }
     for paid in after.assault_paid.iter().skip(before.assault_paid.len()) {
         let (was, is) = (before.space(&paid.space), after.space(&paid.space));
         // An Assault closes an open Casino and removes every other piece (R 1.4.5).
@@ -1346,6 +1415,8 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::TrainPlace { space, .. }
             | Item::TrainBase { space, .. }
             | Item::TrainCivicAction { space, .. }
+            | Item::GarrisonActivate { space, .. }
+            | Item::GarrisonAssault { space, .. }
             | Item::Assault { space, .. }
             | Item::Construct { space, .. }
             | Item::ManagedCasinos { space, .. }
@@ -1364,7 +1435,9 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Transfers(_)
             | Item::Granted(_)
             | Item::NoRally(_) => vec![],
-            Item::March { destinations, .. } => destinations.iter().collect(),
+            Item::March { destinations, .. } | Item::GarrisonMoves { destinations, .. } => {
+                destinations.iter().collect()
+            }
         };
         for space in here {
             if !names.contains(space) {

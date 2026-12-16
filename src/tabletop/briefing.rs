@@ -126,6 +126,40 @@ fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
 }
 
+/// The briefing of a step while Government executes Garrison on card 17 (#551).
+fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+    let label = match option {
+        "garrison:finish" | "back-to-choice" => "OPTION",
+        "transfer" => "GIVER'S DECISION",
+        "remove" | "done-removal" => "VOLUNTARY REMOVAL",
+        _ if view.transfer.is_some() => "GIVER'S DECISION",
+        _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
+        _ => "GARRISON",
+    };
+    let mut entries = vec![];
+    if option == "garrison:finish"
+        && !choice.on_commit().is_empty()
+        && let Some(garrison) = &view.garrison
+    {
+        let done: Vec<String> = super::choice::garrison_done_items(view, garrison)
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect();
+        if !done.is_empty() {
+            entries.push(texts(LineKind::DoneResult, done));
+        }
+    }
+    let (commit, rules) = option_entries(choice, label);
+    entries.extend(commit);
+    Briefing {
+        option: option.into(),
+        title: choice.label.clone(),
+        rule: choice.rule,
+        entries,
+        rules,
+    }
+}
+
 /// The briefing of a step while Government executes Train on card 17 (#550).
 fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
     let label = match option {
@@ -809,6 +843,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.train.is_some() {
         return Some(train_briefing(view, option, listed(view, option)?));
+    }
+    if view.garrison.is_some() {
+        return Some(garrison_briefing(view, option, listed(view, option)?));
     }
     if view.government_assaults() {
         return Some(assault_briefing(view, option, listed(view, option)?));

@@ -306,7 +306,7 @@ pub(crate) fn cube_mix_words(troops: u8, police: u8) -> String {
     }
 }
 
-fn short_cube_mix_words(troops: u8, police: u8) -> String {
+pub(super) fn short_cube_mix_words(troops: u8, police: u8) -> String {
     match (troops, police) {
         (0, 0) => "0 cubes".into(),
         (t, 0) => plural(t, "Troop", "Troops"),

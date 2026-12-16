@@ -1041,6 +1041,82 @@ fn directorio_subvert_reports_its_gain_and_neutral_province() {
     }
 }
 
+#[test]
+fn garrison_moves_activation_and_assault_reports_pass_reader_check() {
+    let limited = Match::played(
+        5,
+        &[
+            "march",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+            "directorio:pass",
+            "government:garrison",
+            "garrison:origin:havana",
+            "garrison:destination:ec-oriente-sierra",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:origin:santiago",
+            "garrison:destination:ec-oriente-sierra",
+            "garrison:quantity:police:add",
+            "garrison:plan-move",
+            "garrison:commit-moves",
+            "garrison:activate:ec-oriente-sierra:m26=1",
+            "garrison:assault:ec-oriente-sierra:m26=1",
+            "garrison:finish",
+        ],
+    );
+    let limited_reports = limited.reports.since(0);
+    let gov = limited_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government Garrison report");
+    assert_eq!(
+        gov.headline,
+        "Government executes Garrison in Oriente–Sierra Maestra EC"
+    );
+    for report in &limited_reports {
+        reader::check(&limited, report).unwrap();
+    }
+
+    let interleaved = Match::played(
+        5,
+        &[
+            "pass",
+            "directorio:pass",
+            "government:garrison",
+            "garrison:origin:havana",
+            "garrison:destination:ec-las-villas-camaguey",
+            "garrison:quantity:troops:add",
+            "garrison:quantity:police:add",
+            "garrison:plan-move",
+            "garrison:origin:las-villas",
+            "garrison:destination:camaguey-city",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:origin:santiago",
+            "garrison:destination:ec-las-villas-camaguey",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:commit-moves",
+            "garrison:finish",
+        ],
+    );
+    let interleaved_reports = interleaved.reports.since(0);
+    let gov_full = interleaved_reports
+        .iter()
+        .find(|r| r.faction == Faction::Government)
+        .expect("Government full Garrison report");
+    assert_eq!(
+        gov_full.headline,
+        "Government executes Garrison in Las Villas–Camagüey EC and Camagüey City"
+    );
+    for report in &interleaved_reports {
+        reader::check(&interleaved, report).unwrap();
+    }
+}
+
 /// Every report of many matches played at random, whole and from any revision, at any
 /// moment, says what was committed and nothing else, and each starts where the last ended.
 #[test]
@@ -1790,6 +1866,8 @@ mod reader {
         }
     }
 
+    type GarrisonMoves = (i32, Vec<(String, String, u8, u8)>);
+
     /// What the decisions of a span did, in order.
     #[derive(Default)]
     struct Done {
@@ -1803,6 +1881,12 @@ mod reader {
         train_places: Vec<(String, i32, u8, u8)>,
         train_base: Option<(String, u8, u8)>,
         train_civic: Vec<(String, i32, bool, i8, i8)>,
+        /// Garrison (#551): committed movement `(balance_before, moves)` with each
+        /// `(origin_name, destination_name, troops, police)`, EC Activations
+        /// `(space, activated)`, and optional free Assault `(space, removed)`.
+        garrison_moves: Option<GarrisonMoves>,
+        garrison_activations: Vec<(String, Vec<(Faction, u8)>)>,
+        garrison_assault: Option<(String, Vec<(Faction, u8)>)>,
         /// The Casino effects of this Construct's payments, keyed by space.
         constructed: Vec<ConstructPayment>,
         casino_management: Vec<CasinoAction>,
@@ -2113,6 +2197,46 @@ mod reader {
                             done.unchanged.push(here);
                         }
                     }
+                    ("garrison", _) => match parts.as_slice() {
+                        ["garrison", "commit-moves"] => {
+                            if let Some(after_g) = &next.garrison
+                                && after_g.paid.is_some()
+                            {
+                                let moves: Vec<(String, String, u8, u8)> = after_g
+                                    .moves
+                                    .iter()
+                                    .map(|m| {
+                                        let dest = name(&m.destination);
+                                        done.at(&dest);
+                                        (name(&m.origin), dest, m.troops, m.police)
+                                    })
+                                    .collect();
+                                done.garrison_moves = Some((held(Faction::Government), moves));
+                            }
+                        }
+                        ["garrison", "activate", _, _] => {
+                            if let Some(after_g) = &next.garrison
+                                && let Some(act) = after_g.activations.last()
+                            {
+                                let here = name(&act.space);
+                                done.at(&here);
+                                done.garrison_activations
+                                    .push((here, act.activated.clone()));
+                            }
+                        }
+                        ["garrison", "assault", _, _] => {
+                            if let Some(outcome) = next
+                                .garrison
+                                .as_ref()
+                                .and_then(|g| g.assault_outcome.as_ref())
+                            {
+                                let here = name(&outcome.space);
+                                done.at(&here);
+                                done.garrison_assault = Some((here, outcome.removed.clone()));
+                            }
+                        }
+                        _ => {}
+                    },
                     ("train", _) => match parts.as_slice() {
                         ["train", "select", space] => {
                             let before_len = seen.train.as_ref().map_or(0, |t| t.paid.len());
@@ -2661,13 +2785,14 @@ mod reader {
                     made("event:unshaded").then_some("the Event, unshaded text")
                 }
                 Faction::Government if made("government:pass") => Some("Pass"),
-                // #524, #550: an Assault or Train that went back chose nothing.
+                // #524, #550, #551: an Assault, Train, or Garrison that went back chose nothing.
                 Faction::Government => played.decisions[since..upto]
                     .iter()
                     .rev()
                     .find_map(|(_, a)| match a.as_str() {
                         "government:assault" => Some("Assault"),
                         "government:train" => Some("Train"),
+                        "government:garrison" => Some("Garrison"),
                         "back-to-choice" => Some(""),
                         _ => None,
                     })
@@ -2755,6 +2880,7 @@ mod reader {
                     "government:pass",
                     "end-assault",
                     "train:finish",
+                    "garrison:finish",
                     "resolve-shaded",
                 ],
             ),
@@ -2787,6 +2913,7 @@ mod reader {
                 | "government:pass"
                 | "end-assault"
                 | "train:finish"
+                | "garrison:finish"
                 | "syndicate:pass"
                 | "directorio:pass"
                 | "construct:decline-launder"
@@ -2831,20 +2958,24 @@ mod reader {
             }
             "march:finish" | "attack:finish" => Some("Operation Only"),
             "end-terror" if kidnapped => Some("Operation + Special Activity"),
-            // R 2.3.4–5: card 17's Assault and Train after 26July's Operation are
+            // R 2.3.4–5: card 17's Assault, Train and Garrison after 26July's Operation are
             // Limited Operations; after another faction's Event they take the
             // Operation + Special Activity box (local policy, #521).
-            "end-assault" | "train:finish" if card_17_after_terror => Some("Limited Operation"),
-            "end-assault" | "train:finish" if card_17_after_first => {
+            "end-assault" | "train:finish" | "garrison:finish" if card_17_after_terror => {
+                Some("Limited Operation")
+            }
+            "end-assault" | "train:finish" | "garrison:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
             "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
             "directorio:terror:finish" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
-            "end-terror" | "end-assault" | "train:finish" | "directorio:terror:finish" => {
-                Some("Operation Only")
-            }
+            "end-terror"
+            | "end-assault"
+            | "train:finish"
+            | "garrison:finish"
+            | "directorio:terror:finish" => Some("Operation Only"),
             // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
             // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
             "paid-rally:finish"
@@ -2876,6 +3007,7 @@ mod reader {
                                 | "paid-rally:finish"
                                 | "end-assault"
                                 | "train:finish"
+                                | "garrison:finish"
                         )
                     }) =>
             {
@@ -2910,10 +3042,13 @@ mod reader {
         };
         same("card title", &report.card_title, &title)?;
         let role = if card == 17 {
-            // #524, #550: Syndicate after Government's finished 1st Eligible Operation.
-            let after_gov_op = played.decisions[..from]
-                .iter()
-                .any(|(_, a)| matches!(a.as_str(), "end-assault" | "train:finish"));
+            // #524, #550, #551: Syndicate after Government's finished 1st Eligible Operation.
+            let after_gov_op = played.decisions[..from].iter().any(|(_, a)| {
+                matches!(
+                    a.as_str(),
+                    "end-assault" | "train:finish" | "garrison:finish"
+                )
+            });
             if card_17_after_first || after_gov_op {
                 "2nd Eligible"
             } else {
@@ -3049,6 +3184,23 @@ mod reader {
                 names.push(group.destination.clone());
             }
         }
+        if let Some((_, moves)) = &done.garrison_moves {
+            for (_, dest, ..) in moves {
+                if !names.contains(dest) {
+                    names.push(dest.clone());
+                }
+            }
+        }
+        for (space, _) in &done.garrison_activations {
+            if !names.contains(space) {
+                names.push(space.clone());
+            }
+        }
+        if let Some((space, _)) = &done.garrison_assault
+            && !names.contains(space)
+        {
+            names.push(space.clone());
+        }
         let named = match names.len() {
             0 => String::new(),
             1..=3 => listing(&names),
@@ -3179,6 +3331,15 @@ mod reader {
         }
         for (space, ..) in &done.train_civic {
             due.push(format!("Civic Action in {space}"));
+        }
+        if done.garrison_moves.is_some() {
+            due.push("Garrison movement".into());
+        }
+        for (space, _) in &done.garrison_activations {
+            due.push(format!("Activation in {space}"));
+        }
+        if let Some((space, _)) = &done.garrison_assault {
+            due.push(format!("Free Assault in {space}"));
         }
         for (space, _) in &done.executed {
             if !done.unchanged.contains(space) {
@@ -3694,6 +3855,108 @@ mod reader {
                 ),
             ];
             return same("sentences", &article.lines, &expected);
+        }
+        if title == "Garrison movement" {
+            let (bal, moves) = done.garrison_moves.as_ref().ok_or("no Garrison movement")?;
+            let [payment, rest @ ..] = &lines[..] else {
+                return Err("sentences left out".into());
+            };
+            pays(payment, Faction::Government, *bal, position)?;
+            if moves.is_empty() {
+                same("Garrison 0 moves", &rest.to_vec(), &vec!["No cubes moved."])?;
+            } else {
+                let expected: Vec<String> = moves
+                    .iter()
+                    .map(|(origin, dest, troops, police)| {
+                        let mix = match (*troops, *police) {
+                            (t, 0) => several(t.into(), "Troop", "Troops"),
+                            (0, p) => several(p.into(), "Police cube", "Police cubes"),
+                            (t, p) => format!(
+                                "{} and {}",
+                                several(t.into(), "Troop", "Troops"),
+                                several(p.into(), "Police cube", "Police cubes")
+                            ),
+                        };
+                        format!("{origin} → {dest} · {mix}.")
+                    })
+                    .collect();
+                let expected_refs: Vec<&str> = expected.iter().map(String::as_str).collect();
+                same("Garrison move lines", &rest.to_vec(), &expected_refs)?;
+                for (origin, dest, troops, police) in moves {
+                    position.add(
+                        origin,
+                        Faction::Government,
+                        Kind::Troops,
+                        State::Ordinary,
+                        -i32::from(*troops),
+                    );
+                    position.add(
+                        origin,
+                        Faction::Government,
+                        Kind::Police,
+                        State::Ordinary,
+                        -i32::from(*police),
+                    );
+                    position.add(
+                        dest,
+                        Faction::Government,
+                        Kind::Troops,
+                        State::Ordinary,
+                        i32::from(*troops),
+                    );
+                    position.add(
+                        dest,
+                        Faction::Government,
+                        Kind::Police,
+                        State::Ordinary,
+                        i32::from(*police),
+                    );
+                }
+            }
+            return Ok(());
+        }
+        if let Some(held) = scan(title, "Activation in {}") {
+            let space = held[0];
+            let (_, activated) = done
+                .garrison_activations
+                .iter()
+                .find(|(s, _)| s == space)
+                .ok_or("no Garrison Activation in this space")?;
+            for (faction, count) in activated {
+                position.add(
+                    space,
+                    *faction,
+                    Kind::Guerrilla,
+                    State::Underground,
+                    -i32::from(*count),
+                );
+                position.add(
+                    space,
+                    *faction,
+                    Kind::Guerrilla,
+                    State::Active,
+                    i32::from(*count),
+                );
+            }
+            return Ok(());
+        }
+        if let Some(held) = scan(title, "Free Assault in {}") {
+            let space = held[0];
+            let (known, removed) = done
+                .garrison_assault
+                .as_ref()
+                .ok_or("no Garrison free Assault")?;
+            same("Free Assault space", &space, &known.as_str())?;
+            for (faction, count) in removed {
+                position.add(
+                    space,
+                    *faction,
+                    Kind::Guerrilla,
+                    State::Active,
+                    -i32::from(*count),
+                );
+            }
+            return Ok(());
         }
         if let Some(held) = scan(title, "Train in {}") {
             let space = held[0];

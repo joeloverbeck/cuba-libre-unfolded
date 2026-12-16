@@ -1,5 +1,7 @@
 # Native regression catalogue
 
+- `native_limited_garrison_multi_origin_moves_activates_assaults_reopens_and_settles` (#551) plays 26July's March into Oriente–Sierra Maestra EC and Directorio's Pass, then drives Government's Limited Garrison at 3840×2160 across multi-origin cube staging (Havana + Santiago de Cuba → Oriente–Sierra Maestra EC), mid-plan reopen, simultaneous flat-cost move commit, all-EC Activation, optional free Assault, and card-17 settlement.
+- `native_faction_seat_first_eligible_garrison_moves_and_hands_to_syndicate` (#551) seats an external agent on Government after 26July and Directorio Pass, executes full multi-destination Garrison (Havana → Las Villas–Camagüey EC and Las Villas → Camagüey City) through the faction socket at 3840×2160, checks the Garrison movement Edition article and Las Villas Control loss, and hands 2nd Eligible to Syndicate.
 - `native_directorio_terror_reopens_havana_and_reaches_governments_limited_offer` (#549)
   opens full Terror after 26July Passes, pays for Havana on the map, reopens the
   same save, resolves Camagüey Province and checks Government's Limited offer.
