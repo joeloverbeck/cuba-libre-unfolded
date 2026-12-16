@@ -7,8 +7,8 @@
 # A private sibling's file paths, matched lines, and grep stderr are never printed
 # to stdout/stderr; they are written only to `<private dir>/<name>-inspect.log`
 # (the directory defaults to `<main checkout>/local/handoffs/`).
-# A checkout beside the siblings whose origin/main pins an unfolded-tabletop
-# package, but which is not listed here, is named on stderr and never searched.
+# An unlisted checkout beside the siblings may be named on stderr and is never
+# searched; the rule is above the loop over unlisted checkouts.
 set -euo pipefail
 
 usage() {
@@ -141,42 +141,16 @@ for name in "${private_siblings[@]}"; do
   printf '%s: %s (private)\n' "$name" "${sibling_shas[$name]}"
 done
 
-# Print the name of each entry in a Cargo manifest on stdin whose `git` string (basic "..." or
-# literal '...') names joeloverbeck/unfolded-tabletop, ignoring comments and other keys: the
-# last segment of the header of the table holding `git = ...`, or the entry's key for a
-# single-line inline table (`name = { git = ... }`) or a dotted key (`name.git = ...`).
-# This is a tripwire for those single-line forms. A TOML 1.1 multi-line inline table is outside
-# them: its `git` line is named by the enclosing table, or by the key that begins that line
-# (which may be the entry's own), so a wgpu-hal patch written that way can warn.
-tabletop_entries() {
-  awk '
-    { line = $0; sub(/#.*/, "", line) }
-    line ~ /^[[:space:]]*\[/ {
-      header = line
-      gsub(/^[[:space:]]*\[+|\][[:space:]]*$|\]/, "", header)
-      count = split(header, segment, ".")
-      table = segment[count]
-      gsub(/[[:space:]"\047]/, "", table)
-      next
-    }
-    line ~ /(^|[{,.[:space:]])git[[:space:]]*=[[:space:]]*["\047][^"\047]*joeloverbeck\/unfolded-tabletop/ {
-      if (line ~ /^[[:space:]]*git[[:space:]]*=/) {
-        print table
-      } else {
-        key = line
-        sub(/=.*/, "", key)
-        gsub(/[[:space:]"\047]/, "", key)
-        sub(/\.git$/, "", key)
-        count = split(key, segment, ".")
-        print segment[count]
-      }
-    }'
-}
-
-# Name any other checkout here whose committed manifests pin an unfolded-tabletop package, at
-# origin/main or, without one, HEAD. An entry named `wgpu-hal` (the patch tools borrow) is not
-# a pin of a sibling. A linked worktree (`.git` is a file) is skipped: its repository has its
-# own checkout. Never search a named checkout: it may be private.
+# Name any other checkout here whose committed Cargo manifests (at origin/main or, without one,
+# HEAD) name unfolded-tabletop, in any letter case, on a line that is not a full-line comment.
+# It stays silent only when every such line is a one-line inline `wgpu-hal = { ... }` entry,
+# optionally followed by a comment: the patch tools borrow, in the one-line form
+# unfolded_dev_tools::shared_pins requires of every declaration of that repository. Any other
+# line, whatever `#` it holds, or a manifest search that fails, warns: an unusual form errs
+# toward a warning. A linked worktree (`.git` is a file) is skipped: its repository has its own
+# checkout. Never search a named checkout: it may be private.
+tabletop='joeloverbeck/unfolded-tabletop'
+wgpu_hal_inline='^[[:space:]]*wgpu-hal[[:space:]]*=[[:space:]]*\{.*\}[[:space:]]*(#.*)?$'
 declare -A listed
 for name in "${all_siblings[@]}"; do
   listed[$name]=1
@@ -194,14 +168,14 @@ for dir in "$siblings_root"/*/; do
     fi
   done
   [[ -n $ref ]] || continue
-  manifests=$(git -C "$dir" grep -l -I -F -e 'joeloverbeck/unfolded-tabletop' "$ref" -- '*Cargo.toml' 2>/dev/null) || continue
-  # Each manifest that cannot be read counts as a pin, so the checkout is still named.
-  entries=$(while IFS= read -r manifest; do
-    git -C "$dir" show "$manifest" 2>/dev/null | tabletop_entries || echo unreadable
-  done <<<"$manifests")
-  if command grep -q -v -x -e 'wgpu-hal' -e '' <<<"$entries"; then
-    printf 'inspect-siblings: %s pins unfolded-tabletop at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings, and adding one changes that foundation.\n' "$name" "$ref" >&2
+  rc=0
+  lines=$(git -C "$dir" grep -h -I -i -F -e "$tabletop" "$ref" -- '*Cargo.toml' 2>/dev/null) || rc=$?
+  ((rc == 1)) && continue
+  if ((rc == 0)); then
+    lines=$(command grep -v -E -e '^[[:space:]]*#' <<<"$lines") || continue
+    command grep -q -v -E -e "$wgpu_hal_inline" <<<"$lines" || continue
   fi
+  printf 'inspect-siblings: %s names unfolded-tabletop in its Cargo manifests at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings, and adding one changes that foundation.\n' "$name" "$ref" >&2
 done
 
 if [[ -z $pattern ]]; then
