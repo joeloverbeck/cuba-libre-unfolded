@@ -243,9 +243,10 @@ else
 fi
 
 # 12. A checkout beside the siblings whose committed manifest pins an unfolded-tabletop package,
-# but which is not listed, is named on stderr and never searched. A pin is a `git = "..."` key
-# whose URL names joeloverbeck/unfolded-tabletop (https or SSH), outside comments, in an inline
-# table, a dotted key or a table of its own, at origin/main or, with no origin/main, at HEAD.
+# but which is not listed, is named on stderr and never searched. A pin is a `git` key whose
+# string (basic or literal quotes) names joeloverbeck/unfolded-tabletop (https or SSH), outside
+# comments, in a single-line inline table, a dotted key or a table of its own, at origin/main
+# or, with no origin/main, at HEAD.
 # Other keys naming the URL (repository, description) are not pins. An entry named wgpu-hal
 # (the patch tools borrow) is exempt in every form. An uncommitted pin, a plain
 # directory and a linked worktree are ignored.
@@ -294,6 +295,10 @@ wgpu-hal.rev = \"0123\"" &&
     add_checkout dotted-game "[dependencies]
 unfolded-lettering.git = \"$url\"
 unfolded-lettering.rev = \"0123\"" &&
+    add_checkout literal-game "[dependencies]
+'unfolded-seat-client' = { git = '$url', rev = '0123' }" &&
+    add_checkout literal-patch "[patch.'https://github.com/gfx-rs/wgpu'.wgpu-hal]
+git = '$url'" &&
     add_checkout uncommitted 'name = "uncommitted"' &&
     printf 'unfolded-tabletop = { git = "%s" }\n' "$url" >> "$drift_root/uncommitted/Cargo.toml" &&
     mkdir -p "$drift_root/plain-dir" &&
@@ -306,6 +311,7 @@ if ((rc == 0)) &&
   [[ $out == *"new-game pins unfolded-tabletop"* && $out == *"new-tool pins unfolded-tabletop"* ]] &&
   [[ $out == *"ssh-game pins unfolded-tabletop"* && $out == *"nested-game pins unfolded-tabletop"* ]] &&
   [[ $out == *"master-game pins unfolded-tabletop"* && $out == *"dotted-game pins unfolded-tabletop"* ]] &&
+  [[ $out == *"literal-game pins unfolded-tabletop"* && $out != *"literal-patch"* ]] &&
   [[ $out != *"patch-only"* && $out != *"patch-table"* && $out != *"patch-dotted"* && $out != *"uncommitted"* ]] &&
   [[ $out != *"plain-dir"* && $out != *"linked-tree"* && $out != *"lib.rs"* ]]; then
   record "unlisted unfolded-tabletop consumers warn and are not searched" 1 ""

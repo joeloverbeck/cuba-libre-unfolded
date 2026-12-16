@@ -141,10 +141,12 @@ for name in "${private_siblings[@]}"; do
   printf '%s: %s (private)\n' "$name" "${sibling_shas[$name]}"
 done
 
-# Print the name of each entry in a Cargo manifest on stdin whose `git = "..."` URL names
-# joeloverbeck/unfolded-tabletop, ignoring comments and other keys: the last segment of the
-# header of the table holding `git = ...`, or the entry's key for an inline table
-# (`name = { git = ... }`) or a dotted key (`name.git = ...`).
+# Print the name of each entry in a Cargo manifest on stdin whose `git` string (basic "..." or
+# literal '...') names joeloverbeck/unfolded-tabletop, ignoring comments and other keys: the
+# last segment of the header of the table holding `git = ...`, or the entry's key for a
+# single-line inline table (`name = { git = ... }`) or a dotted key (`name.git = ...`).
+# This is a tripwire for those single-line forms: a TOML 1.1 multi-line inline table is read
+# as its enclosing table, so a wgpu-hal patch written that way would warn.
 tabletop_entries() {
   awk '
     { line = $0; sub(/#.*/, "", line) }
@@ -153,16 +155,16 @@ tabletop_entries() {
       gsub(/^[[:space:]]*\[+|\][[:space:]]*$|\]/, "", header)
       count = split(header, segment, ".")
       table = segment[count]
-      gsub(/[[:space:]"]/, "", table)
+      gsub(/[[:space:]"\047]/, "", table)
       next
     }
-    line ~ /(^|[{,.[:space:]])git[[:space:]]*=[[:space:]]*"[^"]*joeloverbeck\/unfolded-tabletop/ {
+    line ~ /(^|[{,.[:space:]])git[[:space:]]*=[[:space:]]*["\047][^"\047]*joeloverbeck\/unfolded-tabletop/ {
       if (line ~ /^[[:space:]]*git[[:space:]]*=/) {
         print table
       } else {
         key = line
         sub(/=.*/, "", key)
-        gsub(/[[:space:]"]/, "", key)
+        gsub(/[[:space:]"\047]/, "", key)
         sub(/\.git$/, "", key)
         count = split(key, segment, ".")
         print segment[count]
@@ -192,12 +194,10 @@ for dir in "$siblings_root"/*/; do
   done
   [[ -n $ref ]] || continue
   manifests=$(git -C "$dir" grep -l -I -F -e 'joeloverbeck/unfolded-tabletop' "$ref" -- '*Cargo.toml' 2>/dev/null) || continue
-  # A manifest that cannot be read counts as a pin, so the checkout is still named.
-  if ! entries=$(while IFS= read -r manifest; do
-    git -C "$dir" show "$manifest" | tabletop_entries
-  done <<<"$manifests"); then
-    entries=unreadable
-  fi
+  # Each manifest that cannot be read counts as a pin, so the checkout is still named.
+  entries=$(while IFS= read -r manifest; do
+    git -C "$dir" show "$manifest" 2>/dev/null | tabletop_entries || echo unreadable
+  done <<<"$manifests")
   if command grep -q -v -x -e 'wgpu-hal' -e '' <<<"$entries"; then
     printf 'inspect-siblings: %s pins unfolded-tabletop at its %s but is not a listed sibling, so it was not searched; foundation 3 lists the siblings, and adding one changes that foundation.\n' "$name" "$ref" >&2
   fi
