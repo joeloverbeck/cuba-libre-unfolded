@@ -175,10 +175,9 @@ fn tabs() -> [Press; 7] {
     ]
 }
 
-/// Keep a reader's input outside the editor: the writing field gives up focus
-/// while a proclamation is read, before Bevy's focused editor dispatch. The text
-/// of a key the development seat presses comes with the key from the shared seat.
-pub(super) fn prepare_input(
+/// Take focus from the writing field while a proclamation is read, before Bevy's
+/// focused editor dispatch, so the reader's keys stay outside the editor.
+pub(super) fn unfocus_field_while_reading(
     ui: Res<Interface>,
     fields: Query<Entity, With<Editor>>,
     mut focus: ResMut<InputFocus>,

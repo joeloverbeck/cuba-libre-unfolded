@@ -452,14 +452,14 @@ fn native_motion_leaves_the_closed_casino_return_available_during_its_turn() {
         if app.world().resource::<Interface>().choice.focus.as_deref() == closed_name {
             break;
         }
-        key(&mut app, KeyCode::Tab, Key::Tab, None);
+        key(&mut app, KeyCode::Tab, Key::Tab);
         app.update();
     }
     assert_eq!(
         app.world().resource::<Interface>().choice.focus.as_deref(),
         closed_name
     );
-    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    key(&mut app, KeyCode::Enter, Key::Enter);
     app.update();
     app.update();
     let keyboard = popover(&mut app);
@@ -467,7 +467,7 @@ fn native_motion_leaves_the_closed_casino_return_available_during_its_turn() {
         keyboard["card"]["rows"][1]["button"], "Return 1 Casino to Available",
         "keyboard during turn: {keyboard}"
     );
-    key(&mut app, KeyCode::Escape, Key::Escape, None);
+    key(&mut app, KeyCode::Escape, Key::Escape);
     app.update();
 
     let center = slot(&app, "pinar-del-rio", casino(State::Closed));
