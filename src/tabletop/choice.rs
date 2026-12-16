@@ -1566,7 +1566,16 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 }
             }
             TrainPhaseView::FollowUpDone => {
-                "Follow-up complete. Finish Train to record Government's action.".into()
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == crate::game::transport::OPEN && c.supported)
+                {
+                    "Follow-up complete. Use Transport, or Finish Train to record Government's action."
+                        .into()
+                } else {
+                    "Follow-up complete. Finish Train to record Government's action.".into()
+                }
             }
             TrainPhaseView::SelectingSpace
                 if view

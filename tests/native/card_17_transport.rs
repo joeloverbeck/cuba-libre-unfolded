@@ -323,3 +323,138 @@ fn native_faction_seat_mid_sweep_transport_reopens_activating_and_prints_edition
         "Government"
     );
 }
+
+#[test]
+#[ignore = "requires admitted card faces and Vulkan"]
+fn native_train_followup_done_transport_from_new_base_to_ec() {
+    let mut app = available_forces::unlaunched("government-transport-train-base-", "issue-553");
+    prepare(&app, &["pass", "directorio:pass"]);
+    app.launch_size("3840x2160");
+    app.settle();
+
+    // Open Train -> pay Las Villas (0 cubes) -> Base exchange (2 Troops -> 1 Govt Base, 1 Troop left).
+    choose_row(&mut app, "government:train");
+    app.pick("las-villas", "train:select:las-villas");
+    choose_row(&mut app, "train:followup:base");
+    app.pick("las-villas", "train:base:space:las-villas");
+    choose_row(&mut app, "train:base:mix:2t");
+
+    // In FollowUpDone, Transport must be offered alongside Finish Train (and mentioned in instructions).
+    let follow_up_done = app.settled_table();
+    assert_eq!(
+        follow_up_done["observation"]["train"]["phase"],
+        "follow-up-done"
+    );
+    assert!(
+        follow_up_done["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| {
+                c["id"]
+                    .as_str()
+                    .is_some_and(|id| id.ends_with(":transport"))
+                    && c["supported"] == true
+            })
+    );
+    let _ = choice_part(&follow_up_done, "option:transport");
+    assert!(
+        choice_part(&follow_up_done, "train-map-line")["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("Use Transport")),
+        "{}",
+        choice_part(&follow_up_done, "train-map-line")
+    );
+    app.capture("train-followup-done-transport-offered");
+
+    // Open Transport: Las Villas (now a Government Base Province with 1 Troop) qualifies as origin!
+    choose_row(&mut app, "transport");
+    space_reason::hover(
+        &mut app,
+        "las-villas",
+        "selectable",
+        Some("Transport · up to 1 Troop"),
+        "transport-train-las-villas-base-tag",
+    );
+    app.pick("las-villas", "transport:origin:las-villas");
+
+    // Destination EC popover caps at 1 Troop and leaves the EC uncontrolled on commit.
+    let dest_rev = app.settled_table()["observation"]["revision"]
+        .as_u64()
+        .unwrap();
+    let ec_pop = app.activate("space:ec-las-villas-camaguey", dest_rev);
+    let ec_rows = ec_pop["table"]["popover"]["card"]["rows"]
+        .as_array()
+        .unwrap();
+    assert_eq!(ec_rows.len(), 1);
+    assert_eq!(ec_rows[0]["button"], "Transport 1 Troop");
+
+    let after_transport = app.activate("popover:commit", dest_rev);
+    assert_eq!(after_transport["observation"]["transport"]["phase"], "Used");
+    assert_eq!(
+        count_piece(
+            space(&after_transport, "ec-las-villas-camaguey"),
+            "Government",
+            "Troops",
+            "Ordinary"
+        ),
+        1
+    );
+    assert_eq!(
+        count_piece(
+            space(&after_transport, "las-villas"),
+            "Government",
+            "Troops",
+            "Ordinary"
+        ),
+        0
+    );
+    assert_eq!(
+        count_piece(
+            space(&after_transport, "las-villas"),
+            "Government",
+            "Base",
+            "Ordinary"
+        ),
+        1
+    );
+    assert!(
+        !after_transport["observation"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"]
+                .as_str()
+                .is_some_and(|id| id.ends_with(":transport")))
+    );
+    let finish_top = rect_of(&choice_part(&after_transport, "option:train:finish")["bounds"])[1];
+    let tr_done = choice_part(&after_transport, "transport-done");
+    assert!(rect_of(&tr_done["bounds"])[3] < finish_top, "{tr_done}");
+    assert!(
+        app.point("space:ec-las-villas-camaguey")["table"]["status"]["control"].is_null(),
+        "Economic Center must stay uncontrolled"
+    );
+    app.capture("train-followup-done-after-transport");
+
+    // Finish Train -> records OperationWithSpecialActivity and opens Event to Syndicate.
+    choose_row(&mut app, "train:finish");
+    let handed = app.settled_table();
+    assert_eq!(handed["observation"]["owner"], "Syndicate");
+    assert_eq!(
+        handed["observation"]["eligibility"]["government_box"],
+        "OperationWithSpecialActivity"
+    );
+    for action in [":event:unshaded", ":event:shaded"] {
+        assert!(
+            handed["observation"]["choices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| {
+                    c["id"].as_str().is_some_and(|id| id.ends_with(action))
+                        && c["supported"] == true
+                }),
+            "missing supported {action} for Syndicate"
+        );
+    }
+}
