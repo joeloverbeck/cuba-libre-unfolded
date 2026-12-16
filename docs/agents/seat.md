@@ -227,7 +227,7 @@ choices `<revision>:train:base:cash:<slot>:<destination>` (`available` or a surv
 `<faction>:<group>[:<n>]` in that space), and commits atomically on
 `<revision>:train:base:commit`.
 
-Each choice id starts with the revision it was offered at. Submit supported ids from the observation's `choices` (or a `--brief` reply). To preview an option, use its component.
+Each choice id starts with the revision it was offered at. Submit supported ids from the observation's `choices` (or a `--brief` reply). To preview an option, use its component. Economic Center `<space>` ids are `ec-pinar-la-habana`, `ec-las-villas-camaguey`, and `ec-oriente-sierra` (all 13 space ids are defined in `src/game.rs`).
 
 | Choice | Meaning |
 |---|---|

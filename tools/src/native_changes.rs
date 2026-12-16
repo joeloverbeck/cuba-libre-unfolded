@@ -64,6 +64,13 @@ pub struct Selected {
     pub reason: String,
 }
 
+/// A wider focused selector from `docs/agents/native-tests.md` whose trigger path changed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Wider {
+    pub selector: &'static str,
+    pub reason: String,
+}
+
 #[derive(Debug, Default)]
 pub struct Report {
     /// Changed regressions in the runner's listing, in listing order per target.
@@ -76,6 +83,8 @@ pub struct Report {
     pub harness: Vec<String>,
     /// Changed paths outside the native test sources, every deleted path included.
     pub other: Vec<String>,
+    /// Wider focused selectors mapped from `other` (`docs/agents/native-tests.md`).
+    pub wider: Vec<Wider>,
     /// Whether the change is native-changing.
     pub verdict: Verdict,
 }
@@ -139,7 +148,57 @@ pub fn analyse(
     }
     report.other.sort();
     report.other.dedup();
+    report.wider = wider_selectors(&report.other);
     Ok(report)
+}
+
+/// Maps changed non-test paths to the wider focused selectors table in
+/// `docs/agents/native-tests.md` (#551 retro).
+fn wider_selectors(other: &[String]) -> Vec<Wider> {
+    let mut out = Vec::new();
+    let matching = |pred: fn(&str) -> bool| -> Vec<&str> {
+        other
+            .iter()
+            .map(String::as_str)
+            .filter(|p| pred(p))
+            .collect()
+    };
+    let focus = matching(|p| matches!(p, "src/tabletop/choice.rs" | "src/tabletop/popover.rs"));
+    if !focus.is_empty() {
+        out.push(Wider {
+            selector: "focus_mark::native_focus_mark_is_on_what_enter_presses",
+            reason: format!(
+                "{} changed (when map_focusable, pieces_focusable, or Tab stops changed)",
+                focus.join(", ")
+            ),
+        });
+    }
+    let opening = matching(|p| {
+        matches!(
+            p,
+            "src/game.rs" | "src/faction_seats/brief.rs" | "src/tabletop/choice.rs"
+        ) || (p.starts_with("src/game/") && p.ends_with(".rs"))
+    });
+    if !opening.is_empty() {
+        out.push(Wider {
+            selector: "native_action_choice_matches_layout_and_briefs_every_option",
+            reason: format!(
+                "{} changed (when an opening action's playability or status pill changed)",
+                opening.join(", ")
+            ),
+        });
+    }
+    let rally = matching(|p| matches!(p, "src/game/rally.rs" | "src/game/paid_rally.rs"));
+    if !rally.is_empty() {
+        out.push(Wider {
+            selector: "rally:: card_advance::native_paid_rally_",
+            reason: format!(
+                "{} changed (when Rally serialized shapes changed)",
+                rally.join(", ")
+            ),
+        });
+    }
+    out
 }
 
 /// Follows a listed library name's modules to the first `#[cfg(test)]` one.
@@ -388,6 +447,15 @@ pub fn render(report: &Report, since: &str) -> String {
         );
         for path in &report.other {
             out.push_str(&format!("  {path}\n"));
+        }
+    }
+    if !report.wider.is_empty() {
+        out.push_str(
+            "wider focused selectors to check when their trigger applies \
+             (docs/agents/native-tests.md):\n",
+        );
+        for w in &report.wider {
+            out.push_str(&format!("  {}  ({})\n", w.selector, w.reason));
         }
     }
     let verdict = match report.verdict.kind() {

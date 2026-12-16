@@ -208,7 +208,7 @@ done
 if ((${#unset_overrides[@]})); then
   environment+=("--property=UnsetEnvironment=${unset_overrides[*]}")
 fi
-printf 'Service %s.service\nEvidence %s\n' "$unit" "$run"
+printf 'Service %s.service\nEvidence %s\nWait scripts/detached --wait %s\n' "$unit" "$run" "$run"
 systemd-run --user --collect --property=Type=exec --expand-environment=no --unit="$unit" \
   --working-directory="$PWD" "${environment[@]}" \
   "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs" "$apps" "$check_live_base"

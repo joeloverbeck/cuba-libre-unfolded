@@ -1208,3 +1208,48 @@ fn a_change_to_the_seat_command_the_harness_runs_is_native_changing() {
         ["changed `seat` in the crate root (src/bin/cuba-tools.rs)"]
     );
 }
+
+#[test]
+fn wider_selectors_map_table_paths_from_native_tests_doc() {
+    let game_and_popover = wider_selectors(&[
+        "src/game/garrison.rs".into(),
+        "src/tabletop/popover.rs".into(),
+    ]);
+    assert_eq!(
+        game_and_popover
+            .iter()
+            .map(|w| w.selector)
+            .collect::<Vec<_>>(),
+        [
+            "focus_mark::native_focus_mark_is_on_what_enter_presses",
+            "native_action_choice_matches_layout_and_briefs_every_option",
+        ]
+    );
+
+    let rally = wider_selectors(&["src/game/paid_rally.rs".into()]);
+    assert_eq!(
+        rally.iter().map(|w| w.selector).collect::<Vec<_>>(),
+        [
+            "native_action_choice_matches_layout_and_briefs_every_option",
+            "rally:: card_advance::native_paid_rally_",
+        ]
+    );
+
+    assert!(wider_selectors(&["src/save.rs".into()]).is_empty());
+
+    let report = Report {
+        other: vec!["src/game/garrison.rs".into()],
+        wider: wider_selectors(&["src/game/garrison.rs".into()]),
+        ..Report::default()
+    };
+    let rendered = render(&report, "abc");
+    assert!(
+        rendered.contains(
+            "wider focused selectors to check when their trigger applies \
+             (docs/agents/native-tests.md):\n  \
+             native_action_choice_matches_layout_and_briefs_every_option  \
+             (src/game/garrison.rs changed"
+        ),
+        "{rendered}"
+    );
+}

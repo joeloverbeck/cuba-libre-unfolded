@@ -487,7 +487,7 @@ impl Game {
                         ),
                         count[0] + count[1] > 0,
                         RULE,
-                        "Set this group's move. It goes to its destination when you finish March.",
+                        "Set this group's move. It goes to its destination when March finishes.",
                     )
                     .at(destination, true),
                 );
@@ -508,7 +508,7 @@ impl Game {
                 "Back to the action choice",
                 true,
                 "local policy",
-                "Drop the March plan and return to your action choice. Completed transfers stand.",
+                "Drop the March plan and return to the action choice. Completed transfers stand.",
             ));
         }
         choices

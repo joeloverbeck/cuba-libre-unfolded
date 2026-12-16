@@ -5199,7 +5199,7 @@ impl Game {
             self.offer(
                 "remove", "Remove own pieces", can_pay, "R 1.4.1; local policy",
                 if can_pay {
-                    "Returning a piece commits March and clears the planned groups. You can plan the moves again after Done."
+                    "Returning a piece commits March and clears the planned groups. Moves can be planned again after Done."
                 } else {
                     "A removal commits March. Keep at least one affordable move before returning a piece."
                 },
