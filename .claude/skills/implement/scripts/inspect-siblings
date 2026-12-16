@@ -183,7 +183,7 @@ if ((rc == 0)); then
   printf 'mudsong: %s (private: %s match(es) written to %s)\n' "$mud_sha" "$count" "$private_log"
 elif ((rc == 1)); then
   rm -f -- "$private_log"
-  printf 'mudsong: %s (private: 0 matches)\n' "$mud_sha"
+  printf 'mudsong: %s (private: 0 matches; no log written)\n' "$mud_sha"
 else
   mkdir -p -- "$(dirname -- "$private_log")"
   {

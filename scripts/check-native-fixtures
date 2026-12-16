@@ -1116,6 +1116,24 @@ BASH
     return 1
   fi
 
+  # Focused detached native runs place evidence and runner wall time above the
+  # per-test summary lines; detached-wait must surface both even when >3 lines follow.
+  cat > "$check_run/run.log" <<'EOF'
+revision: fixture
+working tree: clean
+evidence: /tmp/fixture-native-run
+runner wall time: 49.79s
+12.000 ok first_test
+11.000 ok second_test
+10.000 ok third_test
+native regressions: selected run passed (3 tests)
+EOF
+  CUBA_FIXTURE_BUS_DENIED=1 scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1
+  grep -Fxq 'exit: 0' "$fixture/observed"
+  grep -Fxq 'evidence: /tmp/fixture-native-run' "$fixture/observed"
+  grep -Fxq 'runner wall time: 49.79s' "$fixture/observed"
+  grep -Fxq 'native regressions: selected run passed (3 tests)' "$fixture/observed"
+
   mkfifo -- "$fixture/gate"
   exec {gate}<>"$fixture/gate"
   printf 'Shard 1/3 log fixture\n' > "$native_run/run.log"
