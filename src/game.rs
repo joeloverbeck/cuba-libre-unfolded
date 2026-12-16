@@ -21,6 +21,7 @@ pub(crate) mod manifesto;
 mod march;
 mod subvert;
 pub use march::March;
+pub(crate) mod garrison;
 pub(crate) mod paid_rally;
 mod pass;
 mod pile_facts;
@@ -53,6 +54,10 @@ pub use construct::{CashDestination, ReturnedCash};
 pub(crate) use construct::{VOLUNTARY_CASH_TRANSFER, returned_cash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
+pub use garrison::{
+    GarrisonActivation, GarrisonAssaultOutcome, GarrisonMove, GarrisonPhaseView, GarrisonPlanning,
+    GarrisonView,
+};
 use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
@@ -705,6 +710,7 @@ pub enum EligibilityReason {
     ExecutedMarch,
     ExecutedEvent,
     ExecutedTrain,
+    ExecutedGarrison,
     ExecutedAssault,
     ExecutedConstruct,
     ExecutedRally,
@@ -720,6 +726,7 @@ impl EligibilityReason {
             Self::ExecutedMarch => "executed March",
             Self::ExecutedEvent => "executed the Event",
             Self::ExecutedTrain => "executed Train",
+            Self::ExecutedGarrison => "executed Garrison",
             Self::ExecutedAssault => "executed Assault",
             Self::ExecutedConstruct => "executed Construct",
             Self::ExecutedRally => "executed Rally",
@@ -898,6 +905,8 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     train: Option<train::Train>,
     #[serde(deserialize_with = "Option::deserialize")]
+    garrison: Option<garrison::Garrison>,
+    #[serde(deserialize_with = "Option::deserialize")]
     assault: Option<assault::Assault>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1047,6 +1056,8 @@ pub enum Bound {
     /// The Resources Government keeps for the Train payment that a removal
     /// committed: a Limited Train's one space or an ordinary one's first.
     TrainPayment { limited: bool },
+    /// The Resources Government keeps for the Garrison payment that a removal committed.
+    GarrisonPayment { limited: bool },
     /// The Resources Government keeps for the Assault payment that a removal
     /// committed: a Limited Assault's one space or an ordinary one's first.
     AssaultPayment { limited: bool },
@@ -1070,6 +1081,7 @@ impl From<Bound> for &'static str {
             Bound::AttackPayment { .. } => "AttackPayment",
             Bound::MarchPayment => "MarchPayment",
             Bound::TrainPayment { .. } => "TrainPayment",
+            Bound::GarrisonPayment { .. } => "GarrisonPayment",
             Bound::AssaultPayment { .. } => "AssaultPayment",
             Bound::TerrorPayment => "TerrorPayment",
             Bound::ProfitConstruct => "ProfitConstruct",
@@ -1119,6 +1131,7 @@ impl TransferTerms {
             | Bound::AttackPayment { .. }
             | Bound::MarchPayment
             | Bound::TrainPayment { .. }
+            | Bound::GarrisonPayment { .. }
             | Bound::AssaultPayment { .. }
             | Bound::TerrorPayment
             | Bound::ProfitConstruct
@@ -1183,6 +1196,18 @@ impl TransferTerms {
                 };
                 return Some(format!(
                     "{amount} is more than {}. A removal committed this {operation}, which needs {} for {space}. Pay first to give more ({policy}).",
+                    self.limit,
+                    resources(self.reserved),
+                ));
+            }
+            Bound::GarrisonPayment { limited } => {
+                let (operation, policy) = if limited {
+                    ("Limited Garrison", garrison::LIMITED_POLICY)
+                } else {
+                    ("Garrison", ORDINARY_POLICY)
+                };
+                return Some(format!(
+                    "{amount} is more than {}. A removal committed this {operation}, which needs {} total. Pay first to give more ({policy}).",
                     self.limit,
                     resources(self.reserved),
                 ));
@@ -1304,6 +1329,9 @@ pub struct Observation {
     /// Open Government Train Operation state (R 3.2.1), present only while Train is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub train: Option<TrainView>,
+    /// Open Government Garrison Operation state (R 3.2.2), present only while Garrison is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub garrison: Option<GarrisonView>,
     /// Paid Construct spaces in order, with the Casino action that each payment resolved.
     pub construct_paid: Vec<ConstructResolution>,
     /// The Sequence of Play box Construct's Finish records, while Construct is open.
@@ -1384,6 +1412,7 @@ pub(crate) enum ActiveOperation {
     PaidRally,
     DirectorioTerror,
     GovernmentTrain,
+    GovernmentGarrison,
     GovernmentAssault,
     SyndicateConstruct,
 }
@@ -2149,6 +2178,7 @@ impl Game {
             subvert: None,
             directorio_terror: None,
             train: None,
+            garrison: None,
             assault: None,
             construct: None,
             the_twelve: None,
@@ -2423,6 +2453,10 @@ impl Game {
                     "Government executes Limited Train"
                 }
                 _ if self.train_open() => "Government executes Train",
+                _ if self.garrison_open() && self.garrison_limited() => {
+                    "Government executes Limited Garrison"
+                }
+                _ if self.garrison_open() => "Government executes Garrison",
                 _ if self.assault_open() => "Government executes Assault",
                 _ if self.march.is_some() && self.march_limited() => {
                     "Limited March · one destination"
@@ -2523,6 +2557,7 @@ impl Game {
                 self.assault_paid()
             },
             train: self.train_view(),
+            garrison: self.garrison_view(),
             construct_paid: if !matches!(current_card, 17 | 18 | 20 | 22) {
                 vec![]
             } else {
@@ -2561,6 +2596,8 @@ impl Game {
                 self.construct_committed()
             } else if self.train_open() {
                 self.train_committed()
+            } else if self.garrison_open() {
+                self.garrison_committed()
             } else if self.assault_open() {
                 self.assault_committed()
             } else if let Some(attack) = self.attack {
@@ -2645,6 +2682,8 @@ impl Game {
                     Some(self.construct_reason(space, &here))
                 } else if self.train_open() {
                     self.train_reason(space, &here)
+                } else if self.garrison_open() {
+                    self.garrison_reason(space, &here)
                 } else if self.assault.is_some() {
                     self.assault_reason(space, &here)
                 } else if let Some(EventProgress::Rally(free_rally)) = &self.event {
@@ -2769,6 +2808,7 @@ impl Game {
                     || self.march.is_some()
                     || self.directorio_terror.is_some()
                     || self.train_open()
+                    || self.garrison_open()
                     || self.assault_open()
                     || self.construct_is_open()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
@@ -2859,6 +2899,7 @@ impl Game {
             || self.card_17_settled()
             || self.sequence.actions().is_empty()
             || self.train_open()
+            || self.garrison_open()
             || self.assault_open()
             || self.construct_is_open()
         {
@@ -2972,6 +3013,10 @@ impl Game {
                 || action == train::BASE_COMMIT
                 || action == train::CIVIC_STEP
                 || action == train::FINISH
+                || action == garrison::COMMIT_MOVES
+                || action == garrison::FINISH
+                || action.starts_with(garrison::ACTIVATE_PREFIX)
+                || action.starts_with(garrison::ASSAULT_PREFIX)
                 || self.train_select_commits_immediately(action)
                 || Self::base_mix_commits_immediately(action)
                 || action.starts_with(train::CIVIC_SPACE_PREFIX)
@@ -3018,6 +3063,7 @@ impl Game {
         } else {
             None
         };
+        let garrison_moving = action == garrison::COMMIT_MOVES;
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             if before == now {
@@ -3034,9 +3080,15 @@ impl Game {
                         Kind::Base,
                         Kind::Casino,
                     ] {
-                        // March moves groups between spaces. The plan describes that movement
-                        // directly; local count differences are neither returns nor in-place flips.
+                        // March and Garrison move groups between spaces. The plan describes that
+                        // movement directly; local count differences are neither returns nor flips.
                         if Some(f) == marching && kind == Kind::Guerrilla {
+                            continue;
+                        }
+                        if garrison_moving
+                            && f == Faction::Government
+                            && matches!(kind, Kind::Troops | Kind::Police)
+                        {
                             continue;
                         }
                         let count = |space: &Space, state: Option<State>| -> u8 {
@@ -3238,6 +3290,8 @@ impl Game {
                     | train::BASE_COMMIT
                     | train::CIVIC_STEP
                     | train::FINISH
+                    | garrison::COMMIT_MOVES
+                    | garrison::FINISH
                     | "event:shaded"
                     | "resolve-shaded"
                     | construct::FINISH
@@ -3248,6 +3302,8 @@ impl Game {
             )
             || Self::base_mix_commits_immediately(action)
             || action.starts_with(train::CIVIC_SPACE_PREFIX)
+            || action.starts_with(garrison::ACTIVATE_PREFIX)
+            || action.starts_with(garrison::ASSAULT_PREFIX)
             || Self::assault_payment_space(action).is_some()
     }
 
@@ -3357,6 +3413,8 @@ impl Game {
             notes.extend(construct);
         } else if let Some(train) = self.train_notes(after, action) {
             notes.extend(train);
+        } else if let Some(garrison) = self.garrison_notes(after, action) {
+            notes.extend(garrison);
         } else if let Some(assault) = self.assault_notes(after, action) {
             notes.extend(assault);
         } else if self.current_card == 21 {
@@ -3617,6 +3675,9 @@ impl Game {
             return Some(Faction::Syndicate);
         }
         if self.train_open() {
+            return Some(Faction::Government);
+        }
+        if self.garrison_open() {
             return Some(Faction::Government);
         }
         if self.assault_open() {
@@ -4028,7 +4089,7 @@ impl Game {
             giver
         } else if self.directorio_terror.is_some() {
             self.assassination_owner().unwrap_or(Faction::Directorio)
-        } else if self.train_open() {
+        } else if self.train_open() || self.garrison_open() {
             Faction::Government
         } else if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
             rally.faction
@@ -4477,6 +4538,7 @@ impl Game {
             Faction::Government => self
                 .government_first_operations_and_activities(
                     self.train_opening(false),
+                    self.garrison_opening(false),
                     self.assault_opening(),
                 )
                 .into(),
@@ -4928,17 +4990,17 @@ impl Game {
     /// Assault" after Terror with Kidnap (R 2.3.4), "Pass or Limited Construct" after an
     /// Operation Only. `left` is the match as Back leaves it.
     pub(super) fn back_options(left: &Game, faction: Faction) -> String {
-        let offered: Vec<String> = left
+        let offered: Vec<Choice> = left
             .choices()
             .into_iter()
             .filter(|c| c.owner == faction && c.supported)
-            .map(|c| c.action().to_owned())
             .collect();
-        let has = |action: &str| offered.iter().any(|offer| offer == action);
+        let find = |action: &str| offered.iter().find(|offer| offer.action() == action);
+        let has = |action: &str| find(action).is_some();
         let mut options = vec![];
         if offered
             .iter()
-            .any(|offer| Faction::from_pass_action(offer).is_some())
+            .any(|offer| Faction::from_pass_action(offer.action()).is_some())
         {
             options.push("Pass".to_owned());
         }
@@ -4948,13 +5010,19 @@ impl Game {
             (false, true) => options.push("the shaded Event".into()),
             (false, false) => {}
         }
-        for (action, name) in [
-            (train::OPEN, "Limited Train"),
-            (assault::OPEN, "Limited Assault"),
-            (construct::LIMITED, "Limited Construct"),
-            (paid_rally::LIMITED, "Limited Rally"),
+        for (action, full, limited) in [
+            (train::OPEN, "Train", "Limited Train"),
+            (garrison::OPEN, "Garrison", "Limited Garrison"),
+            (assault::OPEN, "Assault", "Limited Assault"),
+            (construct::LIMITED, "Limited Construct", "Limited Construct"),
+            (paid_rally::LIMITED, "Limited Rally", "Limited Rally"),
         ] {
-            if has(action) {
+            if let Some(choice) = find(action) {
+                let name = if choice.label.contains("Limited") {
+                    limited
+                } else {
+                    full
+                };
                 options.push(name.into());
             }
         }
@@ -5053,6 +5121,9 @@ impl Game {
         }
         if self.train_open() {
             return self.train_choices();
+        }
+        if self.garrison_open() {
+            return self.garrison_choices();
         }
         if self.assault_open() {
             return self.assault_choices();
@@ -5292,13 +5363,17 @@ impl Game {
                     "Limited to one space (R 2.3.5).",
                 )
             },
-            limited(
-                "government:garrison",
-                "Garrison · Limited Operation",
-                "R 2.3.5, 3.2.2",
-                "total",
-                "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
-            ),
+            if self.current_card == 17 {
+                self.garrison_opening(true)
+            } else {
+                limited(
+                    "government:garrison",
+                    "Garrison · Limited Operation",
+                    "R 2.3.5, 3.2.2",
+                    "total",
+                    "Limited to one destination space; its cubes may come from several spaces (R 2.3.5).",
+                )
+            },
             limited(
                 "government:sweep",
                 "Sweep · Limited Operation",
@@ -5313,6 +5388,7 @@ impl Game {
     fn government_first_operations_and_activities(
         &self,
         train: Choice,
+        garrison: Choice,
         assault: Choice,
     ) -> [Choice; 7] {
         let balance = self.resources[Faction::Government.index()];
@@ -5336,12 +5412,7 @@ impl Game {
         };
         [
             train,
-            self.government_operation_inspection(
-                "government:garrison",
-                "Garrison · Operation",
-                "R 3.2.2",
-                "total",
-            ),
+            garrison,
             self.government_operation_inspection(
                 "government:sweep",
                 "Sweep · Operation",
@@ -5402,13 +5473,19 @@ impl Game {
             "R 3.2.1",
             "per space",
         );
+        let garrison = self.government_operation_inspection(
+            "government:garrison",
+            "Garrison · Operation",
+            "R 3.2.2",
+            "total",
+        );
         let assault = self.government_operation_inspection(
             "government:assault",
             "Assault · Operation",
             "R 3.2.4",
             "per space",
         );
-        choices.extend(self.government_first_operations_and_activities(train, assault));
+        choices.extend(self.government_first_operations_and_activities(train, garrison, assault));
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
@@ -5442,8 +5519,17 @@ impl Game {
             "R 3.2.1",
             "per space",
         );
-        choices
-            .extend(self.government_first_operations_and_activities(train, self.assault_opening()));
+        let garrison = self.government_operation_inspection(
+            "government:garrison",
+            "Garrison · Operation",
+            "R 3.2.2",
+            "total",
+        );
+        choices.extend(self.government_first_operations_and_activities(
+            train,
+            garrison,
+            self.assault_opening(),
+        ));
         choices
     }
 
@@ -5863,6 +5949,11 @@ impl Game {
                         back.label = "Government withdraws · back to action choice".into();
                         choices.push(back);
                     }
+                    Some(ActiveOperation::GovernmentGarrison) if self.garrison_may_go_back() => {
+                        let mut back = self.garrison_back_choice();
+                        back.label = "Government withdraws · back to action choice".into();
+                        choices.push(back);
+                    }
                     Some(ActiveOperation::PaidRally) => {
                         if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
                             choices.push(self.paid_rally_withdrawal(rally));
@@ -5874,7 +5965,8 @@ impl Game {
                         | ActiveOperation::DirectorioTerror
                         | ActiveOperation::SyndicateConstruct
                         | ActiveOperation::GovernmentAssault
-                        | ActiveOperation::GovernmentTrain,
+                        | ActiveOperation::GovernmentTrain
+                        | ActiveOperation::GovernmentGarrison,
                     )
                     | None => {}
                 }
@@ -6496,6 +6588,8 @@ impl Game {
             _ if self.assault_open() => return self.apply_assault(action, next_revision),
             train::OPEN => return self.apply_train(action, next_revision),
             _ if self.train_open() => return self.apply_train(action, next_revision),
+            garrison::OPEN => return self.apply_garrison(action, next_revision),
+            _ if self.garrison_open() => return self.apply_garrison(action, next_revision),
             "march" => self.march = Some(March::open(Faction::M26)),
             "directorio:march" => self.march = Some(March::open(Faction::Directorio)),
             directorio_terror::OPEN => self.directorio_terror = Some(Default::default()),
@@ -6620,6 +6714,7 @@ impl Game {
                 }
                 self.mark_assault_side_effect();
                 self.mark_train_side_effect();
+                self.update_garrison_after_removal();
             }
             return Ok(());
         }
@@ -6768,6 +6863,9 @@ impl Game {
         if self.train_open() {
             return Some(ActiveOperation::GovernmentTrain);
         }
+        if self.garrison_open() {
+            return Some(ActiveOperation::GovernmentGarrison);
+        }
         if self.assault_open() {
             return Some(ActiveOperation::GovernmentAssault);
         }
@@ -6812,6 +6910,7 @@ impl Game {
             Some(ActiveOperation::SyndicateConstruct) => self.construct_may_go_back(),
             Some(ActiveOperation::GovernmentAssault) => self.assault_may_go_back(),
             Some(ActiveOperation::GovernmentTrain) => self.train_may_go_back(),
+            Some(ActiveOperation::GovernmentGarrison) => self.garrison_may_go_back(),
             Some(ActiveOperation::PaidRally) => self
                 .paid_rally
                 .as_ref()
@@ -6891,6 +6990,16 @@ impl Game {
                 self.coin_cost(),
                 Bound::TrainPayment {
                     limited: self.train_limited(),
+                },
+            )
+        } else if giver == Faction::Government
+            && self.garrison_payment_owed()
+            && self.garrison_committed()
+        {
+            (
+                self.coin_cost(),
+                Bound::GarrisonPayment {
+                    limited: self.garrison_limited(),
                 },
             )
         } else if giver == Faction::Government

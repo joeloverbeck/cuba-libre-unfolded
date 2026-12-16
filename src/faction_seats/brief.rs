@@ -359,7 +359,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Garrison",
                 "R 3.2.2",
-                "Moves Troops and Police to Economic Centers and Cities and Activates Guerrillas in Economic Centers; may then Assault in 1 of them.",
+                "Pays the US Alliance rate once total: moves any number of Troops and Police from any spaces to any Cities or Economic Centers (including 0 cubes), Activates 1 Guerrilla per cube in every Economic Center (even during a Limited Operation, exhausting each targeted faction before spillover), and optionally Assaults in 1 Economic Center at no added cost. On card 17, Government may take it as 1st Eligible (Operation Only), as 2nd Eligible after the 1st Eligible's Event (Operation + Special Activity box, local policy), or as a Limited Operation after the 1st Eligible's Operation (single destination space; Assault restricted to the destination EC).",
             ),
             (
                 "Sweep",

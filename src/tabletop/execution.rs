@@ -1514,12 +1514,17 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
-    // Government's 2nd Eligible Train settled card 17 (#550): a Limited Train, or
-    // after the 1st Eligible's Event the Operation + Special Activity box.
+    // Government's 2nd Eligible Train (#550) or Garrison (#551) settled card 17: a Limited
+    // Operation, or after the 1st Eligible's Event the Operation + Special Activity box.
     if view.card_17_complete()
-        && e.card_actions.last().is_some_and(|last| {
-            last.faction == Faction::Government
-                && last.kind.operation() == Some(crate::Operation::Train)
+        && let Some(op_name) = e.card_actions.last().and_then(|last| {
+            (last.faction == Faction::Government)
+                .then_some(last.kind.operation()?)?
+                .eq(&crate::Operation::Garrison)
+                .then_some("Garrison")
+                .or_else(|| {
+                    (last.kind.operation() == Some(crate::Operation::Train)).then_some("Train")
+                })
         })
         && let Some(results) = e.next_card
     {
@@ -1549,7 +1554,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         return Some(Ended::new(
             format!(
                 "Government · {} ended",
-                choice::operation_heading(view, Faction::Government, "Train")
+                choice::operation_heading(view, Faction::Government, op_name)
             ),
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             Faction::Government,
