@@ -236,26 +236,6 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other seven come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), and #553 (Transport quantity and mid-Sweep Phase-1 destinations), each cited in its entry. #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all ten as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
-### Transport requires moving 1 to 3 Troops
-
-**Rules:** R 4.2.1 says Government may Transport "up to 3 Troops" from 1 City or Base to any 1 other space. Read literally, "up to 3" could be read to allow moving `0` Troops; COIN community rules rulings (Oerjan Ariander, BGG `#2578005`, `#2758829`, `#3757095`) establish that a Special Activity that does nothing cannot be used to claim Operation + Special Activity (e.g., to open the Event to the 2nd Eligible faction without executing a Special Activity).
-
-**Policy:** Transport commits only when moving `1`, `2`, or `3` Government Troops (bounded by Troops at the chosen origin). **Back to Operation** leaves Transport unused without changing the board or Sequence of Play box.
-
-**Narrowing and scope (`EVID-9`):** Excludes a `0`-Troop Transport commit inside Government's Train, Garrison, Sweep and Assault on card 17. Matches the rules interpretation that a no-op Special Activity cannot open the Event to the 2nd Eligible faction. Rechecked by `transport::tests::origin_legality_requires_city_or_government_base_with_troops_and_no_control_requirement` (confirming only `1..=3` move choices are offered and `0` is refused), `transport::tests::reluctant_and_embargoed_rates_gate_early_transport_and_reserve_outgoing_transfers` and `card_17_transport::early_transport_before_assault_opens_event_and_reserves_cost` (confirming `Back to Operation` leaves Transport unused and a positive 2-Troop commit opens the Event to Syndicate).
-
-**Decided:** specified in the [#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553) Agent Brief after interactive triage grilling on 2026-12-16; no separate owner ruling comment is recorded on `#553`.
-
-### Mid-Sweep Transport does not add new Sweep destinations after commitment
-
-**Rules:** R 4.1 permits Transport immediately before, during or immediately after Sweep. R 3.2.3 resolves all Sweep Troop movement before Activation begins, and Oerjan Ariander (BGG `#1849404`, `#2239116`) notes that Transporting Troops during Sweep's Activation step lets those Troops Activate Guerrillas in another selected Sweep space—and in paper play, an unpaid space can still be paid and selected later for Activation without Sweep movement.
-
-**Policy:** Sweep keeps [#552](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/552)'s two-phase flow: all Sweep destinations are selected and paid together in Phase 1 (`sweep:commit`). Committing Transport during Phase 2 (`Activating` or `Done`) immediately recomputes unresolved Activations across the already-selected Sweep destinations (adding any unresolved selected destination that now has Activation capacity and Underground Guerrillas—re-entering `Activating` from `Done` when needed—and dropping any pending space whose capacity fell to `0`), but does not add new Sweep destinations after `sweep:commit`.
-
-**Narrowing and scope (`EVID-9`):** Affects only a player who wishes to commit Sweep without selecting a space in Phase 1, then Transport Troops into that unselected space and pay to add it as a new Sweep destination afterward. Selecting that space in Phase 1 before `sweep:commit` (even with `0` Troops initially present, since Sweep permits quiet zero-effect destinations) and then Transporting Troops into it during `Activating` or `Done` is fully supported. Rechecked by `card_17_transport::sweep_with_transport_early_and_mid_activating` (covering early Transport before Sweep and mid-Sweep Transport after Havana Activation reopening Oriente), `transport::tests::mid_sweep_activating_drops_depleted_origin_and_activates_destination`, and `transport::tests::sweep_moved_troops_into_city_can_transport_and_reenter_activating_in_another_selected_space` (rule fixture covering post-Sweep-move Transport from Camagüey City to Oriente).
-
-**Decided:** specified in the [#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553) Agent Brief after interactive triage grilling on 2026-12-16; no separate owner ruling comment is recorded on `#553`.
-
 ### Going back from Terror
 
 **Case:** 26July chooses Terror and wants to reconsider before anything has happened.
@@ -363,6 +343,26 @@ Not examined on card 17: other transfer amounts between 1 and 14, the unshaded E
 **Rules:** R 5.1.3 implements what an Event's text can do. With no Guerrilla on the map, no space has the most, and half of none is none.
 
 **Policy:** 26July may still select the shaded Event of *The Twelve* (card 20). It opens as 26July's Event like any other, so the executing faction's side decisions keep their timing, and it resolves through one decision, **Remove no Guerrillas**, that names no space and returns nothing. Syndicate is then 2nd Eligible. [#301](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/301)
+
+### Transport requires moving 1 to 3 Troops
+
+**Rules:** R 4.2.1 says Government may Transport "up to 3 Troops" from 1 City or Base to any 1 other space. Read literally, "up to 3" could be read to allow moving `0` Troops; COIN community rules rulings (Oerjan Ariander, BGG `#2578005`, `#2758829`, `#3757095`) establish that a Special Activity that does nothing cannot be used to claim Operation + Special Activity (e.g., to open the Event to the 2nd Eligible faction without executing a Special Activity).
+
+**Policy:** Transport commits only when moving `1`, `2`, or `3` Government Troops (bounded by Troops at the chosen origin). **Back to Operation** leaves Transport unused without changing the board or Sequence of Play box.
+
+**Narrowing and scope (`EVID-9`):** Excludes a `0`-Troop Transport commit inside Government's Train, Garrison, Sweep and Assault on card 17. Matches the rules interpretation that a no-op Special Activity cannot open the Event to the 2nd Eligible faction. Rechecked by `transport::tests::origin_legality_requires_city_or_government_base_with_troops_and_no_control_requirement` (confirming only `1..=3` move choices are offered and `0` is refused), `transport::tests::reluctant_and_embargoed_rates_gate_early_transport_and_reserve_outgoing_transfers` and `card_17_transport::early_transport_before_assault_opens_event_and_reserves_cost` (confirming `Back to Operation` leaves Transport unused and a positive 2-Troop commit opens the Event to Syndicate).
+
+**Decided:** specified in the [#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553) Agent Brief after interactive triage grilling on 2026-12-16; no separate owner ruling comment is recorded on `#553`.
+
+### Mid-Sweep Transport does not add new Sweep destinations after commitment
+
+**Rules:** R 4.1 permits Transport immediately before, during or immediately after Sweep. R 3.2.3 resolves all Sweep Troop movement before Activation begins, and Oerjan Ariander (BGG `#1849404`, `#2239116`) notes that Transporting Troops during Sweep's Activation step lets those Troops Activate Guerrillas in another selected Sweep space—and in paper play, an unpaid space can still be paid and selected later for Activation without Sweep movement.
+
+**Policy:** Sweep keeps [#552](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/552)'s two-phase flow: all Sweep destinations are selected and paid together in Phase 1 (`sweep:commit`). Committing Transport during Phase 2 (`Activating` or `Done`) immediately recomputes unresolved Activations across the already-selected Sweep destinations (adding any unresolved selected destination that now has Activation capacity and Underground Guerrillas—re-entering `Activating` from `Done` when needed—and dropping any pending space whose capacity fell to `0`), but does not add new Sweep destinations after `sweep:commit`.
+
+**Narrowing and scope (`EVID-9`):** Affects only a player who wishes to commit Sweep without selecting a space in Phase 1, then Transport Troops into that unselected space and pay to add it as a new Sweep destination afterward. Selecting that space in Phase 1 before `sweep:commit` (even with `0` Troops initially present, since Sweep permits quiet zero-effect destinations) and then Transporting Troops into it during `Activating` or `Done` is fully supported. Rechecked by `card_17_transport::sweep_with_transport_early_and_mid_activating` (covering early Transport before Sweep and mid-Sweep Transport after Havana Activation reopening Oriente), `transport::tests::mid_sweep_activating_drops_depleted_origin_and_activates_destination`, and `transport::tests::sweep_moved_troops_into_city_can_transport_and_reenter_activating_in_another_selected_space` (rule fixture covering post-Sweep-move Transport from Camagüey City to Oriente).
+
+**Decided:** specified in the [#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553) Agent Brief after interactive triage grilling on 2026-12-16; no separate owner ruling comment is recorded on `#553`.
 
 ## Adopted by an implementing agent, without a ticket or owner ruling
 
