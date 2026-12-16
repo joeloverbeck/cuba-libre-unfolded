@@ -690,37 +690,10 @@ fn malformed_reply_or_corrupt_archive_or_symlink_archive_exits_2() {
 
 /// Builds a minimal raw 512-byte ustar tar archive with one entry and compresses it with zstd.
 fn write_raw_tar_zst(dest: &Path, name: &str, typeflag: u8, payload: &[u8]) {
-    let mut header = [0u8; 512];
-    header[..name.len()].copy_from_slice(name.as_bytes());
-    header[100..108].copy_from_slice(b"0000644\0");
-    header[108..116].copy_from_slice(b"0000000\0");
-    header[116..124].copy_from_slice(b"0000000\0");
-    let size = format!("{:011o}\0", payload.len());
-    header[124..136].copy_from_slice(size.as_bytes());
-    header[136..148].copy_from_slice(b"00000000000\0");
-    header[148..156].copy_from_slice(b"        ");
-    header[156] = typeflag;
-    header[257..263].copy_from_slice(b"ustar\0");
-    header[263..265].copy_from_slice(b"00");
-    let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
-    let chk = format!("{sum:06o}\0 ");
-    header[148..156].copy_from_slice(chk.as_bytes());
-
     let mut tar_bytes = Vec::new();
-    tar_bytes.extend_from_slice(&header);
-    tar_bytes.extend_from_slice(payload);
-    let pad = (512 - (payload.len() % 512)) % 512;
-    tar_bytes.extend(std::iter::repeat_n(0u8, pad));
+    push_tar_entry(&mut tar_bytes, name, "", b"ustar\0", typeflag, payload);
     tar_bytes.extend(std::iter::repeat_n(0u8, 1024));
-
-    let mut zstd = std::process::Command::new("zstd")
-        .args(["-q", "-o"])
-        .arg(dest)
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    zstd.stdin.take().unwrap().write_all(&tar_bytes).unwrap();
-    assert!(zstd.wait().unwrap().success());
+    write_tar_bytes_zst(dest, &tar_bytes);
 }
 
 #[test]

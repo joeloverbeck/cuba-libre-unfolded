@@ -430,6 +430,12 @@ fn read_shard_entry(path: &Path, name: String) -> ShardEntry {
 }
 
 fn is_named_baseline_top(name: &str, path: &Path) -> bool {
+    // Run containers (`native-shards/`, `native/`, `check-passes/`) hold routine verification
+    // outputs; pinning one child run with `.keep` must never exclude the whole container from
+    // the steady-state EVID-8 ceiling.
+    if matches!(name, "native-shards" | "native" | "check-passes") {
+        return false;
+    }
     name == "issue-309" || contains_keep_marker(path)
 }
 

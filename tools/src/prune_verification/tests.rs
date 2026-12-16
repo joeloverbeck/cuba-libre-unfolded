@@ -542,9 +542,9 @@ fn nested_keep_markers_protect_focused_runs_and_exclude_nested_baselines() {
     let mut out = Vec::new();
     let opts = Options {
         apply: true,
-        root: Some(root),
-        handoffs: Some(handoffs),
-        repo,
+        root: Some(root.clone()),
+        handoffs: Some(handoffs.clone()),
+        repo: repo.clone(),
         active_services: ActiveServices::Known(BTreeSet::new()),
         steady_state_ceiling: 32_768,
         ..Options::default()
@@ -555,6 +555,46 @@ fn nested_keep_markers_protect_focused_runs_and_exclude_nested_baselines() {
     assert!(
         !text.contains("EVID-8 warning: steady-state verification size"),
         "nested baseline must be excluded from steady-state:\n{text}"
+    );
+
+    // Pinning one child inside `native-shards/` or `native/` must NOT classify the container
+    // itself as a named baseline or suppress the steady-state EVID-8 warning.
+    let shards = root.join("native-shards");
+    let main_rev = git(&repo, &["rev-parse", "main"]);
+    make_shard_run(
+        &shards,
+        "native-shards.pin001",
+        &main_rev,
+        "main",
+        true,
+        4096,
+    );
+    fs::write(shards.join("native-shards.pin001/.keep"), "").unwrap();
+    make_shard_run(
+        &shards,
+        "native-shards.unp002",
+        &main_rev,
+        "main",
+        false,
+        65_536,
+    );
+
+    let mut out2 = Vec::new();
+    let opts2 = Options {
+        apply: false,
+        root: Some(root),
+        shards_dir: Some(shards),
+        handoffs: Some(handoffs),
+        repo,
+        active_services: ActiveServices::Known(BTreeSet::new()),
+        steady_state_ceiling: 32_768,
+        ..Options::default()
+    };
+    execute(&opts2, &mut out2).unwrap();
+    let text2 = String::from_utf8(out2).unwrap();
+    assert!(
+        text2.contains("EVID-8 warning: steady-state verification size"),
+        "a .keep inside native-shards/ or native/ must not suppress the steady-state warning:\n{text2}"
     );
 }
 
