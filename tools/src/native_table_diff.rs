@@ -7,8 +7,9 @@
 //! subdirectories are all `shard-N`; the shard a test ran in is ignored. Each test directory is a
 //! `tempfile` directory, its prefix and a random `-XXXXXX`, so a test's key is its name without
 //! that suffix, and a subdirectory holding replies adds its path (`donated-terror/late-oriente-first`).
-//! A test directory with no replies below it, such as a capture-only test, has no key and is
-//! counted. A run with no replies at all is an error.
+//! A compacted shard (or single run) may store its test directories in `evidence.tar.zst`, which
+//! is streamed directly without unpacking to disk. A test directory with no replies below it, such
+//! as a capture-only test, has no key and is counted. A run with no replies at all is an error.
 //!
 //! A directory's replies, `NNN[-…]-response.jsonl`, are read in request order. Every reply must
 //! be JSON with a `settled` flag, a `table` and the named field, whether it counts or not. By
@@ -32,11 +33,12 @@ use crate::surface_diff::{
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs,
-    io::{Cursor, Write},
+    io::{self, BufReader, Cursor, Read, Write},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 pub struct Options {
@@ -102,6 +104,9 @@ fn is_shard(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The archive file name written by `scripts/native-shards` on passing compacted shards.
+const ARCHIVE_NAME: &str = "evidence.tar.zst";
+
 impl Run {
     pub fn read(root: &Path, options: &Options) -> Result<Self> {
         let mut run = Self {
@@ -113,22 +118,12 @@ impl Run {
         };
         let top = subdirectories(root)?;
         let sharded = !top.is_empty() && top.iter().all(|d| is_shard(&file_name(d)));
-        let tests = if sharded {
-            let mut tests = vec![];
+        if sharded {
             for shard in &top {
-                tests.extend(subdirectories(shard)?);
+                run.read_container(shard, options)?;
             }
-            tests
         } else {
-            top
-        };
-        for test in tests {
-            let key = test_name(&file_name(&test)).to_string();
-            let before = run.directories;
-            run.read_tree(&test, &key, options)?;
-            if run.directories == before {
-                run.without_replies += 1;
-            }
+            run.read_container(root, options)?;
         }
         if run.keys.is_empty() {
             bail!("{}: no seat replies in this run", root.display());
@@ -139,6 +134,193 @@ impl Run {
             sequences.sort_by_cached_key(|s| Value::from(s.clone()).to_string());
         }
         Ok(run)
+    }
+
+    /// Reads unpacked test directories and, if present, `evidence.tar.zst` in one run or shard.
+    fn read_container(&mut self, dir: &Path, options: &Options) -> Result<()> {
+        for test in subdirectories(dir)? {
+            let key = test_name(&file_name(&test)).to_string();
+            let before = self.directories;
+            self.read_tree(&test, &key, options)?;
+            if self.directories == before {
+                self.without_replies += 1;
+            }
+        }
+        let archive = dir.join(ARCHIVE_NAME);
+        match fs::symlink_metadata(&archive) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    bail!("{}: archive is a link; refuse to follow", archive.display());
+                }
+                self.read_archive(&archive, options)?;
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err).with_context(|| format!("{}", archive.display())),
+        }
+        Ok(())
+    }
+
+    /// Streams a `tar.zst` shard archive through `zstd -dc` without extracting to disk.
+    fn read_archive(&mut self, archive: &Path, options: &Options) -> Result<()> {
+        let mut child = Command::new("zstd")
+            .args(["-dc", "--"])
+            .arg(archive)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("starting zstd to read {}", archive.display()))?;
+        let stdout = child.stdout.take().expect("piped stdout");
+        let mut stderr = child.stderr.take().expect("piped stderr");
+        let parse_result = self.read_tar_stream(BufReader::new(stdout), archive, options);
+        let mut err_bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut err_bytes);
+        let status = child
+            .wait()
+            .with_context(|| format!("waiting for zstd on {}", archive.display()))?;
+        if let Err(err) = parse_result {
+            if !status.success() {
+                let stderr_text = String::from_utf8_lossy(&err_bytes);
+                bail!(
+                    "{}: zstd failed ({}): {}",
+                    archive.display(),
+                    status,
+                    stderr_text.trim()
+                );
+            }
+            return Err(err);
+        }
+        if !status.success() {
+            let stderr_text = String::from_utf8_lossy(&err_bytes);
+            bail!(
+                "{}: zstd failed ({}): {}",
+                archive.display(),
+                status,
+                stderr_text.trim()
+            );
+        }
+        Ok(())
+    }
+
+    fn read_tar_stream(
+        &mut self,
+        mut reader: impl Read,
+        archive: &Path,
+        options: &Options,
+    ) -> Result<()> {
+        let mut archived_top_dirs: BTreeSet<String> = BTreeSet::new();
+        let mut dir_replies: BTreeMap<String, Vec<(u64, String, Option<Value>)>> = BTreeMap::new();
+        let mut next_long_name: Option<String> = None;
+        let mut next_pax_path: Option<String> = None;
+        let mut next_pax_size: Option<u64> = None;
+        let mut header = [0u8; 512];
+
+        loop {
+            match read_tar_block(&mut reader, &mut header, archive)? {
+                TarBlock::Eof => break,
+                TarBlock::Zero => continue,
+                TarBlock::Header => {}
+            }
+            verify_tar_checksum(&header, archive)?;
+            let typeflag = header[156];
+            let raw_size = parse_tar_size(&header[124..136], archive)?;
+            let size = next_pax_size.take().unwrap_or(raw_size);
+            let pad = (512 - (size % 512)) % 512;
+
+            match typeflag {
+                b'L' => {
+                    let bytes = read_exact_vec(&mut reader, size, archive)?;
+                    skip_exact(&mut reader, pad, archive)?;
+                    let trimmed = bytes.split(|&b| b == 0).next().unwrap_or(&bytes);
+                    next_long_name =
+                        Some(String::from_utf8(trimmed.to_vec()).with_context(|| {
+                            format!("{}: non-UTF-8 GNU long name", archive.display())
+                        })?);
+                    continue;
+                }
+                b'x' => {
+                    let bytes = read_exact_vec(&mut reader, size, archive)?;
+                    skip_exact(&mut reader, pad, archive)?;
+                    parse_pax_records(&bytes, archive, &mut next_pax_path, &mut next_pax_size)?;
+                    continue;
+                }
+                b'g' => {
+                    skip_exact(&mut reader, size + pad, archive)?;
+                    continue;
+                }
+                _ => {}
+            }
+
+            let raw_path = next_pax_path
+                .take()
+                .or_else(|| next_long_name.take())
+                .unwrap_or_else(|| parse_ustar_path(&header));
+            let components = normalize_archive_path(&raw_path, archive)?;
+
+            match typeflag {
+                b'1' | b'2' => {
+                    bail!("{}: refusing link entry '{}'", archive.display(), raw_path);
+                }
+                b'5' => {
+                    if let Some(top) = components.first() {
+                        archived_top_dirs.insert(top.clone());
+                    }
+                    skip_exact(&mut reader, size + pad, archive)?;
+                }
+                b'0' | 0 => {
+                    if components.len() >= 2 {
+                        archived_top_dirs.insert(components[0].clone());
+                        let filename = &components[components.len() - 1];
+                        if let Some(n) = request(filename) {
+                            let bytes = read_exact_vec(&mut reader, size, archive)?;
+                            skip_exact(&mut reader, pad, archive)?;
+                            let label = format!("{}:{}", archive.display(), components.join("/"));
+                            let value = parse_reply(&bytes, &label, options)?;
+                            let dir_path = components[..components.len() - 1].join("/");
+                            dir_replies.entry(dir_path).or_default().push((
+                                n,
+                                filename.clone(),
+                                value,
+                            ));
+                            continue;
+                        }
+                    }
+                    skip_exact(&mut reader, size + pad, archive)?;
+                }
+                _ => {
+                    skip_exact(&mut reader, size + pad, archive)?;
+                }
+            }
+        }
+
+        let mut top_dirs_with_replies: BTreeSet<String> = BTreeSet::new();
+        for (dir_path, mut replies) in dir_replies {
+            replies.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            let mut parts = dir_path.split('/');
+            let first = parts.next().expect("non-empty dir_path");
+            top_dirs_with_replies.insert(first.to_string());
+            let mut key = test_name(first).to_string();
+            for rest in parts {
+                key.push('/');
+                key.push_str(rest);
+            }
+            self.directories += 1;
+            let mut sequence: Vec<Value> = vec![];
+            for (_, _, parsed) in replies {
+                self.replies += 1;
+                match parsed {
+                    None => self.unsettled += 1,
+                    Some(value) if sequence.last() != Some(&value) => sequence.push(value),
+                    Some(_) => {}
+                }
+            }
+            self.keys.entry(key).or_default().push(sequence);
+        }
+        for top in archived_top_dirs {
+            if !top_dirs_with_replies.contains(&top) {
+                self.without_replies += 1;
+            }
+        }
+        Ok(())
     }
 
     /// Reads `dir` and each directory below it that holds replies, under `key` and its path.
@@ -171,21 +353,189 @@ impl Run {
     }
 }
 
+enum TarBlock {
+    Eof,
+    Zero,
+    Header,
+}
+
+fn read_tar_block(reader: &mut impl Read, buf: &mut [u8; 512], archive: &Path) -> Result<TarBlock> {
+    let mut read = 0;
+    while read < 512 {
+        let n = reader
+            .read(&mut buf[read..])
+            .with_context(|| format!("reading {}", archive.display()))?;
+        if n == 0 {
+            if read == 0 {
+                return Ok(TarBlock::Eof);
+            }
+            bail!("{}: truncated tar header", archive.display());
+        }
+        read += n;
+    }
+    if buf.iter().all(|&b| b == 0) {
+        Ok(TarBlock::Zero)
+    } else {
+        Ok(TarBlock::Header)
+    }
+}
+
+fn verify_tar_checksum(header: &[u8; 512], archive: &Path) -> Result<()> {
+    let expected = parse_octal(&header[148..156], archive)?;
+    let mut unsigned_sum: u64 = 0;
+    let mut signed_sum: i64 = 0;
+    for (i, &b) in header.iter().enumerate() {
+        let byte = if (148..156).contains(&i) { b' ' } else { b };
+        unsigned_sum += u64::from(byte);
+        signed_sum += i64::from(byte as i8);
+    }
+    if unsigned_sum != expected && signed_sum != expected as i64 {
+        bail!("{}: invalid tar header checksum", archive.display());
+    }
+    Ok(())
+}
+
+fn parse_octal(field: &[u8], archive: &Path) -> Result<u64> {
+    let trimmed = std::str::from_utf8(field)
+        .with_context(|| format!("{}: non-UTF-8 tar numeric field", archive.display()))?
+        .trim_matches(|c: char| c == '\0' || c == ' ');
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    u64::from_str_radix(trimmed, 8)
+        .with_context(|| format!("{}: invalid octal value '{trimmed}'", archive.display()))
+}
+
+fn parse_tar_size(field: &[u8], archive: &Path) -> Result<u64> {
+    if field.first().is_some_and(|&b| b & 0x80 != 0) {
+        let mut value: u64 = 0;
+        for &b in &field[1..] {
+            value = value
+                .checked_shl(8)
+                .ok_or_else(|| anyhow::anyhow!("{}: tar size overflow", archive.display()))?
+                | u64::from(b);
+        }
+        return Ok(value);
+    }
+    parse_octal(field, archive)
+}
+
+fn parse_ustar_path(header: &[u8; 512]) -> String {
+    let cstr = |slice: &[u8]| -> String {
+        let end = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
+        String::from_utf8_lossy(&slice[..end]).into_owned()
+    };
+    let name = cstr(&header[0..100]);
+    let prefix = cstr(&header[345..500]);
+    if prefix.is_empty() {
+        name
+    } else {
+        format!("{prefix}/{name}")
+    }
+}
+
+fn parse_pax_records(
+    bytes: &[u8],
+    archive: &Path,
+    path_out: &mut Option<String>,
+    size_out: &mut Option<u64>,
+) -> Result<()> {
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let Some(sp) = rest.iter().position(|&b| b == b' ') else {
+            bail!("{}: malformed PAX extended header", archive.display());
+        };
+        let len: usize = std::str::from_utf8(&rest[..sp])
+            .with_context(|| format!("{}: invalid PAX length", archive.display()))?
+            .parse()
+            .with_context(|| format!("{}: invalid PAX length", archive.display()))?;
+        if len < sp + 2 || len > rest.len() {
+            bail!("{}: truncated PAX record", archive.display());
+        }
+        let record = &rest[sp + 1..len];
+        let record = record.strip_suffix(b"\n").unwrap_or(record);
+        if let Some(eq) = record.iter().position(|&b| b == b'=') {
+            let key = &record[..eq];
+            let val = &record[eq + 1..];
+            if key == b"path" {
+                *path_out = Some(
+                    String::from_utf8(val.to_vec())
+                        .with_context(|| format!("{}: non-UTF-8 PAX path", archive.display()))?,
+                );
+            } else if key == b"size" {
+                let s = std::str::from_utf8(val)
+                    .with_context(|| format!("{}: invalid PAX size", archive.display()))?;
+                *size_out =
+                    Some(s.parse().with_context(|| {
+                        format!("{}: invalid PAX size '{s}'", archive.display())
+                    })?);
+            }
+        }
+        rest = &rest[len..];
+    }
+    Ok(())
+}
+
+fn normalize_archive_path(raw: &str, archive: &Path) -> Result<Vec<String>> {
+    if raw.starts_with('/') {
+        bail!(
+            "{}: refusing absolute archive path '{}'",
+            archive.display(),
+            raw
+        );
+    }
+    let mut parts = Vec::new();
+    for part in raw.split('/') {
+        match part {
+            "" | "." => continue,
+            ".." => bail!(
+                "{}: refusing parent traversal in archive path '{}'",
+                archive.display(),
+                raw
+            ),
+            other => parts.push(other.to_string()),
+        }
+    }
+    Ok(parts)
+}
+
+fn read_exact_vec(reader: &mut impl Read, size: u64, archive: &Path) -> Result<Vec<u8>> {
+    let len = usize::try_from(size)
+        .with_context(|| format!("{}: tar entry too large ({size} bytes)", archive.display()))?;
+    let mut buf = vec![0u8; len];
+    reader
+        .read_exact(&mut buf)
+        .with_context(|| format!("{}: truncated tar entry", archive.display()))?;
+    Ok(buf)
+}
+
+fn skip_exact(reader: &mut impl Read, size: u64, archive: &Path) -> Result<()> {
+    let copied = io::copy(&mut reader.take(size), &mut io::sink())
+        .with_context(|| format!("{}: truncated tar entry", archive.display()))?;
+    if copied != size {
+        bail!("{}: truncated tar entry", archive.display());
+    }
+    Ok(())
+}
+
 /// The reply's compared value, or `None` for an unsettled reply the options skip.
 fn read_reply(path: &Path, options: &Options) -> Result<Option<Value>> {
-    let text = fs::read_to_string(path).with_context(|| format!("{}", path.display()))?;
-    let reply: Value =
-        serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
+    let bytes = fs::read(path).with_context(|| format!("{}", path.display()))?;
+    parse_reply(&bytes, &path.display().to_string(), options)
+}
+
+fn parse_reply(bytes: &[u8], label: &str, options: &Options) -> Result<Option<Value>> {
+    let reply: Value = serde_json::from_slice(bytes).with_context(|| label.to_string())?;
     // Every reply is checked, skipped or not, so a malformed one is never hidden.
     let Some(&Value::Bool(settled)) = reply.get("settled") else {
-        bail!("{}: no settled flag", path.display());
+        bail!("{label}: no settled flag");
     };
     let Some(table @ Value::Object(_)) = reply.get("table") else {
-        bail!("{}: no table", path.display());
+        bail!("{label}: no table");
     };
     let field = &options.field;
     let Some(value) = table.get(field) else {
-        bail!("{}: no table.{field}", path.display());
+        bail!("{label}: no table.{field}");
     };
     Ok((settled || options.all_replies).then(|| value.clone()))
 }
