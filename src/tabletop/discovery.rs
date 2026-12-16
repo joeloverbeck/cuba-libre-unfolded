@@ -757,9 +757,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         totals.back_choices_checked > 0,
         "no active back-to-choice options explored"
     );
-    let missing_ops: Vec<_> = choice::NAMED_OPERATION_ACTIONS
+    let missing_ops: Vec<_> = choice::NAMED_OPERATION_SPECS
         .iter()
-        .copied()
+        .map(|&(id, _, _)| id)
         .filter(|id| !totals.operation_menu_actions.contains(id))
         .collect();
     assert!(
@@ -790,11 +790,18 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         game.observe()
     }
 
+    let mut card_20_government_second = routes::CARDS_17_TO_22
+        .before("syndicate:construct")
+        .to_vec();
+    card_20_government_second.push("syndicate:pass");
+
     let mut card_22_syndicate_first = routes::CARDS_17_TO_22.before("rally").to_vec();
     card_22_syndicate_first.push("pass");
 
     let card_22_syndicate_second =
         &routes::CARDS_17_TO_22.decisions[..routes::CARDS_17_TO_22.decisions.len() - 1];
+
+    let card_22_directorio_second = routes::CARDS_17_TO_22.decisions;
 
     let menus: &[(&str, u8, Faction, Observation)] = &[
         (
@@ -921,7 +928,8 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         violations.join("\n")
     );
 
-    // Out-of-scope Special Activity and generic placeholder rows remain unchanged.
+    // Out-of-scope Special Activity and generic placeholder rows remain unchanged
+    // (including card 20 Government and card 22 Directorio placeholder menus).
     let card_20_syndicate = &menus[6].3;
     let profit = card_20_syndicate
         .choices
@@ -937,4 +945,51 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         .find(|c| c.action() == "directorio:operation")
         .expect("card 19 Directorio offers generic Operation placeholder");
     assert_eq!(generic_op.label, "Operation with optional Special Activity");
+
+    let card_20_gov = replay(routes::CARDS_17_TO_22.seed, &card_20_government_second);
+    assert_eq!(card_20_gov.current_card, 20);
+    assert_eq!(card_20_gov.owner, Faction::Government);
+    let (gov_seen, gov_errors) = choice::check_operation_menu_labels(&card_20_gov);
+    assert!(gov_seen.is_empty(), "card 20 Gov has only placeholders");
+    assert!(gov_errors.is_empty(), "card 20 Gov errors: {gov_errors:?}");
+    assert_eq!(
+        card_20_gov
+            .choices
+            .iter()
+            .find(|c| c.action() == "government:operation")
+            .unwrap()
+            .label,
+        "Operation · without a Special Activity"
+    );
+    assert_eq!(
+        card_20_gov
+            .choices
+            .iter()
+            .find(|c| c.action() == "government:operation-special")
+            .unwrap()
+            .label,
+        "Operation · with a Special Activity"
+    );
+
+    let card_22_dr = replay(routes::CARDS_17_TO_22.seed, card_22_directorio_second);
+    assert_eq!(card_22_dr.current_card, 22);
+    assert_eq!(card_22_dr.owner, Faction::Directorio);
+    let (dr_seen, dr_errors) = choice::check_operation_menu_labels(&card_22_dr);
+    assert!(
+        dr_seen.is_empty(),
+        "card 22 Directorio uses generic Limited Operation placeholder"
+    );
+    assert!(
+        dr_errors.is_empty(),
+        "card 22 Directorio errors: {dr_errors:?}"
+    );
+    assert_eq!(
+        card_22_dr
+            .choices
+            .iter()
+            .find(|c| c.action() == "directorio:limited-operation")
+            .unwrap()
+            .label,
+        "Limited Operation"
+    );
 }

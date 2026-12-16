@@ -3156,61 +3156,71 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     violations
 }
 
-/// Official Living Rules name and optional fixed Limited-vs-ordinary expectation for each
-/// named Operation action-menu choice ID (R 2.3.4–2.3.5, 3.2.1–3.2.4, 3.3.1–3.3.5; #649).
+/// Single table of every named Operation action-menu choice ID paired with its official
+/// Living Rules Operation name and optional fixed Limited-vs-ordinary expectation
+/// (R 2.3.4–2.3.5, 3.2.1–3.2.4, 3.3.1–3.3.5; #649).
 #[cfg(test)]
-pub(super) const NAMED_OPERATION_ACTIONS: [&str; 18] = [
-    "government:train",
-    "government:garrison",
-    "government:sweep",
-    "government:assault",
-    "rally",
-    "march",
-    "attack",
-    "terror",
-    "directorio:rally",
-    "directorio:limited-operation",
-    "directorio:march",
-    "directorio:attack",
-    "directorio:terror",
-    "syndicate:rally",
-    "syndicate:march",
-    "syndicate:terror",
-    "syndicate:construct",
-    "syndicate:limited-operation",
+pub(super) const NAMED_OPERATION_SPECS: [(&str, &str, Option<bool>); 18] = [
+    ("government:train", "Train", None),
+    ("government:garrison", "Garrison", None),
+    ("government:sweep", "Sweep", None),
+    ("government:assault", "Assault", None),
+    ("rally", "Rally", Some(false)),
+    ("march", "March", Some(false)),
+    ("attack", "Attack", Some(false)),
+    ("terror", "Terror", Some(false)),
+    ("directorio:rally", "Rally", Some(false)),
+    ("directorio:limited-operation", "Rally", Some(true)),
+    ("directorio:march", "March", None),
+    ("directorio:attack", "Attack", None),
+    ("directorio:terror", "Terror", None),
+    ("syndicate:rally", "Rally", None),
+    ("syndicate:march", "March", None),
+    ("syndicate:terror", "Terror", None),
+    ("syndicate:construct", "Construct", Some(false)),
+    ("syndicate:limited-operation", "Construct", Some(true)),
 ];
 
 #[cfg(test)]
-fn named_operation_spec(view: &Observation, action: &str) -> Option<(&'static str, Option<bool>)> {
-    match action {
-        "government:train" => Some(("Train", None)),
-        "government:garrison" => Some(("Garrison", None)),
-        "government:sweep" => Some(("Sweep", None)),
-        "government:assault" => Some(("Assault", None)),
-        "rally" => Some(("Rally", Some(false))),
-        "march" => Some(("March", Some(false))),
-        "attack" => Some(("Attack", Some(false))),
-        "terror" => Some(("Terror", Some(false))),
-        "directorio:rally" => Some(("Rally", Some(false))),
-        // Card 22 uses `directorio:limited-operation` as an unexpanded generic placeholder
-        // ("Limited Operation"); on card 17 it is Directorio's playable Limited Rally.
-        "directorio:limited-operation" if view.current_card != 22 => Some(("Rally", Some(true))),
-        "directorio:march" => Some(("March", None)),
-        "directorio:attack" => Some(("Attack", None)),
-        "directorio:terror" => Some(("Terror", None)),
-        "syndicate:rally" => Some(("Rally", None)),
-        "syndicate:march" => Some(("March", None)),
-        "syndicate:terror" => Some(("Terror", None)),
-        "syndicate:construct" => Some(("Construct", Some(false))),
-        "syndicate:limited-operation" => Some(("Construct", Some(true))),
-        _ => None,
+fn named_operation_spec(
+    view: &Observation,
+    action: &str,
+) -> Option<(&'static str, &'static str, Option<bool>)> {
+    // Card 22 uses `directorio:limited-operation` as an unexpanded generic placeholder
+    // ("Limited Operation"); on card 17 it is Directorio's playable Limited Rally.
+    if view.current_card == 22 && action == "directorio:limited-operation" {
+        return None;
     }
+    NAMED_OPERATION_SPECS
+        .iter()
+        .copied()
+        .find(|&(id, _, _)| id == action)
+}
+
+/// Non-Operation choices permitted on an action-choice menu alongside named Operations:
+/// Pass, Event, voluntary Cash transfer, Special Activities, and the four unexpanded
+/// generic category placeholders on cards 19, 20, and 22 (#649).
+#[cfg(test)]
+fn is_known_non_operation_menu_choice(view: &Observation, choice: &Choice) -> bool {
+    let act = choice.action();
+    Faction::from_pass_action(act).is_some()
+        || act.starts_with("event:")
+        || matches!(act, "m26:event" | "government:event" | "syndicate:event")
+        || act == crate::game::actions::CASH_TRANSFER
+        || choice.accompanies.is_some()
+        || choice.label.ends_with(" · Special Activity")
+        || matches!(
+            act,
+            "directorio:operation" | "government:operation" | "government:operation-special"
+        )
+        || (view.current_card == 22 && act == "directorio:limited-operation")
 }
 
 /// Checks that every named Operation and Limited Operation menu choice in `view` uses
 /// `<Name> · Operation` or `<Name> · Limited Operation` identically across `Choice.label`,
-/// `row_presentation`, and any action-menu `Briefing.title` (#649). Returns
-/// `(seen_actions, violations)`.
+/// `row_presentation`, and any action-menu `Briefing.title`, and rejects any unclassified
+/// choice on an action-choice menu so future Operations cannot bypass the convention
+/// (#649). Returns `(seen_actions, violations)`.
 #[cfg(test)]
 pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static str>, Vec<String>) {
     let mut seen = vec![];
@@ -3220,15 +3230,24 @@ pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static s
         .card_actions
         .iter()
         .find(|a| !matches!(a.kind, crate::CardActionKind::Pass { .. }));
+    let is_action_menu = view.executing.is_none()
+        && view
+            .choices
+            .iter()
+            .any(|c| Faction::from_pass_action(c.action()).is_some());
     let uses_tag = uses_briefing_tag(view);
     for choice in &view.choices {
         let act = choice.action();
-        let Some((name, fixed_limited)) = named_operation_spec(view, act) else {
+        let Some((id, name, fixed_limited)) = named_operation_spec(view, act) else {
+            if is_action_menu && !is_known_non_operation_menu_choice(view, choice) {
+                violations.push(format!(
+                    "unclassified action-menu choice `{act}` ({:?}) — add to NAMED_OPERATION_SPECS or non-Operation menu list",
+                    choice.label
+                ));
+            }
             continue;
         };
-        if let Some(&id) = NAMED_OPERATION_ACTIONS.iter().find(|&&id| id == act) {
-            seen.push(id);
-        }
+        seen.push(id);
         let limited = first_non_pass.is_some_and(|first| {
             first.faction != choice.owner && !matches!(first.kind, crate::CardActionKind::Event(_))
         });
