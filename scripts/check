@@ -400,7 +400,7 @@ print_local_targets_notice() {
     avail_gib=$((kib / 1048576))
   fi
   if ((${#stale_targets[@]} > 2)) || [[ -n $avail_gib && $avail_gib -lt 50 ]]; then
-    echo "local targets notice: ${#stale_targets[@]} inactive target(s) under local/target-*${avail_gib:+ ($avail_gib GiB free)}; reclaim finished targets with CARGO_TARGET_DIR=<target> cargo clean --manifest-path Cargo.toml and prune old verification runs with scripts/heavy cargo run --locked --quiet -p cuba-dev -- prune-verification --apply (docs/agents/parallel-work.md, Disk)"
+    echo "local targets notice: ${#stale_targets[@]} inactive target(s) under local/target-*${avail_gib:+ ($avail_gib GiB free)}; reclaim finished targets with CARGO_TARGET_DIR=<target> cargo clean --manifest-path Cargo.toml and inspect/prune verification runs with scripts/heavy cargo run --locked --quiet -p cuba-dev -- prune-verification [--apply] (docs/agents/parallel-work.md, Disk and Keeping native evidence)"
   fi
 }
 

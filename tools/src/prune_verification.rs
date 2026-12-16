@@ -102,7 +102,7 @@ struct ActionRow {
 }
 
 fn parse(args: &[String]) -> Result<Option<Options>> {
-    let usage = format!("usage: {USAGE_LINE}");
+    let usage = || format!("usage: {USAGE_LINE}");
     let mut opts = Options::default();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -112,23 +112,21 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
             "--native-shards-only" => opts.native_shards_only = true,
             "--include-failed" => opts.include_failed = true,
             "--older-than-days" => {
-                let raw = iter.next().context(usage.clone())?;
+                let raw = iter.next().with_context(usage)?;
                 opts.older_than_days = raw.parse().with_context(|| {
                     format!("--older-than-days expects a non-negative integer, got '{raw}'")
                 })?;
             }
-            "--root" => opts.root = Some(PathBuf::from(iter.next().context(usage.clone())?)),
+            "--root" => opts.root = Some(PathBuf::from(iter.next().with_context(usage)?)),
             "--shards-dir" => {
-                opts.shards_dir = Some(PathBuf::from(iter.next().context(usage.clone())?))
+                opts.shards_dir = Some(PathBuf::from(iter.next().with_context(usage)?))
             }
-            "--handoffs" => {
-                opts.handoffs = Some(PathBuf::from(iter.next().context(usage.clone())?))
-            }
-            "--repo" => opts.repo = PathBuf::from(iter.next().context(usage.clone())?),
+            "--handoffs" => opts.handoffs = Some(PathBuf::from(iter.next().with_context(usage)?)),
+            "--repo" => opts.repo = PathBuf::from(iter.next().with_context(usage)?),
             "--current-branch" => {
-                opts.current_branch = Some(iter.next().context(usage.clone())?.clone())
+                opts.current_branch = Some(iter.next().with_context(usage)?.clone())
             }
-            other => bail!("unknown argument '{other}'\n{usage}"),
+            other => bail!("unknown argument '{other}'\n{}", usage()),
         }
     }
     if opts.native_shards_only && opts.include_failed {

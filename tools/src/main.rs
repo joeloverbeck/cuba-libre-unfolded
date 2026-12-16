@@ -13,10 +13,12 @@ use anyhow::{Context, Result, bail};
 use std::path::Path;
 use unfolded_dev_tools::bevy_version;
 
-const USAGE: &str = "Usage: cuba-dev native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT [CHOICE ...]
-       cuba-dev surface-diff BASE CAND [--list FILE]
-       cuba-dev native-table-diff RUN_A RUN_B --field NAME [--all-replies] [--list FILE]
-       cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]
+fn usage() -> String {
+    format!(
+        "Usage: cuba-dev native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT [CHOICE ...]
+       {}
+       {}
+       {}
        cuba-dev bevy-version LOCKFILE
 
 native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints affected regressions, including tests quoting an optional CHOICE, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
@@ -27,7 +29,12 @@ native-table-diff: compares two native runs' recorded seat tables per test, tabl
 
 prune-verification: dry-run by default; with --apply removes superseded passing native-shards runs, merged/gone-branch focused native runs, and stale check/ci/diagnosis runs while protecting the latest passing main run, current branch's latest passing run, active services, local/handoffs citations, .keep markers, check-passes, and named baselines (docs/agents/parallel-work.md). Reports disk usage against EVID-8 ceilings (100 MiB/passing run, 15 GiB steady-state). Exits 0 on success, 2 on any error.
 
-bevy-version: unfolded-tabletop's shared check (unfolded_dev_tools::bevy_version) that LOCKFILE holds one Bevy version and one wgpu version, with unfolded-tabletop's wgpu-hal patch; scripts/check runs it on Cargo.lock. Prints a summary, or a report naming each problem. Exits 0 when it passes, 1 when it refuses, 2 when LOCKFILE cannot be read.";
+bevy-version: unfolded-tabletop's shared check (unfolded_dev_tools::bevy_version) that LOCKFILE holds one Bevy version and one wgpu version, with unfolded-tabletop's wgpu-hal patch; scripts/check runs it on Cargo.lock. Prints a summary, or a report naming each problem. Exits 0 when it passes, 1 when it refuses, 2 when LOCKFILE cannot be read.",
+        surface_diff::USAGE_LINE,
+        native_table_diff::USAGE_LINE,
+        prune_verification::USAGE_LINE,
+    )
+}
 
 fn changed_regressions(args: &[String]) -> Result<u8> {
     let lines = |path: &str| -> Result<Vec<String>> {
@@ -58,7 +65,7 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
 fn run() -> Result<u8> {
     let mut args = std::env::args().skip(1);
     let Some(command) = args.next() else {
-        bail!("{USAGE}");
+        bail!("{}", usage());
     };
     let args: Vec<String> = args.collect();
     match command.as_str() {
@@ -72,7 +79,7 @@ fn run() -> Result<u8> {
         "bevy-version" if args.len() == 1 => Ok(bevy_version::run(bevy_version::Args {
             lockfile: args[0].clone().into(),
         })),
-        _ => bail!("{USAGE}"),
+        _ => bail!("{}", usage()),
     }
 }
 
@@ -92,16 +99,17 @@ mod tests {
 
     #[test]
     fn top_level_usage_matches_subcommand_usage_lines() {
+        let rendered = usage();
         for (name, line) in [
             ("surface-diff", surface_diff::USAGE_LINE),
             ("native-table-diff", native_table_diff::USAGE_LINE),
             ("prune-verification", prune_verification::USAGE_LINE),
         ] {
             assert!(
-                USAGE
+                rendered
                     .lines()
                     .any(|l| l.trim() == line || l.trim() == format!("Usage: {line}")),
-                "top-level USAGE in tools/src/main.rs drifted from {name}::{line}"
+                "top-level usage() in tools/src/main.rs drifted from {name}::{line}"
             );
         }
     }
