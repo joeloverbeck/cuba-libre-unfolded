@@ -145,8 +145,9 @@ done
 # literal '...') names joeloverbeck/unfolded-tabletop, ignoring comments and other keys: the
 # last segment of the header of the table holding `git = ...`, or the entry's key for a
 # single-line inline table (`name = { git = ... }`) or a dotted key (`name.git = ...`).
-# This is a tripwire for those single-line forms: a TOML 1.1 multi-line inline table is read
-# as its enclosing table, so a wgpu-hal patch written that way would warn.
+# This is a tripwire for those single-line forms. A TOML 1.1 multi-line inline table is outside
+# them: its `git` line is named by the enclosing table, or by another key that begins that line,
+# so a wgpu-hal patch written that way would warn.
 tabletop_entries() {
   awk '
     { line = $0; sub(/#.*/, "", line) }
