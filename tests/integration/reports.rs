@@ -1117,6 +1117,55 @@ fn garrison_moves_activation_and_assault_reports_pass_reader_check() {
     }
 }
 
+/// Deterministic multi-step March routes (two origins into one destination, and two-wave
+/// March through `march:resolve-plan`) verified by `reader::check`, complementing the
+/// random walks (#551 retro).
+#[test]
+fn march_multi_origin_and_two_wave_reports_pass_reader_check() {
+    for actions in [
+        &[
+            "march",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "march:origin:santiago",
+            "march:destination:sierra-maestra",
+            "march:quantity:0:1",
+            "march:group:1:0",
+            "march:origin:oriente",
+            "march:destination:sierra-maestra",
+            "march:group:1:0",
+            "march:finish",
+        ][..],
+        &[
+            "march",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "march:origin:santiago",
+            "march:destination:sierra-maestra",
+            "march:quantity:0:1",
+            "march:group:1:0",
+            "march:resolve-plan",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:finish",
+        ][..],
+    ] {
+        let played = Match::played(5, actions);
+        let reports = played.reports.since(0);
+        let m26 = reports
+            .iter()
+            .find(|r| r.faction == Faction::M26)
+            .expect("26July March report");
+        assert_eq!(m26.action, Action::March);
+        for report in &reports {
+            reader::check(&played, report).unwrap();
+        }
+    }
+}
+
 /// Every report of many matches played at random, whole and from any revision, at any
 /// moment, says what was committed and nothing else, and each starts where the last ended.
 #[test]

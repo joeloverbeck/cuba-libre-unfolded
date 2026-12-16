@@ -839,7 +839,7 @@ impl Game {
             PROFIT_RULE,
             refusal.map_or_else(|| {
                 Said::words(format!(
-                    "Open Profit mode: Construct pauses while you choose on the map, then resumes. {}; {}. Profit takes one side or the other.",
+                    "Open Profit mode: Construct pauses while Syndicate chooses on the map, then resumes. {}; {}. Profit takes one side or the other.",
                     self.side_label(ProfitSide::Place),
                     self.side_label(ProfitSide::Close)
                 ))

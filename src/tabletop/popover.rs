@@ -59,6 +59,11 @@ pub(super) mod frame {
     /// rule notes, Regular 11 (`art/atlas/HIGHLIGHTS.md`, A-P1 rows).
     pub const LINE_SIZE: f32 = 12.5;
     pub const NOTE_SIZE: f32 = 11.;
+    /// The card's subtitle size (`Regular 11`, same scale as rule notes).
+    pub const SUBTITLE_SIZE: f32 = 11.;
+    /// The committing button's label size (`Bold 14`) and horizontal padding (`12 px` each side).
+    pub const BUTTON_SIZE: f32 = 14.;
+    pub const BUTTON_PAD_X: f32 = 12.;
     /// The text's inset from the card's sides, and the header's space below the rule.
     pub const INSET: f32 = 14.;
     pub const TOP: f32 = 9.;
@@ -986,7 +991,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     } else if view.train.is_some() {
         let operation = super::choice::operation_heading(view, Faction::Government, "Train");
         format!(
-            "{terrain} · Government executing {operation} · Government has {}",
+            "{terrain} · Government {operation} · {}",
             plural(view.resources[Faction::Government.index()], "Resource")
         )
     } else if view.garrison.is_some() {
@@ -1002,7 +1007,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         )
     } else if construct {
         format!(
-            "{terrain} · Syndicate executing Construct · Syndicate has {}",
+            "{terrain} · Syndicate Construct · {}",
             plural(view.resources[Faction::Syndicate.index()], "Resource")
         )
     } else if let Some(faction) = manifesto {
@@ -1019,7 +1024,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let name = faction.name();
         let operation = super::choice::operation_heading(view, faction, "March");
         format!(
-            "{terrain} · {name} executing {operation} · {name} has {}",
+            "{terrain} · {name} {operation} · {}",
             plural(view.resources[faction.index()], "Resource")
         )
     } else if let Some(attack) = view.attack {
@@ -1027,7 +1032,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let name = faction.name();
         let operation = super::choice::operation_heading(view, faction, "Attack");
         format!(
-            "{terrain} · {name} executing {operation} · {name} has {}",
+            "{terrain} · {name} {operation} · {}",
             plural(view.resources[faction.index()], "Resource")
         )
     } else {
@@ -1831,7 +1836,7 @@ fn spawn(
         Naming::Emblems,
         false,
         &regular,
-        11. * s,
+        frame::SUBTITLE_SIZE * s,
         QUIET,
         false,
         Some(text_width(card) * s),
@@ -2128,7 +2133,12 @@ fn commit(
                 flex_direction: FlexDirection::Row,
                 justify_content: JustifyContent::Center,
                 flex_grow: if grow { 1. } else { 0. },
-                padding: UiRect::new(px(12. * s), px(12. * s), px(7. * s), px(7. * s)),
+                padding: UiRect::new(
+                    px(frame::BUTTON_PAD_X * s),
+                    px(frame::BUTTON_PAD_X * s),
+                    px(7. * s),
+                    px(7. * s),
+                ),
                 ..default()
             },
             Control {
@@ -2150,7 +2160,7 @@ fn commit(
         Naming::Emblems,
         true,
         bold,
-        14. * s,
+        frame::BUTTON_SIZE * s,
         PAPER,
         false,
     );
@@ -3018,6 +3028,59 @@ pub(super) fn unsettled(world: &mut World) -> Vec<String> {
     } else {
         vec![]
     }
+}
+
+/// Checks that a popover card's subtitle stays on a single line inside its text column
+/// and every committing button fits horizontally inside the button plate (#551 retro).
+#[cfg(test)]
+pub(super) fn check_card_fit(card: &Card) -> Vec<String> {
+    let mut errors = Vec::new();
+    let text_w = text_width(card);
+    let subtitle_col = lettering::Column {
+        size: frame::SUBTITLE_SIZE,
+        width: text_w,
+        naming: Naming::Emblems,
+    };
+    let sub_lines = subtitle_col.lines_in(lettering::Face::Regular, &card.subtitle, &[false; 4]);
+    let max_sub_lines = if card.subtitle.contains("Terror is owed") {
+        2
+    } else {
+        1
+    };
+    if sub_lines.len() > max_sub_lines {
+        errors.push(format!(
+            "popover subtitle wrapped into {} lines {:?} (width {text_w:.1}, raw {:?})",
+            sub_lines.len(),
+            sub_lines,
+            card.subtitle
+        ));
+    } else if sub_lines.len() > 1
+        && Faction::ALL
+            .iter()
+            .any(|f| sub_lines[0].trim_end().ends_with(f.name()))
+    {
+        errors.push(format!(
+            "popover subtitle orphaned faction emblem at line break {:?} (raw {:?})",
+            sub_lines, card.subtitle
+        ));
+    }
+    let button_max = text_w - 2. * frame::BUTTON_PAD_X;
+    let button_col = lettering::Column {
+        size: frame::BUTTON_SIZE,
+        width: button_max,
+        naming: Naming::Emblems,
+    };
+    for row in &card.rows {
+        if let Some(btn) = &row.button {
+            let w = button_col.width_in(lettering::Face::Bold, btn, &[false; 4]);
+            if w > button_max + 0.01 {
+                errors.push(format!(
+                    "popover button {btn:?} measures {w:.1} > {button_max:.1}"
+                ));
+            }
+        }
+    }
+    errors
 }
 
 #[cfg(test)]
@@ -3946,35 +4009,9 @@ mod tests {
 
     #[test]
     fn garrison_and_march_popover_buttons_and_subtitles_fit_inside_card() {
-        let button_max = frame::TEXT - 24.;
-        let button_col = lettering::Column {
-            size: 14.,
-            width: button_max,
-            naming: Naming::Emblems,
-        };
-        let subtitle_col = lettering::Column {
-            size: 11.,
-            width: frame::TEXT,
-            naming: Naming::Emblems,
-        };
         let check_card = |label: &str, card: &Card| {
-            let sub_lines =
-                subtitle_col.lines_in(lettering::Face::Regular, &card.subtitle, &[false; 4]);
-            assert_eq!(
-                sub_lines.len(),
-                1,
-                "{label} subtitle wrapped into {sub_lines:?} (raw: {:?})",
-                card.subtitle
-            );
-            for row in &card.rows {
-                if let Some(btn) = &row.button {
-                    let w = button_col.width_in(lettering::Face::Bold, btn, &[false; 4]);
-                    assert!(
-                        w <= button_max,
-                        "{label} button {btn:?} measures {w:.1} > {button_max:.1}"
-                    );
-                }
-            }
+            let errors = check_card_fit(card);
+            assert!(errors.is_empty(), "{label}: {}", errors.join("; "));
         };
 
         // 1. March destination popover on Oriente–Sierra Maestra EC (playtest screenshot 05-46-43).

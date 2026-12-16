@@ -1071,6 +1071,40 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
 }
 
 #[cfg(test)]
+const ADVICE_WORDS: &[&str] = &[
+    "should",
+    "recommend",
+    "best",
+    "better",
+    "consider",
+    "advis",
+    "suggest",
+    "worth",
+    "you ",
+    "your ",
+];
+
+/// Returns the first non-neutral or advisory token found at a word start in `text`, if
+/// any (#551 retro). Word-start matching keeps neutral prefixes like `"reconsider"` out
+/// while catching standalone `"consider"`, `"you "`, `"your "`, and advice words.
+#[cfg(test)]
+pub(super) fn advice_word(text: &str) -> Option<&'static str> {
+    let lower = text.to_lowercase();
+    let bytes = lower.as_bytes();
+    ADVICE_WORDS.iter().copied().find(|word| {
+        let mut from = 0;
+        while let Some(rel) = lower[from..].find(word) {
+            let at = from + rel;
+            if at == 0 || !bytes[at - 1].is_ascii_alphabetic() {
+                return true;
+            }
+            from = at + 1;
+        }
+        false
+    })
+}
+
+#[cfg(test)]
 mod tests {
     use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
     use super::super::emblems::{Naming, segments_after};
@@ -1255,19 +1289,9 @@ mod tests {
         views.push(game.observe());
         for view in &views {
             for option in OPTIONS {
-                let words = text(&content(view, option).unwrap()).to_lowercase();
-                for advice in [
-                    "should",
-                    "recommend",
-                    "best",
-                    "better",
-                    "consider",
-                    "advis",
-                    "suggest",
-                    "worth",
-                    "you ",
-                ] {
-                    assert!(!words.contains(advice), "{option}: {advice} in {words}");
+                let words = text(&content(view, option).unwrap());
+                if let Some(advice) = advice_word(&words) {
+                    panic!("{option}: {advice} in {words}");
                 }
             }
         }

@@ -202,7 +202,7 @@ fn native_havana_attack_and_ambush_handoff() {
             app.activate("space:havana", at);
             assert_eq!(
                 app.table()["table"]["popover"]["card"]["subtitle"],
-                "City · Directorio executing Attack · Directorio has 5 Resources"
+                "City · Directorio Attack · 5 Resources"
             );
             app.capture("pay-for-havana-pointer");
             app.activate("popover:commit", at);
@@ -211,7 +211,7 @@ fn native_havana_attack_and_ambush_handoff() {
             press(&mut app, "Enter", "space:havana");
             assert_eq!(
                 app.table()["table"]["popover"]["card"]["subtitle"],
-                "City · Directorio executing Attack · Directorio has 5 Resources"
+                "City · Directorio Attack · 5 Resources"
             );
             app.capture("pay-for-havana-keyboard");
             tab_to(&mut app, "popover:commit");
