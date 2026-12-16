@@ -5682,7 +5682,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         no_advice(&words);
         assert_eq!(view["observation"], open["observation"]);
         if option == "march" {
-            assert_eq!(view["table"]["briefing"]["title"], "March");
+            assert_eq!(view["table"]["briefing"]["title"], "March · Operation");
             assert!(words.contains("0 per economic center"), "{words}");
             assert!(!words.contains("not in this task"), "{words}");
         }

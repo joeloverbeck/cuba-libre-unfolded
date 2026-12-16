@@ -261,9 +261,6 @@ fn either(options: &[String]) -> String {
 /// opening briefings' NEXT entries cite (not a choice's own rule).
 const NEXT_RULE: &str = "R 2.3.4";
 
-const NOT_IN_TASK: &str =
-    "Not in this task: listed so the option set is complete. It cannot be chosen here.";
-
 fn card_17_second(view: &Observation) -> Faction {
     view.eligibility
         .second
@@ -366,7 +363,7 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
     let rule = row_rule(view, "rally")?;
     Some(Briefing {
         option: "rally".into(),
-        title: "Rally".into(),
+        title: "Rally · Operation".into(),
         rule,
         entries: vec![
             entry(
@@ -483,31 +480,6 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
         rule,
         entries,
         rules: format!("Rules: {rule}, {NEXT_RULE}, R 5.2."),
-    })
-}
-
-/// An option listed but not in this task: what it is for, its cost, its status and
-/// what Directorio could do after it.
-fn absent(
-    view: &Observation,
-    option: &str,
-    title: &str,
-    purpose: &str,
-    cost: String,
-    next: String,
-) -> Option<Briefing> {
-    let rule = row_rule(view, option)?;
-    Some(Briefing {
-        option: option.into(),
-        title: format!("{title} · not in this task"),
-        rule,
-        entries: vec![
-            entry("PURPOSE", purpose),
-            entry("COST", cost),
-            entry("STATUS", NOT_IN_TASK),
-            entry("NEXT", next),
-        ],
-        rules: format!("Rules: {rule}, {NEXT_RULE}."),
     })
 }
 
@@ -1003,7 +975,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let rule = row_rule(view, option)?;
             let (title, effect, cost) = if option == "attack" {
                 (
-                    "Attack",
+                    "Attack · Operation",
                     "Activate all friendly Guerrillas and roll. On success, remove or close two targeted enemy pieces if possible. On a 1, then place an Available Guerrilla.",
                     format!(
                         "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
@@ -1058,11 +1030,11 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules: format!("Rules: {rule}, {NEXT_RULE}."),
             }
         }
-        "march" if listed(view, option).is_none_or(|choice| choice.supported) => {
+        "march" => {
             let rule = row_rule(view, option)?;
             Briefing {
                 option: option.into(),
-                title: "March".into(),
+                title: "March · Operation".into(),
                 rule,
                 entries: vec![
                     entry(
@@ -1080,16 +1052,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 rules: format!("Rules: {rule}, {NEXT_RULE}."),
             }
         }
-        "march" => absent(
-            view,
-            option,
-            "March",
-            "Moves 26July Guerrillas into adjacent spaces.",
-            format!(
-                "1 Resource per City or Province destination, 0 per economic center · 26July has {m26}."
-            ),
-            second_after_operation(view),
-        )?,
         _ => return None,
     })
 }
@@ -1813,7 +1775,7 @@ mod tests {
     fn no_title_crosses_its_rule_reference() {
         let briefings = played_briefings();
         for (title, rule) in [
-            ("Construct · without a Special Activity", "R 3.3.5"),
+            ("Construct · Operation", "R 3.3.5"),
             ("Construct · with Profit", "R 3.3.5, 4.5.1"),
             ("Kidnap · Santiago · Special Activity", "R 4.1, 4.3.3"),
         ] {

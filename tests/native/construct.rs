@@ -430,7 +430,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                     .filter(|choice| choice["supported"] == true)
                     .map(|choice| choice["label"].as_str().unwrap())
                     .collect::<Vec<_>>(),
-                ["Pass", "Limited Operation · Construct"],
+                ["Pass", "Construct · Limited Operation"],
             );
             choose_row(&mut app, "syndicate:limited-operation");
             super::space_reason::hover(

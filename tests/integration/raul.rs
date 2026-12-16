@@ -4002,7 +4002,7 @@ fn raul_wake_rejoin_takeover_proclamations_briefs_and_unavailable_labels() {
     assert_eq!(woke[0].1["view"]["decision"]["stands"], "open");
     assert_eq!(woke[0].1["view"]["proclamations"]["can_publish"], true);
 
-    // Limited Operation · Construct choice on card 22 states card 23 (Radio Rebelde) Ineligibility.
+    // Construct · Limited Operation choice on card 22 states card 23 (Radio Rebelde) Ineligibility.
     let handoff_obs = session_pass.observe();
     let limited_choice = handoff_obs
         .choices

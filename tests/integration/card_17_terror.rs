@@ -50,7 +50,7 @@ fn first_eligible_pays_two_terror_spaces_and_reopens_through_governments_offer()
     assert!(next.choices.iter().any(|choice| {
         choice.supported
             && choice.action() == "government:assault"
-            && choice.label == "Limited Operation · Assault"
+            && choice.label == "Assault · Limited Operation"
     }));
     drop(play);
     assert_eq!(Session::open(&path, None).unwrap().observe(), next);

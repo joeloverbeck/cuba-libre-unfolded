@@ -385,7 +385,7 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
             .explanation
             .contains("Its Capability is inactive until the Event executes")
     );
-    assert_eq!(opening.choices[5].label, "Assault · Operation Only");
+    assert_eq!(opening.choices[5].label, "Assault · Operation");
     let assault = &opening.choices[5];
     assert!(assault.supported);
     assert!(assault.explanation.contains("Firm"));
@@ -530,7 +530,7 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
             ("syndicate:pass", "Pass", true),
             (
                 "syndicate:limited-operation",
-                "Limited Operation · Construct",
+                "Construct · Limited Operation",
                 true
             ),
         ]

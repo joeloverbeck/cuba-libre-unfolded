@@ -277,7 +277,7 @@ impl Game {
         });
         self.offer(
             LIMITED,
-            "Limited Operation · Construct",
+            "Construct · Limited Operation",
             true,
             "R 2.3.4–5, 3.3.5",
             explanation,
@@ -291,7 +291,7 @@ impl Game {
             // Card 17, 2nd Eligible after the 1st Eligible's Event: as on card 20 (#525).
             return self.offer(
                 CONSTRUCT_PLAIN,
-                "Construct · without a Special Activity",
+                "Construct · Operation",
                 true,
                 "R 3.3.5",
                 format!(
@@ -303,7 +303,7 @@ impl Game {
         if self.current_card == 17 {
             // Card 17, 1st Eligible after the other three factions Pass (#525).
             return self.offer(
-                CONSTRUCT_PLAIN, "Construct · Operation Only", true, "R 3.3.5",
+                CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
                 "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. No Special Activity (R 2.3.4, 3.3.5). No faction follows Syndicate on card 17, so finishing settles the card (R 2.3.7).",
             );
         }
@@ -312,12 +312,12 @@ impl Game {
             // Activity if desired (R 2.3.4), takes the Operation + Special Activity box
             // (local policy).
             return self.offer(
-                CONSTRUCT_PLAIN, "Construct · without a Special Activity", true, "R 3.3.5",
+                CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
                 "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after 26July's Event (R 2.3.4, 3.3.5). It is recorded in the Operation + Special Activity box (local policy).",
             );
         }
         self.offer(
-            CONSTRUCT_PLAIN, "Construct · Operation Only", true, "R 3.3.5",
+            CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
             "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. No Special Activity (R 2.3.4, 3.3.5).",
         )
     }

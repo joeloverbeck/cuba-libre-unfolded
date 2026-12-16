@@ -2670,7 +2670,7 @@ fn native_raul_limited_construct_pays_reopens_and_settles_at_4k() {
     assert_eq!(handoff_obs["cash_available"], 4);
     assert_eq!(handoff_obs["owner"], "Syndicate");
 
-    // Pin Limited Operation · Construct before opening to verify its card 23 (Radio Rebelde)
+    // Pin Construct · Limited Operation before opening to verify its card 23 (Radio Rebelde)
     // Ineligibility briefing at 4K.
     let handoff_rev = handoff_obs["revision"].as_u64().unwrap();
     let limited_pin = app.activate("option:syndicate:limited-operation", handoff_rev);

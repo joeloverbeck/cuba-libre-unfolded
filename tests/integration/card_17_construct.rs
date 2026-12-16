@@ -159,7 +159,7 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     assert_eq!(menu.owner, Syndicate);
     let plain = offered(&menu, "syndicate:construct");
     assert!(plain.supported);
-    assert_eq!(plain.label, "Construct · Operation Only");
+    assert_eq!(plain.label, "Construct · Operation");
     let profit = offered(&menu, "syndicate:construct-profit");
     assert!(profit.supported);
     assert_eq!(profit.label, "Construct · with Profit");
@@ -495,7 +495,7 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
     assert_eq!(menu.resources, [9, 0, 6, 14]);
     let limited = offered(&menu, "syndicate:limited-operation");
     assert!(limited.supported);
-    assert_eq!(limited.label, "Limited Operation · Construct");
+    assert_eq!(limited.label, "Construct · Limited Operation");
     assert!(offered(&menu, "syndicate:pass").supported);
     for other in ["syndicate:rally", "syndicate:march", "syndicate:terror"] {
         let row = offered(&menu, other);
@@ -771,7 +771,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
     assert_eq!(menu.owner, Syndicate);
     let plain = offered(&menu, "syndicate:construct");
     assert!(plain.supported);
-    assert_eq!(plain.label, "Construct · without a Special Activity");
+    assert_eq!(plain.label, "Construct · Operation");
     assert!(
         plain.explanation.contains("after 26July's Event"),
         "{}",
