@@ -1249,19 +1249,29 @@ EOF
   [[ $status == 0 ]]
   grep -Fxq 'All three native shards passed.' "$fixture/observed"
   grep -Fxq 'exit: 0' "$fixture/observed"
+  if grep -q '^runner wall time:' "$fixture/observed"; then
+    echo 'detached wait check: unexpected runner wall time without shard logs' >&2
+    return 1
+  fi
 
-  mkdir -p -- "$native_run/shard-1" "$native_run/shard-2" "$native_run/shard-3"
+  mkdir -p -- "$native_run/shard-1" "$native_run/shard-2" "$native_run/shard-3" \
+    "$native_run/shard-10" "$native_run/shard-1-bak"
   printf 'runner wall time: 300.43s\n' > "$native_run/shard-1/run.log"
   printf 'runner wall time: 260.34s\n' > "$native_run/shard-2/run.log"
   printf 'runner wall time: 251.04s\n' > "$native_run/shard-3/run.log"
+  printf 'runner wall time: 10.00s\n' > "$native_run/shard-10/run.log"
+  printf 'runner wall time: 999.00s\n' > "$native_run/shard-1-bak/run.log"
   scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1
-  grep -Fxq 'runner wall time: shard 1 300.43s, shard 2 260.34s, shard 3 251.04s; total 811.81s' \
+  grep -Fxq 'runner wall time: shard 1 300.43s, shard 2 260.34s, shard 3 251.04s, shard 10 10.00s; total 821.81s' \
     "$fixture/observed"
   printf '1\n' > "$native_run/exit"
   status=0
   scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1 || status=$?
   [[ $status == 1 ]]
-  ! grep -q '^runner wall time:' "$fixture/observed"
+  if grep -q '^runner wall time:' "$fixture/observed"; then
+    echo 'detached wait check: unexpected runner wall time on failing shard run' >&2
+    return 1
+  fi
 
   rm -- "$check_run/exit"
   printf 'scripts/heavy: memory scope 6G/7G: another cargo or rustc runs on the machine: fixture\n' \
@@ -2177,7 +2187,7 @@ for entry in "${fixtures[@]}"; do
     "$name"
     if [[ -n $stamp_path ]]; then
       if [[ ! -f $stamp_path || $(<"$stamp_path") != "$stamp_before" ]]; then
-        printf 'check-native-fixtures: %s overwrote caller target stamp %s\n' \
+        printf 'check-native-fixtures: %s changed or removed caller target stamp %s\n' \
           "$name" "$stamp_path" >&2
         exit 1
       fi

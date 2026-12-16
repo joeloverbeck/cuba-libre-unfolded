@@ -38,12 +38,16 @@ report_memory_scope() {
 report_shard_wall_times() {
   local shard_logs=() line shard t parts=() total=0
   while IFS= read -r line; do
-    [[ -n $line ]] && shard_logs+=("$line")
+    if [[ -n $line ]]; then
+      shard_logs+=("$line")
+    fi
   done < <(
     shopt -s nullglob
     for log in "$run"/shard-[0-9]*/run.log; do
+      [[ -f $log ]] || continue
       shard=${log%/run.log}
       shard=${shard##*/shard-}
+      [[ $shard =~ ^[0-9]+$ ]] || continue
       printf '%s\t%s\n' "$shard" "$log"
     done | sort -n -k1,1
   )
