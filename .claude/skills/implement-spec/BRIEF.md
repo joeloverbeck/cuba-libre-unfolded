@@ -10,7 +10,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 2. The spec: `local/handoffs/spec-<SPEC>/spec-body.md` (issue #<SPEC>). Your ticket: `ticket-<N>.md` beside it. The owner's decisions at activation: `activation.md`. Corrections to the spec's premises, if it exists: `corrections.md`.
 3. `docs/agents/parallel-work.md`: binding for every build, test run and worktree.
 4. The foundations, ADRs and agent documents this spec touches: <list>.
-5. `local/handoffs/spec-<SPEC>/exploration.md`, if it exists: the explorer's notes on the four repositories and a code map. `inspection.md` beside it is the inspection as published. Verify a pointer before relying on it, since merged tickets move code.
+5. `local/handoffs/spec-<SPEC>/exploration.md`, if it exists: the explorer's notes on the siblings and a code map. `inspection.md` beside it is the inspection as published. Verify a pointer before relying on it, since merged tickets move code.
 6. `done-<N>.md` of each ticket merged before yours.
 7. Implementers: step 4 of `.claude/skills/implement-spec/SKILL.md` is your working method, from confirming your base to merging the integration tip before you report.
 
@@ -32,14 +32,14 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 - Execution contexts: <where a GitHub read, the systemd user bus and the chosen Vulkan renderer were verified, as applicable>. Use the host execution route directly for command families the orchestrator already verified as host-only in this session (such as `.git` writes, `gh`, `scripts/heavy`, `scripts/detached`, and private card access under `~/.local/share/cuba-libre-unfolded/cards`), without re-probing them in the sandbox; keep the relative `cd local/worktrees/<branch>` prefix from `docs/agents/parallel-work.md` ("Checkouts").
 - The owner's saves in `~/.local/share/cuba-libre-unfolded/saves/` are read-only: copy one into your run directory and use the copy.
 - Evidence goes in a fresh run directory under `local/verification/issue-<N>/<run>/` in the main checkout, except native captures, which `scripts/native` places itself. Existing evidence stays as it is.
-- `mudsong` is private and this repository is public: commits, issue comments and done notes give only its revision and disposition (foundation 3, "Before every feature"). `exploration.md` records its inspected source pointers and stays local; `inspection.md` is the published inspection.
+- `mudsong` and `between-tides-unfolded` are private and this repository is public: commits, issue comments and done notes give only a private sibling's revision and disposition (foundation 3, "Before every feature"). `exploration.md` records its inspected source pointers and stays local; `inspection.md` is the published inspection.
 - Card faces, the card back and unredacted captures stay out of Git.
 
 ## Limits
 
 - Your ticket's acceptance criteria bound the work. <What this spec leaves unchanged: rules, layout, art, siblings, the shared pin.>
 - Stop and report with evidence and a recommendation when: <the spec's own stop conditions>; or the ticket and the code disagree in a way that changes what the ticket promises.
-- Before adding a dependency or a general mechanism (text measurement, layout, input, persistence), inspect the four siblings for it as foundation 3, "Before every feature", says. A sibling implementation is a stop.
+- Before adding a dependency or a general mechanism (text measurement, layout, input, persistence), inspect the siblings for it as foundation 3, "Before every feature", says. A sibling implementation is a stop.
 - `OPS-4`'s stops apply (`rule OPS-4`). Note your start time.
 - Zero paid calls. You launch no subagents.
 
