@@ -48,6 +48,8 @@ A criterion that refuses a kind of input names how many items of that kind a rea
 
 A criterion that the native suite's output stays the same names its evidence: "no seat table change in the native suite" for recorded values, and a region pixel comparison where pixels matter ([native-timing.md](../../../docs/agents/native-timing.md#comparing-complete-runs)).
 
+When a brief specifies concrete played map routes or opening positions, verify space adjacency against `src/game/march.rs` and opening piece placement against `Game::opening()` before finalizing the brief. In #553, a brief proposed a played card-17 Sweep route `"Las Villas → Camagüey City"`, which is illegal under R 1.3 because `camaguey-city` borders only `camaguey-province`.
+
 ### Explicit scope boundaries
 
 State what is out of scope. This prevents the agent from gold-plating or making assumptions about adjacent features.

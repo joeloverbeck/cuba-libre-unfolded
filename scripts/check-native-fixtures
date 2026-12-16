@@ -717,6 +717,7 @@ BASH
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
 export CUBA_SHARD_FIXTURE_IN_HEAVY=1
+unset CUBA_HEAVY_MEMORY_SCOPE
 if [[ $1 == scripts/native-shards && $2 == --after-lock ]]; then
   # The shard argument comes last. Admission ends with the card directory.
   work_item=${!#}
@@ -2102,6 +2103,151 @@ BASH
   fi
 )
 
+check_retro_553_guardrails() (
+  local scratch fixture status run
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+
+  # 1. `scripts/native-shards --check-scope` refuses 4 workers in a 6G/7G scope without
+  #    invoking the wrapped command, while allowing 2 workers in 6G/7G, 4 in 10G/12G, and
+  #    4 when CUBA_HEAVY_MEMORY_SCOPE is unset.
+  status=0
+  CUBA_HEAVY_MEMORY_SCOPE=6G/7G scripts/native-shards --check-scope 4 \
+    touch "$scratch/should-not-run" > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+  if ((status != 2)) || ! grep -Fq 'refusing --test-threads=4 in 6G/7G memory scope' "$scratch/stderr" ||
+    [[ -e $scratch/should-not-run ]]; then
+    echo "retro-553 guardrails: expected --check-scope 4 in 6G/7G to exit 2 without running command, got $status" >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  for scope_case in '6G/7G:2' '10G/12G:4' ':4'; do
+    local scope=${scope_case%%:*} workers=${scope_case#*:}
+    if [[ -n $scope ]]; then
+      CUBA_HEAVY_MEMORY_SCOPE=$scope scripts/native-shards --check-scope "$workers" \
+        echo "allowed:$scope:$workers" > "$scratch/stdout" 2> "$scratch/stderr"
+    else
+      env -u CUBA_HEAVY_MEMORY_SCOPE scripts/native-shards --check-scope "$workers" \
+        echo "allowed:unset:$workers" > "$scratch/stdout" 2> "$scratch/stderr"
+    fi
+    if ! grep -Fq "allowed:" "$scratch/stdout"; then
+      echo "retro-553 guardrails: expected --check-scope $workers in scope '${scope:-unset}' to run command" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  done
+
+  # 2. `scripts/detached --follow` launches, prints Service/Evidence/Wait, follows to exit,
+  #    propagates non-zero status, and rejects conflicting flags.
+  fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  mkdir -p -- "$fixture/scripts" "$scratch/bin"
+  printf '/local/\n' > "$fixture/.gitignore"
+  cp -- scripts/detached scripts/detached-wait scripts/native-shards scripts/native "$fixture/scripts/"
+  cat > "$fixture/scripts/heavy" <<'BASH'
+#!/usr/bin/env bash
+exec "$@"
+BASH
+  chmod +x -- "$fixture/scripts/heavy"
+  git -C "$fixture" add -- .gitignore scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Base'
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+out=
+while [[ ${1:-} == --* ]]; do
+  case $1 in
+    --working-directory=*) cd -- "${1#--working-directory=}" ;;
+    --setenv=*) export "${1#--setenv=}" ;;
+    --property=StandardOutput=append:*) out=${1#--property=StandardOutput=append:} ;;
+  esac
+  shift
+done
+if [[ -n $out ]]; then
+  "$@" >> "$out" 2>&1 || true
+else
+  "$@" || true
+fi
+BASH
+  chmod +x -- "$scratch/bin/systemd-run"
+  if ! (cd -- "$fixture" && PATH="$scratch/bin:$PATH" ./scripts/detached --follow echo follow-ok > "$scratch/stdout" 2> "$scratch/stderr"); then
+    echo 'retro-553 guardrails: scripts/detached --follow failed on passing command' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if ! grep -Fq 'Wait scripts/detached --wait ' "$scratch/stdout" ||
+    ! grep -Fxq 'exit: 0' "$scratch/stdout" ||
+    ! grep -Fxq 'follow-ok' "$scratch/stdout"; then
+    echo 'retro-553 guardrails: scripts/detached --follow output missing header or exit' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  status=0
+  (cd -- "$fixture" && PATH="$scratch/bin:$PATH" ./scripts/detached --follow bash -c 'echo fail-body; exit 7' > "$scratch/stdout" 2> "$scratch/stderr") || status=$?
+  if ((status != 7)) || ! grep -Fxq 'exit: 7' "$scratch/stdout"; then
+    echo "retro-553 guardrails: expected scripts/detached --follow to propagate exit 7, got $status" >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  for bad_args in '--follow --wait /tmp/none' '--follow --follow echo hi' '--setenv=A=1 --wait /tmp/none'; do
+    status=0
+    # shellcheck disable=SC2086
+    (cd -- "$fixture" && ./scripts/detached $bad_args > "$scratch/stdout" 2> "$scratch/stderr") || status=$?
+    if ((status == 0)); then
+      echo "retro-553 guardrails: expected scripts/detached $bad_args to fail" >&2
+      return 1
+    fi
+  done
+
+  # 3. `scripts/native-shards --follow` rejects duplicate --follow and follows a finished run.
+  status=0
+  (cd -- "$fixture" && CUBA_TEST_CARDS="$scratch" ./scripts/native-shards --follow --follow > "$scratch/stdout" 2> "$scratch/stderr") || status=$?
+  if ((status != 2)); then
+    echo "retro-553 guardrails: expected duplicate native-shards --follow to exit 2, got $status" >&2
+    return 1
+  fi
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+while [[ ${1:-} == --* ]]; do shift; done
+# Simulate completed run for `--run RUN ...`
+run_dir=$3
+printf 'revision: test\nAll three native shards passed.\n' > "$run_dir/run.log"
+printf '0\n' > "$run_dir/exit"
+BASH
+  chmod +x -- "$scratch/bin/systemd-run"
+  if ! (cd -- "$fixture" && PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch" \
+    CUBA_NATIVE_MIN_FREE_GIB=0 CUBA_NATIVE_EVIDENCE="$scratch/shards" \
+    ./scripts/native-shards --follow > "$scratch/stdout" 2> "$scratch/stderr"); then
+    echo 'retro-553 guardrails: scripts/native-shards --follow failed on completed run' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+  if ! grep -Fq 'All three native shards passed.' "$scratch/stdout" || ! grep -Fxq 'exit: 0' "$scratch/stdout"; then
+    echo 'retro-553 guardrails: scripts/native-shards --follow did not stream log and exit: 0' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+
+  # 4. `scripts/check-glossary` catches faction-qualified `full <Faction> Operation` forms
+  #    while accepting ordinary phrasing.
+  for bad_phrase in 'full Government Operation' 'full 26July Rally' 'full Syndicate multi-destination Construct'; do
+    printf '%s\n' "$bad_phrase" > "$scratch/glossary.txt"
+    status=0
+    scripts/check-glossary "$scratch/glossary.txt" > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+    if ((status == 0)); then
+      echo "retro-553 guardrails: scripts/check-glossary missed '$bad_phrase'" >&2
+      return 1
+    fi
+  done
+  printf 'ordinary Government Operation and Limited Operation\n' > "$scratch/glossary.txt"
+  if ! scripts/check-glossary "$scratch/glossary.txt" > "$scratch/stdout" 2> "$scratch/stderr"; then
+    echo 'retro-553 guardrails: scripts/check-glossary rejected valid ordinary phrasing' >&2
+    cat "$scratch/stdout" "$scratch/stderr" >&2
+    return 1
+  fi
+)
+
 # Single source of truth for fixture names and summaries (`name|summary`).
 fixtures=(
   'check_native_inputs|native inputs: check and observer edits preserve the hash, real inputs invalidate it'
@@ -2118,6 +2264,7 @@ fixtures=(
   'check_check_reuse|check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'
   'check_fixture_runner|fixture runner: --list, selective dispatch and unknown-name exit 2'
   'check_retro_552_guardrails|retro-552 guardrails: --changed-since HEAD fail-fast, heavy main-checkout refusal, packaged play.sh'
+  'check_retro_553_guardrails|retro-553 guardrails: 6G/7G 4-worker shard refusal, detached/shard --follow, faction-qualified glossary terms'
 )
 
 usage() {

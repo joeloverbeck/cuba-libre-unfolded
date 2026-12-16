@@ -155,29 +155,35 @@ impl Game {
             return false;
         }
         if let Some(train) = &self.train {
-            return matches!(
-                train.phase,
+            return match &train.phase {
                 train::TrainPhase::SelectingSpace
-                    | train::TrainPhase::CivicActionActive
-                    | train::TrainPhase::FollowUpDone
-            );
+                | train::TrainPhase::CivicActionActive
+                | train::TrainPhase::FollowUpDone => true,
+                train::TrainPhase::PlacingCubes { .. }
+                | train::TrainPhase::ChoosingBaseSpace
+                | train::TrainPhase::ChoosingBaseCubes { .. }
+                | train::TrainPhase::AssigningBaseCash(_)
+                | train::TrainPhase::ChoosingCivicSpace => false,
+            };
         }
         if let Some(garrison) = &self.garrison {
-            return matches!(
-                garrison.phase,
+            return match &garrison.phase {
                 garrison::GarrisonPhase::PlanningOrigin
-                    | garrison::GarrisonPhase::Activating { .. }
-                    | garrison::GarrisonPhase::OptionalAssault
-                    | garrison::GarrisonPhase::AssaultDone
-            );
+                | garrison::GarrisonPhase::Activating { .. }
+                | garrison::GarrisonPhase::OptionalAssault
+                | garrison::GarrisonPhase::AssaultDone => true,
+                garrison::GarrisonPhase::PlanningDestination { .. }
+                | garrison::GarrisonPhase::PlanningQuantity { .. } => false,
+            };
         }
         if let Some(sweep) = &self.sweep {
-            return matches!(
-                sweep.phase,
+            return match &sweep.phase {
                 sweep::SweepPhase::Planning
-                    | sweep::SweepPhase::Activating { .. }
-                    | sweep::SweepPhase::Done
-            );
+                | sweep::SweepPhase::Activating { .. }
+                | sweep::SweepPhase::Done => true,
+                sweep::SweepPhase::PlanningOrigin { .. }
+                | sweep::SweepPhase::PlanningQuantity { .. } => false,
+            };
         }
         self.assault_open()
     }
@@ -1240,5 +1246,183 @@ mod tests {
                 special_activity: Some(SpecialActivity::Transport),
             })
         );
+    }
+
+    #[test]
+    fn every_government_operation_phase_offering_finish_also_offers_transport() {
+        // Exhaustive phase guard (#553 retro): every card-17 Government Train, Garrison, and
+        // Sweep phase that offers its `finish` choice must also offer `transport` (enabled for
+        // ordinary Operations, disabled with LIMITED_RULE for Limited Operations).
+        let reach_limited_govt = || {
+            let mut limited = Game::opening_with_seed(5);
+            limited.apply("march").unwrap();
+            limited.apply("march:origin:oriente").unwrap();
+            limited
+                .apply("march:destination:ec-oriente-sierra")
+                .unwrap();
+            limited.apply("march:group:1:0").unwrap();
+            limited.apply("march:finish").unwrap();
+            limited.apply("directorio:pass").unwrap();
+            limited
+        };
+        let assert_finish_implies_transport = |choices: &[Choice], phase: &str, limited: bool| {
+            let finish_present = choices
+                .iter()
+                .any(|c| matches!(c.action(), train::FINISH | garrison::FINISH | sweep::FINISH));
+            if !finish_present {
+                return;
+            }
+            let tr = choices
+                .iter()
+                .find(|c| c.action() == OPEN)
+                .unwrap_or_else(|| {
+                    panic!("{phase} (limited={limited}) offers finish without transport")
+                });
+            if limited {
+                assert!(
+                    !tr.supported && tr.rule == LIMITED_RULE,
+                    "Limited {phase} should show disabled transport with LIMITED_RULE"
+                );
+            } else {
+                assert!(tr.supported, "ordinary {phase} should enable transport");
+            }
+        };
+
+        let train_phases = vec![
+            train::TrainPhase::SelectingSpace,
+            train::TrainPhase::PlacingCubes {
+                space: "havana".into(),
+                troops: 1,
+                police: 0,
+            },
+            train::TrainPhase::ChoosingBaseSpace,
+            train::TrainPhase::ChoosingBaseCubes {
+                space: "havana".into(),
+            },
+            train::TrainPhase::AssigningBaseCash(train::PendingTrainBase {
+                space: "havana".into(),
+                troops: 2,
+                police: 0,
+                holders: vec![],
+            }),
+            train::TrainPhase::ChoosingCivicSpace,
+            train::TrainPhase::CivicActionActive,
+            train::TrainPhase::FollowUpDone,
+        ];
+        let mut train_checked_finish = 0usize;
+        for phase in train_phases {
+            let label = match &phase {
+                train::TrainPhase::SelectingSpace => "TrainPhase::SelectingSpace",
+                train::TrainPhase::PlacingCubes { .. } => "TrainPhase::PlacingCubes",
+                train::TrainPhase::ChoosingBaseSpace => "TrainPhase::ChoosingBaseSpace",
+                train::TrainPhase::ChoosingBaseCubes { .. } => "TrainPhase::ChoosingBaseCubes",
+                train::TrainPhase::AssigningBaseCash(_) => "TrainPhase::AssigningBaseCash",
+                train::TrainPhase::ChoosingCivicSpace => "TrainPhase::ChoosingCivicSpace",
+                train::TrainPhase::CivicActionActive => "TrainPhase::CivicActionActive",
+                train::TrainPhase::FollowUpDone => "TrainPhase::FollowUpDone",
+            };
+            for (limited, mut game) in [
+                (false, reach_1st_eligible_govt()),
+                (true, reach_limited_govt()),
+            ] {
+                game.apply("government:train").unwrap();
+                game.apply("train:select:havana").unwrap();
+                game.apply("train:place:confirm").unwrap();
+                game.train.as_mut().unwrap().phase = phase.clone();
+                let choices = game.observe().choices;
+                if !limited && choices.iter().any(|c| c.action() == train::FINISH) {
+                    train_checked_finish += 1;
+                }
+                assert_finish_implies_transport(&choices, label, limited);
+            }
+        }
+        assert_eq!(train_checked_finish, 3);
+
+        let garrison_phases = vec![
+            garrison::GarrisonPhase::PlanningOrigin,
+            garrison::GarrisonPhase::PlanningDestination {
+                origin: "havana".into(),
+            },
+            garrison::GarrisonPhase::PlanningQuantity {
+                origin: "havana".into(),
+                destination: "camaguey-city".into(),
+                troops: 1,
+                police: 0,
+            },
+            garrison::GarrisonPhase::Activating {
+                pending_ecs: vec!["ec-oriente-sierra".into()],
+            },
+            garrison::GarrisonPhase::OptionalAssault,
+            garrison::GarrisonPhase::AssaultDone,
+        ];
+        let mut garrison_checked_finish = 0usize;
+        for phase in garrison_phases {
+            let label = match &phase {
+                garrison::GarrisonPhase::PlanningOrigin => "GarrisonPhase::PlanningOrigin",
+                garrison::GarrisonPhase::PlanningDestination { .. } => {
+                    "GarrisonPhase::PlanningDestination"
+                }
+                garrison::GarrisonPhase::PlanningQuantity { .. } => {
+                    "GarrisonPhase::PlanningQuantity"
+                }
+                garrison::GarrisonPhase::Activating { .. } => "GarrisonPhase::Activating",
+                garrison::GarrisonPhase::OptionalAssault => "GarrisonPhase::OptionalAssault",
+                garrison::GarrisonPhase::AssaultDone => "GarrisonPhase::AssaultDone",
+            };
+            for (limited, mut game) in [
+                (false, reach_1st_eligible_govt()),
+                (true, reach_limited_govt()),
+            ] {
+                game.apply("government:garrison").unwrap();
+                game.garrison.as_mut().unwrap().paid = Some(3);
+                game.garrison.as_mut().unwrap().phase = phase.clone();
+                let choices = game.observe().choices;
+                if !limited && choices.iter().any(|c| c.action() == garrison::FINISH) {
+                    garrison_checked_finish += 1;
+                }
+                assert_finish_implies_transport(&choices, label, limited);
+            }
+        }
+        assert_eq!(garrison_checked_finish, 2);
+
+        let sweep_phases = vec![
+            sweep::SweepPhase::Planning,
+            sweep::SweepPhase::PlanningOrigin {
+                destination: "sierra-maestra".into(),
+            },
+            sweep::SweepPhase::PlanningQuantity {
+                origin: "havana".into(),
+                destination: "sierra-maestra".into(),
+                troops: 1,
+            },
+            sweep::SweepPhase::Activating {
+                pending_spaces: vec!["sierra-maestra".into()],
+            },
+            sweep::SweepPhase::Done,
+        ];
+        let mut sweep_checked_finish = 0usize;
+        for phase in sweep_phases {
+            let label = match &phase {
+                sweep::SweepPhase::Planning => "SweepPhase::Planning",
+                sweep::SweepPhase::PlanningOrigin { .. } => "SweepPhase::PlanningOrigin",
+                sweep::SweepPhase::PlanningQuantity { .. } => "SweepPhase::PlanningQuantity",
+                sweep::SweepPhase::Activating { .. } => "SweepPhase::Activating",
+                sweep::SweepPhase::Done => "SweepPhase::Done",
+            };
+            for (limited, mut game) in [
+                (false, reach_1st_eligible_govt()),
+                (true, reach_limited_govt()),
+            ] {
+                game.apply("government:sweep").unwrap();
+                game.sweep.as_mut().unwrap().paid = Some(3);
+                game.sweep.as_mut().unwrap().phase = phase.clone();
+                let choices = game.observe().choices;
+                if !limited && choices.iter().any(|c| c.action() == sweep::FINISH) {
+                    sweep_checked_finish += 1;
+                }
+                assert_finish_implies_transport(&choices, label, limited);
+            }
+        }
+        assert_eq!(sweep_checked_finish, 1);
     }
 }
