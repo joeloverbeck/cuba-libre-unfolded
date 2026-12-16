@@ -1,7 +1,7 @@
 //! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
 //! current card's Sequence of Play gives the box Finish records and the decision it
 //! hands over (R 2.3.4–5); Pact of Caracas offers it as 1st Eligible.
-use super::counts::divisions;
+use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";
@@ -12,7 +12,6 @@ const NOTHING: &str = "none";
 /// The citation of the Limited Construct Back and partial-funding policies that spec
 /// #521 extends to Limited Assault.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
-const ENEMIES: [Faction; 3] = [Faction::M26, Faction::Directorio, Faction::Syndicate];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -213,15 +212,16 @@ impl Plan {
     }
 }
 
-/// What Government may do in `space` (#169): every choice of targeted factions, and
-/// of a short capacity's division among them, that removes or closes at least one
-/// piece (R 3.1, 3.2.4), then the one plan that removes nothing. A plan targets only
-/// factions with a piece Assault can affect there: naming another changes nothing and
-/// reads as if it would (the owner's decision in #166's playtest). Each plan says why
-/// such a faction's pieces stay. R 3.2.4 lets Government select any space, so the plan
-/// that removes nothing is offered in every space; where no other plan exists it is the
-/// only one. Every way of removing nothing pays the same cost and changes nothing else,
-/// so one plan stands for them all.
+/// What Government may do in `space` (#169, #633): every legal ordered subset of
+/// targeted enemy factions where each targeted faction's reachable pieces are exhausted
+/// to the maximum extent possible before any leftover cube capacity spills over to
+/// another targeted faction (R 1.4.1, 3.1, 3.2.4; BGG #1237024, #3555816), then the one
+/// plan that removes nothing. A plan targets only factions with a piece Assault can
+/// affect there: naming another changes nothing and reads as if it would (the owner's
+/// decision in #166's playtest). Each plan says why such a faction's pieces stay.
+/// R 3.2.4 lets Government select any space, so the plan that removes nothing is offered
+/// in every space; where no other plan exists it is the only one. Every way of removing
+/// nothing pays the same cost and changes nothing else, so one plan stands for them all.
 fn plans(space: &Space) -> Vec<Plan> {
     let targets: Vec<_> = ENEMIES
         .into_iter()
@@ -235,29 +235,40 @@ fn plans(space: &Space) -> Vec<Plan> {
         .map(|target| format!(" {}", target.protection()))
         .collect();
     let capacity = capacity(space).0;
-    let mut plans: Vec<Plan> = (1..1 << reachable.len())
-        .flat_map(|mask| {
-            let selected: Vec<_> = reachable
+    let reachable_counts: Vec<(Faction, u8)> = reachable
+        .iter()
+        .map(|target| (target.faction, target.available()))
+        .collect();
+    // R 1.4.1 and 3.1 require exhausting each targeted faction's reachable pieces
+    // before leftover capacity spills over to another targeted faction (#633).
+    let allocations = ordered_target_plans(&reachable_counts, capacity);
+    let factions_of = |allocation: &[(Faction, u8)]| -> Vec<Faction> {
+        allocation.iter().map(|&(faction, _)| faction).collect()
+    };
+    let mut plans: Vec<Plan> = allocations
+        .iter()
+        .map(|allocation| {
+            let subset = factions_of(allocation);
+            let competing = allocations
                 .iter()
-                .enumerate()
-                .filter_map(|(index, target)| (mask & (1 << index) != 0).then_some(*target))
+                .filter(|other| factions_of(other) == subset)
+                .count()
+                > 1;
+            let selected: Vec<&Target> = allocation
+                .iter()
+                .map(|&(faction, _)| {
+                    *reachable
+                        .iter()
+                        .find(|target| target.faction == faction)
+                        .expect("reachable target")
+                })
                 .collect();
-            let limits: Vec<_> = selected.iter().map(|target| target.available()).collect();
-            // R 1.4.1 and 3.1 require the maximum across the targeted factions.
-            // The player can divide a short capacity among those factions.
-            let maximum = capacity.min(limits.iter().sum());
-            let allocations = divisions(&limits, maximum);
-            let competing = allocations.len() > 1;
-            allocations
-                .iter()
-                .map(|allocation| plan(space, &selected, allocation, competing))
-                .collect::<Vec<_>>()
-        })
-        .filter(Plan::effect)
-        .map(|mut plan| {
+            let counts: Vec<u8> = allocation.iter().map(|&(_, count)| count).collect();
+            let mut plan = plan(space, &selected, &counts, competing);
             plan.protection.push_str(&sheltered);
             plan
         })
+        .filter(Plan::effect)
         .collect();
     let why = if targets.is_empty() {
         "No enemy pieces are there.".to_owned()
@@ -429,8 +440,9 @@ const OUTCOME_CHARS: usize = 31;
 
 /// What the most effective Assault in `space` would do (R 3.2.4, 1.4.5), as the space
 /// tag's line: the plan that affects the most pieces, or "up to" that many where several
-/// do, as when a short capacity can be divided. Where those plans differ in what they
-/// affect, or the words would not fit the line, it gives the number of pieces alone.
+/// do, as when more than one ordered targeting choice reaches that total. Where those
+/// plans differ in what they affect, or the words would not fit the line, it gives the
+/// number of pieces alone.
 fn best_outcome(space: &Space) -> String {
     let outcome = |plan: &Plan| {
         let of = |kind| -> u8 {
@@ -1121,12 +1133,13 @@ mod reason_tests {
         (group.0, group.1, group.2, count)
     }
 
-    /// R 3.1, 3.2.4 worked by hand: Grassland, 2 Troops = capacity 2. 26July has 3 Active
-    /// Guerrillas and Directorio 2; either alone, or both with the capacity split. The
-    /// Syndicate's Underground Guerrilla shelters it and its Casino, so no plan targets
-    /// it and every plan says why its pieces stay.
+    /// R 1.4.1, 3.1, 3.2.4 worked by hand: Grassland, 2 Troops = capacity 2. 26July has 3
+    /// Active Guerrillas and Directorio 2. Targeting either faction exhausts all 2 capacity,
+    /// so no multi-faction spillover plan exists (never a 1-1 split or 0-count duplicate).
+    /// Syndicate's Underground Guerrilla shelters it and its Casino, so no plan targets it
+    /// and every plan says why its pieces stay.
     #[test]
-    fn plans_target_and_split_only_the_factions_assault_can_affect() {
+    fn plans_exhaust_each_targeted_faction_before_spillover() {
         let active = |faction, count| (faction, Kind::Guerrilla, State::Active, count);
         let probe = space(
             Terrain::Grassland,
@@ -1147,9 +1160,6 @@ mod reason_tests {
             [
                 "assault:probe:26july",
                 "assault:probe:directorio",
-                "assault:probe:26july+directorio:0-2",
-                "assault:probe:26july+directorio:1-1",
-                "assault:probe:26july+directorio:2-0",
                 "assault:probe:none",
             ]
         );
@@ -1164,6 +1174,397 @@ mod reason_tests {
             assert_eq!(plan.effect(), plan.action != "assault:probe:none");
             assert_eq!(plan.detail.closed, 0);
         }
+    }
+
+    /// Living Rules §§1.4.1, 1.4.5, 3.1, 3.2.4 and BGG #3555816 / #1237024 worked by hand:
+    /// ordered exhaust-one-faction-first targeting across 2-faction mutual spillover,
+    /// exact/excess capacity deduplication, asymmetric spillover, reachable Bases and open
+    /// Casinos, and 3-faction spillover (single and competing).
+    #[test]
+    fn plans_enforce_exhaust_one_faction_first_across_spillover_bases_and_three_factions() {
+        let active = |faction, count| (faction, Kind::Guerrilla, State::Active, count);
+        let base = |faction, count| (faction, Kind::Base, State::Ordinary, count);
+        let casino = |count| (Faction::Syndicate, Kind::Casino, State::Open, count);
+
+        // BGG #3555816: 4 Troops vs 3 M26 + 3 Directorio -> 3, 3, 3-1, 1-3, none; never 2-2.
+        let bgg = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 4),
+                active(Faction::M26, 3),
+                active(Faction::Directorio, 3),
+            ],
+        );
+        let bgg_plans = plans(&bgg);
+        assert_eq!(
+            bgg_plans
+                .iter()
+                .map(|p| (p.action.as_str(), p.label.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("assault:probe:26july", "Target 26July"),
+                ("assault:probe:directorio", "Target Directorio"),
+                (
+                    "assault:probe:26july+directorio:3-1",
+                    "Target 26July + Directorio · 3 / 1"
+                ),
+                (
+                    "assault:probe:26july+directorio:1-3",
+                    "Target 26July + Directorio · 1 / 3"
+                ),
+                ("assault:probe:none", "Removes nothing"),
+            ]
+        );
+
+        // Exact capacity (cap == sum) and excess capacity (cap > sum): 4 or 6 Troops vs
+        // 2 M26 + 2 Directorio -> single deduplicated pair removing 2 + 2.
+        for troops in [4, 6] {
+            let sufficient = space(
+                Terrain::Grassland,
+                &[
+                    with(TROOPS, troops),
+                    active(Faction::M26, 2),
+                    active(Faction::Directorio, 2),
+                ],
+            );
+            let sufficient_plans = plans(&sufficient);
+            assert_eq!(
+                sufficient_plans
+                    .iter()
+                    .map(|p| p.action.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    "assault:probe:26july",
+                    "assault:probe:directorio",
+                    "assault:probe:26july+directorio",
+                    "assault:probe:none",
+                ]
+            );
+            assert_eq!(
+                sufficient_plans[2].detail.removed,
+                vec![
+                    Group {
+                        faction: Faction::M26,
+                        kind: Kind::Guerrilla,
+                        state: State::Active,
+                        count: 2,
+                    },
+                    Group {
+                        faction: Faction::Directorio,
+                        kind: Kind::Guerrilla,
+                        state: State::Active,
+                        count: 2,
+                    },
+                ]
+            );
+        }
+
+        // Asymmetric spillover: 3 Troops vs 1 M26 + 3 Directorio -> only M26->DR spills over,
+        // so the single 2-faction allocation (1 M26 + 2 DR) needs no count suffix.
+        let asymmetric = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 3),
+                active(Faction::M26, 1),
+                active(Faction::Directorio, 3),
+            ],
+        );
+        let asym_plans = plans(&asymmetric);
+        assert_eq!(
+            asym_plans
+                .iter()
+                .map(|p| (p.action.as_str(), p.label.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("assault:probe:26july", "Target 26July"),
+                ("assault:probe:directorio", "Target Directorio"),
+                (
+                    "assault:probe:26july+directorio",
+                    "Target 26July + Directorio"
+                ),
+                ("assault:probe:none", "Removes nothing"),
+            ]
+        );
+        assert_eq!(
+            asym_plans[2].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+            ]
+        );
+
+        // Reachable Base spillover: 3 Troops vs M26 (1 Active + 1 Base, 0 Underground -> 2)
+        // and Directorio (2 Active). Targeting M26 first removes BOTH M26's Active Guerrilla
+        // and its Base before spilling 1 to Directorio; targeting Directorio first removes 2
+        // Directorio and 1 M26 Active Guerrilla (leaving M26's Base intact).
+        let base_spill = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 3),
+                active(Faction::M26, 1),
+                base(Faction::M26, 1),
+                active(Faction::Directorio, 2),
+            ],
+        );
+        let base_plans = plans(&base_spill);
+        assert_eq!(
+            base_plans
+                .iter()
+                .map(|p| p.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "assault:probe:26july",
+                "assault:probe:directorio",
+                "assault:probe:26july+directorio:2-1",
+                "assault:probe:26july+directorio:1-2",
+                "assault:probe:none",
+            ]
+        );
+        assert_eq!(
+            base_plans[2].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Base,
+                    state: State::Ordinary,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+            ]
+        );
+        assert_eq!(
+            base_plans[3].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+            ]
+        );
+
+        // Reachable open Casino spillover: 3 Troops vs Directorio (2 Active) and Syndicate
+        // (1 Active + 1 open Casino, 0 Underground -> 2). Targeting Syndicate first removes its
+        // Active Guerrilla and closes its open Casino before spilling 1 to Directorio.
+        let casino_spill = space(
+            Terrain::City,
+            &[
+                with(TROOPS, 3),
+                active(Faction::Directorio, 2),
+                active(Faction::Syndicate, 1),
+                casino(1),
+            ],
+        );
+        let casino_plans = plans(&casino_spill);
+        assert_eq!(
+            casino_plans
+                .iter()
+                .map(|p| (p.action.as_str(), p.detail.closed))
+                .collect::<Vec<_>>(),
+            [
+                ("assault:probe:directorio", 0),
+                ("assault:probe:syndicate", 1),
+                ("assault:probe:directorio+syndicate:2-1", 0),
+                ("assault:probe:directorio+syndicate:1-2", 1),
+                ("assault:probe:none", 0),
+            ]
+        );
+
+        // Mixed active + underground + Base / open Casino with spillover: the Underground
+        // Guerrilla shelters that faction's Base or open Casino ("Bases last"), capping its
+        // reachable pool at its Active Guerrillas so spillover leaves the sheltered Base/Casino
+        // untouched.
+        let sheltered_base = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 3),
+                active(Faction::M26, 1),
+                (Faction::M26, Kind::Guerrilla, State::Underground, 1),
+                base(Faction::M26, 1),
+                active(Faction::Directorio, 2),
+            ],
+        );
+        let sheltered_base_plans = plans(&sheltered_base);
+        assert_eq!(
+            sheltered_base_plans
+                .iter()
+                .map(|p| p.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "assault:probe:26july",
+                "assault:probe:directorio",
+                "assault:probe:26july+directorio",
+                "assault:probe:none",
+            ]
+        );
+        assert_eq!(
+            sheltered_base_plans[2].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+            ]
+        );
+        let sheltered_casino = space(
+            Terrain::City,
+            &[
+                with(TROOPS, 3),
+                active(Faction::Directorio, 2),
+                active(Faction::Syndicate, 1),
+                (Faction::Syndicate, Kind::Guerrilla, State::Underground, 1),
+                casino(1),
+            ],
+        );
+        let sheltered_casino_plans = plans(&sheltered_casino);
+        assert_eq!(
+            sheltered_casino_plans
+                .iter()
+                .map(|p| (p.action.as_str(), p.detail.closed))
+                .collect::<Vec<_>>(),
+            [
+                ("assault:probe:directorio", 0),
+                ("assault:probe:syndicate", 0),
+                ("assault:probe:directorio+syndicate", 0),
+                ("assault:probe:none", 0),
+            ]
+        );
+
+        // Three reachable enemy factions, single 3-faction spillover: 5 Troops vs 2 M26 + 2 DR
+        // + 3 Syndicate -> 2/2/1 is the only 3-faction plan (no count suffix); 2-1-2 and 1-2-2
+        // are absent.
+        let three_single = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 5),
+                active(Faction::M26, 2),
+                active(Faction::Directorio, 2),
+                active(Faction::Syndicate, 3),
+            ],
+        );
+        let three_single_plans = plans(&three_single);
+        assert_eq!(
+            three_single_plans
+                .iter()
+                .map(|p| p.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "assault:probe:26july",
+                "assault:probe:directorio",
+                "assault:probe:syndicate",
+                "assault:probe:26july+directorio",
+                "assault:probe:26july+syndicate",
+                "assault:probe:directorio+syndicate",
+                "assault:probe:26july+directorio+syndicate",
+                "assault:probe:none",
+            ]
+        );
+        assert_eq!(
+            three_single_plans[6].detail.removed,
+            vec![
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 2,
+                },
+                Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Guerrilla,
+                    state: State::Active,
+                    count: 1,
+                },
+            ]
+        );
+
+        // Three reachable enemy factions, competing 3-faction spillovers: 6 Troops vs 2 M26 +
+        // 3 DR + 3 Syndicate -> 2-3-1 and 2-1-3 are disambiguated with count suffixes.
+        let three_competing = space(
+            Terrain::Grassland,
+            &[
+                with(TROOPS, 6),
+                active(Faction::M26, 2),
+                active(Faction::Directorio, 3),
+                active(Faction::Syndicate, 3),
+            ],
+        );
+        assert_eq!(
+            plans(&three_competing)
+                .into_iter()
+                .map(|p| (p.action, p.label))
+                .collect::<Vec<_>>(),
+            vec![
+                ("assault:probe:26july".into(), "Target 26July".into()),
+                (
+                    "assault:probe:directorio".into(),
+                    "Target Directorio".into()
+                ),
+                ("assault:probe:syndicate".into(), "Target Syndicate".into()),
+                (
+                    "assault:probe:26july+directorio".into(),
+                    "Target 26July + Directorio".into()
+                ),
+                (
+                    "assault:probe:26july+syndicate".into(),
+                    "Target 26July + Syndicate".into()
+                ),
+                (
+                    "assault:probe:directorio+syndicate".into(),
+                    "Target Directorio + Syndicate".into()
+                ),
+                (
+                    "assault:probe:26july+directorio+syndicate:2-3-1".into(),
+                    "Target 26July + Directorio + Syndicate · 2 / 3 / 1".into()
+                ),
+                (
+                    "assault:probe:26july+directorio+syndicate:2-1-3".into(),
+                    "Target 26July + Directorio + Syndicate · 2 / 1 / 3".into()
+                ),
+                ("assault:probe:none".into(), "Removes nothing".into()),
+            ]
+        );
     }
 
     /// What the best Assault would do, worked by hand from R 3.2.4 (1 piece per Troop in
@@ -1570,5 +1971,247 @@ mod handoff_tests {
         assert_eq!(game.next(), None);
         assert!(game.card_17_settled());
         assert!(!game.observe().operation.contains("Syndicate"));
+    }
+
+    /// Rule fixture (R 1.4.1, 3.1, 3.2.4; BGG #3555816): through the checked `Game::submit`
+    /// boundary on an open card-17 Assault, illegal mid-faction splits and zero-count
+    /// multi-faction duplicates are absent from offered choices and refused without mutating
+    /// match state, while legal exhaust-one-faction-first spillover plans commit cleanly.
+    #[test]
+    fn checked_assault_refuses_mid_faction_splits_and_commits_exhaust_first_spillover() {
+        let mut game = card_17_after(&["pass", "directorio:pass"]);
+        // Prepare ec-las-villas-camaguey (EC: Troops + Police = 4 capacity):
+        // 1 Troop + 3 Police vs 3 Active 26July + 3 Active Directorio.
+        // Also prepare Las Villas (Grassland: Troops = 2 capacity):
+        // 2 Troops vs 3 Active 26July + 2 Active Directorio.
+        let put =
+            |game: &mut Game, space_id: &str, faction: Faction, kind: Kind, state: State, n: u8| {
+                let avail_state = if kind == Kind::Guerrilla {
+                    State::Underground
+                } else {
+                    State::Ordinary
+                };
+                rally::adjust(
+                    &mut game.available,
+                    faction,
+                    kind,
+                    avail_state,
+                    -i16::from(n),
+                )
+                .expect("available pieces for fixture");
+                let space = game
+                    .spaces
+                    .iter_mut()
+                    .find(|s| s.id == space_id)
+                    .expect("fixture space");
+                rally::adjust(&mut space.pieces, faction, kind, state, i16::from(n))
+                    .expect("place fixture pieces");
+            };
+        put(
+            &mut game,
+            "ec-las-villas-camaguey",
+            Faction::Government,
+            Kind::Troops,
+            State::Ordinary,
+            1,
+        );
+        put(
+            &mut game,
+            "ec-las-villas-camaguey",
+            Faction::Government,
+            Kind::Police,
+            State::Ordinary,
+            3,
+        );
+        put(
+            &mut game,
+            "ec-las-villas-camaguey",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            3,
+        );
+        put(
+            &mut game,
+            "ec-las-villas-camaguey",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+            3,
+        );
+        put(
+            &mut game,
+            "las-villas",
+            Faction::Government,
+            Kind::Troops,
+            State::Ordinary,
+            2,
+        );
+        put(
+            &mut game,
+            "las-villas",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            3,
+        );
+        put(
+            &mut game,
+            "las-villas",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+            2,
+        );
+        // Camagüey City starts with 1 Troop + 2 Police = 3 capacity; add 2 Police for 5
+        // capacity and place 3 enemy factions (2 M26 + 2 Directorio + 3 Syndicate) to test
+        // 3-faction spillover offer and refusals.
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::Government,
+            Kind::Police,
+            State::Ordinary,
+            2,
+        );
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            2,
+        );
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+            2,
+        );
+        put(
+            &mut game,
+            "camaguey-city",
+            Faction::Syndicate,
+            Kind::Guerrilla,
+            State::Active,
+            3,
+        );
+
+        let before = game.clone();
+        let view = game.observe();
+        let ec_actions: Vec<&str> = view
+            .choices
+            .iter()
+            .filter(|c| c.space() == Some("ec-las-villas-camaguey"))
+            .map(|c| c.action())
+            .collect();
+        assert_eq!(
+            ec_actions,
+            [
+                "assault:ec-las-villas-camaguey:26july",
+                "assault:ec-las-villas-camaguey:directorio",
+                "assault:ec-las-villas-camaguey:26july+directorio:3-1",
+                "assault:ec-las-villas-camaguey:26july+directorio:1-3",
+                "assault:ec-las-villas-camaguey:none",
+            ]
+        );
+        let spill_preview = view
+            .choices
+            .iter()
+            .find(|c| c.action() == "assault:ec-las-villas-camaguey:26july+directorio:3-1")
+            .expect("3-1 spillover choice")
+            .preview
+            .as_ref()
+            .expect("3-1 spillover preview")
+            .assault
+            .as_ref()
+            .expect("3-1 assault preview");
+        assert!(
+            spill_preview
+                .arithmetic
+                .contains("1 Troops + 3 Police = 4 in an Economic Center"),
+            "{}",
+            spill_preview.arithmetic
+        );
+        assert_eq!(
+            spill_preview.effect,
+            "R 3.2.4: Return 3 26July Active Guerrillas to Available Forces. Return 1 Directorio Active Guerrilla to Available Forces."
+        );
+        let lv_actions: Vec<&str> = view
+            .choices
+            .iter()
+            .filter(|c| c.space() == Some("las-villas"))
+            .map(|c| c.action())
+            .collect();
+        assert_eq!(
+            lv_actions,
+            [
+                "assault:las-villas:26july",
+                "assault:las-villas:directorio",
+                "assault:las-villas:none",
+            ]
+        );
+        let cam_actions: Vec<&str> = view
+            .choices
+            .iter()
+            .filter(|c| c.space() == Some("camaguey-city"))
+            .map(|c| c.action())
+            .collect();
+        assert_eq!(
+            cam_actions,
+            [
+                "assault:camaguey-city:26july",
+                "assault:camaguey-city:directorio",
+                "assault:camaguey-city:syndicate",
+                "assault:camaguey-city:26july+directorio",
+                "assault:camaguey-city:26july+syndicate",
+                "assault:camaguey-city:directorio+syndicate",
+                "assault:camaguey-city:26july+directorio+syndicate",
+                "assault:camaguey-city:none",
+            ]
+        );
+
+        // Illegal mid-faction splits (2- and 3-faction) and zero-count duplicates are refused
+        // without mutation.
+        for illegal in [
+            "assault:ec-las-villas-camaguey:26july+directorio:2-2",
+            "assault:ec-las-villas-camaguey:26july+directorio:0-3",
+            "assault:las-villas:26july+directorio:1-1",
+            "assault:las-villas:26july+directorio:0-2",
+            "assault:las-villas:26july+directorio:2-0",
+            "assault:camaguey-city:26july+directorio+syndicate:2-1-2",
+            "assault:camaguey-city:26july+directorio+syndicate:1-2-2",
+        ] {
+            let err = game.submit(
+                view.owner,
+                view.revision,
+                &format!("{}:{illegal}", view.revision),
+            );
+            assert!(err.is_err(), "{illegal} must be refused");
+            assert_eq!(game, before, "{illegal} must not mutate match state");
+        }
+
+        // Legal exhaust-one-faction-first spillover commits cleanly.
+        let resources_before = game.resources[Faction::Government.index()];
+        choose(
+            &mut game,
+            "assault:ec-las-villas-camaguey:26july+directorio:3-1",
+        );
+        let ec = game
+            .spaces
+            .iter()
+            .find(|s| s.id == "ec-las-villas-camaguey")
+            .expect("ec-las-villas-camaguey");
+        assert_eq!(count(ec, Faction::M26, Kind::Guerrilla, State::Active), 0);
+        assert_eq!(
+            count(ec, Faction::Directorio, Kind::Guerrilla, State::Active),
+            2
+        );
+        assert_eq!(
+            game.resources[Faction::Government.index()],
+            resources_before - game.coin_cost()
+        );
     }
 }

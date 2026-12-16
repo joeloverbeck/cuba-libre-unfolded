@@ -748,8 +748,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if view.garrison.is_some() {
             (choice.label.clone(), "Garrison".into())
         } else if assault {
-            // The plan's own label: the factions targeted and a short capacity's
-            // split, or "Removes nothing".
+            // The plan's own label: the targeted factions and, when competing
+            // exhaust-one-faction-first spillover plans exist, their counts, or
+            // "Removes nothing".
             (choice.label.clone(), "Assault".into())
         } else if construct {
             (choice.label.clone(), "Construct".into())
