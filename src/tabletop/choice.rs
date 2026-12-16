@@ -2458,13 +2458,11 @@ pub(super) fn panel_subtitle(
     if view.subvert_open {
         return "Special Activity · gains Resources".into();
     }
-    if view.transport.as_ref().is_some_and(|t| {
-        matches!(
-            t.phase,
-            crate::TransportPhaseView::SelectingOrigin
-                | crate::TransportPhaseView::SelectingDestination
-        )
-    }) {
+    if view
+        .transport
+        .as_ref()
+        .is_some_and(crate::TransportView::is_open)
+    {
         return "Special Activity · 0 Resources".into();
     }
     if let Some(attack) = view.attack {
@@ -2759,8 +2757,8 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
-/// The committed Transport `DONE` entry shared by Government's four Operation panels,
-/// Finish briefings, and settled card-17 records (#553).
+/// The committed Transport `DONE` entry shared by Government's four open Operation panels
+/// and Finish briefings (#553).
 pub(super) fn transport_done_item(view: &Observation) -> Option<(String, String)> {
     let outcome = view.transport.as_ref()?.outcome.as_ref()?;
     let from = view.spaces.iter().find(|s| s.id == outcome.origin)?;
@@ -2899,13 +2897,11 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
     if view.subvert_open {
         return "Directorio · Subvert".into();
     }
-    if view.transport.as_ref().is_some_and(|t| {
-        matches!(
-            t.phase,
-            crate::TransportPhaseView::SelectingOrigin
-                | crate::TransportPhaseView::SelectingDestination
-        )
-    }) {
+    if view
+        .transport
+        .as_ref()
+        .is_some_and(crate::TransportView::is_open)
+    {
         return "Government · Transport".into();
     }
     if let Some(march) = &view.march {
@@ -3101,13 +3097,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
             crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE => {
                 (!choice.supported).then_some("NEED FUNDS")
             }
-            crate::game::transport::OPEN => {
-                (!choice.supported).then_some(if choice.remedies.is_empty() {
-                    "UNAVAILABLE"
-                } else {
-                    "NEED FUNDS"
-                })
-            }
+            crate::game::transport::OPEN => transport_disabled_pill(choice),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3127,13 +3117,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
                 }
             }
             crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
-            crate::game::transport::OPEN => {
-                (!choice.supported).then_some(if choice.remedies.is_empty() {
-                    "UNAVAILABLE"
-                } else {
-                    "NEED FUNDS"
-                })
-            }
+            crate::game::transport::OPEN => transport_disabled_pill(choice),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3157,12 +3141,8 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         };
         let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
             Some("WITH ATTACK")
-        } else if act == crate::game::transport::OPEN && !choice.supported {
-            Some(if choice.remedies.is_empty() {
-                "UNAVAILABLE"
-            } else {
-                "NEED FUNDS"
-            })
+        } else if act == crate::game::transport::OPEN {
+            transport_disabled_pill(choice)
         } else {
             (!choice.supported).then_some("INSPECT")
         };
@@ -3177,6 +3157,15 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
     } else {
         listing(act)
     }
+}
+
+/// Status pill for a disabled `transport` row inside an open Government Operation.
+fn transport_disabled_pill(choice: &Choice) -> Option<&'static str> {
+    (!choice.supported).then_some(if choice.remedies.is_empty() {
+        "UNAVAILABLE"
+    } else {
+        "NEED FUNDS"
+    })
 }
 
 /// Checks that every non-multiline option row on `view`'s decision panel fits on one

@@ -1550,12 +1550,7 @@ impl Game {
         steps.push(finish);
 
         // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Train)
-        if matches!(
-            train.phase,
-            TrainPhase::SelectingSpace | TrainPhase::FollowUpDone
-        ) {
-            steps.extend(self.transport_offer(limited, !train.paid.is_empty()));
-        }
+        steps.extend(self.transport_offer(limited, !train.paid.is_empty()));
 
         // Resource transfer
         steps.push(self.offer(

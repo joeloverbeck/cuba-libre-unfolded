@@ -1530,12 +1530,10 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         })
         && let Some(results) = e.next_card
     {
-        let done = choice::transport_done_item(view)
+        let done = e
+            .government_box
+            .map(|record| ("box-record".to_owned(), record.recorded().text))
             .into_iter()
-            .chain(
-                e.government_box
-                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
-            )
             .chain(super::eligibility::done(card, results));
         let mut notes = vec![];
         if let Some(outcome) = view.event.as_ref().and_then(crate::EventProgress::outcome) {
@@ -1579,7 +1577,6 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             .assault_paid
             .iter()
             .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
-            .chain(choice::transport_done_item(view))
             .chain(
                 e.government_box
                     .map(|record| ("box-record".to_owned(), record.recorded().text)),

@@ -2557,15 +2557,6 @@ impl Game {
                 }
                 _ if self
                     .sequence
-                    .action_of(Faction::Government)
-                    .is_some_and(|kind| {
-                        kind.special_activity() == Some(SpecialActivity::Transport)
-                    }) =>
-                {
-                    "Government finished its Operation with Transport"
-                }
-                _ if self
-                    .sequence
                     .action_of(Faction::Directorio)
                     .and_then(|kind| kind.operation())
                     == Some(Operation::March) =>
@@ -2592,15 +2583,6 @@ impl Game {
                     || self.card_17_rally_recorded(Faction::Directorio) =>
                 {
                     "Rally ended: Operation Only recorded"
-                }
-                _ if self
-                    .sequence
-                    .action_of(Faction::Government)
-                    .is_some_and(|kind| {
-                        kind.special_activity() == Some(SpecialActivity::Transport)
-                    }) =>
-                {
-                    "Government finished its Operation with Transport"
                 }
                 _ if self
                     .sequence

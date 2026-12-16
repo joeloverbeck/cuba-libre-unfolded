@@ -54,6 +54,16 @@ pub struct TransportView {
     pub outcome: Option<TransportOutcome>,
 }
 
+impl TransportView {
+    /// Whether Transport is currently open awaiting origin or destination map selection.
+    pub fn is_open(&self) -> bool {
+        matches!(
+            self.phase,
+            TransportPhaseView::SelectingOrigin | TransportPhaseView::SelectingDestination
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Transport {
@@ -133,14 +143,10 @@ impl Game {
         }
     }
 
-    /// On card 17, this Government Operation has not used Transport yet.
-    pub(super) fn transport_unused_on_card_17(&self) -> bool {
-        self.current_card == 17 && self.transport.is_none()
-    }
-
-    /// Whether a full Government Operation on card 17 is currently in a phase that permits
-    /// opening Transport (R 4.1, 4.2.1).
-    fn transport_phase_allowed(&self) -> bool {
+    /// Whether a Government Operation on card 17 is currently in a phase where the Transport
+    /// choice belongs on its step list (enabled for ordinary Operations, disabled for Limited
+    /// Operations; R 2.3.5, 4.1, 4.2.1).
+    fn transport_phase_eligible(&self) -> bool {
         if self.current_card != 17
             || self.transfer.is_some()
             || self.removal.is_some()
@@ -149,30 +155,47 @@ impl Game {
             return false;
         }
         if let Some(train) = &self.train {
-            return !self.train_limited()
-                && matches!(
-                    train.phase,
-                    train::TrainPhase::SelectingSpace | train::TrainPhase::FollowUpDone
-                );
+            return matches!(
+                train.phase,
+                train::TrainPhase::SelectingSpace
+                    | train::TrainPhase::CivicActionActive
+                    | train::TrainPhase::FollowUpDone
+            );
         }
         if let Some(garrison) = &self.garrison {
-            return !self.garrison_limited()
-                && matches!(
-                    garrison.phase,
-                    garrison::GarrisonPhase::PlanningOrigin
-                        | garrison::GarrisonPhase::Activating { .. }
-                        | garrison::GarrisonPhase::OptionalAssault
-                        | garrison::GarrisonPhase::AssaultDone
-                );
+            return matches!(
+                garrison.phase,
+                garrison::GarrisonPhase::PlanningOrigin
+                    | garrison::GarrisonPhase::Activating { .. }
+                    | garrison::GarrisonPhase::OptionalAssault
+                    | garrison::GarrisonPhase::AssaultDone
+            );
         }
         if let Some(sweep) = &self.sweep {
-            return !self.sweep_limited()
-                && matches!(
-                    sweep.phase,
-                    sweep::SweepPhase::Planning
-                        | sweep::SweepPhase::Activating { .. }
-                        | sweep::SweepPhase::Done
-                );
+            return matches!(
+                sweep.phase,
+                sweep::SweepPhase::Planning
+                    | sweep::SweepPhase::Activating { .. }
+                    | sweep::SweepPhase::Done
+            );
+        }
+        self.assault_open()
+    }
+
+    /// Whether an ordinary Government Operation on card 17 may open Transport right now
+    /// (R 4.1, 4.2.1).
+    fn transport_phase_allowed(&self) -> bool {
+        if !self.transport_phase_eligible() {
+            return false;
+        }
+        if self.train.is_some() {
+            return !self.train_limited();
+        }
+        if self.garrison.is_some() {
+            return !self.garrison_limited();
+        }
+        if self.sweep.is_some() {
+            return !self.sweep_limited();
         }
         if self.assault_open() {
             return !self.assault_limited();
@@ -204,7 +227,7 @@ impl Game {
     /// accompanying Operation has paid for its first space, early Transport requires
     /// `balance >= alliance.coin_cost()` (local policy extending `#563`/`#547`/`#548`).
     pub(super) fn transport_offer(&self, limited: bool, operation_paid: bool) -> Option<Choice> {
-        if !self.transport_unused_on_card_17() {
+        if !self.transport_phase_eligible() {
             return None;
         }
         if limited {
@@ -668,6 +691,21 @@ mod tests {
             State::Underground,
             1,
         );
+        // Add a Directorio Base to Pinar del Río with 2 Troops (Insurgent Base still excluded).
+        adjust(
+            "pinar-del-rio",
+            Faction::Directorio,
+            Kind::Base,
+            State::Ordinary,
+            1,
+        );
+        adjust(
+            "pinar-del-rio",
+            Faction::Government,
+            Kind::Troops,
+            State::Ordinary,
+            2,
+        );
         // Add a Government Base to Matanzas with 2 Troops (valid Base origin).
         adjust(
             "matanzas",
@@ -703,10 +741,12 @@ mod tests {
         assert!(offered.contains(&"transport:origin:matanzas".to_owned()));
 
         // Excluded origins: Las Villas (plain Province), Sierra Maestra (M26 Base),
-        // La Habana (Syndicate Casino), EC, Camagüey City (Police only, 0 Troops).
+        // Pinar del Río (Directorio Base), La Habana (Syndicate Casino), EC, Camagüey City
+        // (Police only, 0 Troops).
         for rejected in [
             "las-villas",
             "sierra-maestra",
+            "pinar-del-rio",
             "la-habana",
             "ec-pinar-la-habana",
             "camaguey-city",
@@ -738,7 +778,7 @@ mod tests {
         assert!(game.apply("transport:move:oriente:0").is_err());
         assert!(game.apply("transport:move:oriente:2").is_err());
 
-        // Change origin to Havana (6 Troops -> caps at 3) and commit 3 to Matanzas.
+        // Change origin to Havana (6 Troops -> caps at 3) and commit 3 to Oriente.
         game.apply(CHANGE_ORIGIN).unwrap();
         game.apply("transport:origin:havana").unwrap();
         let havana_dests: Vec<String> = game
@@ -1087,5 +1127,118 @@ mod tests {
         game.apply("sweep:activate:oriente:m26=1").unwrap();
         assert_eq!(game.observe().sweep.unwrap().phase, SweepPhaseView::Done);
         game.apply("sweep:finish").unwrap();
+    }
+
+    #[test]
+    fn train_civic_action_active_allows_transport_and_limited_train_disables_it() {
+        // Ordinary Train: Train Havana (2 Res) + Civic Action in Havana (4 Res -> 0 left) keeps
+        // Train in CivicActionActive; Transport must remain offered and executable before Finish.
+        let mut game = reach_1st_eligible_govt();
+        game.spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .terror = 1;
+        game.apply("government:train").unwrap();
+        game.apply("train:select:havana").unwrap();
+        game.apply("train:place:confirm").unwrap();
+        game.apply("train:followup:civic-action").unwrap();
+        game.apply("train:civic:space:havana").unwrap();
+        assert_eq!(
+            game.observe().train.unwrap().phase,
+            train::TrainPhaseView::CivicActionActive
+        );
+        game.apply(OPEN).unwrap();
+        game.apply("transport:origin:havana").unwrap();
+        game.apply("transport:move:oriente:2").unwrap();
+        assert_eq!(troops(&game, "oriente"), 2);
+        assert_eq!(troops(&game, "havana"), 4);
+        game.apply("train:finish").unwrap();
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Train,
+                special_activity: Some(SpecialActivity::Transport),
+            })
+        );
+
+        // Limited Train: after Civic Action in Havana (CivicActionActive), the disabled Transport
+        // row (R 2.3.5, 4.1, 4.2.1) must remain offered and refused.
+        let mut limited = Game::opening_with_seed(5);
+        limited.apply("march").unwrap();
+        limited.apply("march:origin:oriente").unwrap();
+        limited
+            .apply("march:destination:ec-oriente-sierra")
+            .unwrap();
+        limited.apply("march:group:1:0").unwrap();
+        limited.apply("march:finish").unwrap();
+        limited.apply("directorio:pass").unwrap();
+        limited
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .terror = 1;
+        limited.apply("government:train").unwrap();
+        limited.apply("train:select:havana").unwrap();
+        limited.apply("train:place:confirm").unwrap();
+        limited.apply("train:followup:civic-action").unwrap();
+        limited.apply("train:civic:space:havana").unwrap();
+        let view = limited.observe();
+        assert_eq!(
+            view.train.unwrap().phase,
+            train::TrainPhaseView::CivicActionActive
+        );
+        let tr = view
+            .choices
+            .iter()
+            .find(|c| c.action() == OPEN)
+            .expect("Limited Train must still show disabled Transport in CivicActionActive");
+        assert!(!tr.supported);
+        assert_eq!(tr.rule, LIMITED_RULE);
+        assert!(limited.apply(OPEN).is_err());
+    }
+
+    #[test]
+    fn garrison_assault_done_allows_transport_before_finish() {
+        // After Garrison's optional free Assault completes (AssaultDone), Transport remains
+        // offered and executable before Finish Garrison (R 4.1, 4.2.1).
+        let mut game = reach_1st_eligible_govt();
+        move_supply(
+            &mut game,
+            "ec-oriente-sierra",
+            Faction::Government,
+            Kind::Troops,
+            State::Ordinary,
+            2,
+        );
+        move_supply(
+            &mut game,
+            "ec-oriente-sierra",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            1,
+        );
+        game.apply("government:garrison").unwrap();
+        game.apply("garrison:commit-moves").unwrap();
+        game.apply("garrison:assault:ec-oriente-sierra:m26=1")
+            .unwrap();
+        assert_eq!(
+            game.observe().garrison.unwrap().phase,
+            garrison::GarrisonPhaseView::AssaultDone
+        );
+        game.apply(OPEN).unwrap();
+        game.apply("transport:origin:havana").unwrap();
+        game.apply("transport:move:sierra-maestra:2").unwrap();
+        assert_eq!(troops(&game, "sierra-maestra"), 2);
+        game.apply("garrison:finish").unwrap();
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Garrison,
+                special_activity: Some(SpecialActivity::Transport),
+            })
+        );
     }
 }

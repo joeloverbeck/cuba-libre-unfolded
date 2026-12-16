@@ -289,7 +289,7 @@ fn early_transport_before_assault_opens_event_and_reserves_cost() {
 }
 
 #[test]
-fn sweep_with_transport_early_mid_activating_and_after_sweep_move() {
+fn sweep_with_transport_early_and_mid_activating() {
     // Route A: early Transport 3T Havana -> Oriente, then Sweep Oriente (activates 1U M26).
     {
         let (_dir, path, mut session) = open();
@@ -578,6 +578,14 @@ fn limited_government_operations_refuse_transport_and_later_cards_keep_it_inspec
     let tr18 = offered(&view18, "government:transport");
     assert!(!tr18.supported);
     assert!(tr18.remedies.is_empty());
+
+    // Open card-18 Assault must not offer playable or disabled card-17 `transport`.
+    act(&mut card18, "government:assault");
+    let assault18 = card18.observe();
+    assert!(
+        !assault18.choices.iter().any(|c| c.action() == "transport"),
+        "card-18 Assault must not offer transport"
+    );
 }
 
 #[test]

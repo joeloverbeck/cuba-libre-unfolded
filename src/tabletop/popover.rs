@@ -672,13 +672,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let place = view.spaces.iter().find(|s| s.id == space)?;
     let infiltrate = view.infiltrate_open;
     let subvert = view.subvert_open;
-    let transport = view.transport.as_ref().is_some_and(|t| {
-        matches!(
-            t.phase,
-            crate::TransportPhaseView::SelectingOrigin
-                | crate::TransportPhaseView::SelectingDestination
-        )
-    });
+    let transport = view
+        .transport
+        .as_ref()
+        .is_some_and(crate::TransportView::is_open);
     if !infiltrate
         && !subvert
         && !transport

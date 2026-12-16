@@ -849,15 +849,7 @@ impl Game {
         }
 
         // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Garrison)
-        if matches!(
-            garrison.phase,
-            GarrisonPhase::PlanningOrigin
-                | GarrisonPhase::Activating { .. }
-                | GarrisonPhase::OptionalAssault
-                | GarrisonPhase::AssaultDone
-        ) {
-            choices.extend(self.transport_offer(limited, garrison.paid.is_some()));
-        }
+        choices.extend(self.transport_offer(limited, garrison.paid.is_some()));
 
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(

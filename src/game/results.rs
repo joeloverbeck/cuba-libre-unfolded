@@ -469,7 +469,7 @@ impl Game {
                     }
                     if faction == Faction::Government
                         && kind == Kind::Troops
-                        && action.starts_with(transport::MOVE_PREFIX)
+                        && transport::resolves(action)
                     {
                         continue;
                     }

@@ -61,7 +61,7 @@ fn native_transport_before_assault_map_flow_control_flip_reopen_and_event_handof
     );
     app.capture("transport-selecting-origin");
 
-    // 4K hover tag reasons: qualifying origin, non-City/Base Province, and 0-Troop City.
+    // 4K hover tag reasons: qualifying origins (3-Troop and 1-Troop Cities) and non-City/Base Province.
     space_reason::hover(
         &mut app,
         "havana",

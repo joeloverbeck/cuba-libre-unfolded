@@ -824,12 +824,7 @@ impl Game {
         }
 
         // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Sweep)
-        if matches!(
-            sweep.phase,
-            SweepPhase::Planning | SweepPhase::Activating { .. } | SweepPhase::Done
-        ) {
-            choices.extend(self.transport_offer(limited, sweep.paid.is_some()));
-        }
+        choices.extend(self.transport_offer(limited, sweep.paid.is_some()));
 
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(
