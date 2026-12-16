@@ -35,6 +35,38 @@ report_memory_scope() {
   fi
 }
 
+report_shard_wall_times() {
+  local shard_logs=() line shard t parts=() total=0
+  while IFS= read -r line; do
+    if [[ -n $line ]]; then
+      shard_logs+=("$line")
+    fi
+  done < <(
+    shopt -s nullglob
+    for log in "$run"/shard-[0-9]*/run.log; do
+      [[ -f $log ]] || continue
+      shard=${log%/run.log}
+      shard=${shard##*/shard-}
+      [[ $shard =~ ^[0-9]+$ ]] || continue
+      printf '%s\t%s\n' "$shard" "$log"
+    done | sort -n -k1,1
+  )
+  ((${#shard_logs[@]} > 0)) || return 0
+  for line in "${shard_logs[@]}"; do
+    shard=${line%%$'\t'*}
+    t=$(sed -n -E 's/^runner wall time: ([0-9]+(\.[0-9]+)?)s$/\1/p' "${line#*$'\t'}" | tail -n 1)
+    if [[ -n $t ]]; then
+      parts+=("shard $shard ${t}s")
+      total=$(LC_ALL=C awk -v a="$total" -v b="$t" 'BEGIN { printf "%.2f", a + b }')
+    fi
+  done
+  if ((${#parts[@]} > 0)); then
+    local joined
+    joined=$(printf '%s, ' "${parts[@]}")
+    printf 'runner wall time: %s; total %ss\n' "${joined%, }" "$total"
+  fi
+}
+
 [[ $# == 1 ]] || die "usage: scripts/detached --wait RUN"
 run=${1%/}
 native=false
@@ -68,5 +100,7 @@ if [[ $native == false ]]; then
   grep -m1 '^evidence:' "$run/run.log" || true
   grep -m1 '^runner wall time:' "$run/run.log" || true
   tail -n 3 -- "$run/run.log"
+elif [[ $status == 0 ]]; then
+  report_shard_wall_times
 fi
 exit "$status"

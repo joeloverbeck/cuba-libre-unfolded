@@ -1249,6 +1249,29 @@ EOF
   [[ $status == 0 ]]
   grep -Fxq 'All three native shards passed.' "$fixture/observed"
   grep -Fxq 'exit: 0' "$fixture/observed"
+  if grep -q '^runner wall time:' "$fixture/observed"; then
+    echo 'detached wait check: unexpected runner wall time without shard logs' >&2
+    return 1
+  fi
+
+  mkdir -p -- "$native_run/shard-1" "$native_run/shard-2" "$native_run/shard-3" \
+    "$native_run/shard-10" "$native_run/shard-1-bak"
+  printf 'runner wall time: 300.43s\n' > "$native_run/shard-1/run.log"
+  printf 'runner wall time: 260.34s\n' > "$native_run/shard-2/run.log"
+  printf 'runner wall time: 251.04s\n' > "$native_run/shard-3/run.log"
+  printf 'runner wall time: 10.00s\n' > "$native_run/shard-10/run.log"
+  printf 'runner wall time: 999.00s\n' > "$native_run/shard-1-bak/run.log"
+  scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1
+  grep -Fxq 'runner wall time: shard 1 300.43s, shard 2 260.34s, shard 3 251.04s, shard 10 10.00s; total 821.81s' \
+    "$fixture/observed"
+  printf '1\n' > "$native_run/exit"
+  status=0
+  scripts/detached --wait "$native_run" > "$fixture/observed" 2>&1 || status=$?
+  [[ $status == 1 ]]
+  if grep -q '^runner wall time:' "$fixture/observed"; then
+    echo 'detached wait check: unexpected runner wall time on failing shard run' >&2
+    return 1
+  fi
 
   rm -- "$check_run/exit"
   printf 'scripts/heavy: memory scope 6G/7G: another cargo or rustc runs on the machine: fixture\n' \
@@ -1971,11 +1994,20 @@ check_retro_552_guardrails() (
 #!/usr/bin/env bash
 printf 'cargo %s\n' "$*" >> "$CUBA_FIXTURE_TRACE/cargo"
 BASH
-  chmod +x -- "$scratch/bin/cargo"
+  cat > "$scratch/bin/systemd-run" <<'BASH'
+#!/usr/bin/env bash
+while (($#)); do
+  if [[ $1 == -- ]]; then shift; break; fi
+  shift
+done
+exec "$@"
+BASH
+  chmod +x -- "$scratch/bin/cargo" "$scratch/bin/systemd-run"
   for flags in '--changed-since HEAD --list' '--test-threads=1 --changed-since HEAD --list'; do
     status=0
     # shellcheck disable=SC2086
-    env -u CUBA_HEAVY_SCOPE -u CI PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
+    env -u CARGO_TARGET_DIR -u RUSTC_WRAPPER -u CARGO_BUILD_RUSTC_WRAPPER -u CUBA_HEAVY_SCOPE -u CI \
+      PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
       "$fixture/scripts/native" $flags > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
     if ((status != 2)) || ! grep -Fq 'matches clean HEAD' "$scratch/stderr" || [[ -e $scratch/trace/cargo ]]; then
       echo "retro-552 guardrails: expected '$flags' to fail fast (exit 2) without Cargo, got $status" >&2
@@ -1984,7 +2016,8 @@ BASH
     fi
   done
   printf '// dirty\n' > "$fixture/dirty.rs"
-  env -u CUBA_HEAVY_SCOPE -u CI PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
+  env -u CARGO_TARGET_DIR -u RUSTC_WRAPPER -u CARGO_BUILD_RUSTC_WRAPPER -u CUBA_HEAVY_SCOPE -u CI \
+    PATH="$scratch/bin:$PATH" CUBA_FIXTURE_TRACE="$scratch/trace" \
     "$fixture/scripts/native" --changed-since HEAD --list > "$scratch/stdout" 2> "$scratch/stderr" || true
   if ! grep -Fq 'rerunning through scripts/heavy' "$scratch/stderr"; then
     echo 'retro-552 guardrails: dirty tree should not trigger clean-HEAD fail-fast' >&2
@@ -1995,15 +2028,6 @@ BASH
 
   # 2. `scripts/heavy` ignores route-diff worktrees, refuses main when a ticket worktree exists,
   #    runs normally inside the ticket worktree, and honors CUBA_ALLOW_MAIN_BUILD=1.
-  cat > "$scratch/bin/systemd-run" <<'BASH'
-#!/usr/bin/env bash
-while (($#)); do
-  if [[ $1 == -- ]]; then shift; break; fi
-  shift
-done
-exec "$@"
-BASH
-  chmod +x -- "$scratch/bin/systemd-run"
   git -C "$fixture" worktree add --quiet --detach "$fixture/local/worktrees/route-diff/base" HEAD
   if ! (cd -- "$fixture" && env -u CARGO_TARGET_DIR -u CUBA_ALLOW_MAIN_BUILD -u CI PATH="$scratch/bin:$PATH" \
     ./scripts/heavy echo route-diff-ok > "$scratch/stdout" 2> "$scratch/stderr"); then
@@ -2154,7 +2178,20 @@ for entry in "${fixtures[@]}"; do
   name=${entry%%|*}
   summary=${entry#*|}
   if ((${#selected_fixtures[@]} == 0)) || in_list "$name" "${selected_fixtures[@]}"; then
+    stamp_path=
+    stamp_before=
+    if [[ -n ${CARGO_TARGET_DIR:-} && -f $CARGO_TARGET_DIR/.heavy-checkout ]]; then
+      stamp_path=$CARGO_TARGET_DIR/.heavy-checkout
+      stamp_before=$(<"$stamp_path")
+    fi
     "$name"
+    if [[ -n $stamp_path ]]; then
+      if [[ ! -f $stamp_path || $(<"$stamp_path") != "$stamp_before" ]]; then
+        printf 'check-native-fixtures: %s changed or removed caller target stamp %s\n' \
+          "$name" "$stamp_path" >&2
+        exit 1
+      fi
+    fi
     printf '%s\n' "$summary"
   fi
 done
