@@ -2,9 +2,9 @@
 # Read-only Foundation 3 sibling inspection across the siblings that foundation 3
 # names (#604 retro, #640): the public and private lists below.
 #
-# Fetches each sibling's origin/main (unless --no-fetch), prints each origin/main
+# Fetches each sibling's origin/main in parallel (unless --no-fetch), prints each origin/main
 # revision, and optionally searches origin/main with `git grep -n -E`.
-# A private sibling's file paths, matched lines, and grep stderr are never printed
+# A private sibling's file paths, matched lines, and fetch/grep stderr are never printed
 # to stdout/stderr; they are written only to `<private dir>/<name>-inspect.log`
 # (the directory defaults to `<main checkout>/local/handoffs/`).
 # An unlisted checkout beside the siblings may be named on stderr and is never
@@ -101,10 +101,50 @@ for name in "${all_siblings[@]}"; do
   fi
 done
 
-if "$do_fetch"; then
-  for name in "${all_siblings[@]}"; do
-    git -C "$siblings_root/$name" fetch --quiet origin main
+declare -A is_private
+for name in "${private_siblings[@]}"; do
+  is_private[$name]=1
+done
+
+fetch_all_siblings() (
+  local fetch_dir i name rc status=0 log
+  local -a pids=()
+  fetch_dir=$(mktemp -d)
+  trap 'rm -rf -- "${fetch_dir:?}"' EXIT
+  for i in "${!all_siblings[@]}"; do
+    name=${all_siblings[$i]}
+    GIT_TERMINAL_PROMPT=0 git -C "$siblings_root/$name" fetch --quiet origin main \
+      >"$fetch_dir/$i.err" 2>&1 &
+    pids[$i]=$!
   done
+  for i in "${!all_siblings[@]}"; do
+    name=${all_siblings[$i]}
+    rc=0
+    wait "${pids[$i]}" || rc=$?
+    if ((rc != 0)); then
+      if [[ -n ${is_private[$name]:-} ]]; then
+        log="$private_dir/$name-inspect.log"
+        mkdir -p -- "$private_dir"
+        {
+          printf '# %s fetch error (private; exit %d)\n' "$name" "$rc"
+          cat -- "$fetch_dir/$i.err"
+        } > "$log"
+        printf 'inspect-siblings: git fetch failed in %s (exit %d); private details written to %s\n' \
+          "$name" "$rc" "$log" >&2
+      else
+        cat -- "$fetch_dir/$i.err" >&2
+        printf 'inspect-siblings: git fetch failed in %s (exit %d)\n' "$name" "$rc" >&2
+      fi
+      if ((status == 0)); then
+        status=$rc
+      fi
+    fi
+  done
+  return "$status"
+)
+
+if "$do_fetch"; then
+  fetch_all_siblings
 fi
 
 resolve_origin_main() {
