@@ -22,14 +22,14 @@ occupancy-review = ["tabletop"]
 # patch below. The game, its saves and `cuba-tools` take only the packages that cannot
 # depend on Bevy; `unfolded-hover` and `unfolded-lettering`, which only the table uses,
 # and `unfolded-tabletop` come with `tabletop`.
-unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a" }
-unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a" }
-unfolded-hover = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a", optional = true }
-unfolded-lettering = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a", optional = true }
-unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a" }
-unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a" }
-unfolded-seat-client = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a" }
-unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a", optional = true }
+unfolded-agent-players = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab" }
+unfolded-assets = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab" }
+unfolded-hover = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab", optional = true }
+unfolded-lettering = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab", optional = true }
+unfolded-random = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab" }
+unfolded-record-replacement = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab" }
+unfolded-seat-client = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab" }
+unfolded-tabletop = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -65,4 +65,4 @@ debug = 0
 opt-level = 3
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "a5ab66ec2c07da0a11ff24a9bad713f9f815aa4a" }
+wgpu-hal = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "8d470d27906b4ff5ec2986fda3fe673b450331ab" }
