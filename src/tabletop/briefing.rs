@@ -366,7 +366,7 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
     let rule = row_rule(view, "rally")?;
     Some(Briefing {
         option: "rally".into(),
-        title: "Rally".into(),
+        title: "Rally · Operation".into(),
         rule,
         entries: vec![
             entry(
@@ -1003,7 +1003,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let rule = row_rule(view, option)?;
             let (title, effect, cost) = if option == "attack" {
                 (
-                    "Attack",
+                    "Attack · Operation",
                     "Activate all friendly Guerrillas and roll. On success, remove or close two targeted enemy pieces if possible. On a 1, then place an Available Guerrilla.",
                     format!(
                         "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
@@ -1062,7 +1062,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let rule = row_rule(view, option)?;
             Briefing {
                 option: option.into(),
-                title: "March".into(),
+                title: "March · Operation".into(),
                 rule,
                 entries: vec![
                     entry(
@@ -1813,7 +1813,7 @@ mod tests {
     fn no_title_crosses_its_rule_reference() {
         let briefings = played_briefings();
         for (title, rule) in [
-            ("Construct · without a Special Activity", "R 3.3.5"),
+            ("Construct · Operation", "R 3.3.5"),
             ("Construct · with Profit", "R 3.3.5, 4.5.1"),
             ("Kidnap · Santiago · Special Activity", "R 4.1, 4.3.3"),
         ] {

@@ -100,7 +100,7 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert_eq!(available_guerrillas(&opening, M26), 12);
     let rally = choice(&opening, "rally");
     assert!(rally.supported, "{}", rally.label);
-    assert_eq!(rally.label, "Rally");
+    assert_eq!(rally.label, "Rally · Operation");
     assert!(!choice(&opening, "rally:infiltrate").supported);
 
     // Choosing Rally commits nothing.

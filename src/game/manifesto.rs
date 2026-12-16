@@ -343,7 +343,7 @@ impl Game {
             ),
             self.offer(
                 paid_rally::START,
-                "Rally without a Special Activity",
+                "Rally · Operation",
                 true,
                 "R 3.3.1",
                 Said::stop("Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment before paying 1 Resource."),

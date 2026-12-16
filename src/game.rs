@@ -4269,21 +4269,21 @@ struct M26FirstRow {
 /// Single production definition of 26July's eight 1st Eligible Operation and Special
 /// Activity rows: order, action ID, base label and accompanying Operation (R 4.3.1–4.3.3).
 const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
-    (M26FirstAction::Rally, "rally", "Rally", None),
+    (M26FirstAction::Rally, "rally", "Rally · Operation", None),
     (
         M26FirstAction::RallyInfiltrate,
         "rally:infiltrate",
         "Infiltrate · with Rally",
         Some("rally"),
     ),
-    (M26FirstAction::March, "march", "March", None),
+    (M26FirstAction::March, "march", "March · Operation", None),
     (
         M26FirstAction::MarchInfiltrate,
         "march:infiltrate",
         "Infiltrate · with March",
         Some("march"),
     ),
-    (M26FirstAction::Attack, "attack", "Attack", None),
+    (M26FirstAction::Attack, "attack", "Attack · Operation", None),
     (
         M26FirstAction::AttackAmbush,
         "attack:ambush",

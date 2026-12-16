@@ -711,12 +711,10 @@ impl Game {
                 }
             ),
         };
-        let label = match recorded {
-            SequenceBox::LimitedOperation => "Limited Operation · Assault".to_owned(),
-            SequenceBox::OperationWithSpecialActivity => {
-                "Assault · without a Special Activity".to_owned()
-            }
-            other => format!("Assault · {}", other.name()),
+        let label = if limited {
+            "Assault · Limited Operation"
+        } else {
+            "Assault · Operation"
         };
         let then = match self.as_finished().next() {
             Some(next) => format!(

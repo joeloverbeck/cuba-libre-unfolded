@@ -10,6 +10,7 @@
 mod explore;
 use super::execution::{self, StepId};
 use super::{Action, Interface, briefing, choice, popover, status, transfer};
+use crate::routes;
 use crate::{
     ActionChoice, Attack, Choice, EventProgress, Faction, Game, Observation, Operation,
     TransferChoice, targets,
@@ -243,7 +244,10 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 /// - every explored choice explanation and briefing stays in neutral third-person voice
 ///   without advisory or second-person phrasing (`briefing::advice_word`, #551 retro);
 /// - `back-to-choice` explanations match whether the active Operation heading is Limited
-///   or Full (#551 retro).
+///   or Full (#551 retro);
+/// - every named Operation and Limited Operation menu choice uses `<Name> · Operation` or
+///   `<Name> · Limited Operation` across `Choice.label`, `row_presentation`, and briefing
+///   title (`choice::check_operation_menu_labels`, #649).
 #[test]
 fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states() {
     #[derive(Default)]
@@ -257,6 +261,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         operation_surfaces: usize,
         popovers_checked: usize,
         back_choices_checked: usize,
+        operation_menu_actions: std::collections::BTreeSet<&'static str>,
     }
 
     let mut violations = std::collections::BTreeSet::new();
@@ -601,6 +606,15 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     ));
                 }
 
+                let (seen_ops, op_label_errors) = choice::check_operation_menu_labels(&view);
+                batch.operation_menu_actions.extend(seen_ops);
+                for error in op_label_errors {
+                    batch.violations.push(format!(
+                        "{start} (card {}, owner {:?}, op {:?}): {error}",
+                        view.current_card, view.owner, view.operation
+                    ));
+                }
+
                 let executor = view.executing.unwrap_or(view.owner);
                 let directorio = view.eligibility.directorio_handoff();
                 let note = choice::subtitle_note(&view);
@@ -715,6 +729,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             totals.operation_surfaces += batch.operation_surfaces;
             totals.popovers_checked += batch.popovers_checked;
             totals.back_choices_checked += batch.back_choices_checked;
+            totals
+                .operation_menu_actions
+                .extend(batch.operation_menu_actions);
         }
     }
 
@@ -740,4 +757,184 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         totals.back_choices_checked > 0,
         "no active back-to-choice options explored"
     );
+    let missing_ops: Vec<_> = choice::NAMED_OPERATION_ACTIONS
+        .iter()
+        .copied()
+        .filter(|id| !totals.operation_menu_actions.contains(id))
+        .collect();
+    assert!(
+        missing_ops.is_empty(),
+        "named Operation action IDs never visited in explored states: {missing_ops:?}"
+    );
+}
+
+/// Verifies that every named Operation and Limited Operation menu across cards 18–22
+/// satisfies the `<Name> · Operation` / `<Name> · Limited Operation` invariant across
+/// `Choice.label`, `row_presentation`, and `Briefing.title`, while preserving the
+/// out-of-scope Special Activity and generic placeholder rows (#649).
+#[test]
+fn operation_menu_labels_are_unified_across_cards_18_to_22() {
+    fn replay(seed: u64, actions: &[&str]) -> Observation {
+        let mut game = Game::opening_with_seed(seed);
+        for action in actions {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            let owner = view
+                .choices
+                .iter()
+                .find(|c| c.id == id)
+                .map_or(view.owner, |c| c.owner);
+            game.submit(owner, view.revision, &id)
+                .unwrap_or_else(|e| panic!("replay `{action}` failed: {e}"));
+        }
+        game.observe()
+    }
+
+    let mut card_22_syndicate_first = routes::CARDS_17_TO_22.before("rally").to_vec();
+    card_22_syndicate_first.push("pass");
+
+    let card_22_syndicate_second =
+        &routes::CARDS_17_TO_22.decisions[..routes::CARDS_17_TO_22.decisions.len() - 1];
+
+    let menus: &[(&str, u8, Faction, Observation)] = &[
+        (
+            "card 18 Government 1st Eligible",
+            18,
+            Faction::Government,
+            replay(
+                routes::CARD_18_ASSAULT.seed,
+                routes::CARD_18_ASSAULT.before("government:assault"),
+            ),
+        ),
+        (
+            "card 18 Syndicate 1st Eligible after Gov Pass",
+            18,
+            Faction::Syndicate,
+            replay(
+                routes::HAVANA_TIE.seed,
+                routes::HAVANA_TIE.before("syndicate:pass"),
+            ),
+        ),
+        (
+            "card 18 Syndicate 2nd Eligible after Gov Assault",
+            18,
+            Faction::Syndicate,
+            replay(
+                routes::CARD_18_ASSAULT.seed,
+                routes::CARD_18_ASSAULT.before("syndicate:pass"),
+            ),
+        ),
+        (
+            "card 19 26July 1st Eligible",
+            19,
+            Faction::M26,
+            replay(
+                routes::HAVANA_TIE.seed,
+                routes::HAVANA_TIE.before("m26:event"),
+            ),
+        ),
+        (
+            "card 19 Directorio 2nd Eligible after Manifesto",
+            19,
+            Faction::Directorio,
+            replay(
+                routes::HAVANA_TIE.seed,
+                routes::HAVANA_TIE.before("directorio:rally"),
+            ),
+        ),
+        (
+            "card 20 26July 1st Eligible",
+            20,
+            Faction::M26,
+            replay(routes::HAVANA_TIE.seed, routes::HAVANA_TIE.decisions),
+        ),
+        (
+            "card 20 Syndicate 2nd Eligible after Shaded Event",
+            20,
+            Faction::Syndicate,
+            replay(
+                routes::CARDS_17_TO_22.seed,
+                routes::CARDS_17_TO_22.before("syndicate:construct"),
+            ),
+        ),
+        (
+            "card 21 Government 1st Eligible",
+            21,
+            Faction::Government,
+            replay(
+                routes::CARDS_17_TO_22.seed,
+                routes::CARDS_17_TO_22.before("event:unshaded"),
+            ),
+        ),
+        (
+            "card 21 Directorio 2nd Eligible after Event",
+            21,
+            Faction::Directorio,
+            replay(
+                routes::CARDS_17_TO_22.seed,
+                routes::CARDS_17_TO_22.before("directorio:pass"),
+            ),
+        ),
+        (
+            "card 22 26July 1st Eligible",
+            22,
+            Faction::M26,
+            replay(
+                routes::CARDS_17_TO_22.seed,
+                routes::CARDS_17_TO_22.before("rally"),
+            ),
+        ),
+        (
+            "card 22 Syndicate 1st Eligible after 26July Pass",
+            22,
+            Faction::Syndicate,
+            replay(routes::CARDS_17_TO_22.seed, &card_22_syndicate_first),
+        ),
+        (
+            "card 22 Syndicate 2nd Eligible after 26July Rally",
+            22,
+            Faction::Syndicate,
+            replay(routes::CARDS_17_TO_22.seed, card_22_syndicate_second),
+        ),
+    ];
+
+    let mut violations = vec![];
+    for (name, card, owner, view) in menus {
+        assert_eq!(view.current_card, *card, "{name}: wrong card");
+        assert_eq!(view.owner, *owner, "{name}: wrong owner");
+        let (seen, errors) = choice::check_operation_menu_labels(view);
+        assert!(
+            !seen.is_empty(),
+            "{name}: expected at least one named Operation"
+        );
+        for error in errors {
+            violations.push(format!("{name}: {error}"));
+        }
+        for error in choice::check_panel_row_and_commit_fit(view) {
+            violations.push(format!("{name} (fit): {error}"));
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "card 18-22 operation menu label violations:\n{}",
+        violations.join("\n")
+    );
+
+    // Out-of-scope Special Activity and generic placeholder rows remain unchanged.
+    let card_20_syndicate = &menus[6].3;
+    let profit = card_20_syndicate
+        .choices
+        .iter()
+        .find(|c| c.action() == "syndicate:construct-profit")
+        .expect("card 20 Syndicate offers Construct with Profit");
+    assert_eq!(profit.label, "Construct · with Profit");
+
+    let card_19_directorio = &menus[4].3;
+    let generic_op = card_19_directorio
+        .choices
+        .iter()
+        .find(|c| c.action() == "directorio:operation")
+        .expect("card 19 Directorio offers generic Operation placeholder");
+    assert_eq!(generic_op.label, "Operation with optional Special Activity");
 }

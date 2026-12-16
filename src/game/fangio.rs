@@ -396,7 +396,7 @@ impl Game {
 
     /// Directorio's 2nd Eligible options on card 21 after Government executes *Fangio*
     /// (R 2.3.3–2.3.4): Pass settles card 21 and adjusts Eligibility for card 22 (*Raúl*),
-    /// Rally without a Special Activity opens paid Rally on the map (R 3.1, 3.3.1), and
+    /// Rally (offered as "Rally · Operation", without a Special Activity) opens paid Rally on the map (R 3.1, 3.3.1), and
     /// March, Attack, Terror and Directorio's Special Activities stay offered for inspection.
     pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
         let balance = self.resources[Faction::Directorio.index()];
@@ -413,7 +413,7 @@ impl Game {
         )];
         let rally = self.offer(
             paid_rally::START,
-            "Rally without a Special Activity",
+            "Rally · Operation",
             true,
             "R 3.3.1",
             Said::stop("Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource."),

@@ -447,14 +447,14 @@ fn native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k
             first,
             "havana",
             "syndicate",
-            "Assault · Operation Only",
+            "Assault · Operation",
         ),
         (
             "santiago-limited",
             limited,
             "santiago",
             "26july",
-            "Limited Operation · Assault",
+            "Assault · Limited Operation",
         ),
     ] {
         let root = tempfile::Builder::new()

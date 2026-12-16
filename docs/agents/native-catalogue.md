@@ -109,7 +109,7 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
 - `native_raul_limited_construct_pays_reopens_and_settles_at_4k` (#479, #481, #482)
   exercises Syndicate's 2nd Eligible Limited Construct on Raúl at 3840×2160. On
   the Cash-free unshaded Fangio / Directorio Pass route with a closed Casino in
-  Government-controlled Las Villas, it pins Limited Operation · Construct to
+  Government-controlled Las Villas, it pins Construct · Limited Operation to
   verify its card 23 (Radio Rebelde) Ineligibility briefing, opens Limited
   Construct, verifies Back to the action choice before payment, reopens and
   opens Las Villas by keyboard to inspect both legal plans (Open and Place) and

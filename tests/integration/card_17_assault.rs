@@ -144,7 +144,7 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
     assert_eq!(menu.owner, Government);
     let assault = offered(&menu, "government:assault");
     assert!(assault.supported);
-    assert_eq!(assault.label, "Assault · Operation Only");
+    assert_eq!(assault.label, "Assault · Operation");
     assert!(
         assault
             .explanation
@@ -384,7 +384,7 @@ fn a_limited_assault_in_santiago_removes_only_the_activated_guerrilla() {
             ),
             (
                 "government:assault".to_owned(),
-                "Limited Operation · Assault".to_owned(),
+                "Assault · Limited Operation".to_owned(),
                 true
             ),
         ]
@@ -644,7 +644,7 @@ fn a_2nd_eligible_assault_after_the_event_takes_two_spaces_and_settles_the_card_
     assert_eq!(menu.owner, Government);
     let assault = offered(&menu, "government:assault");
     assert!(assault.supported);
-    assert_eq!(assault.label, "Assault · without a Special Activity");
+    assert_eq!(assault.label, "Assault · Operation");
     let before = menu.resources[Government.index()];
 
     act(&mut session, "government:assault");
@@ -761,7 +761,7 @@ fn a_limited_assault_after_terror_with_kidnap_settles_with_both_executors_inelig
     assert_eq!(menu.resources[Government.index()], 3);
     assert_eq!(
         offered(&menu, "government:assault").label,
-        "Limited Operation · Assault"
+        "Assault · Limited Operation"
     );
     act(&mut session, "government:assault");
     act(&mut session, "assault:santiago:26july");
@@ -812,7 +812,7 @@ fn a_limited_assault_after_26july_s_rally_closes_havana_s_casino_and_settles() {
     assert_eq!(menu.owner, Government);
     assert_eq!(
         offered(&menu, "government:assault").label,
-        "Limited Operation · Assault"
+        "Assault · Limited Operation"
     );
     act(&mut session, "government:assault");
     act(&mut session, "assault:havana:syndicate");
@@ -863,7 +863,7 @@ fn directorio_s_rally_then_government_s_limited_assault_settles_the_card() {
     );
     let assault = offered(&menu, "government:assault");
     assert!(assault.supported);
-    assert_eq!(assault.label, "Limited Operation · Assault");
+    assert_eq!(assault.label, "Assault · Limited Operation");
     assert!(ids(&menu).iter().all(|a| !a.starts_with("event:")));
     act(&mut session, "government:assault");
     act(&mut session, "assault:havana:syndicate");
@@ -906,7 +906,7 @@ fn an_assault_after_26july_s_unshaded_event_pays_two_spaces_and_settles() {
     assert_eq!(menu.owner, Government);
     assert_eq!(
         offered(&menu, "government:assault").label,
-        "Assault · without a Special Activity"
+        "Assault · Operation"
     );
     act(&mut session, "government:assault");
     act(&mut session, "assault:havana:syndicate");

@@ -315,11 +315,11 @@ fn listing(action: &str) -> (&'static str, Option<&'static str>) {
         "pass" => ("Pass", None),
         "event:unshaded" => ("Event · unshaded", None),
         "event:shaded" => ("Event · shaded", None),
-        "rally" => ("Rally", None),
+        "rally" => ("Rally · Operation", None),
         "rally:infiltrate" => ("Infiltrate · with Rally", Some("DURING RALLY")),
-        "march" => ("March", None),
+        "march" => ("March · Operation", None),
         "march:infiltrate" => ("Infiltrate · with March", Some("DURING MARCH")),
-        "attack" => ("Attack", None),
+        "attack" => ("Attack · Operation", None),
         "attack:ambush" => ("Ambush · with Attack", Some("DURING ATTACK")),
         "terror" => ("Terror · Operation", None),
         "terror:kidnap" => (
@@ -3154,6 +3154,119 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
         }
     }
     violations
+}
+
+/// Official Living Rules name and optional fixed Limited-vs-ordinary expectation for each
+/// named Operation action-menu choice ID (R 2.3.4–2.3.5, 3.2.1–3.2.4, 3.3.1–3.3.5; #649).
+#[cfg(test)]
+pub(super) const NAMED_OPERATION_ACTIONS: [&str; 18] = [
+    "government:train",
+    "government:garrison",
+    "government:sweep",
+    "government:assault",
+    "rally",
+    "march",
+    "attack",
+    "terror",
+    "directorio:rally",
+    "directorio:limited-operation",
+    "directorio:march",
+    "directorio:attack",
+    "directorio:terror",
+    "syndicate:rally",
+    "syndicate:march",
+    "syndicate:terror",
+    "syndicate:construct",
+    "syndicate:limited-operation",
+];
+
+#[cfg(test)]
+fn named_operation_spec(view: &Observation, action: &str) -> Option<(&'static str, Option<bool>)> {
+    match action {
+        "government:train" => Some(("Train", None)),
+        "government:garrison" => Some(("Garrison", None)),
+        "government:sweep" => Some(("Sweep", None)),
+        "government:assault" => Some(("Assault", None)),
+        "rally" => Some(("Rally", Some(false))),
+        "march" => Some(("March", Some(false))),
+        "attack" => Some(("Attack", Some(false))),
+        "terror" => Some(("Terror", Some(false))),
+        "directorio:rally" => Some(("Rally", Some(false))),
+        // Card 22 uses `directorio:limited-operation` as an unexpanded generic placeholder
+        // ("Limited Operation"); on card 17 it is Directorio's playable Limited Rally.
+        "directorio:limited-operation" if view.current_card != 22 => Some(("Rally", Some(true))),
+        "directorio:march" => Some(("March", None)),
+        "directorio:attack" => Some(("Attack", None)),
+        "directorio:terror" => Some(("Terror", None)),
+        "syndicate:rally" => Some(("Rally", None)),
+        "syndicate:march" => Some(("March", None)),
+        "syndicate:terror" => Some(("Terror", None)),
+        "syndicate:construct" => Some(("Construct", Some(false))),
+        "syndicate:limited-operation" => Some(("Construct", Some(true))),
+        _ => None,
+    }
+}
+
+/// Checks that every named Operation and Limited Operation menu choice in `view` uses
+/// `<Name> · Operation` or `<Name> · Limited Operation` identically across `Choice.label`,
+/// `row_presentation`, and any action-menu `Briefing.title` (#649). Returns
+/// `(seen_actions, violations)`.
+#[cfg(test)]
+pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static str>, Vec<String>) {
+    let mut seen = vec![];
+    let mut violations = vec![];
+    let first_non_pass = view
+        .eligibility
+        .card_actions
+        .iter()
+        .find(|a| !matches!(a.kind, crate::CardActionKind::Pass { .. }));
+    let uses_tag = uses_briefing_tag(view);
+    for choice in &view.choices {
+        let act = choice.action();
+        let Some((name, fixed_limited)) = named_operation_spec(view, act) else {
+            continue;
+        };
+        if let Some(&id) = NAMED_OPERATION_ACTIONS.iter().find(|&&id| id == act) {
+            seen.push(id);
+        }
+        let limited = first_non_pass.is_some_and(|first| {
+            first.faction != choice.owner && !matches!(first.kind, crate::CardActionKind::Event(_))
+        });
+        if let Some(fixed) = fixed_limited
+            && fixed != limited
+        {
+            violations.push(format!(
+                "action `{act}` fixed_limited={fixed} disagrees with Sequence of Play limited={limited}"
+            ));
+        }
+        let expected = if limited {
+            format!("{name} · Limited Operation")
+        } else {
+            format!("{name} · Operation")
+        };
+        if choice.label != expected {
+            violations.push(format!(
+                "Choice.label for `{act}` is {:?}, expected {expected:?}",
+                choice.label
+            ));
+        }
+        let (panel_label, _) = row_presentation(view, choice);
+        if panel_label != expected {
+            violations.push(format!(
+                "row_presentation for `{act}` is {panel_label:?}, expected {expected:?}"
+            ));
+        }
+        if uses_tag
+            && let Some(content) = super::briefing::content(view, act)
+            && content.title != expected
+        {
+            violations.push(format!(
+                "briefing.title for `{act}` is {:?}, expected {expected:?}",
+                content.title
+            ));
+        }
+    }
+    (seen, violations)
 }
 
 /// The action choice inside the operation panel: heading, every listed option and

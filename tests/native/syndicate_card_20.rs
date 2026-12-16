@@ -143,7 +143,7 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
         (
             "syndicate:construct",
             "construct-briefing",
-            "Construct · without a Special Activity",
+            "Construct · Operation",
             "R 3.3.5",
         ),
         (
