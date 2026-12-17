@@ -615,7 +615,65 @@ fn format_42_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 42 save must be refused"),
     };
     assert!(
-        err.contains("in format 42; this build reads format 43"),
+        err.contains("in format 42; this build reads format 44"),
+        "unexpected refusal wording: {err}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), sealed);
+    assert_eq!(std::fs::read(&prev).unwrap(), prev_before);
+}
+
+/// #656: a settling Assault keeps its Air Strike, and where it committed, until card 18
+/// starts; a reopen restores the record, and a format-43 save, written before the record
+/// existed, is refused leaving the save and its `.previous` unchanged (ADR 0003).
+#[test]
+fn the_finished_operation_survives_reopen_and_a_format_43_save_is_refused() {
+    let (_dir, path, mut session) = open();
+    for action in [
+        "event:shaded",
+        "resolve-shaded",
+        "directorio:pass",
+        "government:assault",
+        "assault:santiago:26july",
+        "air-strike",
+        "air-strike:strike:oriente:26july:guerrilla",
+        "end-assault",
+    ] {
+        act(&mut session, action);
+    }
+    let settled = session.observe();
+    let finished = settled
+        .finished_operation
+        .as_ref()
+        .expect("the settled Assault's record");
+    assert_eq!(finished.operation, Operation::Assault);
+    assert_eq!(
+        finished.air_strike.as_ref().map(|s| s.space.as_str()),
+        Some("oriente")
+    );
+    assert_eq!(finished.transport, None);
+    let after = finished
+        .activity_after
+        .expect("where the Air Strike committed");
+    assert_eq!(
+        (after.paid, after.activations, after.follow_up),
+        (1, 0, false)
+    );
+    assert_eq!(reopen(&path).observe(), settled);
+
+    let bytes = std::fs::read(&path).unwrap();
+    let prev = previous_path(&path);
+    assert!(prev.exists());
+    let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    record["identity"]["format"] = serde_json::json!("43");
+    let sealed = super::persistence::reseal(&record);
+    std::fs::write(&path, &sealed).unwrap();
+    let prev_before = std::fs::read(&prev).unwrap();
+    let err = match Session::open(&path, None) {
+        Err(e) => e.to_string(),
+        Ok(_) => panic!("Format 43 save must be refused"),
+    };
+    assert!(
+        err.contains("in format 43; this build reads format 44"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

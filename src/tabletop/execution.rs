@@ -3435,7 +3435,7 @@ mod tests {
         };
         // Each route after the shaded Event, its Finish, and the index the Special
         // Activity takes among the Operation's DONE items, if one is used.
-        let routes: [(&str, &[&str], &str, Option<usize>); 10] = [
+        let routes: [(&str, &[&str], &str, Option<usize>); 11] = [
             (
                 "Train with Transport between its paid spaces",
                 &[
@@ -3520,6 +3520,21 @@ mod tests {
                 ],
                 "sweep:finish",
                 Some(usize::MAX),
+            ),
+            (
+                "Sweep with Transport after its Havana Activation",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:havana",
+                    "sweep:dest:add:oriente",
+                    "sweep:commit",
+                    "sweep:activate:havana:directorio=2",
+                    "transport",
+                    "transport:origin:havana",
+                    "transport:move:oriente:3",
+                ],
+                "sweep:finish",
+                Some(2),
             ),
             (
                 "Sweep alone",

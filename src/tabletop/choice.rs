@@ -5138,6 +5138,60 @@ pub(super) fn observe(ui: &Interface) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    /// #656: a Special Activity follows each `DONE` entry that committed before it. The
+    /// played routes in `execution::tests` reach no Special Activity between two
+    /// Activations, after a free Assault or inside a Civic Action; these entries stand in.
+    #[test]
+    fn a_special_activity_follows_the_entries_committed_before_it() {
+        use crate::OperationProgress;
+        let entries = |parts: &[&str]| -> Vec<(String, String)> {
+            parts
+                .iter()
+                .map(|part| ((*part).to_owned(), String::new()))
+                .collect()
+        };
+        let at = |parts: &[&str], paid, activations, follow_up| {
+            super::committed_before(
+                &entries(parts),
+                OperationProgress {
+                    paid,
+                    activations,
+                    follow_up,
+                },
+            )
+        };
+        let garrison = [
+            "garrison-paid",
+            "garrison-move:0",
+            "garrison-move:1",
+            "garrison-activate:ec-oriente-sierra",
+            "garrison-activate:ec-havana-matanzas",
+            "garrison-assault-done",
+        ];
+        assert_eq!(at(&garrison, 0, 0, false), 0, "before Garrison pays");
+        assert_eq!(at(&garrison, 1, 0, false), 3, "after its moves");
+        assert_eq!(at(&garrison, 1, 1, false), 4, "between its Activations");
+        assert_eq!(at(&garrison, 1, 2, false), 5, "before its free Assault");
+        assert_eq!(at(&garrison, 1, 2, true), 6, "after its free Assault");
+        let train = [
+            "train-done:havana",
+            "train-done:camaguey-province",
+            "train-civic-done",
+        ];
+        assert_eq!(at(&train, 1, 0, false), 1, "between paid spaces");
+        assert_eq!(at(&train, 2, 0, false), 2, "before the Civic Action");
+        // A Civic Action that had begun is one entry, listed before the Special Activity.
+        assert_eq!(
+            at(&train, 2, 0, true),
+            3,
+            "inside or after the Civic Action"
+        );
+        let assault = ["assault-record:havana", "assault-record:santiago"];
+        assert_eq!(at(&assault, 0, 0, false), 0, "before Assault pays");
+        assert_eq!(at(&assault, 1, 0, false), 1, "between its spaces");
+        assert_eq!(at(&assault, 2, 0, false), 2, "after its spaces");
+    }
+
     #[test]
     fn directorio_terror_without_resources_explains_funding() {
         let mut game = crate::Game::opening();

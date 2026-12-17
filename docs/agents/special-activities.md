@@ -35,4 +35,4 @@ Each step names the check that fails when it is skipped, or says that review alo
 ## Before review
 
 - **Instruction wording.** The parity invariant (step 2) covers explored states only. Read the wording yourself in phases the explorer prunes. `CODING_STANDARDS.md` holds the rule.
-- **Ended panel.** The panel after a settling Operation does not name its Special Activity (#656). Until that is fixed, state the gap in the PR.
+- **Ended panel.** The panel after a settling Operation lists its Special Activity where it committed among the Operation's steps (#656). A new Special Activity keeps its outcome in `government_activity::FinishedOperation` at Finish and words its `DONE` entry in `choice::activity_item`. Check: a route for it in `execution::tests::a_settling_government_operation_lists_its_steps_and_special_activity`.
