@@ -147,7 +147,7 @@ Tab cycles the authors, field, `proclamation:compose:return` and `proclamation:p
 
 Name these in a request's `"component"`. Families use `<…>` for the varying part.
 
-Before documenting what stands at the action choice's foot, read where it is decided, in `src/tabletop/choice.rs`. `panel` draws the foot and `panel_focusable` lists the panel's Tab stops, the foot included. Both ask `seat_cards::strip` first and `commit()` only when no strip stands there. `seat_cards::panel_strip` decides the strip's own controls.
+Before documenting what stands at the action choice's foot, read where it is decided. In `src/tabletop/choice.rs`, `panel` draws the foot and `panel_focusable` lists the panel's Tab stops. Where either reaches the foot, it consults `seat_cards::strip` before `commit()`. For the strip's own controls, `seat_cards::panel_strip` decides what is drawn and `seat_cards::strip_focusable` the Tab stop.
 
 | Component | Where | What it does |
 |---|---|---|
