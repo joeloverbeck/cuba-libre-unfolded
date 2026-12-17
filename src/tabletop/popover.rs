@@ -676,9 +676,14 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .transport
         .as_ref()
         .is_some_and(crate::TransportView::is_open);
+    let air_strike = view
+        .air_strike
+        .as_ref()
+        .is_some_and(crate::AirStrikeView::is_open);
     if !infiltrate
         && !subvert
         && !transport
+        && !air_strike
         && view
             .paid_rally
             .as_ref()
@@ -733,6 +738,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Subvert".into())
         } else if transport {
             (choice.label.clone(), "Transport".into())
+        } else if air_strike {
+            (choice.label.clone(), "Air Strike".into())
         } else if profit {
             // A holder row names the piece and who would own the Cash.
             let owner = holder(choice).map_or(String::new(), |row| {
@@ -810,6 +817,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         choice.label.clone()
                     }
+                } else if air_strike {
+                    choice.label.clone()
                 } else if profit || fangio_shaded {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {
@@ -1005,6 +1014,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         format!("{terrain} · Subvert · gains Resources")
     } else if transport {
         format!("{terrain} · Transport · 0 Resources")
+    } else if air_strike {
+        format!("{terrain} · Air Strike · 0 Resources")
     } else if profit {
         "Profit · who holds the Cash".to_owned()
     } else if fangio_shaded {

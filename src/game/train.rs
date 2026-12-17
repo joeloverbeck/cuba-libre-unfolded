@@ -875,7 +875,7 @@ impl Game {
         let mut after = self.clone();
         after.train = None;
         after.transfer = None;
-        if !after.record_with_transport(Operation::Train) {
+        if !after.record_with_special_activity(Operation::Train) {
             let kind = after.sequence.operation_without_activity(Operation::Train);
             after.sequence.record(FACTION, kind);
         }
@@ -1551,6 +1551,8 @@ impl Game {
 
         // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Train)
         steps.extend(self.transport_offer(limited, !train.paid.is_empty()));
+        // Air Strike never accompanies Train: listed disabled (R 4.1.1, 4.2.2)
+        steps.extend(self.air_strike_offer());
 
         // Resource transfer
         steps.push(self.offer(
@@ -1677,7 +1679,7 @@ impl Game {
             }
             self.train = None;
             self.transfer = None;
-            self.transport = None;
+            self.clear_government_activity();
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1691,7 +1693,7 @@ impl Game {
             if train.paid.is_empty() {
                 return Err("Pay for a Train space before finishing.".into());
             }
-            if !self.record_with_transport(Operation::Train) {
+            if !self.record_with_special_activity(Operation::Train) {
                 let kind = self.sequence.operation_without_activity(Operation::Train);
                 self.sequence.record(FACTION, kind);
             }

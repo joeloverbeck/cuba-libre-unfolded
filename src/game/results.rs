@@ -455,6 +455,7 @@ impl Game {
         items.extend(
             self.transport_commit_items(after, action)
                 .into_iter()
+                .chain(self.air_strike_commit_items(after, action))
                 .map(|item| item.text),
         );
         // Pieces placed: a kind whose number in a space grows, each face that grows.

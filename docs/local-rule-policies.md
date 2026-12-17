@@ -96,6 +96,8 @@ Spec [#542](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/542) thro
 
 [#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553) applies the same commitment boundary to Government's Transport before its accompanying Operation's first paid space (Train, Garrison, Sweep or Assault on card 17): opening Transport before payment waits until Government holds 1 space's (or Garrison's flat) US Alliance cost (`2`/`3`/`4`, with Resource transfer remedy when fundable), and committing Transport before payment closes Back, clears uncommitted Garrison/Sweep planned moves (keeping selected Sweep destinations), and reserves that cost in outgoing transfers until payment.
 
+[#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) applies the same boundary to Government's Air Strike before its accompanying Garrison, Sweep or Assault pays: opening Air Strike before payment waits until Government holds that cost (with the Resource transfer remedy when fundable), and committing it closes Back and reserves the cost in outgoing transfers until payment. Air Strike moves no cube, so uncommitted Garrison and Sweep move plans stand. Rechecked by `air_strike::tests::early_air_strike_commits_the_operation_and_reserves_its_cost`, `air_strike::tests::early_air_strike_keeps_an_uncommitted_sweep_plan` and `card_17_air_strike::garrison_with_an_early_air_strike_closes_a_casino_and_finishes`.
+
 ### Limited Garrison with zero cubes moved
 
 **Rules:** R 3.2.2 says of Garrison: "If a Limited Operation (2.3.5), all moving cubes must end on a single destination space. … Then, in each Economic Center (whether or not a cube just moved there), Activate 1 Guerrilla for each cube there. Then, if desired, Assault (3.2.4) in 1 Economic Center at no added cost. If a Limited Operation (2.3.5), the Assault must be in the destination Economic Center." The 2013 Errata (p. 1) and designer Volko Ruhnke (BGG #1039558) confirm that Limited Garrison still Activates in all Economic Centers with cubes, while restricting the free Assault to the single destination Economic Center; the rules do not state whether moving `0` cubes during a Limited Garrison selects any destination Economic Center.
@@ -234,7 +236,7 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other seven come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), and #553 (Transport quantity and mid-Sweep Phase-1 destinations), each cited in its entry. #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all ten as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other nine come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), and #554 (Air Strike's closed-Casino targets and Cash guard), each cited in its entry. #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all twelve as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
 ### Going back from Terror
 
@@ -363,6 +365,26 @@ Not examined on card 17: other transfer amounts between 1 and 14, the unshaded E
 **Narrowing and scope (`EVID-9`):** Affects only a player who wishes to commit Sweep without selecting a space in Phase 1, then Transport Troops into that unselected space and pay to add it as a new Sweep destination afterward. Selecting that space in Phase 1 before `sweep:commit` (even with `0` Troops initially present, since Sweep permits quiet zero-effect destinations) and then Transporting Troops into it during `Activating` or `Done` is fully supported. Rechecked by `card_17_transport::sweep_with_transport_early_and_mid_activating` (covering early Transport before Sweep and mid-Sweep Transport after Havana Activation reopening Oriente), `transport::tests::mid_sweep_activating_drops_depleted_origin_and_activates_destination`, and `transport::tests::sweep_moved_troops_into_city_can_transport_and_reenter_activating_in_another_selected_space` (rule fixture covering post-Sweep-move Transport from Camagüey City to Oriente).
 
 **Decided:** specified in the [#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553) Agent Brief after interactive triage grilling on 2026-12-16; no separate owner ruling comment is recorded on `#553`.
+
+### Air Strike offers no closed Casino as its only target
+
+**Rules:** R 4.2.2 lets Air Strike "remove or close 1 of its Bases" where the targeted faction has no Guerrillas in the space; R 1.4.5 says a closed Casino is unaffected by such effects, so striking it would change nothing. A player in the BoardGameGeek thread "How many airstrikes can the govt use in one turn?" (7 Aug 2019) quotes the Government aid: "Remove any 1 Active Guerrilla or Base (Bases last, including closing a Casino)."
+
+**Policy:** Air Strike offers a Syndicate Casino only while it is open. A space where Syndicate's only possible target is a closed Casino offers no Syndicate target, and a submission naming one is refused without mutation, like any other no-effect Special Activity (compare [Transport requires moving 1 to 3 Troops](#transport-requires-moving-1-to-3-troops)).
+
+**Narrowing and scope (`EVID-9`):** Excludes only a strike whose sole target is a closed Casino in a card-17 Garrison, Sweep or Assault; an open Casino in the same space stays a target. Rechecked by `air_strike::tests::a_base_is_exposed_only_when_its_own_faction_has_no_guerrilla_there` (Camagüey Province with a closed Casino alone offers no target and refuses `casino`) and `air_strike::tests::a_strike_removes_or_closes_one_piece_and_updates_control` (an open Casino closes). Both are in-memory fixtures: no played card-17 position was searched for a closed Casino standing alone, so whether real play reaches the excluded case is unproven.
+
+**Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief, and ratified by the owner with the activation terms, which list it ([activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646)); there is no ruling comment of its own.
+
+### Air Strike refuses a Cash-holding Guerrilla
+
+**Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." Government takes such Cash only by Seizure, a step of Assault's procedure (R 3.2.4); Air Strike (R 4.2.2) has none.
+
+**Policy:** Air Strike may not remove an Active Guerrilla when every Active Guerrilla of that faction in the space holds Cash; the row is listed disabled with its reason and a submission is refused without mutation. A non-holder beside a holder may still be struck. Voluntary Cash transfers on removal remain [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560)'s.
+
+**Narrowing and scope (`EVID-9`):** Defensive: no Cash was found on the map wherever the explored card-17 graph offers a playable Air Strike. That graph prunes branches other modules cover (transfers, other plans, Transport, Air Strike itself), so positions only those branches reach are unproven. Rechecked by `card_17_air_strike::no_cash_is_on_the_map_wherever_air_strike_is_playable` and `air_strike::tests::a_cash_holding_guerrilla_is_refused_but_a_non_holder_beside_it_is_not`.
+
+**Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief, and ratified by the owner with the activation terms, which list it ([activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646)); there is no ruling comment of its own.
 
 ## Adopted by an implementing agent, without a ticket or owner ruling
 

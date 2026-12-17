@@ -412,7 +412,8 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             | SpecialActivity::Assassinate
             | SpecialActivity::Infiltrate
             | SpecialActivity::Subvert
-            | SpecialActivity::Transport),
+            | SpecialActivity::Transport
+            | SpecialActivity::AirStrike),
         ) = kind.special_activity() =>
         {
             let carry = carry_forward(later_pass);

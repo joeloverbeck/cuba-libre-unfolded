@@ -392,6 +392,9 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     format!("{} → Neutral.", crate::game::support_level(*level)),
                 ],
             )),
+            Item::AirStrike { space, outcome } => {
+                Some(article("Air Strike", vec![outcome.sentence(space)]))
+            }
             Item::Transport {
                 origin,
                 destination,

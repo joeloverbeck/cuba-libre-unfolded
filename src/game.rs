@@ -37,6 +37,9 @@ mod titles;
 pub(crate) mod train;
 pub(crate) mod transport;
 pub use transport::{TransportOutcome, TransportPhaseView, TransportView};
+pub(crate) mod air_strike;
+pub use air_strike::{AirStrikeOutcome, AirStrikePhaseView, AirStrikeTarget, AirStrikeView};
+mod government_activity;
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
 /// (#552 retrospective: keeps UI dispatch from drifting onto invented string literals).
@@ -929,6 +932,9 @@ pub struct Game {
     /// Government's Transport in its open Train, Garrison, Sweep or Assault (R 4.2.1).
     #[serde(deserialize_with = "Option::deserialize")]
     transport: Option<transport::Transport>,
+    /// Government's Air Strike in its open Garrison, Sweep or Assault (R 4.2.2).
+    #[serde(deserialize_with = "Option::deserialize")]
+    air_strike: Option<air_strike::AirStrike>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
     construct: Option<construct::Construct>,
@@ -1402,6 +1408,9 @@ pub struct Observation {
     /// Government's Transport state while selecting or once committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport: Option<TransportView>,
+    /// Government's Air Strike state while selecting or once committed in an open Operation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub air_strike: Option<AirStrikeView>,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
     pub directorio_terror: Option<Vec<Resolved>>,
     #[serde(skip_serializing)]
@@ -2227,6 +2236,7 @@ impl Game {
             sweep: None,
             assault: None,
             transport: None,
+            air_strike: None,
             construct: None,
             the_twelve: None,
             fangio_shaded: None,
@@ -2548,6 +2558,15 @@ impl Game {
                 }
                 _ if self
                     .sequence
+                    .action_of(Faction::Government)
+                    .is_some_and(|kind| {
+                        kind.special_activity() == Some(SpecialActivity::AirStrike)
+                    }) =>
+                {
+                    "Government finished its Operation with Air Strike"
+                }
+                _ if self
+                    .sequence
                     .action_of(Faction::Directorio)
                     .is_some_and(|kind| {
                         kind.special_activity() == Some(SpecialActivity::Subvert)
@@ -2635,6 +2654,8 @@ impl Game {
                 Some("Subvert".into())
             } else if self.transported() {
                 Some("Transport".into())
+            } else if self.air_struck() {
+                Some("Air Strike".into())
             } else if self.profit_committed() {
                 Some("Profit".into())
             } else {
@@ -2655,6 +2676,7 @@ impl Game {
             active_operation: self.active_operation(),
             subvert_open: self.selecting_subvert(),
             transport: self.transport_view(),
+            air_strike: self.air_strike_view(),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
@@ -2709,6 +2731,7 @@ impl Game {
         if !self.selecting_infiltrate()
             && !self.selecting_subvert()
             && !self.selecting_transport()
+            && !self.selecting_air_strike()
             && rally.is_none()
             && choices.iter().all(|c| c.site.is_none())
         {
@@ -2727,6 +2750,8 @@ impl Game {
                     Some(self.subvert_reason(space))
                 } else if self.selecting_transport() {
                     Some(self.transport_reason(space))
+                } else if self.selecting_air_strike() {
+                    Some(self.air_strike_reason(space))
                 } else if self.directorio_terror.is_some() {
                     self.directorio_terror_reason(space, &here)
                 } else if let Some(rally) = rally {
@@ -3105,6 +3130,7 @@ impl Game {
                 || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
                 || subvert::resolves(action)
                 || transport::resolves(action)
+                || air_strike::resolves(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
             {
@@ -3367,6 +3393,7 @@ impl Game {
             || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
             || subvert::resolves(action)
             || transport::resolves(action)
+            || air_strike::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
             || matches!(
@@ -3496,8 +3523,10 @@ impl Game {
             } else if after.march.as_ref().is_some_and(|march| !march.has_moved()) {
                 notes.push("Directorio still owes a March destination (R 4.1).");
             }
-        } else if after.transported() && !self.transported() {
-            if let Some(owed) = after.transport_owed_note() {
+        } else if after.government_special_activity().is_some()
+            && self.government_special_activity().is_none()
+        {
+            if let Some(owed) = after.government_activity_owed_note() {
                 notes.push(owed);
             }
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
@@ -5222,6 +5251,9 @@ impl Game {
         if self.selecting_transport() {
             return self.transport_choices();
         }
+        if self.selecting_air_strike() {
+            return self.air_strike_choices();
+        }
         if self.train_open() {
             return self.train_choices();
         }
@@ -5536,12 +5568,16 @@ impl Game {
                     "Transport may accompany any Government Operation (R 4.2.1).",
                 )
             },
-            activity(
-                "government:air-strike",
-                "Air Strike · Special Activity",
-                "R 4.1, 4.2.2",
-                "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
-            ),
+            if self.current_card == 17 {
+                self.government_air_strike_preview()
+            } else {
+                activity(
+                    "government:air-strike",
+                    "Air Strike · Special Activity",
+                    "R 4.1, 4.2.2",
+                    "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
+                )
+            },
             activity(
                 "government:reprisal",
                 "Reprisal · Special Activity",
@@ -5566,6 +5602,24 @@ impl Game {
         choice
             .remedies
             .push("Choose Train, Garrison, Sweep or Assault".into());
+        choice
+    }
+
+    /// Air Strike at Government's card-17 action choice: chosen from within Garrison,
+    /// Sweep or Assault (R 4.1, 4.2.2).
+    fn government_air_strike_preview(&self) -> Choice {
+        let mut choice = self.offer(
+            "government:air-strike",
+            "Air Strike · Special Activity",
+            false,
+            "R 4.1, 4.2.2",
+            Said::colon(
+                "choose Garrison, Sweep or Assault, then Air Strike before, during or after it to remove 1 Active Guerrilla, or an exposed Base or open Casino, in 1 Province or economic center.",
+            ),
+        );
+        choice
+            .remedies
+            .push("Choose Garrison, Sweep or Assault".into());
         choice
     }
 
@@ -6614,6 +6668,7 @@ impl Game {
                     self.march = None;
                     self.assault = None;
                     self.transport = None;
+                    self.air_strike = None;
                     self.construct = None;
                     self.transfer = None;
                     self.removal = None;
@@ -6690,6 +6745,11 @@ impl Game {
             }
             _ if self.selecting_transport() && transport::resolves(action) => {
                 self.apply_transport_move(action)?;
+            }
+            air_strike::OPEN => self.apply_air_strike_open()?,
+            air_strike::CANCEL => self.apply_air_strike_cancel()?,
+            _ if self.selecting_air_strike() && air_strike::resolves(action) => {
+                self.apply_air_strike(action)?;
             }
             paid_rally::FINISH => {
                 let open_launder = self

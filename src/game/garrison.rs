@@ -373,14 +373,17 @@ impl Game {
         self.garrison = Some(garrison);
     }
 
-    pub(super) fn update_garrison_after_transport(&mut self) {
+    pub(super) fn update_garrison_after_activity(&mut self, moved_troops: bool) {
         let Some(mut garrison) = self.garrison.take() else {
             return;
         };
         if garrison.paid.is_none() {
-            // Early Transport commits Garrison and clears stale uncommitted move plans.
-            garrison.moves.clear();
-            garrison.phase = GarrisonPhase::PlanningOrigin;
+            // An early Special Activity commits Garrison. Transport also clears the
+            // uncommitted move plans its Troop move made stale; Air Strike moves no cube.
+            if moved_troops {
+                garrison.moves.clear();
+                garrison.phase = GarrisonPhase::PlanningOrigin;
+            }
             garrison.side_effect_committed = true;
         } else if let GarrisonPhase::Activating {
             ref mut pending_ecs,
@@ -420,7 +423,7 @@ impl Game {
         let mut after = self.clone();
         after.garrison = None;
         after.transfer = None;
-        if !after.record_with_transport(Operation::Garrison) {
+        if !after.record_with_special_activity(Operation::Garrison) {
             let kind = after
                 .sequence
                 .operation_without_activity(Operation::Garrison);
@@ -850,6 +853,8 @@ impl Game {
 
         // Transport Special Activity (R 4.1, 4.2.1; before, during, or after Garrison)
         choices.extend(self.transport_offer(limited, garrison.paid.is_some()));
+        // Air Strike Special Activity (R 4.1, 4.2.2; before, during, or after Garrison)
+        choices.extend(self.air_strike_offer());
 
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(
@@ -944,12 +949,7 @@ impl Game {
                 summary.push("Decline optional Assault".into());
             }
         }
-        if let Some(t) = self.transport_outcome() {
-            summary.push(t.summary(
-                &self.space_named(&t.origin).name,
-                &self.space_named(&t.destination).name,
-            ));
-        }
+        summary.extend(self.government_activity_summary());
         self.offer(
             FINISH,
             "Finish Garrison",
@@ -1158,7 +1158,7 @@ impl Game {
             }
             self.garrison = None;
             self.transfer = None;
-            self.transport = None;
+            self.clear_government_activity();
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1175,7 +1175,7 @@ impl Game {
             ) {
                 return Err("Finish Garrison is not available in this phase.".into());
             }
-            if !self.record_with_transport(Operation::Garrison) {
+            if !self.record_with_special_activity(Operation::Garrison) {
                 let kind = self
                     .sequence
                     .operation_without_activity(Operation::Garrison);
