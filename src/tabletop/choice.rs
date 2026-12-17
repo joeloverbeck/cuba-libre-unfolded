@@ -1385,6 +1385,35 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "Choose a Province or economic center on the map, then the piece to strike.".into(),
         );
     }
+    if let Some(reprisal) = &view.reprisal {
+        match reprisal.phase {
+            crate::ReprisalPhaseView::SelectingSpace => {
+                return PanelText::instructed(
+                    "reprisal-map-line",
+                    "Choose a Government-controlled Province or City on the map.".into(),
+                );
+            }
+            crate::ReprisalPhaseView::Relocating => {
+                let space = reprisal
+                    .space
+                    .as_deref()
+                    .and_then(|id| {
+                        view.spaces
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.as_str())
+                    })
+                    .unwrap_or("the chosen space");
+                return PanelText::instructed(
+                    "reprisal-map-line",
+                    format!(
+                        "Reprisal in {space}: choose an adjacent space on the map, then the Guerrilla to move there."
+                    ),
+                );
+            }
+            crate::ReprisalPhaseView::Used => {}
+        }
+    }
     if let Some(garrison) = &view.garrison
         && view.removal.is_none()
         && view.transfer.is_none()
@@ -2560,6 +2589,10 @@ pub(super) fn panel_subtitle(
             .air_strike
             .as_ref()
             .is_some_and(crate::AirStrikeView::is_open)
+        || view
+            .reprisal
+            .as_ref()
+            .is_some_and(crate::ReprisalView::is_open)
     {
         return "Special Activity · 0 Resources".into();
     }
@@ -2855,22 +2888,40 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
-/// The committed Transport (#553) or Air Strike (#554) `DONE` entry shared by
-/// Government's open Operation panels and Finish briefings.
+/// The committed Transport (#553), Air Strike (#554) or Reprisal (#555) `DONE` entry
+/// shared by Government's open Operation panels and Finish briefings.
 pub(super) fn special_activity_done_item(view: &Observation) -> Option<(String, String)> {
     activity_item(
         view,
         view.transport.as_ref().and_then(|t| t.outcome.as_ref()),
         view.air_strike.as_ref().and_then(|a| a.outcome.as_ref()),
+        view.reprisal.as_ref().and_then(|r| r.outcome.as_ref()),
     )
 }
 
-/// The `DONE` entry of a committed Transport or Air Strike.
+/// The `DONE` entry of a committed Transport, Air Strike or Reprisal.
 fn activity_item(
     view: &Observation,
     transport: Option<&crate::TransportOutcome>,
     air_strike: Option<&crate::AirStrikeOutcome>,
+    reprisal: Option<&crate::ReprisalOutcome>,
 ) -> Option<(String, String)> {
+    let name = |id: &str| {
+        view.spaces
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.name.as_str())
+    };
+    if let Some(outcome) = reprisal {
+        let destination = match &outcome.relocated {
+            Some(moved) => Some(name(&moved.destination)?),
+            None => None,
+        };
+        return Some((
+            "reprisal-done".into(),
+            outcome.summary(name(&outcome.space)?, destination),
+        ));
+    }
     if let Some(strike) = air_strike {
         let space = view.spaces.iter().find(|s| s.id == strike.space)?;
         return Some(("air-strike-done".into(), strike.summary(&space.name)));
@@ -2951,6 +3002,7 @@ pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String
         view,
         finished.transport.as_ref(),
         finished.air_strike.as_ref(),
+        finished.reprisal.as_ref(),
     ) {
         let at = finished
             .activity_after
@@ -3129,6 +3181,13 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         .is_some_and(crate::AirStrikeView::is_open)
     {
         return "Government · Air Strike".into();
+    }
+    if view
+        .reprisal
+        .as_ref()
+        .is_some_and(crate::ReprisalView::is_open)
+    {
+        return "Government · Reprisal".into();
     }
     if let Some(march) = &view.march {
         let faction = march.faction();
@@ -3323,9 +3382,9 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
             crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE => {
                 (!choice.supported).then_some("NEED FUNDS")
             }
-            crate::game::transport::OPEN | crate::game::air_strike::OPEN => {
-                special_activity_disabled_pill(choice)
-            }
+            crate::game::transport::OPEN
+            | crate::game::air_strike::OPEN
+            | crate::game::reprisal::OPEN => special_activity_disabled_pill(choice),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3345,9 +3404,9 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
                 }
             }
             crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
-            crate::game::transport::OPEN | crate::game::air_strike::OPEN => {
-                special_activity_disabled_pill(choice)
-            }
+            crate::game::transport::OPEN
+            | crate::game::air_strike::OPEN
+            | crate::game::reprisal::OPEN => special_activity_disabled_pill(choice),
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3371,7 +3430,10 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         };
         let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
             Some("WITH ATTACK")
-        } else if act == crate::game::transport::OPEN || act == crate::game::air_strike::OPEN {
+        } else if act == crate::game::transport::OPEN
+            || act == crate::game::air_strike::OPEN
+            || act == crate::game::reprisal::OPEN
+        {
             special_activity_disabled_pill(choice)
         } else {
             (!choice.supported).then_some("INSPECT")
@@ -3389,7 +3451,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
     }
 }
 
-/// Status pill for a disabled `transport` or `air-strike` row inside an open Government
+/// Status pill for a disabled `transport`, `air-strike` or `reprisal` row inside an open Government
 /// Operation.
 fn special_activity_disabled_pill(choice: &Choice) -> Option<&'static str> {
     (!choice.supported).then_some(if choice.remedies.is_empty() {

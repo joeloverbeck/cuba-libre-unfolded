@@ -1,6 +1,6 @@
 # Adding a Government Special Activity
 
-Read this before making a Government Special Activity playable inside its card-17 Operations. Transport (#553) and Air Strike (#554) went through these steps.
+Read this before making a Government Special Activity playable inside its card-17 Operations. Transport (#553), Air Strike (#554) and Reprisal (#555) went through these steps.
 
 Each step names the check that fails when it is skipped, or says that review alone catches it. A step is done when its check passes. Several failures show up only in a full `--test integration` run, so run that after wiring and work through each family it reports.
 
@@ -10,7 +10,7 @@ Each step names the check that fails when it is skipped, or says that review alo
 2. **Registry.** Set the activity's `open` in `government_activity::SPECIAL_ACTIVITIES`; the panel's instructions read it from there, and so does the commit button's label when an unavailable opener or menu row is selected (its remedy, "<name> is unavailable", or "Choose an Operation first"). The disabled pill does not: step 8 adds its match arms. Check: the parity invariant in `choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states` (`src/tabletop/discovery.rs`). It fails when an opener labelled with a listed name has an action other than that entry's `open` (such as one left at `None`), when a Government `· Special Activity` menu row is not listed, when an offered activity goes unnamed in the instruction, and when a listed playable activity is never offered in an explored state.
 3. **Shared phases.** `src/game/government_activity.rs` decides when a Special Activity row belongs on an Operation's step list, where Limited and paid are classified, and how the record is kept. Its after-commit hook updates the open Operation. Extend `government_activity_phase` and the clears there. In each Operation that takes the activity (`train.rs`, `garrison.rs`, `sweep.rs`, `assault.rs`), add its offer line beside `transport_offer`. Checks: the activity's unit tests, and `transport::tests::every_government_operation_phase_offering_finish_also_offers_transport`.
 4. **Record.** Add a `SpecialActivity` variant (`src/game/sequence.rs`) with its name. The Operation's Finish records Operation + Special Activity through `record_with_special_activity`. Checks: the compiler, for exhaustive matches such as `SpecialActivity::name`; and the activity's integration route, which asserts the recorded box. `card_17_detail` in `src/tabletop/eligibility.rs` lists the variants in a guarded arm with a `_` fallback, so a missing one compiles and takes the fallback wording: only review catches it.
-5. **Save format.** Persisting a new `Game` field changes the save shape. Bump `FORMAT` in `src/save.rs`, and get the owner's decision at activation (implement skill, "Activation"). In `tests/integration/persistence.rs`, add the field and its types to the shape lists. The type-shape list is sorted by each shape's signature, which begins with its file path, so a new shape goes where its signature sorts. Then add a refusal test for the old format that leaves the save and its `.previous` byte for byte. Check: `persistence::save_format_matches_*`.
+5. **Save format.** Persisting a new `Game` field changes the save shape. Bump `FORMAT` in `src/save.rs`, and get the owner's decision at activation (implement skill, "Activation"). In `tests/integration/persistence.rs`, add the field and its types to the shape lists. The type-shape list is sorted by each shape's signature, which begins with its file path, so a new shape goes where its signature sorts. Then add a refusal test for the old format that leaves the save and its `.previous` byte for byte. The earlier card-17 modules' refusal tests quote "this build reads format N", so update each to the new number (`grep -rn 'this build reads format' tests`). Add the format bullet to `docs/agents/saves.md` now: `persistence::save_format_matches_the_serialized_payload_and_game_fields` fails until it names the new format. Check: `persistence::save_format_matches_*`.
 6. **Menu row.** Replace the `activity(...)` inspection row in `src/game.rs` with a card-17 preview whose remedy is "Choose <Operations>", and add the remedy's performance to `tests/integration/honest_hints.rs`. Check: `honest_hints::every_named_remedy_makes_its_choice_available`.
 7. **Commit preview.** Add the activity's `ON COMMIT` items to the chain in `src/game/results.rs`, as `transport_commit_items` and `air_strike_commit_items` are. Check: the activity's integration route asserts its commit row carries a preview, as `card_17_air_strike::sweep_exposes_a_guerrilla_and_air_strike_removes_it` does.
 
@@ -19,18 +19,18 @@ Each step names the check that fails when it is skipped, or says that review alo
 8. **Panel.** In `src/tabletop/choice.rs`, cover the title, the subtitle, the map line, the disabled pill (`special_activity_disabled_pill`) and the done item (`special_activity_done_item`, `<activity>-done`). In `popover.rs`, cover the head kind and the button. In `briefing.rs`, add the label. Checks: the tabletop discovery invariants (layout and parity); the done item and popover wording are checked only by the native regression's assertions and by review of its 3840×2160 captures.
 9. **Reports.** `src/reports.rs` gets a snapshot field and an `Item`, and `src/reports/words.rs` the sentence. Check: the independent reader in `tests/integration/reports.rs`, which must parse the new action and its title.
 10. **Explorer.** In `tests/support/explore.rs`, prune the opener as `transport` and `air-strike` are pruned, and map its `government:` menu row. In `tests/integration/previews.rs`, decide which steps count as effects, and keep its search narrow. Check: the integration explorers' bounds, which a missing prune exceeds.
-11. **Seat tests.** `tests/integration/seat_reference.rs` needs a pattern for each new choice shape, using the faction slugs from `Faction::slug` (`26july`, not `m26`), and a route that reaches it. `tests/integration/seat_briefs.rs` maps the row once it is playable. Check: those two test modules.
+11. **Seat tests.** `tests/integration/seat_reference.rs` needs a pattern for each new choice shape, using the faction slugs from `Faction::slug` (`26july`, not `m26`), and a route that reaches it. `tests/integration/seat_briefs.rs` maps the row once it is playable, and its `RULES` table then gives the played wording in place of `NOT`. A new `Observation` field needs its row in `docs/agents/seat.md`'s Observation fields table, which `seat_reference::the_seat_reference_lists_every_observation_field` compares with the serialized keys. Check: those two test modules.
 12. **Test registration.** Register the new integration module in `tests/integration/main.rs` and the native one in `tests/native.rs`. An unregistered module compiles nothing and runs nothing, and no check reports that: confirm its tests appear in the run's output.
 
 ## Documents
 
-13. **Fact homes** (root `CLAUDE.md`, "Documenting a change"). Only review checks these, except the native catalogue:
-    - `docs/agents/seat.md`: choice ids, panel part names, and the Operation rows that say which Special Activities record Operation + Special Activity;
-    - `docs/agents/saves.md`: the format bullet;
+13. **Fact homes** (root `CLAUDE.md`, "Documenting a change"). Review checks these, except where an entry names its check:
+    - `docs/agents/seat.md`: choice ids (the Choices table is checked by step 11's seat test), panel part names, and the Operation rows that say which Special Activities record Operation + Special Activity;
+    - `docs/agents/saves.md`: the format bullet (checked; step 5);
     - `docs/playing.md`: how to play it, including each Operation's "with or without …" wording;
-    - `docs/local-rule-policies.md`: any narrowing, with its `EVID-9` recheck;
+    - `docs/local-rule-policies.md`: any narrowing, with its `EVID-9` recheck (`scripts/check-rule-policies` resolves the cited test paths);
     - `GLOSSARY.md`: any new domain term (`scripts/check-glossary` scans for its `_Avoid_` terms);
-    - `docs/agents/native-catalogue.md`: each new native regression, which `scripts/check` requires.
+    - `docs/agents/native-catalogue.md`: each new native regression (checked by `scripts/check`).
 
 ## Before review
 

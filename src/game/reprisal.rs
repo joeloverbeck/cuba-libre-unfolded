@@ -142,6 +142,21 @@ fn relocation_action(destination: &Space, faction: Faction, state: State) -> Str
     )
 }
 
+/// What a relocation from `origin` does with Cash (R 4.5.2): empty where no Guerrilla of
+/// that faction and face holds any.
+fn cash_words(origin: &Space, faction: Faction, state: State) -> String {
+    let piece = (faction, Kind::Guerrilla, state);
+    let holders = origin.cash.iter().filter(|h| h.piece() == piece).count();
+    if holders == 0 {
+        String::new()
+    } else if holders < usize::from(total_of(&origin.pieces, piece)) {
+        " One holding no Cash moves (R 4.5.2; local policy, #555).".to_owned()
+    } else {
+        " Every one there holds Cash, so it carries its Cash (R 4.5.2; local policy, #555)."
+            .to_owned()
+    }
+}
+
 fn face_word(state: State) -> &'static str {
     match state {
         State::Active => "Active",
@@ -423,13 +438,14 @@ impl Game {
                             true,
                             RULE,
                             format!(
-                                "{} Relocate 1 {} {} Guerrilla from {} to {}; it stays {}. Control updates in both spaces (R 4.2.3, 1.7).",
+                                "{} Relocate 1 {} {} Guerrilla from {} to {}; it stays {}.{} Control updates in both spaces (R 4.2.3, 1.7).",
                                 self.reprisal_effect_words(origin),
                                 face_word(state),
                                 faction.name(),
                                 origin.name,
                                 destination.name,
-                                face_word(state)
+                                face_word(state),
+                                cash_words(origin, faction, state)
                             ),
                         )
                         .at(&destination.id, true),
@@ -591,6 +607,18 @@ impl Game {
     }
 
     pub(super) fn apply_reprisal_open(&mut self) -> Result<(), String> {
+        if !self.government_activity_phase() {
+            return Err("Reprisal is not available in this state (R 4.1, 4.2.3).".into());
+        }
+        if let Some((_, why)) = self.reprisal_refusal() {
+            return Err(why);
+        }
+        if !self.government_operation_paid() && self.resources[FACTION.index()] < self.coin_cost() {
+            return Err(format!(
+                "Government needs {} for its accompanying Operation before committing an early Reprisal (R 4.1, 6.3.1; local policy, #555).",
+                resources(self.coin_cost())
+            ));
+        }
         self.reprisal = Some(Reprisal::SelectingSpace);
         Ok(())
     }
@@ -1192,12 +1220,20 @@ mod tests {
                     State::Underground
                 )]
             );
-            game.apply(&relocate(
-                "la-habana",
-                Faction::Directorio,
-                State::Underground,
-            ))
-            .unwrap();
+            let move_to = relocate("la-habana", Faction::Directorio, State::Underground);
+            let told = game
+                .choices()
+                .into_iter()
+                .find(|c| c.action() == move_to)
+                .unwrap()
+                .explanation;
+            let words = if carried == 0 {
+                "One holding no Cash moves (R 4.5.2; local policy, #555)."
+            } else {
+                "Every one there holds Cash, so it carries its Cash (R 4.5.2; local policy, #555)."
+            };
+            assert!(told.contains(words), "{told}");
+            game.apply(&move_to).unwrap();
             let havana = space(&game, "havana");
             assert_eq!((havana.terror, havana.support), (1, 2));
             assert_eq!(havana.held_cash(), holders - carried, "{holders} holders");

@@ -3427,7 +3427,7 @@ mod tests {
             "end-terror",
             "directorio:pass",
         ];
-        const SA: [&str; 2] = ["transport-done", "air-strike-done"];
+        const SA: [&str; 3] = ["transport-done", "air-strike-done", "reprisal-done"];
         let open_done = |view: &Observation| -> Vec<Named> {
             let text = choice::panel_lines(view);
             text.lists
@@ -3443,7 +3443,7 @@ mod tests {
         };
         // Each route after the shaded Event, its Finish, and the index the Special
         // Activity takes among the Operation's DONE items, if one is used.
-        let routes: [(&str, &[&str], &str, Option<usize>); 11] = [
+        let routes: [(&str, &[&str], &str, Option<usize>); 14] = [
             (
                 "Train with Transport between its paid spaces",
                 &[
@@ -3496,6 +3496,30 @@ mod tests {
                     "transport:move:sierra-maestra:2",
                 ],
                 "garrison:finish",
+                Some(usize::MAX),
+            ),
+            (
+                "Garrison with Reprisal before its moves",
+                &[
+                    "government:garrison",
+                    "reprisal",
+                    "reprisal:space:santiago",
+                    "reprisal:move:sierra-maestra:26july:active",
+                    "garrison:commit-moves",
+                ],
+                "garrison:finish",
+                Some(0),
+            ),
+            (
+                "Sweep with Reprisal after it pays",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:santiago",
+                    "sweep:commit",
+                    "reprisal",
+                    "reprisal:here:las-villas",
+                ],
+                "sweep:finish",
                 Some(usize::MAX),
             ),
             (
@@ -3561,6 +3585,17 @@ mod tests {
                     "assault:santiago:26july",
                     "air-strike",
                     "air-strike:strike:oriente:26july:guerrilla",
+                ],
+                "end-assault",
+                Some(1),
+            ),
+            (
+                "Assault with Reprisal after its first space",
+                &[
+                    "government:assault",
+                    "assault:santiago:26july",
+                    "reprisal",
+                    "reprisal:here:las-villas",
                 ],
                 "end-assault",
                 Some(1),

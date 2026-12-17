@@ -420,7 +420,12 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 "Garrison, Sweep or Assault",
                 "on card 17 as 1st Eligible or 2nd Eligible after an Event",
             ),
-            ("Reprisal", "R 4.2.3", "Garrison, Sweep or Assault", NOT),
+            (
+                "Reprisal",
+                "R 4.2.3",
+                "Garrison, Sweep or Assault",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event",
+            ),
         ],
     ),
     (
@@ -637,6 +642,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             "subvert" => vec![(choice.owner, "Subvert")],
             "transport" => vec![(choice.owner, "Transport")],
             "air-strike" => vec![(choice.owner, "Air Strike")],
+            "reprisal" => vec![(choice.owner, "Reprisal")],
             "rally" => vec![(choice.owner, "Rally")],
             "assault" => vec![(choice.owner, "Assault")],
             "construct" => vec![(choice.owner, "Construct")],

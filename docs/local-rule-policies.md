@@ -98,6 +98,8 @@ Spec [#542](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/542) thro
 
 [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) applies the same boundary to Government's Air Strike before its accompanying Garrison, Sweep or Assault pays: opening Air Strike before payment waits until Government holds that cost (with the Resource transfer remedy when fundable), and committing it closes Back and reserves the cost in outgoing transfers until payment. Air Strike moves no cube, so uncommitted Garrison and Sweep move plans stand. Rechecked by `air_strike::tests::early_air_strike_commits_the_operation_and_reserves_its_cost`, `air_strike::tests::early_air_strike_keeps_an_uncommitted_sweep_plan` and `card_17_air_strike::garrison_with_an_early_air_strike_closes_a_casino_and_finishes`.
 
+[#555](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/555) applies the same boundary to Government's Reprisal before its accompanying Garrison, Sweep or Assault pays: opening Reprisal before payment waits until Government holds that cost (with the Resource transfer remedy when fundable), and committing it closes Back and reserves the cost in outgoing transfers until payment. Choosing a space with Guerrillas commits nothing until the relocation. Reprisal moves no cube, so uncommitted Garrison and Sweep move plans stand. Rechecked by `reprisal::tests::early_reprisal_commits_the_operation_and_reserves_its_cost` and `card_17_reprisal::garrison_with_an_early_reprisal_relocates_from_santiago_and_finishes`.
+
 ### Limited Garrison with zero cubes moved
 
 **Rules:** R 3.2.2 says of Garrison: "If a Limited Operation (2.3.5), all moving cubes must end on a single destination space. … Then, in each Economic Center (whether or not a cube just moved there), Activate 1 Guerrilla for each cube there. Then, if desired, Assault (3.2.4) in 1 Economic Center at no added cost. If a Limited Operation (2.3.5), the Assault must be in the destination Economic Center." The 2013 Errata (p. 1) and designer Volko Ruhnke (BGG #1039558) confirm that Limited Garrison still Activates in all Economic Centers with cubes, while restricting the free Assault to the single destination Economic Center; the rules do not state whether moving `0` cubes during a Limited Garrison selects any destination Economic Center.
@@ -236,7 +238,9 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other nine come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), and #554 (Air Strike's closed-Casino targets and Cash guard), each cited in its entry. #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all twelve as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other eleven come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla, and which relocated Guerrilla carries Cash), each cited in its entry.
+
+#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all fourteen as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
 ### Going back from Terror
 
@@ -385,6 +389,26 @@ Not examined on card 17: other transfer amounts between 1 and 14, the unshaded E
 **Narrowing and scope (`EVID-9`):** Defensive: no Cash was found on the map wherever the explored card-17 graph offers a playable Air Strike. That graph prunes branches other modules cover (transfers, other plans, Transport, Air Strike itself), so positions only those branches reach are unproven. Rechecked by `card_17_air_strike::no_cash_is_on_the_map_wherever_air_strike_is_playable` and `air_strike::tests::a_cash_holding_guerrilla_is_refused_but_a_non_holder_beside_it_is_not`.
 
 **Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief, and ratified by the owner with the activation terms, which list it ([activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646)); there is no ruling comment of its own.
+
+### Reprisal without a Guerrilla there
+
+**Rules:** R 4.2.3: "Reprisals may only accompany Garrison, Sweep, or Assault (3.2.2-.4) and occur in 1 Govt-Controlled space (1.7). PROCEDURE: Place a Terror marker in the selected space. Shift Opposition (if any) 1 level toward Neutral. Relocate 1 Guerrilla from there to an adjacent space." The selection condition names only Government Control; the procedure does not say what happens when no Guerrilla is there. Niko, answering Trevor Short's "Government Reprisal Questions" on BoardGameGeek (15 Oct): "A guerilla is not listed as a requirement for selecting the space, so it isn't one. But if one is there you must relocate it. Generally, do as much as you can and skip the rest." Niko is not a developer.
+
+**Policy:** Reprisal may select any Government-Controlled Province or City, with or without Guerrillas. Where none is there it places the marker and shifts, and relocates nothing (`reprisal:here:<space>`). Where one is there the relocation is mandatory: Reprisal commits only with a Guerrilla moved to an adjacent space, and `reprisal:here:<space>` is refused. Economic Centers are never Controlled (R 1.7), so they never qualify. When all 20 markers are on the map, Reprisal still shifts and relocates and places no marker: Oerjan Ariander (developer), "Terror vs Rally and March", 28 Jul 2020: "You can still use Terror or Reprisal actions to shift a space even if there is no more Terror marker left to place." The app cites that as a developer clarification, not as this local policy.
+
+**Narrowing and scope (`EVID-9`):** Widens the selection, and narrows nothing the rules allow in a space with Guerrillas. Rechecked by `reprisal::tests::a_space_without_guerrillas_takes_the_marker_and_the_shift_only`, `reprisal::tests::an_empty_marker_supply_still_shifts` and `card_17_reprisal::sweep_into_sierra_maestra_and_reprisal_without_a_guerrilla`.
+
+**Decided:** specified in the [#555](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/555) Agent Brief; the owner's ratification is requested with the delivery's playtest.
+
+### Which relocated Guerrilla carries Cash
+
+**Rules:** R 4.2.3 relocates "1 Guerrilla" and R 4.5.2 says Cash markers "move with it" when the piece holding them moves. The rules do not say which Guerrilla of a faction and face moves when some hold Cash and some do not.
+
+**Policy:** The player chooses the Guerrilla's faction, face and destination. Of those, one holding no Cash moves while one is there; only when every such Guerrilla holds Cash does one holder move, with its Cash. Directorio Terror's flips choose their holders the same way.
+
+**Narrowing and scope (`EVID-9`):** Narrows a relocation from a space where holders and non-holders of the same faction and face stand together: the player cannot move a holder there. Defensive: no Cash was found on the map wherever the explored card-17 graph offers a playable Reprisal. That graph prunes branches other modules cover (transfers, other plans, Transport, Air Strike, Reprisal itself), so positions only those branches reach are unproven. Rechecked by `card_17_reprisal::no_cash_is_on_the_map_wherever_reprisal_is_playable` and `reprisal::tests::a_relocated_guerrilla_carries_its_cash_only_when_every_one_holds_cash`.
+
+**Decided:** adopted by the agent implementing [#555](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/555) to complete its Agent Brief's Cash rule; the owner's ratification is requested with the delivery's playtest.
 
 ## Adopted by an implementing agent, without a ticket or owner ruling
 
