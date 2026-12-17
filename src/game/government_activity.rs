@@ -311,7 +311,8 @@ impl Game {
             Operation::Train => self.train.clone().map(FinishedSteps::Train),
             Operation::Garrison => self.garrison.clone().map(FinishedSteps::Garrison),
             Operation::Sweep => self.sweep.clone().map(FinishedSteps::Sweep),
-            _ => Some(FinishedSteps::Assault),
+            Operation::Assault => Some(FinishedSteps::Assault),
+            _ => None,
         };
         self.finished_operation = steps.map(|steps| FinishedOperation {
             steps,

@@ -3409,8 +3409,6 @@ mod tests {
         assert_eq!(ended.faction, Faction::Directorio);
     }
 
-    /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
-    /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, named
     /// #656: the ended panel after a settling card-17 Government Operation lists every DONE
     /// item its open panel listed just before Finish, under the same parts and words: the
     /// Operation's steps in the order they committed, with its Transport or Air Strike where
@@ -3419,6 +3417,16 @@ mod tests {
     #[test]
     fn a_settling_government_operation_lists_its_steps_and_special_activity() {
         const EVENT: [&str; 3] = ["event:shaded", "resolve-shaded", "directorio:pass"];
+        // 26July's Terror records Operation Only, so Government's Operation is Limited.
+        const LIMITED: [&str; 7] = [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+            "directorio:pass",
+        ];
         const SA: [&str; 2] = ["transport-done", "air-strike-done"];
         let open_done = |view: &Observation| -> Vec<Named> {
             let text = choice::panel_lines(view);
@@ -3570,16 +3578,56 @@ mod tests {
                 Some(0),
             ),
         ];
-        for (route, actions, finish, activity_at) in routes {
+        // Limited Train, Garrison and Sweep take no Special Activity (R 2.3.5).
+        let limited: [(&str, &[&str], &str); 3] = [
+            (
+                "Limited Train",
+                &[
+                    "government:train",
+                    "train:select:havana",
+                    "train:place:troops:add",
+                    "train:place:troops:add",
+                    "train:place:confirm",
+                ],
+                "train:finish",
+            ),
+            (
+                "Limited Garrison",
+                &["government:garrison", "garrison:commit-moves"],
+                "garrison:finish",
+            ),
+            (
+                "Limited Sweep",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:santiago",
+                    "sweep:commit",
+                    "sweep:activate:santiago:m26=2",
+                ],
+                "sweep:finish",
+            ),
+        ];
+        let routes = routes
+            .into_iter()
+            .map(|(route, actions, finish, at)| (route, &EVENT[..], actions, finish, at))
+            .chain(
+                limited
+                    .into_iter()
+                    .map(|(route, actions, finish)| (route, &LIMITED[..], actions, finish, None)),
+            );
+        for (route, prefix, actions, finish, activity_at) in routes {
             let mut game = Game::opening();
-            for action in EVENT.iter().chain(actions) {
+            for action in prefix.iter().chain(actions) {
                 let view = game.observe();
                 game.submit(
                     view.owner,
                     view.revision,
                     &format!("{}:{action}", view.revision),
                 )
-                .unwrap_or_else(|e| panic!("{route}: {action}: {e}"));
+                .unwrap_or_else(|e| {
+                    let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
+                    panic!("{route}: {action}: {e}; offered {offered:?}")
+                });
             }
             let open = open_done(&game.observe());
             let view = game.observe();
@@ -3632,9 +3680,23 @@ mod tests {
             let view = game.observe();
             assert_eq!(view.current_card, 18, "{route}");
             assert_eq!(view.finished_operation, None, "{route}");
+            // Neither card 18's ended panel nor its decision panel lists any of them.
+            let drawn: Vec<String> = ending(&view)
+                .map(|ended| ended.column.lists)
+                .into_iter()
+                .chain([choice::panel_lines(&view).lists])
+                .flatten()
+                .flat_map(|list| list.items)
+                .map(|item| item.name)
+                .collect();
+            for (part, _) in listed {
+                assert!(!drawn.contains(part), "{route}: card 18 lists {part}");
+            }
         }
     }
 
+    /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
+    /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, named
     /// Limited in the heading (repair C of #521), and an ordinary Assault in the Operation +
     /// Special Activity box after the Event.
     #[test]

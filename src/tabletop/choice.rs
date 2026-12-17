@@ -2925,7 +2925,7 @@ pub(super) fn assault_done_items(view: &Observation) -> Vec<(String, String)> {
 
 /// Government's finished card-17 Operation as its ended panel lists it (#656): the
 /// Operation's `DONE` entries, as its open panel listed them, with its Transport or Air
-/// Strike after each entry that committed before it (R 4.1).
+/// Strike once, after the last entry that committed before it (R 4.1).
 pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
     let Some(finished) = &view.finished_operation else {
         return vec![];
@@ -2943,7 +2943,8 @@ pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String
             .sweep
             .as_ref()
             .map(|sweep| sweep_done_items(view, sweep)),
-        _ => Some(assault_done_items(view)),
+        crate::Operation::Assault => Some(assault_done_items(view)),
+        _ => None,
     }
     .unwrap_or_default();
     if let Some(item) = activity_item(
@@ -5138,7 +5139,7 @@ pub(super) fn observe(ui: &Interface) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    /// #656: a Special Activity follows each `DONE` entry that committed before it. The
+    /// #656: a Special Activity follows the `DONE` entries that committed before it. The
     /// played routes in `execution::tests` reach no Special Activity between two
     /// Activations, after a free Assault or inside a Civic Action; these entries stand in.
     #[test]
