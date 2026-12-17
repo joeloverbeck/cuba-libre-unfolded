@@ -147,6 +147,8 @@ Tab cycles the authors, field, `proclamation:compose:return` and `proclamation:p
 
 Name these in a request's `"component"`. Families use `<…>` for the varying part.
 
+Whether the action choice's foot shows `choice-commit`, a pinned option's choice ID or the seat strip is decided in `choice::panel` (`src/tabletop/choice.rs`). It asks `seat_cards::strip` first, then `commit()`. Read both before documenting what stands there: #658's wording took three review passes because it read only `commit()`.
+
 | Component | Where | What it does |
 |---|---|---|
 | `standing:0`–`standing:3` | Victory standings | Hover target for a faction's standing tag. While a space or piece popover is open, `table.victory` is null and `table.hover` names no faction, however long the pointer rests ([VICTORY.md](../../art/atlas/VICTORY.md#the-tag-and-an-open-popover) has the rule, #354). The standings are not Tab stops. |
