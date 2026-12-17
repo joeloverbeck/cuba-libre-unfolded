@@ -67,8 +67,9 @@ if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
 fi
 
 # A shard whose heavy scope is 6G/7G runs two app workers in place of four (#657): four
-# Vulkan workers peak near 6.8 GiB and OOM under 7G. The stderr line, in the shard's log,
-# is what the shard loop reads to expect two.
+# Vulkan workers peak near 6.8 GiB and OOM under 7G. --check-scope prints this marker to
+# stderr, into the shard's log, and the shard loop reads it there to expect two.
+lowered_marker='native shards: app threads lowered from 4 to 2 in 6G/7G memory scope'
 if [[ ${1:-} == --check-scope && $# -gt 2 && $2 =~ ^[1-4]$ ]]; then
   requested=$2
   shift 2
@@ -87,8 +88,7 @@ if [[ ${1:-} == --check-scope && $# -gt 2 && $2 =~ ^[1-4]$ ]]; then
         "$requested" "$requested" >&2
       exit 2
     fi
-    printf 'native shards: app threads lowered from %s to 2 in 6G/7G memory scope (4 Vulkan workers peak near 6.8 GiB and OOM under 7G)\n' \
-      "$requested" >&2
+    printf '%s (4 Vulkan workers peak near 6.8 GiB and OOM under 7G)\n' "$lowered_marker" >&2
     set -- "${lowered[@]}"
   fi
   exec "$@"
@@ -182,9 +182,9 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
     # A shard that --check-scope lowered to two workers must record two; any other shard,
     # the count requested (#657).
     ran=$apps
-    if grep -q "^native shards: app threads lowered from $apps to 2 in 6G/7G memory scope " "$log"; then
+    if grep -q "^$lowered_marker " "$log"; then
       ran=2
-      reason=$(sed -n 's/^scripts\/heavy: \(memory scope 6G\/7G: .*\)$/\1/p' "$log" | head -n 1)
+      reason=$(sed -n 's/^scripts\/heavy: \(memory scope 6G\/7G: .*\)$/\1/p; T; q' "$log")
       printf 'native shards: shard %s/3 ran with 2 app threads (%s requested): %s\n' \
         "$shard" "$apps" "${reason:-memory scope 6G/7G: reason unrecorded}"
     fi
