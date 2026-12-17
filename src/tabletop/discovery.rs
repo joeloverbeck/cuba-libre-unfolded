@@ -647,6 +647,35 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     }
                 }
 
+                // Special Activity instruction parity (CODING_STANDARDS.md): while Government's
+                // open Operation offers Transport or Air Strike, its instruction names it.
+                if view.air_strike.is_none() && view.transport.is_none() {
+                    for (action, name) in [
+                        (crate::game::transport::OPEN, "Transport"),
+                        (crate::game::air_strike::OPEN, "Air Strike"),
+                    ] {
+                        let offered = view
+                            .choices
+                            .iter()
+                            .any(|c| c.action() == action && c.supported);
+                        let instruction = panel_text
+                            .lines
+                            .iter()
+                            .find(|line| line.name.ends_with("-map-line"))
+                            .map(|line| line.words.replace('\n', " "));
+                        if offered
+                            && !instruction
+                                .as_ref()
+                                .is_some_and(|words| words.contains(name))
+                        {
+                            batch.violations.push(format!(
+                                "{start} (card {}, op {:?}): {name} is offered but the instruction {instruction:?} does not name it",
+                                view.current_card, view.operation
+                            ));
+                        }
+                    }
+                }
+
                 // A panel with no option rows offers nothing to click, so its commit must not
                 // invite a click (#545's retrospective: a stopping card 18 read "Click an
                 // option to inspect it" over an empty panel).

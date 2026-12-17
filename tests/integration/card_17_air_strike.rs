@@ -411,7 +411,8 @@ fn underground_guerrillas_protect_the_sierra_maestra_base_after_the_unshaded_eve
 /// After 26July's Operation Government's Operations are Limited (R 2.3.5): Air Strike is
 /// listed refused and changes nothing. Inside Train it is listed refused (R 4.2.2), with a
 /// remedy only while Back still leads to an Operation that takes it. On card 18 the menu
-/// row stays inspection-only and no Operation lists `air-strike`.
+/// row stays inspection-only; there Garrison and Sweep are not playable (Firm US
+/// Alliance), and the one playable of the three, Assault, does not list `air-strike`.
 #[test]
 fn train_limited_operations_and_later_cards_refuse_air_strike() {
     for op in [
@@ -471,33 +472,68 @@ fn train_limited_operations_and_later_cards_refuse_air_strike() {
     act(&mut session, "government:garrison");
     assert!(offered(&session.observe(), "air-strike").supported);
 
-    // Card 18: inspection-only.
-    let (_dir, _path, mut card18) = open();
-    for step in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-    ] {
-        act(&mut card18, step);
+    // Card 18: inspection-only. Garrison and Sweep are not playable there (Firm US
+    // Alliance, R 6.3.1), and Assault does not list Air Strike.
+    for op in ["government:assault"] {
+        let (_dir, _path, mut card18) = open();
+        for step in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "event:shaded",
+            "resolve-shaded",
+            "advance-card",
+        ] {
+            act(&mut card18, step);
+        }
+        let view18 = card18.observe();
+        assert_eq!(view18.current_card, 18);
+        let row18 = offered(&view18, "government:air-strike");
+        assert!(!row18.supported);
+        assert!(row18.remedies.is_empty());
+        assert!(!offered(&view18, "government:garrison").supported);
+        assert!(!offered(&view18, "government:sweep").supported);
+        act(&mut card18, op);
+        assert!(
+            !card18
+                .observe()
+                .choices
+                .iter()
+                .any(|c| c.action() == "air-strike"),
+            "{op} on card 18"
+        );
     }
-    let view18 = card18.observe();
-    assert_eq!(view18.current_card, 18);
-    let row18 = offered(&view18, "government:air-strike");
-    assert!(!row18.supported);
-    assert!(row18.remedies.is_empty());
-    act(&mut card18, "government:assault");
-    assert!(
-        !card18
-            .observe()
-            .choices
-            .iter()
-            .any(|c| c.action() == "air-strike")
-    );
+}
+
+/// Assault as 1st Eligible after two Passes: an Air Strike before its paid space, then
+/// Santiago's Assault (its Guerrillas Underground, so nothing is removed, R 3.2.4).
+/// Finish records the Operation + Special Activity and opens the Event to Syndicate.
+#[test]
+fn first_eligible_assault_with_air_strike_hands_the_event_to_syndicate() {
+    let (_dir, path, mut session) = open();
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "air-strike",
+        "air-strike:strike:sierra-maestra:26july:base",
+        "assault:santiago:none",
+        "end-assault",
+    ] {
+        act(&mut session, action);
+    }
+    let handed = session.observe();
+    assert_eq!(handed.owner, Syndicate);
+    assert_eq!(recorded(&handed), with_air_strike(Operation::Assault));
+    assert!(offered(&handed, "event:unshaded").supported);
+    assert!(offered(&handed, "event:shaded").supported);
+    assert!(reported(
+        &session,
+        "Government's Air Strike removed 1 26July Base in Sierra Maestra."
+    ));
+    assert_eq!(reopen(&path).observe(), handed);
 }
 
 /// The defensive Cash guard (R 4.5.2: Air Strike has no Seizure) guards a case no card-17

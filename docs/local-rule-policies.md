@@ -372,19 +372,19 @@ Not examined on card 17: other transfer amounts between 1 and 14, the unshaded E
 
 **Policy:** Air Strike offers a Syndicate Casino only while it is open. A space where Syndicate's only possible target is a closed Casino offers no Syndicate target, and a submission naming one is refused without mutation, like any other no-effect Special Activity (compare [Transport requires moving 1 to 3 Troops](#transport-requires-moving-1-to-3-troops)).
 
-**Narrowing and scope (`EVID-9`):** Excludes only a strike whose sole target is a closed Casino in a card-17 Garrison, Sweep or Assault; an open Casino in the same space stays a target. Rechecked by `air_strike::tests::a_base_is_exposed_only_when_its_own_faction_has_no_guerrilla_there` (Camagüey Province with a closed Casino alone offers no target and refuses `casino`) and `air_strike::tests::a_strike_removes_or_closes_one_piece_and_updates_control` (an open Casino closes).
+**Narrowing and scope (`EVID-9`):** Excludes only a strike whose sole target is a closed Casino in a card-17 Garrison, Sweep or Assault; an open Casino in the same space stays a target. Rechecked by `air_strike::tests::a_base_is_exposed_only_when_its_own_faction_has_no_guerrilla_there` (Camagüey Province with a closed Casino alone offers no target and refuses `casino`) and `air_strike::tests::a_strike_removes_or_closes_one_piece_and_updates_control` (an open Casino closes). Both are in-memory fixtures: no played card-17 position was searched for a closed Casino standing alone, so whether real play reaches the excluded case is unproven.
 
-**Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief and listed among the terms quoted in its [activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646); no separate owner ruling comment is recorded.
+**Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief, and ratified by the owner with the activation terms, which list it ([activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646)); there is no ruling comment of its own.
 
 ### Air Strike refuses a Cash-holding Guerrilla
 
-**Rules:** R 4.5.2 makes the owner of a removed Cash holder transfer or remove its Cash, except where a Government Seizure takes it; Air Strike (R 4.2.2) has no Seizure.
+**Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." Government takes such Cash only by Seizure, a step of Assault's procedure (R 3.2.4); Air Strike (R 4.2.2) has none.
 
 **Policy:** Air Strike may not remove an Active Guerrilla when every Active Guerrilla of that faction in the space holds Cash; the row is listed disabled with its reason and a submission is refused without mutation. A non-holder beside a holder may still be struck. Voluntary Cash transfers on removal remain [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560)'s.
 
-**Narrowing and scope (`EVID-9`):** Defensive: no card-17 play reaches a playable Air Strike with Cash on the map. Rechecked by `card_17_air_strike::no_cash_is_on_the_map_wherever_air_strike_is_playable` (over the explored card-17 graph) and `air_strike::tests::a_cash_holding_guerrilla_is_refused_but_a_non_holder_beside_it_is_not`.
+**Narrowing and scope (`EVID-9`):** Defensive: no Cash was found on the map wherever the explored card-17 graph offers a playable Air Strike. That graph prunes branches other modules cover (transfers, other plans, Transport, Air Strike itself), so positions only those branches reach are unproven. Rechecked by `card_17_air_strike::no_cash_is_on_the_map_wherever_air_strike_is_playable` and `air_strike::tests::a_cash_holding_guerrilla_is_refused_but_a_non_holder_beside_it_is_not`.
 
-**Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief and listed among the terms quoted in its [activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646); no separate owner ruling comment is recorded.
+**Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief, and ratified by the owner with the activation terms, which list it ([activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646)); there is no ruling comment of its own.
 
 ## Adopted by an implementing agent, without a ticket or owner ruling
 

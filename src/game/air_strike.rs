@@ -480,28 +480,30 @@ impl Game {
         if let Some(refusal) = cash_refusal(space, faction, target) {
             return Err(refusal);
         }
-        let space = &mut self.spaces[index];
         match target {
             AirStrikeTarget::Guerrilla | AirStrikeTarget::Base => {
                 let (kind, state) = match target {
                     AirStrikeTarget::Guerrilla => (Kind::Guerrilla, State::Active),
                     _ => (Kind::Base, State::Ordinary),
                 };
-                let group = space
-                    .pieces
-                    .iter_mut()
-                    .find(|p| p.faction == faction && p.kind == kind && p.state == state)
-                    .ok_or("The Air Strike target is not in the space.")?;
-                group.count -= 1;
-                space.pieces.retain(|p| p.count > 0);
-                self.available
-                    .iter_mut()
-                    .find(|p| p.faction == faction && p.kind == kind)
-                    .ok_or("No Available box for the struck piece.")?
-                    .count += 1;
+                // Both changes are made on copies and kept together, so a refusal leaves
+                // the board and Available as they were. Available holds Guerrillas
+                // Underground and Bases as they stand.
+                let available_state = match kind {
+                    Kind::Guerrilla => State::Underground,
+                    _ => State::Ordinary,
+                };
+                let mut pieces = self.spaces[index].pieces.clone();
+                let mut available = self.available.clone();
+                rally::adjust(&mut pieces, faction, kind, state, -1)
+                    .map_err(|_| "The Air Strike target is not in the space.".to_owned())?;
+                rally::adjust(&mut available, faction, kind, available_state, 1)?;
+                pieces.retain(|p| p.count > 0);
+                self.spaces[index].pieces = pieces;
+                self.available = available;
             }
             AirStrikeTarget::Casino => {
-                space
+                self.spaces[index]
                     .close_casinos(1)
                     .map_err(|_| "No open Casino to close.".to_owned())?;
             }
@@ -977,6 +979,17 @@ mod tests {
             game.government_activity_owed_note(),
             Some("Government still owes Sweep payment (R 4.1).")
         );
+        // Outgoing transfers leave Government the Sweep's cost until it pays.
+        let balance = game.resources[Faction::Government.index()];
+        let cost = game.coin_cost();
+        game.apply("transfer").unwrap();
+        let most = game
+            .choices()
+            .iter()
+            .filter_map(|c| c.action().strip_prefix("give:1:")?.parse::<u8>().ok())
+            .max()
+            .unwrap();
+        assert_eq!(most, balance - cost);
     }
 
     /// An Air Strike before Assault re-evaluates the Assault there: with 1 Troop in Oriente,
@@ -1151,7 +1164,7 @@ mod tests {
 
     /// Unlike Transport, an early Air Strike moves no cube, so Sweep's uncommitted move plan
     /// and selected destination stand; it still commits the Sweep and closes Back. The plan
-    /// then commits and the Sweep finishes with both effects.
+    /// then commits, and Finish records the Sweep with Air Strike.
     #[test]
     fn early_air_strike_keeps_an_uncommitted_sweep_plan() {
         let mut game = reach_1st_eligible_govt();
@@ -1187,6 +1200,176 @@ mod tests {
                 State::Ordinary
             ),
             1
+        );
+        // 1 Troop in Forest Activates nothing (floor(1/2) = 0), so the Sweep is done.
+        game.apply("sweep:finish").unwrap();
+        assert_eq!(
+            game.sequence.action_of(Faction::Government),
+            Some(CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Sweep,
+                special_activity: Some(SpecialActivity::AirStrike),
+            })
+        );
+        assert_eq!(
+            on_map(
+                &game,
+                "sierra-maestra",
+                Faction::M26,
+                Kind::Base,
+                State::Ordinary
+            ),
+            0
+        );
+    }
+
+    /// The first supported choice whose action starts with `prefix`.
+    fn first(game: &Game, prefix: &str) -> String {
+        game.choices()
+            .into_iter()
+            .find(|c| c.supported && c.action().starts_with(prefix))
+            .unwrap_or_else(|| panic!("no supported {prefix}"))
+            .action()
+            .to_owned()
+    }
+
+    /// Air Strike is offered, and returns to the interrupted phase, at the timings the
+    /// played routes do not reach (R 4.1: "immediately before, during, or immediately
+    /// after"): Garrison `Activating` and `AssaultDone`, and Sweep `Activating`.
+    #[test]
+    fn air_strike_returns_to_garrison_and_sweep_activation_and_after_the_free_assault() {
+        let ec = "ec-oriente-sierra";
+        let garrison_into_ec = || {
+            let mut game = reach_1st_eligible_govt();
+            supply(
+                &mut game,
+                ec,
+                Faction::M26,
+                Kind::Guerrilla,
+                State::Underground,
+                2,
+            );
+            for action in [
+                "government:garrison",
+                "garrison:origin:havana",
+                &format!("garrison:destination:{ec}"),
+                "garrison:quantity:troops:add",
+                "garrison:quantity:troops:add",
+                "garrison:plan-move",
+                "garrison:commit-moves",
+            ] {
+                game.apply(action).unwrap();
+            }
+            assert_eq!(
+                game.observe().garrison.unwrap().phase,
+                GarrisonPhaseView::Activating
+            );
+            game
+        };
+
+        // Garrison Activating: strike elsewhere, then Activation is still owed.
+        let mut game = garrison_into_ec();
+        assert!(offer(&game).unwrap().supported);
+        game.apply(OPEN).unwrap();
+        game.apply(&strike("sierra-maestra", Faction::M26, "base"))
+            .unwrap();
+        assert_eq!(
+            game.observe().garrison.unwrap().phase,
+            GarrisonPhaseView::Activating
+        );
+        game.apply(&first(&game, "garrison:activate:")).unwrap();
+        assert_eq!(
+            game.observe().garrison.unwrap().phase,
+            GarrisonPhaseView::OptionalAssault
+        );
+
+        // Garrison AssaultDone: after the free Assault, Air Strike is still offered.
+        let mut game = garrison_into_ec();
+        game.apply(&first(&game, "garrison:activate:")).unwrap();
+        game.apply(&first(&game, "garrison:assault:")).unwrap();
+        assert_eq!(
+            game.observe().garrison.unwrap().phase,
+            GarrisonPhaseView::AssaultDone
+        );
+        assert!(offer(&game).unwrap().supported);
+        game.apply(OPEN).unwrap();
+        game.apply(&strike("sierra-maestra", Faction::M26, "base"))
+            .unwrap();
+        assert_eq!(
+            game.observe().garrison.unwrap().phase,
+            GarrisonPhaseView::AssaultDone
+        );
+
+        // Sweep Activating: 3 Troops into Forest Camagüey Province leave Directorio's
+        // Guerrilla to Activate; Air Strike between keeps the Activation owed.
+        let mut game = reach_1st_eligible_govt();
+        for action in [
+            "government:sweep",
+            "sweep:dest:add:camaguey-province",
+            "sweep:move:camaguey-province",
+            "sweep:origin:las-villas",
+            "sweep:quantity:troops:add",
+            "sweep:quantity:troops:add",
+            "sweep:quantity:troops:add",
+            "sweep:plan-move",
+            "sweep:commit",
+        ] {
+            game.apply(action).unwrap();
+        }
+        assert_eq!(
+            game.observe().sweep.unwrap().phase,
+            SweepPhaseView::Activating
+        );
+        assert!(offer(&game).unwrap().supported);
+        game.apply(OPEN).unwrap();
+        game.apply(&strike("sierra-maestra", Faction::M26, "base"))
+            .unwrap();
+        assert_eq!(
+            game.observe().sweep.unwrap().phase,
+            SweepPhaseView::Activating
+        );
+        game.apply("sweep:activate:camaguey-province:directorio=1")
+            .unwrap();
+        assert_eq!(game.observe().sweep.unwrap().phase, SweepPhaseView::Done);
+    }
+
+    /// A strike whose faction has no Available group of that piece yet creates the group
+    /// rather than refusing after removing the piece.
+    #[test]
+    fn a_struck_guerrilla_returns_to_available_even_with_none_there() {
+        let mut game = reach_1st_eligible_govt();
+        let all = available(&game, Faction::M26, Kind::Guerrilla);
+        supply(
+            &mut game,
+            "oriente",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Active,
+            1,
+        );
+        let rest = i16::from(all) - 1;
+        supply(
+            &mut game,
+            "santiago",
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Underground,
+            rest,
+        );
+        assert_eq!(available(&game, Faction::M26, Kind::Guerrilla), 0);
+        game.apply("government:assault").unwrap();
+        game.apply(OPEN).unwrap();
+        game.apply(&strike("oriente", Faction::M26, "guerrilla"))
+            .unwrap();
+        assert_eq!(available(&game, Faction::M26, Kind::Guerrilla), 1);
+        assert_eq!(
+            on_map(
+                &game,
+                "oriente",
+                Faction::M26,
+                Kind::Guerrilla,
+                State::Active
+            ),
+            0
         );
     }
 }

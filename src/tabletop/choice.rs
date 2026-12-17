@@ -700,8 +700,22 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if !agent {
         return line.words.clone();
     }
-    if line.words == super::execution::MAP_LINE {
-        return super::execution::MAP_LINE_READING.to_owned();
+    // Assault's map line, with any Special Activity sentence after it, reads to a seat
+    // as the reading line followed by the same sentence.
+    if let Some(rest) = line
+        .words
+        .replace('\n', " ")
+        .strip_prefix(super::execution::MAP_LINE)
+    {
+        if rest.is_empty() {
+            return super::execution::MAP_LINE_READING.to_owned();
+        }
+        return MAP_LINE
+            .lines(
+                &format!("{}{rest}", super::execution::MAP_LINE_READING),
+                &[false; 4],
+            )
+            .join("\n");
     }
     match line.name.as_str() {
         "rally-launder-line" => return launder_reading_line("Rally", view.owner),
@@ -1240,6 +1254,35 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
         .collect()
 }
 
+/// The Government Special Activities offered now inside its open Operation, in the
+/// words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
+/// parity"): Transport (#553), Air Strike (#554), or both.
+fn open_special_activities(view: &Observation) -> Option<&'static str> {
+    let offered = |action: &str| {
+        view.choices
+            .iter()
+            .any(|c| c.action() == action && c.supported)
+    };
+    match (
+        offered(crate::game::transport::OPEN),
+        offered(crate::game::air_strike::OPEN),
+    ) {
+        (true, true) => Some("Transport or Air Strike"),
+        (true, false) => Some("Transport"),
+        (false, true) => Some("Air Strike"),
+        (false, false) => None,
+    }
+}
+
+/// `instructions`, followed by the Government Special Activities still offered in a
+/// phase that does not end the Operation.
+fn also_special_activities(view: &Observation, instructions: String) -> String {
+    match open_special_activities(view) {
+        Some(activity) => format!("{instructions} You may also use {activity}."),
+        None => instructions,
+    }
+}
+
 /// The Assault panel's column under its cost lines (#169, D's lists in #360): the
 /// line that sends the player to the map, then DONE with each paid space in the order
 /// paid, in the authority's summary of what it paid and what was removed or closed.
@@ -1248,7 +1291,10 @@ fn assault_lines(view: &Observation) -> PanelText {
     if !assault_open(view) {
         return PanelText::default();
     }
-    let mut text = PanelText::instructed("assault-map-line", super::execution::MAP_LINE.into());
+    let mut text = PanelText::instructed(
+        "assault-map-line",
+        also_special_activities(view, super::execution::MAP_LINE.into()),
+    );
     text.done(
         view.assault_paid
             .iter()
@@ -1397,21 +1443,43 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 "Choose an Economic Center on the map to Activate Underground Guerrillas.".into()
             }
             GarrisonPhaseView::OptionalAssault => {
-                if view
+                let target = view
                     .choices
                     .iter()
-                    .any(|c| c.supported && c.action().starts_with("garrison:assault:"))
-                {
-                    "Choose 1 Economic Center on the map for an optional free Assault, or Finish Garrison."
-                        .into()
-                } else {
-                    "No eligible Economic Center has removable Active Guerrillas. Finish Garrison."
-                        .into()
+                    .any(|c| c.supported && c.action().starts_with("garrison:assault:"));
+                match (target, open_special_activities(view)) {
+                    (true, Some(activity)) => format!(
+                        "Choose 1 Economic Center on the map for an optional free Assault, use {activity}, or Finish Garrison."
+                    ),
+                    (true, None) => {
+                        "Choose 1 Economic Center on the map for an optional free Assault, or Finish Garrison."
+                            .into()
+                    }
+                    (false, Some(activity)) => format!(
+                        "No eligible Economic Center has removable Active Guerrillas. Use {activity}, or Finish Garrison."
+                    ),
+                    (false, None) => {
+                        "No eligible Economic Center has removable Active Guerrillas. Finish Garrison."
+                            .into()
+                    }
                 }
             }
-            GarrisonPhaseView::AssaultDone => {
-                "Free Assault complete. Finish Garrison to record Government's action.".into()
-            }
+            GarrisonPhaseView::AssaultDone => match open_special_activities(view) {
+                Some(activity) => format!(
+                    "Free Assault complete. Use {activity}, or Finish Garrison to record Government's action."
+                ),
+                None => {
+                    "Free Assault complete. Finish Garrison to record Government's action.".into()
+                }
+            },
+        };
+        let instructions = if matches!(
+            garrison.phase,
+            GarrisonPhaseView::OptionalAssault | GarrisonPhaseView::AssaultDone
+        ) {
+            instructions
+        } else {
+            also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("garrison-map-line", instructions);
         text.done(garrison_done_items(view, garrison));
@@ -1505,9 +1573,17 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             SweepPhaseView::Activating => {
                 "Choose a selected space on the map to Activate Underground Guerrillas.".into()
             }
-            SweepPhaseView::Done => {
-                "Sweep complete. Finish Sweep to record Government's action.".into()
-            }
+            SweepPhaseView::Done => match open_special_activities(view) {
+                Some(activity) => format!(
+                    "Sweep complete. Use {activity}, or Finish Sweep to record Government's action."
+                ),
+                None => "Sweep complete. Finish Sweep to record Government's action.".into(),
+            },
+        };
+        let instructions = if sweep.phase == SweepPhaseView::Done {
+            instructions
+        } else {
+            also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("sweep-map-line", instructions);
         text.done(sweep_done_items(view, sweep));
@@ -1583,13 +1659,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 }
             }
             TrainPhaseView::FollowUpDone => {
-                if view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == crate::game::transport::OPEN && c.supported)
-                {
-                    "Follow-up complete. Use Transport, or Finish Train to record Government's action."
-                        .into()
+                if let Some(activity) = open_special_activities(view) {
+                    format!(
+                        "Follow-up complete. Use {activity}, or Finish Train to record Government's action."
+                    )
                 } else {
                     "Follow-up complete. Finish Train to record Government's action.".into()
                 }
@@ -1618,6 +1691,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             TrainPhaseView::SelectingSpace => {
                 "Pay for a Train space on the map before finishing.".into()
             }
+        };
+        let instructions = if train.phase == TrainPhaseView::FollowUpDone {
+            instructions
+        } else {
+            also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("train-map-line", instructions);
         let mut done: Vec<(String, String)> = train
@@ -3139,7 +3217,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
                 (!choice.supported).then_some("NEED FUNDS")
             }
             crate::game::transport::OPEN | crate::game::air_strike::OPEN => {
-                transport_disabled_pill(choice)
+                special_activity_disabled_pill(choice)
             }
             _ => (!choice.supported).then_some("INSPECT"),
         };
@@ -3161,7 +3239,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
             }
             crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
             crate::game::transport::OPEN | crate::game::air_strike::OPEN => {
-                transport_disabled_pill(choice)
+                special_activity_disabled_pill(choice)
             }
             _ => (!choice.supported).then_some("INSPECT"),
         };
@@ -3187,7 +3265,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
             Some("WITH ATTACK")
         } else if act == crate::game::transport::OPEN || act == crate::game::air_strike::OPEN {
-            transport_disabled_pill(choice)
+            special_activity_disabled_pill(choice)
         } else {
             (!choice.supported).then_some("INSPECT")
         };
@@ -3206,7 +3284,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
 
 /// Status pill for a disabled `transport` or `air-strike` row inside an open Government
 /// Operation.
-fn transport_disabled_pill(choice: &Choice) -> Option<&'static str> {
+fn special_activity_disabled_pill(choice: &Choice) -> Option<&'static str> {
     (!choice.supported).then_some(if choice.remedies.is_empty() {
         "UNAVAILABLE"
     } else {
@@ -7930,8 +8008,10 @@ mod tests {
         let open_back_view = two.observe();
         let open_back_lines = panel_lines(&open_back_view);
         assert!(
-            open_back_lines.lines.iter().any(|line| line.words
-                == "Request a Resource transfer, remove a destination, or go back."),
+            open_back_lines.lines.iter().any(|line| line
+                .words
+                .replace('\n', " ")
+                .starts_with("Request a Resource transfer, remove a destination, or go back.")),
             "{open_back_lines:?}"
         );
         let open_commit = open_back_view
@@ -7963,10 +8043,10 @@ mod tests {
         let closed_back_view = two.observe();
         let closed_back_lines = panel_lines(&closed_back_view);
         assert!(
-            closed_back_lines
-                .lines
-                .iter()
-                .any(|line| line.words == "Request a Resource transfer or remove a destination."),
+            closed_back_lines.lines.iter().any(|line| line
+                .words
+                .replace('\n', " ")
+                .starts_with("Request a Resource transfer or remove a destination.")),
             "{closed_back_lines:?}"
         );
         assert!(
