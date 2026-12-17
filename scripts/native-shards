@@ -66,13 +66,31 @@ if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
   exec "$@"
 fi
 
+# A shard whose heavy scope is 6G/7G runs two app workers in place of four (#657): four
+# Vulkan workers peak near 6.8 GiB and OOM under 7G. The stderr line, in the shard's log,
+# is what the shard loop reads to expect two.
 if [[ ${1:-} == --check-scope && $# -gt 2 && $2 =~ ^[1-4]$ ]]; then
-  if (($2 >= 4)) && [[ ${CUBA_HEAVY_MEMORY_SCOPE:-} == 6G/7G ]]; then
-    printf 'native shards: refusing --test-threads=%s in 6G/7G memory scope (4 Vulkan workers peak near 6.8 GiB and OOM under 7G; wait for competing cargo/rustc builds to finish for 10G/12G, or rerun with --test-threads=2)\n' \
-      "$2" >&2
-    exit 2
-  fi
+  requested=$2
   shift 2
+  if ((requested >= 4)) && [[ ${CUBA_HEAVY_MEMORY_SCOPE:-} == 6G/7G ]]; then
+    lowered=()
+    found=0
+    for arg in "$@"; do
+      if [[ $arg == "--test-threads=$requested" ]]; then
+        arg=--test-threads=2
+        found=$((found + 1))
+      fi
+      lowered+=("$arg")
+    done
+    if ((found != 1)); then
+      printf 'native shards: refusing %s app threads in 6G/7G memory scope: the command has no --test-threads=%s to lower\n' \
+        "$requested" "$requested" >&2
+      exit 2
+    fi
+    printf 'native shards: app threads lowered from %s to 2 in 6G/7G memory scope (4 Vulkan workers peak near 6.8 GiB and OOM under 7G)\n' \
+      "$requested" >&2
+    set -- "${lowered[@]}"
+  fi
   exec "$@"
 fi
 
@@ -148,6 +166,7 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
     --shards-dir "$(dirname -- "$run")" --current-branch "$branch" &
   wait "$!"
 
+  ran_threads=()
   for shard in 1 2 3; do
     check_checkout "$revision" "$inputs"
     evidence="$run/shard-$shard"
@@ -160,9 +179,18 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
       scripts/native "--test-threads=$apps" --shard "$shard/3" > "$log" 2>&1 &
     status=0
     wait "$!" || status=$?
+    # A shard that --check-scope lowered to two workers must record two; any other shard,
+    # the count requested (#657).
+    ran=$apps
+    if grep -q "^native shards: app threads lowered from $apps to 2 in 6G/7G memory scope " "$log"; then
+      ran=2
+      reason=$(sed -n 's/^scripts\/heavy: \(memory scope 6G\/7G: .*\)$/\1/p' "$log" | head -n 1)
+      printf 'native shards: shard %s/3 ran with 2 app threads (%s requested): %s\n' \
+        "$shard" "$apps" "${reason:-memory scope 6G/7G: reason unrecorded}"
+    fi
     if ((status == 0)) && ! {
       check_checkout "$revision" "$inputs" && grep -Fxq -- "$inputs" "$log" &&
-        grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: $apps; library threads: $library$" "$log" &&
+        grep -Eq "^revision: $revision( \(working tree modified\))?; shard: $shard/3; app threads: $ran; library threads: $library$" "$log" &&
         grep -Eq "^native regressions: shard $shard/3 passed \([1-9][0-9]* tests?\)$" "$log"
     }; then
       printf 'native shards: shard %s lacks a matching passing record\n' "$shard" >&2
@@ -179,6 +207,7 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
       exit "$status"
     fi
     grep -E "^native regressions: shard $shard/3 passed " "$log"
+    ran_threads+=("$ran")
   done
   if retained_kib=$(du -sk -- "$run" 2>/dev/null | awk '{print $1}') && [[ $retained_kib =~ ^[0-9]+$ ]]; then
     retained_bytes=$((retained_kib * 1024))
@@ -191,6 +220,7 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
         "$retained_mib" "$note"
     fi
   fi
+  printf 'app threads by shard: %s, %s, %s\n' "${ran_threads[@]}"
   printf 'All three native shards passed.\n%s\n' "$inputs"
   exit
 fi
