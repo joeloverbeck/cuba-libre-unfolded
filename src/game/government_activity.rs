@@ -4,6 +4,39 @@
 //! Limited Operation (R 2.3.5).
 use super::*;
 
+/// A Government Special Activity (R 4.2): its row on the action choice, the action that
+/// opens it inside a card-17 Operation once this build plays it, and the name the panel's
+/// instructions give it.
+pub(crate) struct GovernmentSpecialActivity {
+    pub menu: &'static str,
+    pub open: Option<&'static str>,
+    pub name: &'static str,
+}
+
+/// Every Government Special Activity, in the menu's order: the one list read by the
+/// panel's instructions (`tabletop::choice`, CODING_STANDARDS.md "Special Activity
+/// instruction parity") and by the discovery invariant that checks them, which fails on
+/// a Government Special Activity row missing here. Adding one:
+/// `docs/agents/special-activities.md`.
+pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
+    GovernmentSpecialActivity {
+        menu: "government:transport",
+        open: Some(transport::OPEN),
+        name: "Transport",
+    },
+    GovernmentSpecialActivity {
+        menu: "government:air-strike",
+        open: Some(air_strike::OPEN),
+        name: "Air Strike",
+    },
+    // Inspection-only until #555.
+    GovernmentSpecialActivity {
+        menu: "government:reprisal",
+        open: None,
+        name: "Reprisal",
+    },
+];
+
 impl Game {
     /// Whether the open Government Operation on card 17 is in a phase where a Special
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once

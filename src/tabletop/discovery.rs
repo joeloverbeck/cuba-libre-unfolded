@@ -262,6 +262,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         popovers_checked: usize,
         back_choices_checked: usize,
         operation_menu_actions: std::collections::BTreeSet<&'static str>,
+        special_activities_named: std::collections::BTreeSet<&'static str>,
     }
 
     let mut violations = std::collections::BTreeSet::new();
@@ -648,16 +649,36 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
 
                 // Special Activity instruction parity (CODING_STANDARDS.md): while Government's
-                // open Operation offers Transport or Air Strike, its instruction names it.
-                if view.air_strike.is_none() && view.transport.is_none() {
-                    for (action, name) in [
-                        (crate::game::transport::OPEN, "Transport"),
-                        (crate::game::air_strike::OPEN, "Air Strike"),
-                    ] {
+                // open Operation offers one of its Special Activities, its instruction names
+                // it. Closed-world: a Government Special Activity row on the action choice
+                // that `SPECIAL_ACTIVITIES` does not list fails here.
+                let registry = &crate::game::government_activity::SPECIAL_ACTIVITIES;
+                for c in &view.choices {
+                    if c.action().starts_with("government:")
+                        && c.label.ends_with("· Special Activity")
+                        && !registry.iter().any(|a| a.menu == c.action())
+                    {
+                        batch.violations.push(format!(
+                            "{start} (card {}): Government Special Activity row {:?} is missing from government_activity::SPECIAL_ACTIVITIES",
+                            view.current_card,
+                            c.action()
+                        ));
+                    }
+                }
+                {
+                    // While one is open, no opener is offered (R 4.1), so this needs no
+                    // per-activity guard.
+                    for activity in registry {
+                        let (Some(action), name) = (activity.open, activity.name) else {
+                            continue;
+                        };
                         let offered = view
                             .choices
                             .iter()
                             .any(|c| c.action() == action && c.supported);
+                        if offered {
+                            batch.special_activities_named.insert(name);
+                        }
                         let instruction = panel_text
                             .lines
                             .iter()
@@ -761,6 +782,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             totals
                 .operation_menu_actions
                 .extend(batch.operation_menu_actions);
+            totals
+                .special_activities_named
+                .extend(batch.special_activities_named);
         }
     }
 
@@ -794,6 +818,15 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
     assert!(
         missing_ops.is_empty(),
         "named Operation action IDs never visited in explored states: {missing_ops:?}"
+    );
+    let unvisited: Vec<_> = crate::game::government_activity::SPECIAL_ACTIVITIES
+        .iter()
+        .filter(|a| a.open.is_some() && !totals.special_activities_named.contains(a.name))
+        .map(|a| a.name)
+        .collect();
+    assert!(
+        unvisited.is_empty(),
+        "playable Government Special Activities never offered inside an explored Operation: {unvisited:?}"
     );
 }
 

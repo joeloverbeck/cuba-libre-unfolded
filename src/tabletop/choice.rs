@@ -1256,21 +1256,24 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
 
 /// The Government Special Activities offered now inside its open Operation, in the
 /// words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
-/// parity"): Transport (#553), Air Strike (#554), or both.
-fn open_special_activities(view: &Observation) -> Option<&'static str> {
-    let offered = |action: &str| {
-        view.choices
-            .iter()
-            .any(|c| c.action() == action && c.supported)
-    };
-    match (
-        offered(crate::game::transport::OPEN),
-        offered(crate::game::air_strike::OPEN),
-    ) {
-        (true, true) => Some("Transport or Air Strike"),
-        (true, false) => Some("Transport"),
-        (false, true) => Some("Air Strike"),
-        (false, false) => None,
+/// parity"), from [`crate::game::government_activity::SPECIAL_ACTIVITIES`]: "Transport",
+/// "Transport or Air Strike", and with three "A, B or C".
+pub(super) fn open_special_activities(view: &Observation) -> Option<String> {
+    let names: Vec<&str> = crate::game::government_activity::SPECIAL_ACTIVITIES
+        .iter()
+        .filter(|activity| {
+            activity.open.is_some_and(|open| {
+                view.choices
+                    .iter()
+                    .any(|c| c.action() == open && c.supported)
+            })
+        })
+        .map(|activity| activity.name)
+        .collect();
+    match names.as_slice() {
+        [] => None,
+        [one] => Some((*one).to_owned()),
+        [rest @ .., last] => Some(format!("{} or {last}", rest.join(", "))),
     }
 }
 

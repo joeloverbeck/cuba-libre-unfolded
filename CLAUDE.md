@@ -69,6 +69,7 @@ The Pictures resource collection is external reference material. Do not commit i
 - Share one 2,000-token output budget across a discovery or status batch, including parallel calls. Cap the combined output or divide the budget among commands. Select the needed fields before printing structured tool results, such as a ticket title, relevant comment bodies, and links. Report each outcome, error and truncation. Keep verbose output under `local/verification/` and return the relevant lines and log path.
 - Wait for a subagent's or background command's completion notification; poll only state nothing will notify about, at the pace it changes.
 - Branching, committing, builds, test runs, Blender jobs or editor work: `docs/agents/parallel-work.md`.
+- Replacing literal or multi-line text in a file: `OLD=… NEW=… scripts/replace FILE COUNT`. It writes nothing unless OLD occurs exactly COUNT times, and prints the counts.
 
 ## Agent skills
 

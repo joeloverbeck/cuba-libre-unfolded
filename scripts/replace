@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Replace literal text in one file, refusing unless the old text occurs exactly COUNT times.
+#
+#   OLD='old text' NEW='new text' scripts/replace FILE COUNT
+#
+# OLD and NEW come from the environment, so quotes, slashes, `|`, `#` and newlines need no
+# escaping, and are matched literally (no regex). The file is written only when OLD occurs
+# exactly COUNT times; then every occurrence is replaced and the counts of OLD and NEW
+# before and after are printed. Exit 1 on a count mismatch (nothing written), 2 on usage.
+#
+# #554's retrospective: a perl substitution whose OLD had been rewrapped by rustfmt
+# matched nothing, printed a blank count, and the unchanged line was reported as fixed.
+set -euo pipefail
+
+usage() {
+  printf 'usage: OLD=... NEW=... %s FILE COUNT\n' "${0##*/}" >&2
+  exit 2
+}
+
+[[ $# -eq 2 ]] || usage
+file=$1
+count=$2
+[[ $count =~ ^[1-9][0-9]*$ ]] || {
+  printf '%s: COUNT must be a positive integer, got %q\n' "${0##*/}" "$count" >&2
+  exit 2
+}
+[[ -f $file ]] || {
+  printf '%s: no such file: %s\n' "${0##*/}" "$file" >&2
+  exit 2
+}
+[[ -n ${OLD+set} && -n ${NEW+set} ]] || {
+  printf '%s: set OLD and NEW in the environment\n' "${0##*/}" >&2
+  usage
+}
+[[ -n $OLD ]] || {
+  printf '%s: OLD is empty\n' "${0##*/}" >&2
+  exit 2
+}
+[[ $OLD != "$NEW" ]] || {
+  printf '%s: OLD and NEW are the same\n' "${0##*/}" >&2
+  exit 2
+}
+
+tmp=$(mktemp "${file}.replace.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+EXPECT=$count perl -0777 -ne '
+  BEGIN { $old = $ENV{OLD}; $new = $ENV{NEW}; $want = $ENV{EXPECT} }
+  my $before_old = () = /\Q$old\E/g;
+  my $before_new = length($new) ? (() = /\Q$new\E/g) : 0;
+  if ($before_old != $want) {
+    die sprintf("replace: OLD occurs %d times in %s, expected %d; nothing written\n",
+      $before_old, $ARGV, $want);
+  }
+  s/\Q$old\E/$new/g;
+  my $after_old = () = /\Q$old\E/g;
+  my $after_new = length($new) ? (() = /\Q$new\E/g) : 0;
+  warn sprintf("replace: %s: OLD %d -> %d, NEW %d -> %d\n",
+    $ARGV, $before_old, $after_old, $before_new, $after_new);
+  print;
+' "$file" > "$tmp" || exit 1
+chmod --reference="$file" -- "$tmp"
+mv -f -- "$tmp" "$file"
+trap - EXIT

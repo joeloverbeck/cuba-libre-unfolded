@@ -101,6 +101,14 @@ if [[ -z ${CUBA_HEAVY_SCOPE:-} && -z ${CI:-} ]]; then
 fi
 
 echo "revision: $revision"
+# The command line, so a rerun can be copied from the log (#554's retrospective).
+if (($#)); then
+  printf 'arguments:'
+  printf ' %q' "$@"
+  printf '\n'
+else
+  echo "arguments: (none)"
+fi
 changes=$(git status --porcelain --untracked-files=normal)
 if [[ -z $changes ]]; then
   echo "working tree: clean"
