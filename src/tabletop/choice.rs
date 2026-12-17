@@ -451,17 +451,17 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
-            } else if c.action() == crate::game::transport::OPEN {
+            } else if let Some(activity) = crate::game::government_activity::SPECIAL_ACTIVITIES
+                .iter()
+                .find(|a| a.open == Some(c.action()))
+            {
                 c.remedies
                     .first()
                     .cloned()
-                    .unwrap_or_else(|| "Transport is unavailable".into())
-            } else if c.action() == crate::game::air_strike::OPEN {
-                c.remedies
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "Air Strike is unavailable".into())
-            } else if matches!(c.action(), "government:transport" | "government:air-strike")
+                    .unwrap_or_else(|| format!("{} is unavailable", activity.name))
+            } else if crate::game::government_activity::SPECIAL_ACTIVITIES
+                .iter()
+                .any(|a| a.open.is_some() && a.menu == c.action())
                 && !c.remedies.is_empty()
             {
                 "Choose an Operation first".into()
@@ -1256,21 +1256,24 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
 
 /// The Government Special Activities offered now inside its open Operation, in the
 /// words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
-/// parity"): Transport (#553), Air Strike (#554), or both.
-fn open_special_activities(view: &Observation) -> Option<&'static str> {
-    let offered = |action: &str| {
-        view.choices
-            .iter()
-            .any(|c| c.action() == action && c.supported)
-    };
-    match (
-        offered(crate::game::transport::OPEN),
-        offered(crate::game::air_strike::OPEN),
-    ) {
-        (true, true) => Some("Transport or Air Strike"),
-        (true, false) => Some("Transport"),
-        (false, true) => Some("Air Strike"),
-        (false, false) => None,
+/// parity"), from [`crate::game::government_activity::SPECIAL_ACTIVITIES`]: "Transport",
+/// "Transport or Air Strike", and with three "A, B or C".
+fn open_special_activities(view: &Observation) -> Option<String> {
+    let names: Vec<&str> = crate::game::government_activity::SPECIAL_ACTIVITIES
+        .iter()
+        .filter(|activity| {
+            activity.open.is_some_and(|open| {
+                view.choices
+                    .iter()
+                    .any(|c| c.action() == open && c.supported)
+            })
+        })
+        .map(|activity| activity.name)
+        .collect();
+    match names.as_slice() {
+        [] => None,
+        [one] => Some((*one).to_owned()),
+        [rest @ .., last] => Some(format!("{} or {last}", rest.join(", "))),
     }
 }
 

@@ -1,8 +1,45 @@
-//! What Government's two Special Activities on Alberto Bayo share (R 4.1): Transport
-//! (R 4.2.1) and Air Strike (R 4.2.2). An Operation takes 1 type of Special Activity,
+//! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
+//! (R 4.2.1) and Air Strike (R 4.2.2) are playable; [`SPECIAL_ACTIVITIES`] lists them
+//! with Reprisal (R 4.2.3). An Operation takes 1 type of Special Activity,
 //! once, immediately before, during or immediately after it; neither accompanies a
 //! Limited Operation (R 2.3.5).
 use super::*;
+
+/// A Government Special Activity (R 4.2): its row on the action choice, the action that
+/// opens it inside a card-17 Operation once this build plays it, and the name the panel's
+/// instructions give it. Only the tabletop reads it.
+#[cfg(feature = "tabletop")]
+pub(crate) struct GovernmentSpecialActivity {
+    pub menu: &'static str,
+    pub open: Option<&'static str>,
+    pub name: &'static str,
+}
+
+/// Every Government Special Activity, in the menu's order: the one list read by the
+/// panel's instructions and disabled rows (`tabletop::choice`, CODING_STANDARDS.md
+/// "Special Activity instruction parity") and by the discovery invariant that checks
+/// them. That invariant fails on a Government Special Activity row missing here, and on
+/// an opener labelled with a listed name whose action is not that entry's `open`.
+/// Adding one: `docs/agents/special-activities.md`.
+#[cfg(feature = "tabletop")]
+pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
+    GovernmentSpecialActivity {
+        menu: "government:transport",
+        open: Some(transport::OPEN),
+        name: "Transport",
+    },
+    GovernmentSpecialActivity {
+        menu: "government:air-strike",
+        open: Some(air_strike::OPEN),
+        name: "Air Strike",
+    },
+    // Inspection-only until #555.
+    GovernmentSpecialActivity {
+        menu: "government:reprisal",
+        open: None,
+        name: "Reprisal",
+    },
+];
 
 impl Game {
     /// Whether the open Government Operation on card 17 is in a phase where a Special

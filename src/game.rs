@@ -39,7 +39,7 @@ pub(crate) mod transport;
 pub use transport::{TransportOutcome, TransportPhaseView, TransportView};
 pub(crate) mod air_strike;
 pub use air_strike::{AirStrikeOutcome, AirStrikePhaseView, AirStrikeTarget, AirStrikeView};
-mod government_activity;
+pub(crate) mod government_activity;
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
 /// (#552 retrospective: keeps UI dispatch from drifting onto invented string literals).

@@ -262,6 +262,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         popovers_checked: usize,
         back_choices_checked: usize,
         operation_menu_actions: std::collections::BTreeSet<&'static str>,
+        special_activities_named: std::collections::BTreeSet<&'static str>,
     }
 
     let mut violations = std::collections::BTreeSet::new();
@@ -648,29 +649,48 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
 
                 // Special Activity instruction parity (CODING_STANDARDS.md): while Government's
-                // open Operation offers Transport or Air Strike, its instruction names it.
-                if view.air_strike.is_none() && view.transport.is_none() {
-                    for (action, name) in [
-                        (crate::game::transport::OPEN, "Transport"),
-                        (crate::game::air_strike::OPEN, "Air Strike"),
-                    ] {
-                        let offered = view
-                            .choices
-                            .iter()
-                            .any(|c| c.action() == action && c.supported);
-                        let instruction = panel_text
-                            .lines
-                            .iter()
-                            .find(|line| line.name.ends_with("-map-line"))
-                            .map(|line| line.words.replace('\n', " "));
-                        if offered
-                            && !instruction
-                                .as_ref()
-                                .is_some_and(|words| words.contains(name))
+                // open Operation offers one of its Special Activities, its instruction names
+                // it. Closed-world over `SPECIAL_ACTIVITIES`, both ways: a Government Special
+                // Activity row on the action choice it does not list fails, and so does an
+                // opener inside an Operation (a choice labelled with a listed name) whose
+                // action is not that entry's `open`, such as one left at `open: None`. While
+                // one Special Activity is open, no opener is offered (R 4.1).
+                let registry = &crate::game::government_activity::SPECIAL_ACTIVITIES;
+                let instruction = panel_text
+                    .lines
+                    .iter()
+                    .find(|line| line.name.ends_with("-map-line"))
+                    .map(|line| line.words.replace('\n', " "));
+                for c in &view.choices {
+                    let action = c.action();
+                    if action.starts_with("government:") {
+                        if c.label.ends_with("· Special Activity")
+                            && !registry.iter().any(|a| a.menu == action)
                         {
                             batch.violations.push(format!(
-                                "{start} (card {}, op {:?}): {name} is offered but the instruction {instruction:?} does not name it",
-                                view.current_card, view.operation
+                                "{start} (card {}): Government Special Activity row {action:?} is missing from government_activity::SPECIAL_ACTIVITIES",
+                                view.current_card
+                            ));
+                        }
+                        continue;
+                    }
+                    let Some(activity) = registry.iter().find(|a| a.name == c.label) else {
+                        continue;
+                    };
+                    if activity.open != Some(action) {
+                        batch.violations.push(format!(
+                            "{start} (card {}): {:?} opens {} but SPECIAL_ACTIVITIES gives its `open` as {:?}",
+                            view.current_card, action, activity.name, activity.open
+                        ));
+                    } else if c.supported {
+                        batch.special_activities_named.insert(activity.name);
+                        if !instruction
+                            .as_ref()
+                            .is_some_and(|words| words.contains(activity.name))
+                        {
+                            batch.violations.push(format!(
+                                "{start} (card {}, op {:?}): {} is offered but the instruction {instruction:?} does not name it",
+                                view.current_card, view.operation, activity.name
                             ));
                         }
                     }
@@ -761,6 +781,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             totals
                 .operation_menu_actions
                 .extend(batch.operation_menu_actions);
+            totals
+                .special_activities_named
+                .extend(batch.special_activities_named);
         }
     }
 
@@ -794,6 +817,15 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
     assert!(
         missing_ops.is_empty(),
         "named Operation action IDs never visited in explored states: {missing_ops:?}"
+    );
+    let unvisited: Vec<_> = crate::game::government_activity::SPECIAL_ACTIVITIES
+        .iter()
+        .filter(|a| a.open.is_some() && !totals.special_activities_named.contains(a.name))
+        .map(|a| a.name)
+        .collect();
+    assert!(
+        unvisited.is_empty(),
+        "playable Government Special Activities never offered inside an explored Operation: {unvisited:?}"
     );
 }
 
