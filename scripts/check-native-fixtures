@@ -718,6 +718,14 @@ BASH
 #!/usr/bin/env bash
 export CUBA_SHARD_FIXTURE_IN_HEAVY=1
 unset CUBA_HEAVY_MEMORY_SCOPE
+# A shard's scope falls to 6G/7G as a competing build would make it (#657): shard 2 in
+# the dropped modes, every shard in all-dropped. A shard command ends with its K/3.
+case "${CUBA_SHARD_FIXTURE_MODE:-}:${!#}" in
+  dropped:2/3|dropped-wrong:2/3|dropped-failed:2/3|all-dropped:?/3)
+    export CUBA_HEAVY_MEMORY_SCOPE=6G/7G
+    echo 'scripts/heavy: memory scope 6G/7G: another cargo or rustc runs on the machine: 4242 cargo test --workspace' >&2
+    ;;
+esac
 if [[ $1 == scripts/native-shards && $2 == --after-lock ]]; then
   # The shard argument comes last. Admission ends with the card directory.
   work_item=${!#}
@@ -767,7 +775,10 @@ if [[ $1 == --inputs ]]; then
   printf '%s\n' "$inputs"
   exit
 fi
-[[ $# == 3 && $1 == "--test-threads=$CUBA_SHARD_FIXTURE_THREADS" && $2 == --shard ]]
+# Four requested workers arrive as two in a 6G/7G scope (#657).
+want=$CUBA_SHARD_FIXTURE_THREADS
+if [[ $want == 4 && ${CUBA_HEAVY_MEMORY_SCOPE:-} == 6G/7G ]]; then want=2; fi
+[[ $# == 3 && $1 == "--test-threads=$want" && $2 == --shard ]]
 threads=${1#*=}
 library=skipped
 if [[ $3 == 1/3 ]]; then library=1; fi
@@ -779,12 +790,13 @@ if [[ -n ${CUBA_NATIVE_EVIDENCE:-} ]]; then
 fi
 if [[ $3 == 2/3 ]]; then
   case $CUBA_SHARD_FIXTURE_MODE in
-    failed) exit 7 ;;
+    failed|dropped-failed) exit 7 ;;
     changed) git -c user.name=Check -c user.email=check@example.invalid -c commit.gpgSign=false \
       -c core.hooksPath=/dev/null commit --quiet --allow-empty -m changed ;;
     changed-inputs) inputs='suite inputs: changed' ;;
     incomplete) exit 0 ;;
     wrong-workers) threads=1 ;;
+    dropped-wrong) threads=4 ;;
     interrupted) echo 'shard was running when interrupted'; kill -TERM "$PPID"; exit 143 ;;
   esac
 fi
@@ -910,18 +922,19 @@ BASH
   fi
 
   for case_name in serial parallel three four failed changed changed-inputs incomplete wrong-workers interrupted interrupted-admission invalid-cards \
-    delivery stale-at-admission stale-after-wait stale-between-shards unavailable-base changed-while-queued; do
+    delivery stale-at-admission stale-after-wait stale-between-shards unavailable-base changed-while-queued \
+    dropped all-dropped dropped-wrong dropped-failed; do
     git --git-dir="$fixture/origin.git" update-ref refs/heads/main "$base"
     git -C "$fixture" remote set-url origin "$fixture/origin.git"
     threads=2
     args=(--test-threads=2)
     if [[ $case_name == serial ]]; then threads=1; args=(); fi
     if [[ $case_name == three ]]; then threads=3; args=(--test-threads=3); fi
-    if [[ $case_name == four ]]; then threads=4; args=(--test-threads=4); fi
+    if [[ $case_name == four || $case_name == *dropped* ]]; then threads=4; args=(--test-threads=4); fi
     case $case_name in
-      serial|parallel|three|four) expected=0 ;;
-      failed) expected=7 ;;
-      changed|changed-inputs|incomplete|wrong-workers) expected=1 ;;
+      serial|parallel|three|four|dropped|all-dropped) expected=0 ;;
+      failed|dropped-failed) expected=7 ;;
+      changed|changed-inputs|incomplete|wrong-workers|dropped-wrong) expected=1 ;;
       interrupted|interrupted-admission) expected=143 ;;
       invalid-cards) expected=8 ;;
       delivery) args+=(--check-live-base); expected=0 ;;
@@ -1027,6 +1040,36 @@ BASH
           [[ $(<"$run/shard-3/exit") == 0 ]]
           grep -Fxq 'All three native shards passed.' "$run/run.log"
           grep -Fxq "requested app threads: $threads" "$run/run.log"
+          # The receipt names each shard's app workers in shard order, just before the
+          # full-pass line; a dropped shard has its own line naming why (#657).
+          by_shard="$threads, $threads, $threads"
+          dropped_shards=()
+          case $case_name in
+            dropped) by_shard='4, 2, 4'; dropped_shards=(2) ;;
+            all-dropped) by_shard='2, 2, 2'; dropped_shards=(1 2 3) ;;
+          esac
+          if [[ $(grep -Fx -B1 'All three native shards passed.' "$run/run.log" | head -n 1) != \
+            "app threads by shard: $by_shard" ]]; then
+            cat "$run/run.log" >&2
+            printf 'native shards (%s): expected app threads by shard: %s before the full pass\n' \
+              "$case_name" "$by_shard" >&2
+            return 1
+          fi
+          if [[ $(grep -Fx -A1 'All three native shards passed.' "$run/run.log" | tail -n 1) != 'suite inputs: known' ]]; then
+            cat "$run/run.log" >&2
+            printf 'native shards (%s): expected the suite inputs just after the full pass\n' "$case_name" >&2
+            return 1
+          fi
+          if [[ $(grep -c '^native shards: shard [1-3]/3 ran with ' "$run/run.log") != "${#dropped_shards[@]}" ]]; then
+            cat "$run/run.log" >&2
+            printf 'native shards (%s): expected %s dropped-shard lines\n' "$case_name" "${#dropped_shards[@]}" >&2
+            return 1
+          fi
+          for shard in "${dropped_shards[@]}"; do
+            grep -Fxq "native shards: shard $shard/3 ran with 2 app threads (4 requested): memory scope 6G/7G: another cargo or rustc runs on the machine: 4242 cargo test --workspace" \
+              "$run/run.log"
+            grep -Eq "^revision: .*; shard: $shard/3; app threads: 2; library threads: " "$run/shard-$shard/run.log"
+          done
           grep -Fxq 'branch: main' "$run/run.log"
           grep -Fxq 'keep captures: false' "$run/run.log"
           grep -Eq '^retained bytes: [0-9]+ \([0-9.]+ MiB\)$' "$run/run.log"
@@ -1053,6 +1096,16 @@ BASH
           grep -Fxq 'GPU at launch: Fixture GPU, 1.0, 0 %, 40, 1000 MHz' "$run/run.log"
         else
           [[ ! -e $run/shard-3 ]]
+          if [[ $case_name == dropped-wrong ]]; then
+            # Shard 2 ran at two workers but its record names four.
+            grep -Fxq 'native shards: shard 2 lacks a matching passing record' "$run/run.log"
+          fi
+          if [[ $case_name == dropped-failed ]]; then
+            # A dropped shard that fails ends the run as any failing shard does, and its
+            # drop is still recorded.
+            grep -Fxq 'native shards: shard 2 failed with exit 7' "$run/run.log"
+            grep -Fq 'native shards: shard 2/3 ran with 2 app threads (4 requested): memory scope 6G/7G: ' "$run/run.log"
+          fi
           if [[ $case_name == failed ]]; then
             # Failing shard keeps PNG captures and unpacked test evidence untouched.
             [[ ! -e $run/shard-2/evidence.tar.zst ]]
@@ -2183,36 +2236,55 @@ BASH
     fi
   done
 
-  # 2. `scripts/native-shards --check-scope` refuses 4 workers in a 6G/7G scope without
-  #    invoking the wrapped command, while allowing 2 workers in 6G/7G, 4 in 10G/12G, and
-  #    4 when CUBA_HEAVY_MEMORY_SCOPE is unset.
+  # 2. `scripts/native-shards --check-scope` never runs 4 workers in a 6G/7G scope (#657):
+  #    it lowers the wrapped command's `--test-threads=4` to 2, says so on stderr and passes
+  #    the command's status on. Every other worker count, and 4 in 10G/12G or with
+  #    CUBA_HEAVY_MEMORY_SCOPE unset, runs as requested. A 6G/7G four-worker command with no
+  #    `--test-threads=4` to lower is refused with exit 2 before it runs.
   status=0
   CUBA_HEAVY_MEMORY_SCOPE=6G/7G scripts/native-shards --check-scope 4 \
-    touch "$scratch/should-not-run" > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
-  if ((status != 2)) || ! grep -Fq 'refusing --test-threads=4 in 6G/7G memory scope' "$scratch/stderr" ||
-    [[ -e $scratch/should-not-run ]]; then
-    echo "retro-553 guardrails: expected --check-scope 4 in 6G/7G to exit 2 without running command, got $status" >&2
+    bash -c 'printf "ran:%s\n" "$*"; exit 5' fixture --shard 2/3 --test-threads=4 \
+    > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+  if ((status != 5)) || ! grep -Fxq 'ran:--shard 2/3 --test-threads=2' "$scratch/stdout" ||
+    ! grep -Fxq 'native shards: app threads lowered from 4 to 2 in 6G/7G memory scope (4 Vulkan workers peak near 6.8 GiB and OOM under 7G)' \
+      "$scratch/stderr"; then
+    echo "retro-553 guardrails: expected --check-scope 4 in 6G/7G to run the command at 2 threads, got $status" >&2
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
-  for scope_case in '6G/7G:2' '10G/12G:4' ':4'; do
+  # With no `--test-threads=4`, or with two, which one sets the workers is unknown.
+  for count in 0 2; do
+    local repeated=()
+    for ((i = 0; i < count; i++)); do repeated+=(--test-threads=4); done
+    status=0
+    CUBA_HEAVY_MEMORY_SCOPE=6G/7G scripts/native-shards --check-scope 4 \
+      touch "$scratch/should-not-run" "${repeated[@]}" > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+    if ((status != 2)) || [[ -e $scratch/should-not-run ]] ||
+      ! grep -Fxq 'native shards: refusing 4 app threads in 6G/7G memory scope: the command needs exactly one --test-threads=4 to lower' \
+        "$scratch/stderr"; then
+      echo "retro-553 guardrails: expected --check-scope 4 in 6G/7G with $count --test-threads=4 to exit 2, got $status" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  done
+  for scope_case in '6G/7G:1' '6G/7G:2' '6G/7G:3' '10G/12G:4' ':4'; do
     local scope=${scope_case%%:*} workers=${scope_case#*:}
     if [[ -n $scope ]]; then
       CUBA_HEAVY_MEMORY_SCOPE=$scope scripts/native-shards --check-scope "$workers" \
-        echo "allowed:$scope:$workers" > "$scratch/stdout" 2> "$scratch/stderr"
+        echo "allowed:$scope" "--test-threads=$workers" > "$scratch/stdout" 2> "$scratch/stderr"
     else
       env -u CUBA_HEAVY_MEMORY_SCOPE scripts/native-shards --check-scope "$workers" \
-        echo "allowed:unset:$workers" > "$scratch/stdout" 2> "$scratch/stderr"
+        echo "allowed:unset" "--test-threads=$workers" > "$scratch/stdout" 2> "$scratch/stderr"
     fi
-    if ! grep -Fq "allowed:" "$scratch/stdout"; then
-      echo "retro-553 guardrails: expected --check-scope $workers in scope '${scope:-unset}' to run command" >&2
+    if ! grep -Fxq "allowed:${scope:-unset} --test-threads=$workers" "$scratch/stdout" || [[ -s $scratch/stderr ]]; then
+      echo "retro-553 guardrails: expected --check-scope $workers in scope '${scope:-unset}' to run as requested" >&2
       cat "$scratch/stdout" "$scratch/stderr" >&2
       return 1
     fi
   done
 
-  # 3. `scripts/native-shards --run` wired through --check-scope exits 2 on shard 1 when
-  #    scripts/heavy grants 6G/7G for 4 workers, without invoking scripts/native.
+  # 3. `scripts/native-shards --run` wired through --check-scope hands scripts/native two
+  #    app workers, never four, on shard 1 when scripts/heavy grants 6G/7G for 4 (#657).
   local wired_run=$scratch/wired-run
   mkdir -p -- "$wired_run"
   local fixture_rev fixture_inputs
@@ -2233,16 +2305,18 @@ if [[ \${1:-} == --inputs ]]; then
   printf '%s\n' "$fixture_inputs"
   exit 0
 fi
-touch -- "$scratch/native-ran-under-6g"
+printf '%s\n' "\$*" >> "$scratch/native-args"
 exit 0
 BASH
   chmod +x -- "$scratch/bin/cargo" "$fixture/scripts/heavy" "$fixture/scripts/native"
   status=0
   (cd -- "$fixture" && PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch" \
     ./scripts/native-shards --run "$wired_run" "$fixture_rev" "$fixture_inputs" 4 false main false) || status=$?
-  if ((status != 2)) || [[ -e $scratch/native-ran-under-6g ]] ||
-    ! grep -Fq 'refusing --test-threads=4 in 6G/7G memory scope' "$wired_run/shard-1/run.log"; then
-    echo "retro-553 guardrails: expected --run shard 1 to refuse 4 workers in 6G/7G (exit 2), got $status" >&2
+  # The stub writes no shard record, so the loop stops after shard 1 with exit 1.
+  if ((status != 1)) || [[ $(cat "$scratch/native-args" 2>/dev/null) != '--test-threads=2 --shard 1/3' ]] ||
+    ! grep -Fq 'native shards: app threads lowered from 4 to 2 in 6G/7G memory scope' "$wired_run/shard-1/run.log"; then
+    echo "retro-553 guardrails: expected --run shard 1 to run scripts/native at 2 workers in 6G/7G, got $status" >&2
+    cat "$scratch/native-args" >&2 2>/dev/null || true
     cat "$wired_run/run.log" "$wired_run/shard-1/run.log" 2>/dev/null >&2 || true
     return 1
   fi
@@ -2385,7 +2459,7 @@ fixtures=(
   'check_heavy_clean|heavy clean: an unstamped target loses only the packages its checkout has'
   'check_heavy_competing_truncation|heavy competing build: long rustc command lines are capped in scope diagnostics'
   "check_native_changed|native changed: --changed-since lists both binaries' regressions and runs exactly those, alone"
-  'check_native_shards|native shards: worker selection, launch conditions, tmpfs and low-disk refusal, retained failure evidence and false-pass detection'
+  'check_native_shards|native shards: worker selection, 6G/7G shards at two workers and their receipt, launch conditions, tmpfs and low-disk refusal, retained failure evidence and false-pass detection'
   'check_detached_wait|detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation'
   'check_native_composition|native composition: one row per evidence root, each record counted once by its operation'
   'check_native_compare|native compare: run conditions, differing settings, selector joins and duplicate passes'
@@ -2393,7 +2467,7 @@ fixtures=(
   'check_check_reuse|check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'
   'check_fixture_runner|fixture runner: --list, selective dispatch and unknown-name exit 2'
   'check_retro_552_guardrails|retro-552 guardrails: --changed-since HEAD fail-fast, heavy main-checkout refusal, packaged play.sh'
-  'check_retro_553_guardrails|retro-553 guardrails: 6G/7G 4-worker shard refusal, detached/shard --follow, faction-qualified glossary terms'
+  'check_retro_553_guardrails|retro-553 guardrails: 6G/7G 4-worker shards lowered to 2, detached/shard --follow, faction-qualified glossary terms'
 )
 
 usage() {
