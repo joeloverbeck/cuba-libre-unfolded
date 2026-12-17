@@ -16,10 +16,11 @@ pub(crate) struct GovernmentSpecialActivity {
 }
 
 /// Every Government Special Activity, in the menu's order: the one list read by the
-/// panel's instructions (`tabletop::choice`, CODING_STANDARDS.md "Special Activity
-/// instruction parity") and by the discovery invariant that checks them, which fails on
-/// a Government Special Activity row missing here. Adding one:
-/// `docs/agents/special-activities.md`.
+/// panel's instructions and disabled rows (`tabletop::choice`, CODING_STANDARDS.md
+/// "Special Activity instruction parity") and by the discovery invariant that checks
+/// them. That invariant fails on a Government Special Activity row missing here, and on
+/// an opener labelled with a listed name whose action is not that entry's `open`.
+/// Adding one: `docs/agents/special-activities.md`.
 #[cfg(feature = "tabletop")]
 pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
     GovernmentSpecialActivity {

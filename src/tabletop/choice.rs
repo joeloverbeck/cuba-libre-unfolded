@@ -451,17 +451,17 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
-            } else if c.action() == crate::game::transport::OPEN {
+            } else if let Some(activity) = crate::game::government_activity::SPECIAL_ACTIVITIES
+                .iter()
+                .find(|a| a.open == Some(c.action()))
+            {
                 c.remedies
                     .first()
                     .cloned()
-                    .unwrap_or_else(|| "Transport is unavailable".into())
-            } else if c.action() == crate::game::air_strike::OPEN {
-                c.remedies
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "Air Strike is unavailable".into())
-            } else if matches!(c.action(), "government:transport" | "government:air-strike")
+                    .unwrap_or_else(|| format!("{} is unavailable", activity.name))
+            } else if crate::game::government_activity::SPECIAL_ACTIVITIES
+                .iter()
+                .any(|a| a.open.is_some() && a.menu == c.action())
                 && !c.remedies.is_empty()
             {
                 "Choose an Operation first".into()
