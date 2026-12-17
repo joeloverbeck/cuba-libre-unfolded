@@ -301,9 +301,9 @@ impl Game {
     }
 
     /// Records Government's finished Operation with its Special Activity, when one was
-    /// used (R 2.3.4, 4.1), and clears both Special Activity states. Keeps what the
-    /// Operation and its Special Activity did as [`FinishedOperation`], whether or not one
-    /// was used, before the Operation's Finish clears its state (#656). Returns whether a
+    /// used (R 2.3.4, 4.1), and clears both Special Activity states. On card 17, keeps
+    /// what the Operation and its Special Activity did as [`FinishedOperation`], whether
+    /// or not one was used, before the Operation's Finish clears its state (#656). Returns whether a
     /// Special Activity was recorded; otherwise the caller records the Operation.
     pub(super) fn record_with_special_activity(&mut self, operation: Operation) -> bool {
         let used = self.government_special_activity();
@@ -314,12 +314,15 @@ impl Game {
             Operation::Assault => Some(FinishedSteps::Assault),
             _ => None,
         };
-        self.finished_operation = steps.map(|steps| FinishedOperation {
-            steps,
-            transport: self.transport_outcome().cloned(),
-            air_strike: self.air_strike_outcome().cloned(),
-            activity_after: self.activity_after,
-        });
+        // Only card 17's ended panel reads the record; card 18's Assault keeps none (#545).
+        if self.current_card == 17 {
+            self.finished_operation = steps.map(|steps| FinishedOperation {
+                steps,
+                transport: self.transport_outcome().cloned(),
+                air_strike: self.air_strike_outcome().cloned(),
+                activity_after: self.activity_after,
+            });
+        }
         self.transport = None;
         self.air_strike = None;
         self.activity_after = None;
