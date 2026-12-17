@@ -2241,16 +2241,21 @@ BASH
     cat "$scratch/stdout" "$scratch/stderr" >&2
     return 1
   fi
-  status=0
-  CUBA_HEAVY_MEMORY_SCOPE=6G/7G scripts/native-shards --check-scope 4 \
-    touch "$scratch/should-not-run" > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
-  if ((status != 2)) || [[ -e $scratch/should-not-run ]] ||
-    ! grep -Fq 'native shards: refusing 4 app threads in 6G/7G memory scope: the command has no --test-threads=4 to lower' \
-      "$scratch/stderr"; then
-    echo "retro-553 guardrails: expected --check-scope 4 in 6G/7G without --test-threads=4 to exit 2, got $status" >&2
-    cat "$scratch/stdout" "$scratch/stderr" >&2
-    return 1
-  fi
+  # With no `--test-threads=4`, or with two, which one sets the workers is unknown.
+  for count in 0 2; do
+    local repeated=()
+    for ((i = 0; i < count; i++)); do repeated+=(--test-threads=4); done
+    status=0
+    CUBA_HEAVY_MEMORY_SCOPE=6G/7G scripts/native-shards --check-scope 4 \
+      touch "$scratch/should-not-run" "${repeated[@]}" > "$scratch/stdout" 2> "$scratch/stderr" || status=$?
+    if ((status != 2)) || [[ -e $scratch/should-not-run ]] ||
+      ! grep -Fxq 'native shards: refusing 4 app threads in 6G/7G memory scope: the command needs exactly one --test-threads=4 to lower' \
+        "$scratch/stderr"; then
+      echo "retro-553 guardrails: expected --check-scope 4 in 6G/7G with $count --test-threads=4 to exit 2, got $status" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  done
   for scope_case in '6G/7G:1' '6G/7G:2' '6G/7G:3' '10G/12G:4' ':4'; do
     local scope=${scope_case%%:*} workers=${scope_case#*:}
     if [[ -n $scope ]]; then

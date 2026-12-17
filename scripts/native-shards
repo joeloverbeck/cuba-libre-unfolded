@@ -83,7 +83,7 @@ if [[ ${1:-} == --check-scope && $# -gt 2 && $2 =~ ^[1-4]$ ]]; then
       lowered+=("$arg")
     done
     if ((found != 1)); then
-      printf 'native shards: refusing %s app threads in 6G/7G memory scope: the command has no --test-threads=%s to lower\n' \
+      printf 'native shards: refusing %s app threads in 6G/7G memory scope: the command needs exactly one --test-threads=%s to lower\n' \
         "$requested" "$requested" >&2
       exit 2
     fi
