@@ -907,6 +907,7 @@ impl Game {
             steps.push(transport);
         }
         steps.extend(self.air_strike_offer());
+        steps.extend(self.reprisal_offer());
         steps.push(self.offer(
             "transfer",
             "Resource transfer",

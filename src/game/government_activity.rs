@@ -1,8 +1,7 @@
 //! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
-//! (R 4.2.1) and Air Strike (R 4.2.2) are playable; [`SPECIAL_ACTIVITIES`] lists them
-//! with Reprisal (R 4.2.3). An Operation takes 1 type of Special Activity,
-//! once, immediately before, during or immediately after it; neither accompanies a
-//! Limited Operation (R 2.3.5).
+//! (R 4.2.1), Air Strike (R 4.2.2) and Reprisal (R 4.2.3), which [`SPECIAL_ACTIVITIES`]
+//! lists. An Operation takes 1 type of Special Activity, once, immediately before,
+//! during or immediately after it; none accompanies a Limited Operation (R 2.3.5).
 use super::*;
 
 /// A Government Special Activity (R 4.2): its row on the action choice, the action that
@@ -33,10 +32,9 @@ pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
         open: Some(air_strike::OPEN),
         name: "Air Strike",
     },
-    // Inspection-only until #555.
     GovernmentSpecialActivity {
         menu: "government:reprisal",
-        open: None,
+        open: Some(reprisal::OPEN),
         name: "Reprisal",
     },
 ];
@@ -67,6 +65,8 @@ pub(super) struct FinishedOperation {
     transport: Option<TransportOutcome>,
     #[serde(deserialize_with = "Option::deserialize")]
     air_strike: Option<AirStrikeOutcome>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    reprisal: Option<ReprisalOutcome>,
     /// Where its Special Activity committed, when one was used.
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<OperationProgress>,
@@ -94,6 +94,8 @@ pub struct FinishedOperationView {
     pub transport: Option<TransportOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub air_strike: Option<AirStrikeOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reprisal: Option<ReprisalOutcome>,
     /// How far the Operation had gone when its Special Activity committed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity_after: Option<OperationProgress>,
@@ -114,6 +116,7 @@ impl FinishedOperation {
             sweep,
             transport: self.transport.clone(),
             air_strike: self.air_strike.clone(),
+            reprisal: self.reprisal.clone(),
             activity_after: self.activity_after,
         }
     }
@@ -158,6 +161,7 @@ impl Game {
             || self.removal.is_some()
             || self.transport.is_some()
             || self.air_strike.is_some()
+            || self.reprisal.is_some()
         {
             return false;
         }
@@ -266,6 +270,8 @@ impl Game {
             Some(SpecialActivity::Transport)
         } else if self.air_struck() {
             Some(SpecialActivity::AirStrike)
+        } else if self.reprisal_used() {
+            Some(SpecialActivity::Reprisal)
         } else {
             None
         }
@@ -280,8 +286,10 @@ impl Game {
                 &self.space_named(&t.destination).name,
             ));
         }
-        self.air_strike_outcome()
-            .map(|strike| strike.summary(&self.space_named(&strike.space).name))
+        if let Some(strike) = self.air_strike_outcome() {
+            return Some(strike.summary(&self.space_named(&strike.space).name));
+        }
+        self.reprisal_outcome().map(|r| self.reprisal_summary(r))
     }
 
     /// Notes appended when Transport or Air Strike commits before the accompanying
@@ -320,11 +328,13 @@ impl Game {
                 steps,
                 transport: self.transport_outcome().cloned(),
                 air_strike: self.air_strike_outcome().cloned(),
+                reprisal: self.reprisal_outcome().cloned(),
                 activity_after: self.activity_after,
             });
         }
         self.transport = None;
         self.air_strike = None;
+        self.reprisal = None;
         self.activity_after = None;
         match used {
             Some(activity) => {
@@ -345,6 +355,7 @@ impl Game {
     pub(super) fn clear_government_activity(&mut self) {
         self.transport = None;
         self.air_strike = None;
+        self.reprisal = None;
         self.activity_after = None;
     }
 }
