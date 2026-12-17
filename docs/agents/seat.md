@@ -147,7 +147,7 @@ Tab cycles the authors, field, `proclamation:compose:return` and `proclamation:p
 
 Name these in a request's `"component"`. Families use `<…>` for the varying part.
 
-Whether the action choice's foot shows `choice-commit`, a pinned option's choice ID or the seat strip is decided in `choice::panel` (`src/tabletop/choice.rs`). It asks `seat_cards::strip` first, then `commit()`. Read both before documenting what stands there: #658's wording took three review passes because it read only `commit()`.
+Before documenting what stands at the action choice's foot, read where it is decided, in `src/tabletop/choice.rs`. `panel` draws the foot and `panel_focusable` lists the panel's Tab stops, the foot included. Both ask `seat_cards::strip` first and `commit()` only when no strip stands there. `seat_cards::panel_strip` decides the strip's own controls.
 
 | Component | Where | What it does |
 |---|---|---|
