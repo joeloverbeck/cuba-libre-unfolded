@@ -11,8 +11,8 @@
 //!   #555, after Niko's BGG answer "Government Reprisal Questions").
 //! - With no marker left in the supply, Reprisal places none but still shifts and
 //!   relocates (Oerjan Ariander, BGG "Terror vs Rally and March", 28 Jul 2020).
-//! - Cash under the relocated Guerrilla moves with it (R 4.5.2): a Guerrilla without
-//!   Cash moves when one of that faction and face is there, as Terror flips one.
+//! - Government chooses which Guerrilla moves: where some of a faction and face hold Cash,
+//!   it chooses one without Cash or a holder by its Cash, which moves with it (R 4.5.2).
 //!
 //! It accompanies only Garrison, Sweep or Assault, once per Operation, never a Limited
 //! Operation (R 2.3.5, 4.1).
@@ -23,7 +23,8 @@ pub(crate) const OPEN: &str = "reprisal";
 pub(crate) const SPACE_PREFIX: &str = "reprisal:space:";
 /// Commits Reprisal in a space without Guerrillas.
 pub(crate) const HERE_PREFIX: &str = "reprisal:here:";
-/// Commits Reprisal, relocating 1 Guerrilla: `reprisal:move:<destination>:<faction>:<face>`.
+/// Commits Reprisal, relocating 1 Guerrilla: `reprisal:move:<destination>:<faction>:<face>`
+/// moves one holding no Cash, and `…:<face>:cash:<n>` one holding `n` Cash (R 4.5.2).
 pub(crate) const MOVE_PREFIX: &str = "reprisal:move:";
 pub(crate) const CHANGE_SPACE: &str = "reprisal:change-space";
 pub(crate) const CANCEL: &str = "reprisal:cancel";
@@ -109,8 +110,18 @@ fn qualifies(space: &Space) -> bool {
     space.control() == Some(FACTION)
 }
 
-/// The Insurgent Guerrillas in `space` Reprisal could relocate, by faction and face.
-fn guerrillas(space: &Space) -> Vec<(Faction, State)> {
+/// The Guerrilla Government chooses to relocate: its faction and face, the adjacent
+/// destination, and the Cash it holds (`None` for one holding none; R 4.2.3, 4.5.2).
+#[derive(Clone, Copy)]
+struct Chosen<'a> {
+    faction: Faction,
+    state: State,
+    destination: &'a str,
+    cash: Option<u8>,
+}
+
+/// The faction-and-face kinds of Insurgent Guerrilla in `space` Reprisal could relocate.
+fn guerrilla_kinds(space: &Space) -> Vec<(Faction, State)> {
     INSURGENTS
         .into_iter()
         .flat_map(|faction| FACES.map(|state| (faction, state)))
@@ -132,29 +143,41 @@ fn shifted(support: i8) -> i8 {
     if support < 0 { support + 1 } else { support }
 }
 
-/// `reprisal:move:<destination>:<faction>:<face>`, as `face_word` spells the face.
-fn relocation_action(destination: &Space, faction: Faction, state: State) -> String {
+/// `reprisal:move:<destination>:<faction>:<face>`, as `face_word` spells the face, with
+/// `:cash:<n>` for a Guerrilla holding `n` Cash.
+fn relocation_action(
+    destination: &Space,
+    faction: Faction,
+    state: State,
+    cash: Option<u8>,
+) -> String {
+    let held = cash.map_or(String::new(), |n| format!(":cash:{n}"));
     format!(
-        "{MOVE_PREFIX}{}:{}:{}",
+        "{MOVE_PREFIX}{}:{}:{}{held}",
         destination.id,
         faction.slug(),
         face_word(state).to_lowercase()
     )
 }
 
-/// What a relocation from `origin` does with Cash (R 4.5.2): empty where no Guerrilla of
-/// that faction and face holds any.
-fn cash_words(origin: &Space, faction: Faction, state: State) -> String {
+/// The Guerrillas of `faction` and face `state` in `space` Government may choose between:
+/// `None` while one holds no Cash, and each distinct Cash count its holders hold
+/// (R 4.5.2).
+fn carriers(space: &Space, faction: Faction, state: State) -> Vec<Option<u8>> {
     let piece = (faction, Kind::Guerrilla, state);
-    let holders = origin.cash.iter().filter(|h| h.piece() == piece).count();
-    if holders == 0 {
-        String::new()
-    } else if holders < usize::from(total_of(&origin.pieces, piece)) {
-        " One holding no Cash moves (R 4.5.2; local policy, #555).".to_owned()
-    } else {
-        " Every one there holds Cash, so it carries its Cash (R 4.5.2; local policy, #555)."
-            .to_owned()
-    }
+    let mut held: Vec<u8> = space
+        .cash
+        .iter()
+        .filter(|h| h.piece() == piece)
+        .map(|h| h.cash)
+        .collect();
+    let free = usize::from(total_of(&space.pieces, piece)) > held.len();
+    held.sort_unstable();
+    held.dedup();
+    free.then_some(None)
+        .into_iter()
+        .chain(held.into_iter().map(Some))
+        .collect()
 }
 
 fn face_word(state: State) -> &'static str {
@@ -182,8 +205,12 @@ impl ReprisalOutcome {
             ));
         }
         if let (Some(moved), Some(to)) = (&self.relocated, destination_name) {
+            let cash = match moved.cash {
+                0 => String::new(),
+                n => format!(" + {n} Cash"),
+            };
             parts.push(format!(
-                "{} {} Guerrilla → {to}",
+                "{} {} Guerrilla{cash} → {to}",
                 moved.faction.name(),
                 face_word(moved.state)
             ));
@@ -192,7 +219,7 @@ impl ReprisalOutcome {
     }
 
     /// The newspaper and report sentence: "Government's Reprisal in Camagüey Province
-    /// placed a Terror marker, shifted it from Passive Opposition to Neutral and moved 1
+    /// placed a Terror marker, shifted the space from Passive Opposition to Neutral and moved 1
     /// Underground Directorio Guerrilla to Las Villas."
     pub fn sentence(&self, space_name: &str, destination_name: Option<&str>) -> String {
         let mut done = vec![if self.marker {
@@ -202,14 +229,18 @@ impl ReprisalOutcome {
         }];
         if self.support_after != self.support_before {
             done.push(format!(
-                "shifted it from {} to {}",
+                "shifted the space from {} to {}",
                 support_level(self.support_before),
                 support_level(self.support_after)
             ));
         }
         if let (Some(moved), Some(to)) = (&self.relocated, destination_name) {
+            let cash = match moved.cash {
+                0 => String::new(),
+                n => format!(" with its {n} Cash"),
+            };
             done.push(format!(
-                "moved 1 {} {} Guerrilla to {to}",
+                "moved 1 {} {} Guerrilla{cash} to {to}",
                 face_word(moved.state),
                 moved.faction.name()
             ));
@@ -390,7 +421,7 @@ impl Game {
         let mut choices = Vec::new();
         if let Some(Reprisal::SelectingSpace) = &self.reprisal {
             for space in self.spaces.iter().filter(|s| qualifies(s)) {
-                let (prefix, what) = if guerrillas(space).is_empty() {
+                let (prefix, what) = if guerrilla_kinds(space).is_empty() {
                     (
                         HERE_PREFIX,
                         format!(
@@ -426,30 +457,41 @@ impl Game {
                 .iter()
                 .filter(|d| march::adjacent(&origin.id, &d.id))
             {
-                for (faction, state) in guerrillas(origin) {
-                    choices.push(
-                        self.offer(
-                            &relocation_action(destination, faction, state),
-                            format!(
-                                "Move 1 {} {} Guerrilla here",
-                                faction.name(),
-                                face_word(state)
+                for (faction, state) in guerrilla_kinds(origin) {
+                    let carriers = carriers(origin, faction, state);
+                    let some_hold = carriers.iter().any(Option::is_some);
+                    for cash in carriers {
+                        let (holding, carried) = match cash {
+                            None if some_hold => (" without Cash".to_owned(), String::new()),
+                            None => (String::new(), String::new()),
+                            Some(n) => (
+                                format!(" holding {n} Cash"),
+                                format!(" Its {n} Cash moves with it (R 4.5.2)."),
                             ),
-                            true,
-                            RULE,
-                            format!(
-                                "{} Relocate 1 {} {} Guerrilla from {} to {}; it stays {}.{} Control updates in both spaces (R 4.2.3, 1.7).",
-                                self.reprisal_effect_words(origin),
-                                face_word(state),
-                                faction.name(),
-                                origin.name,
-                                destination.name,
-                                face_word(state),
-                                cash_words(origin, faction, state)
-                            ),
-                        )
-                        .at(&destination.id, true),
-                    );
+                        };
+                        choices.push(
+                            self.offer(
+                                &relocation_action(destination, faction, state, cash),
+                                format!(
+                                    "Move 1 {} {} Guerrilla{holding} here",
+                                    faction.name(),
+                                    face_word(state)
+                                ),
+                                true,
+                                RULE,
+                                format!(
+                                    "{} Relocate 1 {} {} Guerrilla{holding} from {} to {}; it stays {}.{carried} Control updates in both spaces (R 4.2.3, 1.7).",
+                                    self.reprisal_effect_words(origin),
+                                    face_word(state),
+                                    faction.name(),
+                                    origin.name,
+                                    destination.name,
+                                    face_word(state),
+                                ),
+                            )
+                            .at(&destination.id, true),
+                        );
+                    }
                 }
             }
             choices.push(self.offer(
@@ -479,7 +521,7 @@ impl Game {
             format!("Place a Terror marker in {}", space.name)
         } else {
             format!(
-                "No Terror marker is left to place in {}, but Reprisal still shifts (Oerjan Ariander, BGG, 28 Jul 2020)",
+                "No Terror marker is left to place in {}, and Reprisal acts without one (Oerjan Ariander, BGG, 28 Jul 2020)",
                 space.name
             )
         };
@@ -496,13 +538,10 @@ impl Game {
         format!("{marker}; {shift} (R 4.2.3).")
     }
 
-    /// Commits Reprisal in `space_id`, relocating `relocation`'s Guerrilla when given.
-    /// Every check is made before any change, so a refusal leaves the match as it was.
-    fn commit_reprisal(
-        &mut self,
-        space_id: &str,
-        relocation: Option<(Faction, State, &str)>,
-    ) -> Result<(), String> {
+    /// Commits Reprisal in `space_id`, relocating the `chosen` Guerrilla when given.
+    /// Every check is made before the marker, the shift or the move, so a refusal leaves
+    /// the match as it was.
+    fn commit_reprisal(&mut self, space_id: &str, chosen: Option<Chosen>) -> Result<(), String> {
         let index = self
             .spaces
             .iter()
@@ -515,8 +554,8 @@ impl Game {
                 space.name
             ));
         }
-        let present = guerrillas(space);
-        let destination = match relocation {
+        let present = guerrilla_kinds(space);
+        let destination = match chosen {
             None if present.is_empty() => None,
             None => {
                 return Err(format!(
@@ -524,7 +563,12 @@ impl Game {
                     space.name
                 ));
             }
-            Some((faction, state, destination)) => {
+            Some(Chosen {
+                faction,
+                state,
+                destination,
+                cash,
+            }) => {
                 if !present.contains(&(faction, state)) {
                     return Err(format!(
                         "No {} {} Guerrilla is in {} (R 4.2.3).",
@@ -544,7 +588,23 @@ impl Game {
                         self.spaces[to].name, space.name
                     ));
                 }
-                Some((faction, state, to))
+                if !carriers(space, faction, state).contains(&cash) {
+                    return Err(match cash {
+                        None => format!(
+                            "Every {} {} Guerrilla in {} holds Cash: choose one by its Cash (R 4.5.2).",
+                            face_word(state),
+                            faction.name(),
+                            space.name
+                        ),
+                        Some(n) => format!(
+                            "No {} {} Guerrilla in {} holds {n} Cash (R 4.5.2).",
+                            face_word(state),
+                            faction.name(),
+                            space.name
+                        ),
+                    });
+                }
+                Some((faction, state, to, cash))
             }
         };
         let marker = self.marker_supply().available > 0;
@@ -555,7 +615,9 @@ impl Game {
         let support_after = space.support;
         let relocated = match destination {
             None => None,
-            Some((faction, state, to)) => Some(self.relocate(index, to, faction, state)?),
+            Some((faction, state, to, cash)) => {
+                Some(self.relocate(index, to, faction, state, cash)?)
+            }
         };
         self.reprisal = Some(Reprisal::Used(ReprisalOutcome {
             space: space_id.to_owned(),
@@ -568,31 +630,31 @@ impl Game {
         Ok(())
     }
 
-    /// Moves 1 of `faction`'s Guerrillas with face `state` from space `from` to space `to`.
-    /// Its Cash goes with it (R 4.5.2): a Guerrilla holding none moves while one of that
-    /// faction and face is there, as Terror flips one, so only the last holder's Cash moves.
+    /// Moves 1 of `faction`'s Guerrillas with face `state` from space `from` to space `to`:
+    /// one holding no Cash, or with `cash` Some(n) a holder of `n` Cash, whose Cash moves
+    /// with it (R 4.5.2). `commit_reprisal` has checked that such a Guerrilla is there.
     fn relocate(
         &mut self,
         from: usize,
         to: usize,
         faction: Faction,
         state: State,
+        cash: Option<u8>,
     ) -> Result<Relocation, String> {
         let piece = (faction, Kind::Guerrilla, state);
         let origin = &mut self.spaces[from];
         rally::adjust(&mut origin.pieces, faction, Kind::Guerrilla, state, -1)?;
         origin.pieces.retain(|g| g.count > 0);
-        let left = total_of(&origin.pieces, piece);
-        let holders = origin.cash.iter().filter(|h| h.piece() == piece).count();
-        let carried = if usize::from(left) < holders {
-            let at = origin
-                .cash
-                .iter()
-                .rposition(|h| h.piece() == piece)
-                .expect("a holder of this piece");
-            Some(origin.cash.remove(at))
-        } else {
-            None
+        let carried = match cash {
+            None => None,
+            Some(n) => {
+                let at = origin
+                    .cash
+                    .iter()
+                    .position(|h| h.piece() == piece && h.cash == n)
+                    .ok_or("No such Cash holder.")?;
+                Some(origin.cash.remove(at))
+            }
         };
         let destination = &mut self.spaces[to];
         rally::adjust(&mut destination.pieces, faction, Kind::Guerrilla, state, 1)?;
@@ -640,10 +702,17 @@ impl Game {
             .strip_prefix(MOVE_PREFIX)
             .ok_or("Unknown Reprisal choice.")?
             .split(':');
-        let (Some(destination), Some(faction), Some(face), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
+        let (Some(destination), Some(faction), Some(face)) =
+            (parts.next(), parts.next(), parts.next())
         else {
             return Err("Unknown Reprisal choice.".into());
+        };
+        let cash = match (parts.next(), parts.next(), parts.next()) {
+            (None, _, _) => None,
+            (Some("cash"), Some(n), None) => {
+                Some(n.parse::<u8>().map_err(|_| "Unknown Cash count.")?)
+            }
+            _ => return Err("Unknown Reprisal choice.".into()),
         };
         let faction = INSURGENTS
             .into_iter()
@@ -653,7 +722,15 @@ impl Game {
             .into_iter()
             .find(|s| face_word(*s).eq_ignore_ascii_case(face))
             .ok_or("Unknown Guerrilla face.")?;
-        self.commit_reprisal(&space, Some((faction, state, destination)))
+        self.commit_reprisal(
+            &space,
+            Some(Chosen {
+                faction,
+                state,
+                destination,
+                cash,
+            }),
+        )
     }
 
     /// Chooses the space holding Guerrillas in which Reprisal occurs; its relocation follows.
@@ -675,7 +752,7 @@ impl Game {
                 space.name
             ));
         }
-        if guerrillas(space).is_empty() {
+        if guerrilla_kinds(space).is_empty() {
             return Err(format!("No Guerrilla is in {} to relocate.", space.name));
         }
         self.reprisal = Some(Reprisal::Relocating { space: id.into() });
@@ -762,11 +839,11 @@ mod tests {
         let mut game = reach_1st_eligible_govt();
         game.apply("government:sweep").unwrap();
         game.apply(OPEN).unwrap();
-        let supply = game.marker_supply().available;
+        let markers_left = game.marker_supply().available;
         game.apply(&format!("{HERE_PREFIX}camaguey-city")).unwrap();
         let city = space(&game, "camaguey-city");
         assert_eq!((city.terror, city.support), (1, 1));
-        assert_eq!(game.marker_supply().available, supply - 1);
+        assert_eq!(game.marker_supply().available, markers_left - 1);
         assert_eq!(
             game.reprisal,
             Some(Reprisal::Used(ReprisalOutcome {
@@ -915,12 +992,43 @@ mod tests {
         assert!(!spaces(&game).contains(&"las-villas".to_owned()));
         game.apply(&format!("{SPACE_PREFIX}camaguey-province"))
             .unwrap();
-        game.apply(&relocate(
-            "las-villas",
-            Faction::Directorio,
-            State::Underground,
-        ))
-        .unwrap();
+        // The preview shows the marker, the shift, Directorio's Control of the Las Villas
+        // the Troops left, and the standings: 26July 7 → 6 (Total Opposition loses
+        // Camagüey Province's 1), Directorio 0 → 2 (it now Controls Population 2).
+        let move_to = relocate("las-villas", Faction::Directorio, State::Underground);
+        let offered = game
+            .observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == move_to)
+            .unwrap();
+        let preview = offered.preview.unwrap();
+        assert_eq!(preview.terror, vec!["camaguey-province".to_owned()]);
+        let shifts: Vec<_> = preview
+            .support
+            .iter()
+            .map(|s| (s.space.as_str(), s.from, s.to))
+            .collect();
+        assert_eq!(shifts, vec![("camaguey-province", -1, 0)]);
+        let control: Vec<_> = preview
+            .control
+            .iter()
+            .map(|c| (c.space.as_str(), c.from, c.to))
+            .collect();
+        assert_eq!(
+            control,
+            vec![("las-villas", None, Some(Faction::Directorio))]
+        );
+        let standings: Vec<_> = preview
+            .standings
+            .iter()
+            .map(|s| (s.faction, s.score_from, s.score_to))
+            .collect();
+        assert_eq!(
+            standings,
+            vec![(Faction::M26, 7, 6), (Faction::Directorio, 0, 2)]
+        );
+        game.apply(&move_to).unwrap();
         let province = space(&game, "camaguey-province");
         assert_eq!((province.terror, province.support), (1, 0));
         assert_eq!(province.control(), Some(Faction::Government));
@@ -1129,7 +1237,14 @@ mod tests {
     }
 
     /// Moves pieces between `id` and Available, keeping the inventory whole.
-    fn supply(game: &mut Game, id: &str, faction: Faction, kind: Kind, state: State, delta: i16) {
+    fn from_available(
+        game: &mut Game,
+        id: &str,
+        faction: Faction,
+        kind: Kind,
+        state: State,
+        delta: i16,
+    ) {
         let s = game.spaces.iter_mut().find(|s| s.id == id).unwrap();
         rally::adjust(&mut s.pieces, faction, kind, state, delta).unwrap();
         s.pieces.retain(|g| g.count > 0);
@@ -1149,7 +1264,7 @@ mod tests {
     #[test]
     fn reprisal_before_assault_exposes_the_base() {
         let mut game = reach_1st_eligible_govt();
-        supply(
+        from_available(
             &mut game,
             "oriente",
             Faction::M26,
@@ -1157,7 +1272,7 @@ mod tests {
             State::Underground,
             -1,
         );
-        supply(
+        from_available(
             &mut game,
             "oriente",
             Faction::M26,
@@ -1165,7 +1280,7 @@ mod tests {
             State::Active,
             1,
         );
-        supply(
+        from_available(
             &mut game,
             "oriente",
             Faction::M26,
@@ -1173,7 +1288,7 @@ mod tests {
             State::Ordinary,
             1,
         );
-        supply(
+        from_available(
             &mut game,
             "oriente",
             FACTION,
@@ -1181,7 +1296,7 @@ mod tests {
             State::Ordinary,
             1,
         );
-        supply(
+        from_available(
             &mut game,
             "oriente",
             FACTION,
@@ -1227,11 +1342,13 @@ mod tests {
         );
     }
 
-    /// With all 20 markers on the map, Reprisal places none but still shifts (Oerjan
-    /// Ariander, BGG, 28 Jul 2020: "You can still use Terror or Reprisal actions to shift a
-    /// space even if there is no more Terror marker left to place").
+    /// With all 20 markers on the map, Reprisal places none but still shifts and relocates
+    /// (Oerjan Ariander, BGG, 28 Jul 2020: "You can still use Terror or Reprisal actions to
+    /// shift a space even if there is no more Terror marker left to place"). Santiago, put
+    /// at Passive Opposition here, goes to Neutral, and 1 of its Underground 26July
+    /// Guerrillas moves to Sierra Maestra.
     #[test]
-    fn an_empty_marker_supply_still_shifts() {
+    fn an_empty_marker_supply_still_shifts_and_relocates() {
         let mut game = reach_1st_eligible_govt();
         let left = game.marker_supply().available;
         game.spaces
@@ -1241,31 +1358,88 @@ mod tests {
             .terror += left;
         game.spaces
             .iter_mut()
-            .find(|s| s.id == "las-villas")
+            .find(|s| s.id == "santiago")
             .unwrap()
             .support = -1;
-        game.apply("government:sweep").unwrap();
+        game.apply("government:garrison").unwrap();
         game.apply(OPEN).unwrap();
-        game.apply(&format!("{HERE_PREFIX}las-villas")).unwrap();
-        let villas = space(&game, "las-villas");
-        assert_eq!((villas.terror, villas.support), (0, 0));
+        let choose = format!("{SPACE_PREFIX}santiago");
+        let told = game
+            .choices()
+            .into_iter()
+            .find(|c| c.action() == choose)
+            .unwrap()
+            .explanation;
+        assert!(
+            told.starts_with(
+                "No Terror marker is left to place in Santiago de Cuba, and Reprisal acts without one (Oerjan Ariander, BGG, 28 Jul 2020); shift Passive Opposition → Neutral (R 4.2.3)."
+            ),
+            "{told}"
+        );
+        game.apply(&choose).unwrap();
+        game.apply(&relocate(
+            "sierra-maestra",
+            Faction::M26,
+            State::Underground,
+        ))
+        .unwrap();
+        let santiago = space(&game, "santiago");
+        assert_eq!((santiago.terror, santiago.support), (0, 0));
+        assert_eq!(
+            on_map(&game, "santiago", Faction::M26, State::Underground),
+            1
+        );
+        assert_eq!(
+            on_map(&game, "sierra-maestra", Faction::M26, State::Underground),
+            1
+        );
         let outcome = game.reprisal_outcome().unwrap();
         assert!(!outcome.marker);
         assert_eq!(
-            outcome.sentence("Las Villas", None),
-            "Government's Reprisal in Las Villas found no Terror marker left to place and shifted it from Passive Opposition to Neutral."
+            outcome.sentence("Santiago de Cuba", Some("Sierra Maestra")),
+            "Government's Reprisal in Santiago de Cuba found no Terror marker left to place, shifted the space from Passive Opposition to Neutral and moved 1 Underground 26July Guerrilla to Sierra Maestra."
         );
     }
 
-    /// Cash goes with the Guerrilla that moves (R 4.5.2). Of Havana's 2 Underground
-    /// Directorio Guerrillas, 1 holding Cash leaves the other to move; with both holding
-    /// Cash, the moved one carries its marker into La Habana. Havana is at Active Support,
-    /// so it takes the marker and keeps its level.
+    /// Reprisal's marker stacks on one already there (R 4.2.3; the 2018 playbook's worked
+    /// example places "a second Terror marker in Santiago").
     #[test]
-    fn a_relocated_guerrilla_carries_its_cash_only_when_every_one_holds_cash() {
+    fn the_marker_stacks_on_one_already_there() {
+        let mut game = reach_1st_eligible_govt();
+        game.spaces
+            .iter_mut()
+            .find(|s| s.id == "santiago")
+            .unwrap()
+            .terror = 1;
+        let markers_left = game.marker_supply().available;
+        game.apply("government:garrison").unwrap();
+        game.apply(OPEN).unwrap();
+        game.apply(&format!("{SPACE_PREFIX}santiago")).unwrap();
+        game.apply(&relocate(
+            "sierra-maestra",
+            Faction::M26,
+            State::Underground,
+        ))
+        .unwrap();
+        assert_eq!(space(&game, "santiago").terror, 2);
+        assert!(game.reprisal_outcome().unwrap().marker);
+        assert_eq!(game.marker_supply().available, markers_left - 1);
+    }
+
+    /// Government chooses which Guerrilla moves (R 4.2.3), and Cash under it moves with it
+    /// (R 4.5.2). With 1 of Havana's 2 Underground Directorio Guerrillas holding 1 Cash, La
+    /// Habana offers the one without Cash and the holder; with both holding 1 Cash, only a
+    /// holder, and one without Cash is refused. Havana is at Active Support, so it takes the
+    /// marker and keeps its level.
+    #[test]
+    fn government_chooses_a_guerrilla_with_or_without_its_cash() {
         use crate::game::cash::fixture::hold;
         let underground = (Faction::Directorio, Kind::Guerrilla, State::Underground);
-        for (holders, carried) in [(1, 0), (2, 1)] {
+        let plain = relocate("la-habana", Faction::Directorio, State::Underground);
+        let holder = format!("{plain}:cash:1");
+        let without = "Move 1 Directorio Underground Guerrilla without Cash here";
+        let holding = "Move 1 Directorio Underground Guerrilla holding 1 Cash here";
+        for (holders, chosen, carried) in [(1, &plain, 0), (1, &holder, 1), (2, &holder, 1)] {
             let mut game = reach_1st_eligible_govt();
             for _ in 0..holders {
                 hold(&mut game, "havana", underground, 1);
@@ -1273,40 +1447,36 @@ mod tests {
             game.apply("government:assault").unwrap();
             game.apply(OPEN).unwrap();
             game.apply(&format!("{SPACE_PREFIX}havana")).unwrap();
-            assert_eq!(
-                relocations(&game),
-                vec![relocate(
-                    "la-habana",
-                    Faction::Directorio,
-                    State::Underground
-                )]
-            );
-            let move_to = relocate("la-habana", Faction::Directorio, State::Underground);
-            let told = game
+            let mut labels: Vec<String> = game
                 .choices()
                 .into_iter()
-                .find(|c| c.action() == move_to)
-                .unwrap()
-                .explanation;
-            let words = if carried == 0 {
-                "One holding no Cash moves (R 4.5.2; local policy, #555)."
+                .filter(|c| c.supported && c.action().starts_with(MOVE_PREFIX))
+                .map(|c| c.label)
+                .collect();
+            labels.sort();
+            if holders == 1 {
+                assert_eq!(relocations(&game), vec![plain.clone(), holder.clone()]);
+                assert_eq!(labels, vec![holding, without]);
             } else {
-                "Every one there holds Cash, so it carries its Cash (R 4.5.2; local policy, #555)."
-            };
-            assert!(told.contains(words), "{told}");
-            game.apply(&move_to).unwrap();
+                assert_eq!(relocations(&game), vec![holder.clone()]);
+                assert_eq!(labels, vec![holding]);
+                let before = game.clone();
+                assert!(game.apply(&plain).is_err());
+                assert_eq!(game, before, "a refusal changes nothing");
+            }
+            game.apply(chosen).unwrap();
             let havana = space(&game, "havana");
             assert_eq!((havana.terror, havana.support), (1, 2));
             assert_eq!(havana.held_cash(), holders - carried, "{holders} holders");
             assert_eq!(space(&game, "la-habana").held_cash(), carried);
+            let outcome = game.reprisal_outcome().unwrap();
+            assert_eq!(outcome.relocated.as_ref().unwrap().cash, carried);
+            let carrying = if carried == 1 { " with its 1 Cash" } else { "" };
             assert_eq!(
-                game.reprisal_outcome()
-                    .unwrap()
-                    .relocated
-                    .as_ref()
-                    .unwrap()
-                    .cash,
-                carried
+                outcome.sentence("Havana", Some("La Habana")),
+                format!(
+                    "Government's Reprisal in Havana placed a Terror marker and moved 1 Underground Directorio Guerrilla{carrying} to La Habana."
+                )
             );
             assert_eq!(game.cash_violation(), None);
         }

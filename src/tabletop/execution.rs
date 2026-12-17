@@ -3411,7 +3411,7 @@ mod tests {
 
     /// #656: the ended panel after a settling card-17 Government Operation lists every DONE
     /// item its open panel listed just before Finish, under the same parts and words: the
-    /// Operation's steps in the order they committed, with its Transport or Air Strike where
+    /// Operation's steps in the order they committed, with its Special Activity where
     /// it committed among them (R 4.1: "immediately before, during, or immediately after"),
     /// then the box recorded and the Eligibility.
     #[test]

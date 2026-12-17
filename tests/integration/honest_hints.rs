@@ -170,7 +170,8 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             vec!["government:sweep".into()],
             vec!["government:assault".into()],
         ],
-        // Government's Air Strike is chosen inside its Garrison, Sweep or Assault (#554).
+        // Government's Air Strike and Reprisal are chosen inside its Garrison, Sweep or
+        // Assault (#554, #555).
         "Choose Garrison, Sweep or Assault" => vec![
             vec!["government:garrison".into()],
             vec!["government:sweep".into()],

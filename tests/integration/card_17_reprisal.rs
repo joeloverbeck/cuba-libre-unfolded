@@ -252,7 +252,7 @@ fn sweep_takes_control_and_reprisal_there_relocates_into_las_villas() {
     assert!(offered(&handed, "event:unshaded").supported);
     assert!(reported(
         &session,
-        "Government's Reprisal in Camagüey Province placed a Terror marker, shifted it from Passive Opposition to Neutral and moved 1 Underground Directorio Guerrilla to Las Villas."
+        "Government's Reprisal in Camagüey Province placed a Terror marker, shifted the space from Passive Opposition to Neutral and moved 1 Underground Directorio Guerrilla to Las Villas."
     ));
     assert_eq!(reopen(&path).observe(), handed);
 }
@@ -298,7 +298,7 @@ fn sweep_into_sierra_maestra_and_reprisal_without_a_guerrilla() {
     assert_eq!(recorded(&handed), with_reprisal(Operation::Sweep));
     assert!(reported(
         &session,
-        "Government's Reprisal in Sierra Maestra placed a Terror marker and shifted it from Active Opposition to Passive Opposition."
+        "Government's Reprisal in Sierra Maestra placed a Terror marker and shifted the space from Active Opposition to Passive Opposition."
     ));
 }
 
@@ -506,7 +506,7 @@ fn train_limited_operations_and_later_cards_refuse_reprisal() {
 
 /// Wherever the explored card-17 graph offers Government a playable Reprisal, no piece on
 /// the map holds Cash, so a relocated Guerrilla's Cash (R 4.5.2) is reached only by the
-/// unit fixture `reprisal::tests::a_relocated_guerrilla_carries_its_cash_only_when_every_one_holds_cash`.
+/// unit fixture `reprisal::tests::government_chooses_a_guerrilla_with_or_without_its_cash`.
 /// The graph prunes branches other modules cover, so positions only they reach are not
 /// examined.
 #[test]
@@ -533,21 +533,37 @@ fn no_cash_is_on_the_map_wherever_reprisal_is_playable() {
     );
 }
 
-/// Wrong-seat, stale and illegal submissions while Reprisal awaits its relocation change
-/// nothing (a skipped relocation, a non-adjacent destination), and a Format-44 save is
-/// refused with the save and its `.previous` byte for byte intact.
+/// Wrong-seat, stale and illegal submissions change nothing: an economic center or a
+/// space Government does not Control while Reprisal awaits its space; a skipped
+/// relocation, a non-adjacent destination, a wrong face or a Cash holder that is not there
+/// while it awaits its relocation. A Format-44 save is refused with the save and its
+/// `.previous` byte for byte intact.
 #[test]
 fn format_44_save_is_refused_and_wrong_seat_stale_or_illegal_reprisal_fails() {
     let (_dir, path, mut session) = open();
-    for action in [
-        "pass",
-        "directorio:pass",
-        "government:assault",
-        "reprisal",
-        "reprisal:space:havana",
-    ] {
+    for action in ["pass", "directorio:pass", "government:assault", "reprisal"] {
         act(&mut session, action);
     }
+    let selecting = session.observe();
+    let rev = selecting.revision;
+    let bytes = std::fs::read(&path).unwrap();
+    for illegal in [
+        "reprisal:here:ec-oriente-sierra",
+        "reprisal:space:ec-las-villas-camaguey",
+        "reprisal:here:camaguey-province",
+        "reprisal:space:camaguey-province",
+        "reprisal:move:la-habana:directorio:underground",
+    ] {
+        assert!(
+            session
+                .submit(Government, rev, &format!("{rev}:{illegal}"))
+                .is_err(),
+            "{illegal}"
+        );
+    }
+    assert_eq!(session.observe(), selecting);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    act(&mut session, "reprisal:space:havana");
     let before = session.observe();
     let rev = before.revision;
     let bytes = std::fs::read(&path).unwrap();
@@ -566,6 +582,7 @@ fn format_44_save_is_refused_and_wrong_seat_stale_or_illegal_reprisal_fails() {
         "reprisal:here:havana",
         "reprisal:move:matanzas:directorio:underground",
         "reprisal:move:la-habana:directorio:active",
+        "reprisal:move:la-habana:directorio:underground:cash:1",
     ] {
         assert!(
             session

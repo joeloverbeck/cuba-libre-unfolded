@@ -3972,7 +3972,7 @@ mod reader {
             let now = position.support.get_mut(space).unwrap();
             if *now < 0 {
                 clauses.push(format!(
-                    "shifted it from {} to {}",
+                    "shifted the space from {} to {}",
                     LEVELS[(*now + 2) as usize],
                     LEVELS[(*now + 3) as usize]
                 ));

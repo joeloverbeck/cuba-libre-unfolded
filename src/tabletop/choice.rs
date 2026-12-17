@@ -2975,8 +2975,8 @@ pub(super) fn assault_done_items(view: &Observation) -> Vec<(String, String)> {
 }
 
 /// Government's finished card-17 Operation as its ended panel lists it (#656): the
-/// Operation's `DONE` entries, as its open panel listed them, with its Transport or Air
-/// Strike once, after the last entry that committed before it (R 4.1).
+/// Operation's `DONE` entries, as its open panel listed them, with its Transport, Air
+/// Strike or Reprisal once, after the last entry that committed before it (R 4.1).
 pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
     let Some(finished) = &view.finished_operation else {
         return vec![];

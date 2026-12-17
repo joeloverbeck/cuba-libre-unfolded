@@ -941,8 +941,8 @@ pub struct Game {
     /// Government's Reprisal in its open Garrison, Sweep or Assault (R 4.2.3).
     #[serde(deserialize_with = "Option::deserialize")]
     reprisal: Option<reprisal::Reprisal>,
-    /// How far Government's open Operation had gone when its Transport or Air Strike
-    /// committed (#656), until the Operation is finished or left.
+    /// How far Government's open Operation had gone when its Transport, Air Strike or
+    /// Reprisal committed (#656), until the Operation is finished or left.
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<government_activity::OperationProgress>,
     /// Government's finished Operation on card 17 and its Special Activity, from its Finish
@@ -1429,7 +1429,7 @@ pub struct Observation {
     /// committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
-    /// Government's finished Operation on card 17 and its Transport or Air Strike, from its
+    /// Government's finished Operation on card 17 and its Special Activity, from its
     /// Finish until card 18 starts: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,

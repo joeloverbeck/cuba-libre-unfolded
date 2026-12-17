@@ -63,6 +63,9 @@ fn family(choice: &Choice) -> String {
         ["reprisal", "space", _] => Some("reprisal:space:<space>"),
         ["reprisal", "here", _] => Some("reprisal:here:<space>"),
         ["reprisal", "move", _, _, _] => Some("reprisal:move:<space>:<faction>:<face>"),
+        ["reprisal", "move", _, _, _, "cash", _] => {
+            Some("reprisal:move:<space>:<faction>:<face>:cash:<n>")
+        }
         ["directorio", "terror", space] if choice.space() == Some(*space) => {
             Some("directorio:terror:<space>")
         }

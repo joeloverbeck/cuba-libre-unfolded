@@ -154,7 +154,7 @@ impl Game {
 
     /// Whether the open Government Operation on card 17 is in a phase where a Special
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once
-    /// Transport or Air Strike is open or committed, neither is offered again.
+    /// Transport, Air Strike or Reprisal is open or committed, none is offered again.
     pub(super) fn government_activity_phase(&self) -> bool {
         if self.current_card != 17
             || self.transfer.is_some()
@@ -229,7 +229,7 @@ impl Game {
         false
     }
 
-    /// Updates the accompanying Government Operation after Transport or Air Strike
+    /// Updates the accompanying Government Operation after Transport, Air Strike or Reprisal
     /// commits:
     /// - Records how far the Operation had gone ([`OperationProgress`]), for its ended
     ///   panel (#656).
@@ -292,7 +292,7 @@ impl Game {
         self.reprisal_outcome().map(|r| self.reprisal_summary(r))
     }
 
-    /// Notes appended when Transport or Air Strike commits before the accompanying
+    /// Notes appended when Transport, Air Strike or Reprisal commits before the accompanying
     /// Operation has paid.
     pub(super) fn government_activity_owed_note(&self) -> Option<&'static str> {
         if self.train_payment_owed() {
@@ -309,7 +309,7 @@ impl Game {
     }
 
     /// Records Government's finished Operation with its Special Activity, when one was
-    /// used (R 2.3.4, 4.1), and clears both Special Activity states. On card 17, keeps
+    /// used (R 2.3.4, 4.1), and clears the three Special Activity states. On card 17, keeps
     /// what the Operation and its Special Activity did as [`FinishedOperation`], whether
     /// or not one was used, before the Operation's Finish clears its state (#656). Returns whether a
     /// Special Activity was recorded; otherwise the caller records the Operation.
@@ -351,7 +351,7 @@ impl Game {
         }
     }
 
-    /// Leaves both Special Activity states, as going back from an Operation does.
+    /// Leaves the three Special Activity states, as going back from an Operation does.
     pub(super) fn clear_government_activity(&mut self) {
         self.transport = None;
         self.air_strike = None;

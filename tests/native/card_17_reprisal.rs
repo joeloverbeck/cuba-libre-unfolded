@@ -46,7 +46,7 @@ fn offers(view: &Value, suffix: &str) -> bool {
 
 /// Garrison after two Passes. The menu row's briefing points into Garrison, Sweep or
 /// Assault; inside Garrison the map tags name each space's reason; the mouse chooses
-/// Santiago, sees the relocation's tags, changes space and leaves Reprisal unused; a
+/// Santiago, sees the relocation's tags, inspects Sierra Maestra's Guerrilla row, changes space and leaves Reprisal unused; a
 /// reopen keeps it open; the keyboard alone then chooses Santiago and moves 1 Underground
 /// 26July Guerrilla to Sierra Maestra. A reopen with the Garrison still owed keeps Back
 /// closed, and Finish hands the Event to Syndicate.
@@ -137,6 +137,15 @@ fn native_reprisal_in_garrison_by_mouse_and_keyboard_reopens_and_hands_off() {
         "reprisal-havana-not-adjacent-tag",
     );
     app.capture("reprisal-relocating");
+    // The mouse opens the destination and inspects its Guerrilla row and preview.
+    let rev = chosen["observation"]["revision"].as_u64().unwrap();
+    let sierra = app.activate("space:sierra-maestra", rev);
+    let row = popover_row(&sierra, "Move 1 26July Underground Guerrilla here");
+    assert_eq!(row["chosen"], true, "{sierra}");
+    assert_eq!(row["button"], "Move 1 26July Underground Guerrilla here");
+    app.capture("reprisal-sierra-popover-mouse");
+    app.request(json!({"op":"key","revision":rev,"key":"Escape"}), true);
+    app.settle();
     choose_row(&mut app, "reprisal:change-space");
     assert_eq!(
         app.settled_table()["observation"]["reprisal"]["phase"],
