@@ -1101,7 +1101,7 @@ mod tests {
         assert!(assault(&game, 1));
     }
 
-    /// Air Strike has no Seizure (R 4.2.2, 4.5.2): striking a Guerrilla when every Active one
+    /// Air Strike has no Seizure (R 3.2.4 gives it to Assault; R 4.2.2, 4.5.2): striking a Guerrilla when every Active one
     /// of its faction there holds Cash is refused visibly without mutation (local policy).
     /// A non-holder beside a holder may still be struck.
     #[test]
