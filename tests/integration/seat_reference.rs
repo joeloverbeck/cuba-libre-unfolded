@@ -59,6 +59,7 @@ fn family(choice: &Choice) -> String {
         ["subvert", space] if *space != "cancel" => Some("subvert:<space>"),
         ["transport", "origin", _] => Some("transport:origin:<space>"),
         ["transport", "move", _, _] => Some("transport:move:<space>:<n>"),
+        ["air-strike", "strike", _, _, _] => Some("air-strike:strike:<space>:<faction>:<target>"),
         ["directorio", "terror", space] if choice.space() == Some(*space) => {
             Some("directorio:terror:<space>")
         }
@@ -671,6 +672,18 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut transport, action);
         observe(&transport);
+    }
+    // #554: Air Strike opens inside Government's card-17 Garrison, Sweep or Assault.
+    let mut air_strike = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "air-strike",
+        "air-strike:strike:sierra-maestra:26july:base",
+    ] {
+        explore::choose(&mut air_strike, action);
+        observe(&air_strike);
     }
     let mut camaguey_attack = Game::opening_with_seed(19);
     for action in [

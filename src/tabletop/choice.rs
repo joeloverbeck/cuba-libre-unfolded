@@ -456,7 +456,14 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     .first()
                     .cloned()
                     .unwrap_or_else(|| "Transport is unavailable".into())
-            } else if c.action() == "government:transport" && !c.remedies.is_empty() {
+            } else if c.action() == crate::game::air_strike::OPEN {
+                c.remedies
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Air Strike is unavailable".into())
+            } else if matches!(c.action(), "government:transport" | "government:air-strike")
+                && !c.remedies.is_empty()
+            {
                 "Choose an Operation first".into()
             } else if view.march.is_some() {
                 c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
@@ -1246,7 +1253,7 @@ fn assault_lines(view: &Observation) -> PanelText {
         view.assault_paid
             .iter()
             .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
-            .chain(transport_done_item(view)),
+            .chain(special_activity_done_item(view)),
     );
     text
 }
@@ -1319,6 +1326,16 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             }
             crate::TransportPhaseView::Used => {}
         }
+    }
+    if view
+        .air_strike
+        .as_ref()
+        .is_some_and(crate::AirStrikeView::is_open)
+    {
+        return PanelText::instructed(
+            "air-strike-map-line",
+            "Choose a Province or economic center on the map, then the piece to strike.".into(),
+        );
     }
     if let Some(garrison) = &view.garrison
         && view.removal.is_none()
@@ -1624,7 +1641,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         {
             done.push(("train-civic-done".into(), outcome.summary(&space.name)));
         }
-        if let Some(item) = transport_done_item(view) {
+        if let Some(item) = special_activity_done_item(view) {
             done.push(item);
         }
         text.done(done);
@@ -2471,6 +2488,10 @@ pub(super) fn panel_subtitle(
         .transport
         .as_ref()
         .is_some_and(crate::TransportView::is_open)
+        || view
+            .air_strike
+            .as_ref()
+            .is_some_and(crate::AirStrikeView::is_open)
     {
         return "Special Activity · 0 Resources".into();
     }
@@ -2766,9 +2787,13 @@ pub(super) fn panel_subtitle(
     format!("{position}\n{instruction}")
 }
 
-/// The committed Transport `DONE` entry shared by Government's four open Operation panels
-/// and Finish briefings (#553).
-pub(super) fn transport_done_item(view: &Observation) -> Option<(String, String)> {
+/// The committed Transport (#553) or Air Strike (#554) `DONE` entry shared by
+/// Government's open Operation panels and Finish briefings.
+pub(super) fn special_activity_done_item(view: &Observation) -> Option<(String, String)> {
+    if let Some(strike) = view.air_strike.as_ref().and_then(|a| a.outcome.as_ref()) {
+        let space = view.spaces.iter().find(|s| s.id == strike.space)?;
+        return Some(("air-strike-done".into(), strike.summary(&space.name)));
+    }
     let outcome = view.transport.as_ref()?.outcome.as_ref()?;
     let from = view.spaces.iter().find(|s| s.id == outcome.origin)?;
     let to = view.spaces.iter().find(|s| s.id == outcome.destination)?;
@@ -2821,7 +2846,7 @@ pub(super) fn garrison_done_items(
     {
         done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
     }
-    if let Some(item) = transport_done_item(view) {
+    if let Some(item) = special_activity_done_item(view) {
         done.push(item);
     }
     done
@@ -2879,7 +2904,7 @@ pub(super) fn sweep_done_items(
             ));
         }
     }
-    if let Some(item) = transport_done_item(view) {
+    if let Some(item) = special_activity_done_item(view) {
         done.push(item);
     }
     done
@@ -2912,6 +2937,13 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         .is_some_and(crate::TransportView::is_open)
     {
         return "Government · Transport".into();
+    }
+    if view
+        .air_strike
+        .as_ref()
+        .is_some_and(crate::AirStrikeView::is_open)
+    {
+        return "Government · Air Strike".into();
     }
     if let Some(march) = &view.march {
         let faction = march.faction();
@@ -3106,7 +3138,9 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
             crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE => {
                 (!choice.supported).then_some("NEED FUNDS")
             }
-            crate::game::transport::OPEN => transport_disabled_pill(choice),
+            crate::game::transport::OPEN | crate::game::air_strike::OPEN => {
+                transport_disabled_pill(choice)
+            }
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3126,7 +3160,9 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
                 }
             }
             crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
-            crate::game::transport::OPEN => transport_disabled_pill(choice),
+            crate::game::transport::OPEN | crate::game::air_strike::OPEN => {
+                transport_disabled_pill(choice)
+            }
             _ => (!choice.supported).then_some("INSPECT"),
         };
         (choice.label.as_str(), status)
@@ -3150,7 +3186,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         };
         let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
             Some("WITH ATTACK")
-        } else if act == crate::game::transport::OPEN {
+        } else if act == crate::game::transport::OPEN || act == crate::game::air_strike::OPEN {
             transport_disabled_pill(choice)
         } else {
             (!choice.supported).then_some("INSPECT")
@@ -3168,7 +3204,8 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
     }
 }
 
-/// Status pill for a disabled `transport` row inside an open Government Operation.
+/// Status pill for a disabled `transport` or `air-strike` row inside an open Government
+/// Operation.
 fn transport_disabled_pill(choice: &Choice) -> Option<&'static str> {
     (!choice.supported).then_some(if choice.remedies.is_empty() {
         "UNAVAILABLE"

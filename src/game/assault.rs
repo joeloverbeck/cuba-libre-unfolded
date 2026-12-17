@@ -648,7 +648,7 @@ impl Game {
         after
     }
 
-    pub(super) fn mark_assault_transport_committed(&mut self) {
+    pub(super) fn mark_assault_activity_committed(&mut self) {
         if let Some(assault) = self.assault.as_mut()
             && assault.paid.is_empty()
         {
@@ -659,7 +659,7 @@ impl Game {
     /// Records Government's finished Assault in the box its role on the current card
     /// gives (R 2.3.4–5), with Transport when used (R 4.1, 4.2.1).
     fn record_assault(&mut self) {
-        if !self.record_with_transport(Operation::Assault) {
+        if !self.record_with_special_activity(Operation::Assault) {
             let kind = self.sequence.operation_without_activity(Operation::Assault);
             self.sequence.record(Faction::Government, kind);
         }
@@ -833,12 +833,7 @@ impl Game {
                 .iter()
                 .map(AssaultResolution::finished)
                 .collect();
-            if let Some(t) = self.transport_outcome() {
-                parts.push(t.summary(
-                    &self.space_named(&t.origin).name,
-                    &self.space_named(&t.destination).name,
-                ));
-            }
+            parts.extend(self.government_activity_summary());
             format!(
                 "{}. Government has {} left.",
                 parts.join(". "),
@@ -911,6 +906,7 @@ impl Game {
         if let Some(transport) = self.transport_offer(limited, !owed) {
             steps.push(transport);
         }
+        steps.extend(self.air_strike_offer());
         steps.push(self.offer(
             "transfer",
             "Resource transfer",
@@ -957,7 +953,7 @@ impl Game {
     fn leave_assault(&mut self) {
         self.assault = None;
         self.transfer = None;
-        self.transport = None;
+        self.clear_government_activity();
     }
 
     pub(crate) fn assault_payment_space(action: &str) -> Option<&str> {

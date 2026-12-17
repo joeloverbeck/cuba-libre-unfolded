@@ -2056,6 +2056,8 @@ mod reader {
         subvert: Option<(String, i8, u8, u8)>,
         /// Transport (R 4.2.1): origin space name, destination space name, and Troop count.
         transport: Option<(String, String, u8)>,
+        /// Air Strike (R 4.2.2): space name, struck faction and target slug.
+        air_strike: Option<(String, Faction, String)>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -2241,6 +2243,18 @@ mod reader {
                         done.at(&origin.name);
                         done.at(&dest.name);
                         done.transport = Some((origin.name.clone(), dest.name.clone(), troops));
+                    }
+                    ("air-strike", _)
+                        if let ["air-strike", "strike", space_id, faction, target] =
+                            parts.as_slice() =>
+                    {
+                        let space = seen.spaces.iter().find(|s| s.id == *space_id).unwrap();
+                        let faction = [Faction::M26, Faction::Directorio, Faction::Syndicate]
+                            .into_iter()
+                            .find(|f| f.slug() == *faction)
+                            .unwrap();
+                        done.at(&space.name);
+                        done.air_strike = Some((space.name.clone(), faction, (*target).to_owned()));
                     }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
@@ -3135,8 +3149,9 @@ mod reader {
             && all().any(|a| a.starts_with("infiltrate:") && a != "infiltrate:cancel");
         let subverted = executor == Faction::Directorio
             && all().any(|a| a.starts_with("subvert:") && a != "subvert:cancel");
-        let transported =
-            executor == Faction::Government && all().any(|a| a.starts_with("transport:move:"));
+        let with_activity = executor == Faction::Government
+            && all()
+                .any(|a| a.starts_with("transport:move:") || a.starts_with("air-strike:strike:"));
         // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
         // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
         let card_17_first_event = card == 17
@@ -3178,7 +3193,9 @@ mod reader {
             {
                 Some("Operation + Special Activity (local policy)")
             }
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish" if transported => {
+            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
+                if with_activity =>
+            {
                 Some("Operation + Special Activity")
             }
             "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
@@ -3521,6 +3538,9 @@ mod reader {
         }
         if done.transport.is_some() {
             due.push("Transport".into());
+        }
+        if done.air_strike.is_some() {
+            due.push("Air Strike".into());
         }
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
@@ -3871,6 +3891,29 @@ mod reader {
                     format!("{level} → Neutral."),
                 ],
             );
+        }
+        if title == "Air Strike" {
+            let (space, faction, target) =
+                done.air_strike.as_ref().ok_or("no committed Air Strike")?;
+            same("die", &article.die, &None)?;
+            let name = faction.name();
+            let line = match target.as_str() {
+                "guerrilla" => {
+                    position.add(space, *faction, Kind::Guerrilla, State::Active, -1);
+                    format!("Government's Air Strike removed 1 Active {name} Guerrilla in {space}.")
+                }
+                "base" => {
+                    position.add(space, *faction, Kind::Base, State::Ordinary, -1);
+                    format!("Government's Air Strike removed 1 {name} Base in {space}.")
+                }
+                "casino" => {
+                    position.add(space, *faction, Kind::Casino, State::Open, -1);
+                    position.add(space, *faction, Kind::Casino, State::Closed, 1);
+                    format!("Government's Air Strike closed 1 Syndicate Casino in {space}.")
+                }
+                other => return Err(format!("unknown Air Strike target {other}")),
+            };
+            return same("Air Strike lines", &article.lines, &vec![line]);
         }
         if title == "Transport" {
             let (origin, dest, troops) = done.transport.as_ref().ok_or("no committed Transport")?;

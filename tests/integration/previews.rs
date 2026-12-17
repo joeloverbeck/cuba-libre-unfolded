@@ -684,6 +684,8 @@ fn effect(choice: &Choice) -> bool {
         ["sweep", "commit"] | ["sweep", "activate", _, _] => true,
         // Transport (#553): origin selection is reversible until `transport:move` moves Troops.
         ["transport", "move", _, _] => true,
+        // Air Strike (#554): opening it is reversible until its strike removes or closes.
+        ["air-strike", "strike", ..] => true,
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
         // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
@@ -736,6 +738,8 @@ fn operation_effect(choice: &Choice) -> bool {
         ["sweep", "commit"] | ["sweep", "activate", _, _] => true,
         // Transport (#553): origin selection is reversible until `transport:move` moves Troops.
         ["transport", "move", _, _] => true,
+        // Air Strike (#554): opening it is reversible until its strike removes or closes.
+        ["air-strike", "strike", ..] => true,
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
@@ -1016,6 +1020,18 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         {
                             continue;
                         }
+                    }
+                    // Air Strike (#554): follow only the first target offered, so the BFS
+                    // checks its commit without branching over every target.
+                    if view.air_strike.as_ref().is_some_and(|a| a.is_open())
+                        && choice.action().starts_with("air-strike:strike:")
+                        && view
+                            .choices
+                            .iter()
+                            .find(|c| c.supported && c.action().starts_with("air-strike:strike:"))
+                            .is_some_and(|first| first.id != choice.id)
+                    {
+                        continue;
                     }
                     let mut after = game.clone();
                     after

@@ -108,6 +108,10 @@ _Avoid_: Hidden Guerrilla, inactive Guerrilla
 A Guerrilla in its exposed state. It still counts for Control and for outnumbering Police.
 _Avoid_: Revealed Guerrilla, used Guerrilla
 
+**Exposed piece**:
+What Air Strike may target in a Province or Economic Center: an Active Guerrilla, or a Base or open Casino of a faction with no Guerrilla, Active or Underground, in that space (R 4.2.2; Oerjan Ariander, BGG, 13 Jul 2017 and 24 Aug 2019).
+_Avoid_: Visible piece, revealed Base
+
 **Activate**:
 To flip an Underground Guerrilla to Active; unless the text specifies an Underground Guerrilla, an already Active one also counts and stays Active. It concerns a piece, never Resources.
 _Avoid_: Spend, use (when meaning flipping a Guerrilla)

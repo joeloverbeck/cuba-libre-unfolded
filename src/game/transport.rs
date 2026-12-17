@@ -143,87 +143,10 @@ impl Game {
         }
     }
 
-    /// Whether a Government Operation on card 17 is currently in a phase where the Transport
-    /// choice belongs on its step list (enabled for ordinary Operations, disabled for Limited
-    /// Operations; R 2.3.5, 4.1, 4.2.1).
-    fn transport_phase_eligible(&self) -> bool {
-        if self.current_card != 17
-            || self.transfer.is_some()
-            || self.removal.is_some()
-            || self.transport.is_some()
-        {
-            return false;
-        }
-        if let Some(train) = &self.train {
-            return match &train.phase {
-                train::TrainPhase::SelectingSpace
-                | train::TrainPhase::CivicActionActive
-                | train::TrainPhase::FollowUpDone => true,
-                train::TrainPhase::PlacingCubes { .. }
-                | train::TrainPhase::ChoosingBaseSpace
-                | train::TrainPhase::ChoosingBaseCubes { .. }
-                | train::TrainPhase::AssigningBaseCash(_)
-                | train::TrainPhase::ChoosingCivicSpace => false,
-            };
-        }
-        if let Some(garrison) = &self.garrison {
-            return match &garrison.phase {
-                garrison::GarrisonPhase::PlanningOrigin
-                | garrison::GarrisonPhase::Activating { .. }
-                | garrison::GarrisonPhase::OptionalAssault
-                | garrison::GarrisonPhase::AssaultDone => true,
-                garrison::GarrisonPhase::PlanningDestination { .. }
-                | garrison::GarrisonPhase::PlanningQuantity { .. } => false,
-            };
-        }
-        if let Some(sweep) = &self.sweep {
-            return match &sweep.phase {
-                sweep::SweepPhase::Planning
-                | sweep::SweepPhase::Activating { .. }
-                | sweep::SweepPhase::Done => true,
-                sweep::SweepPhase::PlanningOrigin { .. }
-                | sweep::SweepPhase::PlanningQuantity { .. } => false,
-            };
-        }
-        self.assault_open()
-    }
-
     /// Whether an ordinary Government Operation on card 17 may open Transport right now
     /// (R 4.1, 4.2.1).
     fn transport_phase_allowed(&self) -> bool {
-        if !self.transport_phase_eligible() {
-            return false;
-        }
-        if self.train.is_some() {
-            return !self.train_limited();
-        }
-        if self.garrison.is_some() {
-            return !self.garrison_limited();
-        }
-        if self.sweep.is_some() {
-            return !self.sweep_limited();
-        }
-        if self.assault_open() {
-            return !self.assault_limited();
-        }
-        false
-    }
-
-    /// Whether the currently open Government Operation has already paid for a space.
-    fn govt_operation_paid(&self) -> bool {
-        if let Some(train) = &self.train {
-            return !train.paid.is_empty();
-        }
-        if let Some(garrison) = &self.garrison {
-            return garrison.paid.is_some();
-        }
-        if let Some(sweep) = &self.sweep {
-            return sweep.paid.is_some();
-        }
-        if self.assault_open() {
-            return !self.assault_payment_owed();
-        }
-        false
+        self.government_activity_phase() && !self.government_operation_limited()
     }
 
     /// The Transport offer inside Government's Train, Garrison, Sweep or Assault.
@@ -232,8 +155,9 @@ impl Game {
     /// visible and disabled with its rule citation (matching `#548` Subvert). Before the
     /// accompanying Operation has paid for its first space, early Transport requires
     /// `balance >= alliance.coin_cost()` (local policy extending `#563`/`#547`/`#548`).
+    /// Once Air Strike is open or used, Transport is not offered (R 4.1).
     pub(super) fn transport_offer(&self, limited: bool, operation_paid: bool) -> Option<Choice> {
-        if !self.transport_phase_eligible() {
+        if !self.government_activity_phase() {
             return None;
         }
         if limited {
@@ -393,7 +317,7 @@ impl Game {
         if !self.transport_phase_allowed() {
             return Err("Transport is not available in this state (R 4.1, 4.2.1).".into());
         }
-        if !self.govt_operation_paid() && self.resources[FACTION.index()] < self.coin_cost() {
+        if !self.government_operation_paid() && self.resources[FACTION.index()] < self.coin_cost() {
             return Err(format!(
                 "Government needs {} for its accompanying Operation before committing early Transport (R 4.1, 6.3.1; local policy, #553).",
                 resources(self.coin_cost())
@@ -509,35 +433,8 @@ impl Game {
             destination: dest_id.to_owned(),
             troops: count,
         }));
-        self.after_transport_commit();
+        self.after_government_activity_commit(true);
         Ok(())
-    }
-
-    /// Updates the accompanying Government Operation after Transport commits:
-    /// - Marks `side_effect_committed = true` when the Operation has not yet paid,
-    ///   closing `Back` and reserving `coin_cost()` in outgoing transfers.
-    /// - Clears stale uncommitted planned moves in Garrison and Sweep (preserving selected
-    ///   Sweep destinations).
-    /// - Refreshes pending Activation spaces in Garrison (`Activating`) and Sweep
-    ///   (`Activating` or `Done`, supporting Oerjan BGG #1849404 and #2239116).
-    fn after_transport_commit(&mut self) {
-        if let Some(train) = &mut self.train {
-            if train.paid.is_empty() {
-                train.side_effect_committed = true;
-            }
-            return;
-        }
-        if self.garrison.is_some() {
-            self.update_garrison_after_transport();
-            return;
-        }
-        if self.sweep.is_some() {
-            self.update_sweep_after_transport();
-            return;
-        }
-        if self.assault_open() {
-            self.mark_assault_transport_committed();
-        }
     }
 
     /// Builds `ON COMMIT` items for a Transport move preview (used by `results.rs`).
@@ -567,38 +464,6 @@ impl Game {
             to_t,
             to_t + outcome.troops,
         ))]
-    }
-
-    /// Notes appended when Transport commits before the accompanying Operation has paid.
-    pub(super) fn transport_owed_note(&self) -> Option<&'static str> {
-        if self.train_payment_owed() {
-            Some("Government still owes a paid Train space (R 4.1).")
-        } else if self.garrison_payment_owed() {
-            Some("Government still owes Garrison payment (R 4.1).")
-        } else if self.sweep_payment_owed() {
-            Some("Government still owes Sweep payment (R 4.1).")
-        } else if self.assault_payment_owed() {
-            Some("Government still owes a paid Assault space (R 4.1).")
-        } else {
-            None
-        }
-    }
-
-    /// Records Government's finished Operation with Transport, when used (R 2.3.4, 4.1).
-    pub(super) fn record_with_transport(&mut self, operation: Operation) -> bool {
-        if self.transported() {
-            self.transport = None;
-            self.sequence.record(
-                FACTION,
-                CardActionKind::OperationWithSpecialActivity {
-                    operation,
-                    special_activity: Some(SpecialActivity::Transport),
-                },
-            );
-            true
-        } else {
-            false
-        }
     }
 }
 

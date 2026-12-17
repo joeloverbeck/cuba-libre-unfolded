@@ -170,6 +170,20 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             vec!["government:sweep".into()],
             vec!["government:assault".into()],
         ],
+        // Government's Air Strike is chosen inside its Garrison, Sweep or Assault (#554).
+        "Choose Garrison, Sweep or Assault" => vec![
+            vec!["government:garrison".into()],
+            vec!["government:sweep".into()],
+            vec!["government:assault".into()],
+        ],
+        "Go back and choose Garrison, Sweep or Assault" => [
+            "government:garrison",
+            "government:sweep",
+            "government:assault",
+        ]
+        .into_iter()
+        .map(|operation| vec!["back-to-choice".into(), operation.into()])
+        .collect(),
         "Plan a March group" => {
             let at = |game: &Game, prefix: &str| -> Vec<String> {
                 game.observe()

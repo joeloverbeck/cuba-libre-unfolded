@@ -236,6 +236,7 @@ struct Moment {
     infiltrated: bool,
     subverted: bool,
     transport_outcome: Option<crate::TransportOutcome>,
+    air_strike_outcome: Option<crate::AirStrikeOutcome>,
     resolved: Vec<Resolved>,
     directorio_terror: Option<Vec<Resolved>>,
     assassination: Option<crate::game::Assassination>,
@@ -297,6 +298,7 @@ impl Moment {
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
             subverted: seen.special_activity.as_deref() == Some("Subvert"),
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
+            air_strike_outcome: seen.air_strike.as_ref().and_then(|a| a.outcome.clone()),
             resolved: seen.resolved.clone(),
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
@@ -548,6 +550,11 @@ enum Item {
         origin: String,
         destination: String,
         troops: u8,
+    },
+    /// Government's committed Air Strike, with its space's display name.
+    AirStrike {
+        space: String,
+        outcome: crate::AirStrikeOutcome,
     },
     Kidnap {
         space: String,
@@ -933,6 +940,14 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             origin: name(&outcome.origin),
             destination: name(&outcome.destination),
             troops: outcome.troops,
+        });
+    }
+    if before.air_strike_outcome.is_none()
+        && let Some(outcome) = &after.air_strike_outcome
+    {
+        items.push(Item::AirStrike {
+            space: name(&outcome.space),
+            outcome: outcome.clone(),
         });
     }
     if let Some(attack) = after.attack
@@ -1507,6 +1522,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
                 destination,
                 ..
             } => vec![origin, destination],
+            Item::AirStrike { space, .. } => vec![space],
         };
         for space in here {
             if !names.contains(space) {
