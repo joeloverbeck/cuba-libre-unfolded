@@ -229,6 +229,7 @@ raise_scope() {
   local scope others avail tries=0 why='' refusal
   scope=$(awk -F/ 'END { print $NF }' /proc/self/cgroup)
   if [[ $scope != "$unit"-*.scope ]]; then
+    unset CUBA_HEAVY_MEMORY_SCOPE
     echo "scripts/heavy: memory scope unchanged: not running in a heavy scope ($scope)" >&2
     return 0
   fi
@@ -241,11 +242,14 @@ raise_scope() {
   [[ -n $others ]] && why="another cargo or rustc runs on the machine: ${others//$'\n'/; }"
   ((avail < 16)) && why="${why:+$why; }$avail GB available, $big needs 16"
   if [[ -n $why ]]; then
+    export CUBA_HEAVY_MEMORY_SCOPE=$base
     echo "scripts/heavy: memory scope $base: $why" >&2
   elif refusal=$(systemctl --user set-property --runtime "$scope" \
     MemoryHigh="$big_high" MemoryMax="$big_max" 2>&1); then
+    export CUBA_HEAVY_MEMORY_SCOPE=$big
     echo "scripts/heavy: memory scope $big: $avail GB available and no other build" >&2
   else
+    export CUBA_HEAVY_MEMORY_SCOPE=$base
     echo "scripts/heavy: memory scope $base: systemd refused to raise $scope: $refusal" >&2
   fi
 }

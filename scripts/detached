@@ -3,10 +3,11 @@
 # docs/agents/parallel-work.md ("Detached local checks") and docs/agents/issue-tracker.md
 # ("Draft PR during final verification") say when to use each form.
 #
-#   scripts/detached [--setenv=NAME=VALUE]... COMMAND [ARG]...
+#   scripts/detached [--follow] [--setenv=NAME=VALUE]... COMMAND [ARG]...
 #       runs `scripts/heavy COMMAND ARG...` from this clean checkout; the run ends with
-#       exit 2 if the checkout's revision or files differ before or after the command
-#   scripts/detached --ci PR
+#       exit 2 if the checkout's revision or files differ before or after the command.
+#       With `--follow`, waits for the launched service and exits with its status.
+#   scripts/detached [--follow] --ci PR
 #       runs `scripts/wait-ci PR` for this checkout's head
 #   scripts/detached --wait RUN
 #       waits for a check, CI or native shard run and exits with its recorded status
@@ -60,15 +61,34 @@ case ${1:-} in
     exec "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/detached-wait" "${@:2}"
     ;;
   '' | -h | --help)
-    sed -n '2,17p' -- "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' -- "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
 esac
 
+follow=false
 setenv=()
-while [[ ${1:-} == --setenv=* ]]; do
-  setenv+=("$1")
-  shift
+while (($# > 0)); do
+  case $1 in
+    --follow)
+      [[ $follow == false ]] || die "pass --follow at most once"
+      follow=true
+      shift
+      ;;
+    --setenv=*)
+      setenv+=("$1")
+      shift
+      ;;
+    --wait)
+      if [[ $follow == true ]]; then
+        die "--follow cannot be combined with --wait"
+      fi
+      die "--wait does not accept --setenv"
+      ;;
+    *)
+      break
+      ;;
+  esac
 done
 [[ $# -ge 1 ]] || die "name the command to run, such as scripts/check"
 checkout=$(git rev-parse --show-toplevel)
@@ -77,7 +97,7 @@ revision=$(git rev-parse --verify HEAD)
 mkdir -p -- "$main/local/verification"
 
 if [[ $1 == --ci ]]; then
-  [[ $# == 2 && ${#setenv[@]} == 0 ]] || die "usage: scripts/detached --ci PR"
+  [[ $# == 2 && ${#setenv[@]} == 0 ]] || die "usage: scripts/detached [--follow] --ci PR"
   pr=$2
   run=$(mktemp -d -- "$main/local/verification/ci-$pr.XXXXXX")
   command=(unguarded "$run" "$revision" "$checkout/scripts/wait-ci" "$pr")
@@ -98,3 +118,6 @@ systemd-run --user --collect --quiet --property=Type=exec --expand-environment=n
   "$checkout/scripts/detached" --in-service "${command[@]}"
 # The wait line is a command to paste, so its directory is shell-quoted.
 printf 'Service %s.service\nEvidence %s\nWait scripts/detached --wait %q\n' "$unit" "$run" "$run"
+if [[ $follow == true ]]; then
+  exec "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/detached-wait" "$run"
+fi

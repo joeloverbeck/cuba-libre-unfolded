@@ -26,43 +26,53 @@ pub struct Played {
     pub free_rally: Option<u8>,
 }
 
+fn opening_at_card(card: u8) -> Game {
+    let mut game = Game::opening();
+    game.current_card = card;
+    game
+}
+
 /// Every offered action menu of this build paired with its faction and card number, in
-/// card order. Read from `Game::opening()`'s own menu builders so `Played::of` stays
-/// derived from the rules authority's choices rather than a second table.
+/// card order. Read from `Game::opening()`'s own menu builders on a `Game` whose
+/// `current_card` matches each menu's card, so `Played::of` stays derived from the rules
+/// authority's choices without leaking card-17 state onto later cards.
 static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|| {
-    let game = Game::opening();
-    let mut card_18_syndicate = game.syndicate_choices();
-    card_18_syndicate.push(game.limited_construct_choice());
+    let card_17 = opening_at_card(17);
     // Directorio's card-17 roles: 1st Eligible, and 2nd Eligible after Kidnap (#523).
-    let mut card_17_directorio = game.card_17_first_choices(Faction::Directorio);
-    card_17_directorio.extend(game.directorio_choices(true));
-    let mut card_18 = Game::opening();
-    card_18.current_card = 18;
-    let mut card_21 = Game::opening();
-    card_21.current_card = 21;
-    let mut card_22 = Game::opening();
-    card_22.current_card = 22;
+    let mut card_17_directorio = card_17.card_17_first_choices(Faction::Directorio);
+    card_17_directorio.extend(card_17.directorio_choices(true));
+    let card_18 = opening_at_card(18);
+    let mut card_18_syndicate = card_18.syndicate_choices();
+    card_18_syndicate.push(card_18.limited_construct_choice());
+    let card_19 = opening_at_card(19);
+    let card_20 = opening_at_card(20);
+    let card_21 = opening_at_card(21);
+    let mut card_22 = opening_at_card(22);
     card_22.sequence.set_opening([false, true, true, true]);
     vec![
-        (Faction::M26, 17, game.opening_choices()),
+        (Faction::M26, 17, card_17.opening_choices()),
         (Faction::Directorio, 17, card_17_directorio),
         (
             Faction::Government,
             17,
-            game.card_17_first_choices(Faction::Government),
+            card_17.card_17_first_choices(Faction::Government),
         ),
         (
             Faction::Syndicate,
             17,
-            game.card_17_first_choices(Faction::Syndicate),
+            card_17.card_17_first_choices(Faction::Syndicate),
         ),
         (Faction::Government, 18, card_18.government_choices()),
         (Faction::Syndicate, 18, card_18_syndicate),
-        (Faction::M26, 19, game.manifesto_choices()),
-        (Faction::Directorio, 19, game.manifesto_directorio_choices()),
-        (Faction::M26, 20, game.the_twelve_choices()),
-        (Faction::Syndicate, 20, game.twelve_syndicate_choices()),
-        (Faction::Government, 20, game.twelve_government_choices()),
+        (Faction::M26, 19, card_19.manifesto_choices()),
+        (
+            Faction::Directorio,
+            19,
+            card_19.manifesto_directorio_choices(),
+        ),
+        (Faction::M26, 20, card_20.the_twelve_choices()),
+        (Faction::Syndicate, 20, card_20.twelve_syndicate_choices()),
+        (Faction::Government, 20, card_20.twelve_government_choices()),
         (Faction::Government, 21, card_21.fangio_choices()),
         (Faction::Directorio, 21, card_21.fangio_directorio_choices()),
         (Faction::M26, 22, card_22.raul_choices()),

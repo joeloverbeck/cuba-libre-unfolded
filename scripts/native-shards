@@ -66,6 +66,16 @@ if [[ ${1:-} == --after-lock && $# -gt 3 ]]; then
   exec "$@"
 fi
 
+if [[ ${1:-} == --check-scope && $# -gt 2 && $2 =~ ^[1-4]$ ]]; then
+  if (($2 >= 4)) && [[ ${CUBA_HEAVY_MEMORY_SCOPE:-} == 6G/7G ]]; then
+    printf 'native shards: refusing --test-threads=%s in 6G/7G memory scope (4 Vulkan workers peak near 6.8 GiB and OOM under 7G; wait for competing cargo/rustc builds to finish for 10G/12G, or rerun with --test-threads=2)\n' \
+      "$2" >&2
+    exit 2
+  fi
+  shift 2
+  exec "$@"
+fi
+
 if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 =~ ^(true|false)$ ]]; then
   run=$2 revision=$3 inputs=$4 apps=$5 check_live_base=$6 branch=$7 keep_captures=$8
   exec > "$run/run.log" 2>&1
@@ -146,8 +156,8 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
     printf 'Shard %s/3 log %s\n' "$shard" "$log"
     library=skipped
     if ((shard == 1)); then library=1; fi
-    CUBA_NATIVE_EVIDENCE="$evidence" "${heavy[@]}" scripts/native "--test-threads=$apps" \
-      --shard "$shard/3" > "$log" 2>&1 &
+    CUBA_NATIVE_EVIDENCE="$evidence" "${heavy[@]}" scripts/native-shards --check-scope "$apps" \
+      scripts/native "--test-threads=$apps" --shard "$shard/3" > "$log" 2>&1 &
     status=0
     wait "$!" || status=$?
     if ((status == 0)) && ! {
@@ -186,7 +196,7 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
 fi
 
 # The app workers of each shard, in the range scripts/native takes: one to four.
-usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|2|3|4] [--check-live-base] [--keep-captures]'
+usage='Usage: CUBA_TEST_CARDS=DIRECTORY scripts/native-shards [--test-threads=1|2|3|4] [--check-live-base] [--keep-captures] [--follow]'
 if [[ $# == 1 && $1 == --help ]]; then
   printf '%s\n' "$usage"
   exit
@@ -198,6 +208,7 @@ usage_error() {
 threads=
 check_live_base=false
 keep_captures_flag=false
+follow=false
 for option in "$@"; do
   case $option in
     --test-threads=[1-4])
@@ -211,6 +222,10 @@ for option in "$@"; do
     --keep-captures)
       [[ $keep_captures_flag == false ]] || usage_error
       keep_captures_flag=true
+      ;;
+    --follow)
+      [[ $follow == false ]] || usage_error
+      follow=true
       ;;
     *) usage_error ;;
   esac
@@ -263,7 +278,7 @@ if ! avail_gib=$(free_gib "$root"); then
   exit 2
 fi
 if ((avail_gib < min_free_gib)); then
-  printf 'native shards: evidence parent %s has only %s GiB free (need at least %s GiB; run scripts/heavy cargo run --locked --quiet -p cuba-dev -- prune-verification --apply, or override with CUBA_NATIVE_MIN_FREE_GIB)\n' \
+  printf 'native shards: evidence parent %s has only %s GiB free (need at least %s GiB; run scripts/heavy cargo run --locked --quiet -p cuba-dev -- prune-verification --apply [from main with active worktrees, run an existing target'\''s debug/cuba-dev directly or pass an unused warm CARGO_TARGET_DIR], or override with CUBA_NATIVE_MIN_FREE_GIB)\n' \
     "$root" "$avail_gib" "$min_free_gib" >&2
   exit 2
 fi
@@ -274,7 +289,7 @@ unit=${run##*/}
 # such as a software-Vulkan run's, is kept.
 export WGPU_BACKEND=${WGPU_BACKEND-vulkan}
 environment=("--setenv=PATH=$PATH" "--setenv=CUBA_TEST_CARDS=$(realpath -- "$CUBA_TEST_CARDS")")
-unset_overrides=()
+unset_overrides=(CUBA_HEAVY_MEMORY_SCOPE)
 for name in CARGO_TARGET_DIR CARGO_HOME RUSTUP_HOME WGPU_BACKEND VK_DRIVER_FILES \
   VK_ICD_FILENAMES CUBA_NATIVE_SOFTWARE_VULKAN CUBA_NATIVE_KEEP_CAPTURES; do
   if [[ -v $name ]]; then
@@ -290,3 +305,6 @@ printf 'Service %s.service\nEvidence %s\nWait scripts/detached --wait %s\n' "$un
 systemd-run --user --collect --property=Type=exec --expand-environment=no --unit="$unit" \
   --working-directory="$PWD" "${environment[@]}" \
   "$PWD/scripts/native-shards" --run "$run" "$revision" "$inputs" "$apps" "$check_live_base" "$branch" "$keep_captures"
+if [[ $follow == true ]]; then
+  exec "$PWD/scripts/detached" --wait "$run"
+fi
