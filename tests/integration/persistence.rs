@@ -975,7 +975,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "43", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "44", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1018,7 +1018,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "43",
+        saved["identity"]["format"], "44",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1052,6 +1052,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
         sorted_keys(&saved["payload"]["position"]),
         [
             "action",
+            "activity_after",
             "air_strike",
             "alliance",
             "assault",
@@ -1066,6 +1067,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
             "event_executor",
             "fangio",
             "fangio_shaded",
+            "finished_operation",
             "garrison",
             "infiltrate",
             "kidnap",
@@ -1461,7 +1463,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "43",
+        saved["identity"]["format"], "44",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 

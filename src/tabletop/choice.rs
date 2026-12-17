@@ -1299,9 +1299,8 @@ fn assault_lines(view: &Observation) -> PanelText {
         also_special_activities(view, super::execution::MAP_LINE.into()),
     );
     text.done(
-        view.assault_paid
-            .iter()
-            .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+        assault_done_items(view)
+            .into_iter()
             .chain(special_activity_done_item(view)),
     );
     text
@@ -1485,7 +1484,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("garrison-map-line", instructions);
-        text.done(garrison_done_items(view, garrison));
+        text.done(
+            garrison_done_items(view, garrison)
+                .into_iter()
+                .chain(special_activity_done_item(view)),
+        );
         return text;
     }
     if let Some(sweep) = &view.sweep
@@ -1589,7 +1592,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("sweep-map-line", instructions);
-        text.done(sweep_done_items(view, sweep));
+        text.done(
+            sweep_done_items(view, sweep)
+                .into_iter()
+                .chain(special_activity_done_item(view)),
+        );
         return text;
     }
     if let Some(train) = &view.train
@@ -1701,31 +1708,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("train-map-line", instructions);
-        let mut done: Vec<(String, String)> = train
-            .paid
-            .iter()
-            .filter_map(|step| {
-                let space = view.spaces.iter().find(|space| space.id == step.space)?;
-                Some((
-                    format!("train-done:{}", space.id),
-                    step.summary(&space.name),
-                ))
-            })
-            .collect();
-        if let Some(outcome) = &train.base_outcome
-            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
-        {
-            done.push(("train-base-done".into(), outcome.summary(&space.name)));
-        }
-        if let Some(outcome) = &train.civic_action
-            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
-        {
-            done.push(("train-civic-done".into(), outcome.summary(&space.name)));
-        }
-        if let Some(item) = special_activity_done_item(view) {
-            done.push(item);
-        }
-        text.done(done);
+        text.done(
+            train_done_items(view, train)
+                .into_iter()
+                .chain(special_activity_done_item(view)),
+        );
         return text;
     }
     if let Some(resolved) = &view.directorio_terror
@@ -2871,11 +2858,24 @@ pub(super) fn panel_subtitle(
 /// The committed Transport (#553) or Air Strike (#554) `DONE` entry shared by
 /// Government's open Operation panels and Finish briefings.
 pub(super) fn special_activity_done_item(view: &Observation) -> Option<(String, String)> {
-    if let Some(strike) = view.air_strike.as_ref().and_then(|a| a.outcome.as_ref()) {
+    activity_item(
+        view,
+        view.transport.as_ref().and_then(|t| t.outcome.as_ref()),
+        view.air_strike.as_ref().and_then(|a| a.outcome.as_ref()),
+    )
+}
+
+/// The `DONE` entry of a committed Transport or Air Strike.
+fn activity_item(
+    view: &Observation,
+    transport: Option<&crate::TransportOutcome>,
+    air_strike: Option<&crate::AirStrikeOutcome>,
+) -> Option<(String, String)> {
+    if let Some(strike) = air_strike {
         let space = view.spaces.iter().find(|s| s.id == strike.space)?;
         return Some(("air-strike-done".into(), strike.summary(&space.name)));
     }
-    let outcome = view.transport.as_ref()?.outcome.as_ref()?;
+    let outcome = transport?;
     let from = view.spaces.iter().find(|s| s.id == outcome.origin)?;
     let to = view.spaces.iter().find(|s| s.id == outcome.destination)?;
     Some((
@@ -2884,7 +2884,115 @@ pub(super) fn special_activity_done_item(view: &Observation) -> Option<(String, 
     ))
 }
 
-/// The committed Garrison `DONE` entries shared by the decision panel and Finish briefing.
+/// The committed Train `DONE` entries shared by the decision panel, the Finish briefing
+/// and the ended panel: each paid space, then the Base or Civic Action, without its
+/// Special Activity.
+pub(super) fn train_done_items(
+    view: &Observation,
+    train: &crate::TrainView,
+) -> Vec<(String, String)> {
+    let mut done: Vec<(String, String)> = train
+        .paid
+        .iter()
+        .filter_map(|step| {
+            let space = view.spaces.iter().find(|space| space.id == step.space)?;
+            Some((
+                format!("train-done:{}", space.id),
+                step.summary(&space.name),
+            ))
+        })
+        .collect();
+    if let Some(outcome) = &train.base_outcome
+        && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+    {
+        done.push(("train-base-done".into(), outcome.summary(&space.name)));
+    }
+    if let Some(outcome) = &train.civic_action
+        && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
+    {
+        done.push(("train-civic-done".into(), outcome.summary(&space.name)));
+    }
+    done
+}
+
+/// Each space Assault paid for, in the order paid, without its Special Activity.
+pub(super) fn assault_done_items(view: &Observation) -> Vec<(String, String)> {
+    view.assault_paid
+        .iter()
+        .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+        .collect()
+}
+
+/// Government's finished card-17 Operation as its ended panel lists it (#656): the
+/// Operation's `DONE` entries, as its open panel listed them, with its Transport or Air
+/// Strike after each entry that committed before it (R 4.1).
+pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
+    let Some(finished) = &view.finished_operation else {
+        return vec![];
+    };
+    let mut done = match finished.operation {
+        crate::Operation::Train => finished
+            .train
+            .as_ref()
+            .map(|train| train_done_items(view, train)),
+        crate::Operation::Garrison => finished
+            .garrison
+            .as_ref()
+            .map(|garrison| garrison_done_items(view, garrison)),
+        crate::Operation::Sweep => finished
+            .sweep
+            .as_ref()
+            .map(|sweep| sweep_done_items(view, sweep)),
+        _ => Some(assault_done_items(view)),
+    }
+    .unwrap_or_default();
+    if let Some(item) = activity_item(
+        view,
+        finished.transport.as_ref(),
+        finished.air_strike.as_ref(),
+    ) {
+        let at = finished
+            .activity_after
+            .map_or(done.len(), |after| committed_before(&done, after));
+        done.insert(at, item);
+    }
+    done
+}
+
+/// How many of an Operation's `DONE` entries, listed in the order they committed,
+/// committed before its Special Activity, from how far the Operation had gone then
+/// ([`crate::OperationProgress`]). A paid space counts against `paid`; Garrison's and
+/// Sweep's payment and its moves against one payment; an Activation against
+/// `activations`; and a Base, Civic Action or free Assault against `follow_up`.
+fn committed_before(done: &[(String, String)], after: crate::OperationProgress) -> usize {
+    let (mut paid, mut activations) = (0, 0);
+    done.iter()
+        .take_while(|(part, _)| {
+            if part.starts_with("train-done:") || part.starts_with("assault-record:") {
+                paid += 1;
+                paid <= after.paid
+            } else if matches!(part.as_str(), "garrison-paid" | "sweep-paid")
+                || part.starts_with("garrison-move:")
+                || part.starts_with("sweep-move:")
+            {
+                after.paid >= 1
+            } else if part.starts_with("garrison-activate:") || part.starts_with("sweep-activate:")
+            {
+                activations += 1;
+                activations <= after.activations
+            } else {
+                matches!(
+                    part.as_str(),
+                    "train-base-done" | "train-civic-done" | "garrison-assault-done"
+                ) && after.follow_up
+            }
+        })
+        .count()
+}
+
+/// The committed Garrison `DONE` entries shared by the decision panel, the Finish
+/// briefing and the ended panel, in the order they committed, without its Special
+/// Activity.
 pub(super) fn garrison_done_items(
     view: &Observation,
     garrison: &crate::GarrisonView,
@@ -2927,13 +3035,11 @@ pub(super) fn garrison_done_items(
     {
         done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
     }
-    if let Some(item) = special_activity_done_item(view) {
-        done.push(item);
-    }
     done
 }
 
-/// The committed Sweep `DONE` entries shared by the decision panel and Finish briefing.
+/// The committed Sweep `DONE` entries shared by the decision panel, the Finish briefing
+/// and the ended panel, in the order they committed, without its Special Activity.
 pub(super) fn sweep_done_items(
     view: &Observation,
     sweep: &crate::SweepView,
@@ -2984,9 +3090,6 @@ pub(super) fn sweep_done_items(
                 act.summary(&space.name),
             ));
         }
-    }
-    if let Some(item) = special_activity_done_item(view) {
-        done.push(item);
     }
     done
 }
