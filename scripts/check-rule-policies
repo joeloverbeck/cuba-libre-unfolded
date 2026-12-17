@@ -3,7 +3,8 @@
 # where five review passes found entries missing them), plus that every lowercase Rust
 # test path (`mod::…::test_fn`) cited in a narrowing entry matches a defined `#[test]`
 # `<file_stem>::[submod::…]<test_fn>` in src/ or tests/ (retrospective of #398, where
-# commit 455f832 fixed a mistyped name). A test in `<module>/tests.rs` matches both
+# commit 455f832 fixed a mistyped name). A test in `<module>/tests.rs` (or
+# `<module>/tests/mod.rs`) matches both
 # `tests::…` and `<module>::tests::…`.
 # An optional argument names another copy of the file, such as a negative control.
 set -euo pipefail
@@ -34,11 +35,12 @@ find src tests -name '*.rs' -exec awk '
       sub(/\/mod\.rs$/, "", stem)
       sub(/^.*\//, "", stem)
     }
-    # A separate `<module>/tests.rs` is also cited as `<module>::tests::…` (#554).
+    # A separate `<module>/tests.rs` or `<module>/tests/mod.rs` is also cited as
+    # `<module>::tests::…` (#554).
     parent = ""
-    if (stem == "tests" && FILENAME ~ /\/[a-z][a-z0-9_]*\/tests\.rs$/) {
+    if (stem == "tests" && FILENAME ~ /\/[a-z][a-z0-9_]*\/tests(\.rs|\/mod\.rs)$/) {
       parent = FILENAME
-      sub(/\/tests\.rs$/, "", parent)
+      sub(/\/tests(\.rs|\/mod\.rs)$/, "", parent)
       sub(/^.*\//, "", parent)
     }
   }

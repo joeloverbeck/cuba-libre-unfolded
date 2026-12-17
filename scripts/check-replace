@@ -35,4 +35,21 @@ expected=$'a#b|c\nbar("y");\nbar("y");'
 status=0
 OLD=x NEW=y scripts/replace "$file" 0 2> /dev/null || status=$?
 [[ $status -eq 2 ]] || fail "COUNT 0 exited $status, not 2"
-printf 'scripts/replace: refusal, multi-line replacement, delimiters and mode checked\n'
+# A symlink is followed: its target is edited and the link stays a link.
+printf 'target text\n' > "$scratch/target.md"
+ln -s target.md "$scratch/link.md"
+OLD=target NEW=edited scripts/replace "$scratch/link.md" 1 2> /dev/null
+[[ -L $scratch/link.md ]] || fail "the symlink was replaced by a file"
+[[ $(cat -- "$scratch/target.md") == "edited text" ]] || fail "the symlink's target was not edited"
+
+# An unreadable file is refused and keeps its content (skipped when running as root).
+if ((EUID != 0)); then
+  printf 'secret\n' > "$scratch/locked.md"
+  chmod 000 "$scratch/locked.md"
+  status=0
+  OLD=secret NEW=public scripts/replace "$scratch/locked.md" 1 2> /dev/null || status=$?
+  chmod 600 "$scratch/locked.md"
+  [[ $status -eq 2 ]] || fail "an unreadable file exited $status, not 2"
+  [[ $(cat -- "$scratch/locked.md") == secret ]] || fail "an unreadable file lost its content"
+fi
+printf 'scripts/replace: refusal, multi-line replacement, delimiters, mode, symlinks and unreadable files checked\n'

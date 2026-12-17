@@ -650,48 +650,47 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
 
                 // Special Activity instruction parity (CODING_STANDARDS.md): while Government's
                 // open Operation offers one of its Special Activities, its instruction names
-                // it. Closed-world: a Government Special Activity row on the action choice
-                // that `SPECIAL_ACTIVITIES` does not list fails here.
+                // it. Closed-world over `SPECIAL_ACTIVITIES`, both ways: a Government Special
+                // Activity row on the action choice it does not list fails, and so does an
+                // opener inside an Operation (a choice labelled with a listed name) whose
+                // action is not that entry's `open`, such as one left at `open: None`. While
+                // one Special Activity is open, no opener is offered (R 4.1).
                 let registry = &crate::game::government_activity::SPECIAL_ACTIVITIES;
+                let instruction = panel_text
+                    .lines
+                    .iter()
+                    .find(|line| line.name.ends_with("-map-line"))
+                    .map(|line| line.words.replace('\n', " "));
                 for c in &view.choices {
-                    if c.action().starts_with("government:")
-                        && c.label.ends_with("· Special Activity")
-                        && !registry.iter().any(|a| a.menu == c.action())
-                    {
-                        batch.violations.push(format!(
-                            "{start} (card {}): Government Special Activity row {:?} is missing from government_activity::SPECIAL_ACTIVITIES",
-                            view.current_card,
-                            c.action()
-                        ));
-                    }
-                }
-                {
-                    // While one is open, no opener is offered (R 4.1), so this needs no
-                    // per-activity guard.
-                    for activity in registry {
-                        let (Some(action), name) = (activity.open, activity.name) else {
-                            continue;
-                        };
-                        let offered = view
-                            .choices
-                            .iter()
-                            .any(|c| c.action() == action && c.supported);
-                        if offered {
-                            batch.special_activities_named.insert(name);
-                        }
-                        let instruction = panel_text
-                            .lines
-                            .iter()
-                            .find(|line| line.name.ends_with("-map-line"))
-                            .map(|line| line.words.replace('\n', " "));
-                        if offered
-                            && !instruction
-                                .as_ref()
-                                .is_some_and(|words| words.contains(name))
+                    let action = c.action();
+                    if action.starts_with("government:") {
+                        if c.label.ends_with("· Special Activity")
+                            && !registry.iter().any(|a| a.menu == action)
                         {
                             batch.violations.push(format!(
-                                "{start} (card {}, op {:?}): {name} is offered but the instruction {instruction:?} does not name it",
-                                view.current_card, view.operation
+                                "{start} (card {}): Government Special Activity row {action:?} is missing from government_activity::SPECIAL_ACTIVITIES",
+                                view.current_card
+                            ));
+                        }
+                        continue;
+                    }
+                    let Some(activity) = registry.iter().find(|a| a.name == c.label) else {
+                        continue;
+                    };
+                    if activity.open != Some(action) {
+                        batch.violations.push(format!(
+                            "{start} (card {}): {:?} opens {} but SPECIAL_ACTIVITIES gives its `open` as {:?}",
+                            view.current_card, action, activity.name, activity.open
+                        ));
+                    } else if c.supported {
+                        batch.special_activities_named.insert(activity.name);
+                        if !instruction
+                            .as_ref()
+                            .is_some_and(|words| words.contains(activity.name))
+                        {
+                            batch.violations.push(format!(
+                                "{start} (card {}, op {:?}): {} is offered but the instruction {instruction:?} does not name it",
+                                view.current_card, view.operation, activity.name
                             ));
                         }
                     }

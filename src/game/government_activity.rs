@@ -1,12 +1,14 @@
-//! What Government's two Special Activities on Alberto Bayo share (R 4.1): Transport
-//! (R 4.2.1) and Air Strike (R 4.2.2). An Operation takes 1 type of Special Activity,
+//! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
+//! (R 4.2.1) and Air Strike (R 4.2.2) are playable; [`SPECIAL_ACTIVITIES`] lists them
+//! with Reprisal (R 4.2.3). An Operation takes 1 type of Special Activity,
 //! once, immediately before, during or immediately after it; neither accompanies a
 //! Limited Operation (R 2.3.5).
 use super::*;
 
 /// A Government Special Activity (R 4.2): its row on the action choice, the action that
 /// opens it inside a card-17 Operation once this build plays it, and the name the panel's
-/// instructions give it.
+/// instructions give it. Only the tabletop reads it.
+#[cfg(feature = "tabletop")]
 pub(crate) struct GovernmentSpecialActivity {
     pub menu: &'static str,
     pub open: Option<&'static str>,
@@ -18,6 +20,7 @@ pub(crate) struct GovernmentSpecialActivity {
 /// instruction parity") and by the discovery invariant that checks them, which fails on
 /// a Government Special Activity row missing here. Adding one:
 /// `docs/agents/special-activities.md`.
+#[cfg(feature = "tabletop")]
 pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
     GovernmentSpecialActivity {
         menu: "government:transport",

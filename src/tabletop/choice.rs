@@ -1258,7 +1258,7 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
 /// words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
 /// parity"), from [`crate::game::government_activity::SPECIAL_ACTIVITIES`]: "Transport",
 /// "Transport or Air Strike", and with three "A, B or C".
-pub(super) fn open_special_activities(view: &Observation) -> Option<String> {
+fn open_special_activities(view: &Observation) -> Option<String> {
     let names: Vec<&str> = crate::game::government_activity::SPECIAL_ACTIVITIES
         .iter()
         .filter(|activity| {
