@@ -1850,13 +1850,13 @@ mod reader {
 
     type Pieces = BTreeMap<(String, usize, String, String), i32>;
 
-    /// A position: what a report's sentences move.
     /// A relocated Guerrilla's destination name, faction and face.
     type Relocated = (String, Faction, State);
     /// A committed Reprisal: its space name, any relocation, and whether a Terror or
     /// Sabotage marker was left to place before it (R 3.3.4).
     type ReprisalDone = (String, Option<Relocated>, bool);
 
+    /// A position: what a report's sentences move.
     #[derive(Debug, PartialEq)]
     struct Position {
         resources: [i32; 4],

@@ -236,13 +236,14 @@ impl Game {
     /// - Marks `side_effect_committed = true` when the Operation has not yet paid,
     ///   closing `Back` and reserving `coin_cost()` in outgoing transfers.
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in
-    ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike moves no
-    ///   cube, so its plans stand.
+    ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike and
+    ///   Reprisal move no cube, so their plans stand.
     /// - Refreshes pending Activation spaces in Garrison (`Activating`) and Sweep
     ///   (`Activating` or `Done`, supporting Oerjan BGG #1849404 and #2239116).
     ///
     /// Assault and Garrison's free Assault read the board when offered, so an Air Strike's
-    /// removal re-evaluates their targets without further bookkeeping.
+    /// removal or a Reprisal's relocation re-evaluates their targets without further
+    /// bookkeeping.
     pub(super) fn after_government_activity_commit(&mut self, moved_troops: bool) {
         self.activity_after = Some(self.government_operation_progress());
         if let Some(train) = &mut self.train {
