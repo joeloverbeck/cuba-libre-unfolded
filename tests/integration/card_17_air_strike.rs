@@ -411,8 +411,8 @@ fn underground_guerrillas_protect_the_sierra_maestra_base_after_the_unshaded_eve
 /// After 26July's Operation Government's Operations are Limited (R 2.3.5): Air Strike is
 /// listed refused and changes nothing. Inside Train it is listed refused (R 4.2.2), with a
 /// remedy only while Back still leads to an Operation that takes it. On card 18 the menu
-/// row stays inspection-only; there Garrison and Sweep are not playable (Firm US
-/// Alliance), and the one playable of the three, Assault, does not list `air-strike`.
+/// row stays inspection-only; there Garrison and Sweep are inspection-only rows in this
+/// build, and the one playable of the three, Assault, does not list `air-strike`.
 #[test]
 fn train_limited_operations_and_later_cards_refuse_air_strike() {
     for op in [
@@ -440,7 +440,7 @@ fn train_limited_operations_and_later_cards_refuse_air_strike() {
             assert_eq!(row.rule, "R 4.1.1, 4.2.2", "{op}");
             assert!(
                 row.remedies.is_empty(),
-                "a Limited Garrison takes none either"
+                "Back from a Limited Train reaches only Limited Operations, which take none"
             );
         } else {
             assert_eq!(row.rule, "R 2.3.5, 4.1, 4.2.2", "{op}");
@@ -472,8 +472,8 @@ fn train_limited_operations_and_later_cards_refuse_air_strike() {
     act(&mut session, "government:garrison");
     assert!(offered(&session.observe(), "air-strike").supported);
 
-    // Card 18: inspection-only. Garrison and Sweep are not playable there (Firm US
-    // Alliance, R 6.3.1), and Assault does not list Air Strike.
+    // Card 18: inspection-only. This build offers Garrison and Sweep there for
+    // inspection only, and Assault does not list Air Strike.
     for op in ["government:assault"] {
         let (_dir, _path, mut card18) = open();
         for step in [
