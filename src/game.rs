@@ -3212,6 +3212,9 @@ impl Game {
         let garrison_moving = action == garrison::COMMIT_MOVES;
         let sweep_moving = action == sweep::COMMIT;
         let transporting = transport::resolves(action);
+        // Reprisal changes no piece but the 1 Guerrilla it relocates, which its own item
+        // names as a move: it is neither a return nor a placement (R 4.2.3).
+        let relocating = reprisal::resolves(action);
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             if before == now {
@@ -3230,7 +3233,7 @@ impl Game {
                     ] {
                         // March and Garrison move groups between spaces. The plan describes that
                         // movement directly; local count differences are neither returns nor flips.
-                        if Some(f) == marching && kind == Kind::Guerrilla {
+                        if (Some(f) == marching || relocating) && kind == Kind::Guerrilla {
                             continue;
                         }
                         if garrison_moving

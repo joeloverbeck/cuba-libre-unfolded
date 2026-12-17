@@ -465,7 +465,8 @@ impl Game {
             for faction in Faction::ALL {
                 for kind in KINDS {
                     if kind == Kind::Guerrilla
-                        && march.is_some_and(|march| march.faction() == faction)
+                        && (march.is_some_and(|march| march.faction() == faction)
+                            || reprisal::resolves(action))
                     {
                         continue;
                     }

@@ -847,12 +847,26 @@ mod tests {
         assert_eq!(game, chosen, "refusals change nothing");
         game.apply(CHANGE_SPACE).unwrap();
         game.apply(&format!("{SPACE_PREFIX}santiago")).unwrap();
-        game.apply(&relocate(
-            "sierra-maestra",
-            Faction::M26,
-            State::Underground,
-        ))
-        .unwrap();
+        // The ON COMMIT preview names the move once, and neither a return to Available
+        // nor a placement.
+        let move_to = relocate("sierra-maestra", Faction::M26, State::Underground);
+        let offered = game
+            .observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == move_to)
+            .unwrap();
+        let preview = offered.preview.as_ref().unwrap();
+        assert!(preview.removed.is_empty(), "{:?}", preview.removed);
+        let items: Vec<&str> = preview.on_commit.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(
+            items,
+            vec![
+                "Reprisal · Santiago de Cuba · Terror marker · 26July Underground Guerrilla → Sierra Maestra",
+                "Santiago de Cuba: Terror marker placed",
+            ]
+        );
+        game.apply(&move_to).unwrap();
         let santiago = space(&game, "santiago");
         assert_eq!((santiago.terror, santiago.support), (1, 0));
         assert_eq!(
@@ -891,16 +905,7 @@ mod tests {
     /// Sweep is done (R 3.2.3, 4.1), and Finish records Sweep with Reprisal (R 2.3.4).
     #[test]
     fn reprisal_where_sweep_took_control_refreshes_its_activation_and_is_recorded() {
-        let mut game = reach_1st_eligible_govt();
-        game.apply("government:sweep").unwrap();
-        game.apply("sweep:dest:add:camaguey-province").unwrap();
-        game.apply("sweep:move:camaguey-province").unwrap();
-        game.apply("sweep:origin:las-villas").unwrap();
-        for _ in 0..3 {
-            game.apply("sweep:quantity:troops:add").unwrap();
-        }
-        game.apply("sweep:plan-move").unwrap();
-        game.apply("sweep:commit").unwrap();
+        let mut game = sweep_camaguey_province();
         assert!(matches!(
             game.sweep.as_ref().unwrap().phase,
             sweep::SweepPhase::Activating { .. }
@@ -934,6 +939,62 @@ mod tests {
             })
         );
         assert!(game.reprisal.is_none());
+    }
+
+    /// 1st Eligible after two Passes, Government Sweeps Camagüey Province with Las Villas'
+    /// 3 Troops and commits, leaving its Activation pending.
+    fn sweep_camaguey_province() -> Game {
+        let mut game = reach_1st_eligible_govt();
+        game.apply("government:sweep").unwrap();
+        game.apply("sweep:dest:add:camaguey-province").unwrap();
+        game.apply("sweep:move:camaguey-province").unwrap();
+        game.apply("sweep:origin:las-villas").unwrap();
+        for _ in 0..3 {
+            game.apply("sweep:quantity:troops:add").unwrap();
+        }
+        game.apply("sweep:plan-move").unwrap();
+        game.apply("sweep:commit").unwrap();
+        game
+    }
+
+    /// An economic center adjacent to the Reprisal space takes the relocated Guerrilla
+    /// (R 4.2.3 "an adjacent space"): Camagüey Province's Underground Directorio Guerrilla
+    /// moves into the Las Villas–Camagüey economic center, which no faction can Control
+    /// (R 1.7), and Camagüey Province stays Government's.
+    #[test]
+    fn a_guerrilla_relocates_into_an_adjacent_economic_center() {
+        let mut game = sweep_camaguey_province();
+        game.apply(OPEN).unwrap();
+        game.apply(&format!("{SPACE_PREFIX}camaguey-province"))
+            .unwrap();
+        game.apply(&relocate(
+            "ec-las-villas-camaguey",
+            Faction::Directorio,
+            State::Underground,
+        ))
+        .unwrap();
+        assert_eq!(
+            on_map(
+                &game,
+                "ec-las-villas-camaguey",
+                Faction::Directorio,
+                State::Underground
+            ),
+            1
+        );
+        assert_eq!(space(&game, "ec-las-villas-camaguey").control(), None);
+        let province = space(&game, "camaguey-province");
+        assert_eq!((province.terror, province.support), (1, 0));
+        assert_eq!(province.control(), Some(Faction::Government));
+        assert_eq!(
+            on_map(
+                &game,
+                "camaguey-province",
+                Faction::Directorio,
+                State::Underground
+            ),
+            0
+        );
     }
 
     /// Government 2nd Eligible after 26July's March, so its Operation is Limited (R 2.3.5).

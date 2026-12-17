@@ -406,6 +406,10 @@ fn assault_after_the_shaded_event_reads_the_board_reprisal_left() {
         finished.reprisal.as_ref().map(|r| r.space.as_str()),
         Some("santiago")
     );
+    assert!(reported(
+        &session,
+        "Government's Reprisal in Santiago de Cuba placed a Terror marker and moved 1 Active 26July Guerrilla to Sierra Maestra."
+    ));
     let after = finished.activity_after.expect("where Reprisal committed");
     assert_eq!(
         (after.paid, after.activations, after.follow_up),
