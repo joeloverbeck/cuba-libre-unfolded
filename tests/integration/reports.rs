@@ -1853,6 +1853,9 @@ mod reader {
     /// A position: what a report's sentences move.
     /// A relocated Guerrilla's destination name, faction and face.
     type Relocated = (String, Faction, State);
+    /// A committed Reprisal: its space name, any relocation, and whether a Terror or
+    /// Sabotage marker was left to place before it (R 3.3.4).
+    type ReprisalDone = (String, Option<Relocated>, bool);
 
     #[derive(Debug, PartialEq)]
     struct Position {
@@ -2063,7 +2066,7 @@ mod reader {
         air_strike: Option<(String, Faction, String)>,
         /// Reprisal (R 4.2.3): space name and any relocated Guerrilla's destination
         /// name, faction and face.
-        reprisal: Option<(String, Option<Relocated>)>,
+        reprisal: Option<ReprisalDone>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -2265,7 +2268,8 @@ mod reader {
                     ("reprisal", _) if let ["reprisal", "here", space_id] = parts.as_slice() => {
                         let space = seen.spaces.iter().find(|s| s.id == *space_id).unwrap();
                         done.at(&space.name);
-                        done.reprisal = Some((space.name.clone(), None));
+                        done.reprisal =
+                            Some((space.name.clone(), None, seen.marker_supply.available > 0));
                     }
                     ("reprisal", _)
                         if let ["reprisal", "move", dest_id, faction, face] = parts.as_slice() =>
@@ -2290,6 +2294,7 @@ mod reader {
                         done.reprisal = Some((
                             space.name.clone(),
                             Some((dest.name.clone(), faction, state)),
+                            seen.marker_supply.available > 0,
                         ));
                     }
                     ("back-to-choice", _) => {
@@ -3959,11 +3964,11 @@ mod reader {
             return same("Air Strike lines", &article.lines, &vec![line]);
         }
         if title == "Reprisal" {
-            let (space, moved) = done.reprisal.as_ref().ok_or("no committed Reprisal")?;
+            let (space, moved, marker) = done.reprisal.as_ref().ok_or("no committed Reprisal")?;
             same("die", &article.die, &None)?;
-            // R 3.3.4: 20 markers; an empty supply still shifts (developer ruling, #555).
-            let left = 20 - position.terror.values().sum::<i32>();
-            let mut clauses = vec![if left > 0 {
+            // R 3.3.4: 20 Terror and Sabotage markers; without one left Reprisal still acts
+            // (developer ruling, #555).
+            let mut clauses = vec![if *marker {
                 *position.terror.get_mut(space).unwrap() += 1;
                 "placed a Terror marker".to_owned()
             } else {
