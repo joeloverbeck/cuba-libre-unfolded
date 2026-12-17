@@ -1530,10 +1530,14 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         })
         && let Some(results) = e.next_card
     {
-        let done = e
-            .government_box
-            .map(|record| ("box-record".to_owned(), record.recorded().text))
+        // What the Operation and its Special Activity did, in the order they
+        // committed (#656), then the box and the Eligibility.
+        let done = choice::finished_operation_done(view)
             .into_iter()
+            .chain(
+                e.government_box
+                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
+            )
             .chain(super::eligibility::done(card, results));
         let mut notes = vec![];
         if let Some(outcome) = view.event.as_ref().and_then(crate::EventProgress::outcome) {
@@ -1573,10 +1577,8 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         })
         && let Some(results) = e.next_card
     {
-        let done = view
-            .assault_paid
-            .iter()
-            .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+        let done = choice::finished_operation_done(view)
+            .into_iter()
             .chain(
                 e.government_box
                     .map(|record| ("box-record".to_owned(), record.recorded().text)),
@@ -3405,6 +3407,292 @@ mod tests {
         let ended = ending(&game.observe()).expect("card 17 settled");
         assert_eq!(ended.heading, "Directorio · Limited Rally finished");
         assert_eq!(ended.faction, Faction::Directorio);
+    }
+
+    /// #656: the ended panel after a settling card-17 Government Operation lists every DONE
+    /// item its open panel listed just before Finish, under the same parts and words: the
+    /// Operation's steps in the order they committed, with its Transport or Air Strike where
+    /// it committed among them (R 4.1: "immediately before, during, or immediately after"),
+    /// then the box recorded and the Eligibility.
+    #[test]
+    fn a_settling_government_operation_lists_its_steps_and_special_activity() {
+        const EVENT: [&str; 3] = ["event:shaded", "resolve-shaded", "directorio:pass"];
+        // 26July's Terror records Operation Only, so Government's Operation is Limited.
+        const LIMITED: [&str; 7] = [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+            "directorio:pass",
+        ];
+        const SA: [&str; 2] = ["transport-done", "air-strike-done"];
+        let open_done = |view: &Observation| -> Vec<Named> {
+            let text = choice::panel_lines(view);
+            text.lists
+                .iter()
+                .filter(|list| list.kind == LineKind::DoneResult)
+                .flat_map(|list| {
+                    list.items
+                        .iter()
+                        .zip(&list.said)
+                        .map(|(item, said)| (item.name.clone(), said.clone()))
+                })
+                .collect()
+        };
+        // Each route after the shaded Event, its Finish, and the index the Special
+        // Activity takes among the Operation's DONE items, if one is used.
+        let routes: [(&str, &[&str], &str, Option<usize>); 11] = [
+            (
+                "Train with Transport between its paid spaces",
+                &[
+                    "government:train",
+                    "train:select:havana",
+                    "train:place:troops:add",
+                    "train:place:troops:add",
+                    "train:place:confirm",
+                    "transport",
+                    "transport:origin:havana",
+                    "transport:move:camaguey-province:3",
+                    "train:select:camaguey-province",
+                    "train:followup:base",
+                    "train:base:space:camaguey-province",
+                    "train:base:mix:2t",
+                ],
+                "train:finish",
+                Some(1),
+            ),
+            (
+                "Train alone",
+                &[
+                    "government:train",
+                    "train:select:havana",
+                    "train:place:troops:add",
+                    "train:place:troops:add",
+                    "train:place:confirm",
+                ],
+                "train:finish",
+                None,
+            ),
+            (
+                "Garrison with Air Strike before its moves",
+                &[
+                    "government:garrison",
+                    "air-strike",
+                    "air-strike:strike:oriente:26july:guerrilla",
+                    "garrison:commit-moves",
+                ],
+                "garrison:finish",
+                Some(0),
+            ),
+            (
+                "Garrison with Transport after its moves",
+                &[
+                    "government:garrison",
+                    "garrison:commit-moves",
+                    "transport",
+                    "transport:origin:havana",
+                    "transport:move:sierra-maestra:2",
+                ],
+                "garrison:finish",
+                Some(usize::MAX),
+            ),
+            (
+                "Garrison alone",
+                &["government:garrison", "garrison:commit-moves"],
+                "garrison:finish",
+                None,
+            ),
+            (
+                "Sweep with Air Strike before it pays",
+                &[
+                    "government:sweep",
+                    "air-strike",
+                    "air-strike:strike:oriente:26july:guerrilla",
+                    "sweep:dest:add:santiago",
+                    "sweep:commit",
+                ],
+                "sweep:finish",
+                Some(0),
+            ),
+            (
+                "Sweep with Transport after it pays",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:santiago",
+                    "sweep:commit",
+                    "transport",
+                    "transport:origin:havana",
+                    "transport:move:oriente:3",
+                ],
+                "sweep:finish",
+                Some(usize::MAX),
+            ),
+            (
+                "Sweep with Transport after its Havana Activation",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:havana",
+                    "sweep:dest:add:oriente",
+                    "sweep:commit",
+                    "sweep:activate:havana:directorio=2",
+                    "transport",
+                    "transport:origin:havana",
+                    "transport:move:oriente:3",
+                ],
+                "sweep:finish",
+                Some(2),
+            ),
+            (
+                "Sweep alone",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:santiago",
+                    "sweep:commit",
+                ],
+                "sweep:finish",
+                None,
+            ),
+            (
+                "Assault with Air Strike after its first space",
+                &[
+                    "government:assault",
+                    "assault:santiago:26july",
+                    "air-strike",
+                    "air-strike:strike:oriente:26july:guerrilla",
+                ],
+                "end-assault",
+                Some(1),
+            ),
+            (
+                "Assault with Transport before its first space",
+                &[
+                    "government:assault",
+                    "transport",
+                    "transport:origin:havana",
+                    "transport:move:sierra-maestra:2",
+                    "assault:sierra-maestra:26july",
+                ],
+                "end-assault",
+                Some(0),
+            ),
+        ];
+        // Limited Train, Garrison and Sweep take no Special Activity (R 2.3.5).
+        let limited: [(&str, &[&str], &str); 3] = [
+            (
+                "Limited Train",
+                &[
+                    "government:train",
+                    "train:select:havana",
+                    "train:place:troops:add",
+                    "train:place:troops:add",
+                    "train:place:confirm",
+                ],
+                "train:finish",
+            ),
+            (
+                "Limited Garrison",
+                &["government:garrison", "garrison:commit-moves"],
+                "garrison:finish",
+            ),
+            (
+                "Limited Sweep",
+                &[
+                    "government:sweep",
+                    "sweep:dest:add:santiago",
+                    "sweep:commit",
+                    "sweep:activate:santiago:m26=2",
+                ],
+                "sweep:finish",
+            ),
+        ];
+        let routes = routes
+            .into_iter()
+            .map(|(route, actions, finish, at)| (route, &EVENT[..], actions, finish, at))
+            .chain(
+                limited
+                    .into_iter()
+                    .map(|(route, actions, finish)| (route, &LIMITED[..], actions, finish, None)),
+            );
+        for (route, prefix, actions, finish, activity_at) in routes {
+            let mut game = Game::opening();
+            for action in prefix.iter().chain(actions) {
+                let view = game.observe();
+                game.submit(
+                    view.owner,
+                    view.revision,
+                    &format!("{}:{action}", view.revision),
+                )
+                .unwrap_or_else(|e| {
+                    let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
+                    panic!("{route}: {action}: {e}; offered {offered:?}")
+                });
+            }
+            let open = open_done(&game.observe());
+            let view = game.observe();
+            game.submit(
+                view.owner,
+                view.revision,
+                &format!("{}:{finish}", view.revision),
+            )
+            .unwrap_or_else(|e| panic!("{route}: {finish}: {e}"));
+            let view = game.observe();
+            let ended = ending(&view).unwrap_or_else(|| panic!("{route}: card 17 settled"));
+            assert_eq!(ended.faction, Faction::Government, "{route}");
+            let (done, _) = read(&ended);
+            let box_at = done
+                .iter()
+                .position(|(part, _)| part == "box-record")
+                .unwrap_or_else(|| panic!("{route}: {done:?}"));
+            let listed = &done[..box_at];
+            // The open panel lists its Special Activity last; the ended panel, where it
+            // committed.
+            let mut expected: Vec<Named> = open
+                .iter()
+                .filter(|(part, _)| !SA.contains(&part.as_str()))
+                .cloned()
+                .collect();
+            assert!(!expected.is_empty(), "{route}: no Operation step: {open:?}");
+            let activity: Vec<&Named> = open
+                .iter()
+                .filter(|(part, _)| SA.contains(&part.as_str()))
+                .collect();
+            match activity_at {
+                Some(at) => {
+                    let [item] = activity.as_slice() else {
+                        panic!("{route}: one Special Activity item: {open:?}");
+                    };
+                    expected.insert(at.min(expected.len()), (*item).clone());
+                }
+                None => assert!(activity.is_empty(), "{route}: {open:?}"),
+            }
+            assert_eq!(listed, expected.as_slice(), "{route}");
+            // The record lasts until card 18 starts, which describes nothing of card 17's
+            // Operations (#545).
+            assert!(view.finished_operation.is_some(), "{route}");
+            game.submit(
+                view.owner,
+                view.revision,
+                &format!("{}:advance-card", view.revision),
+            )
+            .unwrap_or_else(|e| panic!("{route}: advance-card: {e}"));
+            let view = game.observe();
+            assert_eq!(view.current_card, 18, "{route}");
+            assert_eq!(view.finished_operation, None, "{route}");
+            // Neither card 18's ended panel nor its decision panel lists any of them.
+            let drawn: Vec<String> = ending(&view)
+                .map(|ended| ended.column.lists)
+                .into_iter()
+                .chain([choice::panel_lines(&view).lists])
+                .flatten()
+                .flat_map(|list| list.items)
+                .map(|item| item.name)
+                .collect();
+            for (part, _) in listed {
+                assert!(!drawn.contains(part), "{route}: card 18 lists {part}");
+            }
+        }
     }
 
     /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever

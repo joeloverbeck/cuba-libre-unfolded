@@ -40,6 +40,7 @@ pub use transport::{TransportOutcome, TransportPhaseView, TransportView};
 pub(crate) mod air_strike;
 pub use air_strike::{AirStrikeOutcome, AirStrikePhaseView, AirStrikeTarget, AirStrikeView};
 pub(crate) mod government_activity;
+pub use government_activity::{FinishedOperationView, OperationProgress};
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
 /// (#552 retrospective: keeps UI dispatch from drifting onto invented string literals).
@@ -935,6 +936,14 @@ pub struct Game {
     /// Government's Air Strike in its open Garrison, Sweep or Assault (R 4.2.2).
     #[serde(deserialize_with = "Option::deserialize")]
     air_strike: Option<air_strike::AirStrike>,
+    /// How far Government's open Operation had gone when its Transport or Air Strike
+    /// committed (#656), until the Operation is finished or left.
+    #[serde(deserialize_with = "Option::deserialize")]
+    activity_after: Option<government_activity::OperationProgress>,
+    /// Government's finished Operation on card 17 and its Special Activity, from its Finish
+    /// until card 18 starts (#656).
+    #[serde(deserialize_with = "Option::deserialize")]
+    finished_operation: Option<government_activity::FinishedOperation>,
     /// Syndicate's Construct on card 18, 20 or 22 (cleared at the turn to card 20, 21 or 22).
     #[serde(deserialize_with = "Option::deserialize")]
     construct: Option<construct::Construct>,
@@ -1411,6 +1420,10 @@ pub struct Observation {
     /// Government's Air Strike state while selecting or once committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub air_strike: Option<AirStrikeView>,
+    /// Government's finished Operation on card 17 and its Transport or Air Strike, from its
+    /// Finish until card 18 starts: what its ended panel lists (#656).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_operation: Option<FinishedOperationView>,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
     pub directorio_terror: Option<Vec<Resolved>>,
     #[serde(skip_serializing)]
@@ -2237,6 +2250,8 @@ impl Game {
             assault: None,
             transport: None,
             air_strike: None,
+            activity_after: None,
+            finished_operation: None,
             construct: None,
             the_twelve: None,
             fangio_shaded: None,
@@ -2677,6 +2692,10 @@ impl Game {
             subvert_open: self.selecting_subvert(),
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
+            finished_operation: self
+                .finished_operation
+                .as_ref()
+                .map(government_activity::FinishedOperation::view),
             removal: self.removal.clone(),
             effected: if self.construct_is_open() {
                 self.construct_committed()
@@ -6669,6 +6688,8 @@ impl Game {
                     self.assault = None;
                     self.transport = None;
                     self.air_strike = None;
+                    self.activity_after = None;
+                    self.finished_operation = None;
                     self.construct = None;
                     self.transfer = None;
                     self.removal = None;

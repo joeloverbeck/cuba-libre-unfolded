@@ -220,5 +220,27 @@ fn native_faction_seat_assault_with_air_strike_after_the_shaded_event_prints_edi
         article["lines"][0],
         "Government's Air Strike removed 1 Active 26July Guerrilla in Oriente."
     );
+    // The ended panel draws the Air Strike after the Assault space paid before it (#656).
+    let done = report["table"]["result_lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|list| list["part"] == "results-label:done")
+        .unwrap_or_else(|| panic!("{}", report["table"]["result_lists"]));
+    let items = done["items"].as_array().unwrap();
+    assert!(
+        items[0]
+            .as_str()
+            .is_some_and(|item| item.starts_with("Santiago")),
+        "{items:?}"
+    );
+    assert_eq!(
+        items[1], "Air Strike · Oriente · 26July Active Guerrilla removed",
+        "{items:?}"
+    );
+    assert_eq!(
+        choice_part(&report, "air-strike-done")["line_kind"],
+        "done-result"
+    );
     app.capture("air-strike-seat-edition");
 }

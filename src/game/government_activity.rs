@@ -41,7 +41,114 @@ pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
     },
 ];
 
+/// How far Government's Operation had gone when its Special Activity committed, which R 4.1
+/// lets come "at any one time immediately before, during, or immediately after" it (#656).
+/// Each count only grows while the Operation is open, so a step committed before the
+/// Special Activity counts within these.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationProgress {
+    /// Train's or Assault's paid spaces, or 1 once Garrison or Sweep has paid for its moves.
+    pub paid: usize,
+    /// Garrison's or Sweep's resolved Activations.
+    pub activations: usize,
+    /// Train's Base or Civic Action had begun, or Garrison's free Assault was done.
+    pub follow_up: bool,
+}
+
+/// Government's finished Operation on card 17, kept from its Finish until card 18 starts so
+/// that its ended panel can list what it did (#656): the Operation's own state at Finish
+/// (an Assault keeps its own, in `Game::assault`) and the Special Activity it took.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FinishedOperation {
+    steps: FinishedSteps,
+    #[serde(deserialize_with = "Option::deserialize")]
+    transport: Option<TransportOutcome>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    air_strike: Option<AirStrikeOutcome>,
+    /// Where its Special Activity committed, when one was used.
+    #[serde(deserialize_with = "Option::deserialize")]
+    activity_after: Option<OperationProgress>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum FinishedSteps {
+    Train(train::Train),
+    Garrison(garrison::Garrison),
+    Sweep(sweep::Sweep),
+    Assault,
+}
+
+/// [`FinishedOperation`] as `Observation::finished_operation` publishes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FinishedOperationView {
+    pub operation: Operation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub train: Option<TrainView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub garrison: Option<GarrisonView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<SweepView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<TransportOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub air_strike: Option<AirStrikeOutcome>,
+    /// How far the Operation had gone when its Special Activity committed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity_after: Option<OperationProgress>,
+}
+
+impl FinishedOperation {
+    pub(super) fn view(&self) -> FinishedOperationView {
+        let (operation, train, garrison, sweep) = match &self.steps {
+            FinishedSteps::Train(t) => (Operation::Train, Some(t.view()), None, None),
+            FinishedSteps::Garrison(g) => (Operation::Garrison, None, Some(g.view()), None),
+            FinishedSteps::Sweep(s) => (Operation::Sweep, None, None, Some(s.view())),
+            FinishedSteps::Assault => (Operation::Assault, None, None, None),
+        };
+        FinishedOperationView {
+            operation,
+            train,
+            garrison,
+            sweep,
+            transport: self.transport.clone(),
+            air_strike: self.air_strike.clone(),
+            activity_after: self.activity_after,
+        }
+    }
+}
+
 impl Game {
+    /// How far the open Government Operation has gone ([`OperationProgress`]).
+    fn government_operation_progress(&self) -> OperationProgress {
+        if let Some(train) = &self.train {
+            return OperationProgress {
+                paid: train.paid.len(),
+                activations: 0,
+                follow_up: !matches!(train.follow_up, train::TrainFollowUp::None),
+            };
+        }
+        if let Some(garrison) = &self.garrison {
+            return OperationProgress {
+                paid: usize::from(garrison.paid.is_some()),
+                activations: garrison.activations.len(),
+                follow_up: garrison.assault_outcome.is_some(),
+            };
+        }
+        if let Some(sweep) = &self.sweep {
+            return OperationProgress {
+                paid: usize::from(sweep.paid.is_some()),
+                activations: sweep.activations.len(),
+                follow_up: false,
+            };
+        }
+        OperationProgress {
+            paid: self.assault_paid().len(),
+            ..OperationProgress::default()
+        }
+    }
+
     /// Whether the open Government Operation on card 17 is in a phase where a Special
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once
     /// Transport or Air Strike is open or committed, neither is offered again.
@@ -120,6 +227,8 @@ impl Game {
 
     /// Updates the accompanying Government Operation after Transport or Air Strike
     /// commits:
+    /// - Records how far the Operation had gone ([`OperationProgress`]), for its ended
+    ///   panel (#656).
     /// - Marks `side_effect_committed = true` when the Operation has not yet paid,
     ///   closing `Back` and reserving `coin_cost()` in outgoing transfers.
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in
@@ -131,6 +240,7 @@ impl Game {
     /// Assault and Garrison's free Assault read the board when offered, so an Air Strike's
     /// removal re-evaluates their targets without further bookkeeping.
     pub(super) fn after_government_activity_commit(&mut self, moved_troops: bool) {
+        self.activity_after = Some(self.government_operation_progress());
         if let Some(train) = &mut self.train {
             if train.paid.is_empty() {
                 train.side_effect_committed = true;
@@ -191,11 +301,31 @@ impl Game {
     }
 
     /// Records Government's finished Operation with its Special Activity, when one was
-    /// used (R 2.3.4, 4.1), and clears both Special Activity states.
+    /// used (R 2.3.4, 4.1), and clears both Special Activity states. On card 17, keeps
+    /// what the Operation and its Special Activity did as [`FinishedOperation`], whether
+    /// or not one was used, before the Operation's Finish clears its state (#656). Returns whether a
+    /// Special Activity was recorded; otherwise the caller records the Operation.
     pub(super) fn record_with_special_activity(&mut self, operation: Operation) -> bool {
         let used = self.government_special_activity();
+        let steps = match operation {
+            Operation::Train => self.train.clone().map(FinishedSteps::Train),
+            Operation::Garrison => self.garrison.clone().map(FinishedSteps::Garrison),
+            Operation::Sweep => self.sweep.clone().map(FinishedSteps::Sweep),
+            Operation::Assault => Some(FinishedSteps::Assault),
+            _ => None,
+        };
+        // Only card 17's ended panel reads the record; card 18's Assault keeps none (#545).
+        if self.current_card == 17 {
+            self.finished_operation = steps.map(|steps| FinishedOperation {
+                steps,
+                transport: self.transport_outcome().cloned(),
+                air_strike: self.air_strike_outcome().cloned(),
+                activity_after: self.activity_after,
+            });
+        }
         self.transport = None;
         self.air_strike = None;
+        self.activity_after = None;
         match used {
             Some(activity) => {
                 self.sequence.record(
@@ -215,5 +345,6 @@ impl Game {
     pub(super) fn clear_government_activity(&mut self) {
         self.transport = None;
         self.air_strike = None;
+        self.activity_after = None;
     }
 }

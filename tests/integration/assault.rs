@@ -571,6 +571,8 @@ fn syndicate_pass_finishes_card_18_after_havana_assault() {
     let before = game.observe();
     assert_eq!(before.owner, Faction::Syndicate);
     assert_eq!(before.next.as_ref().unwrap().role, "2nd Eligible");
+    // Card 18's finished Assault keeps no card-17 ended-panel record (#656).
+    assert_eq!(before.finished_operation, None);
     assert_eq!(before.resources[Faction::Syndicate.index()], 15);
     assert!(before.eligibility.event_restriction.is_some());
     let mut reports = Reports::new(&before);

@@ -171,6 +171,7 @@ fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         .map(|sweep| {
             super::choice::sweep_done_items(view, sweep)
                 .into_iter()
+                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -193,6 +194,7 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
         .map(|garrison| {
             super::choice::garrison_done_items(view, garrison)
                 .into_iter()
+                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -209,26 +211,17 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
 
 /// The briefing of a step while Government executes Train on card 17 (#550).
 fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let mut done = vec![];
-    if let Some(train) = &view.train {
-        done.extend(train.paid.iter().filter_map(|step| {
-            let space = view.spaces.iter().find(|s| s.id == step.space)?;
-            Some(step.summary(&space.name))
-        }));
-        if let Some(outcome) = &train.base_outcome
-            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
-        {
-            done.push(outcome.summary(&space.name));
-        }
-        if let Some(outcome) = &train.civic_action
-            && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
-        {
-            done.push(outcome.summary(&space.name));
-        }
-        if let Some((_, line)) = super::choice::special_activity_done_item(view) {
-            done.push(line);
-        }
-    }
+    let done = view
+        .train
+        .as_ref()
+        .map(|train| {
+            super::choice::train_done_items(view, train)
+                .into_iter()
+                .chain(super::choice::special_activity_done_item(view))
+                .map(|(_, line)| line)
+                .collect()
+        })
+        .unwrap_or_default();
     operation_briefing(
         view,
         option,
@@ -244,10 +237,11 @@ fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefi
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
     // its space's popover previews it (#169).
-    let mut done: Vec<String> = view.assault_paid.iter().map(|p| p.summary()).collect();
-    if let Some((_, line)) = super::choice::special_activity_done_item(view) {
-        done.push(line);
-    }
+    let done = super::choice::assault_done_items(view)
+        .into_iter()
+        .chain(super::choice::special_activity_done_item(view))
+        .map(|(_, line)| line)
+        .collect();
     operation_briefing(
         view,
         option,
