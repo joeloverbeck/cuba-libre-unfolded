@@ -147,6 +147,8 @@ Tab cycles the authors, field, `proclamation:compose:return` and `proclamation:p
 
 Name these in a request's `"component"`. Families use `<…>` for the varying part.
 
+Before documenting what stands at the action choice's foot, read where it is decided. In `src/tabletop/choice.rs`, `panel` draws the foot and `panel_focusable` lists the panel's Tab stops. Where either reaches the foot, it consults `seat_cards::strip` before `commit()`. For the strip's own controls, `seat_cards::panel_strip` decides what is drawn and `seat_cards::strip_focusable` the Tab stop.
+
 | Component | Where | What it does |
 |---|---|---|
 | `standing:0`–`standing:3` | Victory standings | Hover target for a faction's standing tag. While a space or piece popover is open, `table.victory` is null and `table.hover` names no faction, however long the pointer rests ([VICTORY.md](../../art/atlas/VICTORY.md#the-tag-and-an-open-popover) has the rule, #354). The standings are not Tab stops. |
