@@ -84,23 +84,7 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 **Codex reviewers.** Start each approved reviewer in a persistent user service from the first launch. Write its prompt under `local/handoffs/` and name the saved issue or PR copy above so the review can run read-only. Use an absolute worktree and absolute paths for the prompt, log, report and exit file. Give every invocation a distinct unit name and new output paths.
 
 ```bash
-launch_review() {
-  local unit=$1 worktree=$2 prompt=$3 log=$4 receipt=$5
-  shift 5
-  systemd-run --user --collect --property=Type=exec --expand-environment=no \
-    --unit="$unit" --working-directory="$worktree" --setenv="PATH=$PATH" \
-    /bin/bash -c '
-      set -eu
-      prompt=$1 log=$2 receipt=$3
-      shift 3
-      status=0
-      "$@" < "$prompt" > "$log" 2>&1 || status=$?
-      printf "%s\n" "$status" > "$receipt.tmp"
-      mv -T -- "$receipt.tmp" "$receipt"
-      exit "$status"
-    ' review "$prompt" "$log" "$receipt" "$@"
-}
-launch_review "$unit" "$worktree" "$prompt" "$log" "$receipt" \
+.claude/skills/code-review/scripts/launch-review "$unit" "$worktree" "$prompt" "$log" "$receipt" \
   codex exec -m "$model" -c "model_reasoning_effort=$effort" -s read-only -o "$report" -
 ```
 

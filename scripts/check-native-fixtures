@@ -1837,7 +1837,7 @@ SH
 
   git init --quiet --template= "$fixture"
   mkdir -p -- "$fixture/scripts" "$fixture/src/game" "$fixture/tests" \
-    "$fixture/docs/agents" "$fixture/.claude/hooks" "$fixture/.claude/skills/implement/scripts" \
+    "$fixture/docs/agents" "$fixture/.claude/hooks" "$fixture/.claude/skills/implement/scripts" "$fixture/.claude/skills/code-review/scripts" \
     "$fixture/.agents/hooks" "$fixture/.githooks" "$fixture/.github/workflows"
   cp -- scripts/check "$fixture/scripts/check"
 
@@ -1862,7 +1862,8 @@ SH
   for s in scripts/check-rule-policies scripts/check-markdown-links scripts/check-glossary scripts/check-replace \
     scripts/check-breakage .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-shell-cases.sh \
     .claude/hooks/main-checkout-cases.sh .agents/hooks/adapter-cases.sh \
-    .githooks/commit-msg-cases.sh .claude/skills/implement/scripts/inspect-siblings-cases.sh; do
+    .githooks/commit-msg-cases.sh .claude/skills/implement/scripts/inspect-siblings-cases.sh \
+    .claude/skills/code-review/scripts/launch-review-cases.sh scripts/usage-cases.sh; do
     printf '#!/usr/bin/env bash\necho "%s: ok"\n' "$s" > "$fixture/$s"
     chmod +x -- "$fixture/$s"
   done
