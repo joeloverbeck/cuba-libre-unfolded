@@ -25,6 +25,8 @@ Describe **what** the system should do, not **how** to implement it. The agent w
 - **Good:** "When a user runs `/triage` with no arguments, they should see a summary of issues needing attention"
 - **Bad:** "Add a switch statement in the main handler function"
 
+When a behaviour follows a precedent ("as Transport's selection does"), read the precedent's choice rows in [seat.md](../../../docs/agents/seat.md) first and describe what it does. #555's brief had the origin's popover list the Guerrillas "as Transport's origin-then-destination selection does"; Transport chooses what moves in the destination's popover, and review had to settle which half held.
+
 ### Complete acceptance criteria
 
 The agent needs to know when it's done. Every agent brief must have concrete, testable acceptance criteria. Each criterion should be independently verifiable.

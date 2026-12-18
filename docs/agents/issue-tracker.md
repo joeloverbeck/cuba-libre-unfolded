@@ -12,10 +12,10 @@ If a sandboxed GitHub read or fetch fails at DNS, auth or API connectivity, retr
 
 For authorized issue comments on this repository, start with `gh` through the approved host execution route while the connector lacks issue-comment permission ([#418](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/418#issuecomment-7392582860)). For other authorized writes, use host `gh` when the connector lacks the needed write capability or sandboxed GitHub connectivity has failed. After a connector permission refusal and a successful host `gh` write, use host `gh` for the batch's remaining authorized writes to that repository. Read the affected issue or PR to confirm the batch's intended effects before reporting it complete. If the outcome of an earlier write is unclear, look up its intended effect on the issue or PR. For a create without a returned number, search the repository by the intended title or head branch. Retry only when readback confirms the effect is absent. Leave the write pending if the readback remains inconclusive.
 
-When attaching sub-issues in a batch, read all pages successfully and validate the list before adding a missing child. This Bash example takes a parent issue number and a child’s numeric internal ID.
+When attaching sub-issues in a batch, read all pages successfully and validate the list before adding a missing child. This Bash example takes a parent issue number and a child’s numeric internal ID. It runs in a new `bash`, because Claude Code's Bash tool ignores `set -e` in its own shell (#555 retro).
 
 ```bash
-set -euo pipefail
+parent_number="$parent_number" child_id="$child_id" bash -euo pipefail <<'EOF'
 children="repos/joeloverbeck/cuba-libre-unfolded/issues/$parent_number/sub_issues"
 pages=$(gh api --paginate --slurp "$children?per_page=100")
 present=$(jq -er --argjson child "$child_id" '
@@ -27,6 +27,7 @@ present=$(jq -er --argjson child "$child_id" '
 if [[ $present == absent ]]; then
   gh api -X POST "$children" -F sub_issue_id="$child_id" --silent
 fi
+EOF
 ```
 
 To verify a comment or pull-request body written with `--body-file`, compare the decoded JSON `.body` directly against the file (avoid piping `gh ... --jq .body` into `diff`, which appends a trailing newline and reports a false diff):
@@ -120,11 +121,10 @@ With `run` set to that directory, read `run.log` for the result and GitHub link.
 
 ## Closing issues
 
-For a standalone native delivery, verify the pulled primary `main` before closing its issue. Set `merged` to the verified PR merge SHA, `reviewed` to its exact reviewed head, and `reviewed_inputs` to the full `suite inputs: …` line from the passing native receipt. Run this from the primary checkout after `git pull --ff-only origin main`.
+For a standalone native delivery, verify the pulled primary `main` before closing its issue. Set `merged` to the verified PR merge SHA, `reviewed` to its exact reviewed head, and `reviewed_inputs` to the full `suite inputs: …` line from the passing native receipt. Run this from the primary checkout after `git pull --ff-only origin main`. It runs in a new `bash`: in Claude Code's Bash tool, a `( set -e … )` block prints the success line after a failed guard (#555 retro).
 
 ```bash
-(
-  set -euo pipefail
+merged="$merged" reviewed="$reviewed" reviewed_inputs="$reviewed_inputs" bash -euo pipefail <<'EOF'
   [[ $(git branch --show-current) == main ]]
   status=$(git status --porcelain)
   [[ -z $status ]]
@@ -136,7 +136,7 @@ For a standalone native delivery, verify the pulled primary `main` before closin
   inputs=$(scripts/native --inputs)
   [[ $inputs == "$reviewed_inputs" ]]
   printf 'Pulled main matches the reviewed tree and native inputs.\n'
-)
+EOF
 ```
 
 If it fails, check the pulled revision, reviewed tree and recorded input line before closing. Use the existing delivery verification rules if the accepted evidence no longer applies.
