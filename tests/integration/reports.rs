@@ -2101,10 +2101,13 @@ mod reader {
     }
 
     /// Actions the reader deliberately tells nothing about, by their first two words
-    /// (`"*"` for any second word): they open, choose, cancel or wait, or a later
-    /// action is what the report tells. Any other action no arm handles fails the
-    /// reader, so a new action, or a new shape of a handled one (#555's
-    /// `reprisal:move:…:cash:<n>`), is classified when it is first reached.
+    /// (`""` for a one-word action, `"*"` for any second word): they open, choose,
+    /// cancel or wait, or a later action is what the report tells. An action that
+    /// reaches the last arm fails the reader unless listed here, so a new action, or
+    /// a shape a guarded arm rejects (#555's `reprisal:move:…:cash:<n>`), is classified
+    /// when first reached. Arms without a guard, such as Garrison's, Sweep's and
+    /// Train's, still accept any shape of their action, and a listed pair accepts
+    /// any later words.
     const UNTOLD: &[(&str, &str)] = &[
         ("air-strike", ""),
         ("attack", ""),
