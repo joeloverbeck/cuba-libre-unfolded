@@ -1352,7 +1352,9 @@ BASH
   # the run's error lines even when they sit far above the final tail (#670).
   {
     printf 'revision: fixture\nworking tree: clean\n'
-    printf 'error: fixture failure\n'
+    printf 'scripts/heavy: memory scope 6G/7G: '
+    printf 'rustc%.0s' {1..100}
+    printf '\nerror: fixture failure\n'
     printf 'note: fixture context %.0s\n' {1..20}
     printf 'rustc --crate-name fixture'
     printf ' --cfg fixture%.0s' {1..1000}
