@@ -1850,8 +1850,8 @@ mod reader {
 
     type Pieces = BTreeMap<(String, usize, String, String), i32>;
 
-    /// A relocated Guerrilla's destination name, faction and face.
-    type Relocated = (String, Faction, State);
+    /// A relocated Guerrilla's destination name, faction, face and the Cash it carries.
+    type Relocated = (String, Faction, State, u8);
     /// A committed Reprisal: its space name, any relocation, and whether a Terror or
     /// Sabotage marker was left to place before it (R 3.3.4).
     type ReprisalDone = (String, Option<Relocated>, bool);
@@ -2272,8 +2272,15 @@ mod reader {
                             Some((space.name.clone(), None, seen.marker_supply.available > 0));
                     }
                     ("reprisal", _)
-                        if let ["reprisal", "move", dest_id, faction, face] = parts.as_slice() =>
+                        if let ["reprisal", "move", dest_id, faction, face, held @ ..] =
+                            parts.as_slice() =>
                     {
+                        // A holder of n Cash is chosen as `…:cash:<n>` (R 4.5.2).
+                        let cash: u8 = match held {
+                            [] => 0,
+                            ["cash", n] => n.parse().unwrap(),
+                            other => panic!("unknown Reprisal relocation tail {other:?}"),
+                        };
                         let space_id = seen
                             .reprisal
                             .as_ref()
@@ -2293,7 +2300,7 @@ mod reader {
                         done.at(&dest.name);
                         done.reprisal = Some((
                             space.name.clone(),
-                            Some((dest.name.clone(), faction, state)),
+                            Some((dest.name.clone(), faction, state, cash)),
                             seen.marker_supply.available > 0,
                         ));
                     }
@@ -3983,7 +3990,7 @@ mod reader {
                 ));
                 *now += 1;
             }
-            if let Some((dest, faction, state)) = moved {
+            if let Some((dest, faction, state, cash)) = moved {
                 position.add(space, *faction, Kind::Guerrilla, *state, -1);
                 position.add(dest, *faction, Kind::Guerrilla, *state, 1);
                 let face = if *state == State::Active {
@@ -3991,8 +3998,12 @@ mod reader {
                 } else {
                     "Underground"
                 };
+                let carried = match cash {
+                    0 => String::new(),
+                    n => format!(" with its {n} Cash"),
+                };
                 clauses.push(format!(
-                    "moved 1 {face} {} Guerrilla to {dest}",
+                    "moved 1 {face} {} Guerrilla{carried} to {dest}",
                     faction.name()
                 ));
             }

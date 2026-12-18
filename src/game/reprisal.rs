@@ -162,8 +162,10 @@ fn relocation_action(
 
 /// The Guerrillas of `faction` and face `state` in `space` Government may choose between:
 /// `None` while one holds no Cash, and each distinct Cash count its holders hold
-/// (R 4.5.2).
-fn carriers(space: &Space, faction: Faction, state: State) -> Vec<Option<u8>> {
+/// (R 4.5.2). Unlike a holder's return, which names holders by their order, Reprisal names
+/// them by their Cash: moving either of two holders of equal Cash leaves the same
+/// position, so the count lists each distinct choice once.
+fn holder_choices(space: &Space, faction: Faction, state: State) -> Vec<Option<u8>> {
     let piece = (faction, Kind::Guerrilla, state);
     let mut held: Vec<u8> = space
         .cash
@@ -458,9 +460,9 @@ impl Game {
                 .filter(|d| march::adjacent(&origin.id, &d.id))
             {
                 for (faction, state) in guerrilla_kinds(origin) {
-                    let carriers = carriers(origin, faction, state);
-                    let some_hold = carriers.iter().any(Option::is_some);
-                    for cash in carriers {
+                    let choices_here = holder_choices(origin, faction, state);
+                    let some_hold = choices_here.iter().any(Option::is_some);
+                    for cash in choices_here {
                         let (holding, carried) = match cash {
                             None if some_hold => (" without Cash".to_owned(), String::new()),
                             None => (String::new(), String::new()),
@@ -588,7 +590,7 @@ impl Game {
                         self.spaces[to].name, space.name
                     ));
                 }
-                if !carriers(space, faction, state).contains(&cash) {
+                if !holder_choices(space, faction, state).contains(&cash) {
                     return Err(match cash {
                         None => format!(
                             "Every {} {} Guerrilla in {} holds Cash: choose one by its Cash (R 4.5.2).",
