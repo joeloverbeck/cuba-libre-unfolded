@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Observe service progress and its retained result for scripts/detached --wait.
+# Observe service progress and its retained result for scripts/detached --wait. What it
+# prints is in docs/agents/parallel-work.md ("Detached local checks"); see cap_lines.
 set -euo pipefail
 
 die() {
@@ -28,9 +29,26 @@ follow_native_log() {
   fi
 }
 
+# Print stdin with each line over 300 bytes cut to at most 300, its cut marked with the bytes
+# it lost, so one compiler command line cannot fill a reader's output budget (#670). A cut
+# that would split a UTF-8 character drops that character's leading bytes.
+cap_lines() {
+  LC_ALL=C awk -v max=300 '
+    length($0) <= max { print; next }
+    {
+      kept = substr($0, 1, max - length(sprintf(" ... [+%d bytes]", length($0))))
+      if (match(kept, /[\300-\377][\200-\277]*$/)) {
+        lead = substr(kept, RSTART, 1)
+        need = lead >= "\360" ? 4 : lead >= "\340" ? 3 : 2
+        if (RLENGTH < need) kept = substr(kept, 1, RSTART - 1)
+      }
+      printf "%s ... [+%d bytes]\n", kept, length($0) - length(kept)
+    }'
+}
+
 report_memory_scope() {
   if ! "$scope_reported" && [[ -f $run/run.log ]] &&
-    grep -m1 '^scripts/heavy: memory scope ' "$run/run.log"; then
+    grep -m1 '^scripts/heavy: memory scope ' "$run/run.log" | cap_lines; then
     scope_reported=true
   fi
 }
@@ -96,10 +114,16 @@ fi
 status=$(<"$run/exit")
 echo "exit: $status"
 if [[ $native == false ]]; then
-  grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
-  grep -m1 '^evidence:' "$run/run.log" || true
-  grep -m1 '^runner wall time:' "$run/run.log" || true
-  tail -n 3 -- "$run/run.log"
+  {
+    grep -m2 -E '^(revision|working tree):' "$run/run.log" || true
+    grep -m1 '^evidence:' "$run/run.log" || true
+    grep -m1 '^runner wall time:' "$run/run.log" || true
+    tail -n 3 -- "$run/run.log"
+  } | cap_lines
+  if [[ $status != 0 ]] && grep -q '^error' "$run/run.log"; then
+    echo 'first error lines in run.log:'
+    grep -m5 '^error' "$run/run.log" | cap_lines
+  fi
 elif [[ $status == 0 ]]; then
   report_shard_wall_times
 fi
