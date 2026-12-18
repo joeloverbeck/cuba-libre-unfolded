@@ -2413,6 +2413,18 @@ BASH
     "$fixture/scripts/detached" --help >&2
     return 1
   fi
+  # The help follows the header as it grows: a copy with one more header line still prints
+  # its last header line, and no code (#670 retro; the range was raised by hand in retro-553).
+  sed '2a # Fixture header line.' -- "$fixture/scripts/detached" > "$scratch/detached-grown"
+  chmod +x -- "$scratch/detached-grown"
+  "$scratch/detached-grown" --help > "$scratch/grown-help"
+  if ! grep -Fq 'pre-commit hook' "$scratch/grown-help" ||
+    ! grep -Fxq 'Fixture header line.' "$scratch/grown-help" ||
+    grep -Fq 'set -euo pipefail' "$scratch/grown-help"; then
+    echo 'retro-553 guardrails: scripts/detached --help did not follow a grown header' >&2
+    cat -- "$scratch/grown-help" >&2
+    return 1
+  fi
   cat > "$fixture/scripts/heavy" <<'BASH'
 #!/usr/bin/env bash
 exec "$@"
