@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Drive scripts/breakage over a scratch Git repository. A caught breakage exits 0 and a missed
 # one 1, each with its edit's counts in the receipt and a clean checkout after. Two edits
-# read OLD_1/NEW_1 and OLD_2/NEW_2. Refusals before the command runs exit 2, leave the
-# checkout clean and write no receipt: a dirty checkout, an existing receipt, a symlinked or
-# untracked FILE, a NEW that holds OLD, an edit that leaves OLD, and an edit that does not
-# apply after one that did. A command that could not run (127) and a command that leaves a
+# read OLD_1/NEW_1 and OLD_2/NEW_2. Refusals before the command runs exit 2 and leave the
+# checkout as they found it: a dirty checkout (its change untouched, no receipt), an existing
+# receipt, and, each clean with no receipt, a symlinked or untracked FILE, a NEW that holds
+# OLD, an edit that leaves OLD, and an edit that does not apply after one that did. A command that could not run (127) and a command that leaves a
 # change exit 2 with a receipt that has no verdict of caught or missed.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."

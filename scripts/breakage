@@ -23,8 +23,9 @@
 # (the check misses it). Exit 2 on usage; an existing receipt; no Git checkout; a dirty
 # checkout; a symlinked or untracked FILE; an edit that does not apply or leaves OLD; COMMAND
 # exiting 126 or 127 (it could not run); or a restore that leaves the checkout changed, which
-# it names. Every other exit 2 leaves the checkout as committed. A refusal before COMMAND runs
-# writes no receipt.
+# it names. Every other exit 2 leaves the checkout as the run found it. A refusal before
+# COMMAND runs writes no receipt. An interrupt or TERM restores the checkout and exits 130 or
+# 143, leaving a receipt with no exit, restore or verdict lines.
 #
 # #666's retrospective: hand-chained probes left one mutant's before-counts out of the
 # handoff, and the reviewer could check them only against the handoff's word.
