@@ -139,11 +139,15 @@ merged="$merged" reviewed="$reviewed" reviewed_inputs="$reviewed_inputs" bash -e
 EOF
 ```
 
+For a standalone delivery whose verdict is not native-changing, run the same block without `reviewed_inputs`, its two `inputs` lines and the final line's "and native inputs": the pulled tree matching the reviewed tree is the check (#666).
+
 If it fails, check the pulled revision, reviewed tree and recorded input line before closing. Use the existing delivery verification rules if the accepted evidence no longer applies.
 
 With `git config core.hooksPath .githooks` enabled, the commit-message hook checks the issue reference on `issue-<number>` branches before the candidate can be committed. Start a message line with `For #N` or `Part of #N`, using the branch's number. After the number, the hook accepts one optional period, then a space, a tab or the line's end, as in `For #N. Responds to review.`; it refuses `For #N,`. Git merge commits can keep Git's generated message.
 
-Reference issues from commits and PRs with `For #N` or `Part of #N`. Merging never closes an issue: the owner turned off **Auto-close issues with merged linked pull requests** (Settings → General → Issues) on 2026-11-16, and the API does not expose that setting. After the merge, close an issue as **Close** above describes, and only when every one of its acceptance criteria is met and no owner acceptance is still outstanding, such as a requested playtest. Then prune its native captures ([parallel-work.md](parallel-work.md#builds), "Disk"). Publication authority never stands in for gameplay or visual acceptance; an issue awaiting it stays open. When the owner asks, a ticket whose criteria are met and reviewed on an integration branch closes before that branch's pull request merges, and its closing comment says that `main` gets the code with that pull request ([#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7182142721), 2026-11-26).
+Reference issues from commits and PRs with `For #N` or `Part of #N`. Merging never closes an issue: the owner turned off **Auto-close issues with merged linked pull requests** (Settings → General → Issues) on 2026-11-16, and the API does not expose that setting. After the merge, close an issue as **Close** above describes, and only when every one of its acceptance criteria is met and no owner acceptance is still outstanding, such as a requested playtest. Then prune its native captures ([parallel-work.md](parallel-work.md#native-runs), "Keeping native evidence").
+
+Publication authority never stands in for gameplay or visual acceptance; an issue awaiting it stays open. When the owner asks, a ticket whose criteria are met and reviewed on an integration branch closes before that branch's pull request merges, and its closing comment says that `main` gets the code with that pull request ([#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7182142721), 2026-11-26).
 
 ## Authority
 

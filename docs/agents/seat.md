@@ -51,7 +51,7 @@ Once the launcher reports `ready`, connect to the seat.
 - **Connections.** Each `cuba-tools seat` invocation is its own connection, and closing it does not end the session.
 - **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed. In a single shell script that both launches and drives a seat, register `trap '[ -S "$socket" ] && "$run/bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT` after launch so early failures do not orphan the seat; do not place an `EXIT` trap in a standalone launch command whose shell exits before the seat commands run.
 - **Second launch.** A launch on a socket where a seat still answers is refused and leaves that seat untouched: send it `quit` or choose another path.
-- **Memory.** A seat launched directly is in no managed scope. The native suite runs four apps at once in that scope ([parallel-work.md](parallel-work.md#builds), "Native suite").
+- **Memory.** A seat launched directly is in no managed scope. The native suite runs four apps at once in that scope ([parallel-work.md](parallel-work.md#native-runs), "Native suite").
 - **Size.** Add `--seat-size 1920x1080` or `--seat-size 2520x1080` to exercise wider surfaces through the same renderer. The default is 1920×1280, and sizes run from 640×480 to 4096×2160. `--seat-size 3840x2160` is [the owner's display](#the-owners-display).
 
 ## Native owner handoff

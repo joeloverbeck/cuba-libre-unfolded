@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# A breakage check: break committed code, run a check that should catch it, restore, and
+# write one receipt that holds the whole probe.
+#
+#   OLD='kept line' NEW='broken line' scripts/breakage RECEIPT FILE COUNT -- COMMAND...
+#   OLD_1=… NEW_1=… OLD_2=… NEW_2=… scripts/breakage RECEIPT FILE1 COUNT1 FILE2 COUNT2 -- COMMAND...
+#
+# Each FILE COUNT pair is one edit to a tracked file that is not a symlink, applied with
+# scripts/replace (literal text, exactly COUNT occurrences). One edit reads OLD and NEW;
+# several read OLD_1/NEW_1, OLD_2/NEW_2, … in order. Run it from a clean checkout: commit
+# first, so the restore can only undo the breakage (docs/agents/parallel-work.md, "Breakage
+# checks"). Give COMMAND in full, with `scripts/heavy` for a Cargo run.
+#
+# An edit applies only when no OLD is left after it: a NEW that holds OLD, or one that makes a
+# new OLD where it joins the text around it, is refused. The receipt, written once every edit
+# has applied, records the revision, each edit's counts of OLD and NEW before and after, the
+# diff, the command, its exit status, its last 40 lines, the restore and the verdict.
+# COMMAND's full output is beside it, at RECEIPT.log. Keep RECEIPT where Git ignores it, such
+# as the main checkout's `local/verification/issue-<N>/`: an untracked receipt inside the
+# checkout reads as a change the restore left.
+#
+# Exit 0 when COMMAND fails under the breakage (the check catches it) and 1 when it passes
+# (the check misses it). Exit 2 on usage; an existing receipt; no Git checkout; a dirty
+# checkout; a symlinked or untracked FILE; an edit that does not apply or leaves OLD; COMMAND
+# exiting 126 or 127 (it could not run); or a restore that leaves the checkout changed, which
+# it names. Every other exit 2 leaves the checkout as the run found it. A refusal before
+# COMMAND runs writes no receipt. An interrupt or TERM restores the checkout, without checking
+# the restore, and exits 130 or 143; during COMMAND it leaves a receipt with no exit, restore
+# or verdict lines.
+#
+# #666's retrospective: hand-chained probes left one mutant's before-counts out of the
+# handoff, and the reviewer could check them only against the handoff's word.
+set -euo pipefail
+
+me=${0##*/}
+usage() {
+  printf 'usage: OLD=... NEW=... %s RECEIPT FILE COUNT -- COMMAND...\n' "$me" >&2
+  printf '       OLD_1=... NEW_1=... OLD_2=... NEW_2=... %s RECEIPT FILE1 COUNT1 FILE2 COUNT2 -- COMMAND...\n' "$me" >&2
+  exit 2
+}
+die() {
+  printf '%s: %s\n' "$me" "$1" >&2
+  exit 2
+}
+
+[[ $# -ge 5 ]] || usage
+receipt=$1
+shift
+files=()
+counts=()
+while [[ $# -gt 0 && $1 != -- ]]; do
+  [[ $# -ge 2 ]] || usage
+  files+=("$1")
+  counts+=("$2")
+  shift 2
+done
+[[ $# -ge 2 && $1 == -- ]] || usage
+shift
+[[ ${#files[@]} -ge 1 ]] || usage
+
+[[ ! -e $receipt ]] || die "the receipt $receipt exists; name a new one"
+git rev-parse --show-toplevel > /dev/null 2>&1 || die "not in a Git checkout"
+[[ -z $(git status --porcelain) ]] || die "the checkout has changes; commit before breaking anything"
+for file in "${files[@]}"; do
+  [[ ! -L $file ]] || die "$file is a symlink; name the file it links to"
+  git ls-files --error-unmatch -- "$file" > /dev/null 2>&1 || die "$file is not tracked, so the restore cannot undo it"
+done
+replace=$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")/replace
+revision=$(git rev-parse HEAD)
+
+restore() {
+  git checkout HEAD -- "${files[@]}"
+}
+# Undo the breakage on every way out, an interrupt included; a refusal verifies it below.
+trap restore EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+refuse() {
+  restore
+  [[ -z $(git status --porcelain) ]] || die "$1; the restore left the checkout changed: $(git status --porcelain)"
+  die "$1; the checkout is restored"
+}
+
+edits=
+n=${#files[@]}
+for ((i = 0; i < n; i++)); do
+  if ((n == 1)); then
+    oldvar=OLD newvar=NEW
+  else
+    oldvar=OLD_$((i + 1)) newvar=NEW_$((i + 1))
+  fi
+  [[ -n ${!oldvar+set} && -n ${!newvar+set} ]] || refuse "set $oldvar and $newvar for edit $((i + 1))"
+  old=${!oldvar}
+  new=${!newvar}
+  [[ $new != *"$old"* ]] || refuse "edit $((i + 1)): NEW holds OLD, so OLD's count cannot show the edit applied"
+  counted=$(OLD=$old NEW=$new "$replace" "${files[i]}" "${counts[i]}" 2>&1) ||
+    refuse "edit $((i + 1)) did not apply: ${counted#replace: }"
+  [[ $counted =~ OLD\ [0-9]+\ -\>\ ([0-9]+), ]] || refuse "edit $((i + 1)): unreadable counts: $counted"
+  ((BASH_REMATCH[1] == 0)) || refuse "edit $((i + 1)) left OLD in the file: ${counted#replace: }"
+  edits+="edit $((i + 1)): ${counted#replace: }"$'\n'
+done
+
+mkdir -p -- "$(dirname -- "$receipt")"
+receipt=$(realpath -m -- "$receipt")
+{
+  printf 'breakage receipt\n'
+  printf 'revision: %s\n' "$revision"
+  printf 'checkout: %s\n' "$(git rev-parse --show-toplevel)"
+  printf 'started: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '%s' "$edits"
+  printf 'diff:\n'
+  git diff --no-color
+  printf 'command:'
+  printf ' %q' "$@"
+  printf '\n'
+} > "$receipt"
+
+status=0
+"$@" > "$receipt.log" 2>&1 || status=$?
+
+restore
+trap - EXIT INT TERM
+left=$(git status --porcelain)
+{
+  printf 'exit: %d\n' "$status"
+  printf 'last 40 lines of %s:\n' "$receipt.log"
+  tail -n 40 -- "$receipt.log"
+  if [[ -z $left ]]; then
+    printf 'restore: clean at %s\n' "$(git rev-parse HEAD)"
+  else
+    printf 'restore: the checkout still differs:\n%s\n' "$left"
+  fi
+} >> "$receipt"
+
+if [[ -n $left ]]; then
+  printf 'verdict: none (the restore left changes)\n' >> "$receipt"
+  die "the restore left changes; see $receipt"
+fi
+if ((status == 126 || status == 127)); then
+  printf 'verdict: none (the command could not run: exit %d)\n' "$status" >> "$receipt"
+  die "the command could not run (exit $status); see $receipt"
+fi
+if ((status == 0)); then
+  printf 'verdict: missed (the command passed under the breakage)\n' >> "$receipt"
+  printf '%s: MISSED: the command passed under the breakage; receipt %s\n' "$me" "$receipt" >&2
+  exit 1
+fi
+printf 'verdict: caught (the command exited %d under the breakage)\n' "$status" >> "$receipt"
+printf '%s: caught: the command exited %d under the breakage; receipt %s\n' "$me" "$status" "$receipt" >&2

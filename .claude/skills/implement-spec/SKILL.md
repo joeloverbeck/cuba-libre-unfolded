@@ -57,7 +57,7 @@ Bring the owner's remaining usage with them: the Codex meter and Claude's weekly
 
 8. Report the artifact revision, checks and remaining evidence limits. Source review does not establish execution in a consumer or native usability. If a draft PR exists, replace its draft summary with the final reviewed revision, verified results, evidence limits and outstanding owner decisions before marking it ready for review; otherwise report the integration branch. Resolve tickets only when their recorded acceptance conditions are met, closing them after the merge as `docs/agents/issue-tracker.md`, "Closing issues", describes. Carry existing authorization through without duplicate confirmation, while preserving any outstanding owner acceptance or publication boundary.
 
-9. Apply the recorded cleanup scope to remaining worktrees, merged local branches and the last warm target. Verify retained evidence before pruning superseded native captures (`docs/agents/parallel-work.md`, "Disk").
+9. Apply the recorded cleanup scope to remaining worktrees, merged local branches and the last warm target. Verify retained evidence before pruning superseded native captures (`docs/agents/parallel-work.md`, "Keeping native evidence").
 
 ## Resuming
 
