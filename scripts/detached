@@ -10,7 +10,8 @@
 #   scripts/detached [--follow] --ci PR
 #       runs `scripts/wait-ci PR` for this checkout's head
 #   scripts/detached --wait RUN
-#       waits for a check, CI or native shard run and exits with its recorded status
+#       waits for a check, CI or native shard run and exits with its recorded status; for a
+#       check or CI run it prints capped run.log lines and, on failure, the first error lines
 #
 # Local and CI runs use `check.*` or `ci-PR.*` directories with `start`, `run.log` and
 # `exit`, and the service prefix `cuba-`. The waiter streams native shard progress

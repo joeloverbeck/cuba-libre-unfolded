@@ -2529,7 +2529,7 @@ fixtures=(
   'check_heavy_competing_truncation|heavy competing build: long rustc command lines are capped in scope diagnostics'
   "check_native_changed|native changed: --changed-since lists both binaries' regressions and runs exactly those, alone"
   'check_native_shards|native shards: worker selection, 6G/7G shards at two workers and their receipt, launch conditions, tmpfs and low-disk refusal, retained failure evidence and false-pass detection'
-  'check_detached_wait|detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation'
+  'check_detached_wait|detached wait: native progress, local memory allowance and result, retained success and interruption, missing exit, denied observation, capped lines and failure error lines'
   'check_native_composition|native composition: one row per evidence root, each record counted once by its operation'
   'check_native_compare|native compare: run conditions, differing settings, selector joins and duplicate passes'
   'check_check_inputs|check inputs: excluded paths, covered files, file states, tool versions and env vars'

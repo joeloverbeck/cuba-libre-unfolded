@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Observe service progress and its retained result for scripts/detached --wait.
+# Observe service progress and its retained result for scripts/detached --wait. For a check
+# or CI run, every line printed from run.log is capped (cap_lines), and a nonzero exit adds
+# the first five run.log lines that begin with `error`, so a failure names its error.
 set -euo pipefail
 
 die() {
