@@ -1,11 +1,11 @@
 //! Card-17-only `Game` state is unset off card 17 on every played route (#666). In #656,
 //! `Game::record_with_special_activity` wrote card 17's finished-Operation record, and card
-//! 18's Government Assault reaches that function too, so the record outlived card 17 in every
-//! later observation and save until a `current_card == 17` check limited the write. This test
-//! plays each route in `routes::ROUTES` one decision at a time through a `Session` and, after
-//! each decision that leaves the match off card 17, reads every field of [`CARD_17_ONLY`] from
-//! the published `Observation` and from the saved position as the save file holds it
-//! (ADR 0003).
+//! 18's Government Assault reaches that function too, so that Assault wrote the record on card
+//! 18 and every later observation and save kept it, until a `current_card == 17` check limited
+//! the write. This test plays each route in `routes::ROUTES` one decision at a time through a
+//! `Session` and, after each decision that leaves the match off card 17, reads every field of
+//! [`CARD_17_ONLY`] from the saved position as the save file holds it (ADR 0003), and from the
+//! published `Observation` where it publishes the field.
 use crate::routes::{self, Route};
 use cuba_libre_unfolded::{Observation, save::Session};
 use std::path::Path;
