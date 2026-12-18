@@ -1776,7 +1776,7 @@ if [[ ${FAKE_SOURCE_FAIL:-0} == 1 ]]; then echo 'fake source failure' >&2; exit 
 echo 'markdown lines: ok'
 SH
   for s in scripts/check-rule-policies scripts/check-markdown-links scripts/check-glossary scripts/check-replace \
-    .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-shell-cases.sh \
+    scripts/check-breakage .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-shell-cases.sh \
     .claude/hooks/main-checkout-cases.sh .agents/hooks/adapter-cases.sh \
     .githooks/commit-msg-cases.sh .claude/skills/implement/scripts/inspect-siblings-cases.sh; do
     printf '#!/usr/bin/env bash\necho "%s: ok"\n' "$s" > "$fixture/$s"
