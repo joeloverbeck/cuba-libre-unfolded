@@ -167,6 +167,7 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
   wait "$!"
 
   ran_threads=()
+  listed=()
   for shard in 1 2 3; do
     check_checkout "$revision" "$inputs"
     evidence="$run/shard-$shard"
@@ -208,7 +209,15 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
     fi
     grep -E "^native regressions: shard $shard/3 passed " "$log"
     ran_threads+=("$ran")
+    # Shard 1's passed count above includes the library tests; `shard K/3: N tests`
+    # is each shard's share of the native regressions.
+    count=$(sed -n "s|^shard $shard/3: \([0-9][0-9]*\) tests\$|\1|p" "$log" | head -n 1)
+    if [[ -n $count ]]; then listed+=("$count"); fi
   done
+  if ((${#listed[@]} == 3)); then
+    printf 'native regressions passed: %s (shards %s + %s + %s)\n' \
+      "$((listed[0] + listed[1] + listed[2]))" "${listed[@]}"
+  fi
   if retained_kib=$(du -sk -- "$run" 2>/dev/null | awk '{print $1}') && [[ $retained_kib =~ ^[0-9]+$ ]]; then
     retained_bytes=$((retained_kib * 1024))
     retained_mib=$(LC_ALL=C awk -v b="$retained_bytes" 'BEGIN { printf "%.1f", b / 1048576 }')

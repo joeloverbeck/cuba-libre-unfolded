@@ -117,11 +117,10 @@ Only `*.md` files outside the five Markdown files read by tests or covered check
 
 Each clean local full pass writes an atomic receipt under `<main checkout>/local/verification/check-passes/<hash>` (never on a dirty tree, never when covered inputs change mid-run, and never when `CI` is set). When a later local run has clean covered files matching a valid receipt, `scripts/check` runs `source checks` (including all Markdown, link, glossary, rule-pin, and hook checks), prints `check inputs: <hash>` and `reused covered phases from: …`, skips the covered phases (`fmt` through `native caller logs`), and runs the trailing `local targets notice`. A clean reviewed head that reuses covered phases locally satisfies the local delivery check; hosted `Rust checks` runs every phase unconditionally on every PR as the clean-room oracle. Pass `scripts/check --full` (or set `CUBA_CHECK_FULL=1`) to bypass reuse and refresh the recorded pass on a clean tree.
 
-If a check at the 6G/7G limit stops making progress, use `scripts/checkout-runs` from the check's checkout to find its heavy `.scope`. If several commands are listed, match the running command to this check with `systemctl --user status SCOPE`. Set `scope` to that unit and `run` to the check's evidence directory. Append a snapshot to its log while the scope is active.
+If a check at the 6G/7G limit stops making progress, use `scripts/checkout-runs` from the check's checkout to find its heavy `.scope`. If several commands are listed, match the running command to this check with `systemctl --user status SCOPE`. Set `scope` to that unit and `run` to the check's evidence directory. Append a snapshot to its log while the scope is active, from a new `bash` (Claude Code's Bash tool ignores `set -e`).
 
 ```bash
-(
-  set -euo pipefail
+scope="$scope" run="$run" bash -euo pipefail <<'EOF'
   cgroup=$(systemctl --user show --property=ControlGroup --value "$scope")
   if [[ $cgroup != */"$scope" || ! -f $run/run.log ]]; then
     echo 'Active heavy scope or check log missing.' >&2
@@ -138,7 +137,7 @@ If a check at the 6G/7G limit stops making progress, use `scripts/checkout-runs`
       cat -- "/sys/fs/cgroup$cgroup/$metric" || exit 1
     done
   } | tee -a -- "$run/run.log"
-)
+EOF
 ```
 
 If the log shows the command is still waiting for the shared build lock, check the lock holder first. Read `memory.events` and `memory.pressure` together. The `high` count is cumulative. If needed, take a second snapshot to see whether it is still growing. When continued pressure stalls the phase, stop the selected scope with `systemctl --user stop "$scope"` and retry after the competing build exits or memory becomes available. The retained `exit` file gives the run's result.

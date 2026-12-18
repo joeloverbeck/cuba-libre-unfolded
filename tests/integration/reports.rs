@@ -2100,6 +2100,64 @@ mod reader {
         }
     }
 
+    /// Actions the reader deliberately tells nothing about, by their first two words
+    /// (`""` for a one-word action, `"*"` for any second word): they open, choose,
+    /// cancel or wait, or a later action is what the report tells. An action that
+    /// reaches the last arm fails the reader unless listed here, so a new action, or
+    /// a shape a guarded arm rejects (#555's `reprisal:move:…:cash:<n>`), is classified
+    /// when first reached. Arms without a guard, such as Garrison's, Sweep's and
+    /// Train's, still accept any shape of their action, and a listed pair accepts
+    /// any later words.
+    const UNTOLD: &[(&str, &str)] = &[
+        ("air-strike", ""),
+        ("attack", ""),
+        ("attack", "finish"),
+        ("back", ""),
+        ("directorio", "attack"),
+        ("directorio", "limited-operation"),
+        ("directorio", "march"),
+        ("directorio", "rally"),
+        ("directorio", "terror"),
+        ("done-removal", ""),
+        ("end-assault", ""),
+        ("end-construct", ""),
+        ("event", "shaded"),
+        ("event", "unshaded"),
+        ("give", "*"),
+        ("government", "assault"),
+        ("government", "garrison"),
+        ("government", "sweep"),
+        ("government", "train"),
+        ("infiltrate", ""),
+        ("infiltrate", "cancel"),
+        ("kidnap", ""),
+        ("kidnap", "cancel"),
+        ("m26", "event"),
+        ("march", ""),
+        ("march", "cancel-selection"),
+        ("march", "destination"),
+        ("march", "group"),
+        ("march", "origin"),
+        ("march", "quantity"),
+        ("march", "undo"),
+        ("remove", ""),
+        ("reopen", ""),
+        ("reprisal", ""),
+        ("reprisal", "cancel"),
+        ("reprisal", "space"),
+        ("subvert", ""),
+        ("subvert", "cancel"),
+        ("syndicate", "construct"),
+        ("syndicate", "construct-profit"),
+        ("syndicate", "limited-operation"),
+        ("terror", ""),
+        ("transfer", ""),
+        ("transport", ""),
+        ("transport", "cancel"),
+        ("transport", "origin"),
+        ("wait", ""),
+    ];
+
     impl Done {
         fn between(&mut self, pair: (Faction, Faction), reuse: bool) -> &mut Between {
             if reuse && let Some(at) = self.transfers.iter().rposition(|(known, _)| *known == pair)
@@ -2797,7 +2855,16 @@ mod reader {
                             }
                         }
                     }
-                    _ => {}
+                    (head, _) => {
+                        let second = parts.get(1).copied().unwrap_or("");
+                        assert!(
+                            UNTOLD
+                                .iter()
+                                .any(|&(h, s)| h == head && (s == "*" || s == second)),
+                            "the reports reader has no arm for `{action}`: tell what it \
+                             commits, or add ({head:?}, {second:?}) to UNTOLD"
+                        );
+                    }
                 }
             }
             done
