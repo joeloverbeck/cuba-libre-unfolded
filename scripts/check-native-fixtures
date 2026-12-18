@@ -2408,13 +2408,14 @@ BASH
 
   # 4. `scripts/detached --help` keeps its full header; `--follow` launches, follows to
   #    exit (including --ci PR), propagates non-zero status, and rejects bad flag combos.
-  if ! "$fixture/scripts/detached" --help | grep -Fq 'pre-commit hook'; then
-    echo 'retro-553 guardrails: scripts/detached --help truncated its final header line' >&2
+  "$fixture/scripts/detached" --help > "$scratch/help"
+  if ! grep -Fq 'pre-commit hook' "$scratch/help" || grep -Fq 'set -euo pipefail' "$scratch/help"; then
+    echo 'retro-553 guardrails: scripts/detached --help is not exactly its header' >&2
     "$fixture/scripts/detached" --help >&2
     return 1
   fi
   # The help follows the header as it grows: a copy with one more header line still prints
-  # its last header line, and no code (#670 retro; the range was raised by hand in retro-553).
+  # its last header line, and no code (#670 retro).
   sed '2a # Fixture header line.' -- "$fixture/scripts/detached" > "$scratch/detached-grown"
   chmod +x -- "$scratch/detached-grown"
   "$scratch/detached-grown" --help > "$scratch/grown-help"
