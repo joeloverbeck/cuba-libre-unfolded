@@ -36,6 +36,8 @@ The agent needs to know when it's done. Every agent brief must have concrete, te
 
 A criterion to correct named documents or comments gives the search term that found them, for the implementer to rerun over the repository. For a phrase of several words, give a search that also matches it wrapped between any two words, across comment markers, such as `rg -U 'Operation[\s/!*]+with[\s/!*]+Special[\s/!*]+Activity'` (in #591 a single-line `git grep` missed a doc comment that split the phrase).
 
+A criterion to document a behaviour names its one home, from `CLAUDE.md`'s "Documenting a change" or the agent document that owns the area; any other place points there. #670's brief asked for the waiter's output in its header comment and in `parallel-work.md`, and review flagged the copy.
+
 A criterion that nothing of a kind remains across the repository ("no doc calls X Y") names the kinds of document it covers and any it excludes. Dated records, such as finished design rounds and research notes, are history: a correction annotates them rather than rewriting them.
 
 Over code, such a criterion searches the path's last key (`["parts"]`, beside `["transfer"]["parts"]`) and gives each hit's disposition, since a full-path search misses reads through a binding or a closure. When the brief corrects a count or scope that the issue's title states, retitle the issue too: commit subjects copy it.
