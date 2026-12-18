@@ -1,8 +1,7 @@
 //! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
-//! (R 4.2.1) and Air Strike (R 4.2.2) are playable; [`SPECIAL_ACTIVITIES`] lists them
-//! with Reprisal (R 4.2.3). An Operation takes 1 type of Special Activity,
-//! once, immediately before, during or immediately after it; neither accompanies a
-//! Limited Operation (R 2.3.5).
+//! (R 4.2.1), Air Strike (R 4.2.2) and Reprisal (R 4.2.3), which [`SPECIAL_ACTIVITIES`]
+//! lists. An Operation takes 1 type of Special Activity, once, immediately before,
+//! during or immediately after it; none accompanies a Limited Operation (R 2.3.5).
 use super::*;
 
 /// A Government Special Activity (R 4.2): its row on the action choice, the action that
@@ -33,10 +32,9 @@ pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
         open: Some(air_strike::OPEN),
         name: "Air Strike",
     },
-    // Inspection-only until #555.
     GovernmentSpecialActivity {
         menu: "government:reprisal",
-        open: None,
+        open: Some(reprisal::OPEN),
         name: "Reprisal",
     },
 ];
@@ -67,6 +65,8 @@ pub(super) struct FinishedOperation {
     transport: Option<TransportOutcome>,
     #[serde(deserialize_with = "Option::deserialize")]
     air_strike: Option<AirStrikeOutcome>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    reprisal: Option<ReprisalOutcome>,
     /// Where its Special Activity committed, when one was used.
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<OperationProgress>,
@@ -94,6 +94,8 @@ pub struct FinishedOperationView {
     pub transport: Option<TransportOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub air_strike: Option<AirStrikeOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reprisal: Option<ReprisalOutcome>,
     /// How far the Operation had gone when its Special Activity committed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity_after: Option<OperationProgress>,
@@ -114,6 +116,7 @@ impl FinishedOperation {
             sweep,
             transport: self.transport.clone(),
             air_strike: self.air_strike.clone(),
+            reprisal: self.reprisal.clone(),
             activity_after: self.activity_after,
         }
     }
@@ -151,13 +154,14 @@ impl Game {
 
     /// Whether the open Government Operation on card 17 is in a phase where a Special
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once
-    /// Transport or Air Strike is open or committed, neither is offered again.
+    /// Transport, Air Strike or Reprisal is open or committed, none is offered again.
     pub(super) fn government_activity_phase(&self) -> bool {
         if self.current_card != 17
             || self.transfer.is_some()
             || self.removal.is_some()
             || self.transport.is_some()
             || self.air_strike.is_some()
+            || self.reprisal.is_some()
         {
             return false;
         }
@@ -225,20 +229,21 @@ impl Game {
         false
     }
 
-    /// Updates the accompanying Government Operation after Transport or Air Strike
+    /// Updates the accompanying Government Operation after Transport, Air Strike or Reprisal
     /// commits:
     /// - Records how far the Operation had gone ([`OperationProgress`]), for its ended
     ///   panel (#656).
     /// - Marks `side_effect_committed = true` when the Operation has not yet paid,
     ///   closing `Back` and reserving `coin_cost()` in outgoing transfers.
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in
-    ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike moves no
-    ///   cube, so its plans stand.
+    ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike and
+    ///   Reprisal move no cube, so their plans stand.
     /// - Refreshes pending Activation spaces in Garrison (`Activating`) and Sweep
     ///   (`Activating` or `Done`, supporting Oerjan BGG #1849404 and #2239116).
     ///
     /// Assault and Garrison's free Assault read the board when offered, so an Air Strike's
-    /// removal re-evaluates their targets without further bookkeeping.
+    /// removal or a Reprisal's relocation re-evaluates their targets without further
+    /// bookkeeping.
     pub(super) fn after_government_activity_commit(&mut self, moved_troops: bool) {
         self.activity_after = Some(self.government_operation_progress());
         if let Some(train) = &mut self.train {
@@ -266,6 +271,8 @@ impl Game {
             Some(SpecialActivity::Transport)
         } else if self.air_struck() {
             Some(SpecialActivity::AirStrike)
+        } else if self.reprisal_used() {
+            Some(SpecialActivity::Reprisal)
         } else {
             None
         }
@@ -280,11 +287,13 @@ impl Game {
                 &self.space_named(&t.destination).name,
             ));
         }
-        self.air_strike_outcome()
-            .map(|strike| strike.summary(&self.space_named(&strike.space).name))
+        if let Some(strike) = self.air_strike_outcome() {
+            return Some(strike.summary(&self.space_named(&strike.space).name));
+        }
+        self.reprisal_outcome().map(|r| self.reprisal_summary(r))
     }
 
-    /// Notes appended when Transport or Air Strike commits before the accompanying
+    /// Notes appended when Transport, Air Strike or Reprisal commits before the accompanying
     /// Operation has paid.
     pub(super) fn government_activity_owed_note(&self) -> Option<&'static str> {
         if self.train_payment_owed() {
@@ -301,7 +310,7 @@ impl Game {
     }
 
     /// Records Government's finished Operation with its Special Activity, when one was
-    /// used (R 2.3.4, 4.1), and clears both Special Activity states. On card 17, keeps
+    /// used (R 2.3.4, 4.1), and clears the three Special Activity states. On card 17, keeps
     /// what the Operation and its Special Activity did as [`FinishedOperation`], whether
     /// or not one was used, before the Operation's Finish clears its state (#656). Returns whether a
     /// Special Activity was recorded; otherwise the caller records the Operation.
@@ -320,11 +329,13 @@ impl Game {
                 steps,
                 transport: self.transport_outcome().cloned(),
                 air_strike: self.air_strike_outcome().cloned(),
+                reprisal: self.reprisal_outcome().cloned(),
                 activity_after: self.activity_after,
             });
         }
         self.transport = None;
         self.air_strike = None;
+        self.reprisal = None;
         self.activity_after = None;
         match used {
             Some(activity) => {
@@ -341,10 +352,11 @@ impl Game {
         }
     }
 
-    /// Leaves both Special Activity states, as going back from an Operation does.
+    /// Leaves the three Special Activity states, as going back from an Operation does.
     pub(super) fn clear_government_activity(&mut self) {
         self.transport = None;
         self.air_strike = None;
+        self.reprisal = None;
         self.activity_after = None;
     }
 }

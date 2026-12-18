@@ -395,6 +395,14 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
             Item::AirStrike { space, outcome } => {
                 Some(article("Air Strike", vec![outcome.sentence(space)]))
             }
+            Item::Reprisal {
+                space,
+                destination,
+                outcome,
+            } => Some(article(
+                "Reprisal",
+                vec![outcome.sentence(space, destination.as_deref())],
+            )),
             Item::Transport {
                 origin,
                 destination,

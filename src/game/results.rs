@@ -456,6 +456,7 @@ impl Game {
             self.transport_commit_items(after, action)
                 .into_iter()
                 .chain(self.air_strike_commit_items(after, action))
+                .chain(self.reprisal_commit_items(after, action))
                 .map(|item| item.text),
         );
         // Pieces placed: a kind whose number in a space grows, each face that grows.
@@ -464,7 +465,8 @@ impl Game {
             for faction in Faction::ALL {
                 for kind in KINDS {
                     if kind == Kind::Guerrilla
-                        && march.is_some_and(|march| march.faction() == faction)
+                        && (march.is_some_and(|march| march.faction() == faction)
+                            || reprisal::resolves(action))
                     {
                         continue;
                     }

@@ -142,6 +142,9 @@ fn operation_briefing(
         | crate::game::transport::CHANGE_ORIGIN
         | crate::game::transport::CANCEL => "TRANSPORT",
         crate::game::air_strike::OPEN | crate::game::air_strike::CANCEL => "AIR STRIKE",
+        crate::game::reprisal::OPEN
+        | crate::game::reprisal::CHANGE_SPACE
+        | crate::game::reprisal::CANCEL => "REPRISAL",
         crate::game::actions::TRANSFER => "GIVER'S DECISION",
         crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => "VOLUNTARY REMOVAL",
         _ if view.transfer.is_some() => "GIVER'S DECISION",

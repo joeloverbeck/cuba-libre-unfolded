@@ -1553,6 +1553,8 @@ impl Game {
         steps.extend(self.transport_offer(limited, !train.paid.is_empty()));
         // Air Strike never accompanies Train: listed disabled (R 4.1.1, 4.2.2)
         steps.extend(self.air_strike_offer());
+        // Reprisal never accompanies Train: listed disabled (R 4.1.1, 4.2.3)
+        steps.extend(self.reprisal_offer());
 
         // Resource transfer
         steps.push(self.offer(

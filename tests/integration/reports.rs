@@ -1850,6 +1850,12 @@ mod reader {
 
     type Pieces = BTreeMap<(String, usize, String, String), i32>;
 
+    /// A relocated Guerrilla's destination name, faction, face and the Cash it carries.
+    type Relocated = (String, Faction, State, u8);
+    /// A committed Reprisal: its space name, any relocation, and whether a Terror or
+    /// Sabotage marker was left to place before it (R 3.3.4).
+    type ReprisalDone = (String, Option<Relocated>, bool);
+
     /// A position: what a report's sentences move.
     #[derive(Debug, PartialEq)]
     struct Position {
@@ -2058,6 +2064,9 @@ mod reader {
         transport: Option<(String, String, u8)>,
         /// Air Strike (R 4.2.2): space name, struck faction and target slug.
         air_strike: Option<(String, Faction, String)>,
+        /// Reprisal (R 4.2.3): space name and any relocated Guerrilla's destination
+        /// name, faction and face.
+        reprisal: Option<ReprisalDone>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -2255,6 +2264,45 @@ mod reader {
                             .unwrap();
                         done.at(&space.name);
                         done.air_strike = Some((space.name.clone(), faction, (*target).to_owned()));
+                    }
+                    ("reprisal", _) if let ["reprisal", "here", space_id] = parts.as_slice() => {
+                        let space = seen.spaces.iter().find(|s| s.id == *space_id).unwrap();
+                        done.at(&space.name);
+                        done.reprisal =
+                            Some((space.name.clone(), None, seen.marker_supply.available > 0));
+                    }
+                    ("reprisal", _)
+                        if let ["reprisal", "move", dest_id, faction, face, held @ ..] =
+                            parts.as_slice() =>
+                    {
+                        // A holder of n Cash is chosen as `…:cash:<n>` (R 4.5.2).
+                        let cash: u8 = match held {
+                            [] => 0,
+                            ["cash", n] => n.parse().unwrap(),
+                            other => panic!("unknown Reprisal relocation tail {other:?}"),
+                        };
+                        let space_id = seen
+                            .reprisal
+                            .as_ref()
+                            .and_then(|r| r.space.as_deref())
+                            .unwrap();
+                        let space = seen.spaces.iter().find(|s| s.id == space_id).unwrap();
+                        let dest = seen.spaces.iter().find(|s| s.id == *dest_id).unwrap();
+                        let faction = [Faction::M26, Faction::Directorio, Faction::Syndicate]
+                            .into_iter()
+                            .find(|f| f.slug() == *faction)
+                            .unwrap();
+                        let state = match *face {
+                            "active" => State::Active,
+                            _ => State::Underground,
+                        };
+                        done.at(&space.name);
+                        done.at(&dest.name);
+                        done.reprisal = Some((
+                            space.name.clone(),
+                            Some((dest.name.clone(), faction, state, cash)),
+                            seen.marker_supply.available > 0,
+                        ));
                     }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
@@ -3150,8 +3198,12 @@ mod reader {
         let subverted = executor == Faction::Directorio
             && all().any(|a| a.starts_with("subvert:") && a != "subvert:cancel");
         let with_activity = executor == Faction::Government
-            && all()
-                .any(|a| a.starts_with("transport:move:") || a.starts_with("air-strike:strike:"));
+            && all().any(|a| {
+                a.starts_with("transport:move:")
+                    || a.starts_with("air-strike:strike:")
+                    || a.starts_with("reprisal:here:")
+                    || a.starts_with("reprisal:move:")
+            });
         // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
         // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
         let card_17_first_event = card == 17
@@ -3542,6 +3594,9 @@ mod reader {
         if done.air_strike.is_some() {
             due.push("Air Strike".into());
         }
+        if done.reprisal.is_some() {
+            due.push("Reprisal".into());
+        }
         if let Some((face, _)) = done.attack_resolution {
             let procedure = if face.is_some() { "Attack" } else { "Ambush" };
             due.push(format!("{procedure} in {attack_city}"));
@@ -3914,6 +3969,52 @@ mod reader {
                 other => return Err(format!("unknown Air Strike target {other}")),
             };
             return same("Air Strike lines", &article.lines, &vec![line]);
+        }
+        if title == "Reprisal" {
+            let (space, moved, marker) = done.reprisal.as_ref().ok_or("no committed Reprisal")?;
+            same("die", &article.die, &None)?;
+            // R 3.3.4: 20 Terror and Sabotage markers; without one left Reprisal still acts
+            // (developer ruling, #555).
+            let mut clauses = vec![if *marker {
+                *position.terror.get_mut(space).unwrap() += 1;
+                "placed a Terror marker".to_owned()
+            } else {
+                "found no Terror marker left to place".to_owned()
+            }];
+            let now = position.support.get_mut(space).unwrap();
+            if *now < 0 {
+                clauses.push(format!(
+                    "shifted the space from {} to {}",
+                    LEVELS[(*now + 2) as usize],
+                    LEVELS[(*now + 3) as usize]
+                ));
+                *now += 1;
+            }
+            if let Some((dest, faction, state, cash)) = moved {
+                position.add(space, *faction, Kind::Guerrilla, *state, -1);
+                position.add(dest, *faction, Kind::Guerrilla, *state, 1);
+                let face = if *state == State::Active {
+                    "Active"
+                } else {
+                    "Underground"
+                };
+                let carried = match cash {
+                    0 => String::new(),
+                    n => format!(" with its {n} Cash"),
+                };
+                clauses.push(format!(
+                    "moved 1 {face} {} Guerrilla{carried} to {dest}",
+                    faction.name()
+                ));
+            }
+            let last = clauses.pop().unwrap();
+            let joined = if clauses.is_empty() {
+                last
+            } else {
+                format!("{} and {last}", clauses.join(", "))
+            };
+            let line = format!("Government's Reprisal in {space} {joined}.");
+            return same("Reprisal lines", &article.lines, &vec![line]);
         }
         if title == "Transport" {
             let (origin, dest, troops) = done.transport.as_ref().ok_or("no committed Transport")?;

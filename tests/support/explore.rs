@@ -168,6 +168,7 @@ pub fn action(choice: &Choice) -> Action {
         "directorio:ambush" => "attack:ambush",
         "government:transport" => "transport",
         "government:air-strike" => "air-strike",
+        "government:reprisal" => "reprisal",
         other => other,
     };
     (choice.owner, name.into())
@@ -251,9 +252,9 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
 ///   and every role's Assault: `card_17_assault`;
 /// - Construct's other spaces, Profit and Limited Construct after Terror:
 ///   `card_17_construct`;
-/// - Transport and Air Strike inside Government's Operations (only their opener's space
-///   reasons, one step, through `pruned_openers`): `card_17_transport` and
-///   `card_17_air_strike`.
+/// - Transport, Air Strike and Reprisal inside Government's Operations (only their
+///   opener's space reasons, one step, through `pruned_openers`): `card_17_transport`,
+///   `card_17_air_strike` and `card_17_reprisal`.
 fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     // Every settled card 17 turns to its Pact of Caracas opening (#545): one successor,
     // which the graph does not expand.
@@ -299,7 +300,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     }
     if let Some(sweep) = &view.sweep {
         return match choice.action() {
-            "remove" | "transport" | "air-strike" => true,
+            "remove" | "transport" | "air-strike" | "reprisal" => true,
             "transfer" => {
                 sweep.paid.is_some()
                     || sweep.destinations.is_empty()
@@ -331,7 +332,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     }
     if let Some(garrison) = &view.garrison {
         return match choice.action() {
-            "remove" | "transport" | "air-strike" => true,
+            "remove" | "transport" | "air-strike" | "reprisal" => true,
             "transfer" => {
                 garrison.paid.is_some()
                     || view
@@ -371,7 +372,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     }
     if let Some(train) = &view.train {
         return match choice.action() {
-            "remove" | "transport" | "air-strike" => true,
+            "remove" | "transport" | "air-strike" | "reprisal" => true,
             "transfer" => !train.paid.is_empty() || first_payable.is_some(),
             "train:place:troops:add"
             | "train:place:troops:remove"
@@ -470,8 +471,10 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         return false;
     }
     let paid = !view.assault_paid.is_empty();
-    matches!(choice.action(), "remove" | "transport" | "air-strike")
-        || (choice.action() == "transfer" && (paid || first_payable.is_some()))
+    matches!(
+        choice.action(),
+        "remove" | "transport" | "air-strike" | "reprisal"
+    ) || (choice.action() == "transfer" && (paid || first_payable.is_some()))
         || (choice.space().is_some()
             && (paid || first_payable.is_some_and(|first| first.id != choice.id)))
 }

@@ -237,6 +237,7 @@ struct Moment {
     subverted: bool,
     transport_outcome: Option<crate::TransportOutcome>,
     air_strike_outcome: Option<crate::AirStrikeOutcome>,
+    reprisal_outcome: Option<crate::ReprisalOutcome>,
     resolved: Vec<Resolved>,
     directorio_terror: Option<Vec<Resolved>>,
     assassination: Option<crate::game::Assassination>,
@@ -299,6 +300,7 @@ impl Moment {
             subverted: seen.special_activity.as_deref() == Some("Subvert"),
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
             air_strike_outcome: seen.air_strike.as_ref().and_then(|a| a.outcome.clone()),
+            reprisal_outcome: seen.reprisal.as_ref().and_then(|r| r.outcome.clone()),
             resolved: seen.resolved.clone(),
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
@@ -555,6 +557,13 @@ enum Item {
     AirStrike {
         space: String,
         outcome: crate::AirStrikeOutcome,
+    },
+    /// Government's committed Reprisal, with its space's and any destination's display
+    /// names.
+    Reprisal {
+        space: String,
+        destination: Option<String>,
+        outcome: crate::ReprisalOutcome,
     },
     Kidnap {
         space: String,
@@ -947,6 +956,15 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     {
         items.push(Item::AirStrike {
             space: name(&outcome.space),
+            outcome: outcome.clone(),
+        });
+    }
+    if before.reprisal_outcome.is_none()
+        && let Some(outcome) = &after.reprisal_outcome
+    {
+        items.push(Item::Reprisal {
+            space: name(&outcome.space),
+            destination: outcome.relocated.as_ref().map(|m| name(&m.destination)),
             outcome: outcome.clone(),
         });
     }
@@ -1523,6 +1541,9 @@ fn spaces(items: &[Item]) -> Vec<String> {
                 ..
             } => vec![origin, destination],
             Item::AirStrike { space, .. } => vec![space],
+            Item::Reprisal {
+                space, destination, ..
+            } => std::iter::once(space).chain(destination).collect(),
         };
         for space in here {
             if !names.contains(space) {

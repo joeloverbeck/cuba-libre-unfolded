@@ -686,6 +686,9 @@ fn effect(choice: &Choice) -> bool {
         ["transport", "move", _, _] => true,
         // Air Strike (#554): opening it is reversible until its strike removes or closes.
         ["air-strike", "strike", ..] => true,
+        // Reprisal (#555): opening it and choosing its space are reversible until it
+        // commits in a space without Guerrillas or with its relocation.
+        ["reprisal", "here" | "move", ..] => true,
         ["remove", _, _, n] => n != "0",
         // A paid Rally space pays its Resource (#523). A Base exchange of Guerrillas
         // holding no Cash (`base:<n>`) pays at once; one naming Cash holders
@@ -740,6 +743,9 @@ fn operation_effect(choice: &Choice) -> bool {
         ["transport", "move", _, _] => true,
         // Air Strike (#554): opening it is reversible until its strike removes or closes.
         ["air-strike", "strike", ..] => true,
+        // Reprisal (#555): opening it and choosing its space are reversible until it
+        // commits in a space without Guerrillas or with its relocation.
+        ["reprisal", "here" | "move", ..] => true,
         ["remove", _, _, n] => n != "0",
         _ => false,
     }
@@ -1029,6 +1035,23 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                             .choices
                             .iter()
                             .find(|c| c.supported && c.action().starts_with("air-strike:strike:"))
+                            .is_some_and(|first| first.id != choice.id)
+                    {
+                        continue;
+                    }
+                    // Reprisal (#555): follow only the first space or relocation offered,
+                    // so the BFS checks its commit without branching over every one.
+                    if view.reprisal.as_ref().is_some_and(|r| r.is_open())
+                        && choice.action().starts_with("reprisal:")
+                        && choice.space().is_some()
+                        && view
+                            .choices
+                            .iter()
+                            .find(|c| {
+                                c.supported
+                                    && c.action().starts_with("reprisal:")
+                                    && c.space().is_some()
+                            })
                             .is_some_and(|first| first.id != choice.id)
                     {
                         continue;

@@ -47,6 +47,7 @@ mod card_17_infiltrate;
 mod card_17_march;
 mod card_17_passes;
 mod card_17_rally;
+mod card_17_reprisal;
 mod card_17_seats;
 mod card_17_shaded;
 mod card_17_subvert;

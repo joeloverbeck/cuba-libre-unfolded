@@ -830,6 +830,8 @@ impl Game {
         choices.extend(self.transport_offer(limited, sweep.paid.is_some()));
         // Air Strike Special Activity (R 4.1, 4.2.2; before, during, or after Sweep)
         choices.extend(self.air_strike_offer());
+        // Reprisal Special Activity (R 4.1, 4.2.3; before, during, or after Sweep)
+        choices.extend(self.reprisal_offer());
 
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(

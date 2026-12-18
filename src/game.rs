@@ -39,6 +39,8 @@ pub(crate) mod transport;
 pub use transport::{TransportOutcome, TransportPhaseView, TransportView};
 pub(crate) mod air_strike;
 pub use air_strike::{AirStrikeOutcome, AirStrikePhaseView, AirStrikeTarget, AirStrikeView};
+pub(crate) mod reprisal;
+pub use reprisal::{Relocation, ReprisalOutcome, ReprisalPhaseView, ReprisalView};
 pub(crate) mod government_activity;
 pub use government_activity::{FinishedOperationView, OperationProgress};
 
@@ -936,8 +938,11 @@ pub struct Game {
     /// Government's Air Strike in its open Garrison, Sweep or Assault (R 4.2.2).
     #[serde(deserialize_with = "Option::deserialize")]
     air_strike: Option<air_strike::AirStrike>,
-    /// How far Government's open Operation had gone when its Transport or Air Strike
-    /// committed (#656), until the Operation is finished or left.
+    /// Government's Reprisal in its open Garrison, Sweep or Assault (R 4.2.3).
+    #[serde(deserialize_with = "Option::deserialize")]
+    reprisal: Option<reprisal::Reprisal>,
+    /// How far Government's open Operation had gone when its Transport, Air Strike or
+    /// Reprisal committed (#656), until the Operation is finished or left.
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<government_activity::OperationProgress>,
     /// Government's finished Operation on card 17 and its Special Activity, from its Finish
@@ -1420,7 +1425,11 @@ pub struct Observation {
     /// Government's Air Strike state while selecting or once committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub air_strike: Option<AirStrikeView>,
-    /// Government's finished Operation on card 17 and its Transport or Air Strike, from its
+    /// Government's Reprisal state while choosing its space and relocation or once
+    /// committed in an open Operation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reprisal: Option<ReprisalView>,
+    /// Government's finished Operation on card 17 and its Special Activity, from its
     /// Finish until card 18 starts: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
@@ -2250,6 +2259,7 @@ impl Game {
             assault: None,
             transport: None,
             air_strike: None,
+            reprisal: None,
             activity_after: None,
             finished_operation: None,
             construct: None,
@@ -2582,6 +2592,15 @@ impl Game {
                 }
                 _ if self
                     .sequence
+                    .action_of(Faction::Government)
+                    .is_some_and(|kind| {
+                        kind.special_activity() == Some(SpecialActivity::Reprisal)
+                    }) =>
+                {
+                    "Government finished its Operation with Reprisal"
+                }
+                _ if self
+                    .sequence
                     .action_of(Faction::Directorio)
                     .is_some_and(|kind| {
                         kind.special_activity() == Some(SpecialActivity::Subvert)
@@ -2692,6 +2711,7 @@ impl Game {
             subvert_open: self.selecting_subvert(),
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
+            reprisal: self.reprisal_view(),
             finished_operation: self
                 .finished_operation
                 .as_ref()
@@ -2751,6 +2771,7 @@ impl Game {
             && !self.selecting_subvert()
             && !self.selecting_transport()
             && !self.selecting_air_strike()
+            && !self.selecting_reprisal()
             && rally.is_none()
             && choices.iter().all(|c| c.site.is_none())
         {
@@ -2771,6 +2792,8 @@ impl Game {
                     Some(self.transport_reason(space))
                 } else if self.selecting_air_strike() {
                     Some(self.air_strike_reason(space))
+                } else if self.selecting_reprisal() {
+                    Some(self.reprisal_reason(space))
                 } else if self.directorio_terror.is_some() {
                     self.directorio_terror_reason(space, &here)
                 } else if let Some(rally) = rally {
@@ -3150,6 +3173,7 @@ impl Game {
                 || subvert::resolves(action)
                 || transport::resolves(action)
                 || air_strike::resolves(action)
+                || reprisal::resolves(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
             {
@@ -3188,6 +3212,9 @@ impl Game {
         let garrison_moving = action == garrison::COMMIT_MOVES;
         let sweep_moving = action == sweep::COMMIT;
         let transporting = transport::resolves(action);
+        // Reprisal changes no piece but the 1 Guerrilla it relocates, which its own item
+        // names as a move: it is neither a return nor a placement (R 4.2.3).
+        let relocating = reprisal::resolves(action);
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             if before == now {
@@ -3206,7 +3233,7 @@ impl Game {
                     ] {
                         // March and Garrison move groups between spaces. The plan describes that
                         // movement directly; local count differences are neither returns nor flips.
-                        if Some(f) == marching && kind == Kind::Guerrilla {
+                        if (Some(f) == marching || relocating) && kind == Kind::Guerrilla {
                             continue;
                         }
                         if garrison_moving
@@ -3413,6 +3440,7 @@ impl Game {
             || subvert::resolves(action)
             || transport::resolves(action)
             || air_strike::resolves(action)
+            || reprisal::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
             || matches!(
@@ -5273,6 +5301,9 @@ impl Game {
         if self.selecting_air_strike() {
             return self.air_strike_choices();
         }
+        if self.selecting_reprisal() {
+            return self.reprisal_choices();
+        }
         if self.train_open() {
             return self.train_choices();
         }
@@ -5597,12 +5628,16 @@ impl Game {
                     "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
                 )
             },
-            activity(
-                "government:reprisal",
-                "Reprisal · Special Activity",
-                "R 4.1, 4.2.3",
-                "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
-            ),
+            if self.current_card == 17 {
+                self.government_reprisal_preview()
+            } else {
+                activity(
+                    "government:reprisal",
+                    "Reprisal · Special Activity",
+                    "R 4.1, 4.2.3",
+                    "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
+                )
+            },
         ]
     }
 
@@ -5634,6 +5669,24 @@ impl Game {
             "R 4.1, 4.2.2",
             Said::colon(
                 "choose Garrison, Sweep or Assault, then Air Strike before, during or after it to remove 1 Active Guerrilla, or an exposed Base or open Casino, in 1 Province or economic center.",
+            ),
+        );
+        choice
+            .remedies
+            .push("Choose Garrison, Sweep or Assault".into());
+        choice
+    }
+
+    /// Reprisal at Government's card-17 action choice: chosen from within Garrison, Sweep
+    /// or Assault (R 4.1, 4.2.3).
+    fn government_reprisal_preview(&self) -> Choice {
+        let mut choice = self.offer(
+            "government:reprisal",
+            "Reprisal · Special Activity",
+            false,
+            "R 4.1, 4.2.3",
+            Said::colon(
+                "choose Garrison, Sweep or Assault, then Reprisal before, during or after it to place a Terror marker in 1 Government-controlled space, shift its Opposition 1 level toward Neutral and relocate 1 Guerrilla from there to an adjacent space.",
             ),
         );
         choice
@@ -6688,6 +6741,7 @@ impl Game {
                     self.assault = None;
                     self.transport = None;
                     self.air_strike = None;
+                    self.reprisal = None;
                     self.activity_after = None;
                     self.finished_operation = None;
                     self.construct = None;
@@ -6769,6 +6823,15 @@ impl Game {
             }
             air_strike::OPEN => self.apply_air_strike_open()?,
             air_strike::CANCEL => self.apply_air_strike_cancel()?,
+            reprisal::OPEN => self.apply_reprisal_open()?,
+            reprisal::CHANGE_SPACE => self.apply_reprisal_change_space()?,
+            reprisal::CANCEL => self.apply_reprisal_cancel()?,
+            _ if self.selecting_reprisal() && action.starts_with(reprisal::SPACE_PREFIX) => {
+                self.apply_reprisal_space(action)?;
+            }
+            _ if self.selecting_reprisal() && reprisal::resolves(action) => {
+                self.apply_reprisal(action)?;
+            }
             _ if self.selecting_air_strike() && air_strike::resolves(action) => {
                 self.apply_air_strike(action)?;
             }

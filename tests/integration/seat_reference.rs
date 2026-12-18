@@ -60,6 +60,12 @@ fn family(choice: &Choice) -> String {
         ["transport", "origin", _] => Some("transport:origin:<space>"),
         ["transport", "move", _, _] => Some("transport:move:<space>:<n>"),
         ["air-strike", "strike", _, _, _] => Some("air-strike:strike:<space>:<faction>:<target>"),
+        ["reprisal", "space", _] => Some("reprisal:space:<space>"),
+        ["reprisal", "here", _] => Some("reprisal:here:<space>"),
+        ["reprisal", "move", _, _, _] => Some("reprisal:move:<space>:<faction>:<face>"),
+        ["reprisal", "move", _, _, _, "cash", _] => {
+            Some("reprisal:move:<space>:<faction>:<face>:cash:<n>")
+        }
         ["directorio", "terror", space] if choice.space() == Some(*space) => {
             Some("directorio:terror:<space>")
         }
@@ -684,6 +690,34 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut air_strike, action);
         observe(&air_strike);
+    }
+    // #555: Reprisal opens inside Government's card-17 Garrison, Sweep or Assault: a
+    // space without Guerrillas commits on choosing it; one with Guerrillas asks for the
+    // relocation.
+    let mut reprisal_here = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "reprisal",
+        "reprisal:here:las-villas",
+    ] {
+        explore::choose(&mut reprisal_here, action);
+        observe(&reprisal_here);
+    }
+    let mut reprisal_move = Game::opening_with_seed(19);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:garrison",
+        "reprisal",
+        "reprisal:space:santiago",
+        "reprisal:change-space",
+        "reprisal:space:santiago",
+        "reprisal:move:sierra-maestra:26july:underground",
+    ] {
+        explore::choose(&mut reprisal_move, action);
+        observe(&reprisal_move);
     }
     let mut camaguey_attack = Game::opening_with_seed(19);
     for action in [
