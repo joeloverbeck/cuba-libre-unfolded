@@ -85,7 +85,7 @@ Count completed non-primary work items since the last owner-inspected primary-pa
 
 ## Workflow change walkthroughs
 
-Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the result, and what invalidates it in the ticket or PR draft. Exercise an interrupted or failing path when the change concerns recovery. When the path is a build or test command, run that command itself: `scripts/check` on a change outside the [check inputs](parallel-work.md#reusing-local-scriptscheck-passes-check-inputs) reuses the covered phases and builds nothing (#671).
+Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the result, and what invalidates it in the ticket or PR draft. Exercise an interrupted or failing path when the change concerns recovery. When the path is a build or test command, run that command itself: a local `scripts/check` on a change outside the [check inputs](parallel-work.md#reusing-local-scriptscheck-passes-check-inputs) reuses a matching recorded pass for the covered phases and builds nothing (#671).
 
 For native runner or launcher changes, start with `scripts/check-native-fixtures`. It exercises fingerprint changes, selector accounting, worker selection, cancellation and false-pass rejection without Cargo, private cards or Vulkan. CI runs the same command through `scripts/check`. Use the real detached launcher for evidence about managed scopes, admission and hardware.
 

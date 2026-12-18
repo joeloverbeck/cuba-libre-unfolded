@@ -30,7 +30,8 @@ log=$tmp/codex/sessions/2026/12/18/rollout.jsonl
 { record 2026-12-17T17:27:56Z 68.0; record 2026-12-18T10:48:59Z 79.0; } > "$log"
 check 'text log: newest record' 'Codex: 79.0% of the 7-day window used'
 
-{ record 2026-12-17T17:27:56Z 68.0; printf '{"note":"\0"}\n'; record 2026-12-18T10:48:59Z 79.0; } > "$log"
+# Enough records before the NUL byte that grep without -a prints some, and its last one is stale.
+{ for _ in $(seq 2000); do record 2026-12-17T17:27:56Z 68.0; done; printf '{"note":"\0"}\n'; record 2026-12-18T10:48:59Z 79.0; } > "$log"
 check 'a NUL byte before the newest record' 'Codex: 79.0% of the 7-day window used, resets 2026-12-22T05:02:31Z (read 2026-12-18T10:48:59Z)'
 
 printf '{"note":"no meter"}\n' > "$log"
