@@ -139,6 +139,8 @@ merged="$merged" reviewed="$reviewed" reviewed_inputs="$reviewed_inputs" bash -e
 EOF
 ```
 
+For a standalone delivery whose verdict is not native-changing, run the same block without `reviewed_inputs` and its two `inputs` lines: the pulled tree matching the reviewed tree is the check (#666).
+
 If it fails, check the pulled revision, reviewed tree and recorded input line before closing. Use the existing delivery verification rules if the accepted evidence no longer applies.
 
 With `git config core.hooksPath .githooks` enabled, the commit-message hook checks the issue reference on `issue-<number>` branches before the candidate can be committed. Start a message line with `For #N` or `Part of #N`, using the branch's number. After the number, the hook accepts one optional period, then a space, a tab or the line's end, as in `For #N. Responds to review.`; it refuses `For #N,`. Git merge commits can keep Git's generated message.
