@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Drive scripts/breakage over a scratch Git repository: a caught breakage exits 0, a missed
+# one exits 1, and both leave the checkout clean with counts in the receipt; a dirty
+# checkout, a NEW that holds OLD and an edit that does not apply are refused and change
+# nothing; several edits read OLD_1/NEW_1, OLD_2/NEW_2.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+breakage=$PWD/scripts/breakage
+
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+repo=$scratch/repo
+out=$scratch/out
+mkdir -p "$repo" "$out"
+cd -- "$repo"
+git init -q
+git config user.email check@example.invalid
+git config user.name check-breakage
+printf '        if self.current_card == 17 {\n' > code.rs
+printf 'published: Some(x)\n' > test.rs
+git add code.rs test.rs
+git commit -q -m base
+
+fail() {
+  printf 'check-breakage: %s\n' "$1" >&2
+  exit 1
+}
+clean() {
+  [[ -z $(git status --porcelain) ]] || fail "$1 left the checkout changed: $(git status --porcelain)"
+}
+
+# Caught: the command fails under the breakage.
+status=0
+OLD='        if self.current_card == 17 {' NEW='        if true {' \
+  "$breakage" "$out/caught" code.rs 1 -- grep -q 'current_card == 17' code.rs 2> /dev/null || status=$?
+[[ $status -eq 0 ]] || fail "a caught breakage exited $status, not 0"
+clean "a caught breakage"
+grep -q 'edit 1: .*OLD 1 -> 0, NEW 0 -> 1' "$out/caught" || fail "the receipt lacks the edit's counts"
+grep -q '^+        if true {' "$out/caught" || fail "the receipt lacks the diff"
+grep -q '^exit: 1$' "$out/caught" || fail "the receipt lacks the command's exit"
+grep -q '^verdict: caught' "$out/caught" || fail "the receipt lacks the caught verdict"
+grep -q '^restore: clean' "$out/caught" || fail "the receipt lacks the restore"
+[[ -f $out/caught.log ]] || fail "the command's log is missing"
+
+# Missed: the command passes under the breakage.
+status=0
+OLD='        if self.current_card == 17 {' NEW='        if true {' \
+  "$breakage" "$out/missed" code.rs 1 -- true 2> /dev/null || status=$?
+[[ $status -eq 1 ]] || fail "a missed breakage exited $status, not 1"
+clean "a missed breakage"
+grep -q '^verdict: missed' "$out/missed" || fail "the receipt lacks the missed verdict"
+
+# Two edits, read in order.
+status=0
+OLD_1='if self.current_card == 17 {' NEW_1='if true {' \
+  OLD_2='published: Some(x)' NEW_2='published: None' \
+  "$breakage" "$out/two" code.rs 1 test.rs 1 -- grep -q 'Some' test.rs 2> /dev/null || status=$?
+[[ $status -eq 0 ]] || fail "two edits exited $status, not 0"
+clean "two edits"
+grep -q 'edit 2: .*OLD 1 -> 0, NEW 0 -> 1' "$out/two" || fail "the receipt lacks the second edit's counts"
+
+# Refusals change nothing and write no receipt.
+status=0
+OLD='current_card' NEW='current_card_x' \
+  "$breakage" "$out/holds" code.rs 1 -- true 2> /dev/null || status=$?
+[[ $status -eq 2 ]] || fail "a NEW that holds OLD exited $status, not 2"
+clean "a NEW that holds OLD"
+
+status=0
+OLD_1='if self.current_card == 17 {' NEW_1='if true {' OLD_2='absent' NEW_2='x' \
+  "$breakage" "$out/absent" code.rs 1 test.rs 1 -- true 2> /dev/null || status=$?
+[[ $status -eq 2 ]] || fail "an edit that does not apply exited $status, not 2"
+clean "an edit that does not apply"
+
+printf 'dirty\n' >> code.rs
+status=0
+OLD='dirty' NEW='clean' "$breakage" "$out/dirty" code.rs 1 -- true 2> /dev/null || status=$?
+[[ $status -eq 2 ]] || fail "a dirty checkout exited $status, not 2"
+[[ ! -e $out/dirty ]] || fail "a dirty checkout wrote a receipt"
+git checkout -q HEAD -- code.rs
+
+status=0
+OLD=a NEW=b "$breakage" "$out/caught" code.rs 1 -- true 2> /dev/null || status=$?
+[[ $status -eq 2 ]] || fail "an existing receipt exited $status, not 2"
+
+printf 'scripts/breakage: caught, missed, two edits, refusals and restores checked\n'

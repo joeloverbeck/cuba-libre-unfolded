@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# A breakage check: break committed code, run a check that should catch it, restore, and
+# write one receipt that holds the whole probe.
+#
+#   OLD='kept line' NEW='broken line' scripts/breakage RECEIPT FILE COUNT -- COMMAND...
+#   OLD_1=… NEW_1=… OLD_2=… NEW_2=… scripts/breakage RECEIPT FILE1 COUNT1 FILE2 COUNT2 -- COMMAND...
+#
+# Each FILE COUNT pair is one edit, applied with scripts/replace (literal text, exactly COUNT
+# occurrences). One edit reads OLD and NEW; several read OLD_1/NEW_1, OLD_2/NEW_2, … in order.
+# Run it from a clean checkout: commit first, so the restore can only undo the breakage
+# (docs/agents/parallel-work.md, "Breakage checks"). Give COMMAND in full, with
+# `scripts/heavy` for a Cargo run.
+#
+# The receipt records the revision, each edit's counts of OLD and NEW before and after, the
+# diff, the command, its exit status, its last 40 lines and the restore. COMMAND's full output
+# is beside it, at RECEIPT.log. An edit whose NEW still holds OLD is refused, since a count
+# of OLD stays the same and cannot show the edit applied.
+#
+# Keep RECEIPT where Git ignores it, such as the main checkout's `local/verification/issue-<N>/`:
+# an untracked receipt inside the checkout reads as a change the restore left.
+#
+# Exit 0 when COMMAND fails under the breakage (the check catches it), 1 when COMMAND passes
+# (the check misses it), 2 on usage, a dirty checkout, an edit that does not apply, or a
+# restore that leaves the checkout changed.
+#
+# #666's retrospective: hand-chained probes left one mutant's before-counts out of the
+# handoff, and the reviewer could check them only against the handoff's word.
+set -euo pipefail
+
+me=${0##*/}
+usage() {
+  printf 'usage: OLD=... NEW=... %s RECEIPT FILE COUNT [FILE COUNT]... -- COMMAND...\n' "$me" >&2
+  exit 2
+}
+die() {
+  printf '%s: %s\n' "$me" "$1" >&2
+  exit 2
+}
+
+[[ $# -ge 5 ]] || usage
+receipt=$1
+shift
+files=()
+counts=()
+while [[ $# -gt 0 && $1 != -- ]]; do
+  [[ $# -ge 2 ]] || usage
+  files+=("$1")
+  counts+=("$2")
+  shift 2
+done
+[[ $# -ge 2 && $1 == -- ]] || usage
+shift
+[[ ${#files[@]} -ge 1 ]] || usage
+
+[[ ! -e $receipt ]] || die "the receipt $receipt exists; name a new one"
+mkdir -p -- "$(dirname -- "$receipt")"
+receipt=$(realpath -m -- "$receipt")
+replace=$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")/replace
+
+git rev-parse --show-toplevel > /dev/null 2>&1 || die "not in a Git checkout"
+[[ -z $(git status --porcelain) ]] || die "the checkout has changes; commit before breaking anything"
+revision=$(git rev-parse HEAD)
+
+restore() {
+  git checkout HEAD -- "${files[@]}" 2> /dev/null || true
+}
+trap restore EXIT
+
+{
+  printf 'breakage receipt\n'
+  printf 'revision: %s\n' "$revision"
+  printf 'checkout: %s\n' "$(git rev-parse --show-toplevel)"
+  printf 'started: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$receipt"
+
+n=${#files[@]}
+for ((i = 0; i < n; i++)); do
+  if ((n == 1)); then
+    old=${OLD-}
+    new=${NEW-}
+    [[ -n ${OLD+set} && -n ${NEW+set} ]] || die "set OLD and NEW for one edit"
+  else
+    oldvar=OLD_$((i + 1))
+    newvar=NEW_$((i + 1))
+    [[ -n ${!oldvar+set} && -n ${!newvar+set} ]] || die "set $oldvar and $newvar for edit $((i + 1))"
+    old=${!oldvar}
+    new=${!newvar}
+  fi
+  [[ $new != *"$old"* ]] || die "edit $((i + 1)): NEW holds OLD, so OLD's count cannot show the edit applied"
+  counted=$(OLD=$old NEW=$new "$replace" "${files[i]}" "${counts[i]}" 2>&1) || {
+    printf '%s\n' "$counted" >&2
+    die "edit $((i + 1)) did not apply; the checkout is restored"
+  }
+  printf 'edit %d: %s\n' "$((i + 1))" "${counted#replace: }" >> "$receipt"
+done
+
+{
+  printf 'diff:\n'
+  git diff --no-color
+  printf 'command:'
+  printf ' %q' "$@"
+  printf '\n'
+} >> "$receipt"
+
+status=0
+"$@" > "$receipt.log" 2>&1 || status=$?
+
+restore
+trap - EXIT
+left=$(git status --porcelain)
+{
+  printf 'exit: %d\n' "$status"
+  printf 'last 40 lines of %s:\n' "$receipt.log"
+  tail -n 40 -- "$receipt.log"
+  if [[ -z $left ]]; then
+    printf 'restore: clean at %s\n' "$(git rev-parse HEAD)"
+  else
+    printf 'restore: the checkout still differs:\n%s\n' "$left"
+  fi
+} >> "$receipt"
+
+[[ -z $left ]] || die "the restore left changes; see $receipt"
+if ((status == 0)); then
+  printf 'verdict: missed (the command passed under the breakage)\n' >> "$receipt"
+  printf '%s: MISSED: the command passed under the breakage; receipt %s\n' "$me" "$receipt" >&2
+  exit 1
+fi
+printf 'verdict: caught (the command exited %d under the breakage)\n' "$status" >> "$receipt"
+printf '%s: caught: the command exited %d under the breakage; receipt %s\n' "$me" "$status" "$receipt" >&2
