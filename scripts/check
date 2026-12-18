@@ -201,6 +201,19 @@ elif ((rc > 1)); then
   exit 1
 fi
 echo "conflict markers: none"
+# Claude Code substitutes a skill's arguments for `$0`, `$1`, … in its SKILL.md, so a shell
+# snippet's positional parameters became words of the arguments (#671 retro). Positional
+# shell code belongs in a script beside the skill.
+rc=0
+git grep -n -E '\$\{?[0-9]' -- ':(glob).claude/skills/**/SKILL.md' || rc=$?
+if ((rc == 0)); then
+  echo "a SKILL.md above uses a positional parameter, which skill arguments replace; move that code to a script beside the skill" >&2
+  exit 1
+elif ((rc > 1)); then
+  echo "skill positional-parameter search failed: git grep exited $rc" >&2
+  exit 1
+fi
+echo "skill arguments: no positional parameter in a SKILL.md"
 # The play regressions run the README example with an isolated home through
 # the same Cargo test invocation below.
 # docs/agents/native-catalogue.md catalogues every native regression, one bullet per test (#91). A
@@ -336,7 +349,7 @@ elif ((rc > 1)); then
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
 scripts/check-glossary
-# Run the 6 independent hook and script fixture suites in parallel, printing output in
+# Run the 8 independent hook and script fixture suites in parallel, printing output in
 # deterministic order and failing if any suite fails (#611 retro).
 run_hook_suites() (
   local -a suites=(
@@ -346,6 +359,8 @@ run_hook_suites() (
     .agents/hooks/adapter-cases.sh
     .githooks/commit-msg-cases.sh
     .claude/skills/implement/scripts/inspect-siblings-cases.sh
+    .claude/skills/code-review/scripts/launch-review-cases.sh
+    scripts/usage-cases.sh
   )
   local -a pids=()
   local dir i status=0 rc

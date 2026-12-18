@@ -46,6 +46,8 @@ Make a preferred design an acceptance criterion, or name it the implementer's ch
 
 An exception to a general rule names only the property that departs. #567's brief listed holder rows as "`NotYet` with no remedies" while promising that no builder drops a remedy; "no remedies" described that day's row, and both reviewers flagged the clash.
 
+A figure, quotation or attribution the brief carries names where it was read: a log line, a command's output, or the file that defines it. One with no such source stays out. #671's brief repeated the issue body's unverified "2.1 GB", named an OOM kill as a cause that rustc's warning does not name, and credited **Private target** with paths that `scripts/heavy` chooses.
+
 A premise that nothing of a kind exists ("no Casino choice carries a remedy") names the search that found none and its scope. #567's premise rested on a list of the code that attaches remedies, read as if it covered every removal and Casino choice; integration tests assert a remedy on Assault's `remove` entry and on `construct:havana:open`.
 
 A criterion that refuses a kind of input names how many items of that kind a real input holds. #571's brief made "a directory with no responses" exit 2; each of #567's two complete native runs held 14 such directories among 207, capture-only tests, so the tool would have refused both.
