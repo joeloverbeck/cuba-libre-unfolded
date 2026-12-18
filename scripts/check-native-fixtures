@@ -1347,6 +1347,29 @@ BASH
   scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1 || status=$?
   [[ $status == 7 ]]
   grep -q '^scripts/heavy: memory scope 6G/7G: .*fixture$' "$fixture/observed"
+
+  # A failing check's waiter prints no line over 300 characters, marks a cut, and names
+  # the run's error lines even when they sit far above the final tail (#670).
+  {
+    printf 'revision: fixture\nworking tree: clean\n'
+    printf 'error: fixture failure\n'
+    printf 'note: fixture context %.0s\n' {1..20}
+    printf 'rustc --crate-name fixture'
+    printf ' --cfg fixture%.0s' {1..1000}
+    printf '\n'
+  } > "$check_run/run.log"
+  printf '101\n' > "$check_run/exit"
+  status=0
+  scripts/detached --wait "$check_run" > "$fixture/observed" 2>&1 || status=$?
+  [[ $status == 101 ]]
+  if awk 'length > 300 { found = 1 } END { exit !found }' "$fixture/observed"; then
+    echo 'detached wait: printed a line over 300 characters' >&2
+    return 1
+  fi
+  grep -Fxq 'error: fixture failure' "$fixture/observed"
+  # 26 + 1000 * 14 = 14026 bytes; the 19-byte marker leaves 281 kept, 13745 cut.
+  grep -Eq '^rustc --crate-name fixture --cfg fixture.* \.\.\. \[\+13745 bytes\]$' \
+    "$fixture/observed"
 )
 
 
