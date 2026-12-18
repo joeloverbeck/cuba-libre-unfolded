@@ -2410,7 +2410,7 @@ BASH
   #    exit (including --ci PR), propagates non-zero status, and rejects bad flag combos.
   "$fixture/scripts/detached" --help > "$scratch/help"
   if ! grep -Fq 'pre-commit hook' "$scratch/help" || grep -Fq 'set -euo pipefail' "$scratch/help"; then
-    echo 'retro-553 guardrails: scripts/detached --help is not exactly its header' >&2
+    echo 'retro-553 guardrails: scripts/detached --help does not end at the last header line' >&2
     "$fixture/scripts/detached" --help >&2
     return 1
   fi
