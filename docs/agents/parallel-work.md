@@ -96,7 +96,7 @@ scripts/detached --setenv="CUBA_TEST_CARDS=$CUBA_TEST_CARDS" \
   scripts/native --test-threads=2 rally::
 ```
 
-To be notified when it ends, either pass `--follow` at launch (`scripts/detached --follow scripts/check`, `scripts/detached --follow --ci PR`, or `scripts/native-shards --follow ...`) in a background command so the service detaches and waits in one step, or run the printed `Wait` line as a separate background command with `RUN` the evidence directory. It prints `exit`, the revision and working-tree lines (plus `evidence:` and `runner wall time:` when present for focused native runs) and the end of `run.log`, and exits with the run's status. For a check or CI run, each line it prints from `run.log` is cut to 300 bytes, ending `... [+N bytes]` for the bytes cut, and a failed run adds the first five `run.log` lines that begin with `error`, under `first error lines in run.log:`:
+To be notified when it ends, either pass `--follow` at launch (`scripts/detached --follow scripts/check`, `scripts/detached --follow --ci PR`, or `scripts/native-shards --follow ...`) in a background command so the service detaches and waits in one step, or run the printed `Wait` line as a separate background command with `RUN` the evidence directory. It prints `exit`, the revision and working-tree lines (plus `evidence:` and `runner wall time:` when present for focused native runs) and the end of `run.log`, and exits with the run's status. For a check or CI run, each line it prints from `run.log` that is over 300 bytes is cut to at most 300, ending `... [+N bytes]` for the bytes cut. A failed run whose `run.log` has lines beginning with `error` adds the first of them, up to five, under `first error lines in run.log:`:
 
 ```bash
 scripts/detached --wait RUN
