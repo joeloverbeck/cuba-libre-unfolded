@@ -1,7 +1,7 @@
 //! #549, Living Rules 2.3.4–5 and 3.3.4. The prepared Havana and Camagüey Province
 //! positions start at Active Support and Passive Opposition with two and one
 //! Underground Directorio Guerrillas, respectively, and plenty of Terror markers.
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{CardActionKind, Faction, Observation, Operation, State, save::Session};
 
 fn assert_terror(view: &Observation, id: &str, support: i8, underground: u8) {

@@ -3,7 +3,7 @@
 //! and Controls only Camagüey Province (1 Guerrilla, Population 1, Passive Opposition).
 //! Total Support is 16 (Havana 6×2, Pinar del Río 1×2, La Habana 1, Camagüey City 1) and
 //! Total Opposition 6 (Matanzas 1, Camagüey Province 1, Oriente 2×1, Sierra Maestra 1×2).
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, Faction, Observation, Operation, SpecialActivity, save::Session,
 };

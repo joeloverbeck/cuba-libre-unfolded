@@ -1,5 +1,5 @@
 //! #546: March on Alberto Bayo (R 2.3.5 and 3.3.2).
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, save::Session};
 
 fn directorio_underground(view: &Observation, space: &str) -> u8 {

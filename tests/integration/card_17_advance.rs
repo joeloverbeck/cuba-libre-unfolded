@@ -322,7 +322,7 @@ fn syndicate_alone_opens_pact_after_the_shaded_text_and_two_actions() {
         "assault:havana:syndicate",
         "end-assault",
     ] {
-        super::persistence::act(&mut session, action);
+        super::session::act(&mut session, action);
     }
     let opening = advance_to_pact(&mut session, &path, &[Syndicate]);
     assert_eq!(opening.eligibility.second, None);

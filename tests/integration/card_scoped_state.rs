@@ -40,19 +40,10 @@ const CARD_17_ONLY: [Scoped; 2] = [
     },
 ];
 
-/// Submits `action` at the session's revision, under the owner of the offered choice when one
-/// carries that id, as the played-route dump does.
+/// Plays a route decision, adding the route and step to the shared submission diagnostic.
 fn submit(session: &mut Session, route: &Route, step: usize, action: &str) {
-    let view = session.observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|c| c.id == id)
-        .map_or(view.owner, |c| c.owner);
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|e| panic!("{} decision {step} ({action}): {e}", route.name));
+    super::session::try_act(session, action)
+        .unwrap_or_else(|error| panic!("{} decision {step}: {error}", route.name));
 }
 
 /// The position the save at `path` holds, as written.

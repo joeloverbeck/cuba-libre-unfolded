@@ -1143,7 +1143,7 @@ fn visit_raul_construct_launder(observe: &mut impl FnMut(&Game)) {
         "advance-card",
         "rally",
     ] {
-        super::persistence::act(&mut session, action);
+        super::session::act(&mut session, action);
         observe(session.game());
     }
     // Finish needs a paid space (#563): Sierra Maestra, placing nothing, funded by
@@ -1154,7 +1154,7 @@ fn visit_raul_construct_launder(observe: &mut impl FnMut(&Game)) {
     }
     finish.extend(["paid-rally:sierra-maestra:place:0", "paid-rally:finish"]);
     for action in finish {
-        super::persistence::act(&mut session, action);
+        super::session::act(&mut session, action);
         observe(session.game());
     }
     if session
@@ -1163,7 +1163,7 @@ fn visit_raul_construct_launder(observe: &mut impl FnMut(&Game)) {
         .iter()
         .any(|c| c.action() == "paid-rally:decline-launder")
     {
-        super::persistence::act(&mut session, "paid-rally:decline-launder");
+        super::session::act(&mut session, "paid-rally:decline-launder");
         observe(session.game());
     }
     for action in [
@@ -1172,7 +1172,7 @@ fn visit_raul_construct_launder(observe: &mut impl FnMut(&Game)) {
         "end-construct",
         "construct:decline-launder",
     ] {
-        super::persistence::act(&mut session, action);
+        super::session::act(&mut session, action);
         observe(session.game());
     }
 }
@@ -1202,7 +1202,7 @@ fn visit_rally_cash_exchange(observe: &mut impl FnMut(&Game)) {
         "paid-rally:exchange:cash:1:available",
         "paid-rally:exchange:commit",
     ] {
-        super::persistence::act(&mut session, action);
+        super::session::act(&mut session, action);
         observe(session.game());
     }
 }
@@ -1217,7 +1217,7 @@ fn visit_cash_transfer(observe: &mut impl FnMut(&Game)) {
         .into_iter()
         .chain(["remove:havana:underground:1:holder:1:cash:available"])
     {
-        super::persistence::act(&mut session, action);
+        super::session::act(&mut session, action);
         observe(session.game());
     }
 }

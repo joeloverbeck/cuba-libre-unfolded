@@ -16,6 +16,7 @@
 //! position before and compares the result with the position after, so it finds a number
 //! or place that is not the committed result's.
 
+use super::session::act;
 use crate::{
     SEED,
     explore::{drained, parallel},
@@ -1521,18 +1522,11 @@ fn a_reopened_match_has_the_same_reports() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("match.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
-    let play = |session: &mut Session, action: &str| {
-        let seen = session.observe();
-        let choice = seen.choices.iter().find(|c| c.action() == action).unwrap();
-        session
-            .submit(choice.owner, seen.revision, &choice.id)
-            .unwrap();
-    };
     for action in HANDOFF
         .iter()
         .chain(&["event:unshaded", "rally:beneficiary:26july"])
     {
-        play(&mut session, action);
+        act(&mut session, action);
     }
     let reports = session.reports();
     assert_eq!(reports.len(), 2);
@@ -1545,7 +1539,7 @@ fn a_reopened_match_has_the_same_reports() {
     assert_eq!(reopened.reports(), reports);
     let at = reopened.observe().revision;
     assert_eq!(reopened.reports_since(at), []);
-    play(&mut reopened, "rally:sierra-maestra:place:4");
+    act(&mut reopened, "rally:sierra-maestra:place:4");
     let rest = reopened.reports_since(at);
     assert_eq!(rest.len(), 1);
     assert_eq!(rest[0].from_revision, at);

@@ -13,6 +13,7 @@
 //!   Activity, 2nd Eligible may Pass, take a Limited Operation, or take the Event.
 //! - R 2.3.7: After all Eligible factions Pass (or after both acting factions
 //!   finish), adjust Eligibility once for Pact of Caracas (card 18).
+use super::session::act;
 use cuba_libre_unfolded::{
     CardEndEligibility, EligibilityReason, EventStatus, Faction, Game, Role, SequenceBox,
     faction_seats::{Host, SeatState, Table},
@@ -29,20 +30,6 @@ use std::{
 use Faction::{Directorio, Government, M26, Syndicate};
 
 const CARD_17_ORDER: [Faction; 4] = [M26, Directorio, Government, Syndicate];
-
-fn act(session: &mut Session, action: &str) {
-    let view = session.game().observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|choice| choice.id == id)
-        .unwrap_or_else(|| panic!("choice `{id}` not offered: {:?}", view.choices))
-        .owner;
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|err| panic!("submitting `{id}` as {owner:?}: {err}"));
-}
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))

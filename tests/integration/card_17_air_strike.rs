@@ -7,6 +7,7 @@
 //! Directorio Guerrilla; Las Villas 3 Troops; Santiago 2 Troops, 1 Police and 2 Underground
 //! 26July Guerrillas.
 use super::SEED;
+use super::session::act;
 use cuba_libre_unfolded::{
     AirStrikePhaseView, AirStrikeTarget, CardActionKind, Choice, Faction, Kind, Observation,
     Operation, SpecialActivity, State, SweepPhaseView, save::Session,
@@ -26,29 +27,6 @@ fn open() -> (TempDir, std::path::PathBuf, Session) {
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap()
-}
-
-fn act(session: &mut Session, action: &str) {
-    let view = session.observe();
-    let choice = view
-        .choices
-        .iter()
-        .find(|c| c.action() == action)
-        .unwrap_or_else(|| {
-            let names: Vec<_> = view.choices.iter().map(Choice::action).collect();
-            panic!(
-                "missing choice `{action}` at rev {}; offered: {names:?}",
-                view.revision
-            )
-        });
-    assert!(
-        choice.supported,
-        "choice `{action}` is unsupported: {}",
-        choice.explanation
-    );
-    session
-        .submit(choice.owner, view.revision, &choice.id)
-        .unwrap_or_else(|e| panic!("submitting `{action}` failed: {e}"));
 }
 
 fn offered<'a>(view: &'a Observation, action: &str) -> &'a Choice {

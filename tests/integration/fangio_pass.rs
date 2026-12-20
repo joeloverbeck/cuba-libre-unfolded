@@ -24,7 +24,8 @@
 //!   when human-played. Exact-replay reopen restores the settled position, report and
 //!   Eligibility once. Stale, repeated, wrong-seat and inspection-only submissions are
 //!   refused without mutating the match or save.
-use super::persistence::{SPLIT, act, havana_tie};
+use super::persistence::{SPLIT, havana_tie};
+use super::session::act;
 use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Host, Player, SeatState, Stands, Table, View};
 use cuba_libre_unfolded::reports::{Action, Report};

@@ -15,7 +15,8 @@
 //!   Insurgent Capability (R 5.3) and shaded Government Momentum (R 5.4).
 //! - Syndicate's Pass on card 20 (R 2.3.3) does not end the card: Government remains
 //!   2nd Eligible on *The Twelve* and no `advance-card` is offered.
-use super::persistence::{SPLIT, act, assert_first_eligible_government_inspections, havana_tie};
+use super::persistence::{SPLIT, assert_first_eligible_government_inspections, havana_tie};
+use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::{
     EventKind, EventStatement, EventStatus, EventText, Faction, LastingEffect, Observation, Role,

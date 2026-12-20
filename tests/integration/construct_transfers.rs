@@ -1,4 +1,5 @@
 //! R 1.5.1, 1.8, 2.3.5 and 3.3.5. A willing giver can fund the one required payment.
+use super::session::act;
 use cuba_libre_unfolded::{Faction, Game, Transfer, reports::Reports, save::Session};
 
 const SYNDICATE: Faction = Faction::Syndicate;
@@ -475,30 +476,19 @@ fn limited_construct_moves_a_short_authorization_at_once_and_may_still_go_back()
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("match.json");
     let mut session = Session::create_seeded(&path, 2).unwrap();
-    let play = |session: &mut Session, action: &str| {
-        let seen = session.observe();
-        let offered = seen
-            .choices
-            .iter()
-            .find(|choice| choice.action() == action)
-            .unwrap_or_else(|| panic!("{action} is offered"));
-        session
-            .submit(offered.owner, seen.revision, &offered.id)
-            .unwrap();
-    };
     for action in CARD_17
         .iter()
         .chain(UNDERFUNDED)
         .chain(&["transfer", "ask:1:2", "authorize:1"])
     {
-        play(&mut session, action);
+        act(&mut session, action);
     }
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), given);
-    play(&mut session, "back-to-choice");
+    act(&mut session, "back-to-choice");
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe().resources, [11, 3, 5, 4]);
-    play(&mut session, "syndicate:pass");
+    act(&mut session, "syndicate:pass");
     assert_eq!(session.observe().resources, [11, 3, 5, 5]);
 
     let mut management = game.clone();
@@ -663,17 +653,6 @@ fn construct_reports_follow_only_saved_replies_in_live_play_and_replay() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("match.json");
     let mut session = Session::create_seeded(&path, 2).unwrap();
-    let play = |session: &mut Session, action: &str| {
-        let seen = session.observe();
-        let offered = seen
-            .choices
-            .iter()
-            .find(|choice| choice.action() == action)
-            .unwrap();
-        session
-            .submit(offered.owner, seen.revision, &offered.id)
-            .unwrap();
-    };
     for action in CARD_17.iter().chain(UNDERFUNDED).chain(&[
         "transfer",
         "ask:1:2",
@@ -684,14 +663,14 @@ fn construct_reports_follow_only_saved_replies_in_live_play_and_replay() {
         "transfer",
         "ask:2:5",
     ]) {
-        play(&mut session, action);
+        act(&mut session, action);
     }
 
     let mut stale_writer = Session::open(&path, None).unwrap();
     let before = stale_writer.observe();
     let reports_before = stale_writer.reports();
     let reply = format!("{}:authorize:2", before.revision);
-    play(&mut session, "authorize:2");
+    act(&mut session, "authorize:2");
     let save_bytes = std::fs::read(&path).unwrap();
     let refusal = stale_writer
         .submit(Faction::Directorio, before.revision, &reply)

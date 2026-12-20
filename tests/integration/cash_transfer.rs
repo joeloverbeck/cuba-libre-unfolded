@@ -3,7 +3,8 @@
 //! Syndicate Guerrilla, Construct with Profit placing Cash under Syndicate's Guerrilla
 //! in Havana, then Syndicate returning that Guerrilla (review W1's route); and the
 //! two-Directorio mix, where both Syndicate Guerrillas stay (review 3's S1).
-use super::persistence::{SPLIT, TWO_DIRECTORIO, act, havana_tie, holder_route};
+use super::persistence::{SPLIT, TWO_DIRECTORIO, havana_tie, holder_route};
+use super::session::act;
 use cuba_libre_unfolded::{Faction, HeldCash, Kind, Observation, save::Session};
 use std::path::Path;
 

@@ -17,6 +17,7 @@
 //! - R 2.3.4: after the 1st Eligible's Operation Only the 2nd Eligible may Pass or take
 //!   a Limited Operation, one space with no Special Activity (R 2.3.5); after its Event,
 //!   an Operation. R 2.3.7: an executing faction becomes Ineligible.
+use super::session::act;
 use cuba_libre_unfolded::{
     CardEndEligibility, Choice, EligibilityReason, Faction, Kind, Observation, SequenceBox, State,
     reports::Action, save::Session,
@@ -25,20 +26,6 @@ use std::path::Path;
 use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
-
-fn act(session: &mut Session, action: &str) {
-    let view = session.game().observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|choice| choice.id == id)
-        .unwrap_or_else(|| panic!("choice `{id}` not offered: {:?}", ids(&view)))
-        .owner;
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|err| panic!("submitting `{id}` as {owner:?}: {err}"));
-}
 
 fn ids(view: &Observation) -> Vec<String> {
     view.choices.iter().map(|c| c.action().to_owned()).collect()

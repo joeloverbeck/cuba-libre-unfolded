@@ -21,7 +21,8 @@
 //! - Preserves Editions, action reports, public Proclamations, exact-replay reopen during
 //!   the Event and at the handoff, and refusal of wrong-seat, repeated, and stale
 //!   submissions without mutation.
-use super::persistence::{SPLIT, act, havana_tie};
+use super::persistence::{SPLIT, havana_tie};
+use super::session::act;
 use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Brief, Player, Stands, View};
 use cuba_libre_unfolded::reports::Action;

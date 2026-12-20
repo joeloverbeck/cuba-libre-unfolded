@@ -22,6 +22,7 @@
 //!   faction acts, showing the true upcoming order and offering the human's advance
 //!   into Pact of Caracas, which stops at its 1st Eligible faction's decision unless
 //!   26July's Terror with Kidnap preceded Directorio's Event (#545).
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
     EventProgress, EventStatus, EventText, Faction, Game, Kind, Operation, SpecialActivity, State,
@@ -38,20 +39,6 @@ use std::{
 };
 
 use Faction::{Directorio, Government, M26, Syndicate};
-
-fn act(session: &mut Session, action: &str) {
-    let view = session.game().observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|choice| choice.id == id)
-        .unwrap_or_else(|| panic!("choice `{id}` not offered: {:?}", view.choices))
-        .owner;
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|err| panic!("submitting `{id}` as {owner:?}: {err}"));
-}
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))

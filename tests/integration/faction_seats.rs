@@ -5,6 +5,7 @@
 //! Syndicate 15), and seed 5's Kidnap die is a 3.
 
 use crate::explore::{self, parallel_chunks};
+use crate::session::act;
 use cuba_libre_unfolded::{
     Faction, Game,
     faction_seats::{Answer, Brief, Host, Player, SeatState, Stands, Table, View},
@@ -193,11 +194,7 @@ impl Sitting {
     }
     /// The human's own decision, as whichever faction the rules offer it to.
     fn human(&mut self, action: &str) {
-        let id = format!("{}:{action}", self.revision());
-        let seen = self.room.session.observe();
-        let owner = seen.choices.iter().find(|c| c.id == id).map(|c| c.owner);
-        let owner = owner.unwrap_or_else(|| panic!("{id} is not offered"));
-        self.room.session.submit(owner, seen.revision, &id).unwrap();
+        act(&mut self.room.session, action);
         self.poll();
     }
     fn revision(&self) -> u64 {
@@ -2925,10 +2922,7 @@ fn the_same_decisions_by_hand_write_the_same_save() {
     let by_hand = s._dir.path().join("by-hand.json");
     let mut session = Session::create_seeded(&by_hand, 5).unwrap();
     for action in decisions(&s.room.path) {
-        let seen = session.observe();
-        let id = format!("{}:{action}", seen.revision);
-        let owner = seen.choices.iter().find(|c| c.id == id).unwrap().owner;
-        session.submit(owner, seen.revision, &id).unwrap();
+        act(&mut session, &action);
     }
     assert_eq!(
         std::fs::read(&s.room.path).unwrap(),

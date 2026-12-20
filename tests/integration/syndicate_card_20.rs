@@ -2,7 +2,8 @@
 //! role to Government, and Construct without a Special Activity ends the card. Every
 //! position here is reached in play: the Havana tie returning one Directorio and one
 //! Syndicate Guerrilla.
-use super::persistence::{SPLIT, act, havana_tie};
+use super::persistence::{SPLIT, havana_tie};
+use super::session::act;
 use cuba_libre_unfolded::faction_seats::Stands;
 use cuba_libre_unfolded::reports::Action;
 use cuba_libre_unfolded::{
