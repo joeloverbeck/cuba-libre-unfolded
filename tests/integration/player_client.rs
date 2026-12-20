@@ -78,6 +78,7 @@ fn seat_wait_returns_for_the_human_and_for_what_holds_a_choice() {
 #[cfg(feature = "tabletop")]
 mod over_the_socket {
     use super::*;
+    use crate::session::act;
     use cuba_libre_unfolded::{
         Faction, Game,
         faction_seats::{Answer, Host, Player, Table, closed},
@@ -205,10 +206,7 @@ mod over_the_socket {
         fn play(&self, actions: &'static [&'static str]) {
             self.human(move |_, session| {
                 for action in actions {
-                    let seen = session.observe();
-                    let id = format!("{}:{action}", seen.revision);
-                    let owner = seen.choices.iter().find(|c| c.id == id).unwrap().owner;
-                    session.submit(owner, seen.revision, &id).unwrap();
+                    act(session, action);
                 }
             });
         }
