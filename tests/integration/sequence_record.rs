@@ -4,7 +4,7 @@
 //! appends exactly one chronological entry, each committed Pass carries the engine's
 //! balances into both the record and `recorded_resources`, the record empties on every
 //! card advance, and the save reopens by exact replay after every decision.
-use super::persistence::act;
+use super::session::act;
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, EventText, Faction, Operation, ResourceChange, SpecialActivity,

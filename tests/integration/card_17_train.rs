@@ -1,7 +1,7 @@
 //! #550, Living Rules §§1.4.1–2, 1.5.1, 1.6–1.7, 2.3.4–5, 3.1, 3.2.1, 4.5.2, 6.3.1–2.
 //! Government's Train Operation and its optional follow-up (Base exchange or Civic Action)
 //! in one selected space on Alberto Bayo (card 17).
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{CardActionKind, Faction, Kind, Observation, Operation, save::Session};
 
 fn piece_count(view: &Observation, space_id: &str, faction: Faction, kind: Kind) -> u8 {

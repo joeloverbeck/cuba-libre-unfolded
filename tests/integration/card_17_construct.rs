@@ -22,6 +22,7 @@
 //!   (one space, no Special Activity, R 2.3.5), and after its Event an Operation, with a
 //!   Special Activity if desired. R 2.3.6's Launder needs Cash on the map after an
 //!   Operation without a Special Activity, which card 17 never has.
+use super::session::act;
 use cuba_libre_unfolded::{
     CardEndEligibility, Choice, EligibilityReason, Faction, Kind, Observation, SequenceBox, State,
     reports::Action, save::Session,
@@ -34,18 +35,8 @@ use Faction::{Directorio, Government, M26, Syndicate};
 /// The after-Event box note (cards 20 and 17).
 const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
 
-fn act(session: &mut Session, action: &str) {
-    let view = session.game().observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|choice| choice.id == id)
-        .unwrap_or_else(|| panic!("choice `{id}` not offered: {:?}", ids(&view)))
-        .owner;
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|err| panic!("submitting `{id}` as {owner:?}: {err}"));
+fn act_without_launder(session: &mut Session, action: &str) {
+    act(session, action);
     // No card-17 decision ever offers Launder (#521's derivation).
     assert!(
         session
@@ -138,7 +129,7 @@ fn syndicate_report(session: &Session) -> (Action, &'static str, Option<&'static
 fn three_passes(path: &Path) -> Session {
     let mut session = Session::create_seeded(path, 5).unwrap();
     for action in ["pass", "directorio:pass", "government:pass"] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     session
 }
@@ -174,7 +165,7 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
         assert!(!offered(&menu, other).supported, "{other}");
     }
 
-    act(&mut session, "syndicate:construct-profit");
+    act_without_launder(&mut session, "syndicate:construct-profit");
     let open = session.game().observe();
     assert_eq!(open.executing, Some(Syndicate));
     assert_eq!(open.owner, Syndicate);
@@ -201,13 +192,13 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     refused(&mut session, &path, Government, open.revision, &pay);
     refused(&mut session, &path, Syndicate, open.revision - 1, &pay);
 
-    act(&mut session, "construct:havana:place");
+    act_without_launder(&mut session, "construct:havana:place");
     let paid = session.game().observe();
     assert_eq!(paid.resources[Syndicate.index()], 10);
     assert_eq!(casinos(&paid, "havana"), (1, 1));
     assert_eq!(reopen(&path).game().observe(), paid);
 
-    act(&mut session, "profit");
+    act_without_launder(&mut session, "profit");
     let mode = session.game().observe();
     let view = mode.profit.as_ref().unwrap();
     assert!(view.mode && !view.committed);
@@ -242,10 +233,10 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
         .unwrap()
         .action()
         .to_owned();
-    act(&mut session, &police);
+    act_without_launder(&mut session, &police);
     let selected = session.game().observe();
     assert_eq!(reopen(&path).game().observe(), selected);
-    act(&mut session, "profit:commit");
+    act_without_launder(&mut session, "profit:commit");
     let placed = session.game().observe();
     assert_eq!(placed.cash_available, 3);
     assert_eq!(
@@ -273,7 +264,7 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
         finish.rule_notes
     );
     let pre_finish = std::fs::read(&path).unwrap();
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(
         settled.eligibility.syndicate_box,
@@ -330,7 +321,7 @@ fn an_empty_1st_eligible_construct_is_refused_and_syndicate_may_go_back_and_pass
     let path = dir.path().join("empty.json");
     let mut session = three_passes(&path);
     let menu = session.game().observe();
-    act(&mut session, "syndicate:construct");
+    act_without_launder(&mut session, "syndicate:construct");
     let open = session.game().observe();
     let finish = offered(&open, "end-construct");
     assert!(!finish.supported, "{}", finish.explanation);
@@ -348,11 +339,11 @@ fn an_empty_1st_eligible_construct_is_refused_and_syndicate_may_go_back_and_pass
     );
     let id = finish.id.clone();
     refused(&mut session, &path, Syndicate, open.revision, &id);
-    act(&mut session, "back-to-choice");
+    act_without_launder(&mut session, "back-to-choice");
     let returned = session.game().observe();
     assert_eq!(returned.resources, menu.resources);
     assert_eq!(ids(&returned), ids(&menu));
-    act(&mut session, "syndicate:pass");
+    act_without_launder(&mut session, "syndicate:pass");
     let settled = session.game().observe();
     assert_eq!(settled.resources, [9, 1, 6, 16]);
     assert_eq!(settled.eligibility.syndicate_box, Some(SequenceBox::Pass));
@@ -371,7 +362,7 @@ fn a_1st_eligible_construct_closes_its_own_casino_in_place_as_on_card_20() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("manage.json");
     let mut session = three_passes(&path);
-    act(&mut session, "syndicate:construct");
+    act_without_launder(&mut session, "syndicate:construct");
     let open = session.game().observe();
     assert_eq!(casinos(&open, "pinar-del-rio"), (1, 0));
     assert!(
@@ -381,9 +372,9 @@ fn a_1st_eligible_construct_closes_its_own_casino_in_place_as_on_card_20() {
         "{:?}",
         payments(&open)
     );
-    act(&mut session, "remove");
-    act(&mut session, "close-casino:pinar-del-rio:open-casino:1");
-    act(&mut session, "done-removal");
+    act_without_launder(&mut session, "remove");
+    act_without_launder(&mut session, "close-casino:pinar-del-rio:open-casino:1");
+    act_without_launder(&mut session, "done-removal");
     let closed = session.game().observe();
     assert_eq!(casinos(&closed, "pinar-del-rio"), (0, 1));
     assert_eq!(closed.resources, [9, 1, 6, 15]);
@@ -395,8 +386,8 @@ fn a_1st_eligible_construct_closes_its_own_casino_in_place_as_on_card_20() {
             .iter()
             .any(|p| p.contains("pinar-del-rio"))
     );
-    act(&mut session, "construct:havana:place");
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "construct:havana:place");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(casinos(&settled, "pinar-del-rio"), (0, 1));
     assert_eq!(settled.resources, [9, 1, 6, 10]);
@@ -424,12 +415,12 @@ fn a_1st_eligible_profit_close_before_construct_loses_la_habana_and_needs_a_spac
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("close.json");
     let mut session = three_passes(&path);
-    act(&mut session, "syndicate:construct-profit");
+    act_without_launder(&mut session, "syndicate:construct-profit");
     assert!(offered(&session.game().observe(), "profit").supported);
-    act(&mut session, "profit");
+    act_without_launder(&mut session, "profit");
     let place = session.game().observe();
     assert!(offered(&place, "profit:side:close").supported);
-    act(&mut session, "profit:side:close");
+    act_without_launder(&mut session, "profit:side:close");
     let empty = session.game().observe();
     // An empty Close commits nothing (local policy).
     assert!(
@@ -440,8 +431,8 @@ fn a_1st_eligible_profit_close_before_construct_loses_la_habana_and_needs_a_spac
         "{:?}",
         ids(&empty)
     );
-    act(&mut session, "profit:close:la-habana:casino:1");
-    act(&mut session, "profit:commit");
+    act_without_launder(&mut session, "profit:close:la-habana:casino:1");
+    act_without_launder(&mut session, "profit:commit");
     let closed = session.game().observe();
     assert_eq!(closed.resources[Syndicate.index()], 18);
     assert_eq!(casinos(&closed, "la-habana"), (0, 1));
@@ -450,8 +441,8 @@ fn a_1st_eligible_profit_close_before_construct_loses_la_habana_and_needs_a_spac
     assert!(!offered(&closed, "end-construct").supported);
     assert_eq!(reopen(&path).game().observe(), closed);
 
-    act(&mut session, "construct:las-villas:place");
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "construct:las-villas:place");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(settled.resources[Syndicate.index()], 13);
     assert_eq!(
@@ -475,7 +466,7 @@ fn after_terror_and_two_passes(path: &Path) -> Session {
         "directorio:pass",
         "government:pass",
     ] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     session
 }
@@ -514,20 +505,20 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
         );
     }
 
-    act(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "syndicate:limited-operation");
     let open = session.game().observe();
     assert_eq!(open.operation, "Syndicate executes Limited Construct");
     assert_eq!(open.construct_box, Some(SequenceBox::LimitedOperation));
     assert!(!offered(&open, "end-construct").supported);
     assert!(offered(&open, "back-to-choice").supported);
-    act(&mut session, "back-to-choice");
+    act_without_launder(&mut session, "back-to-choice");
     let back = session.game().observe();
     assert_eq!(back.executing, None);
     assert_eq!(back.resources, menu.resources);
     assert_eq!(ids(&back), ids(&menu), "Back returns to the action choice");
 
-    act(&mut session, "syndicate:limited-operation");
-    act(&mut session, "construct:havana:place");
+    act_without_launder(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "construct:havana:place");
     let paid = session.game().observe();
     assert_eq!(paid.resources[Syndicate.index()], 9);
     assert_eq!(casinos(&paid, "havana"), (1, 1));
@@ -543,7 +534,7 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
     assert!(paid.choices.iter().all(|c| c.action() != "back-to-choice"));
     assert_eq!(reopen(&path).game().observe(), paid);
 
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(
         settled.eligibility.syndicate_box,
@@ -594,8 +585,8 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     let mut session = after_terror_and_two_passes(&path);
     let menu = session.game().observe();
     assert_eq!(menu.resources, [9, 0, 6, 14]);
-    act(&mut session, "syndicate:limited-operation");
-    act(&mut session, "transfer");
+    act_without_launder(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "transfer");
     let give = session
         .game()
         .observe()
@@ -604,14 +595,14 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
         .find(|t| t.giver == Syndicate && t.recipient == Government)
         .expect("Syndicate may give Government Resources");
     assert_eq!((give.limit, give.reserved), (14, 0));
-    act(&mut session, "give:0:11");
+    act_without_launder(&mut session, "give:0:11");
     let given = session.game().observe();
     assert_eq!(given.resources, [20, 0, 6, 3]);
     assert!(!given.effected);
     assert!(offered(&given, "back-to-choice").supported);
 
-    act(&mut session, "transfer");
-    act(&mut session, &format!("ask:{}:2", Directorio.index()));
+    act_without_launder(&mut session, "transfer");
+    act_without_launder(&mut session, &format!("ask:{}:2", Directorio.index()));
     let pending = session.game().observe();
     assert_eq!(pending.owner, Directorio);
     let mut session = reopen(&path);
@@ -624,7 +615,7 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
         "{}",
         one.explanation
     );
-    act(&mut session, "authorize:1");
+    act_without_launder(&mut session, "authorize:1");
     let short = session.game().observe();
     assert_eq!(short.resources, [20, 0, 5, 4]);
     assert_eq!(short.owner, Syndicate);
@@ -647,12 +638,12 @@ fn a_short_limited_construct_keeps_a_partial_transfer_and_goes_back_to_pass() {
     );
     assert_eq!(reopen(&path).game().observe(), short);
 
-    act(&mut session, "back-to-choice");
+    act_without_launder(&mut session, "back-to-choice");
     let returned = session.game().observe();
     assert_eq!(returned.executing, None);
     assert_eq!(returned.resources, [20, 0, 5, 4]);
     assert_eq!(returned.owner, Syndicate);
-    act(&mut session, "syndicate:pass");
+    act_without_launder(&mut session, "syndicate:pass");
     let passed = session.game().observe();
     assert_eq!(passed.resources, [20, 0, 5, 5]);
     let told: Vec<String> = session
@@ -687,19 +678,19 @@ fn a_limited_construct_after_the_havana_assault_reopens_its_casino() {
         "assault:havana:syndicate",
         "end-assault",
     ] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     let menu = session.game().observe();
     assert_eq!(casinos(&menu, "havana"), (0, 1));
     assert!(offered(&menu, "syndicate:limited-operation").supported);
-    act(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "syndicate:limited-operation");
     let open = session.game().observe();
     assert!(offered(&open, "construct:havana:open").supported);
-    act(&mut session, "construct:havana:open");
+    act_without_launder(&mut session, "construct:havana:open");
     let reopened = session.game().observe();
     assert_eq!(reopened.resources[Syndicate.index()], 10);
     assert_eq!(casinos(&reopened, "havana"), (1, 0));
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(
         next_card(&settled),
@@ -733,7 +724,7 @@ fn after_terror_with_kidnap_syndicate_may_take_limited_construct_or_the_event() 
         "directorio:pass",
         "government:pass",
     ] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     let menu = session.game().observe();
     assert_eq!(menu.owner, Syndicate);
@@ -744,7 +735,7 @@ fn after_terror_with_kidnap_syndicate_may_take_limited_construct_or_the_event() 
             .iter()
             .all(|c| c.action() != "syndicate:construct-profit")
     );
-    act(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "syndicate:limited-operation");
     assert_eq!(
         session.game().observe().operation,
         "Syndicate executes Limited Construct"
@@ -765,7 +756,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
         "directorio:pass",
         "government:pass",
     ] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     let menu = session.game().observe();
     assert_eq!(menu.owner, Syndicate);
@@ -784,15 +775,15 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
             .all(|c| !c.action().starts_with("event:"))
     );
 
-    act(&mut session, "syndicate:construct");
+    act_without_launder(&mut session, "syndicate:construct");
     let open = session.game().observe();
     assert_eq!(open.operation, "Syndicate executes Construct");
     assert_eq!(
         open.construct_box,
         Some(SequenceBox::OperationWithSpecialActivity)
     );
-    act(&mut session, "construct:las-villas:place");
-    act(&mut session, "construct:santiago:place");
+    act_without_launder(&mut session, "construct:las-villas:place");
+    act_without_launder(&mut session, "construct:santiago:place");
     let paid = session.game().observe();
     let finish = offered(&paid, "end-construct");
     assert!(
@@ -800,7 +791,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
         "{:?}",
         finish.rule_notes
     );
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(settled.resources[Syndicate.index()], 5);
     assert_eq!(
@@ -848,13 +839,13 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
             "government:pass".to_owned(),
             "syndicate:construct-profit".to_owned(),
         ] {
-            act(&mut session, &action);
+            act_without_launder(&mut session, &action);
         }
         let open = session.game().observe();
         assert_eq!(open.resources[Syndicate.index()], left);
         assert!(payments(&open).is_empty(), "{given}: {:?}", payments(&open));
         assert!(offered(&open, "profit").supported, "{given}");
-        act(&mut session, "profit");
+        act_without_launder(&mut session, "profit");
         let mode = session.game().observe();
         assert!(
             mode.choices
@@ -879,15 +870,15 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
             "{given}: already on the Close side"
         );
         for casino in ["havana", "pinar-del-rio", "la-habana"] {
-            act(&mut session, &format!("profit:close:{casino}:casino:1"));
+            act_without_launder(&mut session, &format!("profit:close:{casino}:casino:1"));
         }
-        act(&mut session, "profit:commit");
+        act_without_launder(&mut session, "profit:commit");
         let closed = session.game().observe();
         assert_eq!(closed.resources[Syndicate.index()], left + 9);
         assert!(payments(&closed).contains(&"havana:place".to_owned()));
         assert!(!payments(&closed).contains(&"la-habana:place".to_owned()));
-        act(&mut session, "construct:havana:place");
-        act(&mut session, "end-construct");
+        act_without_launder(&mut session, "construct:havana:place");
+        act_without_launder(&mut session, "end-construct");
         let settled = session.game().observe();
         assert_eq!(settled.resources[Syndicate.index()], left + 4);
         assert_eq!(
@@ -923,7 +914,7 @@ fn profit_close_remedies_name_the_items_a_commit_still_needs() {
             "syndicate:construct-profit".to_owned(),
             "profit".to_owned(),
         ] {
-            act(&mut session, &action);
+            act_without_launder(&mut session, &action);
         }
         assert_eq!(session.game().observe().resources[Syndicate.index()], left);
         if left == 0 {
@@ -931,7 +922,7 @@ fn profit_close_remedies_name_the_items_a_commit_still_needs() {
                 remedies(&session),
                 (false, vec!["Choose 2 Casinos or Cash to close".to_owned()])
             );
-            act(&mut session, "profit:close:havana:casino:1");
+            act_without_launder(&mut session, "profit:close:havana:casino:1");
             assert_eq!(
                 remedies(&session),
                 (
@@ -939,14 +930,14 @@ fn profit_close_remedies_name_the_items_a_commit_still_needs() {
                     vec!["Choose another Casino or Cash to close".to_owned()]
                 )
             );
-            act(&mut session, "profit:close:pinar-del-rio:casino:1");
+            act_without_launder(&mut session, "profit:close:pinar-del-rio:casino:1");
             assert!(remedies(&session).0, "two items give 6");
         } else {
             assert_eq!(
                 remedies(&session),
                 (false, vec!["Choose a Casino or Cash to close".to_owned()])
             );
-            act(&mut session, "profit:close:havana:casino:1");
+            act_without_launder(&mut session, "profit:close:havana:casino:1");
             assert!(remedies(&session).0, "one item gives 7");
         }
     }
@@ -1009,7 +1000,7 @@ fn after_the_shaded_event(path: &Path) -> Session {
         "directorio:pass",
         "government:pass",
     ] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     session
 }
@@ -1024,15 +1015,15 @@ fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_spa
     let path = dir.path().join("event-empty.json");
     let mut session = after_the_shaded_event(&path);
     let before = session.game().observe().resources;
-    act(&mut session, "syndicate:construct");
+    act_without_launder(&mut session, "syndicate:construct");
     let copy = dir.path().join("event-paid.json");
     std::fs::copy(&path, &copy).unwrap();
     let open = session.game().observe();
     let finish = offered(&open, "end-construct").clone();
     assert!(!finish.supported, "{}", finish.explanation);
     refused(&mut session, &path, Syndicate, open.revision, &finish.id);
-    act(&mut session, "back-to-choice");
-    act(&mut session, "syndicate:pass");
+    act_without_launder(&mut session, "back-to-choice");
+    act_without_launder(&mut session, "syndicate:pass");
     let passed = session.game().observe();
     assert_eq!(
         passed.resources[Syndicate.index()],
@@ -1041,11 +1032,11 @@ fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_spa
     assert_eq!(passed.eligibility.syndicate_box, Some(SequenceBox::Pass));
 
     let mut paid = reopen(&copy);
-    act(&mut paid, "construct:havana:place");
+    act_without_launder(&mut paid, "construct:havana:place");
     let finish = offered(&paid.game().observe(), "end-construct").clone();
     assert!(finish.supported, "{}", finish.explanation);
     assert!(finish.rule_notes.iter().any(|n| n == AFTER_EVENT_NOTE));
-    act(&mut paid, "end-construct");
+    act_without_launder(&mut paid, "end-construct");
     let settled = paid.game().observe();
     assert_eq!(
         settled.resources[Syndicate.index()],
@@ -1079,9 +1070,9 @@ fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event
     let path = dir.path().join("event-profit.json");
     let mut session = after_the_shaded_event(&path);
     let before = session.game().observe().resources[Syndicate.index()];
-    act(&mut session, "syndicate:construct-profit");
-    act(&mut session, "construct:havana:place");
-    act(&mut session, "profit");
+    act_without_launder(&mut session, "syndicate:construct-profit");
+    act_without_launder(&mut session, "construct:havana:place");
+    act_without_launder(&mut session, "profit");
     let place = session
         .game()
         .observe()
@@ -1090,13 +1081,13 @@ fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event
         .find(|c| c.supported && c.action().starts_with("profit:place:havana:"))
         .map(|c| c.action().to_owned())
         .expect("Profit places Cash in Havana");
-    act(&mut session, &place);
-    act(&mut session, "profit:commit");
+    act_without_launder(&mut session, &place);
+    act_without_launder(&mut session, "profit:commit");
     let committed = session.game().observe();
     drop(session);
     let mut session = reopen(&path);
     assert_eq!(session.game().observe(), committed);
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(settled.resources[Syndicate.index()], before - 5);
     assert_eq!(
@@ -1133,9 +1124,9 @@ fn a_pending_request_during_construct_reopens_and_waits_on_the_giver() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("request.json");
     let mut session = three_passes(&path);
-    act(&mut session, "syndicate:construct");
-    act(&mut session, "transfer");
-    act(&mut session, "ask:0:3");
+    act_without_launder(&mut session, "syndicate:construct");
+    act_without_launder(&mut session, "transfer");
+    act_without_launder(&mut session, "ask:0:3");
     let pending = session.game().observe();
     let authorize: Vec<&Choice> = pending
         .choices
@@ -1154,10 +1145,10 @@ fn a_pending_request_during_construct_reopens_and_waits_on_the_giver() {
     drop(session);
     let mut session = reopen(&path);
     assert_eq!(session.game().observe(), pending);
-    act(&mut session, "authorize:3");
+    act_without_launder(&mut session, "authorize:3");
     assert_eq!(session.game().observe().resources, [6, 1, 6, 18]);
-    act(&mut session, "construct:havana:place");
-    act(&mut session, "end-construct");
+    act_without_launder(&mut session, "construct:havana:place");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(settled.resources, [6, 1, 6, 13]);
     assert_eq!(reopen(&path).game().observe(), settled);
@@ -1181,7 +1172,7 @@ fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_t
         "directorio:pass",
         "government:pass",
     ] {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     let menu = session.game().observe();
     assert_eq!(menu.owner, Syndicate);
@@ -1201,7 +1192,7 @@ fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_t
             "syndicate:limited-operation"
         ]
     );
-    act(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "syndicate:limited-operation");
     let back = offered(&session.game().observe(), "back-to-choice").clone();
     assert!(
         back.explanation
@@ -1209,7 +1200,7 @@ fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_t
         "{}",
         back.explanation
     );
-    act(&mut session, "back-to-choice");
+    act_without_launder(&mut session, "back-to-choice");
     let returned = session.game().observe();
     assert_eq!(supported(&returned), supported(&menu));
     assert_eq!(returned.owner, Syndicate);
@@ -1241,7 +1232,7 @@ fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event
         let view = session.game().observe();
         let id = format!("{}:{action}", view.revision);
         let owner = view.choices.iter().find(|c| c.id == id).unwrap().owner;
-        act(session, action);
+        act_without_launder(session, action);
         editions.decided(
             &session.game().observe(),
             owner,
@@ -1327,8 +1318,8 @@ fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event
     );
 
     let mut event = Session::open(&copy, None).unwrap();
-    act(&mut event, "back-to-choice");
-    act(&mut event, "event:shaded");
+    act_without_launder(&mut event, "back-to-choice");
+    act_without_launder(&mut event, "event:shaded");
     let shaded = event.game().observe();
     assert_eq!(shaded.resources[Syndicate.index()], 17);
     assert_eq!(shaded.resources[Government.index()], 4);
@@ -1337,7 +1328,7 @@ fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event
 fn played(path: &Path, actions: &[&str]) -> Session {
     let mut session = Session::create_seeded(path, 5).unwrap();
     for action in actions {
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
     }
     session
 }
@@ -1357,9 +1348,9 @@ fn construct_havana(session: &mut Session, open: &str, recorded: SequenceBox) ->
     let menu = session.game().observe();
     assert_eq!(menu.owner, Syndicate);
     let before = menu.resources[Syndicate.index()];
-    act(session, open);
-    act(session, "construct:havana:place");
-    act(session, "end-construct");
+    act_without_launder(session, open);
+    act_without_launder(session, "construct:havana:place");
+    act_without_launder(session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(settled.resources[Syndicate.index()], before - 5);
     assert_eq!(
@@ -1600,16 +1591,16 @@ fn back_withdraws_a_pending_request_and_a_declined_one_moves_nothing() {
     let path = dir.path().join("pending.json");
     let mut session = after_terror_and_two_passes(&path);
     let menu = session.game().observe();
-    act(&mut session, "syndicate:limited-operation");
-    act(&mut session, "transfer");
-    act(&mut session, &format!("ask:{}:2", Government.index()));
+    act_without_launder(&mut session, "syndicate:limited-operation");
+    act_without_launder(&mut session, "transfer");
+    act_without_launder(&mut session, &format!("ask:{}:2", Government.index()));
     let pending = session.game().observe();
     assert_eq!(pending.owner, Government);
     let copy = dir.path().join("pending-copy.json");
     std::fs::copy(&path, &copy).unwrap();
 
     assert_eq!(offered(&pending, "back-to-choice").owner, Syndicate);
-    act(&mut session, "back-to-choice");
+    act_without_launder(&mut session, "back-to-choice");
     let back = session.game().observe();
     assert_eq!(back.transfer, None);
     assert_eq!(back.resources, menu.resources);
@@ -1618,7 +1609,7 @@ fn back_withdraws_a_pending_request_and_a_declined_one_moves_nothing() {
 
     let mut declined = reopen(&copy);
     assert_eq!(declined.game().observe(), pending);
-    act(&mut declined, "decline");
+    act_without_launder(&mut declined, "decline");
     let refused = declined.game().observe();
     assert_eq!(refused.resources, menu.resources);
     assert_eq!(refused.owner, Syndicate);
@@ -1652,7 +1643,7 @@ fn an_edition_reports_syndicate_s_profit_close_to_the_human_playing_government()
         let view = session.game().observe();
         let id = format!("{}:{action}", view.revision);
         let owner = view.choices.iter().find(|c| c.id == id).unwrap().owner;
-        act(&mut session, action);
+        act_without_launder(&mut session, action);
         editions.decided(
             &session.game().observe(),
             owner,

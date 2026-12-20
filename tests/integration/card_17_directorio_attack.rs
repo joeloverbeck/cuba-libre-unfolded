@@ -1,6 +1,6 @@
 //! #544: Directorio Attack from the prepared opening (R 1.4.1, 2.3.4–5,
 //! 3.3.3, 4.1 and 4.4.2).
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{Faction, Kind, Observation, SequenceBox, State, save::Session};
 
 use Faction::{Directorio, Government, Syndicate};

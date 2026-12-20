@@ -1,5 +1,6 @@
 //! #553: Government's Transport Special Activity (R 4.1, 4.1.1, 4.2.1, 2.3.4–2.3.5, 1.7) on card 17.
 use super::SEED;
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, Choice, Faction, Kind, Observation, Operation, SpecialActivity, State,
     SweepPhaseView, TrainPhaseView, TransportPhaseView, save::Session,
@@ -19,29 +20,6 @@ fn open() -> (TempDir, std::path::PathBuf, Session) {
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap()
-}
-
-fn act(session: &mut Session, action: &str) {
-    let view = session.observe();
-    let choice = view
-        .choices
-        .iter()
-        .find(|c| c.action() == action)
-        .unwrap_or_else(|| {
-            let names: Vec<_> = view.choices.iter().map(Choice::action).collect();
-            panic!(
-                "missing choice `{action}` at rev {}; offered: {names:?}",
-                view.revision
-            )
-        });
-    assert!(
-        choice.supported,
-        "choice `{action}` is unsupported: {}",
-        choice.explanation
-    );
-    session
-        .submit(choice.owner, view.revision, &choice.id)
-        .unwrap_or_else(|e| panic!("submitting `{action}` failed: {e}"));
 }
 
 fn offered<'a>(view: &'a Observation, action: &str) -> &'a Choice {

@@ -1,7 +1,7 @@
 //! #551, Living Rules §§1.4.1–3, 1.5.1, 1.7, 2.3.4–5, 3.1, 3.2.2, 3.2.4, 6.3.1.
 //! Government's Garrison Operation (cube movement, all-EC Guerrilla Activation, and
 //! optional free Assault in one EC) on Alberto Bayo (card 17).
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, Faction, Kind, Observation, Operation, State, save::Session,
 };

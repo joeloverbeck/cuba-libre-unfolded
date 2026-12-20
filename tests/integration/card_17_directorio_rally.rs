@@ -13,7 +13,7 @@
 //!   Operation, and the Event too after an Operation with a Special Activity; after the
 //!   1st Eligible's Event, an Operation. R 2.3.5: a Limited Operation is in just one
 //!   space. R 2.3.7: an executed Operation or Event leaves its faction Ineligible.
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, EligibilityReason, Faction, Kind, Observation, Operation, SequenceBox, State,
     reports::Action, save::Session,

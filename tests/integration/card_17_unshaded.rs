@@ -21,6 +21,7 @@
 //!   directing the Rally; only the giver authorizes any Resource transfer (R 1.5.1).
 //! - Partial execution and handback retain real owners across observations, briefs,
 //!   factual reports and Editions.
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EventOutcome, EventProgress,
     EventStatus, EventText, Faction, Game, Kind, Rally, SequenceBox, State,
@@ -38,20 +39,6 @@ use std::{
 };
 
 use Faction::{Directorio, Government, M26, Syndicate};
-
-fn act(session: &mut Session, action: &str) {
-    let view = session.game().observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|choice| choice.id == id)
-        .unwrap_or_else(|| panic!("choice `{id}` not offered: {:?}", view.choices))
-        .owner;
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|err| panic!("submitting `{id}` as {owner:?}: {err}"));
-}
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))

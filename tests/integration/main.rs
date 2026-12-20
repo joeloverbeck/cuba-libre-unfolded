@@ -21,6 +21,8 @@ mod longest;
 #[allow(dead_code)]
 #[path = "../support/routes.rs"]
 mod routes;
+#[path = "../support/session.rs"]
+mod session;
 #[path = "../support/terror_chosen.rs"]
 mod terror_chosen;
 // Not unused: `explore`, `longest` and `terror_chosen` take these from their includer,

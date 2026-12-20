@@ -14,7 +14,7 @@
 //! - R 2.3.4: after the 1st Eligible's Operation Only, the 2nd Eligible may Pass or
 //!   take a Limited Operation, not the Event. R 2.3.7: an executed Operation leaves
 //!   26July Ineligible; Passing factions stay Eligible.
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{
     CardActionKind, EligibilityReason, Faction, Kind, Observation, Operation, SequenceBox, State,
     Terrain, reports::Action, save::Session,

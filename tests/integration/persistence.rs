@@ -2,6 +2,7 @@
 //! order and their position, and opens only by exact replay (ADR 0003). Each test
 //! opens a save, submits decisions, drops the session, reopens the file and compares
 //! what a player or the seat observes. Every match starts at the opening position.
+use super::session::{Submitted, act};
 use crate::routes::HAVANA_TIE_DECISIONS;
 use cuba_libre_unfolded::{
     ActionChoice, Faction, Game, Kind, Observation, State, Transfer, save::Session,
@@ -3282,32 +3283,6 @@ fn pending_giver_choice_and_accepted_transfer_resume_without_duplicate_or_failed
     assert_eq!(std::fs::read(&path).unwrap(), accepted);
     let recovered = Session::open(&dir.path().join("recovered.json"), Some(&path)).unwrap();
     assert_eq!(recovered.observe(), waited);
-}
-
-/// A submitted decision, as the session received it.
-pub(super) struct Submitted {
-    pub(super) owner: Faction,
-    pub(super) revision: u64,
-    pub(super) id: String,
-}
-
-/// Submits the offered choice as the faction that owns it.
-pub(super) fn act(session: &mut Session, action: &str) -> Submitted {
-    let view = session.observe();
-    let id = format!("{}:{action}", view.revision);
-    let owner = view
-        .choices
-        .iter()
-        .find(|c| c.id == id)
-        .map_or(view.owner, |c| c.owner);
-    session
-        .submit(owner, view.revision, &id)
-        .unwrap_or_else(|e| panic!("{id}: {e}"));
-    Submitted {
-        owner,
-        revision: view.revision,
-        id,
-    }
 }
 
 #[test]

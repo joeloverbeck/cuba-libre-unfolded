@@ -7,7 +7,8 @@
 //!
 //! Played routes vs rule fixtures are separated explicitly: every test starts from the
 //! ordinary opening through checked decisions unless explicitly labelled as a rule fixture.
-use super::persistence::{SPLIT, act, havana_tie};
+use super::persistence::{SPLIT, havana_tie};
+use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::save::Session;
 use cuba_libre_unfolded::{Faction, HeldCash, Kind, Observation, State, Transfer};

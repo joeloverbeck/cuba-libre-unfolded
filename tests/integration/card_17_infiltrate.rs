@@ -1,5 +1,5 @@
 //! #547: 26July Infiltrate with paid Rally or March (R 4.1 and 4.3.1).
-use super::persistence::act;
+use super::session::act;
 use cuba_libre_unfolded::{Faction, Kind, Observation, save::Session};
 
 fn offered(view: &Observation, action: &str) -> bool {

@@ -3,8 +3,9 @@
 //! executes (R 1.5.1). Every position here is reached in play from the ordinary
 //! opening by checked decisions; none is a prepared rule fixture.
 use super::persistence::{
-    SPLIT, TWO_DIRECTORIO, act, available_guerrillas, guerrillas_of, havana_tie, open_manifesto,
+    SPLIT, TWO_DIRECTORIO, available_guerrillas, guerrillas_of, havana_tie, open_manifesto,
 };
+use super::session::act;
 use Faction::{Directorio, Government, M26, Syndicate};
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, Transfer, save::Session};
 use std::path::Path;

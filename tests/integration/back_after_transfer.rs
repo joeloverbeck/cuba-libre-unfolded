@@ -14,7 +14,8 @@
 //!   Eligible; the next leftmost Eligible faction replaces it.
 //! - R 2.3.7: a faction that executed no Operation or Event on the card is Eligible for
 //!   the next.
-use super::persistence::{act, open_manifesto};
+use super::persistence::open_manifesto;
+use super::session::act;
 use cuba_libre_unfolded::{CardActionKind, Faction, Observation, save::Session};
 use std::path::Path;
 
