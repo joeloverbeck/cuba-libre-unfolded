@@ -21,6 +21,18 @@ const BUTTON_GAP: f32 = 11.;
 const BUTTON_HEIGHT: f32 = 44.;
 const BOTTOM_MARGIN: f32 = 16.;
 
+/// The Exchange row's height, its separator included.
+const EXCHANGE_ROW: f32 = 50.;
+
+/// Where the payment preview starts: below `faction`'s procedure rows.
+fn effect_top(faction: Faction) -> f32 {
+    if Procedure::rows(faction).any(|(procedure, _)| procedure == Procedure::Exchange) {
+        EFFECT_TOP
+    } else {
+        EFFECT_TOP - EXCHANGE_ROW
+    }
+}
+
 /// Measures wrapped Cash preview lines in Lato Regular across the payment column and
 /// returns `(laid_out_lines, effect_height)`, growing `effect_height` past the base
 /// 158 px when multi-line 2-holder previews need more vertical room.
@@ -59,7 +71,7 @@ pub(super) fn height(card: &Card) -> f32 {
         .as_ref()
         .and_then(|r| r.preview.as_ref())
         .map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
-    EFFECT_TOP + effect_height + BUTTON_GAP + BUTTON_HEIGHT + BOTTOM_MARGIN
+    effect_top(card.rows[0].owner) + effect_height + BUTTON_GAP + BUTTON_HEIGHT + BOTTOM_MARGIN
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +83,17 @@ enum Procedure {
 
 impl Procedure {
     const ALL: [Self; 3] = [Self::Recruit, Self::Exchange, Self::Recover];
+
+    /// The rows `faction`'s popover draws, each with its height while not selected.
+    /// Syndicate exchanges no Guerrillas for a Base (R 3.3.1), so it has no such row.
+    fn rows(faction: Faction) -> impl Iterator<Item = (Self, f32)> {
+        Self::ALL
+            .into_iter()
+            .zip([49., EXCHANGE_ROW - 1., 60.])
+            .filter(move |(procedure, _)| {
+                *procedure != Self::Exchange || faction != Faction::Syndicate
+            })
+    }
 
     fn of(action: RallyAction) -> Self {
         match action {
@@ -100,6 +123,7 @@ impl Procedure {
         match (self, faction) {
             (Self::Recruit, Faction::M26) => Some("atlas-available-26july-guerrilla.png"),
             (Self::Exchange, Faction::M26) => Some("atlas-available-26july-base.png"),
+            (Self::Recruit, Faction::Syndicate) => Some("atlas-available-syndicate-guerrilla.png"),
             (Self::Recruit, _) => Some("atlas-available-directorio-guerrilla.png"),
             (Self::Exchange, _) => Some("atlas-available-directorio-base.png"),
             (Self::Recover, _) => None,
@@ -557,6 +581,7 @@ pub(super) fn content(
         RallyAction::FlipUnderground(n) => Some(*n),
         _ => None,
     }) {
+        None if faction == Faction::Syndicate => "Requires an open Casino.".into(),
         None => format!("Requires a {} Base.", faction.name()),
         Some(0) => match crate::game::total(&place.pieces, faction, Kind::Guerrilla) {
             0 => "No Guerrillas here.",
@@ -702,7 +727,12 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         .standings
         .iter()
         .find(|change| change.faction == faction)
-        .map(|s| [s.score_from, s.score_to]);
+        .map(|s| match faction {
+            // Syndicate needs both Casinos and Resources (R 7.2), so its Casino count
+            // alone is no standing: this is the margin the table's header shows.
+            Faction::Syndicate => [s.margin_from, s.margin_to],
+            _ => [s.score_from, s.score_to],
+        });
     let control = match (place.control(), preview.control.first()) {
         (_, Some(change)) => format!(
             "Control: {} → {}.",
@@ -973,7 +1003,7 @@ pub(super) fn draw(
     const SEPARATOR_HEIGHT: f32 = 1.;
     let selected = Procedure::of(rally.selected);
     let mut top = 84.;
-    for (procedure, collapsed) in Procedure::ALL.into_iter().zip([49., 49., 60.]) {
+    for (procedure, collapsed) in Procedure::rows(faction) {
         let height = if procedure == selected {
             collapsed + 55.
         } else {
@@ -998,7 +1028,7 @@ pub(super) fn draw(
         .map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
     let effect = layout.node(
         body,
-        [20., EFFECT_TOP, 390., effect_height],
+        [20., effect_top(faction), 390., effect_height],
         "rally-payment-preview",
     );
     layout.text(
@@ -1051,7 +1081,7 @@ pub(super) fn draw(
         }
     }
 
-    let button_top = EFFECT_TOP + effect_height + BUTTON_GAP;
+    let button_top = effect_top(faction) + effect_height + BUTTON_GAP;
     let button = [20., button_top, 390., BUTTON_HEIGHT];
     if let Some(label) = &card.rows[0].button {
         let pay = layout.solid(body, button, "popover-commit", PRIMARY);
@@ -1228,6 +1258,22 @@ fn draw_variants(
     }
 }
 
+/// What the payment does to Control and to `faction`'s standing, on one line.
+/// Syndicate's is the margin, longer than the other factions' scores, so its name,
+/// which the card's subtitle gives, is left out.
+fn control_line(preview: &Payment, faction: Faction) -> String {
+    let control = preview.control.trim_end_matches('.');
+    match preview.standing {
+        Some([from, to]) if faction == Faction::Syndicate => {
+            format!("{control} · Margin {from} → {to}")
+        }
+        Some([from, to]) => {
+            format!("{control}  ·  {} standing {from} → {to}", faction.name())
+        }
+        None => preview.control.clone(),
+    }
+}
+
 fn draw_payment(
     layout: &mut Layout,
     effect: Entity,
@@ -1235,14 +1281,7 @@ fn draw_payment(
     action: RallyAction,
     faction: Faction,
 ) {
-    let control = match preview.standing {
-        Some([from, to]) => format!(
-            "{}  ·  {} standing {from} → {to}",
-            preview.control.trim_end_matches('.'),
-            faction.name(),
-        ),
-        None => preview.control.clone(),
-    };
+    let control = control_line(preview, faction);
     let compact = !preview.cash_lines.is_empty();
     match action {
         RallyAction::Place(0) | RallyAction::FlipUnderground(0) => {
@@ -1416,6 +1455,70 @@ mod tests {
         assert_eq!(rally.refusal, None);
         assert_eq!(card.rows[0].remedies, ["Request a Resource transfer"]);
         assert_eq!(card.rows[0].mark, Mark::NotYet);
+    }
+
+    /// Syndicate's Rally (#556) has two procedures, placing and flipping (R 3.3.1): its
+    /// popover draws no Base exchange and is shorter by that row. Its flip needs an open
+    /// Casino, and its standing is the header's: 15 Resources of the 31 it needs (R 7.2).
+    #[test]
+    fn syndicate_s_popover_has_no_base_exchange_and_shows_its_header_standing() {
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let view = game.observe();
+        let rows: Vec<_> = Procedure::rows(Faction::Syndicate)
+            .map(|(procedure, _)| procedure)
+            .collect();
+        assert!(rows == [Procedure::Recruit, Procedure::Recover]);
+        let standing = view
+            .standings
+            .iter()
+            .find(|s| s.faction == Faction::Syndicate)
+            .unwrap();
+        assert_eq!(standing.margin, -15);
+
+        let matanzas = super::super::content(&view, "matanzas", None).unwrap();
+        let rally = matanzas.rally.as_ref().unwrap();
+        assert_eq!(rally.recovery, "Requires an open Casino.");
+        assert_eq!(rally.preview.as_ref().unwrap().standing, Some([-15, -16]));
+        // The line about Control and standing stays on one line in every space. The
+        // control is a wording that a 4K capture showed wrapping onto Pay.
+        let wide = |words: &str| lettering::width(words, 15., Naming::Names, &[false; 4]);
+        assert!(wide("Government retains Control  ·  Syndicate standing -15 → -16") > 390.);
+        let mut measured = 0;
+        for space in &view.spaces {
+            let card = super::super::content(&view, &space.id, None);
+            let rally = card.as_ref().and_then(|card| card.rally.as_ref());
+            if let Some(preview) = rally.and_then(|rally| rally.preview.as_ref()) {
+                let line = control_line(preview, Faction::Syndicate);
+                assert!(wide(&line) <= 390., "{}: {line}: {}", space.id, wide(&line));
+                measured += 1;
+                // Every Control change, at the lowest margins a payment can reach.
+                let holders = [None, Some(Faction::Government), Some(Faction::M26)]
+                    .into_iter()
+                    .chain([Some(Faction::Directorio), Some(Faction::Syndicate)]);
+                for from in holders.clone() {
+                    for to in holders.clone().filter(|to| *to != from) {
+                        let mut changed = preview.clone();
+                        changed.control =
+                            format!("Control: {} → {}.", control_name(from), control_name(to));
+                        changed.standing = Some([-30, -31]);
+                        let line = control_line(&changed, Faction::Syndicate);
+                        assert!(wide(&line) <= 390., "{line}: {}", wide(&line));
+                    }
+                }
+            }
+        }
+        assert_eq!(measured, 10, "every City and Province");
+        let button = effect_top(Faction::Syndicate) + BASE_EFFECT_HEIGHT + BUTTON_GAP;
+        assert_eq!(height(&matanzas), button + BUTTON_HEIGHT + BOTTOM_MARGIN);
+        assert_eq!(effect_top(Faction::Directorio), EFFECT_TOP);
     }
 
     #[test]

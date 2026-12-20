@@ -1,5 +1,7 @@
 //! Ordinary paid Rally (R 3.1, 3.3.1, 4.5.2).
-use super::construct::{CASH_MOVES, cash_destinations, cash_words, no_own_holder_left};
+use super::construct::{
+    CASH_MOVES, PROFIT_USE, ProfitState, cash_destinations, cash_words, no_own_holder_left,
+};
 use super::*;
 use crate::game::pile_facts::ordinal;
 
@@ -11,6 +13,12 @@ pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
+/// Syndicate's ordinary paid Rally on card 17, which Profit may accompany (R 2.3.4,
+/// 3.3.1, 4.5.1; #556).
+pub(super) const SYNDICATE_START: &str = "syndicate:rally";
+/// Syndicate's one-space Limited Rally on card 17 (R 2.3.5, 3.3.1; #556). Limited
+/// Construct holds `syndicate:limited-operation`.
+pub(crate) const SYNDICATE_LIMITED: &str = "syndicate:limited-rally";
 pub(super) const FINISH: &str = "paid-rally:finish";
 pub(crate) const DECLINE_LAUNDER: &str = "paid-rally:decline-launder";
 pub(crate) const LAUNDER_OWN: &str = "paid-rally:launder:own";
@@ -31,8 +39,15 @@ pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
 const PAYMENT: &str = "paid-rally:";
 const HOLDERS: &str = ":holders:";
 pub(super) const COST: u8 = 1;
-/// The status line while Directorio's Limited Rally is open on card 17 (#523).
-pub(crate) const LIMITED_OPERATION_LINE: &str = "Directorio executes Limited Rally";
+/// The status line while a Limited Rally is open on card 17: Directorio's (#523) or
+/// Syndicate's (#556).
+pub(crate) fn limited_status(faction: Faction) -> &'static str {
+    if faction == Faction::Syndicate {
+        "Syndicate executes Limited Rally"
+    } else {
+        "Directorio executes Limited Rally"
+    }
+}
 /// The remedy of a Limited Rally's Finish before its one payment (#523).
 const LIMITED_REMEDY: &str = "Pay for one Rally space";
 
@@ -164,7 +179,14 @@ pub struct PaidRally {
     pub(super) finished: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub pending_exchange: Option<PendingExchange>,
+    /// Profit, where it may accompany this Rally: Syndicate's ordinary Rally on card 17
+    /// (R 2.3.5, 4.1, 4.5.1; #556). `None` for every other Rally.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(super) profit: Option<ProfitState>,
 }
+
+/// Why a Limited Rally offers no Profit (R 2.3.5).
+const NO_LIMITED_ACTIVITY: &str = "A Limited Operation takes no Special Activity.";
 
 impl PaidRally {
     pub(super) fn new(faction: Faction) -> Self {
@@ -175,7 +197,14 @@ impl PaidRally {
             launder_pending: false,
             finished: false,
             pending_exchange: None,
+            profit: None,
         }
+    }
+
+    /// This Rally with Profit open to it, unused.
+    pub(super) fn with_profit(mut self) -> Self {
+        self.profit = Some(ProfitState::Unused);
+        self
     }
 
     fn used(&self, space: &Space) -> bool {
@@ -292,8 +321,18 @@ fn exclusion(space: &Space, faction: Faction) -> Option<&'static str> {
     match (faction, space.support) {
         (Faction::Directorio, -2) => Some("Active Opposition blocks Rally."),
         (Faction::M26, 1) => Some("Passive Support blocks Rally."),
-        (_, 2) => Some("Active Support blocks Rally."),
+        (Faction::M26 | Faction::Directorio, 2) => Some("Active Support blocks Rally."),
         _ => None,
+    }
+}
+
+/// Whether Rally may flip `faction`'s Guerrillas in `space`: where it has a Base, for
+/// Syndicate an open Casino (R 1.4.4, 3.3.1).
+fn may_flip(space: &Space, faction: Faction) -> bool {
+    if faction == Faction::Syndicate {
+        space.casino_count(State::Open) > 0
+    } else {
+        total(&space.pieces, faction, Kind::Base) > 0
     }
 }
 
@@ -798,10 +837,14 @@ impl Game {
         if self.removal.is_some() {
             return self.removal_menu();
         }
+        if self.profit_mode() {
+            return self.profit_choices();
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
         let mut choices = self.paid_rally_choices(rally);
+        choices.extend(self.use_profit_choice());
         if rally.faction == Faction::M26
             && !self.rally_is_limited(rally)
             && rally.pending_exchange.is_none()
@@ -815,6 +858,16 @@ impl Game {
             choices.extend(self.subvert_offer(self.rally_is_limited(rally), |gain| {
                 !self.rally_payment_owed() || balance.saturating_add(gain) >= COST
             }));
+        }
+        if rally.faction == Faction::Syndicate && self.rally_is_limited(rally) {
+            // As Subvert's refusal inside a Limited Rally (R 2.3.5).
+            choices.push(self.offer(
+                PROFIT_USE,
+                "Use Profit",
+                false,
+                "R 2.3.5, 4.1, 4.5.1",
+                NO_LIMITED_ACTIVITY,
+            ));
         }
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
@@ -1047,7 +1100,7 @@ impl Game {
                     );
                 }
             }
-            if bases > 0 {
+            if may_flip(space, faction) {
                 let active = guerrilla_count(space, State::Active, faction);
                 let carried = active_carried_cash(space, faction);
                 let effect = match active {
@@ -1109,9 +1162,13 @@ impl Game {
         choices.push(
             self.offer(
                 "remove",
-                "Remove own pieces",
+                if faction == Faction::Syndicate {
+                    "Manage own pieces"
+                } else {
+                    "Remove own pieces"
+                },
                 !removal_blocked,
-                "R 1.4.1",
+                Game::removal_rule(faction),
                 if removal_blocked {
                     let policy = self.rally_policy(rally);
                     Said::words(if self.rally_is_limited(rally) {
@@ -1123,6 +1180,8 @@ impl Game {
                             "Rally needs 1 {name} Resource for a space before {name} removes pieces ({policy})."
                         )
                     })
+                } else if faction == Faction::Syndicate {
+                    Said::words("Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces.").cites()
                 } else {
                     Said::words(format!(
                         "{name} may return its own pieces to Available Forces during Rally."
@@ -1185,6 +1244,11 @@ impl Game {
             )
         } else if launder_opportunity {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space).".into()
+        } else if self.profit_owes_space() {
+            format!(
+                "Profit needs Rally in at least one space: pay for a space on the map first (R 4.1). {}",
+                construct::RALLY_OWED_POLICY
+            )
         } else if rally.resolutions.is_empty() {
             // Executing nothing in any space is no Operation (#563).
             format!(
@@ -1192,7 +1256,7 @@ impl Game {
                 super::NEEDS_A_SPACE_SOURCE
             )
         } else if let Some(next) = handoff
-            && (self.infiltrated() || self.subverted())
+            && (self.infiltrated() || self.subverted() || self.profit_committed())
         {
             format!(
                 "Record Operation + Special Activity. {} can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5).",
@@ -1235,7 +1299,15 @@ impl Game {
                 Some(CardActionKind::Event(_))
             )
         {
-            if self.subverted() {
+            let syndicate = self
+                .paid_rally
+                .as_ref()
+                .is_some_and(|rally| rally.faction == Faction::Syndicate);
+            if self.profit_committed() {
+                " Records the Operation + Special Activity box, with Profit (local policy, #556)."
+            } else if syndicate {
+                " Records the Operation + Special Activity box, without a Special Activity (local policy, #556)."
+            } else if self.subverted() {
                 " Records the Operation + Special Activity box, with Subvert (local policy, #548)."
             } else {
                 " Records the Operation + Special Activity box, without a Special Activity (local policy, #523)."
@@ -1294,6 +1366,7 @@ impl Game {
     pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
         !self.infiltrated()
             && !self.subverted()
+            && !self.profit_committed()
             && self.launder_opportunity(!rally.resolutions.is_empty())
     }
 
@@ -1342,6 +1415,20 @@ impl Game {
         self.pass_successor(rally.faction)
     }
 
+    /// Whether `rally` can pay for a space now: it holds the cost, and some space it may
+    /// select and has not used takes a Guerrilla from Available Forces or a flip
+    /// (R 3.1, 3.3.1).
+    pub(super) fn rally_space_payable(&self, rally: &PaidRally) -> bool {
+        let faction = rally.faction;
+        let available = total(&self.available, faction, Kind::Guerrilla) > 0;
+        self.resources[faction.index()] >= COST
+            && self.spaces.iter().any(|space| {
+                !rally.used(space)
+                    && exclusion(space, faction).is_none()
+                    && (available || may_flip(space, faction))
+            })
+    }
+
     /// Whether `rally` is a Limited Rally: on card 17, a Rally after the 1st Eligible
     /// faction's Operation, so in just one space and without a Special Activity
     /// (R 2.3.4–5). Read from the card's action record, as its box is.
@@ -1359,7 +1446,7 @@ impl Game {
     }
 
     /// The policy behind the open paid Rally's Back and removal wait.
-    fn rally_policy(&self, rally: &PaidRally) -> &'static str {
+    pub(super) fn rally_policy(&self, rally: &PaidRally) -> &'static str {
         if self.rally_is_limited(rally) {
             LIMITED_POLICY
         } else {
@@ -1376,6 +1463,12 @@ impl Game {
     /// a Limited Rally (R 2.3.5). `None` for any other step.
     pub(super) fn paid_rally_refusal(&self, action: &str) -> Option<String> {
         let rally = self.paid_rally.as_ref().filter(|r| r.payment_open())?;
+        if rally.faction == Faction::Syndicate
+            && self.rally_is_limited(rally)
+            && Self::is_profit_action(action)
+        {
+            return Some(format!("{NO_LIMITED_ACTIVITY} (R 2.3.5)"));
+        }
         (payment(action).is_some() && self.limited_rally_paid(rally) && rally.pending_exchange.is_none())
             .then(|| {
                 format!(
@@ -1961,7 +2054,7 @@ impl Game {
         } else if action == DECLINE_LAUNDER {
             notes.push(self.paid_rally_decline_note());
         } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
-            && action.starts_with("remove:")
+            && (action.starts_with("remove:") || action.starts_with("close-casino:"))
         {
             notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.");
             notes.extend(self.holder_return_notes(action));
@@ -2032,6 +2125,9 @@ pub(crate) const CAMAGUEY_RALLY_ACTIONS: &[&str] = &[
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    mod syndicate_rally;
+
     const CAMAGUEY: &str = "camaguey-province";
     const FACTION: Faction = Faction::Directorio;
 

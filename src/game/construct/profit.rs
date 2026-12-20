@@ -1,5 +1,6 @@
-//! Syndicate's Profit with Construct on card 20 (R 4.1, 4.5.1–4.5.2). "Use Profit" opens
-//! Profit mode, which pauses Construct. Profit takes one side or the other: Place Cash
+//! Syndicate's Profit with Construct (cards 17 and 20) or Rally (card 17) (R 4.1,
+//! 4.5.1–4.5.2). The open Operation carries its state. "Use Profit" opens Profit mode,
+//! which pauses that Operation. Profit takes one side or the other: Place Cash
 //! puts one Cash under a chosen holder in each of one or two spaces with an open Casino;
 //! Close closes chosen open Casinos and removes chosen Syndicate Cash for +3 Resources
 //! each, to at most 49. Syndicate selects, then commits the whole selection at one
@@ -44,12 +45,14 @@ const CLOSE_GAIN: u8 = 3;
 /// (4.5.1).
 const PROFIT_RULE: &str = "R 4.1, 4.5.1";
 pub(in crate::game) const OWED_POLICY: &str = "Profit is committed, so Construct must still pay for a space: keep a legal space and 5 Resources (local policy).";
+/// The same policy for a Rally, whose space costs 1 Resource (#556).
+pub(in crate::game) const RALLY_OWED_POLICY: &str = "Profit is committed, so Rally must still pay for a space: keep a space it can Rally in and 1 Resource (local policy, #556).";
+/// Why Profit cannot commit before Rally has paid for a space (#556).
+const RALLY_EARLY_REFUSAL: &str = "Profit needs Rally in at least one space (R 4.1), and no space could be paid after it. Before Rally's first payment, Profit commits only while a space it can Rally in and 1 Resource remain for it (local policy, #556).";
 /// Why Profit cannot commit before Construct has paid for a space.
 const EARLY_REFUSAL: &str = "Profit needs Construct in at least one space (R 4.1), and no space could be paid after it. Before Construct's first payment, Profit commits only while a legal space and 5 Resources remain for it (local policy).";
 /// The last ON COMMIT item of Profit's commit: the Special Activity is then used.
 const USED: &str = "Profit is then used for this action (R 4.1, 4.5.1)";
-/// The rule note of a Profit committed before Construct's first payment.
-const OWED: &str = "Construct must then pay for a space before Finish (R 4.1).";
 /// What Profit mode says while nothing is selected on `side`.
 fn unselected(side: ProfitSide) -> &'static str {
     match side {
@@ -96,8 +99,8 @@ impl ProfitSide {
     }
 }
 
-/// Profit in a Construct with Profit (R 4.1): unused, selecting in Profit mode, which
-/// pauses Construct, or committed at its one moment.
+/// Profit in the Operation it may accompany (R 4.1): unused, selecting in Profit mode,
+/// which pauses the Operation, or committed at its one moment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProfitState {
     Unused,
@@ -569,7 +572,18 @@ fn spaces(count: usize) -> String {
 }
 
 impl Game {
+    /// Syndicate's paid Rally that Profit may accompany (#556), open or finished.
+    fn profit_rally(&self) -> Option<&PaidRally> {
+        self.paid_rally
+            .as_ref()
+            .filter(|rally| rally.profit.is_some())
+    }
+
+    /// Profit's state in the Operation that carries it: Rally or Construct.
     fn profit(&self) -> Option<&ProfitState> {
+        if let Some(rally) = self.profit_rally() {
+            return rally.profit.as_ref();
+        }
         match &self.construct.as_ref()?.special {
             Special::Profit(state) => Some(state),
             Special::None => None,
@@ -577,22 +591,64 @@ impl Game {
     }
 
     fn profit_mut(&mut self) -> Option<&mut ProfitState> {
+        if self.profit_rally().is_some() {
+            return self.paid_rally.as_mut()?.profit.as_mut();
+        }
         match &mut self.construct.as_mut()?.special {
             Special::Profit(state) => Some(state),
             Special::None => None,
         }
     }
 
+    /// Whether the Operation that carries Profit is still open.
+    fn profit_operation_open(&self) -> bool {
+        self.profit_rally()
+            .map_or_else(|| self.construct_is_open(), PaidRally::payment_open)
+    }
+
+    /// The name of the Operation that carries Profit.
+    fn profit_operation(&self) -> &'static str {
+        if self.profit_rally().is_some() {
+            "Rally"
+        } else {
+            "Construct"
+        }
+    }
+
+    /// Whether the Operation that carries Profit has paid for no space yet.
+    fn profit_before_payment(&self) -> bool {
+        self.profit_rally().map_or_else(
+            || self.construct_paid().is_empty(),
+            |rally| rally.resolutions.is_empty(),
+        )
+    }
+
+    /// Whether the Operation that carries Profit can pay for a space now.
+    fn profit_space_payable(&self) -> bool {
+        self.profit_rally().map_or_else(
+            || self.can_afford_construct_payment(self.construct_balance()),
+            |rally| self.rally_space_payable(rally),
+        )
+    }
+
+    /// The rule note of a Profit committed before its Operation's first payment.
+    fn profit_owed_note(&self) -> String {
+        format!(
+            "{} must then pay for a space before Finish (R 4.1).",
+            self.profit_operation()
+        )
+    }
+
     /// The selection in Profit mode.
     fn profit_selection(&self) -> Option<&Selection> {
         match self.profit()? {
-            ProfitState::Selecting(selection) if self.construct_is_open() => Some(selection),
+            ProfitState::Selecting(selection) if self.profit_operation_open() => Some(selection),
             _ => None,
         }
     }
 
     fn profit_selection_mut(&mut self) -> Option<&mut Selection> {
-        if !self.construct_is_open() {
+        if !self.profit_operation_open() {
             return None;
         }
         match self.profit_mut()? {
@@ -609,9 +665,10 @@ impl Game {
         matches!(self.profit(), Some(ProfitState::Committed(_)))
     }
 
-    /// Whether a committed Profit still waits for Construct's first paid space (R 4.1).
+    /// Whether a committed Profit still waits for its Operation's first paid space
+    /// (R 4.1).
     pub(in crate::game) fn profit_owes_space(&self) -> bool {
-        self.construct_is_open() && self.profit_committed() && self.construct_paid().is_empty()
+        self.profit_operation_open() && self.profit_committed() && self.profit_before_payment()
     }
 
     pub(in crate::game) fn construct_profit_choice(&self) -> Choice {
@@ -680,16 +737,21 @@ impl Game {
         after
     }
 
-    /// Why a Profit committed now could leave Construct with no payable space, while
-    /// none is paid (R 4.1; local policy), or `None`.
+    /// Why a Profit committed now could leave its Operation with no payable space,
+    /// while none is paid (R 4.1; local policy), or `None`.
     fn early_refusal(&self, after: &Game) -> Option<String> {
-        (self.construct_paid().is_empty()
-            && !after.can_afford_construct_payment(after.construct_balance()))
-        .then(|| EARLY_REFUSAL.to_owned())
+        (self.profit_before_payment() && !after.profit_space_payable()).then(|| {
+            if self.profit_rally().is_some() {
+                RALLY_EARLY_REFUSAL
+            } else {
+                EARLY_REFUSAL
+            }
+            .to_owned()
+        })
     }
 
-    /// Whether `side` can lead to a commit now: it has an item, and, before
-    /// Construct's first payment, a space can still be paid after some selection of it.
+    /// Whether `side` can lead to a commit now: it has an item, and, before the
+    /// Operation's first payment, a space can still be paid after some selection of it.
     fn side_refusal(&self, side: ProfitSide) -> Option<String> {
         match side {
             ProfitSide::Place => {
@@ -732,7 +794,7 @@ impl Game {
     }
 
     pub(crate) fn profit_view(&self) -> Option<ProfitView> {
-        // Kept once Construct finishes, so the card's result can state the Profit.
+        // Kept once the Operation finishes, so the card's result can state the Profit.
         let state = self.profit()?;
         let mode = self.profit_mode();
         let selection = match state {
@@ -814,9 +876,9 @@ impl Game {
         })
     }
 
-    /// "Use Profit", while Construct with Profit is open and Profit is unused.
-    pub(super) fn use_profit_choice(&self) -> Option<Choice> {
-        if !matches!(self.profit(), Some(ProfitState::Unused)) || !self.construct_is_open() {
+    /// "Use Profit", while the Operation that carries Profit is open and Profit is unused.
+    pub(in crate::game) fn use_profit_choice(&self) -> Option<Choice> {
+        if !matches!(self.profit(), Some(ProfitState::Unused)) || !self.profit_operation_open() {
             return None;
         }
         let place = self.side_refusal(ProfitSide::Place);
@@ -839,7 +901,8 @@ impl Game {
             PROFIT_RULE,
             refusal.map_or_else(|| {
                 Said::words(format!(
-                    "Open Profit mode: Construct pauses while Syndicate chooses on the map, then resumes. {}; {}. Profit takes one side or the other.",
+                    "Open Profit mode: {} pauses while Syndicate chooses on the map, then resumes. {}; {}. Profit takes one side or the other.",
+                    self.profit_operation(),
                     self.side_label(ProfitSide::Place),
                     self.side_label(ProfitSide::Close)
                 ))
@@ -907,7 +970,7 @@ impl Game {
 
     /// Profit mode's choices: the mode switch, the current side's rows on the map and
     /// its selection, the commit and the way out.
-    pub(super) fn profit_choices(&self) -> Vec<Choice> {
+    pub(in crate::game) fn profit_choices(&self) -> Vec<Choice> {
         let Some(selection) = self.profit_selection() else {
             return vec![];
         };
@@ -985,7 +1048,10 @@ impl Game {
             "Leave Profit mode · nothing done",
             true,
             PROFIT_RULE,
-            "Return to Construct with nothing placed or closed. Profit stays unused.",
+            format!(
+                "Return to {} with nothing placed or closed. Profit stays unused.",
+                self.profit_operation()
+            ),
         ));
         choices
     }
@@ -1033,15 +1099,14 @@ impl Game {
         };
         let Some(refusal) = refusal else {
             // What the commit does, one effect per item, then that Profit is used; a
-            // commit before Construct's first payment notes what it still owes.
+            // commit before the Operation's first payment notes what it still owes.
             // The items are the preview's ON COMMIT list (`Game::profit_commit_items`).
             let items = self.selection_items(selection);
             let effects: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
             let explanation = format!("At once: {}. {USED}.", effects.join("; "));
             let notes: Vec<String> = self
-                .construct_paid()
-                .is_empty()
-                .then(|| OWED.to_owned())
+                .profit_before_payment()
+                .then(|| self.profit_owed_note())
                 .into_iter()
                 .collect();
             let mut choice = self.offer(
@@ -1073,7 +1138,7 @@ impl Game {
 
     /// The fewest further Close items with which Profit's commit is available, or
     /// `None` when no choice of the remaining items makes it so. Each item adds 3
-    /// (R 4.5.1); before Construct's first payment a space must stay payable after the
+    /// (R 4.5.1); before the Operation's first payment a space must stay payable after the
     /// Close (local policy).
     fn close_items_needed(&self, chosen: &[CloseItem]) -> Option<usize> {
         let rest: Vec<CloseItem> = self
@@ -1294,14 +1359,14 @@ impl Game {
         }
     }
 
-    pub(super) fn apply_profit(&mut self, action: &str) -> Result<(), String> {
+    pub(in crate::game) fn apply_profit(&mut self, action: &str) -> Result<(), String> {
         match action {
             USE => {
                 if self.use_profit_choice().is_none_or(|c| !c.supported) {
                     return Err("Profit cannot be used now.".into());
                 }
                 let side = self.first_side();
-                *self.profit_mut().expect("Construct with Profit") =
+                *self.profit_mut().expect("An Operation with Profit") =
                     ProfitState::Selecting(Selection::new(side));
             }
             LEAVE => {
@@ -1321,7 +1386,10 @@ impl Game {
                 self.apply_selection(&selection);
                 *self.profit_mut().expect("Profit mode is open") =
                     ProfitState::Committed(selection);
-                self.mark_construct_side_effect();
+                match &mut self.paid_rally {
+                    Some(rally) if rally.profit.is_some() => rally.committed_side_effect = true,
+                    _ => self.mark_construct_side_effect(),
+                }
             }
             _ if let Some(side) = action.strip_prefix(SIDE) => {
                 let side = ProfitSide::ALL
@@ -1395,7 +1463,8 @@ impl Game {
     }
 
     /// The committed Profit's notes: each item, its owner or gain, the cap, the Cash
-    /// left Available, and whether Construct still owes a space (R 4.1, 4.5.1–4.5.2).
+    /// left Available, and whether the Operation still owes a space (R 4.1,
+    /// 4.5.1–4.5.2).
     pub(in crate::game) fn profit_notes(&self, after: &Game) -> Vec<String> {
         let Some(selection) = self.profit_selection() else {
             return vec![];
@@ -1422,13 +1491,13 @@ impl Game {
             notes.push(format!("{}.", self.available_change(after)));
         }
         if after.profit_owes_space() {
-            notes.push("Construct must then pay for a space before Finish (R 4.1).".into());
+            notes.push(self.profit_owed_note());
         }
         notes
     }
 
     /// Whether `action` is one of Profit's decisions.
-    pub(super) fn is_profit_action(action: &str) -> bool {
+    pub(in crate::game) fn is_profit_action(action: &str) -> bool {
         matches!(action, USE | LEAVE | COMMIT)
             || [PLACE, UNSELECT, CLOSE, SIDE]
                 .iter()
@@ -1441,10 +1510,10 @@ impl Game {
             Some(Selection::Close(items)) => {
                 let here = close_items(space);
                 if here.is_empty() {
-                    return "No open Casino or Syndicate Cash (R 4.5.1)".into();
+                    return "Nothing to close here (R 4.5.1)".into();
                 }
                 let chosen = items.iter().filter(|i| i.space == space.id).count();
-                format!("Close for +3 each: {} here, {chosen} selected", here.len())
+                format!("+3 each: {} here, {chosen} selected", here.len())
             }
             selection => {
                 let placements = selection.map_or(&[][..], Selection::placements);
@@ -1797,10 +1866,11 @@ mod tests {
             USED,
         ];
         assert_eq!(texts(&commit_items(&game)), items);
-        assert_eq!(commit.rule_notes, [OWED]);
+        let owed = "Construct must then pay for a space before Finish (R 4.1).";
+        assert_eq!(commit.rule_notes, [owed]);
         assert_eq!(
             commit.explanation,
-            format!("At once: {}. {USED}. {OWED}", items[..3].join("; "))
+            format!("At once: {}. {USED}. {owed}", items[..3].join("; "))
         );
         assert_eq!(game.cash_available(), 4);
         ok(&mut game, COMMIT);

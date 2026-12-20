@@ -1850,9 +1850,14 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         };
         return PanelText::instructed("attack instruction", instruction);
     }
+    // Syndicate executes its own Rally on card 17 (#556), or a Construct that follows
+    // another faction's recorded Rally, which keeps its own lines below. Profit mode
+    // pauses either one.
+    let profit_mode = view.profit.as_ref().is_some_and(|profit| profit.mode);
     if let Some(rally) = shown_rally(view)
-        && view.executing != Some(Faction::Syndicate)
+        && (view.executing != Some(Faction::Syndicate) || rally.faction == Faction::Syndicate)
         && !view.construct_launder_pending
+        && !profit_mode
     {
         if view.current_card == 22 && view.finished {
             let mut text = PanelText::uninstructed();
@@ -1914,7 +1919,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 .any(|choice| choice.site.is_some() && choice.supported)
             {
                 "Choose a space on the map or finish Rally.".into()
-            } else if view.operation == crate::game::paid_rally::LIMITED_OPERATION_LINE
+            } else if view.operation == crate::game::paid_rally::limited_status(rally.faction)
                 && !rally.resolutions.is_empty()
             {
                 "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
@@ -1926,24 +1931,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         } else {
             PanelText::uninstructed()
         };
-        text.done(rally.resolutions.iter().flat_map(|step| {
-            let space = view
-                .spaces
-                .iter()
-                .find(|space| space.id == step.space)
-                .expect("A committed Rally uses a map space");
-            let mut items = vec![(
-                format!("rally-record:{}", step.space),
-                step.paid_done(&space.name).text,
-            )];
-            for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
-                items.push((
-                    format!("rally-cash:{}:{}", step.space, idx + 1),
-                    cash_item.text,
-                ));
-            }
-            items
-        }));
+        text.done(rally_done(view, rally));
         // A paid space whose Rally moved nothing, or a flip that carried Cash, is a rule note.
         text.notes(rally.resolutions.iter().filter_map(|step| {
             let space = view.spaces.iter().find(|space| space.id == step.space)?;
@@ -2148,7 +2136,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (!view.syndicate_constructs() && !view.construct_launder_pending)
+    if (!view.syndicate_constructs() && !view.construct_launder_pending && !profit_mode)
         || view.transfer.is_some()
         || view.removal.is_some()
     {
@@ -2165,7 +2153,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     let profit = view.profit.as_ref();
     let paid = construct_paid(view);
     if let Some(profit) = profit.filter(|profit| profit.mode) {
-        // Profit mode (B+, #346, #347) as D's lists (#358): Construct is paused; the
+        // Profit mode (B+, #346, #347) as D's lists (#358): its Operation is paused; the
         // paid spaces under DONE, what the selection would do under ON COMMIT, then
         // the rule notes; the rows hold the switch, the selection and one commit.
         let side = match profit.side {
@@ -2177,6 +2165,9 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             format!("Profit mode · choose on the map · {side}"),
         );
         text.done(paid);
+        if let Some(rally) = shown_rally(view).filter(|r| r.faction == Faction::Syndicate) {
+            text.done(rally_done(view, rally));
+        }
         // What the selection would do is the Profit commit's own list, whole (the
         // final review's S2): its outcome, then that Profit is then used.
         if let Some(commit) = view.choices.iter().find(|c| c.action() == PROFIT_COMMIT) {
@@ -2185,7 +2176,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         if let Some(unselected) = &profit.unselected {
             text.note("profit-unselected", unselected);
         }
-        text.note("profit-sides", PROFIT_SIDES);
+        text.note("profit-sides", &profit_sides(view));
         return text;
     }
     let mut text = PanelText::instructed(
@@ -2256,11 +2247,65 @@ pub(super) fn profit_done(view: &Observation) -> impl Iterator<Item = (String, S
     })
 }
 
-/// Profit mode's statement of its two sides and of Construct's pause (frame "B+ Profit
-/// mode merged").
 /// The Profit commit's action (`profit:commit`).
 const PROFIT_COMMIT: &str = "profit:commit";
-const PROFIT_SIDES: &str = "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done.";
+
+/// Profit mode's statement of its two sides and of its Operation's pause (frame "B+
+/// Profit mode merged").
+fn profit_sides(view: &Observation) -> String {
+    format!(
+        "Profit takes one side or the other, not both (R 4.5.1). {} resumes when Profit is done.",
+        super::transfer::activity(view)
+    )
+}
+
+/// What a paid Rally has done, in the order paid: each space, then its Cash moves. In
+/// Syndicate's Rally the committed Profit's items follow (#556), as Construct lists them.
+pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(String, String)> {
+    let mut items = vec![];
+    for step in &rally.resolutions {
+        let space = view
+            .spaces
+            .iter()
+            .find(|space| space.id == step.space)
+            .expect("A committed Rally uses a map space");
+        items.push((
+            format!("rally-record:{}", step.space),
+            step.paid_done(&space.name).text,
+        ));
+        for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
+            items.push((
+                format!("rally-cash:{}:{}", step.space, idx + 1),
+                cash_item.text,
+            ));
+        }
+    }
+    if rally.faction == Faction::Syndicate {
+        items.extend(profit_done(view));
+    }
+    items
+}
+
+/// The status pill of one of Profit's refused rows, or `None` for another row.
+fn profit_pill(view: &Observation, act: &str) -> Option<&'static str> {
+    match act {
+        PROFIT_COMMIT => Some("CHOOSE FIRST"),
+        "profit" => Some("UNAVAILABLE"),
+        _ => {
+            crate::ProfitSide::ALL
+                .iter()
+                .find(|side| side.action() == act)?;
+            let current = view.profit.as_ref().and_then(|p| p.side);
+            Some(
+                if current.map(crate::ProfitSide::action).as_deref() == Some(act) {
+                    "CHOSEN"
+                } else {
+                    "UNAVAILABLE"
+                },
+            )
+        }
+    }
+}
 
 /// The rows follow the column of D's lists after [`fig::ROWS_GAP`] (16 reference px,
 /// spec #353), or start in its place when the panel draws no column.
@@ -2669,11 +2714,25 @@ pub(super) fn panel_subtitle(
             return format!("{} decides the Resource transfer", giver.name());
         }
         if view.removal.is_some() {
-            return format!("Choose a {} piece to remove.", faction.name());
+            return if faction == Faction::Syndicate {
+                "Select a Syndicate piece on the map.\nChoose Done to return to Rally.".into()
+            } else {
+                format!("Choose a {} piece to remove.", faction.name())
+            };
         }
         let detail = if view.current_card == 17 && faction == Faction::M26 {
             if view.special_activity.as_deref() == Some("Infiltrate") {
                 "Infiltrate used"
+            } else {
+                "1 Resource per Rally space"
+            }
+        } else if let Some(profit) = view
+            .profit
+            .as_ref()
+            .filter(|_| faction == Faction::Syndicate)
+        {
+            if profit.committed {
+                "Profit used"
             } else {
                 "1 Resource per Rally space"
             }
@@ -3350,19 +3409,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
     } else if view.current_card == 20 {
         let status = match act {
             "end-construct" => "PAY FIRST",
-            "profit:commit" => "CHOOSE FIRST",
-            "profit" => "UNAVAILABLE",
-            _ if crate::ProfitSide::ALL
-                .iter()
-                .any(|side| side.action() == act) =>
-            {
-                let current = view.profit.as_ref().and_then(|p| p.side);
-                if current.map(crate::ProfitSide::action).as_deref() == Some(act) {
-                    "CHOSEN"
-                } else {
-                    "UNAVAILABLE"
-                }
-            }
+            _ if let Some(pill) = profit_pill(view, act) => pill,
             _ if choice.accompanies.is_some() => "CONDITIONAL",
             _ => "INSPECT",
         };
@@ -3436,7 +3483,7 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         {
             special_activity_disabled_pill(choice)
         } else {
-            (!choice.supported).then_some("INSPECT")
+            (!choice.supported).then(|| profit_pill(view, act).unwrap_or("INSPECT"))
         };
         (label, status)
     } else if view.current_card == 17 && (view.attack.is_some() || shown_rally(view).is_some()) {
@@ -3536,7 +3583,7 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
 /// Living Rules Operation name and optional fixed Limited-vs-ordinary expectation
 /// (R 2.3.4–2.3.5, 3.2.1–3.2.4, 3.3.1–3.3.5; #649).
 #[cfg(test)]
-pub(super) const NAMED_OPERATION_SPECS: [(&str, &str, Option<bool>); 18] = [
+pub(super) const NAMED_OPERATION_SPECS: [(&str, &str, Option<bool>); 19] = [
     ("government:train", "Train", None),
     ("government:garrison", "Garrison", None),
     ("government:sweep", "Sweep", None),
@@ -3551,6 +3598,7 @@ pub(super) const NAMED_OPERATION_SPECS: [(&str, &str, Option<bool>); 18] = [
     ("directorio:attack", "Attack", None),
     ("directorio:terror", "Terror", None),
     ("syndicate:rally", "Rally", None),
+    ("syndicate:limited-rally", "Rally", Some(true)),
     ("syndicate:march", "March", None),
     ("syndicate:terror", "Terror", None),
     ("syndicate:construct", "Construct", Some(false)),
@@ -6391,7 +6439,7 @@ mod tests {
                 (
                     "profit-sides".to_owned(),
                     LineKind::RuleNote,
-                    PROFIT_SIDES.to_owned()
+                    "Profit takes one side or the other, not both (R 4.5.1). Construct resumes when Profit is done.".to_owned()
                 ),
             ]
         );
@@ -7618,6 +7666,70 @@ mod tests {
             assert!(!button.enabled, "{action} should stay disabled");
             assert_eq!(button.label, "Inspection only", "{action}");
         }
+    }
+
+    /// Syndicate's Rally on card 17 (#556): the panel lists each paid space under DONE,
+    /// Profit mode says that Rally resumes, and the committed Profit follows the spaces.
+    /// No line or subtitle names Construct.
+    #[test]
+    fn syndicate_card_17_rally_panel_lists_its_spaces_and_profit() {
+        let mut game = Game::opening_with_seed(5);
+        let mut play = |actions: &[&str]| {
+            for action in actions {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            game.observe()
+        };
+        let done = |view: &Observation| -> Vec<(String, String)> {
+            panel_lines(view)
+                .lists
+                .iter()
+                .filter(|l| l.kind == LineKind::DoneResult)
+                .flat_map(|l| &l.items)
+                .map(|l| (l.name.clone(), l.words.replace('\n', " ")))
+                .collect()
+        };
+        let silent_on_construct = |view: &Observation| {
+            let text = panel_lines(view);
+            let words = text
+                .lines
+                .iter()
+                .chain(text.lists.iter().flat_map(|l| &l.items))
+                .map(|l| l.words.clone())
+                .chain([panel_subtitle(view, Faction::Syndicate, false, false)])
+                .collect::<Vec<_>>()
+                .join(" | ");
+            assert!(!words.contains("Construct"), "{words}");
+            words
+        };
+
+        let open = play(&[
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+        ]);
+        assert!(done(&open).is_empty());
+        silent_on_construct(&open);
+        let paid = play(&["paid-rally:la-habana:place:1"]);
+        let spaces = done(&paid);
+        assert_eq!(spaces.len(), 1);
+        assert_eq!(spaces[0].0, "rally-record:la-habana");
+        assert!(spaces[0].1.starts_with("La Habana · paid 1 Resource"));
+
+        let mode = play(&["profit"]);
+        assert_eq!(done(&mode), spaces);
+        assert!(silent_on_construct(&mode).contains("Rally resumes when Profit is done."));
+        let committed = play(&[
+            "profit:place:la-habana:syndicate:underground",
+            "profit:commit",
+        ]);
+        let names: Vec<_> = done(&committed).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["rally-record:la-habana", "profit-record"]);
+        assert!(silent_on_construct(&committed).contains("Profit used"));
+        let managing = play(&["remove"]);
+        silent_on_construct(&managing);
     }
 
     #[test]

@@ -83,7 +83,11 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
 fn option_matches_action(option: &Choice, action: &str) -> bool {
     option.action().rsplit(':').next() == Some(action)
         || (action == "construct" && option.action() == construct::LIMITED)
-        || (action == "rally" && option.action() == paid_rally::LIMITED)
+        || (action == "rally"
+            && matches!(
+                option.action(),
+                paid_rally::LIMITED | paid_rally::SYNDICATE_LIMITED
+            ))
         || (action == "profit" && option.action() == construct::CONSTRUCT_PROFIT)
 }
 

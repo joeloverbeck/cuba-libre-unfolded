@@ -56,6 +56,10 @@ fn record_item(record: SequenceBox) -> ResultItem {
     ResultItem::new(format!("Records {} ({})", record.name(), record.rule()))
 }
 
+/// Syndicate's Rally as 2nd Eligible after the Event on card 17 (#556): the same box
+/// policy as [`CARD_17_RALLY_BOX`].
+pub const CARD_17_SYNDICATE_RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit (local policy, #556; R 2.3.4).";
+
 /// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
 /// box policy, extended by spec #521 with no owner ruling.
 pub const CARD_17_RALLY_BOX: &str = "Directorio's Rally after the Event takes the Operation + Special Activity box, without a Special Activity (local policy, #523; R 2.3.4).";

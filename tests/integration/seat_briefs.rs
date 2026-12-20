@@ -481,7 +481,13 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
     (
         Syndicate,
         [
-            ("Rally", "R 3.3.1", NOT),
+            (
+                "Rally",
+                "R 3.3.1",
+                // Card 17 (#556): after three Passes, after the 1st Eligible's Event, and as
+                // a Limited Rally after its Operation.
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation",
+            ),
             ("March", "R 3.3.2", NOT),
             ("Terror", "R 3.3.4", NOT),
             (
@@ -625,7 +631,10 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         profit if profit == "profit" || profit.starts_with("profit:") => {
             vec![(choice.owner, "Profit")]
         }
-        "directorio:rally" | "directorio:limited-operation" => vec![(choice.owner, "Rally")],
+        "directorio:rally"
+        | "directorio:limited-operation"
+        | "syndicate:rally"
+        | "syndicate:limited-rally" => vec![(choice.owner, "Rally")],
         "directorio:terror" => vec![(choice.owner, "Terror")],
         terror if terror.starts_with("directorio:terror:") => vec![(Faction::Directorio, "Terror")],
         "march" | "directorio:march" => vec![(choice.owner, "March")],

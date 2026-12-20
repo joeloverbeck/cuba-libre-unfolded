@@ -406,6 +406,17 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             activity.name(),
             first.faction.name()
         ),
+        // Syndicate acts last, so its 1st Eligible Operation opens no 2nd Eligible turn
+        // (#525, #556).
+        kind if earlier_non_pass.is_none()
+            && next_in_order.is_none()
+            && let Some(operation) = kind.operation_label() =>
+        {
+            format!(
+                "{} executed {operation} as the last Eligible faction. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
+                action.faction.name()
+            )
+        }
         kind if let Some(
             activity @ (SpecialActivity::Kidnap
             | SpecialActivity::Ambush

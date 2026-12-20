@@ -2134,6 +2134,12 @@ mod reader {
         ("march", "origin"),
         ("march", "quantity"),
         ("march", "undo"),
+        ("profit", ""),
+        ("profit", "close"),
+        ("profit", "leave"),
+        ("profit", "place"),
+        ("profit", "side"),
+        ("profit", "unselect"),
         ("remove", ""),
         ("reopen", ""),
         ("reprisal", ""),
@@ -2144,6 +2150,8 @@ mod reader {
         ("syndicate", "construct"),
         ("syndicate", "construct-profit"),
         ("syndicate", "limited-operation"),
+        ("syndicate", "limited-rally"),
+        ("syndicate", "rally"),
         ("terror", ""),
         ("transfer", ""),
         ("transport", ""),
@@ -2785,7 +2793,8 @@ mod reader {
                     ("paid-rally", _) if parts[1] == "finish" => {}
                     ("paid-rally", _) => {
                         // The open Rally's faction: 26July's or Directorio's on card
-                        // 17 (#523), 26July's on card 22, Directorio's on 19 and 21.
+                        // 17 (#523) or Syndicate's there (#556), 26July's on card 22,
+                        // Directorio's on 19 and 21.
                         let faction = seen
                             .paid_rally
                             .as_ref()
@@ -3124,13 +3133,15 @@ mod reader {
                     })
                     .filter(|a| !a.is_empty()),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
-                // #525: card 17's Construct is Limited when opened from the Limited
-                // Operation option, after the 1st Eligible's Operation.
+                // #525, #556: card 17's Construct or Rally is Limited when opened from its
+                // Limited Operation option, after the 1st Eligible's Operation.
                 Faction::Syndicate if card == 17 => played.decisions[since..upto]
                     .iter()
                     .rev()
                     .find_map(|(_, a)| match a.as_str() {
                         "syndicate:limited-operation" => Some("Limited Construct"),
+                        "syndicate:limited-rally" => Some("Limited Rally"),
+                        "syndicate:rally" => Some("Rally"),
                         "syndicate:construct" | "syndicate:construct-profit" => Some("Construct"),
                         "back-to-choice" => Some(""),
                         _ => None,

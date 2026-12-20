@@ -342,7 +342,16 @@ Not examined: the native regressions themselves and the owner's saves.
 
 Not examined on card 17: other transfer amounts between 1 and 14, the unshaded Event's routes (where Construct with Profit is only offered and finished with Profit unused, `card_17_construct::construct_with_profit_finishes_with_profit_unused_after_the_unshaded_event`), Syndicate giving Resources away during its own 1st Eligible Construct before Profit, Syndicate's own Voluntary removal before Profit, and the transfer and own-piece management narrowings after an early Profit, which no card-17 test plays.
 
-**Decided:** [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) specifies only that a committed Profit refuses Finish until Construct has paid for a space. The agent that implemented #346 adopted the commit guard and the transfer and management limits. Spec #343's review-fix agent recorded the recheck. For the Close side (#347), spec #343's orchestrator directed that the guard be judged after the Profit's own effect.
+**Rally on card 17 ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)):** the same policy applies to Syndicate's Rally with Profit, as 1st Eligible or as 2nd Eligible after the 1st Eligible's Event, at Rally's cost of 1 Resource per City or Province (R 3.3.1). Before Rally's first paid space, Profit commits only if a legal Rally space can still be paid after the Profit's own effect. Until a space is paid, **Finish Rally** is refused, Syndicate's outgoing transfers must leave 1 Resource, and its own-piece management may not remove the last Rally space it can pay for. A Limited Rally takes no Profit (R 2.3.5).
+
+Rechecked for Rally (`EVID-9`). Examined:
+- **1st Eligible at 15 Resources** after three Passes: Place Cash before any payment is accepted and played under a Government Police cube in Havana. Finish is then refused, a transfer may give at most 14, and the paid Havana space settles the debt (`card_17_syndicate_rally::cash_placed_before_rally_belongs_to_government_and_leaves_a_space_owed`).
+- **Challenge set, at 1 and at 0 Resources** after Syndicate gave the rest away: at 1, Place Cash is accepted. At 0 the policy refuses Place Cash before Rally, which the rules allow, and accepts a Close, whose +3 pays for a space (`card_17_syndicate_rally::profit_before_rally_commits_only_while_one_resource_remains_for_a_space`).
+- **Own-piece management** with no Guerrilla Available and one open Casino left, a rule fixture: closing that Casino is refused, since it would leave no space to pay for (`syndicate_rally::the_last_open_casino_stays_open_until_rally_pays_when_no_guerrilla_is_available`).
+
+Early Profit survives at every examined position with at least 1 Resource. Not examined: other transfer amounts, and early Profit after the 1st Eligible's Event, where no test commits it before the first payment.
+
+**Decided:** [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) specifies only that a committed Profit refuses Finish until Construct has paid for a space. The agent that implemented #346 adopted the commit guard and the transfer and management limits. Spec #343's review-fix agent recorded the recheck. For the Close side (#347), spec #343's orchestrator directed that the guard be judged after the Profit's own effect. The owner approved the extension to Rally on 2026-12-20 ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)).
 
 ### The Twelve with no Guerrilla on the map
 
@@ -412,7 +421,7 @@ The agents implementing #346 and #347 adopted these two while implementing spec 
 
 On card 17 (*Alberto Bayo*), an Operation as 2nd Eligible after the 1st Eligible's Event is recorded in the same box, without a Special Activity or with Directorio's Subvert ([#548](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/548)) or Government's Transport ([#553](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/553)). Government's Train ([#550](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/550)), Garrison ([#551](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/551)), Sweep ([#552](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/552)), and Assault ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)), as well as Directorio's Rally ([#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523)), take it.
 
-Syndicate's Construct after the 1st Eligible's Event is recorded there with or without Profit, as on card 20 ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)). A 1st Eligible Construct on card 17 is not this case: it records Operation + Special Activity once Profit is committed, and Operation Only otherwise (R 2.3.4). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
+Syndicate's Construct ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)) or Rally ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)) after the 1st Eligible's Event is recorded there with or without Profit, as Construct is on card 20. A 1st Eligible Construct or Rally on card 17 is not this case: it records Operation + Special Activity once Profit is committed, and Operation Only otherwise (R 2.3.4). The Sequence of Play projection (`Sequence::operation_without_activity`) applies it.
 
 Cards 19 and 21 differ. There Directorio's ordinary Rally as 2nd Eligible after the 1st Eligible's Event records Operation Only, with the box not shown. Those cards keep their existing supported text.
 
@@ -428,7 +437,9 @@ Cards 19 and 21 differ. There Directorio's ordinary Rally as 2nd Eligible after 
 
 Spec #521 extends it to Syndicate's Construct with Profit on card 17. Rechecked there for [#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525): with the Close side chosen and nothing selected, the commit is not offered as supported, while a Close of La Habana's Casino commits (`card_17_construct::a_1st_eligible_profit_close_before_construct_loses_la_habana_and_needs_a_space`), and so does a Close of all three open Casinos at 0 and 4 Resources (`card_17_construct::profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_space`). The excluded empty Close stays dominated on card 17 as on card 20: it changes neither the map nor Resources and spends Profit, so no instance survives in which a player gains by it.
 
-**Decided:** the agent implementing [#347](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/347) adopted it; spec #343's final review asked that it be recorded. No owner ruling on it is recorded.
+It applies to Syndicate's Rally with Profit on card 17 too ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)). Rechecked there (`EVID-9`): a Close of two Casinos commits (`card_17_syndicate_rally::closing_two_casinos_during_rally_gains_six_and_ends_their_flips`), an empty one is refused (`syndicate_rally::an_empty_close_during_rally_is_refused`), and it is dominated for the same reason.
+
+**Decided:** the agent implementing [#347](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/347) adopted it; spec #343's final review asked that it be recorded. The owner approved the extension to Rally on 2026-12-20 ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)). No owner ruling on Construct's is recorded.
 
 ### Committing a voluntary removal before 26July pays for Attack on Alberto Bayo
 

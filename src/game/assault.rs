@@ -1911,11 +1911,11 @@ mod handoff_tests {
                 .iter()
                 .map(|c| (c.action().to_owned(), c.supported))
                 .collect::<Vec<_>>(),
-            // Syndicate's Limited Construct is playable on card 17 (#525); its other
-            // Limited Operations are for inspection.
+            // Syndicate's Limited Rally (#556) and Limited Construct (#525) are playable on
+            // card 17; its other Limited Operations are for inspection.
             [
                 ("syndicate:pass".to_owned(), true),
-                ("syndicate:rally".to_owned(), false),
+                ("syndicate:limited-rally".to_owned(), true),
                 ("syndicate:march".to_owned(), false),
                 ("syndicate:terror".to_owned(), false),
                 ("syndicate:limited-operation".to_owned(), true),

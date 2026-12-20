@@ -91,7 +91,10 @@ pub use pile_facts::{
 };
 pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
-pub use results::{CARD_17_RALLY_BOX, CARD_20_CONSTRUCT_BOX, ResultItem, next_card_item};
+pub use results::{
+    CARD_17_RALLY_BOX, CARD_17_SYNDICATE_RALLY_BOX, CARD_20_CONSTRUCT_BOX, ResultItem,
+    next_card_item,
+};
 pub use said::{Gist, Lead, Note, NoteKind, Said};
 pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, rally_recorded};
 use sequence::{EventEligibility, Sequence};
@@ -1110,6 +1113,8 @@ pub enum Bound {
     TerrorPayment,
     /// A committed Profit waits for Construct's first paid space (local policy).
     ProfitConstruct,
+    /// A committed Profit waits for Rally's first paid space (local policy, #556).
+    ProfitRally,
     /// The Resource the Rallying faction keeps for the Rally payment that a removal
     /// committed: a Limited Rally's one space or an ordinary one's first.
     RallyPayment { limited: bool },
@@ -1130,6 +1135,7 @@ impl From<Bound> for &'static str {
             Bound::AssaultPayment { .. } => "AssaultPayment",
             Bound::TerrorPayment => "TerrorPayment",
             Bound::ProfitConstruct => "ProfitConstruct",
+            Bound::ProfitRally => "ProfitRally",
             Bound::RallyPayment { .. } => "RallyPayment",
         }
     }
@@ -1181,6 +1187,7 @@ impl TransferTerms {
             | Bound::AssaultPayment { .. }
             | Bound::TerrorPayment
             | Bound::ProfitConstruct
+            | Bound::ProfitRally
             | Bound::RallyPayment { .. } => TransferLimitKind::Reserve,
         }
     }
@@ -1289,11 +1296,15 @@ impl TransferTerms {
                     resources(self.reserved),
                 ));
             }
-            Bound::ProfitConstruct => {
+            Bound::ProfitConstruct | Bound::ProfitRally => {
                 return Some(format!(
                     "{amount} is more than {}. {} Pay first to give more.",
                     self.limit,
-                    construct::OWED_POLICY
+                    if self.bound == Bound::ProfitRally {
+                        construct::RALLY_OWED_POLICY
+                    } else {
+                        construct::OWED_POLICY
+                    }
                 ));
             }
         };
@@ -2503,12 +2514,12 @@ impl Game {
                         "Syndicate executes Construct"
                     }
                 }
-                _ if self
+                _ if let Some(rally) = self
                     .paid_rally
                     .as_ref()
-                    .is_some_and(|rally| rally.payment_open() && self.rally_is_limited(rally)) =>
+                    .filter(|rally| rally.payment_open() && self.rally_is_limited(rally)) =>
                 {
-                    paid_rally::LIMITED_OPERATION_LINE
+                    paid_rally::limited_status(rally.faction)
                 }
                 _ if let Some(rally) = self
                     .paid_rally
@@ -2796,6 +2807,8 @@ impl Game {
                     Some(self.reprisal_reason(space))
                 } else if self.directorio_terror.is_some() {
                     self.directorio_terror_reason(space, &here)
+                } else if self.profit_mode() {
+                    Some(self.profit_reason(space))
                 } else if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if let Some(Attack::Selecting { faction, .. }) = self.attack
@@ -2812,8 +2825,6 @@ impl Game {
                     Some(self.the_twelve_space_reason(space, &here))
                 } else if self.current_card == 19 {
                     Some(self.manifesto_space_reason(space, &here))
-                } else if self.profit_mode() {
-                    Some(self.profit_reason(space))
                 } else if self.construct_is_open() {
                     Some(self.construct_reason(space, &here))
                 } else if self.train_open() {
@@ -3928,7 +3939,8 @@ impl Game {
         self.card_complete(22)
     }
 
-    /// Records a finished paid Rally (R 3.3.1), with Infiltrate when used on card 17.
+    /// Records a finished paid Rally (R 3.3.1), with Infiltrate, Subvert or Profit when
+    /// used on card 17.
     /// Otherwise on card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
@@ -3940,7 +3952,13 @@ impl Game {
         {
             return;
         }
-        let kind = if self.current_card == 17 {
+        let kind = if self.profit_committed() {
+            // Syndicate's Rally with Profit on card 17 (R 2.3.4, 4.1; #556).
+            CardActionKind::OperationWithSpecialActivity {
+                operation: Operation::Rally,
+                special_activity: Some(SpecialActivity::Profit),
+            }
+        } else if self.current_card == 17 {
             self.sequence.operation_without_activity(Operation::Rally)
         } else {
             CardActionKind::OperationOnly(Operation::Rally)
@@ -4717,11 +4735,15 @@ impl Game {
                     self.assault_opening(),
                 )
                 .into(),
-            // Construct, with or without Profit, as 1st Eligible or after the 1st
-            // Eligible's Event (R 2.3.4, 4.1; #525).
+            // Construct (#525) or Rally (#556), with or without Profit, as 1st Eligible
+            // or after the 1st Eligible's Event (R 2.3.4, 4.1).
             Faction::Syndicate => {
                 let mut choices: Vec<Choice> = self
-                    .syndicate_operations(false, self.plain_construct_choice())
+                    .syndicate_operations(
+                        false,
+                        self.syndicate_rally_choice(),
+                        self.plain_construct_choice(),
+                    )
                     .into();
                 choices.extend(self.syndicate_special_activities(self.construct_profit_choice()));
                 choices
@@ -4921,11 +4943,47 @@ impl Game {
         }
         // 26July is leftmost on card 17, and Directorio's menu is `directorio_choices`.
         debug_assert_eq!(faction, Faction::Syndicate);
-        // The Limited Operation menu, then the
-        // playable Limited Construct, as on Raúl (R 2.3.4–5; #525).
-        choices.extend(self.syndicate_operations(true, self.limited_construct_choice()));
+        // The Limited Operation menu: Limited Rally (#556) and Limited Construct, as on
+        // Raúl (#525), are playable (R 2.3.4–5).
+        choices.extend(self.syndicate_operations(
+            true,
+            self.syndicate_limited_rally_choice(),
+            self.limited_construct_choice(),
+        ));
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
+    }
+
+    /// Syndicate's playable Rally on card 17, as 1st Eligible or after the 1st Eligible's
+    /// Event (R 2.3.4, 3.3.1). Profit is offered inside it (R 4.1, 4.5.1; #556).
+    fn syndicate_rally_choice(&self) -> Choice {
+        let record = if self.sequence.first_non_pass().is_some() {
+            "It is recorded in the Operation + Special Activity box (local policy, #556)"
+        } else {
+            "Without Profit it is recorded as Operation Only"
+        };
+        self.offer(
+            paid_rally::SYNDICATE_START,
+            "Rally · Operation",
+            true,
+            "R 3.3.1",
+            Said::colon("pay 1 Resource in each selected City or Province, at any Support level, to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. Profit may accompany it (R 4.5.1).")
+                .then(format!("{record}. While Syndicate executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).")),
+        )
+    }
+
+    /// Syndicate's playable Limited Rally after the 1st Eligible faction's Operation on
+    /// card 17 (R 2.3.4–5, 3.3.1; #556).
+    fn syndicate_limited_rally_choice(&self) -> Choice {
+        self.offer(
+            paid_rally::SYNDICATE_LIMITED,
+            "Rally · Limited Operation",
+            true,
+            "R 2.3.4–5, 3.3.1",
+            Said::words("Choose one City or Province on the map and pay 1 Resource to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. No Special Activity.")
+                .cites()
+                .then(format!("Finishing records Limited Operation and settles card 17 (R 2.3.7). Going back before the first effect, the one required payment and partial funding follow Limited Construct ({}).", paid_rally::LIMITED_POLICY)),
+        )
     }
 
     /// Directorio's menu as 2nd Eligible after 26July's Operation (R 2.3.4–5): Pass,
@@ -5190,6 +5248,11 @@ impl Game {
             (garrison::OPEN, "Garrison", "Limited Garrison"),
             (sweep::OPEN, "Sweep", "Limited Sweep"),
             (assault::OPEN, "Assault", "Limited Assault"),
+            (
+                paid_rally::SYNDICATE_LIMITED,
+                "Limited Rally",
+                "Limited Rally",
+            ),
             (construct::LIMITED, "Limited Construct", "Limited Construct"),
             (paid_rally::LIMITED, "Limited Rally", "Limited Rally"),
         ] {
@@ -5896,7 +5959,18 @@ impl Game {
         )
     }
 
-    fn syndicate_operations(&self, limited: bool, construct: Choice) -> [Choice; 4] {
+    /// Syndicate's Rally where this build does not play it: cards 18, 20 and 22.
+    fn syndicate_rally_inspection(&self, limited: bool) -> Choice {
+        self.syndicate_inspection(
+            "rally",
+            "Rally · Operation",
+            "R 3.3.1",
+            Said::words("Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino.").cites(),
+            limited,
+        )
+    }
+
+    fn syndicate_operations(&self, limited: bool, rally: Choice, construct: Choice) -> [Choice; 4] {
         let terror_refusal = if self.spaces.iter().any(|space| {
             space.pieces.iter().any(|piece| {
                 piece.faction == Faction::Syndicate
@@ -5909,13 +5983,7 @@ impl Game {
             "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
         };
         [
-            self.syndicate_inspection(
-                "rally",
-                "Rally · Operation",
-                "R 3.3.1",
-                Said::words("Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino.").cites(),
-                limited,
-            ),
+            rally,
             self.syndicate_inspection(
                 "march",
                 "March · Operation",
@@ -5992,7 +6060,11 @@ impl Game {
         } else {
             self.plain_construct_choice()
         };
-        choices.extend(self.syndicate_operations(limited, construct));
+        choices.extend(self.syndicate_operations(
+            limited,
+            self.syndicate_rally_inspection(limited),
+            construct,
+        ));
         if limited {
             choices.extend(self.voluntary_cash_transfer_choice());
             return choices;
@@ -6477,7 +6549,8 @@ impl Game {
     fn removal_choices(&self) -> Vec<Choice> {
         let executor = self.executing().unwrap();
         if executor == Faction::Syndicate {
-            return self.syndicate_management_choices(|_| None);
+            return self
+                .syndicate_management_choices(|action| self.rally_management_refusal(action));
         }
         let mut choices = vec![];
         for s in &self.spaces {
@@ -6798,6 +6871,15 @@ impl Game {
             paid_rally::START | paid_rally::LIMITED => {
                 self.paid_rally = Some(PaidRally::new(Faction::Directorio));
             }
+            paid_rally::SYNDICATE_START => {
+                self.paid_rally = Some(PaidRally::new(Faction::Syndicate).with_profit());
+            }
+            paid_rally::SYNDICATE_LIMITED => {
+                self.paid_rally = Some(PaidRally::new(Faction::Syndicate));
+            }
+            _ if self.paid_rally.is_some() && Self::is_profit_action(action) => {
+                self.apply_profit(action)?
+            }
             // 26July's paid Rally as 1st Eligible on Alberto Bayo or Raúl (R 2.3.4, 3.3.1).
             "rally" if matches!(self.current_card, 17 | 22) => {
                 self.paid_rally = Some(PaidRally::new(Faction::M26));
@@ -6997,6 +7079,9 @@ impl Game {
             } else if executor == Faction::Syndicate {
                 self.move_managed_piece(action)?;
                 self.effect |= self.current_card == 17;
+                if let Some(rally) = self.open_paid_rally() {
+                    rally.committed_side_effect = true;
+                }
             } else {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_pieces_with_cash(executor, selection)?;
@@ -7259,7 +7344,7 @@ impl Game {
         // that managed its pieces before paying, or a committed Profit before the
         // first paid space (local policies). An uncommitted Limited Construct keeps
         // no reserve: a transfer does not commit it, and it may still go back (#530).
-        let owed = if self.profit_owes_space() {
+        let owed = if self.profit_owes_space() && self.construct_is_open() {
             Some(Bound::ProfitConstruct)
         } else {
             self.construct_owes_committed_payment()
@@ -7334,6 +7419,10 @@ impl Game {
                     limited: self.assault_limited(),
                 },
             )
+        } else if giver == Faction::Syndicate && self.profit_owes_space() {
+            // Profit committed before Rally's first payment, so Rally keeps the Resource
+            // that payment needs (local policy, #556).
+            (paid_rally::COST, Bound::ProfitRally)
         } else if self.rally_payment_owed()
             && self
                 .paid_rally
