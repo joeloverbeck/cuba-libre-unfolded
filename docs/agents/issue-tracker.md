@@ -81,7 +81,9 @@ Take the next gameplay work from the GitHub milestone that names the current pla
 
 ## Checking WORK-3
 
-Count completed non-primary work items since the last owner-inspected primary-path merge (not an unplaytested defect fix) from GitHub rather than a local counter (`GOV-2`). `gh pr list --state merged` returns PRs in PR-number order rather than merge time, so sort by `mergedAt` descending before numbering: run `gh pr list --state merged --limit 20 --json number,title,mergedAt` (raising `--limit` or adding `--search "sort:updated-desc"` if older PRs merged outside the last 20 PR numbers) and pipe into `jq -r 'sort_by(.mergedAt) | reverse | .[] | "\(.number)\t\(.mergedAt)\t\(.title)"' | nl -ba` so out-of-order merges are not undercounted by eye. Inspect the last primary spec's closing comment (start with `gh issue view <N> --json state,comments --jq '{state, last: .comments[-1].body}'`, reading earlier comments only if a later note followed closure) only when the reset is not clear from the titles.
+Count completed non-primary work items since the last owner-inspected primary-path merge (not an unplaytested defect fix) from GitHub rather than a local counter (`GOV-2`). `gh pr list --state merged` returns PRs in PR-number order rather than merge time, so sort by `mergedAt` descending before numbering: run `gh pr list --state merged --limit 40 --json number,title,mergedAt` (raising `--limit` or adding `--search "sort:updated-desc"` if older PRs merged outside the last 40 PR numbers) and pipe into `jq -r 'sort_by(.mergedAt) | reverse | .[] | "\(.number)\t\(.mergedAt)\t\(.title)"' | nl -ba` so out-of-order merges are not undercounted by eye. Inspect the last primary spec's closing comment (start with `gh issue view <N> --json state,comments --jq '{state, last: .comments[-1].body}'`, reading earlier comments only if a later note followed closure) only when the reset is not clear from the titles.
+
+When a recent merged non-primary issue's activation comment already establishes the last owner-playtested reset, count only merged PRs strictly newer than that reset PR's `mergedAt` rather than re-auditing older titles.
 
 ## Workflow change walkthroughs
 
@@ -91,7 +93,7 @@ For native runner or launcher changes, start with `scripts/check-native-fixtures
 
 ## Final base check
 
-Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result.
+Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result. When preparing a handoff for sandboxed read-only reviewers, save its output under `local/verification/` (such as `local/verification/issue-<N>/`) so reviewers can verify the base check without network access.
 
 Before merging a change to the README launch command, its implementation, or the required private card set, record the exact candidate revision and the result of the [desktop launch smoke](native-desktop-smoke.md#desktop-launch-smoke) in the PR. This smoke is required alongside the public Rust checks.
 

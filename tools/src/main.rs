@@ -20,6 +20,7 @@ fn usage() -> String {
        {}
        {}
        cuba-dev bevy-version LOCKFILE
+       cuba-dev -h | --help
 
 native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints affected regressions, including tests quoting an optional CHOICE, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
 
@@ -62,13 +63,22 @@ fn changed_regressions(args: &[String]) -> Result<u8> {
     Ok(0)
 }
 
-fn run() -> Result<u8> {
-    let mut args = std::env::args().skip(1);
+fn run_with<I, S, W>(args: I, out: &mut W) -> Result<u8>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+    W: std::io::Write,
+{
+    let mut args = args.into_iter().map(Into::into);
     let Some(command) = args.next() else {
         bail!("{}", usage());
     };
     let args: Vec<String> = args.collect();
     match command.as_str() {
+        "-h" | "--help" if args.is_empty() => {
+            writeln!(out, "{}", usage())?;
+            Ok(0)
+        }
         "native-changes" if args.len() >= 5 => changed_regressions(&args),
         // Their own statuses: an error exits 2, not 1, since 1 means differences.
         "surface-diff" => Ok(surface_diff::run(&args)),
@@ -84,7 +94,7 @@ fn run() -> Result<u8> {
 }
 
 fn main() {
-    match run() {
+    match run_with(std::env::args().skip(1), &mut std::io::stdout()) {
         Ok(status) => std::process::exit(status.into()),
         Err(e) => {
             eprintln!("cuba-dev: {e:#}");
@@ -111,6 +121,35 @@ mod tests {
                     .any(|l| l.trim() == line || l.trim() == format!("Usage: {line}")),
                 "top-level usage() in tools/src/main.rs drifted from {name}::{line}"
             );
+        }
+    }
+
+    #[test]
+    fn top_level_help_prints_usage_to_stdout_and_exits_zero() {
+        for flag in ["-h", "--help"] {
+            let mut out = Vec::new();
+            let status = run_with([flag], &mut out).expect("help flag should succeed");
+            assert_eq!(status, 0, "expected exit 0 for {flag}");
+            assert_eq!(
+                String::from_utf8(out).expect("utf-8 usage"),
+                format!("{}\n", usage())
+            );
+        }
+    }
+
+    #[test]
+    fn top_level_usage_errors_for_missing_unknown_or_extra_help_args() {
+        for argv in [
+            Vec::<&str>::new(),
+            vec!["unknown-subcommand"],
+            vec!["--help", "extra"],
+            vec!["-h", "extra"],
+        ] {
+            let mut out = Vec::new();
+            let err = run_with(argv.iter().copied(), &mut out)
+                .expect_err("expected usage error for invalid top-level args");
+            assert!(out.is_empty(), "error path must not write to stdout");
+            assert_eq!(err.to_string(), usage());
         }
     }
 }
