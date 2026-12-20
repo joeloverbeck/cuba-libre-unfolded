@@ -96,6 +96,46 @@ check_native_inputs() (
   git -C "$fixture" add -- tools/src
   commit_fixture 'New development command'
   expect_fingerprint "$hash"
+  # Scripts the app and the harness never read leave the fingerprint alone, new or changed
+  # (#694). The scripts a runner, a test or game code refers to, the names beside an excluded
+  # one, and any new script count.
+  local name hashed_hash changed_hash
+  for name in breakage check-breakage check-glossary check-markdown-links check-replace \
+    check-rule-policies check-wait-ci markdown-lines markdown-lines-cases.sh \
+    package-review-binaries rehearse-review replace rules-text smoke-play usage usage-cases.sh; do
+    printf '# Initial script\n' > "$fixture/scripts/$name"
+    expect_fingerprint "$hash"
+    git -C "$fixture" add --force -- "scripts/$name"
+    commit_fixture "New script $name"
+    expect_fingerprint "$hash"
+    printf '# Changed script\n' >> "$fixture/scripts/$name"
+    expect_fingerprint "$hash"
+    git -C "$fixture" add -- "scripts/$name"
+    commit_fixture "Changed script $name"
+    expect_fingerprint "$hash"
+  done
+  for name in checkout-runs check-pr-base heavy native-pair play route-diff rustc-unlocked \
+    wait-ci check-new replace-all usage.sh; do
+    printf '# Initial script\n' > "$fixture/scripts/$name"
+    expect_unavailable "an untracked scripts/$name"
+    git -C "$fixture" add --force -- "scripts/$name"
+    commit_fixture "New hashed script $name"
+    hashed_hash=$(git -C "$fixture" ls-files -s -- "${runtime[@]}" "scripts/$name" |
+      git -C "$fixture" hash-object --stdin)
+    [[ $hashed_hash != "$hash" ]]
+    expect_fingerprint "$hashed_hash"
+    printf '# Changed script\n' >> "$fixture/scripts/$name"
+    expect_unavailable "a dirty scripts/$name"
+    git -C "$fixture" add -- "scripts/$name"
+    commit_fixture "Changed hashed script $name"
+    changed_hash=$(git -C "$fixture" ls-files -s -- "${runtime[@]}" "scripts/$name" |
+      git -C "$fixture" hash-object --stdin)
+    [[ $changed_hash != "$hashed_hash" ]]
+    expect_fingerprint "$changed_hash"
+    git -C "$fixture" rm --quiet -- "scripts/$name"
+    commit_fixture "Removed hashed script $name"
+    expect_fingerprint "$hash"
+  done
 
   # Exercise the real runner's three coverage paths with a small libtest log.
   mkdir "$scratch/bin"
