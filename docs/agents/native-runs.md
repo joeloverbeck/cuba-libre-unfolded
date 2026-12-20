@@ -1,6 +1,6 @@
 # Native runs and shards
 
-Read this guide when a ticket builds or runs the native suite (`scripts/native`, `scripts/native-shards`), prunes or compacts native verification evidence, provokes a `6G/7G` shard, or runs serial diagnosis and fallback. [parallel-work.md, "Builds"](parallel-work.md#builds) covers every build, shared lock, warm target, and worktree rule.
+Read this guide when a ticket builds or runs the native suite (`scripts/native`, `scripts/native-shards`), prunes or compacts native verification evidence, provokes a `6G/7G` shard, or runs serial diagnosis and fallback. [parallel-work.md](parallel-work.md) covers worktree rules ([Checkouts](parallel-work.md#checkouts)) and every build, shared lock, and warm target rule ([Builds](parallel-work.md#builds)).
 
 ## Native runs
 
