@@ -1204,8 +1204,13 @@ impl Game {
                     "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
                 )
             } else {
+                let effects = if faction == Faction::Syndicate {
+                    "a paid space, a committed Profit, a removal or a closed Casino"
+                } else {
+                    "a paid space or a removal"
+                };
                 format!(
-                    "Reconsider the action before Rally's first effect, a paid space or a removal; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
+                    "Reconsider the action before Rally's first effect, {effects}; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
                 )
             };
             let rule = if self.rally_is_limited(rally) {

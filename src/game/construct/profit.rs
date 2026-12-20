@@ -430,10 +430,11 @@ pub struct CloseTag {
     pub selected: bool,
 }
 
-/// What the table shows of Profit while Syndicate executes Construct with Profit.
+/// What the table shows of Profit while Syndicate executes Construct with Profit or its
+/// card-17 Rally.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProfitView {
-    /// Whether Profit mode is open: Construct is paused.
+    /// Whether Profit mode is open: the Operation is paused.
     pub mode: bool,
     pub committed: bool,
     /// The side selected in Profit mode, or committed.

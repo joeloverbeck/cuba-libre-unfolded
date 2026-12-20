@@ -1,6 +1,6 @@
 //! Rule fixtures for Syndicate's paid Rally with Profit on card 17 (#556, R 3.3.1,
-//! 4.5.1–4.5.2). Each starts from the prepared opening after three Passes and changes
-//! pieces or Resources that no played card-17 position reaches, keeping inventories.
+//! 4.5.1–4.5.2). Each starts from the prepared opening after three Passes; most then
+//! change pieces, Cash or Resources directly, keeping inventories.
 
 use super::*;
 
@@ -154,6 +154,35 @@ fn the_last_open_casino_stays_open_until_rally_pays_when_no_guerrilla_is_availab
     let reason = refused(&mut game, "close-casino:havana:open-casino:1");
     assert!(
         reason.contains("Unpaid Rally must keep a space it can pay for"),
+        "{reason}"
+    );
+    submit(&mut game, "done-removal").unwrap();
+    submit(&mut game, "paid-rally:havana:flip:0").unwrap();
+    submit(&mut game, "remove").unwrap();
+    submit(&mut game, "close-casino:havana:open-casino:1").unwrap();
+}
+
+/// The same limit after an early Profit, under that policy's own reason (#556): Cash
+/// placed before any payment leaves a space owed, so the last open Casino stays open
+/// until Rally pays.
+#[test]
+fn after_an_early_profit_the_last_open_casino_stays_open_until_rally_pays() {
+    let mut game = rally();
+    deploy(&mut game, "havana", State::Underground, 6);
+    for action in [
+        SYNDICATE_START,
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+        "remove",
+        "close-casino:la-habana:open-casino:1",
+        "close-casino:pinar-del-rio:open-casino:1",
+    ] {
+        submit(&mut game, action).unwrap_or_else(|e| panic!("{action}: {e}"));
+    }
+    let reason = refused(&mut game, "close-casino:havana:open-casino:1");
+    assert!(
+        reason.contains("Profit is committed, so Rally must still pay for a space"),
         "{reason}"
     );
     submit(&mut game, "done-removal").unwrap();

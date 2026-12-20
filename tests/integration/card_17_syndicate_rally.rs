@@ -267,8 +267,9 @@ fn rally_after(path: &Path, route: &[&str], open: &str) -> Session {
 }
 
 /// R 3.3.1 lets Rally select Cities and Provinces, and limits 26July and Directorio
-/// alone by Support: Syndicate may select every one of them, at any level from Active
-/// Opposition to Active Support. Economic centers, a space already used (R 3.1), a
+/// alone by Support: Syndicate may select every one of them, whatever its level. The
+/// payments here are at Neutral to Active Support; the six-Guerrilla test below pays in
+/// the four Opposition spaces. Economic centers, a space already used (R 3.1), a
 /// stale revision and another faction's submission are refused with nothing changed.
 #[test]
 fn every_city_and_province_takes_one_syndicate_guerrilla_and_economic_centers_none() {
@@ -657,12 +658,26 @@ fn a_limited_rally_after_an_operation_pays_one_space_and_takes_no_profit() {
         let open = session.game().observe();
         assert_eq!(open.operation, "Syndicate executes Limited Rally");
         assert!(!offered(&open, "profit").supported);
-        for action in ["profit", "profit:commit", "paid-rally:finish"] {
-            assert!(
-                refuse(&mut session, &path, action).contains("2.3.5") || action == "profit",
-                "{action}"
-            );
+        for action in [
+            "profit",
+            "profit:commit",
+            "profit:leave",
+            "profit:side:place",
+            "profit:side:close",
+            "profit:place:havana:directorio:underground",
+            "profit:close:la-habana:casino:1",
+            "paid-rally:finish",
+        ] {
+            let reason = refuse(&mut session, &path, action);
+            assert!(reason.contains("Limited"), "{action}: {reason}");
         }
+        refused(
+            &mut session,
+            &path,
+            Syndicate,
+            open.revision - 1,
+            "paid-rally:la-habana:place:1",
+        );
         act(&mut session, "back-to-choice");
         act(&mut session, "syndicate:limited-rally");
         act(&mut session, "paid-rally:la-habana:place:1");
@@ -685,8 +700,120 @@ fn a_limited_rally_after_an_operation_pays_one_space_and_takes_no_profit() {
     }
 }
 
-/// Managing its own pieces before the first payment commits Rally: it waits for 1
-/// Resource and closes Back (local policy), and Finish still waits for a paid space.
+/// Profit before Rally by Close (R 4.1, 4.5.1): La Habana's Casino closes for 3
+/// Resources, which ends Syndicate's Control there and its flip. The save reopens with a
+/// Rally space owed, and paying it frees Finish and own-piece management.
+#[test]
+fn an_early_close_ends_control_and_the_flip_and_leaves_a_space_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("match.json");
+    let mut session = rally_after(&path, &THREE_PASSES, "syndicate:rally");
+    let control = |view: &Observation| {
+        let space = view.spaces.iter().find(|s| s.id == "la-habana");
+        space.unwrap().control()
+    };
+    let margin = |view: &Observation| {
+        let standing = view.standings.iter().find(|s| s.faction == Syndicate);
+        standing.unwrap().margin
+    };
+    let open = session.game().observe();
+    assert!(supported(&open, "paid-rally:la-habana:flip:0"));
+    for action in [
+        "profit",
+        "profit:side:close",
+        "profit:close:la-habana:casino:1",
+        "profit:commit",
+    ] {
+        act(&mut session, action);
+    }
+    let owed = session.game().observe();
+    assert_eq!((open.resources[3], owed.resources[3]), (15, 18));
+    assert_eq!(casinos(&owed, "la-habana"), (0, 1));
+    assert_eq!((control(&open), control(&owed)), (Some(Syndicate), None));
+    assert_eq!((margin(&open), margin(&owed)), (-15, -12));
+    assert!(!supported(&owed, "paid-rally:la-habana:flip:0"));
+    reopens(&session, &path);
+    refuse(&mut session, &path, "paid-rally:finish");
+
+    act(&mut session, "paid-rally:la-habana:place:1");
+    act(&mut session, "remove");
+    act(&mut session, "close-casino:havana:open-casino:1");
+    act(&mut session, "done-removal");
+    act(&mut session, "paid-rally:finish");
+    assert_eq!(
+        session.game().observe().eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+}
+
+/// Own-piece management waits for Rally's 1 Resource, in an ordinary Rally and in a
+/// Limited one, and once it commits Rally a transfer keeps that Resource (local policy).
+#[test]
+fn managing_pieces_before_the_first_space_needs_and_keeps_one_resource() {
+    for (first, rest, open) in [
+        ("event:shaded", &["resolve-shaded"][..], "syndicate:rally"),
+        (
+            "terror",
+            &["terror:santiago", "end-terror"][..],
+            "syndicate:limited-rally",
+        ),
+    ] {
+        for (given, left) in [(15u8, 0u8), (13, 2)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("match.json");
+            let ask = format!("ask:3:{given}");
+            let authorize = format!("authorize:{given}");
+            let mut route = vec![first, "transfer", &ask, &authorize];
+            route.extend(rest);
+            route.extend(["directorio:pass", "government:pass"]);
+            let mut session = rally_after(&path, &route, open);
+            let view = session.game().observe();
+            assert_eq!(view.resources[3], left, "{open}");
+            assert_eq!(supported(&view, "remove"), left > 0, "{open}");
+            if left == 0 {
+                let reason = refuse(&mut session, &path, "remove");
+                assert!(reason.contains("needs 1 Syndicate Resource"), "{reason}");
+                continue;
+            }
+            for action in [
+                "remove",
+                "close-casino:la-habana:open-casino:1",
+                "done-removal",
+                "transfer",
+            ] {
+                act(&mut session, action);
+            }
+            let view = session.game().observe();
+            let terms = view
+                .transfer_terms
+                .iter()
+                .find(|t| t.giver == Syndicate && t.recipient == Government)
+                .unwrap();
+            assert_eq!((terms.balance, terms.reserved, terms.limit), (2, 1, 1));
+            refuse(&mut session, &path, "give:0:2");
+        }
+    }
+}
+
+/// Government may be the 1st Eligible faction that plays the Event: Syndicate's Rally
+/// after it is the same 2nd Eligible Operation (R 2.3.4).
+#[test]
+fn rally_after_government_s_event_takes_the_same_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("match.json");
+    let route = ["pass", "directorio:pass", "event:shaded", "resolve-shaded"];
+    let mut session = rally_after(&path, &route, "syndicate:rally");
+    assert!(supported(&session.game().observe(), "profit"));
+    act(&mut session, "paid-rally:matanzas:place:1");
+    act(&mut session, "paid-rally:finish");
+    assert_eq!(
+        session.game().observe().eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+}
+
+/// Managing its own pieces before the first payment commits Rally and closes Back
+/// (local policy), and Finish still waits for a paid space.
 #[test]
 fn closing_a_casino_in_place_commits_rally_before_its_first_space() {
     let dir = tempfile::tempdir().unwrap();

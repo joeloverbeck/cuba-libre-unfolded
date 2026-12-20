@@ -30,8 +30,8 @@
 //! Syndicate's Limited Construct and Limited Rally are not opened after 26July's
 //! Terror: both are reached after 26July's Rally, and Construct after Government's
 //! Assault. `card_17_construct` and `card_17_syndicate_rally` play them after Terror.
-//! Syndicate's Rally is followed only after three Passes, 26July's Event or 26July's
-//! Rally (#556).
+//! Syndicate's Rally is followed only after three Passes or 26July's Event, and its
+//! Limited Rally after 26July's Rally or March (#556).
 //!
 //! At `a13ee39` (spec #521's review fixes) the graph held 81,194, 97,250 and 28,840
 //! states from the three Terror starts and 1,242 and 28,122 from the two Event starts;
@@ -455,8 +455,8 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
                 && (choice.action() == "transfer"
                     || (choice.space().is_some() && !representative)));
     }
-    // Syndicate's Rally (#556) is followed from one opening of each kind: after three
-    // Passes, after 26July's Event, and as a Limited Rally after 26July's Rally.
+    // Syndicate's Rally (#556) is followed after three Passes and after 26July's Event,
+    // and as a Limited Rally after 26July's Rally or March.
     // `card_17_syndicate_rally` plays it after Terror, with and without Kidnap.
     if matches!(
         choice.action(),

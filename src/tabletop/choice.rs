@@ -1918,7 +1918,15 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 .iter()
                 .any(|choice| choice.site.is_some() && choice.supported)
             {
-                "Choose a space on the map or finish Rally.".into()
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.action() == "paid-rally:finish" && c.supported)
+                {
+                    "Choose a space on the map or finish Rally.".into()
+                } else {
+                    "Choose a space on the map.".into()
+                }
             } else if view.operation == crate::game::paid_rally::limited_status(rally.faction)
                 && !rally.resolutions.is_empty()
             {
@@ -1926,6 +1934,16 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     .into()
             } else {
                 "No spaces can be paid for now.".into()
+            };
+            // Syndicate's Special Activity, while this Rally may still use it (#556).
+            let line = if view
+                .choices
+                .iter()
+                .any(|c| c.action() == "profit" && c.supported)
+            {
+                format!("{line} You may also use Profit.")
+            } else {
+                line
             };
             PanelText::instructed("rally-map-line", line)
         } else {
@@ -7710,9 +7728,27 @@ mod tests {
             "government:pass",
             "syndicate:rally",
         ]);
+        let instruction = |view: &Observation| {
+            let text = panel_lines(view);
+            let line = text.lines.iter().find(|l| l.name == "rally-map-line");
+            line.unwrap()
+                .words
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         assert!(done(&open).is_empty());
         silent_on_construct(&open);
+        // Finish waits for a paid space, and Profit is named while Rally may use it.
+        assert_eq!(
+            instruction(&open),
+            "Choose a space on the map. You may also use Profit."
+        );
         let paid = play(&["paid-rally:la-habana:place:1"]);
+        assert_eq!(
+            instruction(&paid),
+            "Choose a space on the map or finish Rally. You may also use Profit."
+        );
         let spaces = done(&paid);
         assert_eq!(spaces.len(), 1);
         assert_eq!(spaces[0].0, "rally-record:la-habana");
@@ -7728,6 +7764,10 @@ mod tests {
         let names: Vec<_> = done(&committed).into_iter().map(|(name, _)| name).collect();
         assert_eq!(names, ["rally-record:la-habana", "profit-record"]);
         assert!(silent_on_construct(&committed).contains("Profit used"));
+        assert_eq!(
+            instruction(&committed),
+            "Choose a space on the map or finish Rally."
+        );
         let managing = play(&["remove"]);
         silent_on_construct(&managing);
     }

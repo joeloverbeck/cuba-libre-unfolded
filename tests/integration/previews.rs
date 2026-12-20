@@ -753,7 +753,7 @@ fn operation_effect(choice: &Choice) -> bool {
 
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
 /// and Limited Rally, Government's Train, Garrison, Sweep and Assault (Limited or not) and
-/// Syndicate's Construct, with Profit or Limited.
+/// Syndicate's Construct, with Profit or Limited, and its Rally, Limited or not.
 const OPENINGS: [&str; 14] = [
     "directorio:attack",
     "directorio:march",

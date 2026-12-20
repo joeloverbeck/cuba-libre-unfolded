@@ -1480,8 +1480,9 @@ pub struct Observation {
     /// nothing acts there. During Rally this also explains the map after the last
     /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
-    /// Profit while Syndicate executes Construct with Profit (R 4.5.1): Profit mode and
-    /// its selection, or what it committed, and where it can or cannot place Cash.
+    /// Profit while Syndicate executes Construct with Profit or its card-17 Rally
+    /// (R 4.5.1): Profit mode and its selection, or what it committed, and where it can
+    /// or cannot place Cash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
 }
