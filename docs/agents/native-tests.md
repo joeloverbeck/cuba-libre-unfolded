@@ -41,7 +41,7 @@ If the native suite comes to read an excluded file, add it to the suite inputs. 
 
 **Whether the native suite reads a file.** A classification, ruling question or brief that rests on whether the app or the native harness reads a file cites a probe of three steps, each with its command and result. In #384 a ruling recommended without one was reversed by #392.
 
-1. Find what includes or opens the file (`git grep -n -F -- 'FILE' src tests`), and follow its callers to an entry point: the app, a `cuba-player` or `cuba-tools` subcommand, or a test. For a data file, search its directory and the stem of its name too: `src/tabletop.rs` builds `water/water-c-{frame:05}.png` in code, so no full name matches.
+1. Find what includes or opens the file (`git grep -n -F -- 'FILE' src tests`), and follow its callers to an entry point: the app, a `cuba-player` or `cuba-tools` subcommand, or a test. For a data file, search its directory and the stem of its name too: `src/tabletop.rs` builds `water/water-c-{frame:05}.png` in code, so a search for `water-c-00005.png` finds nothing.
 2. Search the harness for that entry point: `git grep -n -F -- 'ENTRY' tests/native.rs tests/native`.
 
    For a script, also search the native runners, and the scripts they call, for its bare name: `git grep -n -w -F -- 'NAME' scripts/native scripts/native-shards scripts/native-pair scripts/heavy scripts/rustc-unlocked scripts/detached scripts/detached-wait scripts/wait-ci scripts/checkout-runs scripts/check-pr-base scripts/native-composition`. The script's own `among` line, and a word such as `usage` in help text, are not readers. A search for `scripts/NAME` misses a call through a variable, such as `"$scripts_dir/checkout-runs"` in `scripts/heavy` (#694).
