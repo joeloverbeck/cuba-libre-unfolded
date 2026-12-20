@@ -19,20 +19,37 @@ repo=$tmp/repo wt=$tmp/busy wt2=$tmp/busy2 busy_file=$tmp/busy-checkouts
 git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"; }
 {
   git_as_cases init -q -b main "$repo" &&
-    printf 'ignored/\n' > "$repo/.gitignore" && printf 'a\n' > "$repo/a.txt" &&
-    printf 'b\n' > "$repo/b.txt" && git_as_cases -C "$repo" add -A &&
+    mkdir -p "$repo/docs/sub" "$repo/docs-other" "$repo/art/atlas" "$repo/scripts" \
+      "$repo/tools/src" "$repo/src" &&
+    printf 'ignored/\n' > "$repo/.gitignore" &&
+    printf 'a\n' > "$repo/a.txt" &&
+    printf 'b\n' > "$repo/b.txt" &&
+    printf 'readme\n' > "$repo/README.md" &&
+    printf 'atlas\n' > "$repo/art/atlas/README.md" &&
+    printf 'guide\n' > "$repo/docs/guide.md" &&
+    printf 'other\n' > "$repo/docs-other/x.txt" &&
+    printf 'fixtures\n' > "$repo/scripts/check-native-fixtures" &&
+    printf 'base\n' > "$repo/scripts/check-pr-base" &&
+    printf 'fn main() {}\n' > "$repo/tools/src/main.rs" &&
+    printf 'pub fn f() {}\n' > "$repo/src/lib.rs" &&
+    git_as_cases -C "$repo" add -A &&
     git_as_cases -C "$repo" commit -q -m base &&
     git_as_cases -C "$repo" worktree add -q -b busy "$wt" &&
     git_as_cases -C "$repo" worktree add -q -b busy2 "$wt2"
 } || { echo "checkout-in-use-shell cases: scratch repository setup failed" >&2; exit 1; }
 base=$(git -C "$wt" rev-parse HEAD)
-# The stand-in lists a native shard run's unit, as scripts/checkout-runs does but with a
-# shorter instruction, and the heavy scope of its current shard while a second marker exists.
+# The stand-in lists a native shard run's unit by default, as scripts/checkout-runs does
+# but with a shorter instruction, plus optional companion units controlled by marker files.
 cat > "$tmp/runs" <<'EOF'
 #!/usr/bin/env bash
 [[ -f $CASES_BUSY_FILE ]] && grep -qxF -- "$1" "$CASES_BUSY_FILE" || exit 0
-printf 'native-shards.cases.service\tsystemctl --user stop native-shards.cases.service ends it\n'
+if [[ ! -f $CASES_BUSY_FILE.no_shard ]]; then
+  printf 'native-shards.cases.service\tsystemctl --user stop native-shards.cases.service ends it\n'
+fi
 [[ ! -f $CASES_BUSY_FILE.shard ]] || printf 'run-cuba-heavy-cases.scope\tscripts/heavy --stop ends it\n'
+[[ ! -f $CASES_BUSY_FILE.shard2 ]] || printf 'run-cuba-heavy-cases-2.scope\tscripts/heavy --stop ends it\n'
+[[ ! -f $CASES_BUSY_FILE.check ]] || printf 'cuba-check.cases.service\tscripts/detached --wait check.cases\n'
+[[ ! -f $CASES_BUSY_FILE.unknown ]] || printf 'cuba-other.cases.service\tother unit\n'
 EOF
 chmod +x "$tmp/runs"
 export CUBA_CHECKOUT_RUNS=$tmp/runs CUBA_SHELL_RECORDS=$tmp/records CASES_BUSY_FILE=$busy_file
@@ -84,7 +101,8 @@ fresh() {
     git_as_cases -C "$checkout" reset -q --hard "$base" && git_as_cases -C "$checkout" clean -qfdx ||
       return
   done
-  rm -rf -- "${CUBA_SHELL_RECORDS:?}" && rm -f -- "$busy_file.shard" &&
+  rm -rf -- "${CUBA_SHELL_RECORDS:?}" &&
+    rm -f -- "$busy_file.shard" "$busy_file.shard2" "$busy_file.check" "$busy_file.no_shard" "$busy_file.unknown" &&
     printf '%s\n' "$wt" > "$busy_file" && (cd -- "$wt" && eval "$1")
 }
 # step NAME EVENT CWD COMMAND [TEXT...]: runs the before event, COMMAND and the after EVENT;
@@ -228,6 +246,153 @@ before "git apply --check" "$wt" '' 'git apply --check fix.patch'
 before "patch --dry-run" "$wt" '' 'patch --dry-run -i fix.patch'
 before "put-back with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt'
 before "edit with no run" "$wt" 'rm -f -- "$busy_file"' 'cargo fmt --all'
+
+# Shard-only suite-input filtering (#673): after(), before(), unit classification, and drift.
+shard_note='Changes outside scripts/native --inputs do not end a native shard run.'
+check "shard-only: docs edit stays quiet" PostToolUse "$repo" '' 'printf "x\n" >> docs/guide.md'
+check "shard-only: docs add stays quiet" PostToolUse "$repo" '' 'printf "n\n" > docs/new.md'
+check "shard-only: docs delete stays quiet" PostToolUse "$repo" '' 'rm docs/guide.md'
+check "shard-only: nested md edit stays quiet" PostToolUse "$repo" '' 'printf "x\n" >> art/atlas/README.md'
+check "shard-only: check-native-fixtures edit stays quiet" PostToolUse "$repo" '' 'printf "x\n" >> scripts/check-native-fixtures'
+check "shard-only: tools/src edit stays quiet" PostToolUse "$repo" '' 'printf "// x\n" >> tools/src/main.rs'
+check "shard-only + 1 heavy scope: docs edit stays quiet" PostToolUse "$repo" ': > "$busy_file.shard"' 'printf "x\n" >> docs/guide.md'
+check "shard-only failed command: docs edit stays quiet" PostToolUseFailure "$repo" '' 'printf "x\n" >> docs/guide.md; false'
+check "shard-only failed command: hashed edit reports" PostToolUseFailure "$repo" '' 'printf "x\n" >> a.txt; false' "$reads" "$first a.txt." "$shard_note"
+check "shard-only: prefix neighbor scripts/check-pr-base reports" PostToolUse "$repo" '' 'printf "x\n" >> scripts/check-pr-base' "$first scripts/check-pr-base." "$shard_note"
+check "shard-only: prefix neighbor docs-other/x.txt reports" PostToolUse "$repo" '' 'printf "x\n" >> docs-other/x.txt' "$first docs-other/x.txt." "$shard_note"
+check "shard-only: HEAD move from docs-only commit reports" PostToolUse "$repo" '' \
+  'printf "x\n" >> docs/guide.md && git_as_cases add docs/guide.md && git_as_cases commit -q -m docs-only' \
+  "Its commit moved from $base to" "ends without evidence" "$shard_note"
+
+# Shard-only mixed edit: reports only the hashed path, omits excluded docs/guide.md.
+total=$((total + 1))
+if fresh ''; then
+  event PreToolUse "$repo"
+  (cd -- "$wt" && printf 'x\n' >> docs/guide.md && printf 'x\n' >> a.txt)
+  event PostToolUse "$repo"
+  if ((rc == 0)) && jq -e --arg f "$first a.txt." --arg n "$shard_note" '
+    select(.decision == "block") | .reason |
+    contains($f) and contains($n) and (contains("docs/guide.md") | not)' <<<"$out" > /dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "shard-only: mixed edit omits excluded path" "want a.txt and note without docs/guide.md, exit $rc"
+  fi
+else
+  fail "shard-only: mixed edit omits excluded path" "setup failed"
+fi
+
+# Shard-only sequence: excluded edit after hashed report does not re-report; reverting
+# hashed path while excluded stays dirty clears reported state; mode switch to cuba-check
+# reports the previously quiet excluded edit from the preserved baseline.
+if fresh ''; then
+  step "shard sequence: hashed edit reports" PostToolUse "$repo" 'printf "x\n" >> a.txt' "$first a.txt." "$shard_note"
+  step "shard sequence: excluded edit does not re-report" PostToolUse "$repo" 'printf "x\n" >> docs/guide.md'
+  step "shard sequence: reverting hashed clears reported while excluded stays dirty" PostToolUse "$repo" 'git checkout -q -- a.txt'
+  step "shard sequence: hashed edit again reports anew" PostToolUse "$repo" 'printf "x\n" >> a.txt' "$first a.txt." "$shard_note"
+  step "shard sequence: revert hashed again" PostToolUse "$repo" 'git checkout -q -- a.txt'
+  # cuba-check joins while docs/guide.md is still dirty from earlier in the run.
+  : > "$busy_file.check"
+  step "shard sequence: cuba-check joining reports excluded edit" PostToolUse "$repo" 'true' "$first docs/guide.md." "ends without evidence"
+else
+  total=$((total + 1))
+  fail "shard sequence" "setup failed"
+fi
+
+# Full-checkout modes: cuba-check alone (no shard disclaimer), cuba-check + shard,
+# standalone heavy scope, shard + 2 heavy scopes, and shard + unknown unit.
+total=$((total + 1))
+if fresh ': > "$busy_file.no_shard" && : > "$busy_file.check"'; then
+  event PreToolUse "$repo"
+  (cd -- "$wt" && printf 'x\n' >> docs/guide.md)
+  event PostToolUse "$repo"
+  if ((rc == 0)) && jq -e --arg f "$first docs/guide.md." --arg n "$shard_note" '
+    select(.decision == "block") | .reason |
+    contains("cuba-check.cases.service") and contains($f) and contains("ends without evidence") and (contains($n) | not)' \
+    <<<"$out" > /dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "cuba-check alone: docs edit reports without shard note" "want full-checkout report without shard note, exit $rc"
+  fi
+else
+  fail "cuba-check alone: docs edit reports without shard note" "setup failed"
+fi
+check "shard + cuba-check: docs edit reports" PostToolUse "$repo" ': > "$busy_file.check"' 'printf "x\n" >> docs/guide.md' "$first docs/guide.md." "ends without evidence"
+check "standalone heavy scope: docs edit reports" PostToolUse "$repo" ': > "$busy_file.no_shard" && : > "$busy_file.shard"' 'printf "x\n" >> docs/guide.md' "$first docs/guide.md." "ends without evidence"
+check "shard + 2 heavy scopes: docs edit reports" PostToolUse "$repo" ': > "$busy_file.shard" && : > "$busy_file.shard2"' 'printf "x\n" >> docs/guide.md' "$first docs/guide.md." "ends without evidence"
+check "shard + unknown unit: docs edit reports" PostToolUse "$repo" ': > "$busy_file.unknown"' 'printf "x\n" >> docs/guide.md' "$first docs/guide.md." "ends without evidence"
+
+# PreToolUse before() under shard-only vs full-checkout.
+symlinks='ln -s ../a.txt docs/link.md && ln -s ../docs/guide.md src/link.txt && ln -s ../src/missing.rs docs/broken.md'
+before "shard-only: sed -i on docs/guide.md allowed" "$wt" '' 'sed -i s/guide/g/ docs/guide.md'
+before "shard-only: perl -i on scripts/check-native-fixtures allowed" "$wt" '' "perl -0pi -e 's/fixtures/f/' scripts/check-native-fixtures"
+before "shard-only: sed -i on docs/*.md glob allowed" "$wt" '' 'sed -i s/guide/g/ docs/*.md'
+before "shard-only + 1 heavy scope: sed -i on docs/guide.md allowed" "$wt" ': > "$busy_file.shard"' 'sed -i s/guide/g/ docs/guide.md'
+before "shard-only: mixed sed -i (docs + hashed) refused" "$wt" '' 'sed -i s/a/b/ docs/guide.md a.txt' refused
+before "shard-only: sed -i on prefix neighbor scripts/check-pr-base refused" "$wt" '' 'sed -i s/base/b/ scripts/check-pr-base' refused
+before "shard-only: sed -i traversal docs/../a.txt refused" "$wt" '' 'sed -i s/a/b/ docs/../a.txt' refused
+before "shard-only: sed -i symlink docs/link.md -> a.txt refused" "$wt" "$symlinks" 'sed -i s/a/b/ docs/link.md' refused
+before "shard-only: sed -i symlink src/link.txt -> docs/guide.md refused" "$wt" "$symlinks" 'sed -i s/guide/g/ src/link.txt' refused
+before "shard-only: sed -i broken symlink docs/broken.md -> src/missing.rs refused" "$wt" "$symlinks" 'sed -i s/a/b/ docs/broken.md' refused
+before "shard-only: cd then sed -i on docs/guide.md refused" "$wt" '' 'cd docs && sed -i s/guide/g/ guide.md' refused
+before "shard-only: git checkout on docs/guide.md refused" "$wt" '' 'git checkout -q -- docs/guide.md' refused
+
+# Full-checkout PreToolUse refusals on docs/guide.md (cuba-check alone, shard + cuba-check,
+# standalone heavy scope, shard + 2 heavy scopes).
+before_refused_with() {
+  local name=$1 setup=$2 cmd=$3 want_unit=$4
+  total=$((total + 1))
+  if fresh "$setup"; then
+    event PreToolUse "$wt" "$cmd"
+    if ((rc == 0)) && jq -e --arg wt "$wt" --arg u "$want_unit" '
+      .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
+      .permissionDecisionReason | contains($u) and contains("reads \($wt), and") and
+        contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1")' \
+      <<<"$out" > /dev/null 2>&1; then
+      pass=$((pass + 1))
+    else
+      fail "$name" "want deny mentioning $want_unit, exit $rc"
+    fi
+  else
+    fail "$name" "setup failed"
+  fi
+}
+before_refused_with "cuba-check alone: sed -i on docs/guide.md refused" \
+  ': > "$busy_file.no_shard" && : > "$busy_file.check"' 'sed -i s/guide/g/ docs/guide.md' 'cuba-check.cases.service'
+before_refused_with "shard + cuba-check: sed -i on docs/guide.md refused" \
+  ': > "$busy_file.check"' 'sed -i s/guide/g/ docs/guide.md' 'cuba-check.cases.service'
+before_refused_with "standalone heavy scope: sed -i on docs/guide.md refused" \
+  ': > "$busy_file.no_shard" && : > "$busy_file.shard"' 'sed -i s/guide/g/ docs/guide.md' 'run-cuba-heavy-cases.scope'
+before_refused_with "shard + 2 heavy scopes: sed -i on docs/guide.md refused" \
+  ': > "$busy_file.shard" && : > "$busy_file.shard2"' 'sed -i s/guide/g/ docs/guide.md' 'run-cuba-heavy-cases-2.scope'
+
+# Drift check: suite_input_exclusions in checkout-in-use-common.sh matches scripts/native's among=(...).
+total=$((total + 1))
+native_source=$here/../../scripts/native
+common_source=$here/checkout-in-use-common.sh
+out=
+if [[ -f $common_source ]] && out=$(
+  native_among=$(awk '/^among=\(/ { in_among = 1 } in_among { print; if (/\)$/) exit }' "$native_source")
+  [[ -n $native_among ]] || { echo "missing among=(...) in scripts/native"; exit 1; }
+  among=()
+  eval "$native_among"
+  [[ ${#among[@]} -ge 2 && ${among[0]} == "." ]] || { echo "unexpected among[0]: ${among[0]:-}"; exit 1; }
+  expected=()
+  for item in "${among[@]:1}"; do
+    if [[ $item != ':(exclude)'* ]]; then
+      echo "non-exclude pathspec in scripts/native among: $item"
+      exit 1
+    fi
+    expected+=("${item#':(exclude)'}")
+  done
+  # shellcheck source=checkout-in-use-common.sh
+  source "$common_source"
+  diff -u --label scripts/native --label checkout-in-use-common.sh \
+    <(printf '%s\n' "${expected[@]}") <(printf '%s\n' "${suite_input_exclusions[@]}")
+); then
+  pass=$((pass + 1))
+else
+  fail "suite input exclusions match scripts/native among" "suite_input_exclusions drifted from scripts/native"
+fi
 
 # When CUBA_SHELL_RECORDS and XDG_RUNTIME_DIR are unset, records fall back to TMPDIR
 # before /tmp (Antigravity's sandbox mounts /tmp read-only and sets TMPDIR; #672 retro).

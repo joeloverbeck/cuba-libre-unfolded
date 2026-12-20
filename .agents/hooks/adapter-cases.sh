@@ -20,13 +20,16 @@ git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"
   git_as_cases init -q -b main "$repo" &&
     mkdir -p "$repo/.claude/hooks" "$repo/.agents/hooks" "$repo/scripts" &&
     cp -- "$repo_src/.claude/hooks/main-checkout.sh" "$repo/.claude/hooks/" &&
+    cp -- "$repo_src/.claude/hooks/checkout-in-use-common.sh" "$repo/.claude/hooks/" &&
     cp -- "$repo_src/.claude/hooks/checkout-in-use.sh" "$repo/.claude/hooks/" &&
     cp -- "$repo_src/.claude/hooks/checkout-in-use-shell.sh" "$repo/.claude/hooks/" &&
     cp -- "$here/main-checkout.sh" "$here/checkout-in-use.sh" "$here/checkout-in-use-shell.sh" \
       "$repo/.agents/hooks/" &&
     chmod +x -- "$repo/.claude/hooks/"*.sh "$repo/.agents/hooks/"*.sh &&
+    mkdir -p "$repo/docs" &&
     printf 'ignored/\n' > "$repo/.gitignore" &&
     printf 'a\n' > "$repo/a.txt" &&
+    printf 'guide\n' > "$repo/docs/guide.md" &&
     git_as_cases -C "$repo" add -A &&
     git_as_cases -C "$repo" commit -q -m base &&
     git_as_cases -C "$repo" worktree add -q -b work "$wt" &&
@@ -41,7 +44,11 @@ set -euo pipefail
 [[ -f "$busy_file" ]] || exit 0
 target=\$(cd -- "\${1:-.}" && pwd -P)
 if grep -Fxq -- "\$target" "$busy_file"; then
-  printf 'native-shards.cases.service\tnative shard run\n'
+  if [[ -f "${busy_file}.check" ]]; then
+    printf 'cuba-check.cases.service\tscripts/detached --wait check.cases\n'
+  else
+    printf 'native-shards.cases.service\tnative shard run\n'
+  fi
 fi
 EOF
 chmod +x -- "$repo/scripts/checkout-runs"
@@ -112,6 +119,15 @@ expect_decision "checkout-in-use denies relative write_file via cwd in busy work
   "native-shards.cases.service"
 expect_decision "checkout-in-use allows git-ignored file in busy worktree" "$ciu" allow \
   "$(jq -cn --arg p "$wt/ignored/note.md" '{toolCall:{name:"write_file",args:{Path:$p}},cwd:"/"}')"
+expect_decision "checkout-in-use allows edit_file on docs/guide.md during native shard run" "$ciu" allow \
+  "$(jq -cn --arg p "$wt/docs/guide.md" '{toolCall:{name:"edit_file",args:{Path:$p}},cwd:"/"}')"
+expect_decision "checkout-in-use allows write_file on new docs/new.md during native shard run" "$ciu" allow \
+  "$(jq -cn --arg p "$wt/docs/new.md" '{toolCall:{name:"write_file",args:{Path:$p}},cwd:"/"}')"
+: > "${busy_file}.check"
+expect_decision "checkout-in-use denies edit_file on docs/guide.md during cuba-check run" "$ciu" deny \
+  "$(jq -cn --arg p "$wt/docs/guide.md" '{toolCall:{name:"edit_file",args:{Path:$p}},cwd:"/"}')" \
+  "cuba-check.cases.service"
+rm -f -- "${busy_file}.check"
 expect_decision "checkout-in-use allows idle checkout" "$ciu" allow \
   "$(jq -cn --arg p "$repo/a.txt" '{toolCall:{name:"edit_file",args:{Path:$p}},cwd:"/"}')"
 expect_decision "checkout-in-use allows unrelated tool" "$ciu" allow \
@@ -130,6 +146,13 @@ expect_decision "checkout-in-use-shell allows read-only git status in busy workt
   "$(jq -cn --arg c "$wt" '{conversationId:"c1",cwd:$c,toolCall:{name:"run_command",args:{CommandLine:"git status --short"}}}')"
 expect_decision "checkout-in-use-shell allows CUBA_EDIT_DURING_RUN override" "$cius" allow \
   "$(jq -cn --arg c "$wt" '{conversationId:"c1",cwd:$c,toolCall:{name:"run_command",args:{CommandLine:"CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt"}}}')"
+expect_decision "checkout-in-use-shell allows sed -i on docs/guide.md during native shard run" "$cius" allow \
+  "$(jq -cn --arg c "$wt" '{conversationId:"c1",cwd:$c,toolCall:{name:"run_command",args:{CommandLine:"sed -i s/guide/g/ docs/guide.md"}}}')"
+: > "${busy_file}.check"
+expect_decision "checkout-in-use-shell denies sed -i on docs/guide.md during cuba-check run" "$cius" deny \
+  "$(jq -cn --arg c "$wt" '{conversationId:"c1",cwd:$c,toolCall:{name:"run_command",args:{CommandLine:"sed -i s/guide/g/ docs/guide.md"}}}')" \
+  "cuba-check.cases.service"
+rm -f -- "${busy_file}.check"
 rm -f -- "$busy_file"
 expect_decision "checkout-in-use-shell allows edit command when checkout is idle" "$cius" allow \
   "$(jq -cn --arg c "$wt" '{conversationId:"c1",cwd:$c,toolCall:{name:"run_command",args:{CommandLine:"cargo fmt --all"}}}')"
