@@ -2589,49 +2589,51 @@ fn native_b() {}
 fn native_helper() {}
 
 #[test]
-fn unit_helper() {}
+fn unit_helper() {} // replaces fn native_comment_only
 RS
   printf 'pub fn t() {}\n' > "$fixture/tests/t.rs"
   git -C "$fixture" add -- .
-  git -C "$fixture" -c user.name=Test -c user.email=test@example.com commit --quiet -m init
+  git -C "$fixture" -c core.hooksPath=/dev/null -c user.name=Test -c user.email=test@example.com \
+    commit --quiet --no-gpg-sign -m init
+
+  run_retro_check() {
+    local label=$1 expected_status=$2 stream=$3 needle=$4
+    status=0
+    PATH="$bin:$PATH" "$fixture/scripts/check" >"$scratch/stdout" 2>"$scratch/stderr" || status=$?
+    if ((status != expected_status)) || ! grep -Fq -- "$needle" "$scratch/$stream"; then
+      echo "retro-687 guardrails: $label failed (exit $status, expected $expected_status)" >&2
+      cat "$scratch/stdout" "$scratch/stderr" >&2
+      return 1
+    fi
+  }
 
   # Pass case: ignored native_* tests (either attribute order), non-test native_* helper,
-  # and non-ignored ordinary #[test] all pass native catalogue and reach sentinel `rule` (99).
-  status=0
-  PATH="$bin:/usr/bin:/bin" "$fixture/scripts/check" >"$scratch/stdout" 2>"$scratch/stderr" || status=$?
-  if ((status != 99)) || ! grep -q '^native catalogue: 2 tests, all listed once$' "$scratch/stdout"; then
-    echo "retro-687 guardrails: valid native/unit mix did not pass native catalogue (exit $status)" >&2
-    cat "$scratch/stdout" "$scratch/stderr" >&2
-    return 1
-  fi
+  # and non-ignored ordinary #[test] (even with fn native_* in a trailing comment).
+  run_retro_check 'valid native/unit mix' 99 stdout 'native catalogue: 2 tests, all listed once'
 
   # Fail case 1: non-ignored #[test] with native_ prefix.
   cat > "$fixture/tests/t.rs" <<'RS'
 #[test]
 fn native_unit_mistake() {}
 RS
-  status=0
-  PATH="$bin:/usr/bin:/bin" "$fixture/scripts/check" >"$scratch/stdout" 2>"$scratch/stderr" || status=$?
-  if ((status != 1)) || ! grep -q 'non-ignored #\[test\] functions must not use the native_ prefix' "$scratch/stderr" ||
-    ! grep -q 'tests/t.rs:2: native_unit_mistake' "$scratch/stderr"; then
-    echo "retro-687 guardrails: scripts/check missed non-ignored #[test] fn native_unit_mistake (exit $status)" >&2
-    cat "$scratch/stdout" "$scratch/stderr" >&2
+  run_retro_check 'non-ignored #[test] fn native_unit_mistake' 1 stderr \
+    'tests/t.rs:2: native_unit_mistake'
+  if ! grep -Fq -- 'non-ignored #[test] functions must not use the native_ prefix' "$scratch/stderr"; then
+    echo 'retro-687 guardrails: missing diagnostic header for non-ignored native_* test' >&2
+    cat "$scratch/stderr" >&2
     return 1
   fi
 
-  # Fail case 2: another attribute between #[test] and fn native_*.
+  # Fail case 2: multi-line attribute between #[test] and fn native_*.
   cat > "$fixture/tests/t.rs" <<'RS'
 #[test]
-#[should_panic]
-fn native_panic_mistake() {}
+#[should_panic(
+    expected = "boom"
+)]
+fn native_multiline_mistake() {}
 RS
-  status=0
-  PATH="$bin:/usr/bin:/bin" "$fixture/scripts/check" >"$scratch/stdout" 2>"$scratch/stderr" || status=$?
-  if ((status != 1)) || ! grep -q 'tests/t.rs:3: native_panic_mistake' "$scratch/stderr"; then
-    echo "retro-687 guardrails: scripts/check missed #[test]+#[should_panic] fn native_panic_mistake (exit $status)" >&2
-    cat "$scratch/stdout" "$scratch/stderr" >&2
-    return 1
-  fi
+  run_retro_check 'multi-line intervening attribute before fn native_multiline_mistake' 1 stderr \
+    'tests/t.rs:5: native_multiline_mistake'
 )
 
 # Single source of truth for fixture names and summaries (`name|summary`).

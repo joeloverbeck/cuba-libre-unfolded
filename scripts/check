@@ -221,17 +221,20 @@ echo "skill arguments: no positional parameter in a SKILL.md"
 # `//` comment and blank lines above it; a non-test helper of that name is not one (#369's
 # `cuba-tools` entry point tripped the earlier name-only match), while a non-ignored
 # `#[test]` must not use the `native_` prefix (#687 retro). This relies on each attribute
-# starting its own line, as `cargo fmt`, checked below, writes them, and on single-line
-# `#[test]` / `#[ignore…]` attributes. grep exits 1 on no match, which pipefail would turn
-# into a silent failure here; an empty side fails below with its own message instead.
+# starting its own line, as `cargo fmt`, checked below, writes them, and tracks multi-line
+# attributes ending in `]`. grep exits 1 on no match, which pipefail would turn into a
+# silent failure here; an empty side fails below with its own message instead.
 documented=$({ grep -oE '^- `native_[a-z0-9_]+`' docs/agents/native-catalogue.md || [[ $? == 1 ]]; } | sed 's/^- `//; s/`$//' | sort)
 native_scan=$(find src tests -name '*.rs' -exec awk '
-  FNR == 1 { is_test = 0; ignored = 0 }
+  FNR == 1 { is_test = 0; ignored = 0; in_attr = 0 }
+  in_attr { if (/\][[:space:]]*(\/\/.*)?$/) in_attr = 0; next }
   /^[[:space:]]*#\[test\]([[:space:]]*(\/\/.*)?)?$/ { is_test = 1; next }
-  /^[[:space:]]*#\[ignore/ { ignored = 1; next }
-  /^[[:space:]]*(#\[|\/\/)/ || /^[[:space:]]*$/ { next }
-  match($0, /fn native_[a-z0-9_]+/) {
-    name = substr($0, RSTART + 3, RLENGTH - 3)
+  /^[[:space:]]*#\[ignore/ { ignored = 1; if (!/\][[:space:]]*(\/\/.*)?$/) in_attr = 1; next }
+  /^[[:space:]]*#\[/ { if (!/\][[:space:]]*(\/\/.*)?$/) in_attr = 1; next }
+  /^[[:space:]]*\/\// || /^[[:space:]]*$/ { next }
+  match($0, /^[[:space:]]*(pub(\([^)]*\))?[[:space:]]+)?(async[[:space:]]+)?(unsafe[[:space:]]+)?fn native_[a-z0-9_]+/) {
+    name = substr($0, RSTART, RLENGTH)
+    sub(/.*fn /, "", name)
     if (ignored) print "ignored\t" name
     else if (is_test) print "unignored\t" FILENAME ":" FNR ": " name
   }
