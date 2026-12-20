@@ -30,7 +30,7 @@ who=$(printf '%s\t%s' "${field[2]:-}" "${field[3]:-}" | sha256sum | cut -c1-16)
 
 hook_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 runs_script=${CUBA_CHECKOUT_RUNS:-$hook_root/scripts/checkout-runs}
-records=${CUBA_SHELL_RECORDS:-${XDG_RUNTIME_DIR:-/tmp}/cuba-shell-records}
+records=${CUBA_SHELL_RECORDS:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/cuba-shell-records}
 # The unit kinds scripts/checkout-runs lists; a case checks that they still match it.
 run_units=('run-cuba-heavy-*' 'cuba-check.*' 'native-shards.*')
 

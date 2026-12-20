@@ -229,6 +229,27 @@ before "patch --dry-run" "$wt" '' 'patch --dry-run -i fix.patch'
 before "put-back with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt'
 before "edit with no run" "$wt" 'rm -f -- "$busy_file"' 'cargo fmt --all'
 
+# When CUBA_SHELL_RECORDS and XDG_RUNTIME_DIR are unset, records fall back to TMPDIR
+# before /tmp (Antigravity's sandbox mounts /tmp read-only and sets TMPDIR; #672 retro).
+total=$((total + 1))
+out=
+if ! fresh ''; then
+  fail "records fall back to TMPDIR when XDG_RUNTIME_DIR is unset" "setup failed"
+else
+  fallback_tmp=$tmp/fallback-tmp
+  mkdir -p -- "$fallback_tmp"
+  out=$(jq -n --arg cwd "$wt" \
+    '{hook_event_name: "PreToolUse", session_id: "cases-tmp", tool_use_id: "toolu_tmp",
+      cwd: $cwd, tool_name: "Bash", tool_input: {command: "x"}}' |
+    env -u CUBA_SHELL_RECORDS -u XDG_RUNTIME_DIR TMPDIR="$fallback_tmp" "$hook" 2>&1)
+  rc=$?
+  if ((rc == 0)) && [[ -z $out && -d $fallback_tmp/cuba-shell-records && -n $(ls -A -- "$fallback_tmp/cuba-shell-records" 2> /dev/null) ]]; then
+    pass=$((pass + 1))
+  else
+    fail "records fall back to TMPDIR when XDG_RUNTIME_DIR is unset" "want baseline under \$TMPDIR/cuba-shell-records, exit $rc"
+  fi
+fi
+
 # The hook's systemd pre-check names the unit kinds scripts/checkout-runs lists.
 total=$((total + 1))
 runs_source=$here/../../scripts/checkout-runs
