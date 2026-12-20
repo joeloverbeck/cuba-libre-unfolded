@@ -93,7 +93,7 @@ For native runner or launcher changes, start with `scripts/check-native-fixtures
 
 ## Final base check
 
-Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result. When preparing a handoff for sandboxed read-only reviewers, save its output under `local/verification/issue-<N>/` so reviewers can verify the base check without network access.
+Run `scripts/check-pr-base` from the checkout being verified. It reads the live `origin/main` revision, fetches that exact commit when needed, and checks whether the checkout's HEAD contains it. If it reports a missing base, merge the reported revision, review the resulting delta, and run the final checks on the updated head. Resolve a Git error before relying on the result. When preparing a handoff for sandboxed read-only reviewers, save its output under `local/verification/` (such as `local/verification/issue-<N>/`) so reviewers can verify the base check without network access.
 
 Before merging a change to the README launch command, its implementation, or the required private card set, record the exact candidate revision and the result of the [desktop launch smoke](native-desktop-smoke.md#desktop-launch-smoke) in the PR. This smoke is required alongside the public Rust checks.
 

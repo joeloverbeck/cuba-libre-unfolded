@@ -93,12 +93,8 @@ where
     }
 }
 
-fn run() -> Result<u8> {
-    run_with(std::env::args().skip(1), &mut std::io::stdout())
-}
-
 fn main() {
-    match run() {
+    match run_with(std::env::args().skip(1), &mut std::io::stdout()) {
         Ok(status) => std::process::exit(status.into()),
         Err(e) => {
             eprintln!("cuba-dev: {e:#}");
