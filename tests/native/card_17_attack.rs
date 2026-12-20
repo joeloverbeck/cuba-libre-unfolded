@@ -296,6 +296,7 @@ fn native_havana_attack_and_ambush_handoff() {
             );
         }
         app.capture("havana-resolved-government-offer");
+        app.quit();
     }
 }
 
@@ -401,6 +402,7 @@ fn native_camaguey_limited_attack_after_rally() {
             && part["text"] == "Directorio · Ineligible for card 18 · executed Attack"
     }));
     app.capture("limited-attack-ended-panel");
+    app.quit();
 }
 
 #[test]
@@ -482,6 +484,7 @@ fn native_limited_attack_after_santiago_attack() {
             format!("{name} · Ineligible for card 18 · executed Attack")
         );
     }
+    app.quit();
 }
 
 fn check_attack_panel(view: &Value, actions: &[&str]) {

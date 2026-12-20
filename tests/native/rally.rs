@@ -23,6 +23,7 @@ pub(super) fn event_app(prefix: &str, issue: &str) -> NativeRun {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Alberto Bayo evidence: {}", app.root.display());

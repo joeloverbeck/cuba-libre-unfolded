@@ -25,6 +25,7 @@ fn native_funded_santiago_assault_carries_each_event_and_restarts() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("{text} Assault evidence: {}", app.root.display());
@@ -228,6 +229,7 @@ fn native_havana_and_santiago_assault_in_either_order_restarts_and_finishes() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("{first} first Assault evidence: {}", app.root.display());
@@ -469,6 +471,7 @@ fn native_card_17_havana_and_limited_santiago_assaults_hand_off_and_settle_at_4k
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("card 17 {name} Assault evidence: {}", app.root.display());

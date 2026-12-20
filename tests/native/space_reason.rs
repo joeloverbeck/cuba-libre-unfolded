@@ -106,6 +106,7 @@ fn native_space_tags_say_why_each_space_is_in_its_state() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Space tag reason evidence: {}", app.root.display());

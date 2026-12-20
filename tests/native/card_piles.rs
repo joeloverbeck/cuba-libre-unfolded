@@ -435,6 +435,7 @@ fn launch(prefix: &str) -> Native {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Card piles evidence: {}", app.root.display());

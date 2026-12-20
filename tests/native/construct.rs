@@ -99,6 +99,7 @@ fn native_operation_only_construct_resumes_the_map_and_finishes_in_payment_order
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         },
         _socket: socket,
@@ -390,6 +391,7 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
                 socket: socket.path().join("seat.sock"),
                 root,
                 step: 0,
+                session: Default::default(),
                 settled: None,
             },
             _socket: socket,
@@ -639,28 +641,8 @@ fn native_limited_construct_pays_in_havana_and_resumes_at_finish() {
         if via_agent {
             let original = app.save.clone();
             app.save = app.root.join("recovered.json");
-            let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-                .args([
-                    "--cards",
-                    app.cards.to_str().unwrap(),
-                    "--save",
-                    app.save.to_str().unwrap(),
-                    "--recover-from",
-                    original.to_str().unwrap(),
-                    "--agent-seat",
-                    "--seat-size",
-                    "3840x2160",
-                    "--socket",
-                    app.socket.to_str().unwrap(),
-                ])
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "recovery: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            fs::write(app.root.join("recovery-launch.jsonl"), output.stdout).unwrap();
+            let output = app.launch_recovered_seat(&original, Some("3840x2160"), false);
+            fs::write(app.root.join("recovery-launch.jsonl"), output).unwrap();
             assert_eq!(fs::read(&app.save).unwrap(), paid_bytes);
             assert_eq!(fs::read(&original).unwrap(), finished_bytes);
             assert_eq!(app.observe()["observation"], paid["observation"]);

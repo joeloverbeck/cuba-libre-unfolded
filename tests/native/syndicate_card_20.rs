@@ -659,6 +659,7 @@ fn native_construct_lists_paid_spaces_under_done() {
     // The rule is drawn solid in Syndicate's colour: one unbroken run down its middle.
     let rule = part("results-rule:done");
     assert_eq!(rule_runs(&app, "construct-done", rule, [65, 117, 87]), 1);
+    app.quit();
 }
 
 /// Activates `component` at `revision` and returns the reply of the request that
@@ -920,6 +921,7 @@ fn native_profit_mode_and_its_briefings_list_the_outcome_on_commit() {
         serde_json::to_vec_pretty(&measured).unwrap(),
     )
     .unwrap();
+    app.quit();
 }
 
 /// Construct with Profit (#346), from Syndicate's played card 20 decision: Las Villas
@@ -1219,6 +1221,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     assert_eq!(actions[1]["label"], "Construct with Profit");
     assert_eq!(actions[1]["category"], "Operation + Special Activity");
     app.capture("profit-card-20-complete");
+    app.quit();
 }
 
 /// The +3 tags of Profit's Close side drawn now, by seat name: whether each is selected
@@ -1467,6 +1470,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
     assert_eq!(told["view"]["decision"]["yours"], false);
     assert!(told["view"]["choices"].as_array().unwrap().is_empty());
     app.capture("profit-close-card-20-complete");
+    app.quit();
 }
 
 /// The open surface `surface` of `table.layers`: its plate, its other drawn parts and its
@@ -1651,6 +1655,7 @@ fn native_la_habana_s_construct_popover_lists_its_results_on_commit() {
         serde_json::to_vec_pretty(&measured).unwrap(),
     )
     .unwrap();
+    app.quit();
 }
 
 #[test]
@@ -1748,4 +1753,5 @@ fn native_an_open_space_popover_keeps_every_score_tooltip_closed() {
         reopened["table"]["victory"]
     );
     assert!(reopened["table"]["hover"].is_null());
+    app.quit();
 }

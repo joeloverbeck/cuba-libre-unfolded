@@ -147,6 +147,7 @@ fn native_government_train_places_cubes_reopens_runs_civic_action_and_hands_to_s
         "OperationOnly"
     );
     app.capture("train-syndicate-offer");
+    app.quit();
 }
 
 #[test]
@@ -282,4 +283,5 @@ fn native_faction_seat_government_train_base_exchange_and_limited_civic_action()
             .any(|c| c["id"].as_str().unwrap_or("").ends_with(":advance-card"))
     );
     limited.capture("train-limited-settled");
+    limited.quit();
 }

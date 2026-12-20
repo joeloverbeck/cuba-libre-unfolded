@@ -222,6 +222,7 @@ fn native_limited_garrison_multi_origin_moves_activates_assaults_reopens_and_set
                 .is_some_and(|id| id.ends_with(":advance-card")))
     );
     app.capture("garrison-limited-settled");
+    app.quit();
 }
 
 #[test]
@@ -310,4 +311,5 @@ fn native_faction_seat_first_eligible_garrison_moves_and_hands_to_syndicate() {
         "missing Garrison movement in {titles:?}"
     );
     app.capture("garrison-seat-edition");
+    app.quit();
 }

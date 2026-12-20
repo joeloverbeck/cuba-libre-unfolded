@@ -809,6 +809,7 @@ fn native_an_edition_opens_while_a_hover_dwells() {
     assert!(pending.contains("hover dwell"), "{pending}");
     assert!(paper(&view)["open"].is_object(), "{pending}");
     assert_eq!(report(&view)["action"], "pass");
+    app.quit();
 }
 
 /// While an edition is open nothing is decided, by the human or by an agent, and nothing
@@ -1013,9 +1014,9 @@ fn native_an_open_edition_holds_every_decision_until_it_is_put_away() {
     away(&mut app, "Space");
     assert_eq!(paper(&app.settled_table())["pile"], 1);
     let revision = app.revision();
-    let quit = app.request(
+    let quit = app.quit_by_request(
+        "save-quit",
         json!({"op":"activate","revision":revision,"component":"quit"}),
-        true,
     );
     assert_eq!(quit["status"], "exited", "{quit}");
     app.launch_as_is("1920x1080");
