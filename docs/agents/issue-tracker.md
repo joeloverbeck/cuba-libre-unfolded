@@ -52,7 +52,7 @@ jq -e --rawfile expected "$body_file" '.body == $expected' "$tmp_json"
 ## Operations
 
 - Create: `gh issue create --title "..." --body-file <file>`.
-- Read: `gh issue view <number> --json number,title,body,labels,milestone,comments` (add `--jq` to select specific fields or comments); prefer `--json` over human-formatted `--comments` output, which adds terminal spinners and 80-column wrapping that trigger inline truncation.
+- Read: `gh issue view <number> --json number,title,body,labels,milestone` (add `comments` only when checking recorded decisions; on multi-comment issues or PTY/host-executed runs, redirect raw JSON to a file and run `jq` locally as shown above so terminal spinner bytes and ~10 KB inline truncation do not cut or corrupt the JSON). Prefer `--json` over human-formatted `--comments` output.
 - List: `gh issue list --state open --json number,title,body,labels`.
 - Comment: `gh issue comment <number> --body-file <file>`.
 - Label: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
@@ -85,7 +85,7 @@ Count completed non-primary work items since the last owner-inspected primary-pa
 
 ## Workflow change walkthroughs
 
-Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the result, and what invalidates it in the ticket or PR draft. Exercise an interrupted or failing path when the change concerns recovery. When the path is a build or test command, run that command itself: a local `scripts/check` on a change outside the [check inputs](parallel-work.md#reusing-local-scriptscheck-passes-check-inputs) reuses a matching recorded pass for the covered phases and builds nothing (#671).
+Before freezing a workflow change for exact review, work through each affected path from its normal entry point. Record the commands, their order, where the reviewer finds the retained result under `local/verification/issue-<N>/`, and what invalidates it in the ticket handoff before exact review, then carry that walkthrough into the PR body. Exercise an interrupted or failing path when the change concerns recovery. When the path is a build or test command, run that command itself: a local `scripts/check` on a change outside the [check inputs](parallel-work.md#reusing-local-scriptscheck-passes-check-inputs) reuses a matching recorded pass for the covered phases and builds nothing (#671).
 
 For native runner or launcher changes, start with `scripts/check-native-fixtures`. It exercises fingerprint changes, selector accounting, worker selection, cancellation and false-pass rejection without Cargo, private cards or Vulkan. CI runs the same command through `scripts/check`. Use the real detached launcher for evidence about managed scopes, admission and hardware.
 

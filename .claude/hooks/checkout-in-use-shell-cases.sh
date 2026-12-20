@@ -259,5 +259,22 @@ payload "not JSON" 'not json'
 payload "another event" "$(jq -cn --arg cwd "$repo" '{hook_event_name: "Stop", cwd: $cwd}')"
 payload "after with no record" "$(jq -cn --arg cwd "$repo" '{hook_event_name: "PostToolUse", cwd: $cwd}')"
 
+# When CUBA_SHELL_RECORDS and XDG_RUNTIME_DIR are unset, records fall back to TMPDIR
+# before /tmp (Antigravity's sandbox mounts /tmp read-only and sets TMPDIR; #672 retro).
+total=$((total + 1))
+fresh :
+fallback_tmp=$tmp/fallback-tmp
+mkdir -p -- "$fallback_tmp"
+out=$(jq -n --arg cwd "$wt" \
+  '{hook_event_name: "PreToolUse", session_id: "cases-tmp", tool_use_id: "toolu_tmp",
+    cwd: $cwd, tool_name: "Bash", tool_input: {command: "x"}}' |
+  env -u CUBA_SHELL_RECORDS -u XDG_RUNTIME_DIR TMPDIR="$fallback_tmp" "$hook" 2>&1)
+rc=$?
+if ((rc == 0)) && [[ -z $out && -d $fallback_tmp/cuba-shell-records && -n $(ls -A -- "$fallback_tmp/cuba-shell-records" 2> /dev/null) ]]; then
+  pass=$((pass + 1))
+else
+  fail "records fall back to TMPDIR when XDG_RUNTIME_DIR is unset" "want baseline under \$TMPDIR/cuba-shell-records, exit $rc"
+fi
+
 echo "checkout-in-use-shell hook: $pass/$total cases as expected"
 ((pass == total))
