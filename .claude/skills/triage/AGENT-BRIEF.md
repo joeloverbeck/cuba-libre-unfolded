@@ -38,7 +38,7 @@ A criterion to correct named documents or comments gives the search term that fo
 
 A criterion to document a behaviour names its one home, from `CLAUDE.md`'s "Documenting a change" or the agent document that owns the area; any other place points there. #670's brief asked for the waiter's output in its header comment and in `parallel-work.md`, and review flagged the copy.
 
-A criterion that nothing of a kind remains across the repository ("no doc calls X Y") names the kinds of document it covers and any it excludes. Dated records, such as finished design rounds and research notes, are history: a correction annotates them rather than rewriting them.
+A criterion that nothing of a kind remains across the repository ("no doc calls X Y") names the kinds of document it covers and any it excludes. For deduplication, state the search for the underlying operation as well as the named helpers, the inline or gated copies it found, and the intentional distinct paths. Dated records, such as finished design rounds and research notes, are history: a correction annotates them rather than rewriting them.
 
 Over code, such a criterion searches the path's last key (`["parts"]`, beside `["transfer"]["parts"]`) and gives each hit's disposition, since a full-path search misses reads through a binding or a closure. When the brief corrects a count or scope that the issue's title states, retitle the issue too: commit subjects copy it.
 
