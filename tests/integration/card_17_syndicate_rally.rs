@@ -267,9 +267,9 @@ fn rally_after(path: &Path, route: &[&str], open: &str) -> Session {
 }
 
 /// R 3.3.1 lets Rally select Cities and Provinces, and limits 26July and Directorio
-/// alone by Support: Syndicate may select every one of them, whatever its level. The
-/// payments here are at Neutral to Active Support; the six-Guerrilla test below pays in
-/// the four Opposition spaces. Economic centers, a space already used (R 3.1), a
+/// alone by Support: Syndicate may select every one of them, whatever its level. All ten
+/// are offered here and Havana is paid, at Active Support; the six-Guerrilla test below
+/// pays in Neutral spaces and in the four Opposition spaces. Economic centers, a space already used (R 3.1), a
 /// stale revision and another faction's submission are refused with nothing changed.
 #[test]
 fn every_city_and_province_takes_one_syndicate_guerrilla_and_economic_centers_none() {
