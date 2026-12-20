@@ -218,19 +218,31 @@ echo "skill arguments: no positional parameter in a SKILL.md"
 # the same Cargo test invocation below.
 # docs/agents/native-catalogue.md catalogues every native regression, one bullet per test (#91). A
 # native regression is a `fn native_*` with an `#[ignore` attribute among the attribute,
-# `//` comment and blank lines above it; a helper of that name is not one (#369's
-# `cuba-tools` entry point tripped the earlier name-only match). This relies on each
-# attribute starting its own line, as `cargo fmt`, checked below, writes them, and on a
-# single-line `#[ignore…]`. grep exits 1 on no match, which
-# pipefail would turn into a silent failure here; an empty side fails below with its own
-# message instead.
+# `//` comment and blank lines above it; a non-test helper of that name is not one (#369's
+# `cuba-tools` entry point tripped the earlier name-only match), while a non-ignored
+# `#[test]` must not use the `native_` prefix (#687 retro). This relies on each attribute
+# starting its own line, as `cargo fmt`, checked below, writes them, and on single-line
+# `#[test]` / `#[ignore…]` attributes. grep exits 1 on no match, which pipefail would turn
+# into a silent failure here; an empty side fails below with its own message instead.
 documented=$({ grep -oE '^- `native_[a-z0-9_]+`' docs/agents/native-catalogue.md || [[ $? == 1 ]]; } | sed 's/^- `//; s/`$//' | sort)
-defined=$(find src tests -name '*.rs' -exec awk '
-  FNR == 1 { ignored = 0 }
+native_scan=$(find src tests -name '*.rs' -exec awk '
+  FNR == 1 { is_test = 0; ignored = 0 }
+  /^[[:space:]]*#\[test\]([[:space:]]*(\/\/.*)?)?$/ { is_test = 1; next }
   /^[[:space:]]*#\[ignore/ { ignored = 1; next }
   /^[[:space:]]*(#\[|\/\/)/ || /^[[:space:]]*$/ { next }
-  match($0, /fn native_[a-z0-9_]+/) { if (ignored) print substr($0, RSTART + 3, RLENGTH - 3) }
-  { ignored = 0 }' {} + | sort -u)
+  match($0, /fn native_[a-z0-9_]+/) {
+    name = substr($0, RSTART + 3, RLENGTH - 3)
+    if (ignored) print "ignored\t" name
+    else if (is_test) print "unignored\t" FILENAME ":" FNR ": " name
+  }
+  { is_test = 0; ignored = 0 }' {} +)
+unignored_native=$(awk -F '\t' '$1 == "unignored" { print $2 }' <<<"$native_scan" | sort)
+if [[ -n $unignored_native ]]; then
+  echo "native catalogue: non-ignored #[test] functions must not use the native_ prefix (reserved for ignored native regressions):" >&2
+  sed 's/^/  /' <<<"$unignored_native" >&2
+  exit 1
+fi
+defined=$(awk -F '\t' '$1 == "ignored" { print $2 }' <<<"$native_scan" | sort -u)
 if [[ -z $documented || -z $defined ]]; then
   echo "native catalogue: found no native tests in docs/agents/native-catalogue.md or in src/ and tests/" >&2
   exit 1
