@@ -369,16 +369,23 @@ before_refused_with "standalone heavy scope: sed -i on docs/guide.md refused" \
 before_refused_with "shard + 2 heavy scopes: sed -i on docs/guide.md refused" \
   ': > "$busy_file.shard" && : > "$busy_file.shard2"' 'sed -i s/guide/g/ docs/guide.md' 'run-cuba-heavy-cases-2.scope'
 
-# Drift check: suite_input_exclusions in checkout-in-use-common.sh matches scripts/native's among=(...).
-total=$((total + 1))
+# Drift check and differential Git pathspec oracle against scripts/native's among=(...).
 native_source=$here/../../scripts/native
 common_source=$here/checkout-in-use-common.sh
-out=
-if [[ -f $common_source ]] && out=$(
+load_native_among() {
+  local native_among
   native_among=$(awk '/^among=\(/ { in_among = 1 } in_among { print; if (/\)$/) exit }' "$native_source")
-  [[ -n $native_among ]] || { echo "missing among=(...) in scripts/native"; exit 1; }
+  [[ -n $native_among ]] || { echo "missing among=(...) in scripts/native"; return 1; }
   among=()
   eval "$native_among"
+  # shellcheck source=checkout-in-use-common.sh
+  source "$common_source"
+}
+
+total=$((total + 1))
+out=
+if [[ -f $common_source ]] && out=$(
+  load_native_among || exit 1
   [[ ${#among[@]} -ge 2 && ${among[0]} == "." ]] || { echo "unexpected among[0]: ${among[0]:-}"; exit 1; }
   expected=()
   for item in "${among[@]:1}"; do
@@ -388,14 +395,31 @@ if [[ -f $common_source ]] && out=$(
     fi
     expected+=("${item#':(exclude)'}")
   done
-  # shellcheck source=checkout-in-use-common.sh
-  source "$common_source"
   diff -u --label scripts/native --label checkout-in-use-common.sh \
     <(printf '%s\n' "${expected[@]}") <(printf '%s\n' "${suite_input_exclusions[@]}")
 ); then
   pass=$((pass + 1))
 else
   fail "suite input exclusions match scripts/native among" "suite_input_exclusions drifted from scripts/native"
+fi
+
+# Differential oracle: is_outside_suite_inputs agrees with Git's own pathspec evaluation
+# of scripts/native's `among` on every tracked file in the scratch repository (including
+# wildcard-named directories like foo.md/bar.rs, prefix neighbors, and nested *.md).
+total=$((total + 1))
+out=
+if [[ -f $common_source ]] && out=$(
+  load_native_among || exit 1
+  git_hashed=$(git -C "$repo" ls-files -- "${among[@]}" | LC_ALL=C sort)
+  hook_hashed=$(git -C "$repo" ls-files | while IFS= read -r rel; do
+    is_outside_suite_inputs "$rel" || printf '%s\n' "$rel"
+  done | LC_ALL=C sort)
+  diff -u --label "git ls-files -- among" --label "is_outside_suite_inputs" \
+    <(printf '%s\n' "$git_hashed") <(printf '%s\n' "$hook_hashed")
+); then
+  pass=$((pass + 1))
+else
+  fail "is_outside_suite_inputs matches Git pathspec oracle" "semantic mismatch vs git ls-files -- among"
 fi
 
 # When CUBA_SHELL_RECORDS and XDG_RUNTIME_DIR are unset, records fall back to TMPDIR
