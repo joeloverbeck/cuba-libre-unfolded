@@ -1859,12 +1859,20 @@ SH
 if [[ ${FAKE_SOURCE_FAIL:-0} == 1 ]]; then echo 'fake source failure' >&2; exit 1; fi
 echo 'markdown lines: ok'
 SH
+  local -a hook_suites=()
+  mapfile -t hook_suites < <(awk '
+    /^run_hook_suites\(\)/ { in_fn = 1; next }
+    in_fn && /local -a suites=\(/ { in_arr = 1; next }
+    in_arr && /^[[:space:]]*\)/ { exit }
+    in_arr { gsub(/^[[:space:]]+|[[:space:]]+$/, ""); if ($0 != "" && $0 !~ /^#/) print }
+  ' scripts/check)
+  if ((${#hook_suites[@]} == 0)); then
+    echo 'check_check_reuse: failed to read run_hook_suites from scripts/check' >&2
+    return 1
+  fi
   for s in scripts/check-rule-policies scripts/check-markdown-links scripts/check-glossary scripts/check-replace \
-    scripts/check-breakage .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-cases.sh \
-    .claude/hooks/checkout-in-use-shell-cases.sh \
-    .claude/hooks/main-checkout-cases.sh .agents/hooks/adapter-cases.sh \
-    .githooks/commit-msg-cases.sh .claude/skills/implement/scripts/inspect-siblings-cases.sh \
-    .claude/skills/code-review/scripts/launch-review-cases.sh scripts/usage-cases.sh; do
+    scripts/check-breakage "${hook_suites[@]}"; do
+    mkdir -p -- "$(dirname -- "$fixture/$s")"
     printf '#!/usr/bin/env bash\necho "%s: ok"\n' "$s" > "$fixture/$s"
     chmod +x -- "$fixture/$s"
   done

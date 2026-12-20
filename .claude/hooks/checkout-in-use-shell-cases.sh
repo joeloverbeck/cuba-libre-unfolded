@@ -398,6 +398,30 @@ else
   fail "suite input exclusions match scripts/native among" "suite_input_exclusions drifted from scripts/native"
 fi
 
+# Differential oracle: is_outside_suite_inputs agrees with Git's own pathspec evaluation
+# of scripts/native's `among` on every tracked file in the scratch repository (including
+# wildcard-named directories like foo.md/bar.rs, prefix neighbors, and nested *.md).
+total=$((total + 1))
+out=
+if [[ -f $common_source ]] && out=$(
+  native_among=$(awk '/^among=\(/ { in_among = 1 } in_among { print; if (/\)$/) exit }' "$native_source")
+  [[ -n $native_among ]] || { echo "missing among=(...) in scripts/native"; exit 1; }
+  among=()
+  eval "$native_among"
+  # shellcheck source=checkout-in-use-common.sh
+  source "$common_source"
+  git_hashed=$(git -C "$repo" ls-files -- "${among[@]}" | LC_ALL=C sort)
+  hook_hashed=$(git -C "$repo" ls-files | while IFS= read -r rel; do
+    is_outside_suite_inputs "$rel" || printf '%s\n' "$rel"
+  done | LC_ALL=C sort)
+  diff -u --label "git ls-files -- among" --label "is_outside_suite_inputs" \
+    <(printf '%s\n' "$git_hashed") <(printf '%s\n' "$hook_hashed")
+); then
+  pass=$((pass + 1))
+else
+  fail "is_outside_suite_inputs matches Git pathspec oracle" "semantic mismatch vs git ls-files -- among"
+fi
+
 # When CUBA_SHELL_RECORDS and XDG_RUNTIME_DIR are unset, records fall back to TMPDIR
 # before /tmp (Antigravity's sandbox mounts /tmp read-only and sets TMPDIR; #672 retro).
 total=$((total + 1))
