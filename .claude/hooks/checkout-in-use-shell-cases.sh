@@ -20,7 +20,7 @@ git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"
 {
   git_as_cases init -q -b main "$repo" &&
     mkdir -p "$repo/docs/sub" "$repo/docs-other" "$repo/art/atlas" "$repo/scripts" \
-      "$repo/tools/src" "$repo/src" &&
+      "$repo/tools/src" "$repo/src" "$repo/foo.md" &&
     printf 'ignored/\n' > "$repo/.gitignore" &&
     printf 'a\n' > "$repo/a.txt" &&
     printf 'b\n' > "$repo/b.txt" &&
@@ -32,6 +32,7 @@ git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"
     printf 'base\n' > "$repo/scripts/check-pr-base" &&
     printf 'fn main() {}\n' > "$repo/tools/src/main.rs" &&
     printf 'pub fn f() {}\n' > "$repo/src/lib.rs" &&
+    printf 'pub fn bar() {}\n' > "$repo/foo.md/bar.rs" &&
     git_as_cases -C "$repo" add -A &&
     git_as_cases -C "$repo" commit -q -m base &&
     git_as_cases -C "$repo" worktree add -q -b busy "$wt" &&
@@ -260,6 +261,7 @@ check "shard-only failed command: docs edit stays quiet" PostToolUseFailure "$re
 check "shard-only failed command: hashed edit reports" PostToolUseFailure "$repo" '' 'printf "x\n" >> a.txt; false' "$reads" "$first a.txt." "$shard_note"
 check "shard-only: prefix neighbor scripts/check-pr-base reports" PostToolUse "$repo" '' 'printf "x\n" >> scripts/check-pr-base' "$first scripts/check-pr-base." "$shard_note"
 check "shard-only: prefix neighbor docs-other/x.txt reports" PostToolUse "$repo" '' 'printf "x\n" >> docs-other/x.txt' "$first docs-other/x.txt." "$shard_note"
+check "shard-only: wildcard-named dir foo.md/bar.rs reports" PostToolUse "$repo" '' 'printf "// x\n" >> foo.md/bar.rs' "$first foo.md/bar.rs." "$shard_note"
 check "shard-only: HEAD move from docs-only commit reports" PostToolUse "$repo" '' \
   'printf "x\n" >> docs/guide.md && git_as_cases add docs/guide.md && git_as_cases commit -q -m docs-only' \
   "Its commit moved from $base to" "ends without evidence" "$shard_note"
@@ -329,10 +331,12 @@ before "shard-only: sed -i on docs/*.md glob allowed" "$wt" '' 'sed -i s/guide/g
 before "shard-only + 1 heavy scope: sed -i on docs/guide.md allowed" "$wt" ': > "$busy_file.shard"' 'sed -i s/guide/g/ docs/guide.md'
 before "shard-only: mixed sed -i (docs + hashed) refused" "$wt" '' 'sed -i s/a/b/ docs/guide.md a.txt' refused
 before "shard-only: sed -i on prefix neighbor scripts/check-pr-base refused" "$wt" '' 'sed -i s/base/b/ scripts/check-pr-base' refused
+before "shard-only: sed -i on wildcard-named dir foo.md/bar.rs refused" "$wt" '' 'sed -i s/bar/baz/ foo.md/bar.rs' refused
 before "shard-only: sed -i traversal docs/../a.txt refused" "$wt" '' 'sed -i s/a/b/ docs/../a.txt' refused
 before "shard-only: sed -i symlink docs/link.md -> a.txt refused" "$wt" "$symlinks" 'sed -i s/a/b/ docs/link.md' refused
 before "shard-only: sed -i symlink src/link.txt -> docs/guide.md refused" "$wt" "$symlinks" 'sed -i s/guide/g/ src/link.txt' refused
 before "shard-only: sed -i broken symlink docs/broken.md -> src/missing.rs refused" "$wt" "$symlinks" 'sed -i s/a/b/ docs/broken.md' refused
+before "shard-only: sed -i cross-worktree symlink wt2/docs/cross.md -> wt/src/lib.rs refused" "$wt2" 'ln -s "$wt/src/lib.rs" "$wt2/docs/cross.md"' 'sed -i s/f/g/ docs/cross.md' refused
 before "shard-only: cd then sed -i on docs/guide.md refused" "$wt" '' 'cd docs && sed -i s/guide/g/ guide.md' refused
 before "shard-only: git checkout on docs/guide.md refused" "$wt" '' 'git checkout -q -- docs/guide.md' refused
 

@@ -278,7 +278,7 @@ reaches() {
 # CHECKOUT DIR SHARD_ONLY WORD...: whether an in-place perl or sed run in DIR names files,
 # globs expanded, none of them a guarded file of CHECKOUT (git-ignored, outside CHECKOUT,
 # or when SHARD_ONLY=yes outside scripts/native's suite inputs), and no dynamic word.
-edits_only_elsewhere() {
+edits_only_allowed_paths() {
   local checkout=$1 dir=$2 shard_only=$3 word path named='' checkout_real
   shift 3
   checkout_real=$(realpath -- "$checkout" 2> /dev/null) || checkout_real=$checkout
@@ -315,7 +315,7 @@ first_edit() {
       *)
         reaches "$checkout" "$dirs" "${word[@]}" || continue
         if [[ $shape == inplace && $dirs != *$'\n'* ]] &&
-          edits_only_elsewhere "$checkout" "$dirs" "$shard_only" "${word[@]}"; then
+          edits_only_allowed_paths "$checkout" "$dirs" "$shard_only" "${word[@]}"; then
           continue
         fi
         printf '%s\n' "${word[*]//$'\x02'/}"

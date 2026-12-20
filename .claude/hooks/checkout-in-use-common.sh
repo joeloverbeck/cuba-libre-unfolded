@@ -39,13 +39,17 @@ is_shard_only_units() {
 }
 
 # REL_PATH: returns 0 when REL_PATH (relative to the checkout root) is excluded by
-# scripts/native's `among` pathspec.
+# scripts/native's `among` pathspec. Literal entries match the path or anything beneath it;
+# wildcard entries (such as `*.md`) match the pattern alone without appending `/*`, as Git's
+# pathspec does (`foo.md/bar.rs` stays hashed).
 is_outside_suite_inputs() {
   local rel=$1 pat
   [[ -n $rel ]] || return 1
   for pat in "${suite_input_exclusions[@]}"; do
-    # shellcheck disable=SC2053
-    if [[ $rel == $pat || $rel == $pat/* ]]; then
+    if [[ $pat == *[*?[]* ]]; then
+      # shellcheck disable=SC2053
+      [[ $rel == $pat ]] && return 0
+    elif [[ $rel == "$pat" || $rel == "$pat"/* ]]; then
       return 0
     fi
   done
@@ -54,8 +58,8 @@ is_outside_suite_inputs() {
 
 # CHECKOUT_REAL PATH SHARD_ONLY: returns 0 when PATH touches no guarded path of
 # CHECKOUT_REAL (outside the checkout, git-ignored, or, when SHARD_ONLY=yes, outside
-# scripts/native's suite inputs). Checks both the resolved target and the symlink entry
-# so symlinks and `..` cannot cross between excluded and hashed paths.
+# scripts/native's suite inputs). Checks both the symlink entry and its resolved target
+# so neither can target a guarded path of CHECKOUT_REAL.
 path_allowed_in_checkout() {
   local checkout_real=$1 path=$2 shard_only=$3
   local phys entry_dir entry candidate rel

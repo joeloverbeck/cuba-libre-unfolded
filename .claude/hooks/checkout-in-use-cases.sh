@@ -10,12 +10,12 @@ pass=0 total=0
 
 tmp=$(mktemp -d) && tmp=$(cd -- "$tmp" && pwd -P) || exit 1
 trap 'rm -rf -- "${tmp:?}"' EXIT
-repo=$tmp/repo wt=$tmp/busy runs_file=$tmp/active-runs
+repo=$tmp/repo wt=$tmp/busy wt2=$tmp/busy2 outside=$tmp/outside runs_file=$tmp/active-runs runs_file_2=$tmp/active-runs-2
 git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"; }
 {
   git_as_cases init -q -b main "$repo" &&
     mkdir -p "$repo/docs/sub" "$repo/docs-other" "$repo/art/atlas" "$repo/scripts" \
-      "$repo/tools/src" "$repo/src" &&
+      "$repo/tools/src" "$repo/src" "$repo/foo.md" "$outside" &&
     printf 'ignored/\n' > "$repo/.gitignore" &&
     printf 'a\n' > "$repo/a.txt" &&
     printf 'readme\n' > "$repo/README.md" &&
@@ -30,31 +30,48 @@ git_as_cases() { git -c user.name=cases -c user.email=cases@example.invalid "$@"
     printf 'cargo\n' > "$repo/tools/Cargo.toml" &&
     printf 'fn main() {}\n' > "$repo/tools/src/main.rs" &&
     printf 'pub fn f() {}\n' > "$repo/src/lib.rs" &&
+    printf 'pub fn bar() {}\n' > "$repo/foo.md/bar.rs" &&
     git_as_cases -C "$repo" add -A &&
     git_as_cases -C "$repo" commit -q -m base &&
     git_as_cases -C "$repo" worktree add -q -b busy "$wt" &&
+    git_as_cases -C "$repo" worktree add -q -b busy2 "$wt2" &&
     mkdir -p "$wt/ignored" &&
     printf 'i\n' > "$wt/ignored/x" &&
     ln -s ../a.txt "$wt/docs/link.md" &&
     ln -s ../docs/guide.md "$wt/src/link.txt" &&
     ln -s ../src/missing.rs "$wt/docs/broken.md" &&
     ln -s ../src "$wt/docs/dirlink" &&
-    ln -s ../src "$wt/ignored/dirlink"
+    ln -s ../src "$wt/ignored/dirlink" &&
+    ln -s "$wt2/src/lib.rs" "$wt/docs/cross-hashed.md" &&
+    ln -s "$wt2/docs/guide.md" "$wt/docs/cross-excluded.md" &&
+    ln -s "$wt/src/lib.rs" "$outside/link-to-busy.rs" &&
+    ln -s "$wt/docs/guide.md" "$outside/link-to-excluded.md"
 } || { echo "checkout-in-use cases: scratch repository setup failed" >&2; exit 1; }
 
 cat > "$tmp/runs" <<'EOF'
 #!/usr/bin/env bash
-[[ -f $CASES_RUNS_FILE ]] && [[ $1 == "$CASES_WT" ]] && cat -- "$CASES_RUNS_FILE"
+if [[ -f $CASES_RUNS_FILE && $1 == "$CASES_WT" ]]; then
+  cat -- "$CASES_RUNS_FILE"
+elif [[ -f $CASES_RUNS_FILE_2 && $1 == "$CASES_WT2" ]]; then
+  cat -- "$CASES_RUNS_FILE_2"
+fi
 exit 0
 EOF
 chmod +x "$tmp/runs"
-export CUBA_CHECKOUT_RUNS=$tmp/runs CASES_RUNS_FILE=$runs_file CASES_WT=$wt
+export CUBA_CHECKOUT_RUNS=$tmp/runs CASES_RUNS_FILE=$runs_file CASES_RUNS_FILE_2=$runs_file_2 CASES_WT=$wt CASES_WT2=$wt2
 
 set_runs() {
   if (($# == 0)); then
     rm -f -- "$runs_file"
   else
     printf '%s\n' "$@" > "$runs_file"
+  fi
+}
+set_runs_2() {
+  if (($# == 0)); then
+    rm -f -- "$runs_file_2"
+  else
+    printf '%s\n' "$@" > "$runs_file_2"
   fi
 }
 
@@ -106,10 +123,12 @@ check_path "shard alone allows scripts/check-native-fixtures" allow file_path "$
 check_path "shard alone allows tools/src/main.rs" allow file_path "$wt/tools/src/main.rs"
 check_path "shard alone allows new file under docs/" allow file_path "$wt/docs/new-sub/new.md"
 check_path "shard alone allows traversal staying under docs/" allow file_path "$wt/docs/sub/../guide.md"
+check_path "shard alone allows traversal resolving to docs/ (src/../docs/guide.md)" allow file_path "$wt/src/../docs/guide.md"
 check_path "shard alone allows notebook_path under docs/" allow notebook_path "$wt/docs/notes.ipynb"
 check_path "shard alone allows git-ignored file" allow file_path "$wt/ignored/x"
 check_path "shard alone denies a.txt" deny file_path "$wt/a.txt"
 check_path "shard alone denies src/lib.rs" deny file_path "$wt/src/lib.rs"
+check_path "shard alone denies hashed file under wildcard-named dir foo.md/bar.rs" deny file_path "$wt/foo.md/bar.rs"
 check_path "shard alone denies scripts/native" deny file_path "$wt/scripts/native"
 check_path "shard alone denies prefix neighbor scripts/check-pr-base" deny file_path "$wt/scripts/check-pr-base"
 check_path "shard alone denies prefix neighbor docs-other/x.txt" deny file_path "$wt/docs-other/x.txt"
@@ -122,6 +141,19 @@ check_path "shard alone denies symlink in src/ to docs/guide.md" deny file_path 
 check_path "shard alone denies broken symlink from docs/ to src/missing.rs" deny file_path "$wt/docs/broken.md"
 check_path "shard alone denies path through dir symlink docs/dirlink/lib.rs" deny file_path "$wt/docs/dirlink/lib.rs"
 check_path "shard alone denies path through ignored dir symlink ignored/dirlink/lib.rs" deny file_path "$wt/ignored/dirlink/lib.rs"
+
+# Cross-checkout and outside-Git symlinks into a busy checkout.
+set_runs_2 "$shard_unit"
+check_path "symlink from shard-only wt1/docs/ to busy wt2/src/lib.rs denied" deny file_path "$wt/docs/cross-hashed.md"
+check_path "symlink from shard-only wt1/docs/ to shard-only wt2/docs/guide.md allowed" allow file_path "$wt/docs/cross-excluded.md"
+set_runs_2 "$check_unit"
+check_path "symlink from shard-only wt1/docs/ to cuba-check wt2/docs/guide.md denied" deny file_path "$wt/docs/cross-excluded.md"
+set_runs_2
+check_path "symlink from outside Git to shard-only wt/src/lib.rs denied" deny file_path "$outside/link-to-busy.rs"
+check_path "symlink from outside Git to shard-only wt/docs/guide.md allowed" allow file_path "$outside/link-to-excluded.md"
+set_runs "$check_unit"
+check_path "symlink from outside Git to cuba-check wt/docs/guide.md denied" deny file_path "$outside/link-to-excluded.md"
+set_runs "$shard_unit"
 
 # Shard-only with its active shard's heavy scope (1 heavy scope + native-shards.*).
 set_runs "$shard_unit" "$heavy_unit_1"
