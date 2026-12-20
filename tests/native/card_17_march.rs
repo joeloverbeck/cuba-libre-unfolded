@@ -133,6 +133,7 @@ fn native_limited_march_plans_on_the_map_and_finishes_from_the_faction_seat() {
             .contains("Government is 1st Eligible on card 18")
     );
     app.capture("march-pact-government-opening");
+    app.quit();
 }
 
 #[test]
@@ -172,4 +173,5 @@ fn native_26july_faction_seat_can_plan_and_finish_free_march() {
             })
     );
     app.capture("free-march-to-economic-center");
+    app.quit();
 }

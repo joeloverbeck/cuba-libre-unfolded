@@ -235,6 +235,7 @@ fn native_reprisal_in_garrison_by_mouse_and_keyboard_reopens_and_hands_off() {
     );
     assert!(offers(&handed, ":event:unshaded"));
     app.capture("reprisal-syndicate-event-handoff");
+    app.quit();
 }
 
 /// A faction seat on Government, 2nd Eligible after 26July's shaded Event and
@@ -316,4 +317,5 @@ fn native_faction_seat_assault_with_reprisal_after_the_shaded_event_prints_editi
         "done-result"
     );
     app.capture("reprisal-seat-edition");
+    app.quit();
 }

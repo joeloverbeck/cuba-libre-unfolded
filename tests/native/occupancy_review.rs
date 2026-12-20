@@ -5,25 +5,7 @@ use super::*;
 fn native_economic_center_review_opens_without_a_save() {
     let mut app = available_forces::unlaunched("occupancy-review-", "issue-267");
     let case = "dense:ec-las-villas-camaguey";
-    let launch = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-        .args([
-            "--cards",
-            app.cards.to_str().unwrap(),
-            "--occupancy-review",
-            case,
-            "--agent-seat",
-            "--seat-size",
-            "3840x2160",
-            "--socket",
-            app.socket.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        launch.status.success(),
-        "occupancy review did not open: {}",
-        String::from_utf8_lossy(&launch.stderr)
-    );
+    app.launch_occupancy_review(case, "3840x2160");
     let home = app.request(json!({"op":"settle"}), true);
     let table = &home["table"];
     assert_eq!(table["occupancy_review"], case);

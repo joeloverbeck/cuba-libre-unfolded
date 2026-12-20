@@ -93,51 +93,46 @@ fn focus_save_quit(app: &mut Native) -> Value {
     panic!("Tab never reached Save · quit");
 }
 
-/// Ends the app through Save · quit, by Enter on its focus or by a click, and waits
-/// for it to close its log; then relaunches it on the same save and returns the
-/// resumed view. The match, and the save's bytes, are as they were.
+/// Ends the app through Save · quit, by Enter on its focus or by a click, waits for it
+/// to close its log, retains and checks that log, then relaunches it on the same save
+/// and returns the resumed view. The match, and the save's bytes, are as they were.
 pub(super) fn save_quit_and_resume(app: &mut Native, by_enter: bool) -> Value {
-    use rustix::{
-        event::{PollFd, PollFlags, Timespec, poll},
-        fs::inotify::{self, CreateFlags, WatchFlags},
-    };
     let before = app.table();
     let revision = before["observation"]["revision"].as_u64().unwrap();
     let saved = std::fs::read(&app.save).unwrap();
-    let request = if by_enter {
+    let (exit_kind, request) = if by_enter {
         focus_save_quit(app);
-        json!({"op":"key","revision":revision,"key":"Enter","focused":"quit"})
+        (
+            "save-quit:enter",
+            json!({"op":"key","revision":revision,"key":"Enter","focused":"quit"}),
+        )
     } else {
-        json!({"op":"activate","revision":revision,"component":"quit"})
+        (
+            "save-quit:click",
+            json!({"op":"activate","revision":revision,"component":"quit"}),
+        )
     };
-    let mut runtime = app.socket.as_os_str().to_owned();
-    runtime.push(".log");
-    let close = inotify::init(CreateFlags::CLOEXEC).unwrap();
-    inotify::add_watch(&close, Path::new(&runtime), WatchFlags::CLOSE_WRITE).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
-        .args(["seat", app.socket.to_str().unwrap(), &request.to_string()])
-        .output()
+    let reply = app.finish_session(exit_kind, |app| {
+        let output = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
+            .args(["seat", app.socket.to_str().unwrap(), &request.to_string()])
+            .output()
+            .unwrap();
+        let reply = String::from_utf8_lossy(&output.stdout).into_owned();
+        std::fs::write(
+            app.root
+                .join(format!("{:03}-save-quit-response.jsonl", app.step)),
+            &reply,
+        )
         .unwrap();
-    let reply = String::from_utf8_lossy(&output.stdout).into_owned();
-    std::fs::write(
-        app.root
-            .join(format!("{:03}-save-quit-response.jsonl", app.step)),
-        &reply,
-    )
-    .unwrap();
-    app.step += 1;
+        app.step += 1;
+        if reply.contains("exited") {
+            ExitOutcome::Exited(reply)
+        } else {
+            ExitOutcome::StillLive(reply)
+        }
+    });
     // The table exited in the request's own steps: the seat answers `exited`.
     assert!(reply.contains("exited"), "{reply}");
-    let mut pending = [PollFd::new(&close, PollFlags::IN)];
-    let timeout = Timespec {
-        tv_sec: 30,
-        tv_nsec: 0,
-    };
-    assert_eq!(
-        poll(&mut pending, Some(&timeout)).unwrap(),
-        1,
-        "the app did not close its log after Save · quit"
-    );
     // The session ends with the table and removes its socket.
     for _ in 0..300 {
         if !app.socket.exists() {

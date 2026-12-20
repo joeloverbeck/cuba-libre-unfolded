@@ -226,6 +226,7 @@ fn native_assault_is_chosen_on_the_map_by_space_picks_alone() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Assault on the map evidence: {}", app.root.display());

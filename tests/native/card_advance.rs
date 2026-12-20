@@ -27,6 +27,7 @@ fn native_card_advance_reopens_both_event_results_and_commits_once() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("{text} card advance evidence: {}", app.root.display());
@@ -268,6 +269,7 @@ fn native_government_pass_credits_once_and_hands_first_choice_to_syndicate() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("{text} Government Pass evidence: {}", app.root.display());
@@ -490,6 +492,7 @@ fn native_syndicate_pass_finishes_card_18_and_replays_after_both_handoffs() {
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("Syndicate Pass evidence: {}", app.root.display());
@@ -936,6 +939,7 @@ fn native_manifesto_advance_lands_the_cards_and_reopens_the_same_decision() {
     assert_eq!(pending["observation"]["event_executor"], "M26");
     assert_eq!(pending["observation"]["manifesto"]["declines"], json!([]));
     app.capture("manifesto-executed-by-pointer");
+    app.quit();
 }
 
 fn preview_notes(reply: &Value, action: &str) -> String {
@@ -1078,6 +1082,7 @@ fn advance_run(root: &Path, name: &str, saved: &[u8], prior: &[u8]) -> NativeRun
         socket: socket.path().join("seat.sock"),
         root: root.join(name),
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     fs::create_dir_all(&app.root).unwrap();
@@ -1310,6 +1315,7 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
         recovered["observation"]["spaces"],
         before["observation"]["spaces"]
     );
+    recovery.quit();
 }
 
 #[test]
@@ -6460,6 +6466,7 @@ fn native_the_twelve_callouts_settle_at_default_seat_size() {
             selected["table"]["twelve_callouts"]
         );
     }
+    app.quit();
 }
 
 /// The callouts of `spaces` as drawn (#303): the selected one ink with paper words, the

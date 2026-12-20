@@ -242,6 +242,7 @@ fn native_transport_before_assault_map_flow_control_flip_reopen_and_event_handof
         );
     }
     app.capture("transport-syndicate-event-handoff");
+    app.quit();
 }
 
 #[test]
@@ -322,6 +323,7 @@ fn native_faction_seat_mid_sweep_transport_reopens_activating_and_prints_edition
         app.point("space:oriente")["table"]["status"]["control"],
         "Government"
     );
+    app.quit();
 }
 
 #[test]
@@ -457,4 +459,5 @@ fn native_train_followup_done_transport_from_new_base_to_ec() {
             "missing supported {action} for Syndicate"
         );
     }
+    app.quit();
 }

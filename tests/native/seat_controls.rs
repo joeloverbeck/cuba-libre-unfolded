@@ -725,9 +725,9 @@ fn native_each_seat_state_is_shown_and_a_held_choice_is_taken_back() {
     let mut waiting = app.player("g", &["wait", &government]);
     app.until_waiting("Government");
     let revision = app.revision();
-    let quit = app.request(
+    let quit = app.quit_by_request(
+        "save-quit",
         json!({"op":"activate","revision":revision,"component":"quit"}),
-        true,
     );
     assert_eq!(quit["status"], "exited", "{quit}");
     let code = waiting.0.wait().unwrap().code();

@@ -132,6 +132,7 @@ fn native_infiltrate_before_rally_reopens_the_target_and_owed_space() {
     app.capture("rally-infiltrate-directorio-offer");
     choose_row(&mut app, "event:shaded");
     assert_eq!(app.table()["observation"]["executing"], "Directorio");
+    app.quit();
 }
 
 fn assert_march_panel(view: &Value, actions: &[&str]) {
@@ -309,6 +310,7 @@ fn native_human_march_captions_fit_through_infiltrate() {
             .iter()
             .any(|option| option == "Event")
     );
+    app.quit();
 }
 
 #[test]
@@ -418,4 +420,5 @@ fn native_faction_seat_infiltrates_after_march_opens_las_villas() {
             .any(|option| option == "Limited Operation")
     );
     app.capture("march-infiltrate-directorio-offer");
+    app.quit();
 }

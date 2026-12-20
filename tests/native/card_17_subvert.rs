@@ -148,6 +148,7 @@ fn native_subvert_before_rally_reopens_the_target_and_owed_space() {
             .any(|option| option == "Event")
     );
     app.capture("rally-subvert-government-offer");
+    app.quit();
 }
 
 #[test]
@@ -226,6 +227,7 @@ fn native_faction_seat_subverts_la_habana_after_moving_both_guerrillas() {
 
     app.launch_size("3840x2160");
     assert_eq!(app.settled_table()["observation"], offer["observation"]);
+    app.quit();
 }
 
 #[test]
@@ -270,4 +272,5 @@ fn native_limited_rally_shows_subvert_refused_with_its_reason() {
     );
     assert_eq!(pinned["observation"], opened["observation"]);
     app.capture("limited-rally-subvert-refused");
+    app.quit();
 }

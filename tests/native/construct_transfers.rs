@@ -386,6 +386,7 @@ fn native_construct_transfer_resumes_at_the_giver_and_finishes_after_spending() 
             socket: socket.path().join("seat.sock"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         },
         _socket: socket,
@@ -777,30 +778,8 @@ pub(super) fn launch_recovered(app: &mut Native, destination: &str) -> PathBuf {
     let source = app.save.clone();
     app.save = app.root.join(destination);
     assert!(!app.save.exists());
-    let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-        .args([
-            "--cards",
-            app.cards.to_str().unwrap(),
-            "--save",
-            app.save.to_str().unwrap(),
-            "--recover-from",
-            source.to_str().unwrap(),
-            "--agent-seat",
-            "--seat-size",
-            "3840x2160",
-            "--socket",
-            app.socket.to_str().unwrap(),
-            "--player-socket",
-            app.player_socket().to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    fs::write(app.save.with_extension("launch.jsonl"), output.stdout).unwrap();
+    let output = app.launch_recovered_seat(&source, Some("3840x2160"), true);
+    fs::write(app.save.with_extension("launch.jsonl"), output).unwrap();
     source
 }
 

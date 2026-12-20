@@ -40,6 +40,7 @@ fn launch(prefix: &str, size: &str) -> Native {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Main view evidence: {}", app.root.display());

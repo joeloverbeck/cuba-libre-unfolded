@@ -129,6 +129,7 @@ fn native_card_tag_matches_layout_and_reads_the_model() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Card tag native evidence: {}", app.root.display());

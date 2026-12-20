@@ -86,6 +86,7 @@ fn native_keyboard_reaches_santiago_and_commits_terror() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Keyboard map native evidence: {}", app.root.display());

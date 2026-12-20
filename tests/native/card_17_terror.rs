@@ -76,6 +76,7 @@ fn native_directorio_terror_reopens_havana_and_reaches_governments_limited_offer
         "OperationOnly"
     );
     app.capture("directorio-terror-government-offer");
+    app.quit();
 }
 
 #[test]
@@ -112,4 +113,5 @@ fn native_faction_seat_directorio_terror_after_the_event_settles() {
         "{edition}"
     );
     app.capture("directorio-terror-seat-edition");
+    app.quit();
 }

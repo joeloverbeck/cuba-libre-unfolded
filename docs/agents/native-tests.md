@@ -154,7 +154,17 @@ When extending a playable endpoint, check both the open action and the completed
 
 ## Software Vulkan
 
-At normal shutdown, the detached-session harness keeps the session log and fails on any warning or error recorded there. For a software Vulkan run, set `CUBA_NATIVE_SOFTWARE_VULKAN=1` to permit Bevy's exact software-renderer warning. Every other warning and error still fails the check. The retained session logs include the original warning. Keep the command and renderer settings with the result.
+At normal shutdown, the detached-session harness retains each session's distinct
+`*-quit-runtime.log` before any restart or teardown and fails on any unexpected
+warning or error recorded there. Every native test must finish each launched
+session explicitly (through `Native::quit`, `Native::quit_by_request`, or
+`Native::finish_session`, routing successful recovery and occupancy launches
+through `Native`); launching while a session is live or returning with a live
+session panics (#687). For a software Vulkan run, set
+`CUBA_NATIVE_SOFTWARE_VULKAN=1` to permit Bevy's exact software-renderer
+warning. Every other warning and error still fails the check. The retained
+session logs include the original warning. Keep the command and renderer
+settings with the result.
 
 Set `CUBA_TEST_CARDS` to the [private card directory](../../README.md#where-files-live). On a host with Mesa's llvmpipe Vulkan driver at the path below, run the restart regression.
 

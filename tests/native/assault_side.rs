@@ -22,6 +22,7 @@ fn native_assault_resumes_giver_and_government_side_decisions() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Assault side decision evidence: {}", app.root.display());

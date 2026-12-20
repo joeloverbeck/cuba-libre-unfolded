@@ -246,6 +246,7 @@ fn native_limited_sweep_forest_multi_origin_control_flip_reopen_and_settlement()
                 .is_some_and(|id| id.ends_with(":advance-card")))
     );
     app.capture("sweep-limited-settled");
+    app.quit();
 }
 
 #[test]
@@ -324,4 +325,5 @@ fn native_faction_seat_first_eligible_sweep_and_syndicate_handoff() {
         app.point("space:sierra-maestra")["table"]["status"]["control"],
         "Government"
     );
+    app.quit();
 }

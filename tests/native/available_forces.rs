@@ -295,6 +295,7 @@ pub(super) fn unlaunched(prefix: &str, issue: &str) -> NativeRun {
             save: root.join("task.json"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         },
         _socket: socket,

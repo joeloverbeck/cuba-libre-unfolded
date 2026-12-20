@@ -355,9 +355,9 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     app.key("Escape");
     let revision = app.revision();
     assert_eq!(revision, 11);
-    let quit = app.request(
+    let quit = app.quit_by_request(
+        "save-quit",
         json!({"op":"activate","revision":revision,"component":"quit"}),
-        true,
     );
     assert_eq!(quit["status"], "exited", "{quit}");
     for asked in [&mut waiting, &mut waits] {
@@ -387,6 +387,7 @@ fn native_an_agent_session_plays_a_handed_over_faction() {
     let (code, _) = app.ask(&["observe", &government]);
     assert_eq!(code, 1, "an identity ends with its table");
     assert_eq!(app.save_bytes(), saved);
+    app.quit();
 }
 
 #[test]
@@ -617,6 +618,7 @@ fn native_an_agents_choice_waits_for_the_table_and_the_human() {
     assert!(view["table"]["die"].is_null(), "{}", view["table"]["die"]);
     // Continue closes the result at once.
     assert_by_hand(&app.save);
+    app.quit();
 }
 
 /// The seat goes back to the human before a choice, with the session waiting, with one
@@ -757,6 +759,7 @@ fn native_the_human_takes_a_seat_back_at_any_time() {
     let last: Value = serde_json::from_str(printed.lines().last().unwrap()).unwrap();
     assert_eq!(last["awaits"], Value::Null, "{printed}");
     assert!(printed.contains("\"awaits\":\"Directorio\""), "{printed}");
+    app.quit();
 }
 
 /// #501: card 17 (Alberto Bayo) Pass succession through the development seat and real

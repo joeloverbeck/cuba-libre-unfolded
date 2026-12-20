@@ -168,6 +168,7 @@ fn a_read_after_a_settled_reply_panics() {
             save: PathBuf::new(),
             socket: sockets.path().join("seat.sock"),
             step: 0,
+            session: Default::default(),
             settled: Some(json!({"table": {"settled": true}})),
         };
         let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -200,6 +201,7 @@ fn a_settled_capture_reply_is_the_table_until_a_real_action() {
         save: PathBuf::new(),
         socket: sockets.path().join("seat.sock"),
         step: 0,
+        session: Default::default(),
         settled: Some(json!({"table": {"settled": true, "water_frame": 1}})),
     };
     let captured = json!({"table": {"settled": true, "water_frame": 2}});
@@ -243,6 +245,7 @@ fn a_failing_test_keeps_the_log_of_its_app() {
                 save: PathBuf::new(),
                 socket: sockets.path().join("seat.sock"),
                 step: 7,
+                session: Default::default(),
                 settled: None,
             },
             _socket: sockets,
@@ -272,6 +275,435 @@ fn a_failing_test_keeps_the_log_of_its_app() {
         format!("{path_report}\nNative app exited after a renderer out-of-memory error.")
     );
     assert_eq!(std::fs::read_to_string(kept).unwrap(), renderer_exit);
+}
+
+fn start_quit_counter(
+    socket: &Path,
+) -> (
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::thread::JoinHandle<()>,
+) {
+    use std::{
+        io::Write as _,
+        os::unix::net::UnixListener,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+    };
+    let listener = UnixListener::bind(socket).unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let hits_bg = Arc::clone(&hits);
+    let stop_bg = Arc::clone(&stop);
+    let handle = std::thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            if stop_bg.load(Ordering::SeqCst) {
+                break;
+            }
+            hits_bg.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.write_all(b"{\"status\":\"exited\"}\n");
+        }
+    });
+    (hits, stop, handle)
+}
+
+fn stop_quit_counter(
+    socket: &Path,
+    stop: &std::sync::atomic::AtomicBool,
+    handle: std::thread::JoinHandle<()>,
+) {
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _ = std::os::unix::net::UnixStream::connect(socket);
+    handle.join().unwrap();
+}
+
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_owned()
+    } else {
+        "<non-string panic>".to_owned()
+    }
+}
+
+#[test]
+fn late_unexpected_warning_or_error_fails_with_session_path_line_and_diagnostic() {
+    use std::{io::Write as _, sync::mpsc, time::Duration};
+
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    let adapter_log = evidence.path().join("adapters.log");
+    let mut app = Native {
+        root: evidence.path().into(),
+        cards: PathBuf::new(),
+        save: PathBuf::new(),
+        socket: sockets.path().join("seat.sock"),
+        step: 1,
+        session: Default::default(),
+        settled: None,
+    };
+
+    // Case 1: late colorized WARN written strictly after exit trigger and before close,
+    // even when the log path is unlinked before the harness reads the held descriptor.
+    let runtime = app.runtime_log();
+    let mut writer = std::fs::File::create(&runtime).unwrap();
+    writeln!(
+        writer,
+        "2026-12-20T12:00:00.000000Z  INFO bevy_render::renderer: AdapterInfo {{ name: \"GPU-1\" }}"
+    )
+    .unwrap();
+    writer.flush().unwrap();
+    app.session.start(&runtime);
+    let (tx, rx) = mpsc::channel();
+    let runtime_bg = runtime.clone();
+    let late_warn = "\x1b[2m2026-12-20T12:00:01.000000Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mbevy_render::view\x1b[0m\x1b[2m:\x1b[0m late shutdown warning";
+    let handle = std::thread::spawn(move || {
+        rx.recv().unwrap();
+        writeln!(writer, "{late_warn}").unwrap();
+        writer.flush().unwrap();
+        // Unlink before closing: the harness holds the original open inode and must still read it.
+        std::fs::remove_file(&runtime_bg).unwrap();
+        drop(writer);
+    });
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        app.finish_session_with(
+            "save-quit:click",
+            Duration::from_secs(5),
+            false,
+            Some(&adapter_log),
+            |_| {
+                tx.send(()).unwrap();
+                ExitOutcome::Exited(())
+            },
+        );
+    }))
+    .unwrap_err();
+    handle.join().unwrap();
+    let msg = panic_message(err);
+    assert!(msg.contains("session 1 (save-quit:click)"), "{msg}");
+    assert!(msg.contains("001-s01-quit-runtime.log:2:"), "{msg}");
+    assert!(msg.contains("late shutdown warning"), "{msg}");
+    let retained = evidence.path().join("001-s01-quit-runtime.log");
+    assert!(
+        std::fs::read_to_string(&retained)
+            .unwrap()
+            .contains("late shutdown warning")
+    );
+
+    // Case 2: software_vulkan=true allows SOFTWARE_RENDERER_WARNING, while ERROR still fails.
+    let mut writer = std::fs::File::create(&runtime).unwrap();
+    app.session.start(&runtime);
+    let (tx, rx) = mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        rx.recv().unwrap();
+        writeln!(
+            writer,
+            "2026-12-20T12:00:02.000000Z  WARN {SOFTWARE_RENDERER_WARNING}"
+        )
+        .unwrap();
+        writer.flush().unwrap();
+        drop(writer);
+    });
+    app.finish_session_with(
+        "quit",
+        Duration::from_secs(5),
+        true,
+        Some(&adapter_log),
+        |_| {
+            tx.send(()).unwrap();
+            ExitOutcome::Exited(())
+        },
+    );
+    handle.join().unwrap();
+
+    std::fs::remove_file(&runtime).unwrap();
+    let mut writer = std::fs::File::create(&runtime).unwrap();
+    app.session.start(&runtime);
+    let (tx, rx) = mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        rx.recv().unwrap();
+        writeln!(
+            writer,
+            "2026-12-20T12:00:03.000000Z  WARN {SOFTWARE_RENDERER_WARNING}"
+        )
+        .unwrap();
+        writeln!(
+            writer,
+            "2026-12-20T12:00:03.100000Z ERROR cuba_libre: late fatal error"
+        )
+        .unwrap();
+        writer.flush().unwrap();
+        drop(writer);
+    });
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        app.finish_session_with(
+            "quit",
+            Duration::from_secs(5),
+            true,
+            Some(&adapter_log),
+            |_| {
+                tx.send(()).unwrap();
+                ExitOutcome::Exited(())
+            },
+        );
+    }))
+    .unwrap_err();
+    handle.join().unwrap();
+    let msg = panic_message(err);
+    assert!(msg.contains("session 3 (quit)"), "{msg}");
+    assert!(msg.contains("-s03-quit-runtime.log:2:"), "{msg}");
+    assert!(msg.contains("late fatal error"), "{msg}");
+}
+
+#[test]
+fn clean_quit_and_relaunch_retains_distinct_checked_logs_and_records_adapters_once() {
+    use std::{io::Write as _, sync::mpsc, time::Duration};
+
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    let adapter_log = evidence.path().join("adapters.log");
+    let mut app = Native {
+        root: evidence.path().into(),
+        cards: PathBuf::new(),
+        save: PathBuf::new(),
+        socket: sockets.path().join("seat.sock"),
+        step: 0,
+        session: Default::default(),
+        settled: None,
+    };
+    let runtime = app.runtime_log();
+
+    for (index, exit_kind) in [(1usize, "save-quit:enter"), (2usize, "quit")] {
+        if runtime.exists() {
+            std::fs::remove_file(&runtime).unwrap();
+        }
+        let mut writer = std::fs::File::create(&runtime).unwrap();
+        app.session.start(&runtime);
+        let (tx, rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            rx.recv().unwrap();
+            writeln!(
+                writer,
+                "2026-12-20T12:00:0{index}.000000Z  INFO bevy_render::renderer: AdapterInfo {{ name: \"GPU-{index}\" }}"
+            )
+            .unwrap();
+            writeln!(
+                writer,
+                "2026-12-20T12:00:0{index}.500000Z  INFO session-{index}-clean"
+            )
+            .unwrap();
+            writer.flush().unwrap();
+            drop(writer);
+        });
+        app.finish_session_with(
+            exit_kind,
+            Duration::from_secs(5),
+            false,
+            Some(&adapter_log),
+            |_| {
+                tx.send(()).unwrap();
+                ExitOutcome::Exited(())
+            },
+        );
+        handle.join().unwrap();
+    }
+
+    let log1 = std::fs::read_to_string(evidence.path().join("000-s01-quit-runtime.log")).unwrap();
+    let log2 = std::fs::read_to_string(evidence.path().join("001-s02-quit-runtime.log")).unwrap();
+    assert!(log1.contains("session-1-clean") && !log1.contains("session-2-clean"));
+    assert!(log2.contains("session-2-clean") && !log2.contains("session-1-clean"));
+    let adapters = std::fs::read_to_string(&adapter_log).unwrap();
+    let lines: Vec<_> = adapters.lines().collect();
+    assert_eq!(lines.len(), 2, "{adapters}");
+    assert!(lines[0].contains("GPU-1") && lines[1].contains("GPU-2"));
+}
+
+#[test]
+fn session_close_timeout_and_ignored_watch_fail_clearly_without_second_quit() {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    use std::{io::Write as _, sync::atomic::Ordering, time::Duration};
+
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    let socket = sockets.path().join("seat.sock");
+    let (hits, stop, listener_handle) = start_quit_counter(&socket);
+
+    // Timeout while writer stays open: fails clearly, retains best-effort failure log on
+    // unwind, and does NOT send a second quit because the session already exited.
+    let err = std::panic::catch_unwind(|| {
+        let mut app = Native {
+            root: evidence.path().into(),
+            cards: PathBuf::new(),
+            save: PathBuf::new(),
+            socket: socket.clone(),
+            step: 3,
+            session: Default::default(),
+            settled: None,
+        };
+        let runtime = app.runtime_log();
+        let mut held_writer = std::fs::File::create(&runtime).unwrap();
+        writeln!(held_writer, "still-open-log").unwrap();
+        held_writer.flush().unwrap();
+        app.session.start(&runtime);
+        app.finish_session_with(
+            "save-quit:click",
+            Duration::from_millis(80),
+            false,
+            None,
+            |_| ExitOutcome::Exited(()),
+        );
+        drop(held_writer);
+    })
+    .unwrap_err();
+    stop_quit_counter(&socket, &stop, listener_handle);
+
+    let msg = panic_message(err);
+    assert!(msg.contains("session 1 (save-quit:click)"), "{msg}");
+    assert!(msg.contains("still open at shutdown"), "{msg}");
+    assert!(msg.contains("003-s01-quit-runtime.log"), "{msg}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "an already-exited session must not receive a second quit"
+    );
+    let partial = std::fs::read_to_string(evidence.path().join("004-failed-runtime.log")).unwrap();
+    assert!(partial.contains("still-open-log"), "{partial}");
+
+    // Watch removed (IGNORED) before CLOSE_WRITE fails clearly.
+    let watched = sockets.path().join("ignored.log");
+    std::fs::write(&watched, "line\n").unwrap();
+    let close = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+    let wd = inotify::add_watch(&close, &watched, WatchFlags::CLOSE_WRITE).unwrap();
+    inotify::remove_watch(&close, wd).unwrap();
+    let target = evidence.path().join("009-s01-quit-runtime.log");
+    let err = std::panic::catch_unwind(|| {
+        wait_for_close_write(&close, "session 1 (quit)", &target, Duration::from_secs(1));
+    })
+    .unwrap_err();
+    let msg = panic_message(err);
+    assert!(msg.contains("session 1 (quit)"), "{msg}");
+    assert!(msg.contains("IGNORED"), "{msg}");
+    assert!(msg.contains("009-s01-quit-runtime.log"), "{msg}");
+}
+
+#[test]
+fn native_session_lifecycle_enforces_explicit_finish_guards_and_missed_exits() {
+    use std::{io::Write as _, sync::atomic::Ordering, time::Duration};
+
+    let evidence = tempfile::tempdir().unwrap();
+    let sockets = tempfile::tempdir().unwrap();
+    let socket = sockets.path().join("seat.sock");
+    let (hits, stop, listener_handle) = start_quit_counter(&socket);
+
+    // 1. Dropping an unlaunched Native is a no-op and sends no quit.
+    drop(Native {
+        root: evidence.path().into(),
+        cards: PathBuf::new(),
+        save: PathBuf::new(),
+        socket: socket.clone(),
+        step: 0,
+        session: Default::default(),
+        settled: None,
+    });
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // 2. Missed/refused exit leaves the session live, double-launch panics, and finishing
+    // cleanly leaves Drop as a no-op with 0 quit connections.
+    {
+        let mut app = Native {
+            root: evidence.path().into(),
+            cards: PathBuf::new(),
+            save: PathBuf::new(),
+            socket: socket.clone(),
+            step: 0,
+            session: Default::default(),
+            settled: None,
+        };
+        let runtime = app.runtime_log();
+        let writer = std::fs::File::create(&runtime).unwrap();
+        app.session.start(&runtime);
+        let outcome =
+            app.finish_session_with("save-quit", Duration::from_secs(1), false, None, |_| {
+                ExitOutcome::StillLive("refused")
+            });
+        assert_eq!(outcome, "refused");
+        assert!(app.session.live.is_some());
+        assert!(!app.session.live.as_ref().unwrap().exited);
+        assert!(!evidence.path().join("000-s01-quit-runtime.log").exists());
+
+        let double_launch = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            app.launch_as_is("1920x1280");
+        }))
+        .unwrap_err();
+        let msg = panic_message(double_launch);
+        assert!(msg.contains("session 1 is still live"), "{msg}");
+
+        app.finish_session_with("save-quit", Duration::from_secs(2), false, None, |_| {
+            drop(writer);
+            ExitOutcome::Exited(())
+        });
+        assert!(app.session.live.is_none());
+    }
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "a cleanly finished Native must not send a second quit on drop"
+    );
+
+    // 3. Dropping a live Native on normal return runs best-effort quit and panics.
+    let err = std::panic::catch_unwind(|| {
+        let mut app = Native {
+            root: evidence.path().into(),
+            cards: PathBuf::new(),
+            save: PathBuf::new(),
+            socket: socket.clone(),
+            step: 10,
+            session: Default::default(),
+            settled: None,
+        };
+        let runtime = app.runtime_log();
+        let mut writer = std::fs::File::create(&runtime).unwrap();
+        writeln!(writer, "live-at-return").unwrap();
+        writer.flush().unwrap();
+        app.session.start(&runtime);
+    })
+    .unwrap_err();
+    let msg = panic_message(err);
+    assert!(msg.contains("session 1 still live"), "{msg}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // 4. Panicking while a session is live sends 1 best-effort quit and retains failure log
+    // without double-panicking.
+    let err = std::panic::catch_unwind(|| {
+        let mut app = Native {
+            root: evidence.path().into(),
+            cards: PathBuf::new(),
+            save: PathBuf::new(),
+            socket: socket.clone(),
+            step: 20,
+            session: Default::default(),
+            settled: None,
+        };
+        let runtime = app.runtime_log();
+        let mut writer = std::fs::File::create(&runtime).unwrap();
+        writeln!(writer, "live-during-panic").unwrap();
+        writer.flush().unwrap();
+        app.session.start(&runtime);
+        panic!("boom");
+    })
+    .unwrap_err();
+    assert_eq!(panic_message(err), "boom");
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert!(
+        std::fs::read_to_string(evidence.path().join("020-failed-runtime.log"))
+            .unwrap()
+            .contains("live-during-panic")
+    );
+
+    stop_quit_counter(&socket, &stop, listener_handle);
 }
 
 /// The opening's inspection-only option component (`option:<INSPECTION_ONLY>`).
@@ -526,6 +958,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Directorio handoff evidence: {}", app.root.display());
@@ -730,6 +1163,7 @@ fn native_shaded_event_activates_26july_and_adjusts_card_end_eligibility() {
         socket: socket.path().join("seat.sock"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Shaded Event evidence: {}", app.root.display());
@@ -969,12 +1403,267 @@ fn seat_failure_shows_the_targeted_choice() {
     }
 }
 
+struct LiveSession {
+    number: usize,
+    log: std::fs::File,
+    exited: bool,
+}
+
+#[derive(Default)]
+struct SessionTracker {
+    /// Total successful seat sessions launched on this `Native` (1-based session numbers).
+    count: usize,
+    /// Currently open seat session, if launched and not yet finished.
+    live: Option<LiveSession>,
+}
+
+impl SessionTracker {
+    #[track_caller]
+    fn ensure_idle(&self, action: &str) {
+        if let Some(live) = &self.live {
+            panic!(
+                "session {} is still live (exited={}) before {action}; finish it before starting another",
+                live.number, live.exited
+            );
+        }
+    }
+
+    #[track_caller]
+    fn start(&mut self, runtime_log: &Path) -> usize {
+        self.ensure_idle("launch");
+        let log = open_runtime_log(runtime_log).unwrap_or_else(|error| {
+            panic!(
+                "cannot open runtime log {} for launched session: {error}",
+                runtime_log.display()
+            )
+        });
+        self.count += 1;
+        let number = self.count;
+        self.live = Some(LiveSession {
+            number,
+            log,
+            exited: false,
+        });
+        number
+    }
+}
+
+enum ExitOutcome<T> {
+    Exited(T),
+    StillLive(T),
+}
+
+fn open_runtime_log(path: &Path) -> std::io::Result<std::fs::File> {
+    use rustix::fs::{CWD, Mode, OFlags, openat};
+    let fd = openat(
+        CWD,
+        path,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )
+    .map_err(std::io::Error::from)?;
+    let file = std::fs::File::from(fd);
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other(format!(
+            "{} is not a regular file",
+            path.display()
+        )));
+    }
+    Ok(file)
+}
+
+fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
+}
+
+fn arm_close_watch(
+    runtime: &Path,
+    expected_log: &std::fs::File,
+    session_label: &str,
+) -> rustix::fd::OwnedFd {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    let expected = expected_log.metadata().unwrap_or_else(|error| {
+        panic!("{session_label}: cannot inspect held runtime log: {error}")
+    });
+    let before = std::fs::symlink_metadata(runtime).unwrap_or_else(|error| {
+        panic!(
+            "{session_label}: runtime log {} missing before arming close watch: {error}",
+            runtime.display()
+        )
+    });
+    assert!(
+        before.is_file() && same_inode(&before, &expected),
+        "{session_label}: runtime log {} no longer matches the launched session's file before arming close watch",
+        runtime.display()
+    );
+    let close = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
+        .unwrap_or_else(|error| panic!("{session_label}: inotify init failed: {error}"));
+    inotify::add_watch(&close, runtime, WatchFlags::CLOSE_WRITE).unwrap_or_else(|error| {
+        panic!(
+            "{session_label}: cannot watch {} for CLOSE_WRITE: {error}",
+            runtime.display()
+        )
+    });
+    let after = std::fs::symlink_metadata(runtime).unwrap_or_else(|error| {
+        panic!(
+            "{session_label}: runtime log {} missing after arming close watch: {error}",
+            runtime.display()
+        )
+    });
+    assert!(
+        after.is_file() && same_inode(&after, &expected),
+        "{session_label}: runtime log {} changed while arming close watch",
+        runtime.display()
+    );
+    close
+}
+
+fn wait_for_close_write(
+    close: &rustix::fd::OwnedFd,
+    session_label: &str,
+    retained: &Path,
+    timeout: std::time::Duration,
+) {
+    use rustix::{
+        event::{PollFd, PollFlags, Timespec, poll},
+        fs::inotify::{self, ReadFlags},
+        io::Errno,
+    };
+    let deadline = std::time::Instant::now() + timeout;
+    let mut buffer = [std::mem::MaybeUninit::uninit(); 512];
+    loop {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            panic!(
+                "{session_label}: seat stderr still open at shutdown after {}s (retained target: {})",
+                timeout.as_secs_f32(),
+                retained.display()
+            );
+        }
+        let remaining = deadline - now;
+        let wait = Timespec {
+            tv_sec: remaining.as_secs() as i64,
+            tv_nsec: remaining.subsec_nanos() as i64,
+        };
+        let mut pending = [PollFd::new(close, PollFlags::IN)];
+        let ready = match poll(&mut pending, Some(&wait)) {
+            Ok(ready) => ready,
+            Err(Errno::INTR) => continue,
+            Err(error) => {
+                panic!(
+                    "{session_label}: poll for CLOSE_WRITE failed ({}): {error}",
+                    retained.display()
+                );
+            }
+        };
+        if ready == 0 {
+            panic!(
+                "{session_label}: seat stderr still open at shutdown after {}s (retained target: {})",
+                timeout.as_secs_f32(),
+                retained.display()
+            );
+        }
+        let revents = pending[0].revents();
+        assert!(
+            revents.contains(PollFlags::IN),
+            "{session_label}: unexpected poll revents {revents:?} waiting for CLOSE_WRITE ({})",
+            retained.display()
+        );
+        let mut events = inotify::Reader::new(close, &mut buffer);
+        loop {
+            match events.next() {
+                Ok(event) => {
+                    let flags = event.events();
+                    if flags.contains(ReadFlags::CLOSE_WRITE) {
+                        return;
+                    }
+                    if flags.contains(ReadFlags::QUEUE_OVERFLOW) {
+                        panic!(
+                            "{session_label}: inotify queue overflowed before CLOSE_WRITE ({})",
+                            retained.display()
+                        );
+                    }
+                    if flags.contains(ReadFlags::IGNORED) {
+                        panic!(
+                            "{session_label}: runtime log watch ended (IGNORED) before CLOSE_WRITE ({})",
+                            retained.display()
+                        );
+                    }
+                }
+                Err(Errno::AGAIN) => break,
+                Err(Errno::INTR) => continue,
+                Err(error) => {
+                    panic!(
+                        "{session_label}: incomplete or failed inotify read waiting for CLOSE_WRITE ({}): {error}",
+                        retained.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn read_complete_log(log: &mut std::fs::File, session_label: &str) -> Vec<u8> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    log.seek(SeekFrom::Start(0))
+        .unwrap_or_else(|error| panic!("{session_label}: cannot rewind runtime log: {error}"));
+    let expected_len = log
+        .metadata()
+        .unwrap_or_else(|error| panic!("{session_label}: cannot size runtime log: {error}"))
+        .len();
+    let mut bytes = Vec::with_capacity(expected_len as usize);
+    log.read_to_end(&mut bytes)
+        .unwrap_or_else(|error| panic!("{session_label}: cannot read runtime log: {error}"));
+    assert_eq!(
+        bytes.len() as u64,
+        expected_len,
+        "{session_label}: incomplete runtime log read ({} of {expected_len} bytes)",
+        bytes.len()
+    );
+    bytes
+}
+
+fn write_distinct_log(retained: &Path, bytes: &[u8], session_label: &str) {
+    use std::io::Write as _;
+    let mut file = std::fs::File::create_new(retained).unwrap_or_else(|error| {
+        panic!(
+            "{session_label}: cannot create distinct retained log {}: {error}",
+            retained.display()
+        )
+    });
+    file.write_all(bytes).unwrap_or_else(|error| {
+        panic!(
+            "{session_label}: incomplete write to retained log {}: {error}",
+            retained.display()
+        )
+    });
+    file.flush().unwrap_or_else(|error| {
+        panic!(
+            "{session_label}: cannot flush retained log {}: {error}",
+            retained.display()
+        )
+    });
+}
+
+fn check_retained_log(session_label: &str, retained: &Path, log: &str, software_vulkan: bool) {
+    for (index, line) in log.lines().enumerate() {
+        assert!(
+            !unexpected_record(line, software_vulkan),
+            "{session_label}: {}:{}: {line}",
+            retained.display(),
+            index + 1
+        );
+    }
+}
+
 struct Native {
     root: PathBuf,
     cards: PathBuf,
     socket: PathBuf,
     save: PathBuf,
     step: usize,
+    session: SessionTracker,
     /// The last reply, while it is a settled table and no request since could change
     /// it: the #314 guard (`Native::request`) and what `Native::table` reads.
     settled: Option<Value>,
@@ -995,9 +1684,14 @@ enum Again {
 
 /// Copy the observed adapter line to this runner invocation's timing directory.
 fn record_app_adapter(log: &str) -> std::io::Result<()> {
+    let path = std::env::var_os("CUBA_NATIVE_APP_ADAPTER_LOG").map(PathBuf::from);
+    record_app_adapter_to(log, path.as_deref())
+}
+
+fn record_app_adapter_to(log: &str, path: Option<&Path>) -> std::io::Result<()> {
     use std::io::Write;
 
-    if let Some(path) = std::env::var_os("CUBA_NATIVE_APP_ADAPTER_LOG")
+    if let Some(path) = path
         && let Some(line) = log
             .lines()
             .find(|line| line.contains("bevy_render::renderer") && line.contains("AdapterInfo {"))
@@ -1021,10 +1715,25 @@ impl Native {
     }
 
     fn retain_failure_report(&self) -> std::io::Result<String> {
+        self.retain_failure_report_from(None)
+    }
+
+    fn retain_failure_report_from(
+        &self,
+        open_log: Option<&mut std::fs::File>,
+    ) -> std::io::Result<String> {
+        use std::io::{Read as _, Seek as _, SeekFrom};
         let kept = self
             .root
             .join(format!("{:03}-failed-runtime.log", self.step));
-        std::fs::copy(self.runtime_log(), &kept)?;
+        if let Some(file) = open_log {
+            file.seek(SeekFrom::Start(0))?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            std::fs::write(&kept, &bytes)?;
+        } else {
+            std::fs::copy(self.runtime_log(), &kept)?;
+        }
         let mut report = format!("Native app runtime log: {}", kept.display());
         if let Ok(bytes) = std::fs::read(kept) {
             let log = String::from_utf8_lossy(&bytes);
@@ -1037,6 +1746,34 @@ impl Native {
             let _ = record_app_adapter(&log);
         }
         Ok(report)
+    }
+
+    #[track_caller]
+    fn spawn_seat(&mut self, args: &[&str], label: &str) -> Vec<u8> {
+        self.session.ensure_idle(label);
+        self.settled = None;
+        let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
+            .args(args)
+            .output()
+            .unwrap();
+        std::fs::write(
+            self.root.join(format!("{}-launch.stdout", self.step)),
+            &output.stdout,
+        )
+        .unwrap();
+        std::fs::write(
+            self.root.join(format!("{}-launch.stderr", self.step)),
+            &output.stderr,
+        )
+        .unwrap();
+        self.step += 1;
+        assert!(
+            output.status.success(),
+            "{label}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        self.session.start(&self.runtime_log());
+        output.stdout
     }
 
     fn launch(&mut self) {
@@ -1055,40 +1792,92 @@ impl Native {
     }
     /// Launches the app on the save as it is: with none, the app creates its own and
     /// draws its seed.
+    #[track_caller]
     fn launch_as_is(&mut self, size: &str) {
-        self.settled = None;
-        let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-            .args([
+        let cards = self.cards.to_str().unwrap().to_owned();
+        let save = self.save.to_str().unwrap().to_owned();
+        let socket = self.socket.to_str().unwrap().to_owned();
+        let players = self
+            .socket
+            .with_file_name("players.sock")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        self.spawn_seat(
+            &[
                 "--cards",
-                self.cards.to_str().unwrap(),
+                &cards,
                 "--save",
-                self.save.to_str().unwrap(),
+                &save,
                 "--agent-seat",
                 "--seat-size",
                 size,
                 "--socket",
-                self.socket.to_str().unwrap(),
+                &socket,
                 "--player-socket",
-                self.socket.with_file_name("players.sock").to_str().unwrap(),
-            ])
-            .output()
-            .unwrap();
-        std::fs::write(
-            self.root.join(format!("{}-launch.stdout", self.step)),
-            &output.stdout,
-        )
-        .unwrap();
-        std::fs::write(
-            self.root.join(format!("{}-launch.stderr", self.step)),
-            &output.stderr,
-        )
-        .unwrap();
-        self.step += 1;
-        assert!(
-            output.status.success(),
-            "launch: {}",
-            String::from_utf8_lossy(&output.stderr)
+                &players,
+            ],
+            "launch",
         );
+    }
+    /// Launches the app in recovery mode (`--recover-from`) through the same session
+    /// lifecycle and runtime-log tracking as an ordinary launch.
+    #[track_caller]
+    fn launch_recovered_seat(
+        &mut self,
+        source: &Path,
+        size: Option<&str>,
+        with_player_socket: bool,
+    ) -> Vec<u8> {
+        let cards = self.cards.to_str().unwrap().to_owned();
+        let save = self.save.to_str().unwrap().to_owned();
+        let source = source.to_str().unwrap().to_owned();
+        let socket = self.socket.to_str().unwrap().to_owned();
+        let players = self
+            .socket
+            .with_file_name("players.sock")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let mut args = vec![
+            "--cards",
+            &cards,
+            "--save",
+            &save,
+            "--recover-from",
+            &source,
+            "--agent-seat",
+        ];
+        if let Some(size) = size {
+            args.extend(["--seat-size", size]);
+        }
+        args.extend(["--socket", &socket]);
+        if with_player_socket {
+            args.extend(["--player-socket", &players]);
+        }
+        self.spawn_seat(&args, "recovery")
+    }
+    /// Launches the app in `--occupancy-review` mode through the same session lifecycle
+    /// and runtime-log tracking as an ordinary launch.
+    #[cfg(feature = "occupancy-review")]
+    #[track_caller]
+    fn launch_occupancy_review(&mut self, case: &str, size: &str) -> Vec<u8> {
+        let cards = self.cards.to_str().unwrap().to_owned();
+        let socket = self.socket.to_str().unwrap().to_owned();
+        self.spawn_seat(
+            &[
+                "--cards",
+                &cards,
+                "--occupancy-review",
+                case,
+                "--agent-seat",
+                "--seat-size",
+                size,
+                "--socket",
+                &socket,
+            ],
+            "occupancy review",
+        )
     }
     /// Sends one seat request and returns its reply.
     ///
@@ -1420,53 +2209,90 @@ impl Native {
         );
         advanced
     }
-    fn quit(&mut self) {
-        use rustix::{
-            event::{PollFd, PollFlags, Timespec, poll},
-            fs::inotify::{self, CreateFlags, WatchFlags},
-        };
-
+    #[track_caller]
+    fn finish_session_with<T>(
+        &mut self,
+        exit_kind: &str,
+        timeout: std::time::Duration,
+        software_vulkan: bool,
+        adapter_log: Option<&Path>,
+        trigger: impl FnOnce(&mut Self) -> ExitOutcome<T>,
+    ) -> T {
+        let session_number = self
+            .session
+            .live
+            .as_ref()
+            .unwrap_or_else(|| panic!("no live session to finish ({exit_kind})"))
+            .number;
+        let session_label = format!("session {session_number} ({exit_kind})");
         let runtime = self.runtime_log();
-        let retained = self.root.join(format!("{:03}-quit-runtime.log", self.step));
-        // The detached process can still write after replying to quit. Wait for its
-        // stderr to close before copying, even when recovery started the session.
-        let close = inotify::init(CreateFlags::CLOEXEC).unwrap();
-        inotify::add_watch(&close, Path::new(&runtime), WatchFlags::CLOSE_WRITE).unwrap();
-        self.request(json!({"op":"quit"}), true);
-        let timeout = Timespec {
-            tv_sec: 30,
-            tv_nsec: 0,
+        // Hold the original open log and arm the close watch before triggering exit.
+        let close = {
+            let live = self.session.live.as_ref().unwrap();
+            arm_close_watch(&runtime, &live.log, &session_label)
         };
-        let mut pending = [PollFd::new(&close, PollFlags::IN)];
-        assert_eq!(
-            poll(&mut pending, Some(&timeout)).unwrap(),
-            1,
-            "seat stderr still open at shutdown: {}",
-            retained.display()
-        );
-        let mut buffer = [std::mem::MaybeUninit::uninit(); 128];
-        let mut events = inotify::Reader::new(&close, &mut buffer);
-        assert!(
-            events
-                .next()
-                .unwrap()
-                .events()
-                .contains(inotify::ReadFlags::CLOSE_WRITE)
-        );
-        std::fs::copy(runtime, &retained).unwrap();
-        let bytes = std::fs::read(&retained).unwrap();
+        let value = match trigger(self) {
+            ExitOutcome::StillLive(value) => return value,
+            ExitOutcome::Exited(value) => value,
+        };
+        self.settled = None;
+        if let Some(live) = self.session.live.as_mut() {
+            live.exited = true;
+        }
+        let retained = self.root.join(format!(
+            "{:03}-s{:02}-quit-runtime.log",
+            self.step, session_number
+        ));
+        self.step += 1;
+        wait_for_close_write(&close, &session_label, &retained, timeout);
+        let bytes = {
+            let live = self.session.live.as_mut().unwrap();
+            read_complete_log(&mut live.log, &session_label)
+        };
+        write_distinct_log(&retained, &bytes, &session_label);
+        self.session.live = None;
         let log = String::from_utf8_lossy(&bytes);
-        record_app_adapter(&log).unwrap();
+        record_app_adapter_to(&log, adapter_log).unwrap();
+        check_retained_log(&session_label, &retained, &log, software_vulkan);
+        value
+    }
+
+    #[track_caller]
+    fn finish_session<T>(
+        &mut self,
+        exit_kind: &str,
+        trigger: impl FnOnce(&mut Self) -> ExitOutcome<T>,
+    ) -> T {
         let software_vulkan =
             std::env::var_os("CUBA_NATIVE_SOFTWARE_VULKAN").is_some_and(|value| value == "1");
-        for (index, line) in log.lines().enumerate() {
-            assert!(
-                !unexpected_record(line, software_vulkan),
-                "{}:{}: {line}",
-                retained.display(),
-                index + 1
-            );
-        }
+        let adapter_log = std::env::var_os("CUBA_NATIVE_APP_ADAPTER_LOG").map(PathBuf::from);
+        self.finish_session_with(
+            exit_kind,
+            std::time::Duration::from_secs(30),
+            software_vulkan,
+            adapter_log.as_deref(),
+            trigger,
+        )
+    }
+
+    #[track_caller]
+    fn quit_by_request(&mut self, exit_kind: &str, request: Value) -> Value {
+        self.finish_session(exit_kind, |app| {
+            let reply = app.request(request, true);
+            if reply["status"] == "exited" {
+                ExitOutcome::Exited(reply)
+            } else {
+                ExitOutcome::StillLive(reply)
+            }
+        })
+    }
+
+    #[track_caller]
+    fn quit(&mut self) {
+        self.finish_session("quit", |app| {
+            app.request(json!({"op":"quit"}), true);
+            ExitOutcome::Exited(())
+        });
     }
 }
 /// A step of the EX-A execution panel, which commits only after its row is pinned.
@@ -1523,14 +2349,28 @@ fn piece(group: &str) -> String {
 }
 impl Drop for Native {
     fn drop(&mut self) {
-        let _ = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
-            .args(["seat", self.socket.to_str().unwrap(), "{\"op\":\"quit\"}"])
-            .output();
-        // The log in the socket directory can explain a failed seat request.
-        if std::thread::panicking()
-            && let Ok(report) = self.retain_failure_report()
-        {
-            eprintln!("{report}");
+        let mut live = self.session.live.take();
+        let still_needs_quit = live.as_ref().is_some_and(|session| !session.exited);
+        if still_needs_quit {
+            let _ = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
+                .args(["seat", self.socket.to_str().unwrap(), "{\"op\":\"quit\"}"])
+                .output();
+        }
+        // The log in the socket directory (or held descriptor) can explain a failed seat request.
+        if std::thread::panicking() {
+            if let Ok(report) =
+                self.retain_failure_report_from(live.as_mut().map(|session| &mut session.log))
+            {
+                eprintln!("{report}");
+            }
+            return;
+        }
+        if let Some(mut session) = live {
+            let _ = self.retain_failure_report_from(Some(&mut session.log));
+            panic!(
+                "native test returned with session {} still live (exited={}); finish every launched session explicitly before returning",
+                session.number, session.exited
+            );
         }
     }
 }
@@ -1600,6 +2440,7 @@ fn native_responsive_layout_uses_width_and_preserves_picks() {
             save: root.join("task.json"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("Responsive native evidence: {}", app.root.display());
@@ -1759,6 +2600,7 @@ fn native_victory_emblems_disclose_live_margins_without_inspection() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Victory native evidence: {}", app.root.display());
@@ -1986,6 +2828,7 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Removal native evidence: {}", app.root.display());
@@ -2193,6 +3036,7 @@ fn native_kidnap_owed_terror_restart_and_next_permissions() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Terror native evidence: {}", app.root.display());
@@ -2307,6 +3151,7 @@ fn native_kidnap_opens_cancels_and_rolls_through_the_panel() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Kidnap native evidence: {}", app.root.display());
@@ -2490,6 +3335,7 @@ fn native_resource_transfers_enable_both_orders_without_or_with_late_kidnap() {
             save: directory.join("task.json"),
             root: directory,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         app.launch();
@@ -2581,6 +3427,7 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Native evidence: {}", app.root.display());
@@ -2859,26 +3706,8 @@ fn native_controls_hover_camera_finish_and_process_restarts() {
         previous
     );
     app.save = app.root.join("recovered.json");
-    let recovered = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
-        .args([
-            "--cards",
-            app.cards.to_str().unwrap(),
-            "--save",
-            app.save.to_str().unwrap(),
-            "--recover-from",
-            original_path.to_str().unwrap(),
-            "--agent-seat",
-            "--socket",
-            app.socket.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        recovered.status.success(),
-        "recovery: {}",
-        String::from_utf8_lossy(&recovered.stderr)
-    );
-    std::fs::write(app.root.join("recovery-launch.jsonl"), recovered.stdout).unwrap();
+    let recovered = app.launch_recovered_seat(&original_path, None, false);
+    std::fs::write(app.root.join("recovery-launch.jsonl"), recovered).unwrap();
     assert_eq!(app.observe()["observation"], chosen["observation"]);
     app.capture("explicit-recovery");
     app.quit();
@@ -2909,6 +3738,7 @@ fn native_transfer_modal_gives_asks_and_waits_for_the_giver() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Transfer evidence: {}", app.root.display());
@@ -3085,6 +3915,7 @@ fn native_transfer_modal_matches_layout() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Transfer layout evidence: {}", app.root.display());
@@ -3169,6 +4000,7 @@ fn native_hover_status_is_transient_without_region_inspection() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Hover status evidence: {}", app.root.display());
@@ -3507,6 +4339,7 @@ fn native_terror_bells_loop_seamlessly_out_of_step_and_hover_their_space() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Terror bell evidence: {}", app.root.display());
@@ -3690,6 +4523,7 @@ fn native_top_display_matches_layout_and_follows_the_economy() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Top display native evidence: {}", app.root.display());
@@ -4028,6 +4862,7 @@ fn native_inline_emblems_sit_on_their_baseline_inside_their_text() {
             save: root.join("task.json"),
             root,
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         eprintln!("Inline emblem evidence: {}", app.root.display());
@@ -4342,6 +5177,7 @@ fn native_action_choice_pass_and_back_before_the_first_effect() {
         save: root.join("pass.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Action choice evidence: {}", app.root.display());
@@ -4518,6 +5354,7 @@ fn native_previews_disabled_targets_and_end_terror() {
         save: root.join("previews.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Preview evidence: {}", app.root.display());
@@ -4667,6 +5504,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Kidnap die native evidence: {}", app.root.display());
@@ -5102,6 +5940,7 @@ fn native_map_targets_and_space_popovers_follow_the_rules() {
         save: root.join("targets.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Map targeting evidence: {}", app.root.display());
@@ -5365,6 +6204,7 @@ fn native_space_popover_matches_layout() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Popover layout evidence: {}", app.root.display());
@@ -5444,6 +6284,7 @@ fn native_map_targets_at_the_owner_s_aspect() {
         save: root.join("targets.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Map targeting 16:9 evidence: {}", app.root.display());
@@ -5516,6 +6357,7 @@ fn native_action_choice_matches_layout_and_briefs_every_option() {
         save: root.join("ac-b.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("AC-B evidence: {}", app.root.display());
@@ -5950,6 +6792,7 @@ fn native_execution_panel_matches_layout_and_previews_every_step() {
         save: root.join("ex-a.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("EX-A evidence: {}", app.root.display());
@@ -6362,6 +7205,7 @@ fn native_space_popover_closes_the_briefing_tag() {
         save: root.join("clash.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Clash rule evidence: {}", app.root.display());
@@ -6583,6 +7427,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         save: root.join("removal.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Removal mode evidence: {}", app.root.display());
@@ -6956,6 +7801,7 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
             save: root.join(format!("{name}.json")),
             root: root.join(name),
             step: 0,
+            session: Default::default(),
             settled: None,
         };
         std::fs::create_dir_all(&app.root).unwrap();
@@ -7503,6 +8349,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         save: root.join("refused-end.json"),
         root: root.clone(),
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Review fix 3 evidence: {}", app.root.display());
@@ -7644,6 +8491,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         save: root.join("pass.json"),
         root: root.clone(),
         step: 100,
+        session: Default::default(),
         settled: None,
     };
     app.launch_size("3840x2160");
@@ -7772,6 +8620,7 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
         save: root.join("ended.json"),
         root,
         step: 200,
+        session: Default::default(),
         settled: None,
     };
     app.launch_size("3840x2160");
@@ -7941,6 +8790,7 @@ fn native_right_drag_orbits_and_the_wheel_zooms_the_table_camera() {
         save: root.join("task.json"),
         root,
         step: 0,
+        session: Default::default(),
         settled: None,
     };
     eprintln!("Native evidence: {}", app.root.display());
