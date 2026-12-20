@@ -220,6 +220,55 @@ It preserves the shell's settings for `CARGO_TARGET_DIR`, `CARGO_HOME`, `RUSTUP_
 
 To cancel, stop the printed service with `systemctl --user stop SERVICE` and retain the top-level log and any shard logs. On a checkout dedicated to this run, use `scripts/heavy --stop` to end any remaining scope. It stops every heavy command in that checkout. On a shared checkout, identify the scope for admission or the shard and stop it with `systemctl --user stop SCOPE`.
 
+#### Provoking a `6G/7G` shard
+
+When a launcher change needs hardware evidence that one shard drops to `6G/7G`, hold a real `rustc` process open on a FIFO rather than starting a second `cargo` build: `heavy-cargo.sh` refuses bare `cargo` builds, and a second `scripts/heavy` waits on `local/heavy.lock` instead of overlapping the active shard ([#657](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/657), PR #669). `scripts/heavy` checks for competitors with `pgrep -a -x rustc` across its 3-second retry loop. Running `rustc` directly outside `scripts/heavy` avoids `local/heavy.lock` and is admitted by `heavy-cargo.sh`; keeping the FIFO under gitignored `local/verification/` avoids dirtying the watched checkout (`checkout-in-use`).
+
+For shard `K` (`2` or `3`), start the held `rustc` after shard `K−1` prints its `scripts/heavy: memory scope ` line and stop it after shard `K` prints its own, so shard `K−1` stays in `10G/12G` and any later shard returns to `10G/12G`. For shard `1`, start the held `rustc` before shard `1` takes the lock—either before launching `scripts/native-shards` (which also puts admission and `prune-verification` in `6G/7G`) or after `prune-verification`'s `scripts/heavy: memory scope ` line in `$run/run.log`—and stop it after `$run/shard-1/run.log` prints `scripts/heavy: memory scope `.
+
+```bash
+run=/path/to/native-shards.XXXXXX shard=2
+run="$run" shard="$shard" bash -euo pipefail <<'EOF'
+  ((shard == 2 || shard == 3)) || { echo 'use shard=2 or shard=3' >&2; exit 2; }
+  main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
+  mkdir -p -- "$main/local/verification"
+  tmp=$(mktemp -d -- "$main/local/verification/provoke-6g.XXXXXX")
+  fifo=$tmp/stdin.fifo
+  pid=
+  cleanup() {
+    if [[ -n $pid ]]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+    exec 3>&- 2>/dev/null || true
+    rm -f -- "$fifo"
+    rmdir -- "$tmp" 2>/dev/null || true
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  prev=$((shard - 1))
+  deadline=$((SECONDS + 2400))
+  until grep -q '^scripts/heavy: memory scope ' "$run/shard-$prev/run.log" 2>/dev/null; do
+    ((SECONDS < deadline)) && [[ ! -f $run/exit ]] || exit 1
+    sleep 2
+  done
+
+  mkfifo -- "$fifo"
+  exec 3<>"$fifo"
+  rustc --crate-name competing -o /dev/null - <&3 >/dev/null 2>&1 &
+  pid=$!
+
+  until grep -q '^scripts/heavy: memory scope ' "$run/shard-$shard/run.log" 2>/dev/null; do
+    ((SECONDS < deadline)) && [[ ! -f $run/exit ]] && kill -0 "$pid" 2>/dev/null || exit 1
+    sleep 1
+  done
+EOF
+```
+
+Keep the `EXIT` cleanup trap so an interrupted provoker stops `rustc` and removes the FIFO directory; a stray `rustc` left running would keep later `scripts/heavy` runs at `6G/7G`. This method proves `scripts/heavy`'s real `6G/7G` scope choice and reason line, `--check-scope` lowering four workers to two, and a real two-worker Vulkan shard. It does not prove memory pressure from a real competing build.
+
 ### Serial diagnosis and fallback
 
 On a capture timeout, missing selector or renderer out-of-memory exit, keep the failed run, including the harness logs and any retained seat replies. If the failed test's output names a retained runtime log, read it to diagnose the app exit. From the same candidate, confirm the exact name with `scripts/heavy scripts/native --list` and set `name` to that selector. Keep the exact rerun's console output and exit status so an early refusal leaves a record even before the harness creates logs.
