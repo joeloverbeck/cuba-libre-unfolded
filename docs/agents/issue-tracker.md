@@ -141,7 +141,7 @@ merged="$merged" reviewed="$reviewed" reviewed_inputs="$reviewed_inputs" bash -e
 EOF
 ```
 
-For a standalone delivery whose verdict is not native-changing, run the same block without `reviewed_inputs`, its two `inputs` lines and the final line's "and native inputs": the pulled tree matching the reviewed tree is the check (#666).
+For a standalone delivery classified not native-changing, run the same block without `reviewed_inputs`, its two `inputs` lines and the final line's "and native inputs": the pulled tree matching the reviewed tree is the check (#666).
 
 If it fails, check the pulled revision, reviewed tree and recorded input line before closing. Use the existing delivery verification rules if the accepted evidence no longer applies.
 
