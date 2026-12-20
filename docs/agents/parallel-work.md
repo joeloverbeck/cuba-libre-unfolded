@@ -222,9 +222,9 @@ To cancel, stop the printed service with `systemctl --user stop SERVICE` and ret
 
 #### Provoking a `6G/7G` shard
 
-When a launcher change needs hardware evidence that one shard drops to `6G/7G`, hold a real `rustc` process open on a FIFO rather than starting a second `cargo` build: `heavy-cargo.sh` refuses bare `cargo` builds, and a second `scripts/heavy` waits on `local/heavy.lock` instead of overlapping the active shard ([#657](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/657), PR #669). `scripts/heavy` checks for competitors with `pgrep -a -x rustc` across its 3-second retry loop, `heavy-cargo.sh` admits `rustc`, and a FIFO under gitignored `local/verification/` avoids `checkout-in-use` refusals and `local/heavy.lock`.
+When a launcher change needs hardware evidence that one shard drops to `6G/7G`, hold a real `rustc` process open on a FIFO rather than starting a second `cargo` build: `heavy-cargo.sh` refuses bare `cargo` builds, and a second `scripts/heavy` waits on `local/heavy.lock` instead of overlapping the active shard ([#657](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/657), PR #669). `scripts/heavy` checks for competitors with `pgrep -a -x rustc` across its 3-second retry loop. Running `rustc` directly outside `scripts/heavy` avoids `local/heavy.lock` and is admitted by `heavy-cargo.sh`; keeping the FIFO under gitignored `local/verification/` avoids dirtying the watched checkout (`checkout-in-use`).
 
-For shard `K` (`2` or `3`), start the held `rustc` after shard `K−1` prints its `scripts/heavy: memory scope ` line and stop it after shard `K` prints its own, so shard `K−1` stays in `10G/12G` and shard `K+1` returns to `10G/12G`. For shard `1`, start the held `rustc` before shard `1` takes the lock (before launching `scripts/native-shards` or after admission's `scripts/heavy: memory scope ` line in `$run/run.log`) and stop it after `$run/shard-1/run.log` prints `scripts/heavy: memory scope `.
+For shard `K` (`2` or `3`), start the held `rustc` after shard `K−1` prints its `scripts/heavy: memory scope ` line and stop it after shard `K` prints its own, so shard `K−1` stays in `10G/12G` and any later shard returns to `10G/12G`. For shard `1`, start the held `rustc` before shard `1` takes the lock—either before launching `scripts/native-shards` (which also puts admission and `prune-verification` in `6G/7G`) or after `prune-verification`'s `scripts/heavy: memory scope ` line in `$run/run.log`—and stop it after `$run/shard-1/run.log` prints `scripts/heavy: memory scope `.
 
 ```bash
 run=/path/to/native-shards.XXXXXX shard=2
@@ -261,7 +261,7 @@ run="$run" shard="$shard" bash -euo pipefail <<'EOF'
   pid=$!
 
   until grep -q '^scripts/heavy: memory scope ' "$run/shard-$shard/run.log" 2>/dev/null; do
-    ((SECONDS < deadline)) && [[ ! -f $run/exit ]] || exit 1
+    ((SECONDS < deadline)) && [[ ! -f $run/exit ]] && kill -0 "$pid" 2>/dev/null || exit 1
     sleep 1
   done
 EOF
