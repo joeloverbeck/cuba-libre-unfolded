@@ -93,6 +93,9 @@ for rel in CLAUDE.md .claude/skills/implement/SKILL.md .github/pull_request_temp
 done
 
 mkdir -p "$repo/.claude/skills/new-skill"
+printf '# Short untracked skill\n' > "$repo/.claude/skills/new-skill/SKILL.md"
+expect_run 'working tree: clean untracked skill markdown passes' \
+  "$repo" 0 'no prose line over 1,000 characters' ''
 printf '%s\n' "$ascii_1001" > "$repo/.claude/skills/new-skill/SKILL.md"
 expect_run 'working tree: catches untracked skill markdown' \
   "$repo" 1 '.claude/skills/new-skill/SKILL.md:1: 1001 characters' ''
@@ -161,7 +164,19 @@ git_as_cases -C "$repo" reset -q HEAD -- notes/guide.md notes/renamed.md
 rm -f -- "$repo/notes/renamed.md"
 git_as_cases -C "$repo" checkout -q -- notes/guide.md
 
-# 5. Symlinks: valid to long, broken, outside-root, and typechanges (symlink <-> regular).
+# 5. Symlinks: valid to long, symlinked directory, broken, outside-root, and typechanges (symlink <-> regular).
+mkdir -p "$repo/.agents"
+ln -s ../.claude/skills "$repo/.agents/skills"
+printf '%s\n' "$ascii_1001" > "$repo/.claude/skills/implement/SKILL.md"
+expect_run 'working tree: skips symlinked directory and does not double-report target' \
+  "$repo" 1 '.claude/skills/implement/SKILL.md:1: 1001 characters' '.agents/skills'
+git_as_cases -C "$repo" add .agents/skills
+expect_run 'staged: skips symlinked directory' \
+  "$repo" 0 'no staged prose line over 1,000 characters' '' --staged
+git_as_cases -C "$repo" reset -q HEAD -- .agents/skills
+git_as_cases -C "$repo" checkout -q -- .claude/skills/implement/SKILL.md
+rm -rf -- "$repo/.agents"
+
 printf '%s\n' "$ascii_1001" > "$repo/long.md"
 ln -s long.md "$repo/link-to-long.md"
 ln -s missing.md "$repo/broken.md"

@@ -42,7 +42,7 @@ long_lines() {
   # process substitution's status.
   if ((staged)); then
     local fd pid meta rest mode
-    exec {fd}< <(git diff --cached --no-renames --raw -z --diff-filter=ACMRT -- "${paths[@]}")
+    exec {fd}< <(git diff --cached --no-renames --raw -z --diff-filter=AMT -- "${paths[@]}")
     pid=$!
     while IFS= read -r -d '' meta <&"$fd"; do
       if ! IFS= read -r -d '' file <&"$fd"; then
@@ -59,14 +59,10 @@ long_lines() {
     done
     exec {fd}<&-
     wait "$pid" || { echo "Markdown line length: listing the files failed" >&2; return 1; }
+    ((${#files[@]} == 0)) && return 0
   else
     mapfile -d '' -t files < <(git ls-files -z --cached --others --exclude-standard -- "${paths[@]}")
     wait "$!" || { echo "Markdown line length: listing the files failed" >&2; return 1; }
-  fi
-  if ((${#files[@]} == 0)); then
-    ((staged)) && return 0
-    echo "Markdown line length: found no Markdown files to check" >&2
-    return 1
   fi
   for file in "${files[@]}"; do
     if ((staged)); then
