@@ -349,11 +349,12 @@ elif ((rc > 1)); then
 fi
 echo "Markdown links: no URL in parentheses outside a [text](URL) link"
 scripts/check-glossary
-# Run the 8 independent hook and script fixture suites in parallel, printing output in
+# Run the 9 independent hook and script fixture suites in parallel, printing output in
 # deterministic order and failing if any suite fails (#611 retro).
 run_hook_suites() (
   local -a suites=(
     .claude/hooks/heavy-cargo-cases.sh
+    .claude/hooks/checkout-in-use-cases.sh
     .claude/hooks/checkout-in-use-shell-cases.sh
     .claude/hooks/main-checkout-cases.sh
     .agents/hooks/adapter-cases.sh

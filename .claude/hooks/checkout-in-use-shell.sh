@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # PreToolUse, PostToolUse and PostToolUseFailure hook on Bash: reports a change to a checkout
-# a run is reading (scripts/checkout-runs). checkout-in-use.sh refuses an Edit, Write or
-# NotebookEdit beforehand, but what a shell command writes is known only after it runs.
+# a run is reading (scripts/checkout-runs; docs/agents/parallel-work.md, "Detached local
+# checks"). During a native shard run alone, PreToolUse allows explicit in-place edits
+# outside scripts/native --inputs and PostToolUse/PostToolUseFailure compare only HEAD and
+# hashed suite inputs. checkout-in-use.sh guards Edit, Write and NotebookEdit beforehand,
+# while what a shell command writes is known only after it runs.
 # Beforehand, it refuses a simple command shaped like an edit that reaches such a checkout
 # (docs/agents/parallel-work.md, "Detached local checks", lists the shapes and exceptions): in
 # the #563 delivery two perl edit scripts voided two full native suites.
@@ -28,7 +31,10 @@ command_text=$(jq -r '.tool_input.command // ""' <<<"$input" 2> /dev/null) || co
 # Who is told: the session, and the subagent within it.
 who=$(printf '%s\t%s' "${field[2]:-}" "${field[3]:-}" | sha256sum | cut -c1-16)
 
-hook_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+hook_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+hook_root=$(cd -- "$hook_dir/../.." && pwd)
+# shellcheck source=checkout-in-use-common.sh
+source "$hook_dir/checkout-in-use-common.sh"
 runs_script=${CUBA_CHECKOUT_RUNS:-$hook_root/scripts/checkout-runs}
 records=${CUBA_SHELL_RECORDS:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/cuba-shell-records}
 # The unit kinds scripts/checkout-runs lists; a case checks that they still match it.
@@ -70,6 +76,20 @@ checkout_state() {
     printf 'path %s %s\n' "$sum" "$path"
   done < <(git -C "$checkout" --no-optional-locks status --porcelain=v1 -z \
     --untracked-files=all --no-renames 2> /dev/null)
+}
+
+# Filters checkout_state output to HEAD and paths hashed by scripts/native's `among`.
+filter_suite_input_state() {
+  local line rel
+  while IFS= read -r line; do
+    if [[ $line == 'head '* ]]; then
+      printf '%s\n' "$line"
+    elif [[ $line == 'path '* ]]; then
+      rel=${line#path }
+      rel=${rel#* }
+      is_outside_suite_inputs "$rel" || printf '%s\n' "$line"
+    fi
+  done
 }
 
 # CHECKOUT UNITS: keeps a baseline for each run not seen before, then prints the key of the
@@ -255,30 +275,30 @@ reaches() {
   return 1
 }
 
-# CHECKOUT DIR WORD...: whether an in-place perl or sed run in DIR names files, globs
-# expanded, none of them a file of CHECKOUT that Git does not ignore, and no dynamic word.
-edits_only_elsewhere() {
-  local checkout=$1 dir=$2 word path named=''
-  shift 2
+# CHECKOUT DIR SHARD_ONLY WORD...: whether an in-place perl or sed run in DIR names files,
+# globs expanded, none of them a guarded file of CHECKOUT (git-ignored, outside CHECKOUT,
+# or when SHARD_ONLY=yes outside scripts/native's suite inputs), and no dynamic word.
+edits_only_allowed_paths() {
+  local checkout=$1 dir=$2 shard_only=$3 word path named='' checkout_real
+  shift 3
+  checkout_real=$(realpath -- "$checkout" 2> /dev/null) || checkout_real=$checkout
   for word in "$@"; do
     [[ $word != $'\x02'* ]] || return 1
     [[ $word == -* ]] && continue
     while IFS= read -r path; do
-      [[ -f $path ]] || continue
-      path=$(realpath -- "$path")
-      if [[ $path == "$checkout"/* ]] && ! git -C "$checkout" check-ignore -q -- "$path" 2> /dev/null; then
-        return 1
-      fi
+      [[ -f $path || -L $path ]] || continue
+      path_allowed_in_checkout "$checkout_real" "$path" "$shard_only" || return 1
       named=yes
     done < <(paths_of "$dir" "$word")
   done
   [[ -n $named ]]
 }
 
-# CHECKOUT: the first simple command of this Bash call shaped like an edit that reaches
-# CHECKOUT. A cd adds its directory and keeps the earlier ones, since it may fail or run apart.
+# CHECKOUT SHARD_ONLY: the first simple command of this Bash call shaped like an edit that
+# reaches CHECKOUT. A cd adds its directory and keeps the earlier ones, since it may fail
+# or run apart.
 first_edit() {
-  local checkout=$1 dirs=$cwd shape to line dir
+  local checkout=$1 shard_only=$2 dirs=$cwd shape to line dir
   local -a word
   while IFS= read -r line; do
     IFS=$'\x1f' read -ra word <<<"$line"
@@ -294,7 +314,8 @@ first_edit() {
         ;;
       *)
         reaches "$checkout" "$dirs" "${word[@]}" || continue
-        if [[ $shape == inplace && $dirs != *$'\n'* ]] && edits_only_elsewhere "$checkout" "$dirs" "${word[@]}"; then
+        if [[ $shape == inplace && $dirs != *$'\n'* ]] &&
+          edits_only_allowed_paths "$checkout" "$dirs" "$shard_only" "${word[@]}"; then
           continue
         fi
         printf '%s\n' "${word[*]//$'\x02'/}"
@@ -308,11 +329,15 @@ before() {
   [[ -d $records ]] || mkdir -m 700 -- "$records" || return
   # Baselines and reports of runs long ended.
   find "$records" -maxdepth 1 -type f -mmin +1440 -delete 2> /dev/null
-  local checkout units edit reason=''
+  local checkout units edit shard_only reason=''
+  local -a unit_arr
   while IFS=$'\t' read -r checkout units; do
     baseline_key "$checkout" "$units" > /dev/null
     [[ -n $command_text && -n $cwd ]] || continue
-    edit=$(first_edit "$checkout")
+    read -ra unit_arr <<<"$units"
+    shard_only=no
+    if is_shard_only_units "${unit_arr[@]}"; then shard_only=yes; fi
+    edit=$(first_edit "$checkout" "$shard_only")
     [[ -n $edit ]] || continue
     reason+="${reason:+ }$units reads $checkout, and \`${edit:0:120}\` is shaped like an edit that may change it."
   done < <(busy)
@@ -325,23 +350,36 @@ before() {
 
 after() {
   [[ -d $records ]] || return
-  local checkout units key base new base_head new_head paths listing report='' committed=''
+  local checkout units key base new base_cmp new_cmp mode reported_state
+  local base_head new_head paths listing report='' committed='' shard_reported=''
+  local -a unit_arr
   while IFS=$'\t' read -r checkout units; do
     key=$(baseline_key "$checkout" "$units")
     base=$(< "$records/base-$key")
     new=$(checkout_state "$checkout")
-    if [[ $new == "$base" ]]; then
+    read -ra unit_arr <<<"$units"
+    if is_shard_only_units "${unit_arr[@]}"; then
+      mode=shard
+      base_cmp=$(filter_suite_input_state <<<"$base")
+      new_cmp=$(filter_suite_input_state <<<"$new")
+    else
+      mode=full
+      base_cmp=$base
+      new_cmp=$new
+    fi
+    if [[ $new_cmp == "$base_cmp" ]]; then
       rm -f -- "$records/reported-$key-"*
       continue
     fi
+    reported_state="mode $mode"$'\n'"$new_cmp"
     # Reported to this session or subagent already, and unchanged since.
-    [[ -f $records/reported-$key-$who && $(< "$records/reported-$key-$who") == "$new" ]] && continue
-    printf '%s\n' "$new" > "$records/reported-$key-$who"
-    base_head=$(sed -n 's/^head //p' <<<"$base")
-    new_head=$(sed -n 's/^head //p' <<<"$new")
+    [[ -f $records/reported-$key-$who && $(< "$records/reported-$key-$who") == "$reported_state" ]] && continue
+    printf '%s\n' "$reported_state" > "$records/reported-$key-$who"
+    base_head=$(sed -n 's/^head //p' <<<"$base_cmp")
+    new_head=$(sed -n 's/^head //p' <<<"$new_cmp")
     # Each path that differs, marked when it now matches the commit; ten at most.
-    paths=$(diff <(printf '%s\n' "$base") <(printf '%s\n' "$new") |
-      sed -n 's/^[<>] path [^ ]* //p' | sort -u | NEW=$new awk '
+    paths=$(diff <(printf '%s\n' "$base_cmp") <(printf '%s\n' "$new_cmp") |
+      sed -n 's/^[<>] path [^ ]* //p' | sort -u | NEW=$new_cmp awk '
         BEGIN {
           n = split(ENVIRON["NEW"], line, "\n")
           for (i = 1; i <= n; i++) if (sub(/^path [^ ]* /, "", line[i])) differs[line[i]] = 1
@@ -354,9 +392,11 @@ after() {
     [[ $base_head == "$new_head" ]] || report+=" Its commit moved from $base_head to $new_head."
     [[ -z $paths ]] || report+=" Paths that differ from when the oldest of these runs was first seen: $paths."
     [[ $paths != *"(as committed)"* ]] || committed=yes
+    [[ $mode != shard ]] || shard_reported=yes
   done < <(busy)
   [[ -n $report ]] || return
   report+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
+  [[ -z $shard_reported ]] || report+=" Changes outside scripts/native --inputs do not end a native shard run."
   report+=" Before then, keep a copy of your change outside the checkout and put the commit and paths back, or stop the run (docs/agents/parallel-work.md, \"Detached local checks\"). Leave a change that is not yours to whoever made it."
   [[ -z $committed ]] ||
     report+=" A path marked as committed differed already when the run was first seen; a run that started from a clean checkout needs it as committed."

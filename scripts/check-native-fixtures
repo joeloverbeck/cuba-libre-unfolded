@@ -1860,7 +1860,8 @@ if [[ ${FAKE_SOURCE_FAIL:-0} == 1 ]]; then echo 'fake source failure' >&2; exit 
 echo 'markdown lines: ok'
 SH
   for s in scripts/check-rule-policies scripts/check-markdown-links scripts/check-glossary scripts/check-replace \
-    scripts/check-breakage .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-shell-cases.sh \
+    scripts/check-breakage .claude/hooks/heavy-cargo-cases.sh .claude/hooks/checkout-in-use-cases.sh \
+    .claude/hooks/checkout-in-use-shell-cases.sh \
     .claude/hooks/main-checkout-cases.sh .agents/hooks/adapter-cases.sh \
     .githooks/commit-msg-cases.sh .claude/skills/implement/scripts/inspect-siblings-cases.sh \
     .claude/skills/code-review/scripts/launch-review-cases.sh scripts/usage-cases.sh; do
