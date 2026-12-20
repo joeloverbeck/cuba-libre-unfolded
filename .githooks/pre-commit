@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Refuses a commit while the working tree's Rust source fails `cargo fmt --all --check`,
-# while the commit adds or changes README.md or a *.md file under docs/ or art/
-# (docs/principles/ aside) with a prose line over 1,000 characters
-# (`scripts/markdown-lines --staged`), or while the index to be committed uses an avoided
+# while the commit adds or changes a *.md file outside docs/principles/ with a prose line
+# over 1,000 characters (`scripts/markdown-lines --staged`), or while the index to be
+# committed uses an avoided
 # Glossary term (`scripts/check-glossary --staged`), or while the index's
 # docs/local-rule-policies.md lacks a field its header requires or, from an entry's
 # "Narrowing and scope" line to the entry's end (its "Decided" line aside), cites a
