@@ -112,7 +112,7 @@ pub(super) fn save_quit_and_resume(app: &mut Native, by_enter: bool) -> Value {
             json!({"op":"activate","revision":revision,"component":"quit"}),
         )
     };
-    let reply = app.finish_session(exit_kind, |app| {
+    let (exited, reply) = app.finish_session(exit_kind, |app| {
         let output = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
             .args(["seat", app.socket.to_str().unwrap(), &request.to_string()])
             .output()
@@ -125,14 +125,20 @@ pub(super) fn save_quit_and_resume(app: &mut Native, by_enter: bool) -> Value {
         )
         .unwrap();
         app.step += 1;
-        if reply.contains("exited") {
-            ExitOutcome::Exited(reply)
+        let exited = output.status.success()
+            && reply.lines().any(|line| {
+                serde_json::from_str::<Value>(line)
+                    .ok()
+                    .is_some_and(|value| value["status"] == "exited")
+            });
+        if exited {
+            ExitOutcome::Exited((true, reply))
         } else {
-            ExitOutcome::StillLive(reply)
+            ExitOutcome::StillLive((false, reply))
         }
     });
-    // The table exited in the request's own steps: the seat answers `exited`.
-    assert!(reply.contains("exited"), "{reply}");
+    // The table exited in the request's own steps: the seat answers `status: "exited"`.
+    assert!(exited, "Save · quit did not exit: {reply}");
     // The session ends with the table and removes its socket.
     for _ in 0..300 {
         if !app.socket.exists() {

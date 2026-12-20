@@ -277,46 +277,122 @@ fn a_failing_test_keeps_the_log_of_its_app() {
     assert_eq!(std::fs::read_to_string(kept).unwrap(), renderer_exit);
 }
 
-fn start_quit_counter(
-    socket: &Path,
-) -> (
-    std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    std::sync::Arc<std::sync::atomic::AtomicBool>,
-    std::thread::JoinHandle<()>,
-) {
-    use std::{
-        io::Write as _,
-        os::unix::net::UnixListener,
-        sync::{
-            Arc,
-            atomic::{AtomicBool, AtomicUsize, Ordering},
-        },
-    };
-    let listener = UnixListener::bind(socket).unwrap();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let stop = Arc::new(AtomicBool::new(false));
-    let hits_bg = Arc::clone(&hits);
-    let stop_bg = Arc::clone(&stop);
-    let handle = std::thread::spawn(move || {
-        while let Ok((mut stream, _)) = listener.accept() {
-            if stop_bg.load(Ordering::SeqCst) {
-                break;
-            }
-            hits_bg.fetch_add(1, Ordering::SeqCst);
-            let _ = stream.write_all(b"{\"status\":\"exited\"}\n");
-        }
-    });
-    (hits, stop, handle)
+struct QuitCounter {
+    socket: PathBuf,
+    hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
 }
 
-fn stop_quit_counter(
-    socket: &Path,
-    stop: &std::sync::atomic::AtomicBool,
-    handle: std::thread::JoinHandle<()>,
-) {
-    stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    let _ = std::os::unix::net::UnixStream::connect(socket);
+impl QuitCounter {
+    fn bind(socket: PathBuf) -> Self {
+        use std::{
+            io::Write as _,
+            os::unix::net::UnixListener,
+            sync::{
+                Arc,
+                atomic::{AtomicBool, AtomicUsize, Ordering},
+            },
+        };
+        let listener = UnixListener::bind(&socket).unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let hits_bg = Arc::clone(&hits);
+        let stop_bg = Arc::clone(&stop);
+        let handle = std::thread::spawn(move || {
+            while let Ok((mut stream, _)) = listener.accept() {
+                if stop_bg.load(Ordering::SeqCst) {
+                    break;
+                }
+                hits_bg.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(b"{\"status\":\"exited\"}\n");
+            }
+        });
+        Self {
+            socket,
+            hits,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn hits(&self) -> usize {
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Drop for QuitCounter {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = std::os::unix::net::UnixStream::connect(&self.socket);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn unlaunched_fixture(root: &Path, socket: PathBuf, step: usize) -> Native {
+    Native {
+        root: root.into(),
+        cards: PathBuf::new(),
+        save: PathBuf::new(),
+        socket,
+        step,
+        session: Default::default(),
+        settled: None,
+    }
+}
+
+fn finish_with_late_lines(
+    app: &mut Native,
+    exit_kind: &str,
+    software_vulkan: bool,
+    adapter_log: Option<&Path>,
+    initial_lines: &[&str],
+    late_lines: &[String],
+    unlink_before_close: bool,
+) -> std::thread::Result<()> {
+    use std::{io::Write as _, sync::mpsc, time::Duration};
+
+    let runtime = app.runtime_log();
+    if runtime.exists() {
+        std::fs::remove_file(&runtime).unwrap();
+    }
+    let mut writer = std::fs::File::create(&runtime).unwrap();
+    for line in initial_lines {
+        writeln!(writer, "{line}").unwrap();
+    }
+    writer.flush().unwrap();
+    app.session.start(&runtime);
+
+    let (tx, rx) = mpsc::channel();
+    let runtime_bg = runtime.clone();
+    let late_owned = late_lines.to_vec();
+    let handle = std::thread::spawn(move || {
+        rx.recv().unwrap();
+        for line in late_owned {
+            writeln!(writer, "{line}").unwrap();
+        }
+        writer.flush().unwrap();
+        if unlink_before_close {
+            std::fs::remove_file(&runtime_bg).unwrap();
+        }
+        drop(writer);
+    });
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        app.finish_session_with(
+            exit_kind,
+            Duration::from_secs(5),
+            software_vulkan,
+            adapter_log,
+            |_| {
+                tx.send(()).unwrap();
+                ExitOutcome::Exited(())
+            },
+        );
+    }));
     handle.join().unwrap();
+    result
 }
 
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -331,57 +407,24 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 
 #[test]
 fn late_unexpected_warning_or_error_fails_with_session_path_line_and_diagnostic() {
-    use std::{io::Write as _, sync::mpsc, time::Duration};
-
     let evidence = tempfile::tempdir().unwrap();
     let sockets = tempfile::tempdir().unwrap();
     let adapter_log = evidence.path().join("adapters.log");
-    let mut app = Native {
-        root: evidence.path().into(),
-        cards: PathBuf::new(),
-        save: PathBuf::new(),
-        socket: sockets.path().join("seat.sock"),
-        step: 1,
-        session: Default::default(),
-        settled: None,
-    };
+    let mut app = unlaunched_fixture(evidence.path(), sockets.path().join("seat.sock"), 1);
 
     // Case 1: late colorized WARN written strictly after exit trigger and before close,
     // even when the log path is unlinked before the harness reads the held descriptor.
-    let runtime = app.runtime_log();
-    let mut writer = std::fs::File::create(&runtime).unwrap();
-    writeln!(
-        writer,
-        "2026-12-20T12:00:00.000000Z  INFO bevy_render::renderer: AdapterInfo {{ name: \"GPU-1\" }}"
+    let late_warn = "\x1b[2m2026-12-20T12:00:01.000000Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mbevy_render::view\x1b[0m\x1b[2m:\x1b[0m late shutdown warning".to_owned();
+    let err = finish_with_late_lines(
+        &mut app,
+        "save-quit:click",
+        false,
+        Some(&adapter_log),
+        &["2026-12-20T12:00:00.000000Z  INFO bevy_render::renderer: AdapterInfo { name: \"GPU-1\" }"],
+        &[late_warn],
+        true,
     )
-    .unwrap();
-    writer.flush().unwrap();
-    app.session.start(&runtime);
-    let (tx, rx) = mpsc::channel();
-    let runtime_bg = runtime.clone();
-    let late_warn = "\x1b[2m2026-12-20T12:00:01.000000Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mbevy_render::view\x1b[0m\x1b[2m:\x1b[0m late shutdown warning";
-    let handle = std::thread::spawn(move || {
-        rx.recv().unwrap();
-        writeln!(writer, "{late_warn}").unwrap();
-        writer.flush().unwrap();
-        // Unlink before closing: the harness holds the original open inode and must still read it.
-        std::fs::remove_file(&runtime_bg).unwrap();
-        drop(writer);
-    });
-    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        app.finish_session_with(
-            "save-quit:click",
-            Duration::from_secs(5),
-            false,
-            Some(&adapter_log),
-            |_| {
-                tx.send(()).unwrap();
-                ExitOutcome::Exited(())
-            },
-        );
-    }))
     .unwrap_err();
-    handle.join().unwrap();
     let msg = panic_message(err);
     assert!(msg.contains("session 1 (save-quit:click)"), "{msg}");
     assert!(msg.contains("001-s01-quit-runtime.log:2:"), "{msg}");
@@ -394,64 +437,31 @@ fn late_unexpected_warning_or_error_fails_with_session_path_line_and_diagnostic(
     );
 
     // Case 2: software_vulkan=true allows SOFTWARE_RENDERER_WARNING, while ERROR still fails.
-    let mut writer = std::fs::File::create(&runtime).unwrap();
-    app.session.start(&runtime);
-    let (tx, rx) = mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        rx.recv().unwrap();
-        writeln!(
-            writer,
-            "2026-12-20T12:00:02.000000Z  WARN {SOFTWARE_RENDERER_WARNING}"
-        )
-        .unwrap();
-        writer.flush().unwrap();
-        drop(writer);
-    });
-    app.finish_session_with(
+    let software_warn = format!("2026-12-20T12:00:02.000000Z  WARN {SOFTWARE_RENDERER_WARNING}");
+    finish_with_late_lines(
+        &mut app,
         "quit",
-        Duration::from_secs(5),
         true,
         Some(&adapter_log),
-        |_| {
-            tx.send(()).unwrap();
-            ExitOutcome::Exited(())
-        },
-    );
-    handle.join().unwrap();
+        &[],
+        std::slice::from_ref(&software_warn),
+        false,
+    )
+    .unwrap();
 
-    std::fs::remove_file(&runtime).unwrap();
-    let mut writer = std::fs::File::create(&runtime).unwrap();
-    app.session.start(&runtime);
-    let (tx, rx) = mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        rx.recv().unwrap();
-        writeln!(
-            writer,
-            "2026-12-20T12:00:03.000000Z  WARN {SOFTWARE_RENDERER_WARNING}"
-        )
-        .unwrap();
-        writeln!(
-            writer,
-            "2026-12-20T12:00:03.100000Z ERROR cuba_libre: late fatal error"
-        )
-        .unwrap();
-        writer.flush().unwrap();
-        drop(writer);
-    });
-    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        app.finish_session_with(
-            "quit",
-            Duration::from_secs(5),
-            true,
-            Some(&adapter_log),
-            |_| {
-                tx.send(()).unwrap();
-                ExitOutcome::Exited(())
-            },
-        );
-    }))
+    let err = finish_with_late_lines(
+        &mut app,
+        "quit",
+        true,
+        Some(&adapter_log),
+        &[],
+        &[
+            software_warn,
+            "2026-12-20T12:00:03.100000Z ERROR cuba_libre: late fatal error".to_owned(),
+        ],
+        false,
+    )
     .unwrap_err();
-    handle.join().unwrap();
     let msg = panic_message(err);
     assert!(msg.contains("session 3 (quit)"), "{msg}");
     assert!(msg.contains("-s03-quit-runtime.log:2:"), "{msg}");
@@ -460,55 +470,27 @@ fn late_unexpected_warning_or_error_fails_with_session_path_line_and_diagnostic(
 
 #[test]
 fn clean_quit_and_relaunch_retains_distinct_checked_logs_and_records_adapters_once() {
-    use std::{io::Write as _, sync::mpsc, time::Duration};
-
     let evidence = tempfile::tempdir().unwrap();
     let sockets = tempfile::tempdir().unwrap();
     let adapter_log = evidence.path().join("adapters.log");
-    let mut app = Native {
-        root: evidence.path().into(),
-        cards: PathBuf::new(),
-        save: PathBuf::new(),
-        socket: sockets.path().join("seat.sock"),
-        step: 0,
-        session: Default::default(),
-        settled: None,
-    };
-    let runtime = app.runtime_log();
+    let mut app = unlaunched_fixture(evidence.path(), sockets.path().join("seat.sock"), 0);
 
     for (index, exit_kind) in [(1usize, "save-quit:enter"), (2usize, "quit")] {
-        if runtime.exists() {
-            std::fs::remove_file(&runtime).unwrap();
-        }
-        let mut writer = std::fs::File::create(&runtime).unwrap();
-        app.session.start(&runtime);
-        let (tx, rx) = mpsc::channel();
-        let handle = std::thread::spawn(move || {
-            rx.recv().unwrap();
-            writeln!(
-                writer,
-                "2026-12-20T12:00:0{index}.000000Z  INFO bevy_render::renderer: AdapterInfo {{ name: \"GPU-{index}\" }}"
-            )
-            .unwrap();
-            writeln!(
-                writer,
-                "2026-12-20T12:00:0{index}.500000Z  INFO session-{index}-clean"
-            )
-            .unwrap();
-            writer.flush().unwrap();
-            drop(writer);
-        });
-        app.finish_session_with(
+        finish_with_late_lines(
+            &mut app,
             exit_kind,
-            Duration::from_secs(5),
             false,
             Some(&adapter_log),
-            |_| {
-                tx.send(()).unwrap();
-                ExitOutcome::Exited(())
-            },
-        );
-        handle.join().unwrap();
+            &[],
+            &[
+                format!(
+                    "2026-12-20T12:00:0{index}.000000Z  INFO bevy_render::renderer: AdapterInfo {{ name: \"GPU-{index}\" }}"
+                ),
+                format!("2026-12-20T12:00:0{index}.500000Z  INFO session-{index}-clean"),
+            ],
+            false,
+        )
+        .unwrap();
     }
 
     let log1 = std::fs::read_to_string(evidence.path().join("000-s01-quit-runtime.log")).unwrap();
@@ -524,25 +506,17 @@ fn clean_quit_and_relaunch_retains_distinct_checked_logs_and_records_adapters_on
 #[test]
 fn session_close_timeout_and_ignored_watch_fail_clearly_without_second_quit() {
     use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-    use std::{io::Write as _, sync::atomic::Ordering, time::Duration};
+    use std::{io::Write as _, time::Duration};
 
     let evidence = tempfile::tempdir().unwrap();
     let sockets = tempfile::tempdir().unwrap();
     let socket = sockets.path().join("seat.sock");
-    let (hits, stop, listener_handle) = start_quit_counter(&socket);
+    let counter = QuitCounter::bind(socket.clone());
 
     // Timeout while writer stays open: fails clearly, retains best-effort failure log on
     // unwind, and does NOT send a second quit because the session already exited.
     let err = std::panic::catch_unwind(|| {
-        let mut app = Native {
-            root: evidence.path().into(),
-            cards: PathBuf::new(),
-            save: PathBuf::new(),
-            socket: socket.clone(),
-            step: 3,
-            session: Default::default(),
-            settled: None,
-        };
+        let mut app = unlaunched_fixture(evidence.path(), socket.clone(), 3);
         let runtime = app.runtime_log();
         let mut held_writer = std::fs::File::create(&runtime).unwrap();
         writeln!(held_writer, "still-open-log").unwrap();
@@ -558,14 +532,13 @@ fn session_close_timeout_and_ignored_watch_fail_clearly_without_second_quit() {
         drop(held_writer);
     })
     .unwrap_err();
-    stop_quit_counter(&socket, &stop, listener_handle);
 
     let msg = panic_message(err);
     assert!(msg.contains("session 1 (save-quit:click)"), "{msg}");
     assert!(msg.contains("still open at shutdown"), "{msg}");
     assert!(msg.contains("003-s01-quit-runtime.log"), "{msg}");
     assert_eq!(
-        hits.load(Ordering::SeqCst),
+        counter.hits(),
         0,
         "an already-exited session must not receive a second quit"
     );
@@ -590,38 +563,22 @@ fn session_close_timeout_and_ignored_watch_fail_clearly_without_second_quit() {
 }
 
 #[test]
-fn native_session_lifecycle_enforces_explicit_finish_guards_and_missed_exits() {
-    use std::{io::Write as _, sync::atomic::Ordering, time::Duration};
+fn session_lifecycle_enforces_explicit_finish_guards_and_missed_exits() {
+    use std::{io::Write as _, time::Duration};
 
     let evidence = tempfile::tempdir().unwrap();
     let sockets = tempfile::tempdir().unwrap();
     let socket = sockets.path().join("seat.sock");
-    let (hits, stop, listener_handle) = start_quit_counter(&socket);
+    let counter = QuitCounter::bind(socket.clone());
 
     // 1. Dropping an unlaunched Native is a no-op and sends no quit.
-    drop(Native {
-        root: evidence.path().into(),
-        cards: PathBuf::new(),
-        save: PathBuf::new(),
-        socket: socket.clone(),
-        step: 0,
-        session: Default::default(),
-        settled: None,
-    });
-    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    drop(unlaunched_fixture(evidence.path(), socket.clone(), 0));
+    assert_eq!(counter.hits(), 0);
 
     // 2. Missed/refused exit leaves the session live, double-launch panics, and finishing
     // cleanly leaves Drop as a no-op with 0 quit connections.
     {
-        let mut app = Native {
-            root: evidence.path().into(),
-            cards: PathBuf::new(),
-            save: PathBuf::new(),
-            socket: socket.clone(),
-            step: 0,
-            session: Default::default(),
-            settled: None,
-        };
+        let mut app = unlaunched_fixture(evidence.path(), socket.clone(), 0);
         let runtime = app.runtime_log();
         let writer = std::fs::File::create(&runtime).unwrap();
         app.session.start(&runtime);
@@ -648,22 +605,14 @@ fn native_session_lifecycle_enforces_explicit_finish_guards_and_missed_exits() {
         assert!(app.session.live.is_none());
     }
     assert_eq!(
-        hits.load(Ordering::SeqCst),
+        counter.hits(),
         0,
         "a cleanly finished Native must not send a second quit on drop"
     );
 
     // 3. Dropping a live Native on normal return runs best-effort quit and panics.
     let err = std::panic::catch_unwind(|| {
-        let mut app = Native {
-            root: evidence.path().into(),
-            cards: PathBuf::new(),
-            save: PathBuf::new(),
-            socket: socket.clone(),
-            step: 10,
-            session: Default::default(),
-            settled: None,
-        };
+        let mut app = unlaunched_fixture(evidence.path(), socket.clone(), 10);
         let runtime = app.runtime_log();
         let mut writer = std::fs::File::create(&runtime).unwrap();
         writeln!(writer, "live-at-return").unwrap();
@@ -673,20 +622,12 @@ fn native_session_lifecycle_enforces_explicit_finish_guards_and_missed_exits() {
     .unwrap_err();
     let msg = panic_message(err);
     assert!(msg.contains("session 1 still live"), "{msg}");
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert_eq!(counter.hits(), 1);
 
     // 4. Panicking while a session is live sends 1 best-effort quit and retains failure log
     // without double-panicking.
     let err = std::panic::catch_unwind(|| {
-        let mut app = Native {
-            root: evidence.path().into(),
-            cards: PathBuf::new(),
-            save: PathBuf::new(),
-            socket: socket.clone(),
-            step: 20,
-            session: Default::default(),
-            settled: None,
-        };
+        let mut app = unlaunched_fixture(evidence.path(), socket.clone(), 20);
         let runtime = app.runtime_log();
         let mut writer = std::fs::File::create(&runtime).unwrap();
         writeln!(writer, "live-during-panic").unwrap();
@@ -696,14 +637,12 @@ fn native_session_lifecycle_enforces_explicit_finish_guards_and_missed_exits() {
     })
     .unwrap_err();
     assert_eq!(panic_message(err), "boom");
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(counter.hits(), 2);
     assert!(
         std::fs::read_to_string(evidence.path().join("020-failed-runtime.log"))
             .unwrap()
             .contains("live-during-panic")
     );
-
-    stop_quit_counter(&socket, &stop, listener_handle);
 }
 
 /// The opening's inspection-only option component (`option:<INSPECTION_ONLY>`).
@@ -1590,6 +1529,10 @@ fn wait_for_close_write(
                             retained.display()
                         );
                     }
+                    panic!(
+                        "{session_label}: unexpected inotify event {flags:?} before CLOSE_WRITE ({})",
+                        retained.display()
+                    );
                 }
                 Err(Errno::AGAIN) => break,
                 Err(Errno::INTR) => continue,
