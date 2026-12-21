@@ -10,8 +10,12 @@
 //! The oracle is reachability through the authority's own offered decisions, not the
 //! remedies' wording; the states explored are `support/explore.rs`'s. A disabled
 //! choice is judged where that path's one transfer is still unused.
+//!
+//! An offered choice's own words are held to the same states: none denies the Special
+//! Activity already committed there.
 use crate::explore::{
-    Action, Explored, Node, action, explored, parallel, parallel_chunks, predecessors, reaching,
+    Action, Explored, Node, action, all_explored, explored, parallel, parallel_chunks,
+    predecessors, reaching,
 };
 use cuba_libre_unfolded::{Choice, Faction, Game, TransferChoice};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -52,6 +56,53 @@ fn every_disabled_choice_s_remedies_are_exactly_what_this_task_allows() {
             "{start}:\n{}",
             found.into_iter().collect::<Vec<_>>().join("\n")
         );
+    }
+}
+
+/// Once Syndicate commits a Special Activity, no choice it is offered says that its
+/// Operation has none. Finish Rally said "without a Special Activity" after Muscle until
+/// #558's review, though its record was right. The Finish of each Operation must be
+/// reached after each activity, or this would pass by reading nothing.
+#[test]
+fn no_offered_choice_denies_the_committed_special_activity() {
+    let mut finishes = BTreeSet::new();
+    let mut denials = BTreeSet::new();
+    for Explored { start, nodes } in all_explored() {
+        let open: Vec<&Node> = nodes
+            .iter()
+            .filter(|node| node.executing == Some(Faction::Syndicate))
+            .collect();
+        for (activity, action, words) in parallel(&open, |_, node| {
+            let view = node.game.observe();
+            let Some(activity) = view.special_activity else {
+                return vec![];
+            };
+            view.choices
+                .iter()
+                .filter(|choice| choice.supported)
+                .map(|choice| {
+                    let words = format!("{} {}", choice.explanation, choice.rule_notes.join(" "));
+                    (activity.clone(), choice.action().to_owned(), words)
+                })
+                .collect()
+        })
+        .into_iter()
+        .flatten()
+        {
+            if words.contains("without a Special Activity") {
+                denials.insert(format!("{start}: {action} after {activity}: {words}"));
+            }
+            if ["end-construct", "paid-rally:finish"].contains(&action.as_str()) {
+                finishes.insert((activity, action));
+            }
+        }
+    }
+    assert!(denials.is_empty(), "{denials:#?}");
+    for activity in ["Muscle", "Profit"] {
+        for finish in ["end-construct", "paid-rally:finish"] {
+            let reached = (activity.to_owned(), finish.to_owned());
+            assert!(finishes.contains(&reached), "{reached:?} not reached");
+        }
     }
 }
 

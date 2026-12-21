@@ -594,7 +594,7 @@ impl Game {
         self.profit_selection().is_some()
     }
 
-    pub(in crate::game) fn profit_committed(&self) -> bool {
+    fn profit_committed(&self) -> bool {
         matches!(self.profit(), Some(ProfitState::Committed(_)))
     }
 
