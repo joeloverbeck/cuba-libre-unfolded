@@ -43,7 +43,7 @@ Each step names the check that fails when it is skipped, or says that review alo
 
 ## Reusing an existing one
 
-When a Special Activity or an Operation gains another faction or another Operation, code written for its first user usually still compiles, and its wording goes stale unnoticed. #556 gave Profit and paid Rally to Syndicate's Rally, and its Standards review found several such places by reading.
+When a Special Activity gains another faction or Operation, or an Operation gains another Special Activity, code written for the first one usually still compiles, and its wording goes stale unnoticed. #556 gave Profit and paid Rally to Syndicate's Rally. #558 put Muscle beside Profit. Each review found such places by reading.
 
 - **Search the wording.** Search the documents and doc comments for phrases that name only the earlier users, and correct each one that is no longer true. Let the search match a phrase wrapped between any two words, across comment markers:
 
@@ -51,7 +51,16 @@ When a Special Activity or an Operation gains another faction or another Operati
   rg -nU "during[\s/!*]+Construct|26July.s[\s/!*]+and[\s/!*]+Directorio.s" src tests docs GLOSSARY.md
   ```
 
-  Record in the handoff the phrases searched and what became of each hit. Only review checks this.
+  Where an Operation gains a second activity, search for phrases that name only the first one:
+
+  ```sh
+  rg -nUi "(with or without|without|committed|no|or|names?|naming|for|which)[\s/!*]+Profit\b" src tests docs GLOSSARY.md
+  ```
+
+  On `3c7af4bf`, which #558's reviewers read, this prints 91 lines, against 1,398 for the bare word. It still misses stale wordings such as "Profit is offered inside it", "a Profit mode step" and a list of values ("`"Kidnap"` or `"Profit"`"). So also read the rustdoc of what you change and the rows for it in `seat.md`.
+
+  Record in the handoff each command run, and each hit left as it is with the reason. Only review checks this wording, apart from what `honest_hints::no_offered_choice_denies_the_committed_special_activity` reads.
+- **Close the old reader.** When a shared reader replaces one activity's own, make the old one private to its module, so the compiler names each caller you missed. `syndicate_activity_committed` replaced `profit_committed` in #558, but one caller kept the old one: Finish Rally then said that a Rally with Muscle took no Special Activity.
 - **Search the instructions.** Read the instruction of every Operation that takes the Special Activity, the earlier ones included. Construct had offered Profit without naming it until #703.
 
 ## Before review
