@@ -27,9 +27,11 @@
 //! and, in a 2nd Eligible Rally and once something is payable in Assault or Construct,
 //! the transfer limits. The tests that reach what it hides are named there and in
 //! `card_17_assault`'s module; the rest is unproven by this graph.
-//! Syndicate's Limited Construct is not opened after 26July's Terror: it is reached
-//! after Government's Assault and 26July's Rally, and `card_17_construct` plays it
-//! after Terror.
+//! Syndicate's Limited Construct and Limited Rally are not opened after 26July's
+//! Terror: both are reached after 26July's Rally, and Construct after Government's
+//! Assault. `card_17_construct` and `card_17_syndicate_rally` play them after Terror.
+//! Syndicate's Rally is followed only after three Passes or 26July's Event, and its
+//! Limited Rally after 26July's Rally or March (#556).
 //!
 //! At `a13ee39` (spec #521's review fixes) the graph held 81,194, 97,250 and 28,840
 //! states from the three Terror starts and 1,242 and 28,122 from the two Event starts;
@@ -38,7 +40,7 @@
 //! merge, `0d69def`). #531's transfers that commit no Operation, with Back from every
 //! Operation followed only to a known state, leave the five counts unchanged
 //! (measured by a temporary count on #531's tests before its commit), within
-//! `explore`'s cap of 100,000 a start; the integration tests ran within
+//! `explore`'s cap a start, then 100,000; the integration tests ran within
 //! `scripts/heavy`'s 6 GB `MemoryHigh` scope. With every transfer and plan followed,
 //! the two roll starts grew from 59,563 and 73,315 states to 444,001 and 643,761
 //! (before #522 merged). During #524 the integration tests were killed for memory
@@ -46,6 +48,9 @@
 //! piece (76,700 and 92,756 states), and #522's
 //! `the_explored_graph_keeps_a_paid_rally_through_settlement` holding every node's
 //! observation at once. Which one alone exceeded the scope was not measured.
+//! With Syndicate's Rally (#556) the five starts hold 88,522, 100,038, 32,510, 1,242 and
+//! 28,122 states, counted by a temporary probe over this tree; the cap went from 100,000
+//! to 110,000 with it.
 //! Every settled card 17 offers the advance, so each ending adds its Pact of Caracas
 //! opening decision (#545). The graph stops there and follows no card-18 choice: card
 //! 18's seat documentation uses checked representative paths instead. On the tree #545
@@ -415,6 +420,25 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
                 && (!view.attack.is_some_and(Attack::selecting) || first_payable.is_some()));
     }
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
+        // Syndicate's Rally (#556), as its Construct below: no piece management, one paid
+        // space, the first payable, a transfer only while nothing is paid or payable, and
+        // in Profit mode the current side's first offered selection.
+        // `card_17_syndicate_rally` plays the rest.
+        if rally.faction == Faction::Syndicate {
+            let first = view
+                .choices
+                .iter()
+                .find(|c| c.supported && c.space().is_some());
+            let other = first.is_some_and(|f| f.id != choice.id);
+            if view.profit.as_ref().is_some_and(|p| p.mode) {
+                return choice.action().starts_with("profit:side:")
+                    || (choice.space().is_some() && other);
+            }
+            let paid = !rally.resolutions.is_empty();
+            return choice.action() == "remove"
+                || (choice.action() == "transfer" && (paid || first.is_some()))
+                || (choice.space().is_some() && (paid || other));
+        }
         // A 2nd Eligible Rally (#523): another faction's action is already recorded.
         let second = view
             .eligibility
@@ -431,20 +455,35 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
                 && (choice.action() == "transfer"
                     || (choice.space().is_some() && !representative)));
     }
-    // Syndicate's Limited Construct after 26July's Terror (#525) is not opened: every
-    // Terror permutation would add its paths. The graph reaches it after Government's
-    // 1st Eligible Assault and after 26July's Rally; `card_17_construct` plays it
-    // after Terror.
-    if choice.action() == "syndicate:limited-operation"
-        && view.eligibility.card_actions.iter().any(|a| {
-            (a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror"))
-                || (a.faction == Faction::Government
-                    && matches!(
-                        a.kind.operation(),
-                        Some(Operation::Train | Operation::Garrison | Operation::Sweep)
-                    ))
-        })
+    // Syndicate's Rally (#556) is followed after three Passes and after 26July's Event,
+    // and as a Limited Rally after 26July's Rally or March.
+    // `card_17_syndicate_rally` plays it after Terror, with and without Kidnap.
+    if matches!(
+        choice.action(),
+        "syndicate:rally" | "syndicate:limited-rally"
+    ) && view
+        .eligibility
+        .card_actions
+        .iter()
+        .any(|a| a.faction != Faction::M26 && !a.kind.is_pass())
     {
+        return true;
+    }
+    // Syndicate's Limited Construct (#525) and Limited Rally (#556) after 26July's Terror
+    // are not opened: every Terror permutation would add their paths. The graph reaches
+    // both after 26July's Rally, and Construct after Government's 1st Eligible Assault;
+    // `card_17_construct` and `card_17_syndicate_rally` play them after Terror.
+    if matches!(
+        choice.action(),
+        "syndicate:limited-operation" | "syndicate:limited-rally"
+    ) && view.eligibility.card_actions.iter().any(|a| {
+        (a.faction == Faction::M26 && a.kind.operation().is_some_and(|o| o.name() == "Terror"))
+            || (a.faction == Faction::Government
+                && matches!(
+                    a.kind.operation(),
+                    Some(Operation::Train | Operation::Garrison | Operation::Sweep)
+                ))
+    }) {
         return true;
     }
     // Syndicate's open card-17 Construct (#525), as Assault below: no piece
@@ -654,7 +693,7 @@ fn explore(start: Game) -> Vec<Node> {
                 transferred,
             });
         }
-        assert!(nodes.len() < 100_000, "the explored task grew unexpectedly");
+        assert!(nodes.len() < 110_000, "the explored task grew unexpectedly");
     }
     nodes
 }

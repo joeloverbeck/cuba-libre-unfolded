@@ -154,9 +154,8 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     let profit = offered(&menu, "syndicate:construct-profit");
     assert!(profit.supported);
     assert_eq!(profit.label, "Construct · with Profit");
-    // Syndicate's other Operations and Special Activities stay inspection-only.
+    // March, Terror, Muscle and Bribe stay inspection-only; Rally is playable (#556).
     for other in [
-        "syndicate:rally",
         "syndicate:march",
         "syndicate:terror",
         "syndicate:muscle",
@@ -488,7 +487,7 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
     assert!(limited.supported);
     assert_eq!(limited.label, "Construct · Limited Operation");
     assert!(offered(&menu, "syndicate:pass").supported);
-    for other in ["syndicate:rally", "syndicate:march", "syndicate:terror"] {
+    for other in ["syndicate:march", "syndicate:terror"] {
         let row = offered(&menu, other);
         assert!(!row.supported, "{other}");
         assert!(row.label.ends_with("· Limited Operation"), "{}", row.label);
@@ -1189,14 +1188,16 @@ fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_t
             "syndicate:pass",
             "event:unshaded",
             "event:shaded",
+            "syndicate:limited-rally",
             "syndicate:limited-operation"
         ]
     );
     act_without_launder(&mut session, "syndicate:limited-operation");
     let back = offered(&session.game().observe(), "back-to-choice").clone();
     assert!(
-        back.explanation
-            .contains("Syndicate may choose Pass, either Event text or Limited Construct"),
+        back.explanation.contains(
+            "Syndicate may choose Pass, either Event text, Limited Rally or Limited Construct"
+        ),
         "{}",
         back.explanation
     );

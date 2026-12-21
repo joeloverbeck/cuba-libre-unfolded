@@ -229,7 +229,8 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("syndicate:pass", Syndicate, true),
             ("event:unshaded", Syndicate, true),
             ("event:shaded", Syndicate, true),
-            ("syndicate:rally", Syndicate, false),
+            // Playable on card 17 since #556.
+            ("syndicate:rally", Syndicate, true),
             ("syndicate:march", Syndicate, false),
             ("syndicate:terror", Syndicate, false),
             // Playable on card 17 since #525.
@@ -423,7 +424,8 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             ("syndicate:pass", true),
             ("event:unshaded", true),
             ("event:shaded", true),
-            ("syndicate:rally", false),
+            // Limited Rally, playable on card 17 since #556.
+            ("syndicate:limited-rally", true),
             ("syndicate:march", false),
             ("syndicate:terror", false),
             // Limited Construct, playable on card 17 since #525.
@@ -516,9 +518,9 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         (
             Syndicate,
             "syndicate:pass",
-            // Limited Construct, playable on card 17 since #525.
+            // Limited Rally (#556) and Limited Construct (#525) are playable on card 17.
             &[
-                ("syndicate:rally", false),
+                ("syndicate:limited-rally", true),
                 ("syndicate:march", false),
                 ("syndicate:terror", false),
                 ("syndicate:limited-operation", true),

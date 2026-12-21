@@ -534,8 +534,7 @@ fn fangio_shaded_open(view: &Observation) -> bool {
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
-/// Whether Syndicate executes Construct, on card 17, 18, 20 or 22: the one Operation
-/// this build plays for it.
+/// Whether Syndicate executes Construct, on card 17, 18, 20 or 22.
 fn construct(view: &Observation) -> bool {
     view.syndicate_constructs()
 }
@@ -689,6 +688,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         && !transport
         && !air_strike
         && !reprisal
+        && !profit_mode(view)
         && view
             .paid_rally
             .as_ref()

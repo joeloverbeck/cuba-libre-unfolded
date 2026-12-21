@@ -1247,22 +1247,8 @@ fn paid_rally_ended(
     extra_notes: impl IntoIterator<Item = (String, String)>,
 ) -> Ended {
     let faction = rally.faction;
-    let done = rally
-        .resolutions
-        .iter()
-        .flat_map(|step| {
-            let mut items = vec![(
-                format!("rally-record:{}", step.space),
-                step.paid_done(space_name(view, &step.space)).text,
-            )];
-            for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
-                items.push((
-                    format!("rally-cash:{}:{}", step.space, idx + 1),
-                    cash_item.text,
-                ));
-            }
-            items
-        })
+    let done = choice::rally_done(view, rally)
+        .into_iter()
         .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
         .chain(super::eligibility::done(card, next_card));
     let mut notes = vec![];
@@ -1824,6 +1810,31 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             card,
             results,
             e.directorio_box,
+            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            notes,
+        ));
+    }
+    // Syndicate's Rally settles card 17 in every role, since it acts last (#556): as 1st
+    // Eligible, after the 1st Eligible's Event, or as a Limited Rally after its Operation.
+    if view.card_17_complete()
+        && crate::rally_recorded(&e.card_actions, Faction::Syndicate)
+        && let (Some(rally), Some(results)) = (view.paid_rally.as_ref(), e.next_card)
+    {
+        let first = e.card_actions.iter().find(|a| !a.kind.is_pass());
+        let mut notes = vec![];
+        if first.is_some_and(|first| first.faction != Faction::Syndicate) {
+            notes.push(note("earlier-action", card_17_first_action_words(view)));
+        }
+        if first.is_some_and(|first| matches!(first.kind, crate::CardActionKind::Event(_))) {
+            notes.push(note("box", crate::CARD_17_SYNDICATE_RALLY_BOX));
+        }
+        notes.push(card_17_boundary_note(view, e));
+        return Some(paid_rally_ended(
+            view,
+            rally,
+            card,
+            results,
+            e.syndicate_box,
             "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
             notes,
         ));
@@ -3407,6 +3418,98 @@ mod tests {
         let ended = ending(&game.observe()).expect("card 17 settled");
         assert_eq!(ended.heading, "Directorio · Limited Rally finished");
         assert_eq!(ended.faction, Faction::Directorio);
+    }
+
+    /// Syndicate acts last on card 17, so its Rally settles the card in each role (#556):
+    /// the ended panel lists its spaces, the Profit it committed and the box recorded,
+    /// and recalls an earlier action only where there was one.
+    #[test]
+    fn syndicate_s_rally_settles_card_17_with_its_spaces_and_profit() {
+        const PASSES: [&str; 3] = ["pass", "directorio:pass", "government:pass"];
+        const EVENT: [&str; 4] = [
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:pass",
+        ];
+        const OPERATION: [&str; 8] = [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente",
+            "end-terror",
+            "directorio:pass",
+            "government:pass",
+        ];
+        const PROFIT: [&str; 4] = [
+            "paid-rally:la-habana:place:1",
+            "profit",
+            "profit:place:la-habana:syndicate:underground",
+            "profit:commit",
+        ];
+        for (lead, open, steps, heading, done, notes) in [
+            (
+                &PASSES[..],
+                "syndicate:rally",
+                &PROFIT[..],
+                "Syndicate · Rally finished",
+                &["rally-record:la-habana", "profit-record", "box-record"][..],
+                &["ended-note:left", "ended-note:boundary"][..],
+            ),
+            (
+                &EVENT[..],
+                "syndicate:rally",
+                &PROFIT[..1],
+                "Syndicate · Rally finished",
+                &["rally-record:la-habana", "box-record"][..],
+                &[
+                    "ended-note:left",
+                    "ended-note:earlier-action",
+                    "ended-note:box",
+                    "ended-note:boundary",
+                ][..],
+            ),
+            (
+                &OPERATION[..],
+                "syndicate:limited-rally",
+                &PROFIT[..1],
+                "Syndicate · Limited Rally finished",
+                &["rally-record:la-habana", "box-record"][..],
+                &[
+                    "ended-note:left",
+                    "ended-note:earlier-action",
+                    "ended-note:boundary",
+                ][..],
+            ),
+        ] {
+            let mut game = Game::opening();
+            for action in lead
+                .iter()
+                .chain([&open])
+                .chain(steps)
+                .chain([&"paid-rally:finish"])
+            {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("{action}: {e}"));
+            }
+            let ended = ending(&game.observe()).expect("card 17 settled");
+            assert_eq!(ended.heading, heading);
+            assert_eq!(ended.faction, Faction::Syndicate);
+            let parts: Vec<&str> = ended.column.lists[0]
+                .items
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect();
+            assert_eq!(&parts[..done.len()], done, "{heading}");
+            let drawn: Vec<&str> = ended
+                .column
+                .lines
+                .iter()
+                .map(|line| line.name.as_str())
+                .collect();
+            assert_eq!(drawn, notes, "{heading}");
+        }
     }
 
     /// #656: the ended panel after a settling card-17 Government Operation lists every DONE

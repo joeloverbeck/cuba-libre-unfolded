@@ -400,7 +400,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Rally",
                 "R 3.3.1",
-                "In Provinces and Cities: places a Guerrilla; where it has an open Casino, may instead flip all its Guerrillas there Underground.",
+                "In Provinces and Cities: places a Guerrilla; where it has an open Casino, may instead flip all its Guerrillas there Underground. Any Support level allows it. On card 17, Syndicate acts last: as 1st Eligible after the other three Pass, with or without Profit; as 2nd Eligible after the 1st Eligible's Event, with or without Profit, in the Operation + Special Activity box (local policy); after the 1st Eligible's Operation, as a Limited Operation (R 2.3.4–5).",
             ),
             MARCH,
             TERROR_TO_NEUTRAL,

@@ -976,7 +976,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "45", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "46", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1019,7 +1019,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "45",
+        saved["identity"]["format"], "46",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1465,7 +1465,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "45",
+        saved["identity"]["format"], "46",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1536,7 +1536,7 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/march.rs::MarchSelection #[serde(deny_unknown_fields)] = Destination { origin: String } | Origin | Quantity { count: [u8 ; 2], destination: String, origin: String }",
         "src/game/march.rs::MovingGroup #[serde(deny_unknown_fields)] { count: [u8 ; 2], destination: String, origin: String }",
         "src/game/march.rs::ResolvedGroup #[serde(deny_unknown_fields)] { moved: MovingGroup, remaining_at_destination: [u8 ; 2] }",
-        r#"src/game/paid_rally.rs::PaidRally #[serde(deny_unknown_fields)] { committed_side_effect: bool, faction: Faction, finished: bool, launder_pending: bool, #[serde(deserialize_with = "Option::deserialize")] pending_exchange: Option < PendingExchange >, resolutions: Vec < RallyResolution > }"#,
+        r#"src/game/paid_rally.rs::PaidRally #[serde(deny_unknown_fields)] { committed_side_effect: bool, faction: Faction, finished: bool, launder_pending: bool, #[serde(deserialize_with = "Option::deserialize")] pending_exchange: Option < PendingExchange >, #[serde(deserialize_with = "Option::deserialize")] profit: Option < ProfitState >, resolutions: Vec < RallyResolution > }"#,
         "src/game/paid_rally.rs::PendingExchange #[serde(deny_unknown_fields)] { active: u8, holders: Vec < PendingHolderCash >, space: String, underground: u8 }",
         r#"src/game/paid_rally.rs::PendingHolderCash #[serde(deny_unknown_fields)] { cash: u8, #[serde(deserialize_with = "Option::deserialize")] destination: Option < CashDestination >, destination_obsolete: bool, holder: u8, obsolete: bool, state: State }"#,
         "src/game/rally.rs::Rally #[serde(deny_unknown_fields)] { beneficiary: Faction, resolutions: Vec < RallyResolution > }",

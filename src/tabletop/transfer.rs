@@ -402,6 +402,11 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                 "Limit {}: pay for a Terror space first to give more",
                 terms.limit
             ),
+            Bound::ProfitRally => format!(
+                "Limit {}: {} kept for Rally (Profit committed)",
+                terms.limit,
+                resources(terms.reserved)
+            ),
             Bound::ProfitConstruct => format!(
                 "Limit {}: {} kept for Construct (Profit committed)",
                 terms.limit,

@@ -577,8 +577,8 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// A Construct step's briefing, on card 18, 20 or 22: what it does, and for Finish the
-/// Eligibility for the next card.
+/// The briefing of a Construct step, or of a Profit mode step in Construct or Rally:
+/// what it does, and for Finish the Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
@@ -645,7 +645,10 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    if view.syndicate_constructs() || view.construct_launder_pending {
+    if view.syndicate_constructs()
+        || view.construct_launder_pending
+        || view.profit.as_ref().is_some_and(|profit| profit.mode)
+    {
         return construct_content(view, option);
     }
     if view.current_card == 22 {

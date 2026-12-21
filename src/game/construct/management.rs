@@ -132,6 +132,40 @@ impl Game {
         Some(reason.then(need).then(until).gist(Gist::Until))
     }
 
+    /// Why Syndicate cannot move `action`'s pieces during its paid Rally: before the
+    /// first payment, the change must leave a space Rally can pay for (local policy,
+    /// #556). `None` outside that Rally.
+    pub(in crate::game) fn rally_management_refusal(&self, action: &str) -> Option<Said> {
+        let rally = self.paid_rally.as_ref()?;
+        if rally.faction != SYNDICATE || !self.rally_payment_owed() {
+            return None;
+        }
+        let mut after = self.clone();
+        after.move_managed_piece(action).ok()?;
+        if after.rally_space_payable(after.paid_rally.as_ref()?) {
+            return None;
+        }
+        let reason = if self.profit_owes_space() {
+            Said::words(RALLY_OWED_POLICY)
+        } else {
+            Said::words(format!(
+                "Unpaid {} must keep a space it can pay for ({}).",
+                if self.rally_is_limited(rally) {
+                    "Limited Rally"
+                } else {
+                    "Rally"
+                },
+                self.rally_policy(rally)
+            ))
+        };
+        Some(
+            reason
+                .then("Choose Done and pay for a space first.")
+                .then("Then this action is available.")
+                .gist(Gist::Until),
+        )
+    }
+
     pub(in crate::game) fn apply_construct_management(
         &mut self,
         action: &str,

@@ -753,8 +753,8 @@ fn operation_effect(choice: &Choice) -> bool {
 
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
 /// and Limited Rally, Government's Train, Garrison, Sweep and Assault (Limited or not) and
-/// Syndicate's Construct, with Profit or Limited.
-const OPENINGS: [&str; 12] = [
+/// Syndicate's Construct, with Profit or Limited, and its Rally, Limited or not.
+const OPENINGS: [&str; 14] = [
     "directorio:attack",
     "directorio:march",
     "directorio:rally",
@@ -767,6 +767,8 @@ const OPENINGS: [&str; 12] = [
     "syndicate:construct",
     "syndicate:construct-profit",
     "syndicate:limited-operation",
+    "syndicate:limited-rally",
+    "syndicate:rally",
 ];
 
 /// #84 and #150: the observation reports the first effect exactly when a decision on
@@ -1039,6 +1041,32 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                     {
                         continue;
                     }
+                    // Syndicate's Rally (#556): follow the first placement and the first flip,
+                    // and in Profit mode the current side's first selection, so the BFS
+                    // checks each first effect without branching over every space.
+                    if view
+                        .paid_rally
+                        .as_ref()
+                        .is_some_and(|r| r.faction == Faction::Syndicate)
+                        && choice.space().is_some()
+                    {
+                        let kind = |action: &str| {
+                            let parts: Vec<&str> = action.split(':').collect();
+                            match parts[..] {
+                                ["paid-rally", _, procedure, _] => procedure.to_owned(),
+                                [head, ..] => head.to_owned(),
+                                [] => String::new(),
+                            }
+                        };
+                        let first = view.choices.iter().find(|c| {
+                            c.supported
+                                && c.space().is_some()
+                                && kind(c.action()) == kind(choice.action())
+                        });
+                        if first.is_some_and(|first| first.id != choice.id) {
+                            continue;
+                        }
+                    }
                     // Reprisal (#555): follow only the first space or relocation offered,
                     // so the BFS checks its commit without branching over every one.
                     if view.reprisal.as_ref().is_some_and(|r| r.is_open())
@@ -1161,7 +1189,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                     continue;
                 }
                 seen.insert(step.digest, step.flags);
-                assert!(seen.len() < 40_000, "the explored task grew unexpectedly");
+                assert!(seen.len() < 50_000, "the explored task grew unexpectedly");
                 queue.push_back((*step.after, step.flags, step.since, step.m26_transferred));
             }
         }

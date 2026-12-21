@@ -12,6 +12,11 @@ On Raúl, the same layout uses 26July's Atlas emblem and Available Forces
 images. The recruitment calculation shows twice the local Bases plus twice
 the population before applying the Available Forces limit.
 
+On Alberto Bayo, Syndicate's popover uses the same layout with its own emblem and
+Guerrilla. Syndicate exchanges no Guerrillas for a Base (R 3.3.1), so the exchange row
+is left out and the card is 50 units shorter. Its standing is the margin that the
+table's header shows ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)).
+
 | Camagüey Province | What to look for |
 |---|---|
 | [Recruit two](recruit.png) | One Directorio Base plus population 1 allows up to two. Placing two Underground Guerrillas takes the local count from 2 to 4 and Available Guerrillas from 11 to 9. Directorio pays 1 of its 5 Resources and retains Control. |
