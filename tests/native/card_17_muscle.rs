@@ -65,7 +65,7 @@ fn native_card_17_muscle_takes_police_from_two_cities_at_4k() {
     app.capture("choose-destination");
     let at = app.revision();
     let popover = app.activate("space:havana", at);
-    assert_eq!(popover["table"]["popover"]["kind"], "muscle");
+    assert_eq!(popover["table"]["popover"]["space"], "havana");
     app.capture("destination-popover");
     app.activate("popover:commit", at);
     let to = app.settled_table();
