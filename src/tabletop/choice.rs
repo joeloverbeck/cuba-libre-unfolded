@@ -700,8 +700,9 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if !agent {
         return line.words.clone();
     }
-    // Assault's map line, with any Special Activity sentence after it, reads to a seat
-    // as the reading line followed by the same sentence.
+    // An instruction that opens with the map line (Assault's, Train's or Construct's), with
+    // any Special Activity sentence after it, reads to a seat as the reading line followed
+    // by the same sentence.
     if let Some(rest) = line
         .words
         .replace('\n', " ")
@@ -1254,8 +1255,8 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
         .collect()
 }
 
-/// The Special Activities offered now inside the open Operation, in the
-/// words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
+/// Government's or Syndicate's Special Activities offered now inside the open Operation, in
+/// the words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
 /// parity"), from [`crate::game::special_activities::SPECIAL_ACTIVITIES`]: "Transport",
 /// "Transport or Air Strike", and with three "A, B or C".
 fn open_special_activities(view: &Observation) -> Option<String> {
@@ -1277,8 +1278,8 @@ fn open_special_activities(view: &Observation) -> Option<String> {
     }
 }
 
-/// `instructions`, followed by the Special Activities still offered in a
-/// phase that does not end the Operation.
+/// `instructions`, followed by the Special Activities [`open_special_activities`] names. The
+/// Government phases that word their own (such as Sweep's `Done`) do not call it.
 fn also_special_activities(view: &Observation, instructions: String) -> String {
     match open_special_activities(view) {
         Some(activity) => format!("{instructions} You may also use {activity}."),
@@ -7347,8 +7348,8 @@ mod tests {
     }
 
     /// #703: card 20's Construct names Profit in each phase that offers **Use Profit**
-    /// (R 4.1), and in none once Profit is refused or used. The discovery invariant explores
-    /// cards 17 and 18 only, so this played route covers card 20.
+    /// (R 4.1), and in none once Profit is refused or used. The discovery invariant follows no
+    /// choice after card 17, so this played route covers card 20.
     #[test]
     fn card_20_construct_names_profit_while_it_is_offered() {
         const NAMED: &str = " You may also use Profit.";

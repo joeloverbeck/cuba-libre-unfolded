@@ -652,10 +652,10 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 // Government or Syndicate Operation offers a Special Activity, its
                 // instruction names it. Closed-world over `SPECIAL_ACTIVITIES`, both ways:
                 // either faction's Special Activity row on the action choice that it does not
-                // list fails, and so does an opener inside an Operation
-                // (`SpecialActivityEntry::opened_by`) whose action is not that entry's
-                // `open`, such as one left at `open: None`. While one Special Activity is
-                // open, no opener is offered (R 4.1).
+                // list fails, and so does an opener inside an Operation that matches an entry
+                // by its action or its label but not by both, such as one left at
+                // `open: None` or a misspelled name. While one Special Activity is open, no
+                // opener is offered (R 4.1).
                 let registry = &crate::game::special_activities::SPECIAL_ACTIVITIES;
                 let instruction = panel_text
                     .lines
@@ -675,13 +675,16 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         }
                         continue;
                     }
-                    let Some(activity) = registry.iter().find(|a| a.opened_by(c)) else {
+                    let Some(activity) = registry
+                        .iter()
+                        .find(|a| a.open == Some(action) || a.labels(c))
+                    else {
                         continue;
                     };
-                    if activity.open != Some(action) {
+                    if activity.open != Some(action) || !activity.labels(c) {
                         batch.violations.push(format!(
-                            "{start} (card {}): {:?} opens {} but SPECIAL_ACTIVITIES gives its `open` as {:?}",
-                            view.current_card, action, activity.name, activity.open
+                            "{start} (card {}): {action:?}, labelled {:?}, does not match the SPECIAL_ACTIVITIES entry {} with `open` {:?}",
+                            view.current_card, c.label, activity.name, activity.open
                         ));
                     } else if c.supported {
                         batch.special_activities_named.insert(activity.name);
