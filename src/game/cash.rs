@@ -75,8 +75,8 @@ impl Space {
     }
 }
 
-/// Rule fixtures: no decision this build plays places Cash, so tests put it on the map
-/// directly.
+/// Rule fixtures: Cash put on the map directly, where a test needs a position without
+/// playing to it.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::*;
