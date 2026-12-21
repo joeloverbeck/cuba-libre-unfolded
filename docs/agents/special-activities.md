@@ -54,12 +54,12 @@ When a Special Activity gains another faction or Operation, or an Operation gain
   Where an Operation gains a second activity, search for phrases that name only the first one:
 
   ```sh
-  rg -nUi "(with or without|without|committed|no|or|names?|naming|for|which)[\s/!*]+Profit\b" src docs GLOSSARY.md
+  rg -nUi "(with or without|without|committed|no|or|names?|naming|for|which)[\s/!*]+Profit\b" src tests docs GLOSSARY.md
   ```
 
-  On the commit #558's reviewers read, this prints 63 lines and finds 15 of the 17 stale places checked against it; the bare word prints 744. It misses "Profit is offered inside it" and "a Profit mode step", so read the rustdoc of each function you change as well.
+  On `3c7af4bf`, which #558's reviewers read, this prints 91 lines, against 1,398 for the bare word. It still misses stale wordings such as "Profit is offered inside it", "a Profit mode step" and a list of values ("`"Kidnap"` or `"Profit"`"). So also read the rustdoc of what you change and the rows for it in `seat.md`.
 
-  Record in the handoff each command run, and each hit left as it is with the reason. Review checks the wording. One test checks a part of it: after Syndicate commits a Special Activity, `honest_hints::no_offered_choice_denies_the_committed_special_activity` fails on an offered choice that says "without a Special Activity".
+  Record in the handoff each command run, and each hit left as it is with the reason. Only review checks this wording, apart from what `honest_hints::no_offered_choice_denies_the_committed_special_activity` reads.
 - **Close the old reader.** When a shared reader replaces one activity's own, make the old one private to its module, so the compiler names each caller you missed. `syndicate_activity_committed` replaced `profit_committed` in #558, but one caller kept the old one: Finish Rally then said that a Rally with Muscle took no Special Activity.
 - **Search the instructions.** Read the instruction of every Operation that takes the Special Activity, the earlier ones included. Construct had offered Profit without naming it until #703.
 

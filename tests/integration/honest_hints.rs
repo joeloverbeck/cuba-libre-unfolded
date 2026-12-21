@@ -11,13 +11,13 @@
 //! remedies' wording; the states explored are `support/explore.rs`'s. A disabled
 //! choice is judged where that path's one transfer is still unused.
 //!
-//! An offered choice's own words are held to the same states: none denies the Special
-//! Activity already committed there.
+//! `no_offered_choice_denies_the_committed_special_activity` holds what Syndicate is
+//! offered to the same states.
 use crate::explore::{
     Action, Explored, Node, action, all_explored, explored, parallel, parallel_chunks,
     predecessors, reaching,
 };
-use cuba_libre_unfolded::{Choice, Faction, Game, TransferChoice};
+use cuba_libre_unfolded::{CardActionKind, Choice, Faction, Game, TransferChoice};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Every dishonest hint among the explored states, by label.
@@ -59,49 +59,61 @@ fn every_disabled_choice_s_remedies_are_exactly_what_this_task_allows() {
     }
 }
 
-/// Once Syndicate commits a Special Activity, no choice it is offered says that its
-/// Operation has none. Finish Rally said "without a Special Activity" after Muscle until
-/// #558's review, though its record was right. The Finish of each Operation must be
-/// reached after each activity, or this would pass by reading nothing.
+/// The words by which a choice says that the Operation took no Special Activity.
+const DENIALS: [&str; 2] = ["without a Special Activity", "Operation Only"];
+
+/// While Syndicate's Operation is open with a Special Activity committed, no supported
+/// choice says one of [`DENIALS`] in its explanation or rule notes. Finish Rally said the
+/// first after Muscle until #558's review, though its record was right.
+///
+/// Finish Rally writes that sentence only after the 1st Eligible's Event, so each Finish
+/// must be reached with and without one, after each activity. Otherwise this could pass
+/// without reading the position that was wrong.
 #[test]
 fn no_offered_choice_denies_the_committed_special_activity() {
-    let mut finishes = BTreeSet::new();
+    let mut offered = BTreeSet::new();
     let mut denials = BTreeSet::new();
     for Explored { start, nodes } in all_explored() {
         let open: Vec<&Node> = nodes
             .iter()
             .filter(|node| node.executing == Some(Faction::Syndicate))
             .collect();
-        for (activity, action, words) in parallel(&open, |_, node| {
+        for (activity, after_event, action, words) in parallel(&open, |_, node| {
             let view = node.game.observe();
             let Some(activity) = view.special_activity else {
                 return vec![];
             };
+            let after_event = view
+                .eligibility
+                .card_actions
+                .iter()
+                .any(|action| matches!(action.kind, CardActionKind::Event(_)));
             view.choices
                 .iter()
                 .filter(|choice| choice.supported)
                 .map(|choice| {
                     let words = format!("{} {}", choice.explanation, choice.rule_notes.join(" "));
-                    (activity.clone(), choice.action().to_owned(), words)
+                    let action = choice.action().to_owned();
+                    (activity.clone(), after_event, action, words)
                 })
                 .collect()
         })
         .into_iter()
         .flatten()
         {
-            if words.contains("without a Special Activity") {
+            if DENIALS.iter().any(|denial| words.contains(denial)) {
                 denials.insert(format!("{start}: {action} after {activity}: {words}"));
             }
-            if ["end-construct", "paid-rally:finish"].contains(&action.as_str()) {
-                finishes.insert((activity, action));
-            }
+            offered.insert((activity, action, after_event));
         }
     }
     assert!(denials.is_empty(), "{denials:#?}");
     for activity in ["Muscle", "Profit"] {
         for finish in ["end-construct", "paid-rally:finish"] {
-            let reached = (activity.to_owned(), finish.to_owned());
-            assert!(finishes.contains(&reached), "{reached:?} not reached");
+            for after_event in [false, true] {
+                let reached = (activity.to_owned(), finish.to_owned(), after_event);
+                assert!(offered.contains(&reached), "{reached:?} not reached");
+            }
         }
     }
 }
