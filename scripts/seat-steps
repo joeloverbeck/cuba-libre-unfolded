@@ -16,6 +16,8 @@
 #   shot NAME                         capture EVIDENCE/NAME.png
 #   want LABEL FILTER JSON            compare a jq FILTER of the settled reply with JSON
 #   offered ACTION true|false         check whether ACTION is offered and supported
+#   button TEXT                       check the words on the action choice's commit button
+#                                     (part `choice-commit-label`)
 #
 # After each step $seat_reply names the file that holds the settled reply.
 
@@ -128,6 +130,12 @@ want() {
     return 1
   fi
   printf 'ok   %s: %s\n' "$1" "$got"
+}
+
+button() {
+  want "commit button" \
+    '[.table.choice_parts[]? | select(.part == "choice-commit-label") | .text]' \
+    "$(jq -nc --arg text "$1" '[$text]')"
 }
 
 offered() {

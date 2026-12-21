@@ -113,19 +113,25 @@ baseline_key() {
 # Prints the command's simple commands, split at unquoted ; & | and newlines, one per line,
 # each word ended by the unit separator, with quotes, backslashes, line continuations and
 # comments removed. A word with an unquoted or double-quoted expansion ($ or `) starts with
-# the dynamic mark \x02, since its value is unknown here. A heuristic, not a shell parser.
+# the dynamic mark \x02, since its value is unknown here. A newline inside quotes prints as a
+# space, so that a command stays on one line. A heuristic, not a shell parser.
 simple_commands() {
   local s=$1 out='' word='' quote='' c i n=${#1} started='' dynamic=''
   for ((i = 0; i < n; i++)); do
     c=${s:i:1}
     if [[ $quote == "'" ]]; then
-      if [[ $c == "'" ]]; then quote=''; else word+=$c; fi
+      case $c in
+        "'") quote='' ;;
+        $'\n') word+=' ' ;;
+        *) word+=$c ;;
+      esac
       continue
     fi
     if [[ $quote == '"' ]]; then
       case $c in
         '"') quote='' ;;
         '$' | '`') word+=$c dynamic=yes ;;
+        $'\n') word+=' ' ;;
         '\')
           if ((i + 1 < n)); then
             i=$((i + 1))
@@ -170,16 +176,20 @@ simple_commands() {
 }
 
 # WORD...: the shape of one simple command, after its assignments and wrappers: "cd", "inplace"
-# for an in-place perl or sed, "edit" for another command that may rewrite files (a perl
-# program file, cargo fmt without --check, patch, or git that may rewrite the working tree),
-# or nothing. CUBA_EDIT_DURING_RUN=1 among the assignments makes it nothing.
+# for an in-place perl or sed, "replace FILE" for scripts/replace with the file it edits,
+# "here" for scripts/breakage, which edits only the checkout it runs in, "edit" for another
+# command that may rewrite files (a perl program file, cargo fmt without --check, patch, or
+# git that may rewrite the working tree), or nothing. The opening `f(){`, `f() {` or `{` is
+# skipped, so the first command of a function on that line counts.
+# CUBA_EDIT_DURING_RUN=1 among the assignments makes it nothing.
 command_shape() {
-  local -a word=("${@#$'\x02'}")
+  local -a word=("${@#$'\x02'}") marked=("$@")
   local i=0 name
   while ((i < ${#word[@]})); do
     case ${word[i]} in
       CUBA_EDIT_DURING_RUN=1) return ;;
       [A-Za-z_]*=* | env | command | nohup | time | scripts/heavy | */scripts/heavy) ;;
+      '{' | [A-Za-z_]*'(){' | [A-Za-z_]*'()') ;;
       timeout) i=$((i + 1)) ;;
       *) break ;;
     esac
@@ -187,6 +197,16 @@ command_shape() {
   done
   name=${word[i]:-}
   local -a rest=("${word[@]:i+1}")
+  case $name in
+    scripts/replace | */scripts/replace)
+      [[ $# -le $((i + 1)) ]] || printf 'replace %s\n' "${marked[i+1]}"
+      return
+      ;;
+    scripts/breakage | */scripts/breakage)
+      echo here
+      return
+      ;;
+  esac
   case ${name##*/} in
     cd) echo cd ;;
     perl) perl_shape "${rest[@]}" ;;
@@ -275,7 +295,7 @@ reaches() {
   return 1
 }
 
-# CHECKOUT DIR SHARD_ONLY WORD...: whether an in-place perl or sed run in DIR names files,
+# CHECKOUT DIR SHARD_ONLY WORD...: whether an in-place edit run in DIR names files,
 # globs expanded, none of them a guarded file of CHECKOUT (git-ignored, outside CHECKOUT,
 # or when SHARD_ONLY=yes outside scripts/native's suite inputs), and no dynamic word.
 edits_only_allowed_paths() {
@@ -299,10 +319,18 @@ edits_only_allowed_paths() {
 # or run apart.
 first_edit() {
   local checkout=$1 shard_only=$2 dirs=$cwd shape to line dir
-  local -a word
+  local -a word operand
   while IFS= read -r line; do
     IFS=$'\x1f' read -ra word <<<"$line"
     shape=$(command_shape "${word[@]}")
+    operand=("${word[@]}")
+    # scripts/replace writes its FILE alone, whatever paths or expansions OLD and NEW hold.
+    if [[ $shape == 'replace '* ]]; then
+      operand=("${shape#replace }")
+      shape=inplace
+    elif [[ $shape == here ]]; then
+      operand=()
+    fi
     case $shape in
       '') ;;
       cd)
@@ -313,9 +341,9 @@ first_edit() {
         done <<<"$dirs"
         ;;
       *)
-        reaches "$checkout" "$dirs" "${word[@]}" || continue
+        reaches "$checkout" "$dirs" "${operand[@]}" || continue
         if [[ $shape == inplace && $dirs != *$'\n'* ]] &&
-          edits_only_allowed_paths "$checkout" "$dirs" "$shard_only" "${word[@]}"; then
+          edits_only_allowed_paths "$checkout" "$dirs" "$shard_only" "${operand[@]}"; then
           continue
         fi
         printf '%s\n' "${word[*]//$'\x02'/}"

@@ -231,6 +231,26 @@ before "tracked glob from a sibling checkout" "$repo" '' 'sed -i s/a/b/ ../busy*
 before "git apply --stat --apply" "$wt" '' 'git apply --stat --apply fix.patch' refused
 before "continued line" "$wt" '' $'cargo \\\nfmt --all' refused
 before "perl program without .pl" "$wt" '' 'perl ./edit' refused
+before "scripts/replace on a tracked file" "$wt" '' 'OLD=a NEW=b scripts/replace a.txt 1' refused
+before "scripts/replace by absolute path" "$repo" '' "OLD=a NEW=b '$repo/scripts/replace' '$wt/a.txt' 1" refused
+before "scripts/replace in a function" "$wt" '' $'r(){ OLD="$1" NEW="$2" scripts/replace "$3" 1; }\nr a b a.txt' refused
+before "scripts/replace in a spaced function" "$wt" '' 'r() { OLD=a NEW=b scripts/replace a.txt 1; }; r' refused
+before "scripts/replace in a here-document" "$wt" '' $'bash -euo pipefail <<\'RUN\'\nOLD=a NEW=b scripts/replace a.txt 1\nRUN' refused
+before "scripts/replace on a dynamic file" "$repo" '' 'OLD=a NEW=b scripts/replace "$f" 1' refused
+before "scripts/breakage" "$wt" '' 'OLD=a NEW=b scripts/breakage /tmp/receipt a.txt 1 -- true' refused
+before "scripts/replace with a multi-line OLD" "$wt" '' $'OLD=\'a\nb\' NEW=c scripts/replace a.txt 1' refused
+before "scripts/replace with a multi-line NEW" "$wt" '' $'OLD=a NEW="c\nd" scripts/replace a.txt 1' refused
+before "multi-line texts in a here-document" "$wt" '' $'bash <<\'RUN\'\nOLD=\'a\nb\' NEW=c scripts/replace a.txt 1\nRUN' refused
+before "scripts/breakage with a multi-line OLD" "$wt" '' $'OLD=\'a\nb\' NEW=c scripts/breakage /tmp/receipt a.txt 1 -- true' refused
+before "scripts/breakage by absolute path" "$wt" '' "OLD=a NEW=b '$repo/scripts/breakage' /tmp/receipt a.txt 1 -- true" refused
+before "scripts/breakage in an idle checkout, with a dynamic receipt" "$repo" '' 'OLD=a NEW=b scripts/breakage "$v/receipt" a.txt 1 -- true'
+before "an edit named on a quoted line" "$wt" '' $'printf %s \'x\ncargo fmt --all\''
+before "scripts/replace on an ignored file, with dynamic texts" "$wt" "$ignored" 'OLD="$old" NEW="$new" scripts/replace ignored/x 1 2>&1'
+before "scripts/replace on a file elsewhere" "$wt" 'printf x > "$tmp/other.md"' "OLD=a.txt NEW=b scripts/replace '$tmp/other.md' 1"
+before "scripts/replace with the override in a function" "$wt" '' 'r(){ CUBA_EDIT_DURING_RUN=1 OLD="$1" NEW="$2" scripts/replace "$3" 1; }'
+before "scripts/replace without a file" "$wt" '' 'scripts/replace'
+before "scripts/replace read, not run" "$wt" '' 'sed -n 1,9p scripts/replace'
+before "another replace program" "$wt" '' 'replace a.txt 1'
 before "perl reading a .pl file" "$wt" '' "perl -ne 'print' data.pl"
 before "cargo run -- fmt" "$wt" '' 'cargo run -- fmt'
 before "cargo test fmt" "$wt" '' 'cargo test fmt'
