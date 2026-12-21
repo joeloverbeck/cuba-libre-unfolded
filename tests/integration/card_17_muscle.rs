@@ -268,6 +268,22 @@ fn police_from_two_spaces_protect_havana_before_construct_pays_there() {
     table.reopens();
 }
 
+/// A closed Casino is nothing to protect: once Construct has placed one in Camagüey City,
+/// Muscle still cannot move Police there (R 4.5.3).
+#[test]
+fn a_city_with_only_a_closed_casino_is_no_destination() {
+    let mut table = Table::after(&THREE_PASSES);
+    table.play(&[
+        "syndicate:construct",
+        "construct:camaguey-city:place",
+        "muscle",
+    ]);
+    let view = table.view();
+    assert!(!supported(&view, "muscle:to:camaguey-city"));
+    assert_eq!(reason(&view, "camaguey-city"), "No open Casino (R 4.5.3)");
+    table.refuse("muscle:to:camaguey-city");
+}
+
 /// A lone Troop ties La Habana's open Casino, so nobody Controls it and Construct cannot
 /// pay there; two Troops give Government Control, so it can (R 1.7, 3.3.5). The same two
 /// come from one space here.
