@@ -52,5 +52,5 @@ When a Special Activity or an Operation gains another faction or another Operati
 
 ## Before review
 
-- **Instruction wording.** The parity invariant (step 2) checks it. Read the wording yourself in phases the explorer prunes. `CODING_STANDARDS.md` holds the rule.
+- **Instruction wording.** Read the wording yourself in phases the explorer prunes. `CODING_STANDARDS.md` holds the rule.
 - **Ended panel.** **Government only.** The panel after a settling Operation lists its Special Activity where it committed among the Operation's steps (#656). A new Special Activity keeps its outcome in `government_activity::FinishedOperation` at Finish and words its `DONE` entry in `choice::activity_item`. Check: a route for it in `execution::tests::a_settling_government_operation_lists_its_steps_and_special_activity`.
