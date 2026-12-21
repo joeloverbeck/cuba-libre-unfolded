@@ -67,7 +67,10 @@ Include the executables in the package manifest. Have the replay script source t
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-. "$CHECKOUT/scripts/seat-steps"
+checkout=/path/to/the/worktree
+package=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")") # this script is in the package
+run=$(mktemp -d /tmp/rehearsal.XXXXXX)                     # a fresh save
+. "$checkout/scripts/seat-steps"
 seat_open "$package" "$run/rally.json" "$package/rehearsal"
 choose pass
 want "Directorio decides" .observation.owner '"Directorio"'
@@ -80,7 +83,7 @@ shot after-havana
 offered paid-rally:finish true
 ```
 
- Keep the input and recovery saves with their recorded hashes, and run each branch on a fresh copy. When preparing a playtest or verification seed save without launching a Vulkan seat, use `"$package/cuba-tools" replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]` (with no decisions it writes the opening save at revision 0 without reading stdin; pass `--stdin` or `-` to read one action per line from stdin; it refuses to overwrite existing files and removes its intermediate `.previous` file on success). When a focused run on the reviewed head produces the owner's checkpoint, package and rehearse it, then hand it over. The complete native shards gate the merge, and the handoff takes the playtest row's checks in [Tickets and deliveries](native-tests.md#tickets-and-deliveries).
+Keep the input and recovery saves with their recorded hashes, and run each branch on a fresh copy. When preparing a playtest or verification seed save without launching a Vulkan seat, use `"$package/cuba-tools" replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]` (with no decisions it writes the opening save at revision 0 without reading stdin; pass `--stdin` or `-` to read one action per line from stdin; it refuses to overwrite existing files and removes its intermediate `.previous` file on success). When a focused run on the reviewed head produces the owner's checkpoint, package and rehearse it, then hand it over. The complete native shards gate the merge, and the handoff takes the playtest row's checks in [Tickets and deliveries](native-tests.md#tickets-and-deliveries).
 
 For a comparison package, make `review.sh --help` list every variant and position, their defaults, and which positions use a playable save or a read-only fixture. Put the recommended comparison commands and what to inspect in the package's `REVIEW.md`. Keep names stable when replacing a package to repair it. Before handoff, run help and the listed commands from a fresh terminal outside the checkout without touching the owner's saves.
 

@@ -1,11 +1,14 @@
 # shellcheck shell=bash
 # Steps for a playtest rehearsal: source this from the package's rehearsal script, which
-# must run under `set -euo pipefail`. Each step waits for the table to settle, and ends the
-# script when the seat refuses it. docs/agents/seat.md, "Native owner handoff", has an example.
+# must run under `set -euo pipefail`. A step that changes the table waits for it to settle.
+# A refused step or a failed check ends the script. docs/agents/seat.md, "Native owner
+# handoff", has an example.
 #
-#   seat_open PACKAGE SAVE EVIDENCE   launch PACKAGE/play.sh on SAVE; captures go to EVIDENCE
-#   seat_quit                         quit the game (also runs when the script exits)
-#   pin ROW                           pin a panel row (`option:ROW`); a pinned row stays pinned
+#   seat_open PACKAGE SAVE EVIDENCE   launch PACKAGE/play.sh on SAVE; captures go to EVIDENCE.
+#                                     Sets the EXIT trap to seat_quit; one game at a time
+#   seat_quit                         quit the game
+#   pin ROW                           pin a panel row, `option:ROW` or Terror's `step:ROW`; a
+#                                     pinned row stays pinned
 #   commit ACTION                     submit ACTION at the current revision
 #   choose ACTION                     pin ACTION's row if the panel has one, then commit it
 #   component NAME                    activate any other component, such as `space:havana`
@@ -17,6 +20,10 @@
 # After each step $seat_reply names the file that holds the settled reply.
 
 seat_open() {
+  if [[ -S ${seat_socket:-} ]]; then
+    echo "seat-steps: a game is already open: run seat_quit first" >&2
+    return 1
+  fi
   seat_package=$(realpath -e -- "$1")
   seat_evidence=$(realpath -m -- "$3")
   mkdir -p -- "$seat_evidence"
@@ -36,6 +43,7 @@ seat_quit() {
   if [[ -S ${seat_socket:-} ]]; then
     "$seat_package/cuba-tools" seat --brief "$seat_socket" '{"op":"quit"}' >/dev/null 2>&1 || true
   fi
+  seat_socket=
 }
 
 seat_request() {
@@ -59,10 +67,28 @@ component() {
   seat_settle
 }
 
+# Prints the component of ACTION's panel row, or nothing when it has none.
+seat_row() {
+  jq -r --arg row "$1" \
+    'first(.table.choice_parts[]?.part | select(. == "option:\($row)" or . == "step:\($row)")) // empty' \
+    "$seat_reply"
+}
+
+seat_pinned() { jq -e --arg row "$1" '.table.choice.pinned == $row' "$seat_reply" >/dev/null; }
+
 # Activating a pinned row unpins it, so a row that is already pinned is left alone.
 pin() {
-  if ! jq -e --arg row "$1" '.table.choice.pinned == $row' "$seat_reply" >/dev/null; then
-    component "option:$1"
+  local row
+  if seat_pinned "$1"; then return; fi
+  row=$(seat_row "$1")
+  if [[ -z $row ]]; then
+    printf 'seat-steps: the panel has no row for %s\n' "$1" >&2
+    return 1
+  fi
+  component "$row" || return
+  if ! seat_pinned "$1"; then
+    printf 'seat-steps: %s was activated but is not pinned\n' "$row" >&2
+    return 1
   fi
 }
 
@@ -74,9 +100,7 @@ commit() {
 
 # A button such as `advance-card` is not a row, so it is committed without a pin.
 choose() {
-  if jq -e --arg row "option:$1" 'any(.table.choice_parts[]?; .part == $row)' "$seat_reply" >/dev/null; then
-    pin "$1" || return
-  fi
+  if [[ -n $(seat_row "$1") ]]; then pin "$1" || return; fi
   commit "$1"
 }
 
