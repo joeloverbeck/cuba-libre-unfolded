@@ -234,3 +234,47 @@ fn syndicate_s_construct_wakes_government_for_the_transfer_reply() {
         "construct:havana:place",
     );
 }
+
+/// #557: Syndicate's waiting seat wakes for its card-17 action with March and Terror
+/// refused in the authority's words, and submitting either is refused and changes nothing.
+#[test]
+fn syndicate_s_seat_is_told_it_has_no_guerrilla_for_march_or_terror() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut seats = Seats::new(dir.path());
+    let waiting = seats.wait(Syndicate);
+    seats.choose(M26, "pass");
+    seats.choose(Directorio, "directorio:pass");
+    seats.choose(Government, "government:pass");
+    let woke = seats.woke(waiting, Syndicate);
+    let before = seats.room.0.game().observe();
+    for (action, reason) in [
+        (
+            "syndicate:march",
+            "Syndicate has no Guerrilla on the map to move.",
+        ),
+        (
+            "syndicate:terror",
+            "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space.",
+        ),
+    ] {
+        let id = format!("{}:{action}", before.revision);
+        let row = woke["view"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap_or_else(|| panic!("the seat lists `{action}`: {woke}"));
+        assert_eq!(row["supported"], false, "{row}");
+        let explanation = row["explanation"].as_str().unwrap();
+        assert!(explanation.ends_with(reason), "{explanation}");
+        assert!(!explanation.contains("inspection only"), "{explanation}");
+
+        let player = seats.players[&Syndicate].clone();
+        let req = seats.send(
+            json!({"op":"choose","player":player,"revision":before.revision,"id":id.as_str()}),
+        );
+        let answer = seats.answers.remove(&req).expect("choose answers at once");
+        assert_ne!(answer["status"], "applied", "{answer}");
+        assert_eq!(seats.room.0.game().observe(), before, "{action}");
+    }
+}

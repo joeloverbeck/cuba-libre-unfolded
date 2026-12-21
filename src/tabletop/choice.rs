@@ -429,7 +429,9 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             }
         }
         Some(c) => {
-            let label = if c.action() == "end-construct" && view.construct_paid.is_empty() {
+            let label = if c.part(crate::Gist::NoGuerrilla).is_some() {
+                "No Guerrilla on the map".into()
+            } else if c.action() == "end-construct" && view.construct_paid.is_empty() {
                 "Pay for one space first".into()
             } else if c.action() == "profit:commit" {
                 match view.profit.as_ref().and_then(|profit| profit.side) {
@@ -7759,6 +7761,86 @@ mod tests {
             assert!(!button.enabled, "{action} should stay disabled");
             assert_eq!(button.label, "Inspection only", "{action}");
         }
+    }
+
+    /// #557: on card 17 the confirmation button for Syndicate's March and Terror names the
+    /// Guerrilla it lacks, on one line. The label follows the pieces: in a fixture that puts
+    /// a Syndicate Guerrilla on the map, which no card-17 route does before Syndicate acts,
+    /// the refusal is this build's again. Cards 18, 20 and 22 keep "Inspection only".
+    #[test]
+    fn syndicate_s_march_and_terror_buttons_name_the_missing_guerrilla_on_card_17() {
+        const ROWS: [&str; 2] = ["syndicate:march", "syndicate:terror"];
+        let label = |view: &Observation, action: &str| {
+            let mut ui = Interface::default();
+            ui.choice.pinned = Some(action.to_owned());
+            let button = commit(view, &ui);
+            assert!(!button.enabled, "{action}");
+            button.label
+        };
+        let mut game = Game::opening_with_seed(5);
+        for action in ["pass", "directorio:pass", "government:pass"] {
+            game.apply(action).unwrap();
+        }
+        let column = Column {
+            size: fig::COMMIT_SIZE,
+            width: fig::COMMIT[2] - fig::LABEL[0] * 2.,
+            naming: Naming::Names,
+        };
+        for action in ROWS {
+            let label = label(&game.observe(), action);
+            assert_eq!(label, "No Guerrilla on the map", "{action}");
+            let width = column.width_in(lettering::Face::Bold, &label, &[false; 4]);
+            assert!(width <= column.width, "{width} > {}", column.width);
+        }
+
+        for state in [crate::State::Underground, crate::State::Active] {
+            let mut fixture = game.clone();
+            fixture
+                .available
+                .iter_mut()
+                .find(|p| p.faction == Faction::Syndicate && p.kind == Kind::Guerrilla)
+                .unwrap()
+                .count -= 1;
+            let havana = fixture.spaces.iter_mut().find(|s| s.id == "havana");
+            havana.unwrap().pieces.push(crate::Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state,
+                count: 1,
+            });
+            let view = fixture.observe();
+            for action in ROWS {
+                let row = view.choices.iter().find(|c| c.action() == action).unwrap();
+                assert!(!row.supported, "{action}");
+                assert!(
+                    row.explanation
+                        .ends_with("This build offers inspection only."),
+                    "{action}: {}",
+                    row.explanation
+                );
+                assert_eq!(label(&view, action), "Inspection only", "{action}");
+            }
+        }
+
+        let mut later = std::collections::BTreeSet::new();
+        for route in [
+            crate::routes::CARDS_17_TO_22,
+            crate::routes::CARD_18_ASSAULT,
+        ] {
+            let mut game = Game::opening_with_seed(route.seed);
+            for action in route.decisions {
+                game.apply(action).unwrap();
+                let view = game.observe();
+                if view.current_card == 17 || !view.choices.iter().any(|c| c.action() == ROWS[0]) {
+                    continue;
+                }
+                for action in ROWS {
+                    assert_eq!(label(&view, action), "Inspection only", "{action}");
+                }
+                later.insert(view.current_card);
+            }
+        }
+        assert_eq!(later.into_iter().collect::<Vec<_>>(), [18, 20, 22]);
     }
 
     /// Syndicate's Rally on card 17 (#556): the panel lists each paid space under DONE,

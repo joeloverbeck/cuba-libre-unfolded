@@ -833,6 +833,8 @@ fn remedy_line(remedies: &[String]) -> String {
     }
     .into()
 }
+/// How a Syndicate row that this build has not built closes.
+const INSPECTION_ONLY: (Gist, &str) = (Gist::Plain, "This build offers inspection only.");
 /// The choice that makes the next card current.
 pub(crate) const ADVANCE_CARD: &str = "advance-card";
 /// The prepared position's Resources, indexed like `Faction::ALL`.
@@ -5923,6 +5925,19 @@ impl Game {
         what: impl Into<Said>,
         limited: bool,
     ) -> Choice {
+        self.syndicate_refusal(id, label, rule, what, limited, INSPECTION_ONLY)
+    }
+
+    /// A Syndicate row this build refuses, closing with `why`: what stops it, and its gist.
+    fn syndicate_refusal(
+        &self,
+        id: &str,
+        label: &str,
+        rule: &'static str,
+        what: impl Into<Said>,
+        limited: bool,
+        (gist, why): (Gist, &str),
+    ) -> Choice {
         let (label, restriction) = if limited && id != "pass" {
             (
                 label.replace(" · Operation", " · Limited Operation"),
@@ -5936,9 +5951,7 @@ impl Game {
             label,
             false,
             rule,
-            what.into()
-                .then(restriction)
-                .then("This build offers inspection only."),
+            what.into().then(restriction).then(why).gist(gist),
         )
     }
 
@@ -5973,35 +5986,52 @@ impl Game {
         )
     }
 
+    /// Syndicate's four Operation rows. This build plays neither its March nor its Terror.
+    /// On card 17 the rules refuse both: Syndicate has no Guerrilla on the map before its
+    /// only action there (R 3.3.2, 3.3.4, 4.1; #557). The rows say so while the pieces do.
     fn syndicate_operations(&self, limited: bool, rally: Choice, construct: Choice) -> [Choice; 4] {
-        let terror_refusal = if self.spaces.iter().any(|space| {
-            space.pieces.iter().any(|piece| {
-                piece.faction == Faction::Syndicate
-                    && piece.kind == Kind::Guerrilla
-                    && piece.state == State::Underground
+        const NO_TERROR_SPACE: &str = "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space.";
+        let has_guerrilla = |state: Option<State>| {
+            self.spaces.iter().flat_map(|space| &space.pieces).any(|p| {
+                p.faction == Faction::Syndicate
+                    && p.kind == Kind::Guerrilla
+                    && state.is_none_or(|state| p.state == state)
             })
-        }) {
-            ""
-        } else {
-            "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space."
         };
+        let march = Said::words("Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.").cites();
+        let terror = Said::words("Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage.").cites();
+        let [(march, no_march), (terror, no_terror)] =
+            if self.current_card == 17 && !has_guerrilla(None) {
+                [
+                    (march, "Syndicate has no Guerrilla on the map to move."),
+                    (terror, NO_TERROR_SPACE),
+                ]
+                .map(|(what, why)| (what, (Gist::NoGuerrilla, why)))
+            } else {
+                let no_space = if has_guerrilla(Some(State::Underground)) {
+                    ""
+                } else {
+                    NO_TERROR_SPACE
+                };
+                [march, terror.then(no_space)].map(|what| (what, INSPECTION_ONLY))
+            };
         [
             rally,
-            self.syndicate_inspection(
+            self.syndicate_refusal(
                 "march",
                 "March · Operation",
                 "R 3.3.2",
-                Said::words("Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.").cites(),
+                march,
                 limited,
+                no_march,
             ),
-            self.syndicate_inspection(
+            self.syndicate_refusal(
                 "terror",
                 "Terror · Operation",
                 "R 3.3.4",
-                Said::words("Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage.")
-                    .cites()
-                    .then(terror_refusal),
+                terror,
                 limited,
+                no_terror,
             ),
             construct,
         ]

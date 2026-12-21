@@ -154,7 +154,8 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     let profit = offered(&menu, "syndicate:construct-profit");
     assert!(profit.supported);
     assert_eq!(profit.label, "Construct · with Profit");
-    // March, Terror, Muscle and Bribe stay inspection-only; Rally is playable (#556).
+    // Rally is playable (#556), March and Terror lack a Guerrilla (#557), and Muscle and
+    // Bribe stay inspection-only.
     for other in [
         "syndicate:march",
         "syndicate:terror",
