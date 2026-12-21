@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The message as `git commit -v` and an editor leave it: no diff below the scissors line and
-# no comment lines.
-second=$(sed '/^# -* >8 -*$/,$d' "$1" | git stripspace --strip-comments | sed -n 2p)
+# Git sets GIT_EDITOR=: when no editor opens, as with -m and -F, and keeps # lines then.
+# After an editor it drops the comment lines and, with -v, the diff below the scissors line.
+if [[ ${GIT_EDITOR:-} == : ]]; then
+  second=$(git stripspace < "$1" | sed -n 2p)
+else
+  second=$(sed '/^# -* >8 -*$/,$d' "$1" | git stripspace --strip-comments | sed -n 2p)
+fi
 if [[ -n $second ]]; then
   echo "Leave the second line of the commit message blank: Git joins it to the subject." >&2
   exit 1

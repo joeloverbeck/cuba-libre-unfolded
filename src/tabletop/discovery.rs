@@ -255,7 +255,7 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   by its action or its label (the name, alone or after "Use ") but not by both, such as
 ///   one left at `open: None` or a misspelled name; and when no explored state offers an
 ///   entry that has an `open`. `explore` stops at card 18's opening, so it reads menu rows
-///   there and instructions on card 17 only.
+///   on card 17 and at that opening, and instructions on card 17 only.
 #[test]
 fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states() {
     #[derive(Default)]

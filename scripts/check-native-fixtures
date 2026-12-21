@@ -2465,8 +2465,10 @@ BASH
     return 1
   fi
   # `scripts/heavy --help` prints its header at once: `systemd-run` on this PATH would run
-  # `--help` as a command, as a queued one was (#703 retro).
-  if ! PATH="$scratch/heavy-bin:$PATH" "$fixture/scripts/heavy" --help > "$scratch/heavy-help" 2>&1 ||
+  # `--help` as a command, as a queued one was (#703 retro). It runs from the fixture, whose
+  # lock is free: this checkout's is held while scripts/check runs under scripts/heavy.
+  if ! (cd -- "$fixture" && PATH="$scratch/heavy-bin:$PATH" RUSTC_WRAPPER= \
+    CARGO_TARGET_DIR="$scratch/target" ./scripts/heavy --help) > "$scratch/heavy-help" 2>&1 ||
     ! grep -Fq '`scripts/heavy --stop` ends' "$scratch/heavy-help" ||
     grep -Fq 'set -euo pipefail' "$scratch/heavy-help"; then
     echo 'retro-553 guardrails: scripts/heavy --help does not print its header' >&2
