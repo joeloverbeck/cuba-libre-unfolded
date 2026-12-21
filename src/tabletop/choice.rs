@@ -451,7 +451,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 }
             } else if c.action() == "profit" {
                 "Profit is unavailable now".into()
-            } else if let Some(activity) = crate::game::government_activity::SPECIAL_ACTIVITIES
+            } else if let Some(activity) = crate::game::special_activities::SPECIAL_ACTIVITIES
                 .iter()
                 .find(|a| a.open == Some(c.action()))
             {
@@ -459,7 +459,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     .first()
                     .cloned()
                     .unwrap_or_else(|| format!("{} is unavailable", activity.name))
-            } else if crate::game::government_activity::SPECIAL_ACTIVITIES
+            } else if crate::game::special_activities::SPECIAL_ACTIVITIES
                 .iter()
                 .any(|a| a.open.is_some() && a.menu == c.action())
                 && !c.remedies.is_empty()
@@ -700,8 +700,9 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if !agent {
         return line.words.clone();
     }
-    // Assault's map line, with any Special Activity sentence after it, reads to a seat
-    // as the reading line followed by the same sentence.
+    // An instruction that opens with the map line, such as Assault's or Construct's, with
+    // any Special Activity sentence after it, reads to a seat as the reading line followed
+    // by the same sentence.
     if let Some(rest) = line
         .words
         .replace('\n', " ")
@@ -1254,12 +1255,12 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
         .collect()
 }
 
-/// The Government Special Activities offered now inside its open Operation, in the
-/// words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
-/// parity"), from [`crate::game::government_activity::SPECIAL_ACTIVITIES`]: "Transport",
+/// Government's or Syndicate's Special Activities offered now inside the open Operation, in
+/// the words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
+/// parity"), from [`crate::game::special_activities::SPECIAL_ACTIVITIES`]: "Transport",
 /// "Transport or Air Strike", and with three "A, B or C".
 fn open_special_activities(view: &Observation) -> Option<String> {
-    let names: Vec<&str> = crate::game::government_activity::SPECIAL_ACTIVITIES
+    let names: Vec<&str> = crate::game::special_activities::SPECIAL_ACTIVITIES
         .iter()
         .filter(|activity| {
             activity.open.is_some_and(|open| {
@@ -1277,8 +1278,8 @@ fn open_special_activities(view: &Observation) -> Option<String> {
     }
 }
 
-/// `instructions`, followed by the Government Special Activities still offered in a
-/// phase that does not end the Operation.
+/// `instructions`, followed by the Special Activities [`open_special_activities`] names. The
+/// Government phases that word their own (such as Sweep's `Done`) do not call it.
 fn also_special_activities(view: &Observation, instructions: String) -> String {
     match open_special_activities(view) {
         Some(activity) => format!("{instructions} You may also use {activity}."),
@@ -1935,17 +1936,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             } else {
                 "No spaces can be paid for now.".into()
             };
-            // Syndicate's Special Activity, while this Rally may still use it (#556).
-            let line = if view
-                .choices
-                .iter()
-                .any(|c| c.action() == "profit" && c.supported)
-            {
-                format!("{line} You may also use Profit.")
-            } else {
-                line
-            };
-            PanelText::instructed("rally-map-line", line)
+            PanelText::instructed("rally-map-line", also_special_activities(view, line))
         } else {
             PanelText::uninstructed()
         };
@@ -2197,30 +2188,28 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         text.note("profit-sides", &profit_sides(view));
         return text;
     }
-    let mut text = PanelText::instructed(
-        "construct-map-line",
-        if view.construct_paid.is_empty() {
-            super::execution::MAP_LINE.into()
-        } else if !view.eligibility.construct_limited() {
-            if view
-                .choices
-                .iter()
-                .any(|c| c.supported && c.space().is_some())
-            {
-                "Choose another space or finish Construct.".into()
-            } else {
-                // The box the authority records at Finish.
-                view.construct_box.map_or_else(
-                    || "Finish to record the Operation.".to_owned(),
-                    |record| format!("Finish to record {}.", record.record_words()),
-                )
-            }
-        } else if view.current_card == 22 && view.cash_available < crate::CASH_MARKERS {
-            "One space paid. Finish to inspect Launder (R 2.3.6).".into()
+    let line = if view.construct_paid.is_empty() {
+        super::execution::MAP_LINE.into()
+    } else if !view.eligibility.construct_limited() {
+        if view
+            .choices
+            .iter()
+            .any(|c| c.supported && c.space().is_some())
+        {
+            "Choose another space or finish Construct.".to_owned()
         } else {
-            "One space paid. Finish to record the Limited Operation.".into()
-        },
-    );
+            // The box the authority records at Finish.
+            view.construct_box.map_or_else(
+                || "Finish to record the Operation.".to_owned(),
+                |record| format!("Finish to record {}.", record.record_words()),
+            )
+        }
+    } else if view.current_card == 22 && view.cash_available < crate::CASH_MARKERS {
+        "One space paid. Finish to inspect Launder (R 2.3.6).".into()
+    } else {
+        "One space paid. Finish to record the Limited Operation.".into()
+    };
+    let mut text = PanelText::instructed("construct-map-line", also_special_activities(view, line));
     text.done(construct_done(view));
     text
 }
@@ -6139,7 +6128,8 @@ mod tests {
         {
             decide(&mut card_20, action);
         }
-        // Nothing paid: the instruction alone, and the rows 16 px under it.
+        // Nothing paid: the instruction alone, which names Profit on a second line (#703),
+        // and the rows 16 px under it.
         let open = card_20.observe();
         let text = panel_lines(&open);
         assert_eq!(
@@ -6147,10 +6137,13 @@ mod tests {
             [(
                 "construct-map-line".to_owned(),
                 LineKind::Instruction,
-                super::super::execution::MAP_LINE.to_owned()
+                format!(
+                    "{} You may also\nuse Profit.",
+                    super::super::execution::MAP_LINE
+                )
             )]
         );
-        near(first_row(&open), 1013.6 + 42. + 43.2);
+        near(first_row(&open), 1013.6 + 2. * 42. + 43.2);
 
         let mut card_18 = crate::terror_chosen(Game::opening_with_seed(2));
         for action in [
@@ -6166,17 +6159,20 @@ mod tests {
         ] {
             decide(&mut card_18, action);
         }
-        for (mut game, paid) in [
+        // Card 20's Construct may still use Profit, so its instruction names it (#703).
+        for (mut game, paid, profit) in [
             (
                 card_20,
                 [
                     ("santiago", "Santiago de Cuba"),
                     ("pinar-del-rio", "Pinar del Río"),
                 ],
+                " You may also use Profit.",
             ),
             (
                 card_18,
                 [("camaguey-city", "Camagüey City"), ("havana", "Havana")],
+                "",
             ),
         ] {
             for (space, _) in paid {
@@ -6190,7 +6186,7 @@ mod tests {
                     (
                         "construct-map-line".to_owned(),
                         LineKind::Instruction,
-                        "Choose another space or finish Construct.".to_owned()
+                        format!("Choose another space or finish Construct.{profit}")
                     ),
                     (
                         format!("construct-record:{}", paid[0].0),
@@ -7348,6 +7344,85 @@ mod tests {
             !second
                 .iter()
                 .any(|s| matches!(s, emblems::Segment::Words(w) if w.contains("26July")))
+        );
+    }
+
+    /// #703: card 20's Construct names Profit in each phase that offers **Use Profit**
+    /// (R 4.1), and in none once Profit is refused or used. The discovery invariant follows no
+    /// choice after card 17, so this played route covers card 20.
+    #[test]
+    fn card_20_construct_names_profit_while_it_is_offered() {
+        const NAMED: &str = " You may also use Profit.";
+        let read = |then: &[&str]| {
+            let view = card_20(then).observe();
+            assert!(check_panel_row_and_commit_fit(&view).is_empty());
+            let text = panel_lines(&view);
+            let line = text.lines.first().unwrap();
+            assert_eq!(line.name, "construct-map-line");
+            let offered = view
+                .choices
+                .iter()
+                .find(|c| c.action() == "profit")
+                .map(|c| c.supported);
+            let words = |agent| panel_line_content(&view, agent, line).replace('\n', " ");
+            (offered, words(false), words(true))
+        };
+        let [first, second, third] = [
+            "construct:santiago:place",
+            "construct:pinar-del-rio:place",
+            "construct:las-villas:place",
+        ];
+        let used = [
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+        ];
+
+        for (then, line, reading) in [
+            (
+                &[][..],
+                super::super::execution::MAP_LINE,
+                super::super::execution::MAP_LINE_READING,
+            ),
+            (
+                &[first, second],
+                "Choose another space or finish Construct.",
+                "Choose another space or finish Construct.",
+            ),
+            // 1 Resource is left, so no space can be paid for, but closing Casinos is free.
+            (
+                &[first, second, third],
+                "Finish to record it in the Operation + Special Activity box (local policy).",
+                "Finish to record it in the Operation + Special Activity box (local policy).",
+            ),
+        ] {
+            assert_eq!(
+                read(then),
+                (
+                    Some(true),
+                    format!("{line}{NAMED}"),
+                    format!("{reading}{NAMED}")
+                ),
+                "{then:?}"
+            );
+        }
+
+        for (paid, line) in [
+            (&[][..], super::super::execution::MAP_LINE),
+            (&[third], "Choose another space or finish Construct."),
+        ] {
+            let then = [paid, &used].concat();
+            let (offered, words, _) = read(&then);
+            assert_eq!((offered, words.as_str()), (None, line), "{then:?}");
+        }
+
+        // Refused: the offer alone decides the sentence.
+        let mut refused = card_20(&[]).observe();
+        let profit = refused.choices.iter_mut().find(|c| c.action() == "profit");
+        profit.unwrap().supported = false;
+        assert_eq!(
+            panel_lines(&refused).lines[0].words.replace('\n', " "),
+            super::super::execution::MAP_LINE
         );
     }
 

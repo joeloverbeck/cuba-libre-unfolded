@@ -45,7 +45,7 @@ done < <(active service 'cuba-check.*')
 while read -r unit _; do
   [[ -n $unit ]] || continue
   if [[ $(systemctl --user show -p WorkingDirectory --value "$unit" 2> /dev/null) == "$checkout" ]]; then
-    printf '%s\tits run.log is under %s; systemctl --user stop %s ends it\n' \
-      "$unit" "$main/local/verification/native-shards/${unit%.service}" "$unit"
+    printf '%s\tits run.log is under %s; scripts/heavy --stop ends it (repeat it if nothing was running, between shards)\n' \
+      "$unit" "$main/local/verification/native-shards/${unit%.service}"
   fi
 done < <(active service 'native-shards.*')

@@ -42,6 +42,8 @@ pub use air_strike::{AirStrikeOutcome, AirStrikePhaseView, AirStrikeTarget, AirS
 pub(crate) mod reprisal;
 pub use reprisal::{Relocation, ReprisalOutcome, ReprisalPhaseView, ReprisalView};
 pub(crate) mod government_activity;
+#[cfg(feature = "tabletop")]
+pub(crate) mod special_activities;
 pub use government_activity::{FinishedOperationView, OperationProgress};
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`

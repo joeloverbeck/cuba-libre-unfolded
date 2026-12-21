@@ -58,7 +58,7 @@ A criterion that the native suite's output stays the same names its evidence: "n
 
 When a brief specifies concrete played map routes or opening positions, verify space adjacency against `src/game/march.rs` and opening piece placement against `Game::opening()` before finalizing the brief. In #553, a brief proposed a played card-17 Sweep route `"Las Villas → Camagüey City"`, which is illegal under R 1.3 because `camaguey-city` borders only `camaguey-province`.
 
-A brief that makes a Government Special Activity playable cites [special-activities.md](../../../docs/agents/special-activities.md): its steps are the touchpoints #553 and #554 found one failing test family at a time.
+A brief that makes a Special Activity playable, or gives one to another faction or Operation, cites [special-activities.md](../../../docs/agents/special-activities.md): its numbered steps are the touchpoints #553 and #554 found one failing test family at a time.
 
 ### Explicit scope boundaries
 

@@ -103,7 +103,7 @@ check_path() {
   fi
 }
 
-shard_unit=$'native-shards.cases.service\tsystemctl --user stop native-shards.cases.service ends it'
+shard_unit=$'native-shards.cases.service\tscripts/heavy --stop ends it'
 heavy_unit_1=$'run-cuba-heavy-cases-1.scope\tscripts/heavy --stop ends it'
 heavy_unit_2=$'run-cuba-heavy-cases-2.scope\tscripts/heavy --stop ends it'
 check_unit=$'cuba-check.cases.service\tscripts/detached --wait check.cases'
