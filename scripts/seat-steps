@@ -1,0 +1,112 @@
+# shellcheck shell=bash
+# Steps for a playtest rehearsal: source this from the package's rehearsal script, which
+# must run under `set -euo pipefail`. Each step waits for the table to settle, and ends the
+# script when the seat refuses it. docs/agents/seat.md, "Native owner handoff", has an example.
+#
+#   seat_open PACKAGE SAVE EVIDENCE   launch PACKAGE/play.sh on SAVE; captures go to EVIDENCE
+#   seat_quit                         quit the game (also runs when the script exits)
+#   pin ROW                           pin a panel row (`option:ROW`); a pinned row stays pinned
+#   commit ACTION                     submit ACTION at the current revision
+#   choose ACTION                     pin ACTION's row if the panel has one, then commit it
+#   component NAME                    activate any other component, such as `space:havana`
+#   popover SPACE [CHOICE]            open SPACE's popover, choose CHOICE's row, press its button
+#   shot NAME                         capture EVIDENCE/NAME.png
+#   want LABEL FILTER JSON            compare a jq FILTER of the settled reply with JSON
+#   offered ACTION true|false         check whether ACTION is offered and supported
+#
+# After each step $seat_reply names the file that holds the settled reply.
+
+seat_open() {
+  seat_package=$(realpath -e -- "$1")
+  seat_evidence=$(realpath -m -- "$3")
+  mkdir -p -- "$seat_evidence"
+  seat_run=$(mktemp -d /tmp/seat-steps.XXXXXX)
+  seat_socket=$seat_run/s
+  seat_reply=$seat_run/reply.json
+  trap seat_quit EXIT
+  if ! "$seat_package/play.sh" --save "$2" --agent-seat --socket "$seat_socket" \
+    --seat-size "${SEAT_SIZE:-3840x2160}" >"$seat_run/launch.jsonl" 2>"$seat_run/launch.stderr"; then
+    tail -n 5 -- "$seat_run/launch.stderr" >&2
+    return 1
+  fi
+  seat_settle
+}
+
+seat_quit() {
+  if [[ -S ${seat_socket:-} ]]; then
+    "$seat_package/cuba-tools" seat --brief "$seat_socket" '{"op":"quit"}' >/dev/null 2>&1 || true
+  fi
+}
+
+seat_request() {
+  if ! "$seat_package/cuba-tools" seat "$seat_socket" "$1" >"$seat_run/last.json" ||
+    ! jq -e '.status != "refused" and .error == null' "$seat_run/last.json" >/dev/null; then
+    printf 'seat-steps: refused: %s\n' "$1" >&2
+    jq -c '{status, error, reason, message}' "$seat_run/last.json" >&2 || true
+    return 1
+  fi
+}
+
+seat_settle() {
+  seat_request '{"op":"settle"}' || return
+  mv -- "$seat_run/last.json" "$seat_reply"
+  seat_revision=$(jq -er .observation.revision "$seat_reply")
+}
+
+component() {
+  seat_request "$(jq -nc --arg name "$1" --argjson revision "$seat_revision" \
+    '{op: "activate", revision: $revision, component: $name}')" || return
+  seat_settle
+}
+
+# Activating a pinned row unpins it, so a row that is already pinned is left alone.
+pin() {
+  if ! jq -e --arg row "$1" '.table.choice.pinned == $row' "$seat_reply" >/dev/null; then
+    component "option:$1"
+  fi
+}
+
+commit() {
+  seat_request "$(jq -nc --arg action "$1" --argjson revision "$seat_revision" \
+    '{op: "activate", revision: $revision, choice: "\($revision):\($action)"}')" || return
+  seat_settle
+}
+
+# A button such as `advance-card` is not a row, so it is committed without a pin.
+choose() {
+  if jq -e --arg row "option:$1" 'any(.table.choice_parts[]?; .part == $row)' "$seat_reply" >/dev/null; then
+    pin "$1" || return
+  fi
+  commit "$1"
+}
+
+popover() {
+  if ! jq -e --arg space "$1" '.table.popover.space == $space' "$seat_reply" >/dev/null; then
+    component "space:$1" || return
+  fi
+  if [[ -n ${2:-} ]] && ! jq -e --arg choice "$seat_revision:$2" \
+    'any(.table.popover.card.rows[]?; .choice == $choice and .chosen)' "$seat_reply" >/dev/null; then
+    component "popover:row:$2" || return
+  fi
+  component popover:commit
+}
+
+shot() {
+  seat_request "$(jq -nc --arg path "$seat_evidence/$1.png" '{op: "capture", path: $path}')"
+}
+
+want() {
+  local got
+  got=$(jq -c "$2" "$seat_reply")
+  if [[ $got != "$3" ]]; then
+    printf 'FAIL %s: %s, expected %s\n' "$1" "$got" "$3" >&2
+    shot "fail" || true
+    return 1
+  fi
+  printf 'ok   %s: %s\n' "$1" "$got"
+}
+
+offered() {
+  want "$1 offered" \
+    "any(.observation.choices[]; .supported and (.id | sub(\"^[0-9]+:\"; \"\")) == \"$1\")" "$2"
+}

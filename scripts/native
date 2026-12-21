@@ -64,7 +64,7 @@ among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agent
   ':(exclude)scripts/markdown-lines' ':(exclude)scripts/markdown-lines-cases.sh'
   ':(exclude)scripts/native-compare' ':(exclude)scripts/native-composition'
   ':(exclude)scripts/package-review-binaries' ':(exclude)scripts/rehearse-review'
-  ':(exclude)scripts/replace' ':(exclude)scripts/rules-text' ':(exclude)scripts/smoke-play'
+  ':(exclude)scripts/replace' ':(exclude)scripts/rules-text' ':(exclude)scripts/seat-steps' ':(exclude)scripts/smoke-play'
   ':(exclude)scripts/usage' ':(exclude)scripts/usage-cases.sh' ':(exclude)tools/src')
 suite_inputs() {
   local dirty
