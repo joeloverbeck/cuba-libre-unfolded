@@ -45,7 +45,7 @@ cat > "$tmp/runs" <<'EOF'
 #!/usr/bin/env bash
 [[ -f $CASES_BUSY_FILE ]] && grep -qxF -- "$1" "$CASES_BUSY_FILE" || exit 0
 if [[ ! -f $CASES_BUSY_FILE.no_shard ]]; then
-  printf 'native-shards.cases.service\tsystemctl --user stop native-shards.cases.service ends it\n'
+  printf 'native-shards.cases.service\tscripts/heavy --stop ends it\n'
 fi
 [[ ! -f $CASES_BUSY_FILE.shard ]] || printf 'run-cuba-heavy-cases.scope\tscripts/heavy --stop ends it\n'
 [[ ! -f $CASES_BUSY_FILE.shard2 ]] || printf 'run-cuba-heavy-cases-2.scope\tscripts/heavy --stop ends it\n'
@@ -128,7 +128,7 @@ check() {
   step "$1" "$2" "$3" "${@:5}"
 }
 
-reads="$wt changed, by this command or another, while native-shards.cases.service (systemctl --user stop native-shards.cases.service ends it) reads it."
+reads="$wt changed, by this command or another, while native-shards.cases.service (scripts/heavy --stop ends it) reads it."
 first="Paths that differ from when the oldest of these runs was first seen:"
 check "read-only command" PostToolUse "$repo" '' 'cat a.txt > /dev/null && git status -s'
 check "tracked file edited" PostToolUse "$repo" '' 'printf "x\n" >> a.txt' "$reads" "$first a.txt." \

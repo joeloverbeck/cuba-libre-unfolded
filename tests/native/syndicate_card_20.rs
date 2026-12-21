@@ -602,7 +602,10 @@ fn native_construct_lists_paid_spaces_under_done() {
         }])
     );
     let line = choice_part(&paid, "construct-map-line");
-    assert_eq!(line["text"], "Choose another space or finish Construct.");
+    assert_eq!(
+        line["text"],
+        "Choose another space or finish Construct. You may also use Profit."
+    );
     assert_eq!(line["line_kind"], "instruction");
     assert_eq!(choice_part(&paid, "results-label:done")["text"], "DONE");
     for (space, words) in ["santiago", "pinar-del-rio"].into_iter().zip(items) {

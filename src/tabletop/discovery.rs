@@ -648,14 +648,15 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     }
                 }
 
-                // Special Activity instruction parity (CODING_STANDARDS.md): while Government's
-                // open Operation offers one of its Special Activities, its instruction names
-                // it. Closed-world over `SPECIAL_ACTIVITIES`, both ways: a Government Special
-                // Activity row on the action choice it does not list fails, and so does an
-                // opener inside an Operation (a choice labelled with a listed name) whose
-                // action is not that entry's `open`, such as one left at `open: None`. While
-                // one Special Activity is open, no opener is offered (R 4.1).
-                let registry = &crate::game::government_activity::SPECIAL_ACTIVITIES;
+                // Special Activity instruction parity (CODING_STANDARDS.md): while an open
+                // Government or Syndicate Operation offers a Special Activity, its
+                // instruction names it. Closed-world over `SPECIAL_ACTIVITIES`, both ways:
+                // either faction's Special Activity row on the action choice that it does not
+                // list fails, and so does an opener inside an Operation
+                // (`SpecialActivityEntry::opened_by`) whose action is not that entry's
+                // `open`, such as one left at `open: None`. While one Special Activity is
+                // open, no opener is offered (R 4.1).
+                let registry = &crate::game::special_activities::SPECIAL_ACTIVITIES;
                 let instruction = panel_text
                     .lines
                     .iter()
@@ -663,18 +664,18 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     .map(|line| line.words.replace('\n', " "));
                 for c in &view.choices {
                     let action = c.action();
-                    if action.starts_with("government:") {
+                    if action.starts_with("government:") || action.starts_with("syndicate:") {
                         if c.label.ends_with("· Special Activity")
                             && !registry.iter().any(|a| a.menu == action)
                         {
                             batch.violations.push(format!(
-                                "{start} (card {}): Government Special Activity row {action:?} is missing from government_activity::SPECIAL_ACTIVITIES",
+                                "{start} (card {}): Special Activity row {action:?} is missing from special_activities::SPECIAL_ACTIVITIES",
                                 view.current_card
                             ));
                         }
                         continue;
                     }
-                    let Some(activity) = registry.iter().find(|a| a.name == c.label) else {
+                    let Some(activity) = registry.iter().find(|a| a.opened_by(c)) else {
                         continue;
                     };
                     if activity.open != Some(action) {
@@ -818,14 +819,14 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         missing_ops.is_empty(),
         "named Operation action IDs never visited in explored states: {missing_ops:?}"
     );
-    let unvisited: Vec<_> = crate::game::government_activity::SPECIAL_ACTIVITIES
+    let unvisited: Vec<_> = crate::game::special_activities::SPECIAL_ACTIVITIES
         .iter()
         .filter(|a| a.open.is_some() && !totals.special_activities_named.contains(a.name))
         .map(|a| a.name)
         .collect();
     assert!(
         unvisited.is_empty(),
-        "playable Government Special Activities never offered inside an explored Operation: {unvisited:?}"
+        "playable Special Activities never offered inside an explored Operation: {unvisited:?}"
     );
 }
 

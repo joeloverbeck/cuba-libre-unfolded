@@ -1,43 +1,9 @@
 //! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
-//! (R 4.2.1), Air Strike (R 4.2.2) and Reprisal (R 4.2.3), which [`SPECIAL_ACTIVITIES`]
-//! lists. An Operation takes 1 type of Special Activity, once, immediately before,
-//! during or immediately after it; none accompanies a Limited Operation (R 2.3.5).
+//! (R 4.2.1), Air Strike (R 4.2.2) and Reprisal (R 4.2.3). An Operation takes 1 type of
+//! Special Activity, once, immediately before, during or immediately after it; none
+//! accompanies a Limited Operation (R 2.3.5). `special_activities::SPECIAL_ACTIVITIES`
+//! lists them for the tabletop.
 use super::*;
-
-/// A Government Special Activity (R 4.2): its row on the action choice, the action that
-/// opens it inside a card-17 Operation once this build plays it, and the name the panel's
-/// instructions give it. Only the tabletop reads it.
-#[cfg(feature = "tabletop")]
-pub(crate) struct GovernmentSpecialActivity {
-    pub menu: &'static str,
-    pub open: Option<&'static str>,
-    pub name: &'static str,
-}
-
-/// Every Government Special Activity, in the menu's order: the one list read by the
-/// panel's instructions and disabled rows (`tabletop::choice`, CODING_STANDARDS.md
-/// "Special Activity instruction parity") and by the discovery invariant that checks
-/// them. That invariant fails on a Government Special Activity row missing here, and on
-/// an opener labelled with a listed name whose action is not that entry's `open`.
-/// Adding one: `docs/agents/special-activities.md`.
-#[cfg(feature = "tabletop")]
-pub(crate) const SPECIAL_ACTIVITIES: [GovernmentSpecialActivity; 3] = [
-    GovernmentSpecialActivity {
-        menu: "government:transport",
-        open: Some(transport::OPEN),
-        name: "Transport",
-    },
-    GovernmentSpecialActivity {
-        menu: "government:air-strike",
-        open: Some(air_strike::OPEN),
-        name: "Air Strike",
-    },
-    GovernmentSpecialActivity {
-        menu: "government:reprisal",
-        open: Some(reprisal::OPEN),
-        name: "Reprisal",
-    },
-];
 
 /// How far Government's Operation had gone when its Special Activity committed, which R 4.1
 /// lets come "at any one time immediately before, during, or immediately after" it (#656).
