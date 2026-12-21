@@ -659,7 +659,7 @@ fn muscle_accompanies_either_operation_after_each_event_text() {
             table.play(&[open, pay]);
             table.play(&TWO_ORIGINS);
             table.play(&["muscle:commit"]);
-            // Finish names the Muscle it records, in its explanation and its box note.
+            // Finish's explanation names the Muscle it records.
             let paid = table.view();
             let last = offered(&paid, finish);
             assert!(last.supported);

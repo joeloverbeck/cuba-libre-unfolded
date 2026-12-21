@@ -31,7 +31,7 @@ use std::path::Path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
-/// The after-Event box note (cards 20 and 17).
+/// Card 17's after-Event box note (`CARD_17_CONSTRUCT_BOX`).
 const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4).";
 
 fn act_without_launder(session: &mut Session, action: &str) {
