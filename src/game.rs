@@ -4712,7 +4712,7 @@ impl Game {
         ]
     }
 
-    fn card_17_operations_and_activities_inspection(&self, faction: Faction) -> Vec<Choice> {
+    fn card_17_operations_and_activities(&self, faction: Faction) -> Vec<Choice> {
         match faction {
             Faction::Directorio => {
                 // 1st Eligible, or 2nd Eligible after 26July's Event (R 2.3.4): a full
@@ -4769,7 +4769,7 @@ impl Game {
         };
         let mut choices = vec![self.card_17_pass_choice(faction, "1st Eligible", next)];
         choices.extend(self.card_17_event_choices(faction, "1st Eligible"));
-        choices.extend(self.card_17_operations_and_activities_inspection(faction));
+        choices.extend(self.card_17_operations_and_activities(faction));
         choices
     }
 
@@ -4931,7 +4931,7 @@ impl Game {
         let next = self.pass_successor(faction);
         if matches!(first_kind, CardActionKind::Event(_)) {
             let mut choices = vec![self.card_17_pass_choice(faction, "2nd Eligible", next)];
-            choices.extend(self.card_17_operations_and_activities_inspection(faction));
+            choices.extend(self.card_17_operations_and_activities(faction));
             return choices;
         }
         let allow_event = first_kind.sequence_box() == SequenceBox::OperationWithSpecialActivity;

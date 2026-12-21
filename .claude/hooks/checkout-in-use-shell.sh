@@ -113,19 +113,25 @@ baseline_key() {
 # Prints the command's simple commands, split at unquoted ; & | and newlines, one per line,
 # each word ended by the unit separator, with quotes, backslashes, line continuations and
 # comments removed. A word with an unquoted or double-quoted expansion ($ or `) starts with
-# the dynamic mark \x02, since its value is unknown here. A heuristic, not a shell parser.
+# the dynamic mark \x02, since its value is unknown here. A newline inside quotes prints as a
+# space, so that a command stays on one line. A heuristic, not a shell parser.
 simple_commands() {
   local s=$1 out='' word='' quote='' c i n=${#1} started='' dynamic=''
   for ((i = 0; i < n; i++)); do
     c=${s:i:1}
     if [[ $quote == "'" ]]; then
-      if [[ $c == "'" ]]; then quote=''; else word+=$c; fi
+      case $c in
+        "'") quote='' ;;
+        $'\n') word+=' ' ;;
+        *) word+=$c ;;
+      esac
       continue
     fi
     if [[ $quote == '"' ]]; then
       case $c in
         '"') quote='' ;;
         '$' | '`') word+=$c dynamic=yes ;;
+        $'\n') word+=' ' ;;
         '\')
           if ((i + 1 < n)); then
             i=$((i + 1))
@@ -171,9 +177,10 @@ simple_commands() {
 
 # WORD...: the shape of one simple command, after its assignments and wrappers: "cd", "inplace"
 # for an in-place perl or sed, "replace FILE" for scripts/replace with the file it edits,
-# "edit" for another command that may rewrite files (a perl program file, cargo fmt without
-# --check, patch, git that may rewrite the working tree, or scripts/breakage), or nothing.
-# A function definition on the same line is skipped, so its body counts as the command.
+# "here" for scripts/breakage, which edits only the checkout it runs in, "edit" for another
+# command that may rewrite files (a perl program file, cargo fmt without --check, patch, or
+# git that may rewrite the working tree), or nothing. The opening `f(){`, `f() {` or `{` is
+# skipped, so the first command of a function on that line counts.
 # CUBA_EDIT_DURING_RUN=1 among the assignments makes it nothing.
 command_shape() {
   local -a word=("${@#$'\x02'}") marked=("$@")
@@ -196,7 +203,7 @@ command_shape() {
       return
       ;;
     scripts/breakage | */scripts/breakage)
-      echo edit
+      echo here
       return
       ;;
   esac
@@ -321,6 +328,8 @@ first_edit() {
     if [[ $shape == 'replace '* ]]; then
       operand=("${shape#replace }")
       shape=inplace
+    elif [[ $shape == here ]]; then
+      operand=()
     fi
     case $shape in
       '') ;;
