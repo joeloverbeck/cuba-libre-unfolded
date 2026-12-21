@@ -5,33 +5,50 @@
 #   OLD='kept line' NEW='broken line' scripts/breakage RECEIPT FILE COUNT -- COMMAND...
 #   OLD_1=… NEW_1=… OLD_2=… NEW_2=… scripts/breakage RECEIPT FILE1 COUNT1 FILE2 COUNT2 -- COMMAND...
 #
-# Each FILE COUNT pair is one edit to a tracked file that is not a symlink, applied with
-# scripts/replace (literal text, exactly COUNT occurrences). One edit reads OLD and NEW;
-# several read OLD_1/NEW_1, OLD_2/NEW_2, … in order. Run it from a clean checkout: commit
-# first, so the restore can only undo the breakage (docs/agents/parallel-work.md, "Breakage
+# The probe itself is unfolded-tabletop's `plant-fault`, which this repository pins and
+# `cuba-dev plant-fault` mounts; `cuba-dev plant-fault --help` gives all it does. This
+# script keeps what is this repository's own: the form above, the checkout it accepts and
+# what it makes of a change the command leaves behind.
+#
+# Each FILE COUNT pair is one edit to a tracked file that is not a symlink: literal text,
+# exactly COUNT occurrences. One edit reads OLD and NEW; several read OLD_1/NEW_1,
+# OLD_2/NEW_2, … in order. Run it from a clean checkout: commit first, so that a change
+# found afterwards can only be the command's (docs/agents/parallel-work.md, "Breakage
 # checks"). Give COMMAND in full, with `scripts/heavy` for a Cargo run.
 #
-# An edit applies only when no OLD is left after it: a NEW that holds OLD, or one that makes a
-# new OLD where it joins the text around it, is refused. The receipt, written once every edit
-# has applied, records the revision, each edit's counts of OLD and NEW before and after, the
-# diff, the command, its exit status, its last 40 lines, the restore and the verdict.
-# COMMAND's full output is beside it, at RECEIPT.log. Keep RECEIPT where Git ignores it, such
-# as the main checkout's `local/verification/issue-<N>/`: an untracked receipt inside the
-# checkout reads as a change the restore left.
+# COMMAND first runs on the unbroken code and must pass there: a check that already fails
+# shows nothing. A `sh -c` or `bash -c` script that pipes without `pipefail` is refused,
+# since its status would be its last command's. An edit applies only when no OLD is left
+# after it: a NEW that holds OLD, or one that makes a new OLD where it joins the text around
+# it, is refused.
 #
-# A caught breakage also names the first panic in that log. A Rust test normally stops there,
-# so the breakage shows nothing about the test's later assertions; check that it is not a
-# panic the test expects or catches. With no panic, look at the log: the broken code may not
-# have compiled.
+# The receipt, written once every edit has applied, records the revision, each edit's
+# counts of OLD and NEW before and after with the lines it landed on and both texts, the
+# command, its exit status, its last 40 lines, the restore and the verdict. COMMAND's full
+# output is beside it, at RECEIPT.log, and that of the run on the unbroken code at
+# RECEIPT.first.log. Keep RECEIPT where Git ignores it, such as the main checkout's
+# `local/verification/issue-<N>/`: an untracked receipt inside the checkout reads as a
+# change the command left.
+#
+# A caught breakage also names the tests the log marks as failed and the first panic in it.
+# A Rust test normally stops there, so the breakage shows nothing about the test's later
+# assertions; check that it is not a panic the test expects or catches. With neither, look
+# at the log: the broken code may not have compiled.
 #
 # Exit 0 when COMMAND fails under the breakage (the check catches it) and 1 when it passes
 # (the check misses it). Exit 2 on usage; an existing receipt; no Git checkout; a dirty
-# checkout; a symlinked or untracked FILE; an edit that does not apply or leaves OLD; COMMAND
-# exiting 126 or 127 (it could not run); or a restore that leaves the checkout changed, which
-# it names. Every other exit 2 leaves the checkout as the run found it. A refusal before
-# COMMAND runs writes no receipt. An interrupt or TERM restores the checkout, without checking
-# the restore, and exits 130 or 143; during COMMAND it leaves a receipt with no exit, restore
-# or verdict lines.
+# checkout; a symlinked or untracked FILE; an edit that does not apply or leaves OLD;
+# COMMAND failing on the unbroken code, piping without pipefail, or exiting 126 or 127
+# under the breakage (it could not run); a file that was not restored; a change left in
+# the checkout, which the receipt names; and a `cuba-dev` that does not build. A refusal
+# before the breakage is planted writes no receipt. An interrupt or TERM restores the files
+# and exits 130, leaving a receipt without a verdict of caught or missed.
+#
+# Each file's bytes come back from a copy `plant-fault` keeps while COMMAND runs, with a
+# modification time later than that run, so Cargo does not reuse the broken build.
+#
+# `cuba-dev` builds, when it must, into the target `scripts/heavy` would choose, outside
+# the heavy lock: COMMAND's own `scripts/heavy` takes that.
 #
 # #666's retrospective: hand-chained probes left one mutant's before-counts out of the
 # handoff, and the reviewer could check them only against the handoff's word.
@@ -66,102 +83,51 @@ shift
 [[ ! -e $receipt ]] || die "the receipt $receipt exists; name a new one"
 git rev-parse --show-toplevel > /dev/null 2>&1 || die "not in a Git checkout"
 [[ -z $(git status --porcelain) ]] || die "the checkout has changes; commit before breaking anything"
-for file in "${files[@]}"; do
-  [[ ! -L $file ]] || die "$file is a symlink; name the file it links to"
-  git ls-files --error-unmatch -- "$file" > /dev/null 2>&1 || die "$file is not tracked, so the restore cannot undo it"
-done
-replace=$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")/replace
-revision=$(git rev-parse HEAD)
-
-restore() {
-  git checkout HEAD -- "${files[@]}"
-}
-# Undo the breakage on every way out, an interrupt included; a refusal verifies it below.
-trap restore EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
-refuse() {
-  restore
-  [[ -z $(git status --porcelain) ]] || die "$1; the restore left the checkout changed: $(git status --porcelain)"
-  die "$1; the checkout is restored"
-}
-
-edits=
+edits=()
 n=${#files[@]}
 for ((i = 0; i < n; i++)); do
+  file=${files[i]}
+  [[ ! -L $file ]] || die "$file is a symlink; name the file it links to"
+  git ls-files --error-unmatch -- "$file" > /dev/null 2>&1 || die "$file is not tracked, so a change to it would not show"
   if ((n == 1)); then
     oldvar=OLD newvar=NEW
   else
     oldvar=OLD_$((i + 1)) newvar=NEW_$((i + 1))
   fi
-  [[ -n ${!oldvar+set} && -n ${!newvar+set} ]] || refuse "set $oldvar and $newvar for edit $((i + 1))"
-  old=${!oldvar}
-  new=${!newvar}
-  [[ $new != *"$old"* ]] || refuse "edit $((i + 1)): NEW holds OLD, so OLD's count cannot show the edit applied"
-  counted=$(OLD=$old NEW=$new "$replace" "${files[i]}" "${counts[i]}" 2>&1) ||
-    refuse "edit $((i + 1)) did not apply: ${counted#replace: }"
-  [[ $counted =~ OLD\ [0-9]+\ -\>\ ([0-9]+), ]] || refuse "edit $((i + 1)): unreadable counts: $counted"
-  ((BASH_REMATCH[1] == 0)) || refuse "edit $((i + 1)) left OLD in the file: ${counted#replace: }"
-  edits+="edit $((i + 1)): ${counted#replace: }"$'\n'
+  [[ -n ${!oldvar+set} && -n ${!newvar+set} ]] || die "set $oldvar and $newvar for edit $((i + 1))"
+  edits+=(--edit-times "$file" "${counts[i]}" "${!oldvar}" "${!newvar}")
 done
 
-mkdir -p -- "$(dirname -- "$receipt")"
-receipt=$(realpath -m -- "$receipt")
-{
-  printf 'breakage receipt\n'
-  printf 'revision: %s\n' "$revision"
-  printf 'checkout: %s\n' "$(git rev-parse --show-toplevel)"
-  printf 'started: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  printf '%s' "$edits"
-  printf 'diff:\n'
-  git diff --no-color
-  printf 'command:'
-  printf ' %q' "$@"
-  printf '\n'
-} > "$receipt"
+# This script's own checkout holds `cuba-dev`, wherever the probe runs. Its target is the
+# one `scripts/heavy` chooses there: a set CARGO_TARGET_DIR, else a worktree's
+# `<main checkout>/local/target-<branch>`, else Cargo's default.
+home=$(dirname -- "$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")")
+target=${CARGO_TARGET_DIR:-}
+if [[ -z $target ]]; then
+  main=$(dirname -- "$(git -C "$home" rev-parse --path-format=absolute --git-common-dir)")
+  branch=$(git -C "$home" branch --show-current)
+  if [[ $home != "$main" && -n $branch ]]; then
+    target=$main/local/target-${branch//\//-}
+  else
+    target=$home/target
+  fi
+fi
+CARGO_TARGET_DIR=$target cargo build --locked --quiet --manifest-path "$home/Cargo.toml" -p cuba-dev ||
+  die "cuba-dev did not build, so nothing was broken"
 
 status=0
-"$@" > "$receipt.log" 2>&1 || status=$?
+"$target/debug/cuba-dev" plant-fault --receipt "$receipt" "${edits[@]}" -- "$@" || status=$?
 
-restore
-trap - EXIT INT TERM
+# `plant-fault` restored the files it changed. A change that is still here is the
+# command's own, and with it the probe shows nothing.
 left=$(git status --porcelain)
-{
-  printf 'exit: %d\n' "$status"
-  printf 'last 40 lines of %s:\n' "$receipt.log"
-  tail -n 40 -- "$receipt.log"
-  if [[ -z $left ]]; then
-    printf 'restore: clean at %s\n' "$(git rev-parse HEAD)"
-  else
-    printf 'restore: the checkout still differs:\n%s\n' "$left"
-  fi
-} >> "$receipt"
-
-if [[ -n $left ]]; then
-  printf 'verdict: none (the restore left changes)\n' >> "$receipt"
-  die "the restore left changes; see $receipt"
+[[ -n $left ]] || exit "$status"
+[[ -e $receipt ]] || die "the command left changes in the checkout, and nothing was broken: $left"
+# `plant-fault` ends its receipt with its verdict, which this one replaces.
+last=$(tail -n 1 -- "$receipt")
+if [[ $last == 'verdict: '* ]]; then
+  kept=$(head -n -1 -- "$receipt")
+  printf '%s\nset aside: %s\n' "$kept" "$last" > "$receipt"
 fi
-if ((status == 126 || status == 127)); then
-  printf 'verdict: none (the command could not run: exit %d)\n' "$status" >> "$receipt"
-  die "the command could not run (exit $status); see $receipt"
-fi
-if ((status == 0)); then
-  printf 'verdict: missed (the command passed under the breakage)\n' >> "$receipt"
-  printf '%s: MISSED: the command passed under the breakage; receipt %s\n' "$me" "$receipt" >&2
-  exit 1
-fi
-first=$(awk '{ sub(/\r$/, "") }
-/panicked at [^ ]+:[0-9]+:[0-9]+:$/ {
-  sub(/.*panicked at /, "")
-  place = $0
-  if ((getline message) > 0) place = place " " message
-  sub(/\r$/, "", place)
-  print place
-  exit
-}' "$receipt.log")
-first="first panic: ${first:-none in the log}"
-first=${first:0:300}
-printf '%s\nverdict: caught (the command exited %d under the breakage)\n' "$first" "$status" >> "$receipt"
-printf '%s: caught: the command exited %d under the breakage; receipt %s\n' "$me" "$status" "$receipt" >&2
-printf '%s\n' "$first" >&2
+printf 'restore: the checkout still differs:\n%s\nverdict: none (the restore left changes)\n' "$left" >> "$receipt"
+die "the command left changes in the checkout; see $receipt"

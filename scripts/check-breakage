@@ -2,12 +2,17 @@
 # Drive scripts/breakage over a scratch Git repository. A caught breakage exits 0 and a missed
 # one 1, each with its edit's counts in the receipt and a clean checkout after. A caught one
 # names the log's first panic, or says the log has none. Two edits
-# read OLD_1/NEW_1 and OLD_2/NEW_2. Refusals before the command runs exit 2 and leave the
-# checkout as they found it: a dirty checkout (its change untouched, no receipt), an
+# read OLD_1/NEW_1 and OLD_2/NEW_2. Refusals before the breakage is planted exit 2 and leave
+# the checkout as they found it: a dirty checkout (its change untouched, no receipt), an
 # existing receipt, and, each clean with no receipt, a symlinked or untracked FILE, a NEW
-# that holds OLD, an edit that leaves OLD, and an edit that does not apply after one that
-# did. A command that could not run (127) and a command that leaves a
-# change exit 2 with a receipt that has no verdict of caught or missed.
+# that holds OLD, an edit that leaves OLD, an edit that does not apply after one that
+# did, a command that fails on the unbroken code, a command that is not there, and a shell
+# script that pipes without pipefail. A command that could not run under the breakage (127)
+# and a command that leaves a change exit 2 with a receipt that has no verdict of caught or
+# missed.
+#
+# The probe is unfolded-tabletop's `plant-fault` (`cuba-dev plant-fault`), whose own tests
+# are in that repository; these cases hold what scripts/breakage makes of it.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 breakage=$PWD/scripts/breakage
@@ -73,7 +78,7 @@ later
 LOG
 status=0
 OLD='current_card' NEW='x' "$breakage" "$out/panicked" code.rs 1 -- \
-  bash -c 'cat "$1"; exit 101' _ "$out/panics" 2> "$out/panicked.err" || status=$?
+  bash -c 'grep -q current_card code.rs && exit 0; cat "$1"; exit 101' _ "$out/panics" 2> "$out/panicked.err" || status=$?
 [[ $status -eq 0 ]] || fail "a breakage caught by a panic exited $status, not 0"
 clean "a breakage caught by a panic"
 named='first panic: src/first.rs:516:5: assertion `left == right` failed: the click step'
@@ -87,7 +92,7 @@ long=$(printf 'x%.0s' {1..400})
 printf "thread 'long' (1) panicked at src/long.rs:1:2:\r\n%s\r\n" "$long" > "$out/long.txt"
 status=0
 OLD='current_card' NEW='x' "$breakage" "$out/long" code.rs 1 -- \
-  bash -c 'cat "$1"; exit 101' _ "$out/long.txt" 2> "$out/long.err" || status=$?
+  bash -c 'grep -q current_card code.rs && exit 0; cat "$1"; exit 101' _ "$out/long.txt" 2> "$out/long.err" || status=$?
 [[ $status -eq 0 ]] || fail "a breakage with a long panic exited $status, not 0"
 clean "a breakage with a long panic"
 line=$(grep '^first panic: src/long.rs:1:2: x' "$out/long.err") || fail "a panic with carriage returns is not named"
@@ -118,6 +123,10 @@ OLD='ab' NEW='a' refused rejoins join.rs 1 -- true
 OLD_1='if self.current_card == 17 {' NEW_1='if true {' OLD_2='absent' NEW_2='x' \
   refused absent code.rs 1 test.rs 1 -- true
 OLD='current_card' NEW='x' refused symlink link.rs 1 -- true
+# The command must pass on the unbroken code, be there to run, and not hide its status.
+OLD='current_card' NEW='x' refused fails code.rs 1 -- false
+OLD='current_card' NEW='x' refused absent-command code.rs 1 -- ./no-such-command
+OLD='current_card' NEW='x' refused pipes code.rs 1 -- bash -c 'grep -q current_card code.rs | tail -1'
 OLD='untracked' NEW='x' refused untracked loose.rs 1 -- true
 : > "$out/existing"
 status=0
@@ -135,17 +144,20 @@ git checkout -q HEAD -- code.rs
 
 # Refusals after the command runs keep a receipt without a caught or missed verdict.
 status=0
-OLD='current_card' NEW='x' "$breakage" "$out/missing" code.rs 1 -- ./no-such-command 2> /dev/null || status=$?
+OLD='current_card' NEW='x' "$breakage" "$out/missing" code.rs 1 -- \
+  bash -c 'grep -q current_card code.rs || exec ./no-such-command' 2> /dev/null || status=$?
 [[ $status -eq 2 ]] || fail "a command that could not run exited $status, not 2"
 clean "a command that could not run"
 grep -q '^verdict: none (the command could not run: exit 127)' "$out/missing" || fail "the receipt lacks the could-not-run verdict"
+! grep -q -e '^verdict: caught' -e '^verdict: missed' "$out/missing" || fail "the receipt of a command that could not run keeps a verdict of caught or missed"
 
 status=0
 OLD='current_card' NEW='x' "$breakage" "$out/leaves" code.rs 1 -- touch made.rs 2> /dev/null || status=$?
 [[ $status -eq 2 ]] || fail "a command that leaves a change exited $status, not 2"
 grep -q '^restore: the checkout still differs' "$out/leaves" || fail "the receipt lacks the change the restore left"
 grep -q '^verdict: none (the restore left changes)' "$out/leaves" || fail "the receipt lacks the restore verdict"
+! grep -q -e '^verdict: caught' -e '^verdict: missed' "$out/leaves" || fail "the receipt of a left change keeps a verdict of caught or missed"
 rm -f made.rs
 clean "removing the left change"
 
-printf 'scripts/breakage: caught, first panic, missed, two edits, refusals, restores and receipts checked\n'
+printf 'scripts/breakage: caught, first panic, missed, two edits, refusals, the first run, restores and receipts checked\n'
