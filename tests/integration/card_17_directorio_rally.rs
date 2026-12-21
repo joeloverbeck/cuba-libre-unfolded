@@ -13,33 +13,18 @@
 //!   Operation, and the Event too after an Operation with a Special Activity; after the
 //!   1st Eligible's Event, an Operation. R 2.3.5: a Limited Operation is in just one
 //!   space. R 2.3.7: an executed Operation or Event leaves its faction Ineligible.
-use super::session::act;
+use super::session::{act, refused_action};
 use cuba_libre_unfolded::{
     CardActionKind, EligibilityReason, Faction, Kind, Observation, Operation, SequenceBox, State,
     reports::Action, save::Session,
 };
 use std::{fs, path::Path};
-use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
 const CAMAGUEY: &str = "camaguey-province";
 const MATANZAS: &str = "matanzas";
 const LIMITED: &str = "directorio:limited-operation";
-
-fn refuse(session: &mut Session, path: &Path, faction: Faction, revision: u64, action: &str) {
-    let before = session.observe();
-    let bytes = fs::read(path).unwrap();
-    let previous = fs::read(previous_path(path)).ok();
-    let refused = session.submit(faction, revision, &format!("{revision}:{action}"));
-    assert!(
-        refused.is_err(),
-        "{faction:?} `{action}` at {revision} must be refused"
-    );
-    assert_eq!(session.observe(), before);
-    assert_eq!(fs::read(path).unwrap(), bytes);
-    assert_eq!(fs::read(previous_path(path)).ok(), previous);
-}
 
 fn refusal(session: &mut Session, action: &str) -> String {
     let view = session.observe();
@@ -165,9 +150,9 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
             .explanation
             .contains("one final destination")
     );
-    refuse(&mut session, &path, M26, menu.revision, LIMITED);
-    refuse(&mut session, &path, Directorio, menu.revision - 1, LIMITED);
-    refuse(
+    refused_action(&mut session, &path, M26, menu.revision, LIMITED);
+    refused_action(&mut session, &path, Directorio, menu.revision - 1, LIMITED);
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -196,7 +181,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
             .explanation
             .contains("Pay for one space on the map before finishing Limited Rally")
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -249,7 +234,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
         second.contains("Limited Rally pays in just one space"),
         "{second}"
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -307,7 +292,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
         .unwrap();
     assert_eq!(directorio.reason, EligibilityReason::ExecutedRally);
     assert_eq!(settled.operation, "Card 17 ended: Eligibility adjusted");
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -371,7 +356,7 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
         offered(&one, &place(MATANZAS, 1)),
         "a Rally, not a Limited Rally, takes more spaces"
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -406,7 +391,7 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
     assert_eq!(next.options, ["Pass", "Limited Operation"]);
     assert!(offered(&handoff, "government:pass"));
     assert!(!offered(&handoff, "event:shaded"));
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -449,7 +434,7 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
         finish.explanation
     );
     assert_eq!(finish.remedies, ["Pay for one Rally space"]);
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -494,7 +479,7 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
         choice(&open, "paid-rally:finish").remedies,
         ["Pay for one Rally space"]
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Directorio,
@@ -532,7 +517,7 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
         .find(|r| r.faction == Directorio)
         .unwrap();
     assert!(!directorio.eligible);
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Government,

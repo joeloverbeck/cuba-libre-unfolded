@@ -13,7 +13,7 @@
 //!   Activity, 2nd Eligible may Pass, take a Limited Operation, or take the Event.
 //! - R 2.3.7: After all Eligible factions Pass (or after both acting factions
 //!   finish), adjust Eligibility once for Pact of Caracas (card 18).
-use super::session::act;
+use super::session::{act, refused};
 use cuba_libre_unfolded::{
     CardEndEligibility, EligibilityReason, EventStatus, Faction, Game, Role, SequenceBox,
     faction_seats::{Host, SeatState, Table},
@@ -33,23 +33,6 @@ const CARD_17_ORDER: [Faction; 4] = [M26, Directorio, Government, Syndicate];
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))
-}
-
-fn assert_refused_without_mutation(
-    session: &mut Session,
-    path: &Path,
-    owner: Faction,
-    revision: u64,
-    choice: &str,
-) {
-    let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
-    assert!(
-        session.submit(owner, revision, choice).is_err(),
-        "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
-    );
-    assert_eq!(session.game().observe(), before);
-    assert_eq!(std::fs::read(path).unwrap(), bytes);
 }
 
 /// AC 1 & AC 2: From the ordinary opening, 26July, Directorio, Government and
@@ -149,9 +132,9 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
     let reopened = reopen(&path);
     assert_eq!(reopened.game().observe(), after_m26);
     // Refusals: wrong seat, stale revision, repeated Pass.
-    assert_refused_without_mutation(&mut session, &path, M26, 1, "1:directorio:pass");
-    assert_refused_without_mutation(&mut session, &path, Directorio, 0, "0:directorio:pass");
-    assert_refused_without_mutation(&mut session, &path, M26, 1, "1:pass");
+    refused(&mut session, &path, M26, 1, "1:directorio:pass");
+    refused(&mut session, &path, Directorio, 0, "0:directorio:pass");
+    refused(&mut session, &path, M26, 1, "1:pass");
 
     // 2. Directorio Passes: 5 -> 6, Government becomes 1st Eligible.
     act(&mut session, "directorio:pass");
@@ -194,8 +177,8 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         ]
     );
     assert_eq!(reopen(&path).game().observe(), after_dr);
-    assert_refused_without_mutation(&mut session, &path, Directorio, 2, "2:directorio:pass");
-    assert_refused_without_mutation(&mut session, &path, Directorio, 2, "2:government:pass");
+    refused(&mut session, &path, Directorio, 2, "2:directorio:pass");
+    refused(&mut session, &path, Directorio, 2, "2:government:pass");
 
     // 3. Government Passes: 6 -> 9 (+3), Syndicate becomes 1st Eligible (last Eligible).
     act(&mut session, "government:pass");
@@ -282,8 +265,8 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
         ])
     );
     // Refusals at settlement: repeated and stale Passes leave state intact.
-    assert_refused_without_mutation(&mut session, &path, Syndicate, 4, "4:syndicate:pass");
-    assert_refused_without_mutation(&mut session, &path, Syndicate, 3, "3:syndicate:pass");
+    refused(&mut session, &path, Syndicate, 4, "4:syndicate:pass");
+    refused(&mut session, &path, Syndicate, 3, "3:syndicate:pass");
 
     // Reopen at settlement: exact replay preserves resources, 4 reasons, and history.
     let reopened = reopen(&path);
@@ -546,14 +529,14 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
                 .any(|c| c.action().starts_with("event:"))
         );
         let rev = view.revision;
-        assert_refused_without_mutation(
+        refused(
             &mut op_only,
             &op_only_path,
             expected_owner,
             rev,
             &format!("{rev}:event:shaded"),
         );
-        assert_refused_without_mutation(
+        refused(
             &mut op_only,
             &op_only_path,
             expected_owner,

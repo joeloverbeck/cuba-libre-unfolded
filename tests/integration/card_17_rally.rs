@@ -14,32 +14,15 @@
 //! - R 2.3.4: after the 1st Eligible's Operation Only, the 2nd Eligible may Pass or
 //!   take a Limited Operation, not the Event. R 2.3.7: an executed Operation leaves
 //!   26July Ineligible; Passing factions stay Eligible.
-use super::session::act;
+use super::session::{act, refused_action};
 use cuba_libre_unfolded::{
     CardActionKind, EligibilityReason, Faction, Kind, Observation, Operation, SequenceBox, State,
     Terrain, reports::Action, save::Session,
 };
-use std::{fs, path::Path};
-use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
 const SIERRA: &str = "sierra-maestra";
-
-fn refuse(session: &mut Session, path: &Path, faction: Faction, revision: u64, action: &str) {
-    let before = session.observe();
-    let bytes = fs::read(path).unwrap();
-    let previous = fs::read(previous_path(path)).ok();
-    assert!(
-        session
-            .submit(faction, revision, &format!("{revision}:{action}"))
-            .is_err(),
-        "{faction:?} `{action}` at {revision} must be refused"
-    );
-    assert_eq!(session.observe(), before);
-    assert_eq!(fs::read(path).unwrap(), bytes);
-    assert_eq!(fs::read(previous_path(path)).ok(), previous);
-}
 
 fn choice<'a>(view: &'a Observation, action: &str) -> &'a cuba_libre_unfolded::Choice {
     view.choices
@@ -162,7 +145,7 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
         ["Request a Resource transfer"]
     );
     assert!(!open.choices.iter().any(|c| c.action() == sierra(5)));
-    refuse(&mut session, &path, M26, open.revision, &sierra(4));
+    refused_action(&mut session, &path, M26, open.revision, &sierra(4));
 
     // A pending request moves nothing, survives a reopen, and going back withdraws it.
     act(&mut session, "transfer");
@@ -170,8 +153,8 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     let requested = session.observe();
     assert_eq!(requested.owner, Syndicate);
     assert_eq!(requested.resources, opening.resources);
-    refuse(&mut session, &path, M26, requested.revision, "authorize:1");
-    refuse(
+    refused_action(&mut session, &path, M26, requested.revision, "authorize:1");
+    refused_action(
         &mut session,
         &path,
         Syndicate,
@@ -213,7 +196,7 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert_eq!(available_guerrillas(&paid, M26), 8);
     assert_eq!(underground_in(&paid, SIERRA, M26), before + 4);
     assert_eq!(reason(&paid, SIERRA), "Rally paid here (R 3.1).");
-    refuse(&mut session, &path, M26, paid.revision, &sierra(1));
+    refused_action(&mut session, &path, M26, paid.revision, &sierra(1));
     assert!(
         paid.choices
             .iter()
@@ -262,14 +245,14 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert_eq!(report.action, Action::PaidRally);
     assert_eq!(report.recorded, Some("Operation Only"));
     assert!(report.complete);
-    refuse(
+    refused_action(
         &mut session,
         &path,
         M26,
         handoff.revision,
         "paid-rally:finish",
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         M26,
@@ -523,7 +506,7 @@ fn place_zero_flip_zero_and_the_santiago_base_exchange_each_pay_for_one_space() 
             .all(|c| !c.supported),
         "Sierra Maestra was paid once"
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         M26,

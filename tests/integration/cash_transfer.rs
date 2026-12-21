@@ -4,7 +4,7 @@
 //! in Havana, then Syndicate returning that Guerrilla (review W1's route); and the
 //! two-Directorio mix, where both Syndicate Guerrillas stay (review 3's S1).
 use super::persistence::{SPLIT, TWO_DIRECTORIO, havana_tie, holder_route};
-use super::session::act;
+use super::session::{act, refused_action};
 use cuba_libre_unfolded::{Faction, HeldCash, Kind, Observation, save::Session};
 use std::path::Path;
 
@@ -26,25 +26,6 @@ fn held(view: &Observation) -> Vec<(String, Faction, Kind, u8)> {
         .into_iter()
         .map(|h| (h.space, h.owner, h.kind, h.cash))
         .collect()
-}
-
-/// Refuses `action` as `owner` at `revision` and checks that neither the match nor
-/// its save changed.
-fn refused(
-    session: &mut Session,
-    path: &Path,
-    owner: Faction,
-    revision: u64,
-    action: &str,
-) -> String {
-    let (view, saved) = (session.observe(), std::fs::read(path).unwrap());
-    let reason = session
-        .submit(owner, revision, &format!("{revision}:{action}"))
-        .unwrap_err()
-        .to_string();
-    assert_eq!(session.observe(), view, "{action}");
-    assert_eq!(std::fs::read(path).unwrap(), saved, "{action}");
-    reason
 }
 
 #[test]
@@ -80,10 +61,10 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
     // nothing, in the match or its save.
     let at = before.revision;
     let to_directorio = format!("{HOLDER}:cash:directorio:underground");
-    assert!(refused(&mut session, &path, Syndicate, at, HOLDER).contains("R 4.5.2"));
-    refused(&mut session, &path, Government, at, &to_directorio);
-    refused(&mut session, &path, Syndicate, at - 1, &to_directorio);
-    refused(
+    assert!(refused_action(&mut session, &path, Syndicate, at, HOLDER).contains("R 4.5.2"));
+    refused_action(&mut session, &path, Government, at, &to_directorio);
+    refused_action(&mut session, &path, Syndicate, at - 1, &to_directorio);
+    refused_action(
         &mut session,
         &path,
         Syndicate,

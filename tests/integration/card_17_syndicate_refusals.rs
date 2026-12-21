@@ -6,12 +6,11 @@
 //! policy, #563). The prepared opening has all 6 Syndicate Guerrillas Available, and the
 //! table in #557's Agent Brief goes through every source of one before Syndicate's only
 //! card-17 action.
-use super::session::act;
+use super::session::{act, refused_action};
 use crate::explore::{all_explored, parallel_chunks};
 use crate::routes::{CARD_18_ASSAULT, CARDS_17_TO_22};
 use cuba_libre_unfolded::{Choice, Faction, Kind, Observation, State, save::Session};
 use std::{collections::BTreeSet, path::Path};
-use unfolded_record_replacement::previous_path;
 
 use Faction::Syndicate;
 
@@ -48,21 +47,8 @@ fn sentences(parts: &[&str]) -> String {
 }
 
 fn refuse(session: &mut Session, path: &Path, action: &str) {
-    let before = session.game().observe();
-    let saved = || {
-        (
-            std::fs::read(path).unwrap(),
-            std::fs::read(previous_path(path)).unwrap(),
-        )
-    };
-    let records = saved();
-    let id = format!("{}:{action}", before.revision);
-    assert!(
-        session.submit(Syndicate, before.revision, &id).is_err(),
-        "{action}"
-    );
-    assert_eq!(session.game().observe(), before, "{action}");
-    assert_eq!(saved(), records, "{action}");
+    let revision = session.observe().revision;
+    refused_action(session, path, Syndicate, revision, action);
 }
 
 /// Syndicate as 1st Eligible after three Passes; as 2nd Eligible after 26July's Event with

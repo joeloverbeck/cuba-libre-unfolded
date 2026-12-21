@@ -1,5 +1,7 @@
-//! Successful decisions in save-backed integration tests.
+//! Successful and refused decisions in save-backed integration tests.
 use cuba_libre_unfolded::{Choice, Faction, save::Session};
+use std::{fs, io::ErrorKind, path::Path};
+use unfolded_record_replacement::previous_path;
 
 /// A submitted decision, as the session received it.
 pub(super) struct Submitted {
@@ -44,6 +46,86 @@ pub(super) fn try_act(session: &mut Session, action: &str) -> Result<Submitted, 
         revision: view.revision,
         id,
     })
+}
+
+/// Submits the choice `id` as `owner` at `revision`, expects a refusal and returns it.
+/// Fails unless the observation, the save at `path` and its `.previous` record are the
+/// same afterwards. `id` is the full choice id, revision included: some callers submit
+/// one from another revision.
+#[track_caller]
+pub(super) fn refused(
+    session: &mut Session,
+    path: &Path,
+    owner: Faction,
+    revision: u64,
+    id: &str,
+) -> String {
+    let at = format!("choice `{id}` as {owner:?} at rev {revision}");
+    let view = session.observe();
+    let save = fs::read(path).unwrap();
+    let previous = previous_record(path);
+    let refusal = match session.submit(owner, revision, id) {
+        Ok(()) => panic!("{at} was accepted, not refused"),
+        Err(refusal) => refusal.to_string(),
+    };
+    assert_eq!(session.observe(), view, "{at} changed the observation");
+    assert!(fs::read(path).unwrap() == save, "{at} changed the save");
+    let after = previous_record(path);
+    assert!(
+        after.is_some() == previous.is_some(),
+        "{at} made or removed the .previous record"
+    );
+    assert!(after == previous, "{at} changed the .previous record");
+    refusal
+}
+
+/// [`refused`] for `action` at the revision it is submitted for.
+#[track_caller]
+pub(super) fn refused_action(
+    session: &mut Session,
+    path: &Path,
+    owner: Faction,
+    revision: u64,
+    action: &str,
+) -> String {
+    refused(
+        session,
+        path,
+        owner,
+        revision,
+        &format!("{revision}:{action}"),
+    )
+}
+
+/// The bytes of the save's `.previous` record, or `None` while there is none.
+#[track_caller]
+fn previous_record(path: &Path) -> Option<Vec<u8>> {
+    match fs::read(previous_path(path)) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => panic!("the .previous record cannot be read: {error}"),
+    }
+}
+
+/// A refusal before the first decision, when the save has no `.previous` record yet, and
+/// one after the first decision has made it.
+#[test]
+fn refusals_leave_the_match_and_its_records_with_and_without_a_previous_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("task.json");
+    let mut session = Session::open(&path, None).unwrap();
+    assert!(!previous_path(&path).exists());
+    let wrong_seat = refused(&mut session, &path, Faction::Government, 0, "0:terror");
+    assert!(!wrong_seat.is_empty());
+    assert!(!previous_path(&path).exists());
+
+    act(&mut session, "terror");
+    assert!(previous_path(&path).exists());
+    let stale = refused(&mut session, &path, Faction::M26, 0, "0:transfer");
+    assert_eq!(
+        stale,
+        refused_action(&mut session, &path, Faction::M26, 0, "transfer")
+    );
 }
 
 #[test]

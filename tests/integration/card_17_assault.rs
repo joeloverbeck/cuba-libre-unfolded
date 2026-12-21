@@ -17,13 +17,12 @@
 //! - R 2.3.4: after the 1st Eligible's Operation Only the 2nd Eligible may Pass or take
 //!   a Limited Operation, one space with no Special Activity (R 2.3.5); after its Event,
 //!   an Operation. R 2.3.7: an executing faction becomes Ineligible.
-use super::session::act;
+use super::session::{act, refused};
 use cuba_libre_unfolded::{
     CardEndEligibility, Choice, EligibilityReason, Faction, Kind, Observation, SequenceBox, State,
     reports::Action, save::Session,
 };
 use std::path::Path;
-use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -33,21 +32,6 @@ fn ids(view: &Observation) -> Vec<String> {
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))
-}
-
-/// Submits `choice` as `owner` at `revision` and checks it is refused with the match,
-/// its observation, its save and the save's previous record unchanged.
-fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, choice: &str) {
-    let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
-    let previous = std::fs::read(previous_path(path)).ok();
-    assert!(
-        session.submit(owner, revision, choice).is_err(),
-        "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
-    );
-    assert_eq!(session.game().observe(), before);
-    assert_eq!(std::fs::read(path).unwrap(), bytes);
-    assert_eq!(std::fs::read(previous_path(path)).ok(), previous);
 }
 
 /// The open Assault's empty Finish: offered, refused while no space is executed, and

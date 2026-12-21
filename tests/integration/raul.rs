@@ -2,7 +2,7 @@ use super::{
     fangio_pass::{SessionTable, advance_to_fangio},
     fangio_rally::{open_card_21_with_government_cash, two_casino_no_cash_shaded_handoff},
     routes::HAVANA_TIE_DECISIONS,
-    session::act,
+    session::{act, refused_action},
 };
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, EventStatus, Faction, Game, HeldCash, Kind, LastingEffect,
@@ -121,7 +121,7 @@ fn raul_cash_rally_recruits_four_and_reopens_before_declining_launder() {
                 .iter()
                 .any(|c| c.action() == "cash-transfer" && !c.supported)
         );
-        refuse(
+        refused_action(
             &mut session,
             &path,
             Faction::M26,
@@ -199,7 +199,7 @@ fn raul_cash_rally_recruits_four_and_reopens_before_declining_launder() {
                 .iter()
                 .any(|choice| choice.action() == action && !choice.supported)
         );
-        refuse(&mut session, &path, Faction::M26, pending.revision, action);
+        refused_action(&mut session, &path, Faction::M26, pending.revision, action);
     }
     act(&mut session, "paid-rally:decline-launder");
     let handoff = session.observe();
@@ -299,7 +299,7 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
         .unwrap();
     assert!(!unaffordable.supported);
     assert!(unaffordable.explanation.contains("Needs 1 26July Resource"));
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -311,7 +311,7 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
     }
     let requested = session.observe();
     assert_eq!(requested.owner, Faction::Government);
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -354,14 +354,14 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
         );
     }
     assert!(!open.choices.iter().any(|c| c.action() == recruit(5)));
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::Directorio,
         open.revision,
         &recruit(4),
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -373,14 +373,14 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
     act(&mut session, &recruit(4));
     let paid = session.observe();
     assert_eq!(paid.resources[Faction::M26.index()], 2);
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::M26,
         paid.revision,
         &recruit(4),
     );
-    let incorrect_mix = refuse(
+    let incorrect_mix = refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -392,7 +392,7 @@ fn raul_paid_rally_reopens_and_hands_syndicate_the_limited_decision() {
     act(&mut session, exchange);
     let exchanged = session.observe();
     assert_eq!(exchanged.resources[Faction::M26.index()], 1);
-    let repeated = refuse(
+    let repeated = refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -435,7 +435,7 @@ fn raul_rally_explains_spaces_and_refuses_an_unpaid_finish_or_records_zero_recru
         .find(|c| c.action() == "paid-rally:finish")
         .unwrap();
     assert!(!finish.supported, "{}", finish.explanation);
-    refuse(
+    refused_action(
         &mut zero,
         &finish_path,
         Faction::M26,
@@ -480,7 +480,7 @@ fn raul_rally_explains_spaces_and_refuses_an_unpaid_finish_or_records_zero_recru
             .iter()
             .any(|r| r.space == "sierra-maestra" && r.reason == "Rally paid here (R 3.1).")
     );
-    refuse(&mut rally, &pay_path, Faction::M26, paid.revision, pay_zero);
+    refused_action(&mut rally, &pay_path, Faction::M26, paid.revision, pay_zero);
     act(&mut rally, "paid-rally:matanzas:place:1");
     act(&mut rally, "paid-rally:finish");
     assert_eq!(rally.observe().resources[Faction::M26.index()], 1);
@@ -494,7 +494,7 @@ fn raul_rally_base_removal_recomputes_recruitment() {
     // A removal would commit a Rally that cannot pay for a space, so it waits for the
     // Resource (local policy, #563).
     let unfunded = rally.observe().revision;
-    let why = refuse(&mut rally, &path, Faction::M26, unfunded, "remove");
+    let why = refused_action(&mut rally, &path, Faction::M26, unfunded, "remove");
     assert!(
         why.contains("Rally needs 1 26July Resource for a space"),
         "{why}"
@@ -511,7 +511,7 @@ fn raul_rally_base_removal_recomputes_recruitment() {
         "paid-rally:sierra-maestra:flip:0",
         "paid-rally:sierra-maestra:place:4",
     ] {
-        refuse(&mut rally, &path, Faction::M26, removed.revision, action);
+        refused_action(&mut rally, &path, Faction::M26, removed.revision, action);
     }
     act(&mut rally, "paid-rally:sierra-maestra:place:1");
     assert_eq!(rally.observe().resources[Faction::M26.index()], 0);
@@ -657,7 +657,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
             act(&mut session, "fangio:shift:havana");
         }
         let at = session.observe().revision;
-        refuse(&mut session, &path, Faction::Directorio, at, "advance-card");
+        refused_action(&mut session, &path, Faction::Directorio, at, "advance-card");
         if rally {
             for action in [
                 "directorio:rally",
@@ -676,7 +676,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
         let before_proclamations = session.proclamations().to_vec();
         assert_only_advance(&settled);
         assert_eq!((settled.piles.played, settled.piles.deck), (22, 30));
-        refuse(
+        refused_action(
             &mut session,
             &path,
             Faction::M26,
@@ -723,7 +723,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
             (Faction::M26, opened.revision, "event:unshaded"),
             (Faction::M26, opened.revision, "event:shaded"),
         ] {
-            refuse(&mut session, &path, faction, revision, action);
+            refused_action(&mut session, &path, faction, revision, action);
         }
         act(&mut session, "pass");
         let passed = session.observe();
@@ -749,7 +749,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
             "syndicate:construct",
         ] {
             assert!(passed.choices.iter().any(|c| c.action() == action));
-            refuse(
+            refused_action(
                 &mut session,
                 &path,
                 Faction::Syndicate,
@@ -757,8 +757,8 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
                 action,
             );
         }
-        refuse(&mut session, &path, Faction::M26, opened.revision, "pass");
-        refuse(&mut session, &path, Faction::M26, passed.revision, "pass");
+        refused_action(&mut session, &path, Faction::M26, opened.revision, "pass");
+        refused_action(&mut session, &path, Faction::M26, passed.revision, "pass");
     }
 }
 
@@ -878,7 +878,7 @@ fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_laund
 
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), pending);
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -1249,7 +1249,7 @@ fn paid_rally_seat_interruption_notes_and_absent_rally_refusals() {
         "paid-rally:exchange:cash:1:available",
         "paid-rally:finish",
     ] {
-        refuse(
+        refused_action(
             &mut before_open,
             &before_open_path,
             Faction::M26,
@@ -1270,8 +1270,8 @@ fn paid_rally_seat_interruption_notes_and_absent_rally_refusals() {
         "paid-rally:exchange:cash:1:available",
         "paid-rally:finish",
     ] {
-        refuse(&mut card20, &card20_path, Faction::M26, card20_rev, action);
-        refuse(
+        refused_action(&mut card20, &card20_path, Faction::M26, card20_rev, action);
+        refused_action(
             &mut card20,
             &card20_path,
             Faction::Directorio,
@@ -1279,25 +1279,6 @@ fn paid_rally_seat_interruption_notes_and_absent_rally_refusals() {
             action,
         );
     }
-}
-
-fn refuse(
-    session: &mut Session,
-    path: &Path,
-    faction: Faction,
-    revision: u64,
-    action: &str,
-) -> String {
-    let before = session.observe();
-    let bytes = fs::read(path).unwrap();
-    let previous = fs::read(previous_path(path)).unwrap();
-    let refused = session
-        .submit(faction, revision, &format!("{revision}:{action}"))
-        .unwrap_err();
-    assert_eq!(session.observe(), before);
-    assert_eq!(fs::read(path).unwrap(), bytes);
-    assert_eq!(fs::read(previous_path(path)).unwrap(), previous);
-    refused.to_string()
 }
 
 #[test]
@@ -1595,10 +1576,10 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
             (Faction::Syndicate, before.revision, "syndicate:construct"),
             (Faction::Syndicate, before.revision, "syndicate:rally"),
         ] {
-            refuse(&mut session, &path, faction, rev, action);
+            refused_action(&mut session, &path, faction, rev, action);
         }
         if has_cash {
-            refuse(
+            refused_action(
                 &mut session,
                 &path,
                 Faction::Syndicate,
@@ -1758,7 +1739,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
             (Faction::Government, after.revision, "directorio:pass"),
             (Faction::M26, after.revision, "advance-card"),
         ] {
-            refuse(&mut session, &path, faction, rev, action);
+            refused_action(&mut session, &path, faction, rev, action);
         }
 
         // Same-build reopen restores exact state and reports.
@@ -1904,7 +1885,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
             (Faction::Directorio, after.revision, "directorio:pass"),
             (Faction::M26, after.revision, "advance-card"),
         ] {
-            refuse(&mut session, &path, faction, rev, action);
+            refused_action(&mut session, &path, faction, rev, action);
         }
 
         // Same-build reopen restores exact settled state and reports.
@@ -2242,7 +2223,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
                 "construct:sierra-maestra:place",
             ),
         ] {
-            refuse(&mut session, &path, faction, rev, action);
+            refused_action(&mut session, &path, faction, rev, action);
         }
 
         // Back returns to Syndicate's 2nd Eligible decision without mutation.
@@ -2337,7 +2318,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
 
         // Second payment and Back are refused without mutation.
         for action in ["construct:havana:place", "back-to-choice"] {
-            refuse(
+            refused_action(
                 &mut session,
                 &path,
                 Faction::Syndicate,
@@ -2797,7 +2778,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
         "transfer",
         "remove",
     ] {
-        refuse(
+        refused_action(
             &mut session,
             &path1,
             Faction::Syndicate,
@@ -2806,7 +2787,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
         );
     }
     for wrong in [Faction::Government, Faction::M26, Faction::Directorio] {
-        refuse(
+        refused_action(
             &mut session,
             &path1,
             wrong,
@@ -2814,7 +2795,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
             "construct:decline-launder",
         );
     }
-    refuse(
+    refused_action(
         &mut session,
         &path1,
         Faction::Syndicate,
@@ -2890,14 +2871,14 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
     // Reopen settled result and confirm post-settlement refusals mutate nothing.
     let mut reopened_settled = Session::open(&path1, None).unwrap();
     assert_eq!(reopened_settled.observe(), settled);
-    refuse(
+    refused_action(
         &mut reopened_settled,
         &path1,
         Faction::Syndicate,
         settled.revision,
         "construct:decline-launder",
     );
-    refuse(
+    refused_action(
         &mut reopened_settled,
         &path1,
         Faction::Syndicate,
@@ -2980,7 +2961,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
         "construct:launder:other",
         "cash-transfer",
     ] {
-        refuse(
+        refused_action(
             &mut session2,
             &path2,
             Faction::Syndicate,
@@ -3055,7 +3036,7 @@ fn raul_evid9_voluntary_cash_transfer_and_holder_return_recheck() {
                     "cash-transfer visibility mismatch for {seat:?} at owner {:?}",
                     obs.owner
                 );
-                refuse(session, path, seat, obs.revision, "cash-transfer");
+                refused_action(session, path, seat, obs.revision, "cash-transfer");
             }
         };
 
@@ -3239,7 +3220,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
             .unwrap_or_else(|| panic!("expected {action}"));
         assert!(!choice.supported);
         assert_eq!(choice.remedies, ["Request a Resource transfer"]);
-        refuse(
+        refused_action(
             &mut session,
             &path,
             Faction::Syndicate,
@@ -3247,7 +3228,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
             action,
         );
     }
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::Syndicate,
@@ -3297,7 +3278,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
         "close-casino:pinar-del-rio:open-casino:1",
         "remove:pinar-del-rio:open-casino:1",
     ] {
-        let err = refuse(
+        let err = refused_action(
             &mut session,
             &path,
             Faction::Syndicate,
@@ -3379,14 +3360,14 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     );
 
     // Wrong-seat and stale replies refused without mutation.
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::Syndicate,
         asked.revision,
         "authorize:2",
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::M26,
@@ -3475,14 +3456,14 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     assert_eq!(session.proclamations().len(), 1);
 
     // Wrong-seat refusals while waiting: Directorio cannot withdraw, Syndicate cannot authorize.
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::Directorio,
         waited.revision,
         "back-to-choice",
     );
-    refuse(
+    refused_action(
         &mut session,
         &path,
         Faction::Syndicate,
@@ -3505,7 +3486,7 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     assert_eq!(withdrawn.next, handoff.next);
 
     // Stale giver reply after withdrawal is refused without mutation.
-    let stale_err = refuse(
+    let stale_err = refused_action(
         &mut session,
         &path,
         Faction::Directorio,
@@ -3674,7 +3655,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     // most 2 (must leave 5 for the space it now owes).
     act(&mut session, "transfer");
     let pre_transfer = session.observe();
-    let over_err = refuse(
+    let over_err = refused_action(
         &mut session,
         &path_a,
         Faction::Syndicate,
@@ -3751,7 +3732,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
         "management after payment cannot reopen the paid-space allowance"
     );
     for second_pay in ["construct:las-villas:place", "construct:havana:place"] {
-        let err = refuse(
+        let err = refused_action(
             &mut session,
             &path_a,
             Faction::Syndicate,

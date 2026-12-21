@@ -21,7 +21,7 @@
 //!   directing the Rally; only the giver authorizes any Resource transfer (R 1.5.1).
 //! - Partial execution and handback retain real owners across observations, briefs,
 //!   factual reports and Editions.
-use super::session::act;
+use super::session::{act, refused};
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EventOutcome, EventProgress,
     EventStatus, EventText, Faction, Game, Kind, Rally, SequenceBox, State,
@@ -42,23 +42,6 @@ use Faction::{Directorio, Government, M26, Syndicate};
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))
-}
-
-fn assert_refused_without_mutation(
-    session: &mut Session,
-    path: &Path,
-    owner: Faction,
-    revision: u64,
-    choice: &str,
-) {
-    let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
-    assert!(
-        session.submit(owner, revision, choice).is_err(),
-        "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
-    );
-    assert_eq!(session.game().observe(), before);
-    assert_eq!(std::fs::read(path).unwrap(), bytes);
 }
 
 fn piece_count(
@@ -236,14 +219,14 @@ fn opening_26july_unshaded_places_four_checks_range_zero_and_no_base_and_hands_t
     );
 
     // Out-of-range placement (5) and wrong-seat submission are refused without mutation.
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path_a,
         M26,
         2,
         "2:rally:sierra-maestra:place:5",
     );
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path_a,
         Directorio,
@@ -312,8 +295,8 @@ fn opening_26july_unshaded_places_four_checks_range_zero_and_no_base_and_hands_t
         "no 2nd Event or Limited Operation after 1st Eligible Event: {:?}",
         after_place.choices
     );
-    assert_refused_without_mutation(&mut session, &path_a, Directorio, 3, "3:event:unshaded");
-    assert_refused_without_mutation(&mut session, &path_a, Directorio, 3, "3:event:shaded");
+    refused(&mut session, &path_a, Directorio, 3, "3:event:unshaded");
+    refused(&mut session, &path_a, Directorio, 3, "3:event:shaded");
     assert_eq!(reopen(&path_a).game().observe(), after_place);
 
     // Branch B: deliberate zero placement (`rally:sierra-maestra:place:0`).
@@ -393,7 +376,7 @@ fn opening_26july_unshaded_places_four_checks_range_zero_and_no_base_and_hands_t
     }
     let dr_op = op_only.game().observe();
     assert!(dr_op.choices.iter().all(|c| c.action() != "event:unshaded"));
-    assert_refused_without_mutation(
+    refused(
         &mut op_only,
         &path_d,
         Directorio,
@@ -431,14 +414,14 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
     // Reopen during delegated Rally: exact same ownership and state.
     assert_eq!(reopen(&path1).game().observe(), delegated);
     // Refusals: executor (Directorio) cannot commit beneficiary's Rally; stale rev refused.
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path1,
         Directorio,
         delegated.revision,
         &format!("{}:rally:sierra-maestra:place:4", delegated.revision),
     );
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path1,
         M26,
@@ -751,14 +734,14 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
     assert_eq!(pending_tx.event_executor, Some(Syndicate));
     assert_eq!(reopen(&path_a).game().observe(), pending_tx);
     // Neither executor (Syndicate) nor beneficiary (26July) may authorize Government's Resources!
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path_a,
         Syndicate,
         pending_tx.revision,
         &format!("{}:authorize:2", pending_tx.revision),
     );
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path_a,
         M26,

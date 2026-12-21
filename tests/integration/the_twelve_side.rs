@@ -5,7 +5,7 @@
 use super::persistence::{
     SPLIT, TWO_DIRECTORIO, available_guerrillas, guerrillas_of, havana_tie, open_manifesto,
 };
-use super::session::act;
+use super::session::{act, refused};
 use Faction::{Directorio, Government, M26, Syndicate};
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, Transfer, save::Session};
 use std::path::Path;
@@ -90,17 +90,6 @@ fn every_guerrilla(view: &Observation) -> Vec<(String, Faction, State, u8)> {
             .map(|g| ("available".to_owned(), g.faction, g.state, g.count)),
     );
     all
-}
-
-fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, id: &str) -> String {
-    let (seen, bytes) = (session.observe(), std::fs::read(path).unwrap());
-    let error = session
-        .submit(owner, revision, id)
-        .expect_err(id)
-        .to_string();
-    assert_eq!(session.observe(), seen, "{id}");
-    assert_eq!(std::fs::read(path).unwrap(), bytes, "{id}");
-    error
 }
 
 #[test]
