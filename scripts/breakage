@@ -15,11 +15,14 @@
 # new OLD where it joins the text around it, is refused. The receipt, written once every edit
 # has applied, records the revision, each edit's counts of OLD and NEW before and after, the
 # diff, the command, its exit status, its last 40 lines, the restore and the verdict.
-# COMMAND's full output is beside it, at RECEIPT.log. A caught breakage also names the first
-# panic in that log: a Rust test stops there, so the breakage shows nothing about the test's
-# later assertions. With no panic, look at the log: the broken code may not have compiled. Keep RECEIPT where Git ignores it, such
+# COMMAND's full output is beside it, at RECEIPT.log. Keep RECEIPT where Git ignores it, such
 # as the main checkout's `local/verification/issue-<N>/`: an untracked receipt inside the
 # checkout reads as a change the restore left.
+#
+# A caught breakage also names the first panic in that log. A Rust test normally stops there,
+# so the breakage shows nothing about the test's later assertions; check that it is not a
+# panic the test expects or catches. With no panic, look at the log: the broken code may not
+# have compiled.
 #
 # Exit 0 when COMMAND fails under the breakage (the check catches it) and 1 when it passes
 # (the check misses it). Exit 2 on usage; an existing receipt; no Git checkout; a dirty
@@ -148,10 +151,12 @@ if ((status == 0)); then
   printf '%s: MISSED: the command passed under the breakage; receipt %s\n' "$me" "$receipt" >&2
   exit 1
 fi
-first=$(awk '/panicked at [^ ]+:[0-9]+:[0-9]+:$/ {
+first=$(awk '{ sub(/\r$/, "") }
+/panicked at [^ ]+:[0-9]+:[0-9]+:$/ {
   sub(/.*panicked at /, "")
   place = $0
   if ((getline message) > 0) place = place " " message
+  sub(/\r$/, "", place)
   print place
   exit
 }' "$receipt.log")

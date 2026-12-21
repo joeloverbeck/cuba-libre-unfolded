@@ -80,6 +80,18 @@ named='first panic: src/first.rs:516:5: assertion `left == right` failed: the cl
 for file in panicked panicked.err; do
   [[ $(grep '^first panic: ' "$out/$file") == "$named" ]] || fail "$file does not name the first panic"
 done
+! grep -q 'src/second.rs' "$out/panicked.err" || fail "stderr names a later panic"
+
+# A long message is cut, and a log with carriage returns is read.
+long=$(printf 'x%.0s' {1..400})
+printf "thread 'long' (1) panicked at src/long.rs:1:2:\r\n%s\r\n" "$long" > "$out/long.txt"
+status=0
+OLD='current_card' NEW='x' "$breakage" "$out/long" code.rs 1 -- \
+  bash -c 'cat "$1"; exit 101' _ "$out/long.txt" 2> "$out/long.err" || status=$?
+[[ $status -eq 0 ]] || fail "a breakage with a long panic exited $status, not 0"
+clean "a breakage with a long panic"
+line=$(grep '^first panic: src/long.rs:1:2: x' "$out/long.err") || fail "a panic with carriage returns is not named"
+[[ ${#line} -eq 300 ]] || fail "a long panic is ${#line} characters, not 300"
 
 # Missed: the command passes under the breakage.
 status=0
