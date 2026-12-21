@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Drive scripts/breakage over a scratch Git repository. A caught breakage exits 0 and a missed
-# one 1, each with its edit's counts in the receipt and a clean checkout after. Two edits
+# one 1, each with its edit's counts in the receipt and a clean checkout after. A caught one
+# names the log's first panic, or says the log has none. Two edits
 # read OLD_1/NEW_1 and OLD_2/NEW_2. Refusals before the command runs exit 2 and leave the
 # checkout as they found it: a dirty checkout (its change untouched, no receipt), an
 # existing receipt, and, each clean with no receipt, a symlinked or untracked FILE, a NEW
@@ -58,6 +59,27 @@ grep -q '^exit: 1$' "$out/caught" || fail "the receipt lacks the command's exit"
 grep -q '^verdict: caught' "$out/caught" || fail "the receipt lacks the caught verdict"
 grep -q '^restore: clean' "$out/caught" || fail "the receipt lacks the restore"
 [[ -f $out/caught.log ]] || fail "the command's log is missing"
+grep -q '^first panic: none in the log' "$out/caught" || fail "the receipt does not say the log has no panic"
+
+# Caught by a panic: the first is named with its place and the start of its message, in the
+# receipt and on stderr. A later panic, and a line that only mentions one, are not.
+cat > "$out/panics" <<'LOG'
+test first ... a note that it panicked at some point
+thread 'first' (12) panicked at src/first.rs:516:5:
+assertion `left == right` failed: the click step
+  left: Null
+thread 'second' (13) panicked at src/second.rs:9:1:
+later
+LOG
+status=0
+OLD='current_card' NEW='x' "$breakage" "$out/panicked" code.rs 1 -- \
+  bash -c 'cat "$1"; exit 101' _ "$out/panics" 2> "$out/panicked.err" || status=$?
+[[ $status -eq 0 ]] || fail "a breakage caught by a panic exited $status, not 0"
+clean "a breakage caught by a panic"
+named='first panic: src/first.rs:516:5: assertion `left == right` failed: the click step'
+for file in panicked panicked.err; do
+  [[ $(grep '^first panic: ' "$out/$file") == "$named" ]] || fail "$file does not name the first panic"
+done
 
 # Missed: the command passes under the breakage.
 status=0
@@ -67,6 +89,7 @@ OLD='        if self.current_card == 17 {' NEW='        if true {' \
 clean "a missed breakage"
 grep -q 'edit 1: .*OLD 1 -> 0, NEW 0 -> 1' "$out/missed" || fail "the missed receipt lacks the edit's counts"
 grep -q '^verdict: missed' "$out/missed" || fail "the receipt lacks the missed verdict"
+! grep -q '^first panic: ' "$out/missed" || fail "a missed breakage names a panic"
 
 # Two edits, read in order.
 status=0
@@ -113,4 +136,4 @@ grep -q '^verdict: none (the restore left changes)' "$out/leaves" || fail "the r
 rm -f made.rs
 clean "removing the left change"
 
-printf 'scripts/breakage: caught, missed, two edits, refusals, restores and receipts checked\n'
+printf 'scripts/breakage: caught, first panic, missed, two edits, refusals, restores and receipts checked\n'

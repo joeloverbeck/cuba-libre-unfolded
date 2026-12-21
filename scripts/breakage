@@ -15,7 +15,9 @@
 # new OLD where it joins the text around it, is refused. The receipt, written once every edit
 # has applied, records the revision, each edit's counts of OLD and NEW before and after, the
 # diff, the command, its exit status, its last 40 lines, the restore and the verdict.
-# COMMAND's full output is beside it, at RECEIPT.log. Keep RECEIPT where Git ignores it, such
+# COMMAND's full output is beside it, at RECEIPT.log. A caught breakage also names the first
+# panic in that log: a Rust test stops there, so the breakage shows nothing about the test's
+# later assertions. With no panic, look at the log: the broken code may not have compiled. Keep RECEIPT where Git ignores it, such
 # as the main checkout's `local/verification/issue-<N>/`: an untracked receipt inside the
 # checkout reads as a change the restore left.
 #
@@ -146,5 +148,15 @@ if ((status == 0)); then
   printf '%s: MISSED: the command passed under the breakage; receipt %s\n' "$me" "$receipt" >&2
   exit 1
 fi
-printf 'verdict: caught (the command exited %d under the breakage)\n' "$status" >> "$receipt"
+first=$(awk '/panicked at [^ ]+:[0-9]+:[0-9]+:$/ {
+  sub(/.*panicked at /, "")
+  place = $0
+  if ((getline message) > 0) place = place " " message
+  print place
+  exit
+}' "$receipt.log")
+first="first panic: ${first:-none in the log}"
+first=${first:0:300}
+printf '%s\nverdict: caught (the command exited %d under the breakage)\n' "$first" "$status" >> "$receipt"
 printf '%s: caught: the command exited %d under the breakage; receipt %s\n' "$me" "$status" "$receipt" >&2
+printf '%s\n' "$first" >&2
