@@ -55,6 +55,7 @@ mod card_17_shaded;
 mod card_17_subvert;
 mod card_17_sweep;
 mod card_17_syndicate_rally;
+mod card_17_syndicate_refusals;
 mod card_17_terror;
 mod card_17_train;
 mod card_17_transport;

@@ -31,6 +31,9 @@ pub enum Gist {
     NoHolderStays,
     /// What lifts a refusal: when the refused choice becomes possible.
     Until,
+    /// The faction has no Guerrilla on the map, so the rules, and not this build, refuse
+    /// the Operation (R 3.3.2, 3.3.4).
+    NoGuerrilla,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
