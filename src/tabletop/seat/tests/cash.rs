@@ -69,8 +69,8 @@ fn to_frame(seat: &mut shared::Seat<Table>, app: &mut App, view: Value, frame: u
 }
 
 /// Leaves the pointer still over the Syndicate holder's wad for one loop. At every update,
-/// each of 4 frames' time since an open tag makes one slow, the pointer has the wad and
-/// the tag is open; at every third, the seat reads Havana and the wad's line on it. Gives
+/// each of 4 frames' time since an open tag makes one slow, the pointer has the wad or
+/// its holder and the tag is open; at every third, the seat reads Havana and the wad's line on it. Gives
 /// the last reply and the box round the wad's drawn bounds in those replies.
 fn stays(seat: &mut shared::Seat<Table>, app: &mut App, what: &str) -> (Value, [f64; 4]) {
     let mut view = Value::Null;
