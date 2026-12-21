@@ -1,13 +1,14 @@
-//! Cash wads on the rendered table (#345). No decision this build plays places Cash,
-//! so each case is a rule fixture: the played Havana tie at card 20 with
-//! holders prepared in memory by `Session::prepare_rule_fixture`, never saved. A
-//! prepared position is first shown as a reopened one is, with every wad at rest. The
-//! arrival and departure are the presentation of a committed change, given to the
-//! table here as `submit` gives it.
+//! Cash wads on the rendered table (#345). Each case is a rule fixture: the played
+//! Havana tie at card 20 with holders prepared in memory by
+//! `Session::prepare_rule_fixture`, never saved. (`tests/native/cash_transfer.rs` has
+//! wads that checked decisions move.) A prepared position is first shown as a reopened
+//! one is, with every wad at rest. The arrival and departure are the presentation of a
+//! committed change, given to the table here as `submit` gives it.
 use super::the_twelve::{act, prepared};
 use super::*;
 use crate::game::cash::fixture::hold;
 use crate::{Faction, Game, Kind, State};
+use bevy::{picking::pointer::PointerButton, time::TimeUpdateStrategy};
 use std::fs;
 use std::path::Path;
 
@@ -22,6 +23,12 @@ const POLICE: (Faction, Kind, State) = (Faction::Government, Kind::Police, State
 const TROOP_HOLDER: &str = "havana Government Troops Ordinary holder 1";
 const SYNDICATE_HOLDER: &str = "havana Syndicate Guerrilla Underground holder 1";
 const POLICE_HOLDER: &str = "havana Government Police Ordinary holder 1";
+/// The tag's Cash line for the Syndicate holder of 1.
+const GUERRILLA_LINE: &str = "Syndicate owns 1 Cash · Guerrilla";
+
+/// The spaces whose map control received a click, in order.
+#[derive(Resource, Default)]
+struct ClickedSpaces(Vec<String>);
 
 fn evidence(prefix: &str) -> PathBuf {
     let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
@@ -46,6 +53,90 @@ fn wad(view: &Value, key: &str) -> Value {
         .into_iter()
         .find(|w| w["key"] == key)
         .unwrap_or_else(|| panic!("no wad {key}: {}", view["table"]["wads"]))
+}
+
+/// Advances the manual clock until the Troop holder's wad is at `frame` of its loop.
+fn to_frame(seat: &mut shared::Seat<Table>, app: &mut App, view: Value, frame: usize) -> Value {
+    let seek = wad(&view, TROOP_HOLDER)["seek"].as_f64().unwrap();
+    let now = (seek / STEP).floor() as usize % LOOP_STEPS;
+    let view = match (frame + LOOP_STEPS - now) % LOOP_STEPS {
+        0 => view,
+        steps => advance(seat, app, steps),
+    };
+    let reached = wad(&view, TROOP_HOLDER)["seek"].as_f64().unwrap() / STEP;
+    assert_eq!(reached.floor() as usize, frame, "at frame {reached}");
+    view
+}
+
+/// Leaves the pointer still over the Syndicate holder's wad for one loop: the tag keeps
+/// Havana and the wad's line throughout. Each update takes 4 frames' time, since an open
+/// tag makes one slow. A pointer that loses the wad at any update closes the tag for the
+/// 250 ms of its dwell, more than 3 updates, so a look at every third sees it.
+/// `reach` grows to hold the wad's drawn bounds at each look.
+fn stays(
+    seat: &mut shared::Seat<Table>,
+    app: &mut App,
+    reach: &mut Option<[f64; 4]>,
+    what: &str,
+) -> Value {
+    let mut view = Value::Null;
+    for look in 1..=LOOP_STEPS / 12 {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            4. * STEP,
+        )));
+        for _ in 0..3 {
+            app.update();
+        }
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        view = ask(seat, app, json!({"op":"observe"}));
+        let status = &view["table"]["status"];
+        assert_eq!(
+            status["space"], "havana",
+            "{what}, {look} × 12 frames: {status}"
+        );
+        assert_eq!(
+            status["cash"], GUERRILLA_LINE,
+            "{what}, {look} × 12 frames: {status}"
+        );
+        let now: [f64; 4] =
+            serde_json::from_value(wad(&view, SYNDICATE_HOLDER)["bounds"].clone()).unwrap();
+        let [left, top, right, bottom] = reach.unwrap_or(now);
+        *reach = Some([
+            left.min(now[0]),
+            top.min(now[1]),
+            right.max(now[2]),
+            bottom.max(now[3]),
+        ]);
+    }
+    view
+}
+
+/// The tag's Cash row draws `line` on one line, inside the tag and below its other rows.
+fn cash_row_fits(view: &Value, line: &str) {
+    let status = &view["table"]["status"];
+    let row: Vec<f64> = serde_json::from_value(status["cash_bounds"].clone()).unwrap();
+    let tag: Vec<f64> = serde_json::from_value(status["bounds"].clone()).unwrap();
+    assert!(
+        row[3] <= tag[3] + 0.5 && row[1] >= tag[1],
+        "{row:?} in {tag:?}"
+    );
+    let scale = (row[3] - row[1]) / 36.;
+    let drawn = view["table"]["status_text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["text"] == line)
+        .unwrap_or_else(|| panic!("{}", view["table"]["status_text"]))
+        .clone();
+    let text: Vec<f64> = serde_json::from_value(drawn["bounds"].clone()).unwrap();
+    assert!(
+        text[0] >= row[0] && text[2] <= row[2] && text[1] >= row[1] && text[3] <= row[3],
+        "{text:?} in {row:?}"
+    );
+    assert!(
+        text[3] - text[1] <= 17. * 1.2 * scale + 1.,
+        "one line: {text:?}"
+    );
 }
 
 fn rect(value: &Value) -> [u32; 4] {
@@ -307,7 +398,8 @@ fn native_raul_own_cash_launder_is_inspection_only() {
 
 /// The holders split from their groups and carry their wads at rest, stacked one brick
 /// per Cash; one loop through the manual clock draws each wad identically, other
-/// phases do not; hovering a wad or its holder names its Cash, owner and space; a new
+/// phases do not; hovering a wad or its holder names its Cash, owner and space, and a
+/// still pointer keeps a wad for a whole loop without hiding what is beside it; a new
 /// holder splits, then its wad fades in from above and settles; an emptied holder's
 /// wad rises away as it fades.
 #[test]
@@ -402,60 +494,133 @@ fn native_prepared_cash_wads_split_stack_loop_and_hover() {
         "{quarter_changes} {half_changes}"
     );
 
-    // Hovering a wad or its holder: the space's tag adds the holder's Cash line.
-    let at = whole["observation"]["revision"].as_u64().unwrap();
-    for name in [
-        format!("piece:{TROOP_HOLDER} Cash"),
-        format!("piece:{TROOP_HOLDER}"),
+    // The still area that answers for a wad lets the pointer through: where the Troop
+    // holder's bricks reach only at their highest, the pointer finds the wad while they
+    // are at their lowest, and a click there reaches Havana on the map.
+    let troop = "Government owns 2 Cash · Troop";
+    let mut view = to_frame(&mut seat, &mut app, whole, 36);
+    let at = view["observation"]["revision"].as_u64().unwrap();
+    let bounds = |view: &Value, key: &str| -> [f64; 4] {
+        serde_json::from_value(wad(view, key)["bounds"].clone()).unwrap()
+    };
+    let [left, highest, right, _] = bounds(&view, TROOP_HOLDER);
+    let above = Vec2::new(((left + right) / 2.) as f32, (highest + 1.) as f32);
+    view = to_frame(&mut seat, &mut app, view, 108);
+    let [_, lowest, ..] = bounds(&view, TROOP_HOLDER);
+    assert!(lowest > f64::from(above.y) + 1., "{lowest} below {above}");
+    pointer(&mut app, above, PointerAction::Move { delta: Vec2::ZERO });
+    advance(&mut seat, &mut app, 1);
+    view = settled(&mut seat, &mut app);
+    assert_eq!(view["table"]["status"]["cash"], troop, "{above}");
+    app.insert_resource(ClickedSpaces::default());
+    app.add_observer(
+        |event: On<PointerClick>, controls: Query<&Control>, mut spaces: ResMut<ClickedSpaces>| {
+            if let Ok(Control {
+                action: Action::Space(space),
+                ..
+            }) = controls.get(event.entity)
+            {
+                spaces.0.push(space.clone());
+            }
+        },
+    );
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
     ] {
-        ask(
+        pointer(&mut app, above, action);
+        advance(&mut seat, &mut app, 1);
+    }
+    assert_eq!(app.world().resource::<ClickedSpaces>().0, ["havana"]);
+    // Off the map's pieces, the tag closes; an open one makes each frame slow.
+    let [left, top, ..] = bounds(&view, SYNDICATE_HOLDER);
+    let sea = Vec2::new(left as f32, top as f32 - 40.);
+    pointer(&mut app, sea, PointerAction::Move { delta: Vec2::ZERO });
+    view = advance(&mut seat, &mut app, 1);
+    assert!(
+        view["table"]["status"].is_null(),
+        "{sea}: {}",
+        view["table"]["status"]
+    );
+
+    // Hovering a wad or its holder: the space's tag adds the holder's Cash line. Loading
+    // takes a varying number of frames, so the hovers start from set frames of the loop
+    // (#707). Frame 39 is where a complete suite failed; from 145 and 185 the bobbing
+    // bricks also left the pointer before the tag opened.
+    let mut reach = None;
+    for (hover, start) in [39, 145, 185].into_iter().enumerate() {
+        view = to_frame(&mut seat, &mut app, view, start);
+        for (name, line) in [
+            (format!("piece:{TROOP_HOLDER} Cash"), troop),
+            (format!("piece:{TROOP_HOLDER}"), troop),
+            (format!("piece:{SYNDICATE_HOLDER} Cash"), GUERRILLA_LINE),
+        ] {
+            if hover == 0 && line == GUERRILLA_LINE {
+                capture(&mut seat, &mut app, &root, "hover-wad");
+            }
+            let pointed = ask(
+                &mut seat,
+                &mut app,
+                json!({"op":"point","revision":at,"component":name}),
+            );
+            assert_eq!(
+                pointed["status"], "pointed",
+                "{name} from {start}: {pointed}"
+            );
+            view = ask(&mut seat, &mut app, json!({"op":"settle"}));
+            let status = &view["table"]["status"];
+            assert_eq!(status["space"], "havana", "{name} from {start}: {status}");
+            assert_eq!(status["cash"], line, "{name} from {start}: {status}");
+            cash_row_fits(&view, line);
+        }
+        // The pointer stays there for one loop, which also shows how far the wad's drawn
+        // bricks reach.
+        if hover == 0 {
+            view = stays(&mut seat, &mut app, &mut reach, "where a suite failed");
+        }
+    }
+
+    // A still pointer keeps the wad wherever its bricks are drawn at some frame of the
+    // loop: here the highest and the lowest place they reach, a pixel inside.
+    let [left, top, right, bottom] = reach.unwrap();
+    for (edge, y) in [("top", top + 1.), ("bottom", bottom - 1.)] {
+        let position = Vec2::new(((left + right) / 2.) as f32, y as f32);
+        pointer(
+            &mut app,
+            position,
+            PointerAction::Move { delta: Vec2::ZERO },
+        );
+        advance(&mut seat, &mut app, 1);
+        settled(&mut seat, &mut app);
+        view = stays(
+            &mut seat,
+            &mut app,
+            &mut None,
+            &format!("{edge} at {position}"),
+        );
+    }
+
+    // The still areas hide nothing beside them: every piece and count in Havana can
+    // still be pointed at.
+    let shown: Vec<String> = view["table"]["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|control| control["name"].as_str())
+        .filter(|name| name.starts_with("piece:havana ") || name.starts_with("count:havana "))
+        .map(str::to_owned)
+        .collect();
+    assert!(shown.len() >= 14, "{shown:?}");
+    for name in shown {
+        settled(&mut seat, &mut app);
+        let pointed = ask(
             &mut seat,
             &mut app,
             json!({"op":"point","revision":at,"component":name}),
         );
-        let hovered = ask(&mut seat, &mut app, json!({"op":"settle"}));
-        let status = &hovered["table"]["status"];
-        assert_eq!(status["space"], "havana", "{name}: {status}");
-        assert_eq!(
-            status["cash"], "Government owns 2 Cash · Troop",
-            "{name}: {status}"
-        );
-        // The row draws its one line inside the tag, on its own row below the others.
-        let row: Vec<f64> = serde_json::from_value(status["cash_bounds"].clone()).unwrap();
-        let tag: Vec<f64> = serde_json::from_value(status["bounds"].clone()).unwrap();
-        assert!(
-            row[3] <= tag[3] + 0.5 && row[1] >= tag[1],
-            "{row:?} in {tag:?}"
-        );
-        let scale = (row[3] - row[1]) / 36.;
-        let drawn = hovered["table"]["status_text"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["text"] == "Government owns 2 Cash · Troop")
-            .unwrap_or_else(|| panic!("{}", hovered["table"]["status_text"]))
-            .clone();
-        let text: Vec<f64> = serde_json::from_value(drawn["bounds"].clone()).unwrap();
-        assert!(
-            text[0] >= row[0] && text[2] <= row[2] && text[1] >= row[1] && text[3] <= row[3],
-            "{text:?} in {row:?}"
-        );
-        assert!(
-            text[3] - text[1] <= 17. * 1.2 * scale + 1.,
-            "one line: {text:?}"
-        );
+        assert_eq!(pointed["status"], "pointed", "{name}: {pointed}");
+        ask(&mut seat, &mut app, json!({"op":"settle"}));
     }
-    capture(&mut seat, &mut app, &root, "hover-wad");
-    ask(
-        &mut seat,
-        &mut app,
-        json!({"op":"point","revision":at,"component":format!("piece:{SYNDICATE_HOLDER} Cash")}),
-    );
-    let hovered = ask(&mut seat, &mut app, json!({"op":"settle"}));
-    assert_eq!(
-        hovered["table"]["status"]["cash"],
-        "Syndicate owns 1 Cash · Guerrilla"
-    );
 
     // A committed change gives a Police piece 1 Cash: it splits from the 4 Police, then
     // its wad fades in from above and settles.

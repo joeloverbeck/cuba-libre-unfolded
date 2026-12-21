@@ -7,11 +7,16 @@
 //! Guerrilla does. The wad then fades in from 0.06 above and settles. A wad whose
 //! holder no longer holds Cash rises 0.06 while it fades out. A reopened position
 //! shows every wad at rest.
+//!
+//! The pointer finds a wad by a still, undrawn box round everything its bricks reach
+//! over the loop ([`pick_area`]): tested against the bobbing bricks alone, a still
+//! pointer at a wad's edge lost it and the space's tag closed (#707).
 use super::piece_flips::{LIFT, RISE, TRAVEL};
 use super::*;
 use crate::{Group, HeldCash};
 use bevy::{
-    camera::primitives::Aabb, light::NotShadowCaster, world_serialization::WorldInstanceReady,
+    camera::primitives::Aabb, light::NotShadowCaster,
+    picking::mesh_picking::ray_cast::SimplifiedMesh, world_serialization::WorldInstanceReady,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -28,6 +33,34 @@ const FADE: f32 = 0.5;
 /// lands for this long.
 const LAND: f32 = 0.2;
 const SPLIT: f32 = RISE + TRAVEL + LAND;
+
+/// The box that 1 to 4 bricks stay inside over the whole loop, as its least and greatest
+/// corners from the wad's root in map units. The test
+/// `each_pick_area_is_what_the_shipped_bricks_reach_over_the_loop` holds these to the GLB.
+const REACH: [[Vec3; 2]; 4] = [
+    [
+        Vec3::new(-0.102, 0.122, -0.045),
+        Vec3::new(0.102, 0.263, 0.045),
+    ],
+    [
+        Vec3::new(-0.102, 0.122, -0.053),
+        Vec3::new(0.121, 0.314, 0.053),
+    ],
+    [
+        Vec3::new(-0.102, 0.122, -0.062),
+        Vec3::new(0.138, 0.364, 0.062),
+    ],
+    [
+        Vec3::new(-0.102, 0.122, -0.071),
+        Vec3::new(0.154, 0.415, 0.071),
+    ],
+];
+
+/// Where a unit cube stands beneath the wad's root to fill the box its shown bricks reach.
+fn pick_area(cash: u8) -> Transform {
+    let [least, greatest] = REACH[usize::from(cash).clamp(1, REACH.len()) - 1];
+    Transform::from_translation((least + greatest) / 2.).with_scale(greatest - least)
+}
 
 /// How one entry of a group stands at its slot: the pieces holding no Cash, or one
 /// holder, `offset` pitches along x.
@@ -211,6 +244,8 @@ pub(super) struct Wad {
     fades: Vec<(Handle<StandardMaterial>, f32)>,
     bricks: Vec<(Entity, u8)>,
     alpha: f32,
+    /// The child that answers the pointer, filling [`pick_area`].
+    area: Entity,
 }
 
 /// The holder body's split from its group.
@@ -319,6 +354,7 @@ pub(super) fn sync(
     mut wads: Query<(Entity, &mut Wad, &mut Transform)>,
     bodies: Query<(Entity, &Name, &Transform), Bodies>,
     mut visibility: Query<&mut Visibility>,
+    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let Some(session) = play.session.as_ref() else {
         return;
@@ -350,6 +386,7 @@ pub(super) fn sync(
             wad.rest = at.top;
             if wad.held.cash != held.cash {
                 show_bricks(&wad.bricks, held.cash, &mut visibility);
+                commands.entity(wad.area).insert(pick_area(held.cash));
             }
             wad.held = held.clone();
             if wad.motion == Motion::Resting {
@@ -364,6 +401,20 @@ pub(super) fn sync(
         } else {
             Motion::Resting
         };
+        // No `Mesh3d`, so nothing draws it, lights it or places the tag round it. It lets
+        // the pointer through, so a click beside the bricks still reaches the map.
+        let area = commands
+            .spawn((
+                SimplifiedMesh(meshes.add(Cuboid::from_length(1.))),
+                Aabb::from_min_max(Vec3::splat(-0.5), Vec3::splat(0.5)),
+                pick_area(held.cash),
+                Visibility::Inherited,
+                Pickable {
+                    should_block_lower: false,
+                    is_hoverable: true,
+                },
+            ))
+            .id();
         let wad = Wad {
             key: key.clone(),
             held: held.clone(),
@@ -373,6 +424,7 @@ pub(super) fn sync(
             fades: vec![],
             bricks: vec![],
             alpha: if motion == Motion::Resting { 1. } else { 0. },
+            area,
         };
         let (start, _) = wad.pose(now);
         commands
@@ -389,6 +441,7 @@ pub(super) fn sync(
                 status::SpaceTarget(held.space.clone()),
                 HolderPiece(key.clone()),
             ))
+            .add_child(area)
             .observe(bind);
     }
     for (key, (entity, mut wad, _)) in existing {
@@ -460,7 +513,8 @@ fn bind(
             copies.insert(mesh.0.id(), copy.clone());
             copy
         };
-        // Its meshes stay pickable; hover and the seat walk up to the wad's root.
+        // Its meshes stay pickable, and block the pointer as pieces do; hover and the
+        // seat walk up from them, as from the pick area, to the wad's root.
         commands.entity(child).insert(MeshMaterial3d(copy));
     }
     let cash = wad.held.cash;
@@ -673,6 +727,10 @@ pub(super) fn observe(world: &mut World) -> Vec<Value> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/integration/gltf.rs"]
+mod glb;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::cash::fixture::hold;
@@ -793,6 +851,7 @@ mod tests {
             fades: vec![],
             bricks: vec![],
             alpha: 0.,
+            area: Entity::PLACEHOLDER,
         };
         let lift = FADE_HEIGHT * map::PIECE_SCALE;
         assert_eq!(wad.pose(10.), (rest + Vec3::Y * lift, 0.));
@@ -811,5 +870,72 @@ mod tests {
         assert_eq!(a, phase("havana Government Troops Ordinary holder 1"));
         assert!((0. ..1.).contains(&a));
         assert_ne!(a, phase("havana Government Troops Ordinary holder 2"));
+    }
+
+    /// #707: the still area holds every vertex the shown bricks reach at every key of the
+    /// shipped loop, and is no more than 0.002 looser on any side, so one brick's area
+    /// stops short of the top that a second brick reaches.
+    #[test]
+    fn each_pick_area_is_what_the_shipped_bricks_reach_over_the_loop() {
+        let (gltf, bin) = glb::chunks(include_bytes!("../../art/atlas/atlas-cash-wad.glb"));
+        let nodes = gltf["nodes"].as_array().unwrap();
+        let numbers = |value: &Value| -> Vec<f32> {
+            serde_json::from_value::<Option<Vec<f32>>>(value.clone())
+                .unwrap()
+                .unwrap_or_default()
+        };
+        let clip = &gltf["animations"][0];
+        let keys = |path: &str, width: usize| {
+            let channels = clip["channels"].as_array().unwrap();
+            let channel = channels
+                .iter()
+                .find(|c| c["target"]["path"] == path)
+                .unwrap();
+            let sampler = &clip["samplers"][glb::index(&channel["sampler"])];
+            glb::floats(&gltf, bin, &sampler["output"], width)
+        };
+        let (moves, turns) = (keys("translation", 3), keys("rotation", 4));
+        assert_eq!((moves.len() / 3, turns.len() / 4), (121, 121));
+        let (mut least, mut greatest) = (Vec3::MAX, Vec3::MIN);
+        for (n, reach) in (1..=REACH.len()).zip(REACH) {
+            let brick = nodes
+                .iter()
+                .find(|node| node["name"] == format!("Cash brick {n}"))
+                .unwrap();
+            let (at, turn) = (numbers(&brick["translation"]), numbers(&brick["rotation"]));
+            let at = if at.is_empty() {
+                Vec3::ZERO
+            } else {
+                Vec3::from_slice(&at)
+            };
+            let turn = if turn.is_empty() {
+                Quat::IDENTITY
+            } else {
+                Quat::from_slice(&turn)
+            };
+            let primitives = &gltf["meshes"][glb::index(&brick["mesh"])]["primitives"];
+            for primitive in primitives.as_array().unwrap() {
+                let vertices = glb::floats(&gltf, bin, &primitive["attributes"]["POSITION"], 3);
+                assert!(!vertices.is_empty());
+                for vertex in vertices.chunks(3) {
+                    let on_float = turn * Vec3::from_slice(vertex) + at;
+                    for (shift, sway) in moves.chunks(3).zip(turns.chunks(4)) {
+                        let reached = Quat::from_slice(sway) * on_float + Vec3::from_slice(shift);
+                        least = least.min(reached);
+                        greatest = greatest.max(reached);
+                    }
+                }
+            }
+            let area = pick_area(n as u8);
+            let corner = |side: f32| area.transform_point(Vec3::splat(side));
+            assert!(corner(-0.5).abs_diff_eq(reach[0], 1e-6));
+            assert!(corner(0.5).abs_diff_eq(reach[1], 1e-6));
+            for slack in [least - corner(-0.5), corner(0.5) - greatest] {
+                assert!(
+                    slack.min_element() > 0. && slack.max_element() < 0.002,
+                    "{n} bricks reach {least} to {greatest}: slack {slack}"
+                );
+            }
+        }
     }
 }
