@@ -4992,8 +4992,8 @@ impl Game {
     }
 
     /// Directorio's menu as 2nd Eligible after 26July's Operation (R 2.3.4–5): Pass,
-    /// the Event when that Operation had a Special Activity, the playable Limited Rally,
-    /// and its other Limited Operations for inspection.
+    /// the Event when that Operation had a Special Activity, and its Limited Rally, March,
+    /// Attack and Terror.
     pub(super) fn directorio_choices(&self, allow_event: bool) -> Vec<Choice> {
         let mut choices = vec![self.card_17_pass_choice(
             Faction::Directorio,
