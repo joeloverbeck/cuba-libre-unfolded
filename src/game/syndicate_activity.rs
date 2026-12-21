@@ -180,6 +180,7 @@ fn policy_source(activity: SpecialActivity, operation: Operation) -> &'static st
     match (activity, operation) {
         (SpecialActivity::Muscle, _) => "local policy, #558",
         (SpecialActivity::Profit, Operation::Rally) => "local policy, #556",
-        _ => "local policy",
+        (SpecialActivity::Profit, _) => "local policy",
+        (other, _) => unreachable!("{} leaves no space owed", other.name()),
     }
 }

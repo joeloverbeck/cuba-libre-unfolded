@@ -659,11 +659,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 from,
                 there,
             } => {
-                let cubes = if *kind == Kind::Police {
-                    "Police"
-                } else {
-                    "Troops"
-                };
+                let cubes = crate::game::muscle::kind_name(*kind);
                 let mut lines: Vec<String> = from
                     .iter()
                     .map(|(space, count, (was, is))| {

@@ -577,8 +577,8 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// The briefing of a Construct step, or of a Profit mode step in Construct or Rally:
-/// what it does, and for Finish the Eligibility for the next card.
+/// The briefing of a Construct step, or of a Profit or Muscle mode step in Construct
+/// or Rally: what it does, and for Finish the Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];

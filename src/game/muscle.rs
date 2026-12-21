@@ -101,7 +101,8 @@ pub(crate) fn cube_words(kind: Kind, count: u8) -> String {
     }
 }
 
-fn kind_name(kind: Kind) -> &'static str {
+/// "Police" or "Troops", the two kinds of cube.
+pub(crate) fn kind_name(kind: Kind) -> &'static str {
     if kind == Kind::Police {
         "Police"
     } else {
@@ -221,10 +222,7 @@ impl Game {
 
     /// Every relocation to `destination` the pieces allow (R 4.5.3): 1 or 2 cubes of its
     /// kind from another space, or 1 from each of two.
-    fn relocations_to<'a>(
-        &'a self,
-        destination: &'a Space,
-    ) -> impl Iterator<Item = MuscleMove> + 'a {
+    fn relocations_to(&self, destination: &Space) -> Vec<MuscleMove> {
         let kind = cube_kind(destination);
         let origins: Vec<(&str, u8)> = self
             .spaces
@@ -252,7 +250,7 @@ impl Game {
                     .map(|&(other, _)| relocation(&[(space, 1), (other, 1)])),
             );
         }
-        all.into_iter()
+        all
     }
 
     /// The position after `relocation`, without committing it.

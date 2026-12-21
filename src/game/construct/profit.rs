@@ -61,8 +61,7 @@ const EMPTY_CLOSE: &str = "Choose a +3 tag on the map. Profit closes at least on
 /// The name of a piece kind that can hold Cash, as Profit's rows and records say it.
 fn holder_kind(kind: Kind) -> &'static str {
     match kind {
-        Kind::Troops => "Troops",
-        Kind::Police => "Police",
+        Kind::Troops | Kind::Police => super::super::muscle::kind_name(kind),
         _ => "Guerrilla",
     }
 }

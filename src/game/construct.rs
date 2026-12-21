@@ -62,7 +62,7 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     /// Whether a side decision has committed an effect: managing Syndicate's own
-    /// pieces, or Profit. A Resource transfer commits no Construct (R 1.5.1; owner's
+    /// pieces, Profit or Muscle. A Resource transfer commits no Construct (R 1.5.1; owner's
     /// decisions of 2026-12-10, #530, #531).
     pub(super) side_effect_committed: bool,
     /// The Special Activity this Construct may take, or `None` for a Construct without
@@ -183,8 +183,8 @@ impl Game {
             && !self.sequence.acted(Faction::Syndicate)
     }
 
-    /// Records Syndicate's finished Construct in its Sequence of Play box, naming Profit
-    /// when it accompanied the Operation (R 2.3.4, 4.1).
+    /// Records Syndicate's finished Construct in its Sequence of Play box, naming
+    /// the Special Activity that accompanied the Operation (R 2.3.4, 4.1).
     fn record_construct(&mut self) {
         let kind = match self.construct_box() {
             SequenceBox::OperationWithSpecialActivity => {
@@ -428,7 +428,12 @@ impl Game {
         if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
             && self.construct_follows_event()
         {
-            notes.push(CARD_20_CONSTRUCT_BOX.into());
+            let note = if self.current_card == 17 {
+                CARD_17_CONSTRUCT_BOX
+            } else {
+                CARD_20_CONSTRUCT_BOX
+            };
+            notes.push(note.into());
         }
         Some(notes)
     }

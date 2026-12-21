@@ -2279,11 +2279,7 @@ fn muscle_lines(view: &Observation, muscle: &crate::MuscleView) -> PanelText {
     let instruction = match (destination, muscle.kind) {
         (Some(space), Some(kind)) => format!(
             "Muscle mode · choose 1 or 2 {} on the map · to {}",
-            if kind == Kind::Police {
-                "Police"
-            } else {
-                "Troops"
-            },
+            crate::game::muscle::kind_name(kind),
             space.name
         ),
         _ => "Muscle mode · choose a destination on the map".to_owned(),

@@ -475,7 +475,8 @@ fn a_direct_submission_outside_the_rule_changes_nothing() {
 }
 
 /// Opening Muscle or Profit and leaving it closes neither (R 4.1), and changing the
-/// destination clears the cubes. Committing one closes the other.
+/// destination clears the cubes. A relocation partly chosen reopens as it was at each
+/// step. Committing one closes the other.
 #[test]
 fn an_operation_takes_muscle_or_profit_and_leaving_either_closes_neither() {
     for (open, pay, finish) in [
@@ -493,7 +494,10 @@ fn an_operation_takes_muscle_or_profit_and_leaving_either_closes_neither() {
         let mut table = Table::after(&THREE_PASSES);
         table.play(&[open]);
         let before = table.view();
-        table.play(&TWO_ORIGINS);
+        for step in TWO_ORIGINS {
+            table.play(&[step]);
+            table.reopens();
+        }
         table.play(&["muscle:change-destination"]);
         let again = table.view();
         assert_eq!(again.muscle.as_ref().unwrap().destination, None);
@@ -523,6 +527,13 @@ fn an_operation_takes_muscle_or_profit_and_leaving_either_closes_neither() {
                 .special_activity(),
             Some(SpecialActivity::Profit)
         );
+
+        let mut table = Table::after(&THREE_PASSES);
+        table.play(&[open, pay]);
+        table.play(&TWO_ORIGINS);
+        table.play(&["muscle:commit"]);
+        table.refuse("profit");
+        assert_eq!(table.view().profit, None);
     }
 }
 
@@ -647,7 +658,18 @@ fn muscle_accompanies_either_operation_after_each_event_text() {
             let mut table = Table::after(route);
             table.play(&[open, pay]);
             table.play(&TWO_ORIGINS);
-            table.play(&["muscle:commit", finish]);
+            table.play(&["muscle:commit"]);
+            // Finish names the Muscle it records, in its explanation and its box note.
+            let paid = table.view();
+            let last = offered(&paid, finish);
+            assert!(last.supported);
+            assert!(
+                last.explanation.contains("Muscle")
+                    && !last.explanation.contains("without a Special Activity"),
+                "{}",
+                last.explanation
+            );
+            table.play(&[finish]);
             let settled = table.view();
             assert_eq!(
                 settled.eligibility.syndicate_box,

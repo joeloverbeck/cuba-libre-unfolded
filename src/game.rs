@@ -98,8 +98,8 @@ pub use pile_facts::{
 pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
 pub use results::{
-    CARD_17_RALLY_BOX, CARD_17_SYNDICATE_RALLY_BOX, CARD_20_CONSTRUCT_BOX, ResultItem,
-    next_card_item,
+    CARD_17_CONSTRUCT_BOX, CARD_17_RALLY_BOX, CARD_17_SYNDICATE_RALLY_BOX, CARD_20_CONSTRUCT_BOX,
+    ResultItem, next_card_item,
 };
 pub use said::{Gist, Lead, Note, NoteKind, Said};
 pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, rally_recorded};
@@ -1120,7 +1120,7 @@ pub enum Bound {
     /// the Terror (local policy, #563).
     TerrorPayment,
     /// Syndicate's committed Special Activity waits for its Rally's or Construct's first
-    /// paid space (local policy, #346, #556).
+    /// paid space (local policy, #346, #556, #558).
     SpecialActivity {
         activity: SpecialActivity,
         operation: Operation,
@@ -1150,8 +1150,9 @@ impl From<Bound> for &'static str {
             } => match (activity, operation) {
                 (SpecialActivity::Muscle, Operation::Rally) => "MuscleRally",
                 (SpecialActivity::Muscle, _) => "MuscleConstruct",
-                (_, Operation::Rally) => "ProfitRally",
-                _ => "ProfitConstruct",
+                (SpecialActivity::Profit, Operation::Rally) => "ProfitRally",
+                (SpecialActivity::Profit, _) => "ProfitConstruct",
+                (other, _) => unreachable!("{} leaves no space owed", other.name()),
             },
             Bound::RallyPayment { .. } => "RallyPayment",
         }
@@ -1496,9 +1497,8 @@ pub struct Observation {
     /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
     /// Profit in Syndicate's Construct with Profit on card 20, or its Construct or Rally on
-    /// card 17
-    /// (R 4.5.1): Profit mode and its selection, or what it committed, and where it can
-    /// or cannot place Cash.
+    /// card 17 unless that takes Muscle (R 4.5.1): Profit mode and its selection, or what
+    /// it committed, and where it can or cannot place Cash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
     /// Muscle in Syndicate's open or finished Operation on card 17 (R 4.5.3): `None` where
@@ -1666,7 +1666,7 @@ pub struct Choice {
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
     /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
-    /// for Profit's commit, the Passes, Finish Assault, Construct and Rally, and the
+    /// for Profit's and Muscle's commits, the Passes, Finish Assault, Construct and Rally, and the
     /// card 17 shaded Event (`Game::commit_notes`). The explanation states the same
     /// facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -3963,9 +3963,8 @@ impl Game {
         self.card_complete(22)
     }
 
-    /// Records a finished paid Rally (R 3.3.1), with Infiltrate, Subvert or Profit when
-    /// used on card 17.
-    /// Otherwise on card 17 its box comes from the card's
+    /// Records a finished paid Rally (R 3.3.1), with Infiltrate, Subvert, Profit or
+    /// Muscle when used on card 17. Otherwise on card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
@@ -4992,7 +4991,8 @@ impl Game {
     }
 
     /// Syndicate's playable Rally on card 17, as 1st Eligible or after the 1st Eligible's
-    /// Event (R 2.3.4, 3.3.1). Profit is offered inside it (R 4.1, 4.5.1; #556).
+    /// Event (R 2.3.4, 3.3.1). Profit and Muscle are offered inside it (R 4.1,
+    /// 4.5.1, 4.5.3; #556, #558).
     fn syndicate_rally_choice(&self) -> Choice {
         let record = if self.sequence.first_non_pass().is_some() {
             "It is recorded in the Operation + Special Activity box (local policy, #556)"

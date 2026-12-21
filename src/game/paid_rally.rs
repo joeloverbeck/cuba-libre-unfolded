@@ -11,8 +11,8 @@ pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
-/// Syndicate's ordinary paid Rally on card 17, which Profit may accompany (R 2.3.4,
-/// 3.3.1, 4.5.1; #556).
+/// Syndicate's ordinary paid Rally on card 17, which Profit or Muscle may accompany
+/// (R 2.3.4, 3.3.1, 4.5.1, 4.5.3; #556, #558).
 pub(super) const SYNDICATE_START: &str = "syndicate:rally";
 /// Syndicate's one-space Limited Rally on card 17 (R 2.3.5, 3.3.1; #556). Limited
 /// Construct holds `syndicate:limited-operation`.
@@ -1199,7 +1199,7 @@ impl Game {
                 )
             } else {
                 let effects = if faction == Faction::Syndicate {
-                    "a paid space, a committed Profit, a removal or a closed Casino"
+                    "a paid space, a committed Profit or Muscle, a removal or a closed Casino"
                 } else {
                     "a paid space or a removal"
                 };
@@ -1294,29 +1294,28 @@ impl Game {
     /// Operation + Special Activity box, the card-20 local policy #521 extends; cards 19
     /// and 21 keep their Operation Only record. With Subvert (#548) the same policy
     /// places it: the rules name no box for this case.
-    fn card_17_rally_box_note(&self) -> &'static str {
-        if self.current_card == 17
-            && matches!(
+    fn card_17_rally_box_note(&self) -> String {
+        if self.current_card != 17
+            || !matches!(
                 self.sequence.first_non_pass().map(|first| first.kind),
                 Some(CardActionKind::Event(_))
             )
         {
-            let syndicate = self
-                .paid_rally
-                .as_ref()
-                .is_some_and(|rally| rally.faction == Faction::Syndicate);
-            if self.profit_committed() {
-                " Records the Operation + Special Activity box, with Profit (local policy, #556)."
-            } else if syndicate {
-                " Records the Operation + Special Activity box, without a Special Activity (local policy, #556)."
-            } else if self.subverted() {
-                " Records the Operation + Special Activity box, with Subvert (local policy, #548)."
-            } else {
-                " Records the Operation + Special Activity box, without a Special Activity (local policy, #523)."
-            }
-        } else {
-            ""
+            return String::new();
         }
+        let syndicate = self
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.faction == Faction::Syndicate);
+        let (activity, issue) = match self.syndicate_activity_committed() {
+            Some(activity) => (format!("with {}", activity.name()), 556),
+            None if syndicate => ("without a Special Activity".to_owned(), 556),
+            None if self.subverted() => ("with Subvert".to_owned(), 548),
+            None => ("without a Special Activity".to_owned(), 523),
+        };
+        format!(
+            " Records the Operation + Special Activity box, {activity} (local policy, #{issue})."
+        )
     }
 
     /// Limited Rally's Finish: it needs the one paid space, records Limited Operation

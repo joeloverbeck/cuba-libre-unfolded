@@ -426,7 +426,7 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
         // space, the first payable, a transfer only while nothing is paid or payable, and
         // in Profit mode the current side's first offered selection, and in Muscle mode
         // (#558) the first destination and the first cubes. `card_17_muscle` and
-        // `card_17_syndicate_rally` plays the rest.
+        // `card_17_syndicate_rally` play the rest.
         if rally.faction == Faction::Syndicate {
             let first = view
                 .choices

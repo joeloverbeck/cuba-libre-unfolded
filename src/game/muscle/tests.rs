@@ -1,5 +1,5 @@
-//! Rule fixtures for Muscle (#558, R 4.5.3) at positions no card-17 route reaches: each
-//! starts from the prepared opening after three Passes, then changes pieces or Cash
+//! Rule fixtures for Muscle (#558, R 4.5.3) at prepared positions, for which no played
+//! card-17 route was found: each starts from the prepared opening after three Passes, then changes pieces or Cash
 //! directly, keeping inventories.
 
 use super::*;
@@ -122,6 +122,36 @@ fn an_origin_whose_moving_kind_holds_cash_is_refused_and_keeps_the_cash() {
     assert_eq!(cash(&game), before);
     assert_eq!(count(&game, "camaguey-city", POLICE), 2);
     assert_eq!(count(&game, "havana", POLICE), 5);
+}
+
+/// The cubes may come from any other space, an economic center included (R 4.5.3): Troops
+/// to a Province or another economic center, Police to a City.
+#[test]
+fn cubes_may_come_from_an_economic_center() {
+    const CENTER: &str = "ec-pinar-la-habana";
+    for (destination, cube, name) in [
+        ("la-habana", TROOPS, "Troop"),
+        ("ec-oriente-sierra", TROOPS, "Troop"),
+        ("havana", POLICE, "Police"),
+    ] {
+        let mut game = three_passes();
+        deploy(&mut game, CENTER, TROOPS, 1);
+        deploy(&mut game, CENTER, POLICE, 1);
+        let there = count(&game, destination, cube);
+        play(&mut game, &["syndicate:rally", "muscle"]);
+        play(
+            &mut game,
+            &[
+                &format!("muscle:to:{destination}"),
+                &format!("muscle:take:{CENTER}:1"),
+                "muscle:commit",
+            ],
+        );
+        assert_eq!(count(&game, CENTER, cube), 0, "{name} to {destination}");
+        assert_eq!(count(&game, destination, cube), there + 1);
+        let other = if cube == TROOPS { POLICE } else { TROOPS };
+        assert_eq!(count(&game, CENTER, other), 1);
+    }
 }
 
 /// Before Construct pays, Muscle may not end Control of the only space it can pay for

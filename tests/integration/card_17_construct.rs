@@ -32,7 +32,7 @@ use std::path::Path;
 use Faction::{Directorio, Government, M26, Syndicate};
 
 /// The after-Event box note (cards 20 and 17).
-const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
+const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4).";
 
 fn act_without_launder(session: &mut Session, action: &str) {
     act(session, action);
@@ -755,7 +755,6 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
         "{}",
         plain.explanation
     );
-    assert!(offered(&menu, "syndicate:construct").supported);
     assert!(
         menu.choices
             .iter()
@@ -765,6 +764,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
     act_without_launder(&mut session, "syndicate:construct");
     let open = session.game().observe();
     assert_eq!(open.operation, "Syndicate executes Construct");
+    assert!(offered(&open, "profit").supported);
     assert_eq!(
         open.construct_box,
         Some(SequenceBox::OperationWithSpecialActivity)
@@ -1534,7 +1534,7 @@ fn a_construct_after_government_s_event_records_the_after_event_box() {
 /// without using Profit (R 4.1 makes the Special Activity optional); the after-Event
 /// box is recorded and the card settles with 26July and Syndicate Ineligible.
 #[test]
-fn construct_with_profit_finishes_with_profit_unused_after_the_unshaded_event() {
+fn construct_finishes_with_profit_unused_after_the_unshaded_event() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("unshaded-profit-unused.json");
     let mut session = played(

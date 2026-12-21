@@ -1616,7 +1616,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             .find(|a| !a.kind.is_pass())
             .is_some_and(|first| matches!(first.kind, crate::CardActionKind::Event(_)));
         if after_event {
-            notes.push(note("box", crate::CARD_20_CONSTRUCT_BOX));
+            notes.push(note("box", crate::CARD_17_CONSTRUCT_BOX));
         }
         notes.push(note(
             "left",
