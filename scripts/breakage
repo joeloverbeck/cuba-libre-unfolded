@@ -41,9 +41,11 @@
 # COMMAND failing on the unbroken code, piping without pipefail, or exiting 126 or 127
 # under the breakage (it could not run); a file that was not restored; a change left in
 # the checkout, which the receipt names; and a `cuba-dev` that does not build. A refusal
-# before the breakage is planted writes no receipt. An interrupt, a hang-up or a TERM, also
-# one that reaches this script alone, restores the files and exits 130, leaving a receipt
-# without a verdict of caught or missed.
+# before the breakage is planted writes no receipt. Once the probe has started, an
+# interrupt, a hang-up or a TERM, also one that reaches this script alone, restores the
+# files and exits 130, leaving a receipt without a verdict of caught or missed. One that
+# comes earlier, while `cuba-dev` builds or waits for the heavy lock, ends the script as
+# bash ends any script, with nothing broken.
 #
 # Each file's bytes come back from a copy `plant-fault` keeps while COMMAND runs, with a
 # modification time later than that run, so Cargo does not reuse the broken build.
