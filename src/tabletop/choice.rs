@@ -700,7 +700,7 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
     if !agent {
         return line.words.clone();
     }
-    // An instruction that opens with the map line (Assault's, Train's or Construct's), with
+    // An instruction that opens with the map line, such as Assault's or Construct's, with
     // any Special Activity sentence after it, reads to a seat as the reading line followed
     // by the same sentence.
     if let Some(rest) = line

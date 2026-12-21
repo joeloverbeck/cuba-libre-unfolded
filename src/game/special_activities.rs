@@ -26,8 +26,8 @@ impl SpecialActivityEntry {
 /// Profit's opener, which has its own words (`tabletop::choice`, CODING_STANDARDS.md
 /// "Special Activity instruction parity"), and by the discovery invariant that checks them.
 /// That invariant fails on either faction's Special Activity row missing here, on an opener
-/// whose action and label do not both match one entry, and on an entry with an `open` that
-/// no explored state offers. 26July's and Directorio's are not listed.
+/// that matches an entry by its action or its label but not by both, and on an entry with an
+/// `open` that no explored state offers. 26July's and Directorio's are not listed.
 /// Adding one: `docs/agents/special-activities.md`.
 pub(crate) const SPECIAL_ACTIVITIES: [SpecialActivityEntry; 6] = [
     SpecialActivityEntry {
