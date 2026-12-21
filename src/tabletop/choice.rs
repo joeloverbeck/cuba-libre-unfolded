@@ -7348,8 +7348,8 @@ mod tests {
     }
 
     /// #703: card 20's Construct names Profit in each phase that offers **Use Profit**
-    /// (R 4.1), and in none once Profit is refused or used. The discovery invariant follows no
-    /// choice after card 17, so this played route covers card 20.
+    /// (R 4.1), and in none once Profit is refused or used. It is the panel test
+    /// that docs/agents/special-activities.md, "Later cards", asks for.
     #[test]
     fn card_20_construct_names_profit_while_it_is_offered() {
         const NAMED: &str = " You may also use Profit.";
