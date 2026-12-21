@@ -249,6 +249,8 @@ struct Moment {
     construct_launder_pending: bool,
     /// This action's committed Profit (R 4.5.1–4.5.2).
     profit: Option<CommittedProfit>,
+    /// This action's committed Muscle (R 4.5.3).
+    muscle: Option<crate::MuscleView>,
     cash_available: u8,
 }
 
@@ -325,6 +327,7 @@ impl Moment {
                         lines: profit.record.clone(),
                     }
                 }),
+            muscle: seen.muscle.clone().filter(|muscle| muscle.committed),
             cash_available: seen.cash_available,
         }
     }
@@ -606,6 +609,14 @@ enum Item {
         lines: Vec<String>,
         available: (u8, u8),
         resources: Balance,
+    },
+    /// Muscle's committed result: each origin with the cubes it gave and those before and
+    /// after, then the destination's (R 4.5.3).
+    Muscle {
+        destination: String,
+        kind: Kind,
+        from: Vec<(String, u8, (u8, u8))>,
+        there: (u8, u8),
     },
     Shaded {
         /// A space and the Guerrillas Activated there.
@@ -1203,6 +1214,31 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             resources: balance(before, after, Faction::Syndicate),
         });
     }
+    if before.muscle.is_none()
+        && let Some(muscle) = &after.muscle
+        && let (Some(destination), Some(kind)) = (&muscle.destination, muscle.kind)
+    {
+        let cubes = |moment: &Moment, id: &str| {
+            moment
+                .spaces
+                .iter()
+                .find(|space| space.id == id)
+                .map_or(0, |space| {
+                    crate::game::total(&space.pieces, Faction::Government, kind)
+                })
+        };
+        let change = |id: &str| (cubes(before, id), cubes(after, id));
+        items.push(Item::Muscle {
+            destination: name(destination),
+            kind,
+            from: muscle
+                .from
+                .iter()
+                .map(|from| (name(&from.space), from.count, change(&from.space)))
+                .collect(),
+            there: change(destination),
+        });
+    }
     if let (None, Some(flips)) = (before.flips(), after.flips()) {
         items.push(Item::Shaded {
             flips: flips
@@ -1540,6 +1576,13 @@ fn spaces(items: &[Item]) -> Vec<String> {
                 destination,
                 ..
             } => vec![origin, destination],
+            Item::Muscle {
+                destination, from, ..
+            } => from
+                .iter()
+                .map(|(space, ..)| space)
+                .chain([destination])
+                .collect(),
             Item::AirStrike { space, .. } => vec![space],
             Item::Reprisal {
                 space, destination, ..

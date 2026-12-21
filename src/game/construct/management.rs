@@ -95,8 +95,8 @@ impl Game {
     }
 
     fn management_refusal(&self, action: &str) -> Option<Said> {
-        let profit = self.profit_owes_space();
-        if !self.construct_payment_owed() && !profit {
+        let activity = self.activity_owing_space();
+        if !self.construct_payment_owed() && activity.is_none() {
             return None;
         }
         let mut after = self.clone();
@@ -117,8 +117,11 @@ impl Game {
                 "Fund and pay for Construct first to allow this action.",
             )
         };
-        let reason = if profit {
-            Said::words(OWED_POLICY)
+        let reason = if let Some(activity) = activity {
+            Said::words(syndicate_activity::owed_policy(
+                activity,
+                Operation::Construct,
+            ))
         } else {
             Said::words(format!(
                 "Unpaid {} must retain an affordable legal space ({}).",
@@ -146,8 +149,8 @@ impl Game {
         if after.rally_space_payable(after.paid_rally.as_ref()?) {
             return None;
         }
-        let reason = if self.profit_owes_space() {
-            Said::words(RALLY_OWED_POLICY)
+        let reason = if let Some(activity) = self.activity_owing_space() {
+            Said::words(syndicate_activity::owed_policy(activity, Operation::Rally))
         } else {
             Said::words(format!(
                 "Unpaid {} must keep a space it can pay for ({}).",

@@ -402,15 +402,15 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
                 "Limit {}: pay for a Terror space first to give more",
                 terms.limit
             ),
-            Bound::ProfitRally => format!(
-                "Limit {}: {} kept for Rally (Profit committed)",
+            Bound::SpecialActivity {
+                activity,
+                operation,
+            } => format!(
+                "Limit {}: {} kept for {} ({} committed)",
                 terms.limit,
-                resources(terms.reserved)
-            ),
-            Bound::ProfitConstruct => format!(
-                "Limit {}: {} kept for Construct (Profit committed)",
-                terms.limit,
-                resources(terms.reserved)
+                resources(terms.reserved),
+                operation.name(),
+                activity.name()
             ),
             Bound::Reserve => format!(
                 "Limit {}: {} reserved for owed Terror",
@@ -2692,7 +2692,7 @@ mod tests {
             "resolve-shaded",
             "directorio:pass",
             "government:pass",
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "profit",
             "profit:close:havana:casino:1",
             "profit:close:pinar-del-rio:casino:1",
@@ -2710,7 +2710,14 @@ mod tests {
             .unwrap();
         assert_eq!(
             (give.bound, give.reserved, give.limit),
-            (Bound::ProfitConstruct, 5, 4)
+            (
+                Bound::SpecialActivity {
+                    activity: crate::SpecialActivity::Profit,
+                    operation: crate::Operation::Construct,
+                },
+                5,
+                4
+            )
         );
         assert_eq!(
             limits(give, &view),
@@ -2816,7 +2823,10 @@ mod tests {
             (
                 Faction::Syndicate,
                 Faction::Government,
-                Bound::ProfitConstruct,
+                Bound::SpecialActivity {
+                    activity: crate::SpecialActivity::Profit,
+                    operation: crate::Operation::Construct,
+                },
                 5,
                 "Limit 5: 5 Resources kept for Construct (Profit committed)",
             ),

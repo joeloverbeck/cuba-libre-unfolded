@@ -720,7 +720,10 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     for line in &panel_text.lines {
                         if matches!(
                             line.name.as_str(),
-                            "construct-map-line" | "construct-launder-line" | "profit-map-line"
+                            "construct-map-line"
+                                | "construct-launder-line"
+                                | "profit-map-line"
+                                | "muscle-map-line"
                         ) {
                             batch.violations.push(format!(
                                 "{start} (owner {:?}, event {:?}): pending card 17 Event emitted Construct line `{}` ({:?})",

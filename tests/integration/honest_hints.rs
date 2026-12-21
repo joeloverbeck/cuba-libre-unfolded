@@ -94,6 +94,11 @@ fn choice_offered(game: &Game, wanted: &str) -> bool {
         .any(|c: &Choice| c.supported && c.action() == wanted)
 }
 
+/// The decisions that empty Muscle's selection.
+fn muscle_drops(game: &Game) -> Vec<String> {
+    offered_with(game, "muscle:drop:").concat()
+}
+
 /// A remedy and its timing: "Resolve Santiago's Terror once Directorio has decided"
 /// is the remedy "Resolve Santiago's Terror", which waits on Directorio's decision on
 /// the pending request. A remedy without timing can be started at once.
@@ -162,6 +167,11 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         "Choose Rally or March" => vec![
             vec!["directorio:rally".into()],
             vec!["directorio:march".into()],
+        ],
+        // Syndicate's Profit and Muscle are chosen inside its Rally or Construct (#558).
+        "Choose Rally or Construct" => vec![
+            vec!["syndicate:rally".into()],
+            vec!["syndicate:construct".into()],
         ],
         // Government's Transport is chosen inside its Train, Garrison, Sweep or Assault (#553).
         "Choose Train, Garrison, Sweep or Assault" => vec![
@@ -321,6 +331,30 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         // alternative, as is each selectable item for an empty commit.
         "Remove a space from Profit's selection" => offered_with(game, "profit:unselect:"),
         "Choose a piece to hold the Cash" => offered_with(game, "profit:place:"),
+        // Muscle (#558).
+        "Choose cubes to move" => offered_with(game, "muscle:take:"),
+        "Remove a space from Muscle's selection" => offered_with(game, "muscle:drop:"),
+        "Remove both spaces from Muscle's selection" => vec![muscle_drops(game)],
+        // Any other selection to the same destination: 1 or 2 cubes from one space, or 1
+        // from each of two.
+        "Choose other cubes to move" => {
+            let drops = muscle_drops(game);
+            let mut empty = game.clone();
+            for decision in &drops {
+                choose_supported(&mut empty, decision);
+            }
+            let mut sequences = vec![];
+            for first in offered_with(&empty, "muscle:take:").concat() {
+                let mut one = empty.clone();
+                choose_supported(&mut one, &first);
+                let so_far = [drops.clone(), vec![first]].concat();
+                for second in offered_with(&one, "muscle:take:").concat() {
+                    sequences.push([so_far.clone(), vec![second]].concat());
+                }
+                sequences.push(so_far);
+            }
+            sequences
+        }
         "Choose a Casino or Cash to close" | "Choose another Casino or Cash to close" => {
             offered_with(game, "profit:close:")
         }

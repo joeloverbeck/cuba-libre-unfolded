@@ -653,6 +653,32 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 }
                 Some(article("Profit", lines))
             }
+            Item::Muscle {
+                destination,
+                kind,
+                from,
+                there,
+            } => {
+                let cubes = if *kind == Kind::Police {
+                    "Police"
+                } else {
+                    "Troops"
+                };
+                let mut lines: Vec<String> = from
+                    .iter()
+                    .map(|(space, count, (was, is))| {
+                        format!(
+                            "Syndicate moved {} from {space} to {destination}: {space} {was} → {is}.",
+                            crate::game::muscle::cube_words(*kind, *count)
+                        )
+                    })
+                    .collect();
+                lines.push(format!(
+                    "{destination}: Government {cubes} {} → {}.",
+                    there.0, there.1
+                ));
+                Some(article("Muscle", lines))
+            }
             Item::Shaded { flips } => {
                 let mut lines: Vec<String> = flips
                     .iter()

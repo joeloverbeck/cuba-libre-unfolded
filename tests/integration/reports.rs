@@ -2012,6 +2012,10 @@ mod reader {
     type GarrisonMoves = (i32, Vec<(String, String, u8, u8)>);
     type SweepMoves = (i32, Vec<String>, Vec<(String, String, u8)>);
 
+    /// Muscle (#558): the kind, the destination with its cubes before, and each origin
+    /// with the cubes it gave and those it had before.
+    type CubesMoved = (Kind, String, i32, Vec<(String, i32, i32)>);
+
     /// What the decisions of a span did, in order.
     #[derive(Default)]
     struct Done {
@@ -2080,6 +2084,7 @@ mod reader {
         /// Profit's commit (R 4.5.1): the sentences its selection, seen before the
         /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
         profit: Option<(Vec<String>, Vec<String>, i32)>,
+        muscle: Option<CubesMoved>,
         /// Shaded Fangio's commit (Card 21): the sentences its selection calls for, and
         /// the space of each closed Casino it opens.
         fangio_shaded: Option<(Vec<String>, Vec<String>)>,
@@ -2134,6 +2139,12 @@ mod reader {
         ("march", "origin"),
         ("march", "quantity"),
         ("march", "undo"),
+        ("muscle", ""),
+        ("muscle", "change-destination"),
+        ("muscle", "drop"),
+        ("muscle", "leave"),
+        ("muscle", "take"),
+        ("muscle", "to"),
         ("profit", ""),
         ("profit", "close"),
         ("profit", "leave"),
@@ -2703,6 +2714,35 @@ mod reader {
                             cash
                         );
                         done.profit = Some((lines, closed, gain));
+                    }
+                    ("muscle", _) if parts.get(1) == Some(&"commit") => {
+                        let muscle = seen.muscle.as_ref().unwrap();
+                        let to = muscle.destination.as_deref().unwrap();
+                        // R 4.5.3: Police to a City, Troops to a Province or an economic center.
+                        let city = seen
+                            .spaces
+                            .iter()
+                            .any(|s| s.id == to && s.terrain == Terrain::City);
+                        let kind = if city { Kind::Police } else { Kind::Troops };
+                        let had = |id: &str| -> i32 {
+                            seen.spaces
+                                .iter()
+                                .filter(|s| s.id == id)
+                                .flat_map(|s| &s.pieces)
+                                .filter(|p| p.faction == Faction::Government && p.kind == kind)
+                                .map(|p| i32::from(p.count))
+                                .sum()
+                        };
+                        let from: Vec<_> = muscle
+                            .from
+                            .iter()
+                            .map(|f| (name(&f.space), i32::from(f.count), had(&f.space)))
+                            .collect();
+                        for (here, ..) in &from {
+                            done.at(here);
+                        }
+                        done.at(&name(to));
+                        done.muscle = Some((kind, name(to), had(to), from));
                     }
                     ("fangio", _)
                         if parts.get(1) == Some(&"shaded") && parts.get(2) == Some(&"commit") =>
@@ -3373,7 +3413,9 @@ mod reader {
             "end-construct" if card_17_after_first => {
                 Some("Operation + Special Activity (local policy)")
             }
-            "end-construct" if card == 17 && all().any(|a| a == "profit:commit") => {
+            "end-construct"
+                if card == 17 && all().any(|a| matches!(a, "profit:commit" | "muscle:commit")) =>
+            {
                 Some("Operation + Special Activity")
             }
             "end-construct" if card == 17 => Some("Operation Only"),
@@ -3761,6 +3803,9 @@ mod reader {
         }
         if done.profit.is_some() {
             due.push("Profit".into());
+        }
+        if done.muscle.is_some() {
+            due.push("Muscle".into());
         }
         if done.fangio_shaded.is_some() {
             due.push("Fangio".into());
@@ -4285,6 +4330,36 @@ mod reader {
             }
             position.pay(Faction::Syndicate, -gain);
             return same("sentences", &article.lines, lines);
+        }
+        if title == "Muscle" {
+            let (kind, to, there, from) = done.muscle.as_ref().ok_or("no committed Muscle")?;
+            let words = |n: i32| match (kind, n) {
+                (Kind::Police, n) => format!("{n} Police"),
+                (_, 1) => "1 Troop".to_owned(),
+                (_, n) => format!("{n} Troops"),
+            };
+            let mut lines = vec![];
+            let mut moved = 0;
+            for (space, n, had) in from {
+                lines.push(format!(
+                    "Syndicate moved {} from {space} to {to}: {space} {had} → {}.",
+                    words(*n),
+                    had - n
+                ));
+                moved += n;
+                position.add(space, Faction::Government, *kind, State::Ordinary, -n);
+            }
+            position.add(to, Faction::Government, *kind, State::Ordinary, moved);
+            let cubes = if *kind == Kind::Police {
+                "Police"
+            } else {
+                "Troops"
+            };
+            lines.push(format!(
+                "{to}: Government {cubes} {there} → {}.",
+                there + moved
+            ));
+            return same("Muscle lines", &article.lines, &lines);
         }
         if title == "Fangio" {
             let (lines, opened) = done

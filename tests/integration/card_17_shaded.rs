@@ -521,7 +521,8 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
             ("syndicate:terror", Syndicate, false),
             // Playable on card 17 since #525.
             ("syndicate:construct", Syndicate, true),
-            ("syndicate:construct-profit", Syndicate, true),
+            // Chosen inside Rally or Construct since #558.
+            ("syndicate:profit", Syndicate, false),
             ("syndicate:muscle", Syndicate, false),
             ("syndicate:bribe", Syndicate, false),
         ]

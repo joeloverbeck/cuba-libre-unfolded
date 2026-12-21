@@ -495,7 +495,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 "R 3.3.5",
                 // Card 17 (#525): after three Passes, after the 1st Eligible's Event, and as
                 // a Limited Construct after its Operation, which takes no Profit (R 2.3.5).
-                "on card 17 as 1st Eligible or 2nd Eligible after an Event (with or without Profit) or a Limited Operation after an Operation (without Profit), on card 18, on card 20 (with or without Profit), and on card 22",
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, on card 18, on card 20 (with or without Profit), and on card 22",
             ),
         ],
         [
@@ -506,7 +506,13 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 // Not with a Limited Construct (R 2.3.5).
                 "on card 17 as 1st Eligible or 2nd Eligible after an Event, and on card 20",
             ),
-            ("Muscle", "R 4.5.3", "Rally, March or Construct", NOT),
+            (
+                "Muscle",
+                "R 4.5.3",
+                "Rally, March or Construct",
+                // Not with a Limited Operation (R 2.3.5).
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event",
+            ),
             ("Bribe", "R 4.5.4", "any Operation (R 4.1.1)", NOT),
         ],
     ),
@@ -630,6 +636,9 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         }
         profit if profit == "profit" || profit.starts_with("profit:") => {
             vec![(choice.owner, "Profit")]
+        }
+        muscle if muscle == "muscle" || muscle.starts_with("muscle:") => {
+            vec![(choice.owner, "Muscle")]
         }
         "directorio:rally"
         | "directorio:limited-operation"
@@ -1194,7 +1203,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     let construct = brief_action(&syn_brief, "operations", "Construct");
     assert_eq!(
         construct["played"],
-        "on card 17 as 1st Eligible or 2nd Eligible after an Event (with or without Profit) or a Limited Operation after an Operation (without Profit), on card 18, on card 20 (with or without Profit), and on card 22"
+        "on card 17 as 1st Eligible or 2nd Eligible after an Event or a Limited Operation after an Operation, on card 18, on card 20 (with or without Profit), and on card 22"
     );
     assert!(
         construct["purpose"]

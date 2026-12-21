@@ -153,8 +153,12 @@ The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and fa
 _Avoid_: carrier, Cash piece
 
 **Profit mode**:
-The state of Syndicate's Construct with Profit, or of its Rally on card 17, while Syndicate chooses Profit on the map: the Operation pauses, and resumes once Profit commits or Syndicate leaves the mode with nothing done. Profit takes one of two sides (R 4.5.1): **Place Cash**, one Cash under a chosen holder in each of 1 or 2 spaces with an open Casino, or **Close**, closing chosen open Casinos and removing chosen Syndicate Cash for +3 Resources each, to at most 49.
+The state of Syndicate's Construct with Profit on card 20, or of its Construct or Rally on card 17, while Syndicate chooses Profit on the map: the Operation pauses, and resumes once Profit commits or Syndicate leaves the mode with nothing done. Profit takes one of two sides (R 4.5.1): **Place Cash**, one Cash under a chosen holder in each of 1 or 2 spaces with an open Casino, or **Close**, closing chosen open Casinos and removing chosen Syndicate Cash for +3 Resources each, to at most 49.
 _Avoid_: Profit screen, Profit dialog
+
+**Muscle mode**:
+The state of Syndicate's Construct or Rally on card 17 while Syndicate chooses Muscle on the map: the Operation pauses, and resumes once Muscle commits or Syndicate leaves the mode with nothing done. Syndicate chooses one destination, then 1 or 2 Government cubes from one or two other spaces: Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).
+_Avoid_: Muscle screen, Muscle dialog
 
 **+3 tag**:
 The map tag the Close side of Profit mode draws on each open Casino and each Syndicate Cash, naming its space ("Havana · Casino +3"); selecting it toggles that item in the selection.

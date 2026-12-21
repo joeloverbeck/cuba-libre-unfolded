@@ -5,7 +5,7 @@ use super::*;
 /// A Special Activity: its inspection row on the action choice, the action that opens it
 /// inside an Operation once this build plays it, and the name the panel's instructions
 /// give it. A played Special Activity can have another row where it is played, as
-/// "Construct · with Profit" replaces `syndicate:profit`.
+/// card 20's "Construct · with Profit" replaces `syndicate:profit`.
 pub(crate) struct SpecialActivityEntry {
     pub menu: &'static str,
     pub open: Option<&'static str>,
@@ -52,7 +52,7 @@ pub(crate) const SPECIAL_ACTIVITIES: [SpecialActivityEntry; 6] = [
     },
     SpecialActivityEntry {
         menu: "syndicate:muscle",
-        open: None,
+        open: Some(muscle::USE),
         name: "Muscle",
     },
     SpecialActivityEntry {

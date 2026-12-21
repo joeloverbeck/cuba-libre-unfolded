@@ -461,6 +461,7 @@ impl Game {
                 .into_iter()
                 .chain(self.air_strike_commit_items(after, action))
                 .chain(self.reprisal_commit_items(after, action))
+                .chain(self.muscle_commit_items(action))
                 .map(|item| item.text),
         );
         // Pieces placed: a kind whose number in a space grows, each face that grows.
@@ -475,8 +476,8 @@ impl Game {
                         continue;
                     }
                     if faction == Faction::Government
-                        && kind == Kind::Troops
-                        && transport::resolves(action)
+                        && (kind == Kind::Troops && transport::resolves(action)
+                            || action == muscle::COMMIT)
                     {
                         continue;
                     }

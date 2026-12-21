@@ -425,7 +425,8 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             | SpecialActivity::Subvert
             | SpecialActivity::Transport
             | SpecialActivity::AirStrike
-            | SpecialActivity::Reprisal),
+            | SpecialActivity::Reprisal
+            | SpecialActivity::Muscle),
         ) = kind.special_activity() =>
         {
             let carry = carry_forward(later_pass);
@@ -2036,6 +2037,8 @@ mod tests {
             "Rally",
             "The Twelve",
             "Construct with Profit",
+            "Construct with Muscle",
+            "Rally with Muscle",
             "Fangio",
         ] {
             let mut one = Vec::new();
