@@ -19,6 +19,11 @@
 # as the main checkout's `local/verification/issue-<N>/`: an untracked receipt inside the
 # checkout reads as a change the restore left.
 #
+# A caught breakage also names the first panic in that log. A Rust test normally stops there,
+# so the breakage shows nothing about the test's later assertions; check that it is not a
+# panic the test expects or catches. With no panic, look at the log: the broken code may not
+# have compiled.
+#
 # Exit 0 when COMMAND fails under the breakage (the check catches it) and 1 when it passes
 # (the check misses it). Exit 2 on usage; an existing receipt; no Git checkout; a dirty
 # checkout; a symlinked or untracked FILE; an edit that does not apply or leaves OLD; COMMAND
@@ -146,5 +151,17 @@ if ((status == 0)); then
   printf '%s: MISSED: the command passed under the breakage; receipt %s\n' "$me" "$receipt" >&2
   exit 1
 fi
-printf 'verdict: caught (the command exited %d under the breakage)\n' "$status" >> "$receipt"
+first=$(awk '{ sub(/\r$/, "") }
+/panicked at [^ ]+:[0-9]+:[0-9]+:$/ {
+  sub(/.*panicked at /, "")
+  place = $0
+  if ((getline message) > 0) place = place " " message
+  sub(/\r$/, "", place)
+  print place
+  exit
+}' "$receipt.log")
+first="first panic: ${first:-none in the log}"
+first=${first:0:300}
+printf '%s\nverdict: caught (the command exited %d under the breakage)\n' "$first" "$status" >> "$receipt"
 printf '%s: caught: the command exited %d under the breakage; receipt %s\n' "$me" "$status" "$receipt" >&2
+printf '%s\n' "$first" >&2

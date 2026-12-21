@@ -122,10 +122,10 @@ When the goal names an effect, give the visible choices that produce it. For exa
 - A refusal stops the later mutations on its connection (they are `skipped`): reconnect and observe before deciding again.
 - `{"op":"advance","steps":216}` steps the table's clock 216 steps of 1/60 s with no input, settled or not. After a test changes the table in process, such as a resize, `advance` before `settle`: `settle` on a settled table returns before it sees the change.
 - Key requests look like `{"op":"key","revision":0,"key":"Home"}`. See [Keys](#keys).
-- `point` rests the pointer on a named component or choice, at a revision.
+- `point` rests the pointer on a named component or choice, at a revision. It replies `pointed` when the target is anywhere in the reply's `hit`, which lists what the pointer reaches, nearest first. Something nearer that lets the pointer through can still own the hover tag, so also `settle` and check the tag in `table.status` (#707).
 - `scroll` turns the wheel over it by `y` lines (and optional `x`), e.g. `{"op":"scroll","revision":0,"component":"space:havana","y":-2}`.
 - `drag` presses `button` (`left`, `right` or `middle`) on it, moves the pointer by `x` and `y` logical pixels, and releases, e.g. `{"op":"drag","revision":0,"component":"space:havana","button":"right","x":120,"y":30}`.
-- `capture` writes a screenshot to `path`. Two captures of one position can differ in the water's frame and the Terror bells' motion, because the table's clock steps until loading settles: `table.water_frame` and `table.terror[].seek` say which were drawn. Compare captures that agree on both, and open each before trusting its name: a save may hold later decisions than its name says.
+- `capture` writes a screenshot to `path`. Two captures of one position can differ in the water's frame and in the motion of the Terror bells and Cash wads, because the table's clock steps until loading settles: `table.water_frame`, `table.terror[].seek` and `table.wads[].seek` say which were drawn. Compare captures that agree on all of them, and open each before trusting its name: a save may hold later decisions than its name says.
 
 ### Brief replies
 
