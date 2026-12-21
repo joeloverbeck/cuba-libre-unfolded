@@ -326,19 +326,23 @@ const TOLD: &[&str] = &[
     "InProgress",
     "InsurgentCapability",
     "LimitedOperation",
+    "Muscle",
     "Open",
     "OperationOnly",
     "OperationWithSpecialActivity",
     "Pass",
     "Place",
     "Preview",
+    "Profit",
     "Rally",
     "Resolved",
     "Selecting",
+    "SelectingCubes",
     "Shaded",
     "Unshaded",
     "accompanies",
     "action",
+    "activity",
     "affects",
     "after",
     "aid",
@@ -455,7 +459,6 @@ const TOLD: &[&str] = &[
     "preview",
     "preview_card",
     "proceeds",
-    "profit",
     "proclamations",
     "propaganda",
     "propaganda_cards",
@@ -2831,6 +2834,82 @@ fn an_agent_26july_asks_the_human_and_another_seat_and_may_withdraw() {
     let seen = s.ask(json!({"op":"observe","player":syndicate}));
     assert_eq!(seen["released"][0]["label"], "Syndicate authorizes 5");
     assert_eq!(s.room.session.observe().resources, [6, 0, 5, 15]);
+}
+
+/// Syndicate's seat plays Muscle inside Construct with the table's own choices (#558),
+/// and Government's seat then sees where its cubes went, on the map and in the report.
+#[test]
+fn syndicate_s_seat_plays_muscle_and_government_s_sees_its_cubes_move() {
+    let mut s = Sitting::new();
+    for action in ["pass", "directorio:pass", "government:pass"] {
+        s.human(action);
+    }
+    let syndicate = s.seat(Syndicate);
+    let government = s.seat(Government);
+    let police = |view: &Value, space: &str| -> u64 {
+        let space = view["state"]["spaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == space)
+            .unwrap();
+        space["pieces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["faction"] == "Government" && p["kind"] == "Police")
+            .map(|p| p["count"].as_u64().unwrap())
+            .sum()
+    };
+    let spaces = ["camaguey-city", "santiago", "havana"];
+    let before = s.observe(&government);
+    assert_eq!(spaces.map(|space| police(&before, space)), [2, 1, 4]);
+    for action in [
+        "syndicate:construct",
+        "construct:havana:place",
+        "muscle",
+        "muscle:to:havana",
+        "muscle:take:camaguey-city:1",
+        "muscle:take:santiago:1",
+    ] {
+        s.applied(&syndicate, action);
+        // The seat is offered what the table offers, each choice playable or refused alike.
+        let table: Vec<_> = s
+            .room
+            .session
+            .observe()
+            .choices
+            .iter()
+            .map(|c| (c.id.clone(), c.supported))
+            .collect();
+        let seat: Vec<_> = s.observe(&syndicate)["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["id"].as_str().unwrap().to_owned(),
+                    c["supported"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(seat, table, "{action}");
+    }
+    // Government's seat cannot commit it.
+    let wrong = s.choice(&government, "muscle:commit");
+    s.refused(wrong);
+    s.applied(&syndicate, "muscle:commit");
+    s.applied(&syndicate, "end-construct");
+    let after = s.observe(&government);
+    assert_eq!(spaces.map(|space| police(&after, space)), [1, 0, 6]);
+    let told = after.to_string();
+    for line in [
+        "Syndicate moved 1 Police from Camagüey City to Havana: Camagüey City 2 → 1.",
+        "Syndicate moved 1 Police from Santiago de Cuba to Havana: Santiago de Cuba 1 → 0.",
+        "Havana: Government Police 4 → 6.",
+    ] {
+        assert!(told.contains(line), "{line}");
+    }
 }
 
 // --- Recovery -----------------------------------------------------------------------

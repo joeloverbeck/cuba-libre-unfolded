@@ -58,16 +58,19 @@ fn record_item(record: SequenceBox) -> ResultItem {
 
 /// Syndicate's Rally as 2nd Eligible after the Event on card 17 (#556): the same box
 /// policy as [`CARD_17_RALLY_BOX`].
-pub const CARD_17_SYNDICATE_RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit (local policy, #556; R 2.3.4).";
+pub const CARD_17_SYNDICATE_RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit or Muscle (local policy, #556; R 2.3.4).";
 
 /// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
 /// box policy, extended by spec #521 with no owner ruling.
 pub const CARD_17_RALLY_BOX: &str = "Directorio's Rally after the Event takes the Operation + Special Activity box, without a Special Activity (local policy, #523; R 2.3.4).";
 
 /// Card 20's 2nd Eligible Construct names no box in the rules: the rule note its
-/// Finish and its ended panel state. Card 17's 2nd Eligible Construct after an Event
-/// states it too (#525).
+/// Finish and its ended panel state.
 pub const CARD_20_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
+
+/// Card 17's 2nd Eligible Construct after an Event (#525): the same box policy as
+/// [`CARD_20_CONSTRUCT_BOX`], where Muscle may accompany it too (#558).
+pub const CARD_17_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4).";
 
 impl SequenceBox {
     /// The box an action was recorded in, as one done item, the past of what its
@@ -461,6 +464,7 @@ impl Game {
                 .into_iter()
                 .chain(self.air_strike_commit_items(after, action))
                 .chain(self.reprisal_commit_items(after, action))
+                .chain(self.muscle_commit_items(action))
                 .map(|item| item.text),
         );
         // Pieces placed: a kind whose number in a space grows, each face that grows.
@@ -475,8 +479,8 @@ impl Game {
                         continue;
                     }
                     if faction == Faction::Government
-                        && kind == Kind::Troops
-                        && transport::resolves(action)
+                        && (kind == Kind::Troops && transport::resolves(action)
+                            || action == muscle::COMMIT)
                     {
                         continue;
                     }

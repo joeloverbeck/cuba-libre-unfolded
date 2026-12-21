@@ -3,14 +3,13 @@
 //! position here is reached in play: the Havana tie returning one Directorio and one
 //! Syndicate Guerrilla.
 use super::persistence::{SPLIT, havana_tie};
-use super::session::act;
+use super::session::{act, refused};
 use cuba_libre_unfolded::faction_seats::Stands;
 use cuba_libre_unfolded::reports::Action;
 use cuba_libre_unfolded::{
     EligibilityReason, Faction, Kind, Observation, SequenceBox, State, save::Session,
 };
 use std::path::Path;
-use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
@@ -55,18 +54,6 @@ fn casinos(view: &Observation, space: &str) -> (u8, u8) {
             .sum()
     };
     (count(State::Open), count(State::Closed))
-}
-
-/// Refuses `id` as `owner` and checks that neither the match, its save nor its recovery
-/// copy changed.
-fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, id: &str) -> String {
-    let (view, saved) = (session.observe(), std::fs::read(path).unwrap());
-    let previous = std::fs::read(previous_path(path)).ok();
-    let reason = session.submit(owner, revision, id).unwrap_err().to_string();
-    assert_eq!(session.observe(), view, "{id}");
-    assert_eq!(std::fs::read(path).unwrap(), saved, "{id}");
-    assert_eq!(std::fs::read(previous_path(path)).ok(), previous, "{id}");
-    reason
 }
 
 #[test]

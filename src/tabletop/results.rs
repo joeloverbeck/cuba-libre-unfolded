@@ -290,6 +290,7 @@ mod tests {
     ///   Rally; then card 20's Event, The Twelve's split return, and either
     ///   Syndicate's Pass or Construct with Profit, both Profit sides and Finish;
     ///   then card 21's *Fangio*, both shaded and unshaded Events;
+    /// - card 17's Muscle (seed 5, #558) inside Syndicate's Rally and Construct;
     /// - card 18's Assault (seed 2, as `choice.rs`'s Assault tests reach it), each
     ///   offered Assault plan paid in turn, and Finish.
     fn positions() -> Vec<(String, Game)> {
@@ -539,6 +540,33 @@ mod tests {
             ],
             &mut out,
         );
+        // Card 17's Muscle (#558), inside Rally and inside Construct (seed 5): Police from
+        // one and two spaces to Havana, and Troops to a Province.
+        for (open, chosen) in [
+            (
+                "syndicate:rally",
+                &[
+                    "muscle",
+                    "muscle:to:havana",
+                    "muscle:take:camaguey-city:1",
+                    "muscle:take:santiago:1",
+                ][..],
+            ),
+            (
+                "syndicate:construct",
+                &["muscle", "muscle:to:la-habana", "muscle:take:havana:2"][..],
+            ),
+        ] {
+            walk(
+                Game::opening_with_seed(5),
+                &[
+                    &["pass", "directorio:pass", "government:pass", open],
+                    chosen,
+                ]
+                .concat(),
+                &mut out,
+            );
+        }
         // Card 17's unshaded Event (seed 5): Directorio gives 26July the free Rally,
         // whose spaces offer the Rally procedures.
         walk(
@@ -979,6 +1007,54 @@ mod tests {
                         .is_some_and(|s| s.name.starts_with(space)),
             );
         }
+        // Muscle's destination: "Havana: Government Police 4 → 6" (#558).
+        if let Some((space, counts)) = item.split_once(": Government ")
+            && let Some((kind, counts)) = counts.split_once(' ')
+            && let Some(kind) = [("Police", Kind::Police), ("Troops", Kind::Troops)]
+                .into_iter()
+                .find_map(|(name, k)| (name == kind).then_some(k))
+            && let Some((a, b)) = counts.split_once(" → ")
+            && let (Some(a), Some(b)) = (num(a), num(b))
+        {
+            let held = |v: &Observation| -> i16 {
+                space_named(v, space).map_or(0, |s| {
+                    s.pieces
+                        .iter()
+                        .filter(|p| p.faction == Faction::Government && p.kind == kind)
+                        .map(|p| i16::from(p.count))
+                        .sum()
+                })
+            };
+            return Some((a, b) == (held(before), held(after)));
+        }
+        // "Muscle moves 1 Police from Camagüey City (2 → 1)".
+        if let Some((moved, rest)) = item
+            .strip_prefix("Muscle moves ")
+            .and_then(|rest| rest.split_once(" from "))
+            && let Some((space, counts)) = rest.split_once(" (")
+            && let Some((a, b)) = counts.trim_end_matches(')').split_once(" → ")
+            && let Some((n, kind)) = moved.split_once(' ')
+        {
+            let kind = if kind == "Police" {
+                Kind::Police
+            } else {
+                Kind::Troops
+            };
+            let held = |v: &Observation| -> i16 {
+                space_named(v, space).map_or(0, |s| {
+                    s.pieces
+                        .iter()
+                        .filter(|p| p.faction == Faction::Government && p.kind == kind)
+                        .map(|p| i16::from(p.count))
+                        .sum()
+                })
+            };
+            return Some(
+                num(a) == Some(held(before))
+                    && num(b) == Some(held(after))
+                    && num(n) == Some(held(before) - held(after)),
+            );
+        }
         if item == "Profit is then used for this action (R 4.1, 4.5.1)" {
             return Some(after.profit.as_ref().is_some_and(|p| p.committed));
         }
@@ -1300,6 +1376,14 @@ mod tests {
                             vec![vec![space.clone(), f.name().to_owned(), word.to_owned()]];
                         if profit_count {
                             alternatives.push(vec!["Open Casinos ".to_owned()]);
+                        }
+                        // Muscle names what each origin gives (#558).
+                        if f == Faction::Government {
+                            alternatives.push(vec![
+                                "Muscle moves ".to_owned(),
+                                word.to_owned(),
+                                format!(" from {} (", b.name),
+                            ]);
                         }
                         out.push((format!("{space}{} {word}", f.name()), alternatives));
                     }

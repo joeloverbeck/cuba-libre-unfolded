@@ -1,7 +1,5 @@
 //! Ordinary paid Rally (R 3.1, 3.3.1, 4.5.2).
-use super::construct::{
-    CASH_MOVES, PROFIT_USE, ProfitState, cash_destinations, cash_words, no_own_holder_left,
-};
+use super::construct::{CASH_MOVES, cash_destinations, cash_words, no_own_holder_left};
 use super::*;
 use crate::game::pile_facts::ordinal;
 
@@ -13,8 +11,8 @@ pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
-/// Syndicate's ordinary paid Rally on card 17, which Profit may accompany (R 2.3.4,
-/// 3.3.1, 4.5.1; #556).
+/// Syndicate's ordinary paid Rally on card 17, which Profit or Muscle may accompany
+/// (R 2.3.4, 3.3.1, 4.5.1, 4.5.3; #556, #558).
 pub(super) const SYNDICATE_START: &str = "syndicate:rally";
 /// Syndicate's one-space Limited Rally on card 17 (R 2.3.5, 3.3.1; #556). Limited
 /// Construct holds `syndicate:limited-operation`.
@@ -179,14 +177,11 @@ pub struct PaidRally {
     pub(super) finished: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub pending_exchange: Option<PendingExchange>,
-    /// Profit, where it may accompany this Rally: Syndicate's ordinary Rally on card 17
-    /// (R 2.3.5, 4.1, 4.5.1; #556). `None` for every other Rally.
+    /// The Special Activity this Rally may take: only Syndicate's ordinary Rally on card
+    /// 17 (R 2.3.5, 4.1; #556). `None` for every other Rally.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub(super) profit: Option<ProfitState>,
+    pub(super) activity: Option<SyndicateActivity>,
 }
-
-/// Why a Limited Rally offers no Profit (R 2.3.5).
-const NO_LIMITED_ACTIVITY: &str = "A Limited Operation takes no Special Activity.";
 
 impl PaidRally {
     pub(super) fn new(faction: Faction) -> Self {
@@ -197,13 +192,13 @@ impl PaidRally {
             launder_pending: false,
             finished: false,
             pending_exchange: None,
-            profit: None,
+            activity: None,
         }
     }
 
-    /// This Rally with Profit open to it, unused.
-    pub(super) fn with_profit(mut self) -> Self {
-        self.profit = Some(ProfitState::Unused);
+    /// This Rally with a Special Activity open to it, unused.
+    pub(super) fn with_activity(mut self) -> Self {
+        self.activity = Some(SyndicateActivity::Unused);
         self
     }
 
@@ -840,11 +835,15 @@ impl Game {
         if self.profit_mode() {
             return self.profit_choices();
         }
+        if self.muscle_mode() {
+            return self.muscle_choices();
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
         let mut choices = self.paid_rally_choices(rally);
         choices.extend(self.use_profit_choice());
+        choices.extend(self.use_muscle_choice());
         if rally.faction == Faction::M26
             && !self.rally_is_limited(rally)
             && rally.pending_exchange.is_none()
@@ -861,13 +860,8 @@ impl Game {
         }
         if rally.faction == Faction::Syndicate && self.rally_is_limited(rally) {
             // As Subvert's refusal inside a Limited Rally (R 2.3.5).
-            choices.push(self.offer(
-                PROFIT_USE,
-                "Use Profit",
-                false,
-                "R 2.3.5, 4.1, 4.5.1",
-                NO_LIMITED_ACTIVITY,
-            ));
+            choices.push(self.limited_profit_choice());
+            choices.push(self.limited_muscle_choice());
         }
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
@@ -1205,7 +1199,7 @@ impl Game {
                 )
             } else {
                 let effects = if faction == Faction::Syndicate {
-                    "a paid space, a committed Profit, a removal or a closed Casino"
+                    "a paid space, a committed Profit or Muscle, a removal or a closed Casino"
                 } else {
                     "a paid space or a removal"
                 };
@@ -1249,10 +1243,11 @@ impl Game {
             )
         } else if launder_opportunity {
             "Close Rally's payment step and inspect R 2.3.6 Launder options before Eligibility adjusts (Cash is held on the map after a paid Rally space).".into()
-        } else if self.profit_owes_space() {
+        } else if let Some(activity) = self.activity_owing_space() {
             format!(
-                "Profit needs Rally in at least one space: pay for a space on the map first (R 4.1). {}",
-                construct::RALLY_OWED_POLICY
+                "{} needs Rally in at least one space: pay for a space on the map first (R 4.1). {}",
+                activity.name(),
+                syndicate_activity::owed_policy(activity, Operation::Rally)
             )
         } else if rally.resolutions.is_empty() {
             // Executing nothing in any space is no Operation (#563).
@@ -1261,7 +1256,9 @@ impl Game {
                 super::NEEDS_A_SPACE_SOURCE
             )
         } else if let Some(next) = handoff
-            && (self.infiltrated() || self.subverted() || self.profit_committed())
+            && (self.infiltrated()
+                || self.subverted()
+                || self.syndicate_activity_committed().is_some())
         {
             format!(
                 "Record Operation + Special Activity. {} can Pass, choose a Limited Operation, or play the Event as 2nd Eligible (R 2.3.4–5).",
@@ -1297,29 +1294,28 @@ impl Game {
     /// Operation + Special Activity box, the card-20 local policy #521 extends; cards 19
     /// and 21 keep their Operation Only record. With Subvert (#548) the same policy
     /// places it: the rules name no box for this case.
-    fn card_17_rally_box_note(&self) -> &'static str {
-        if self.current_card == 17
-            && matches!(
+    fn card_17_rally_box_note(&self) -> String {
+        if self.current_card != 17
+            || !matches!(
                 self.sequence.first_non_pass().map(|first| first.kind),
                 Some(CardActionKind::Event(_))
             )
         {
-            let syndicate = self
-                .paid_rally
-                .as_ref()
-                .is_some_and(|rally| rally.faction == Faction::Syndicate);
-            if self.profit_committed() {
-                " Records the Operation + Special Activity box, with Profit (local policy, #556)."
-            } else if syndicate {
-                " Records the Operation + Special Activity box, without a Special Activity (local policy, #556)."
-            } else if self.subverted() {
-                " Records the Operation + Special Activity box, with Subvert (local policy, #548)."
-            } else {
-                " Records the Operation + Special Activity box, without a Special Activity (local policy, #523)."
-            }
-        } else {
-            ""
+            return String::new();
         }
+        let syndicate = self
+            .paid_rally
+            .as_ref()
+            .is_some_and(|rally| rally.faction == Faction::Syndicate);
+        let (activity, issue) = match self.syndicate_activity_committed() {
+            Some(activity) => (format!("with {}", activity.name()), 556),
+            None if syndicate => ("without a Special Activity".to_owned(), 556),
+            None if self.subverted() => ("with Subvert".to_owned(), 548),
+            None => ("without a Special Activity".to_owned(), 523),
+        };
+        format!(
+            " Records the Operation + Special Activity box, {activity} (local policy, #{issue})."
+        )
     }
 
     /// Limited Rally's Finish: it needs the one paid space, records Limited Operation
@@ -1371,7 +1367,7 @@ impl Game {
     pub(super) fn paid_rally_launder_opportunity(&self, rally: &PaidRally) -> bool {
         !self.infiltrated()
             && !self.subverted()
-            && !self.profit_committed()
+            && self.syndicate_activity_committed().is_none()
             && self.launder_opportunity(!rally.resolutions.is_empty())
     }
 
@@ -1470,7 +1466,7 @@ impl Game {
         let rally = self.paid_rally.as_ref().filter(|r| r.payment_open())?;
         if rally.faction == Faction::Syndicate
             && self.rally_is_limited(rally)
-            && Self::is_profit_action(action)
+            && (Self::is_profit_action(action) || Self::is_muscle_action(action))
         {
             return Some(format!("{NO_LIMITED_ACTIVITY} (R 2.3.5)"));
         }

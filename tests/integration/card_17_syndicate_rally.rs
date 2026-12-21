@@ -14,7 +14,7 @@
 //! - The 2018 playbook (PDF p. 6) plays this route: "Syndicate Rallies to place a
 //!   Guerrilla each in Havana, La Habana, and Pinar del Río (slide its Resources to 11),
 //!   then Profits to add Cash markers to Guerrillas in Pinar and Havana."
-use super::session::act;
+use super::session::{act, refused_action};
 use cuba_libre_unfolded::{
     Choice, Faction, Kind, Observation, SequenceBox, State, Terrain, save::Session,
 };
@@ -130,35 +130,10 @@ fn rally_in_the_casino_spaces_then_profit_under_the_new_guerrillas_settles_the_c
     assert_eq!(Session::open(&path, None).unwrap().game().observe(), pact);
 }
 
-/// Submits `action` as `owner` at `revision` and checks it is refused with the match,
-/// its save and the save's previous record unchanged. Returns the refusal.
-fn refused(
-    session: &mut Session,
-    path: &Path,
-    owner: Faction,
-    revision: u64,
-    action: &str,
-) -> String {
-    let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
-    let previous = std::fs::read(previous_path(path)).ok();
-    let refusal = session
-        .submit(owner, revision, &format!("{revision}:{action}"))
-        .expect_err(action);
-    assert_eq!(session.game().observe(), before, "{action}");
-    assert_eq!(std::fs::read(path).unwrap(), bytes, "{action}");
-    assert_eq!(
-        std::fs::read(previous_path(path)).ok(),
-        previous,
-        "{action}"
-    );
-    refusal.to_string()
-}
-
-/// [`refused`] for Syndicate at the current revision.
+/// [`refused_action`] for Syndicate at the current revision.
 fn refuse(session: &mut Session, path: &Path, action: &str) -> String {
     let revision = session.game().observe().revision;
-    refused(session, path, Syndicate, revision, action)
+    refused_action(session, path, Syndicate, revision, action)
 }
 
 /// The match reopened from its save equals the one that wrote it.
@@ -319,14 +294,14 @@ fn every_city_and_province_takes_one_syndicate_guerrilla_and_economic_centers_no
         }
     }
     let revision = open.revision;
-    refused(
+    refused_action(
         &mut session,
         &path,
         Government,
         revision,
         "paid-rally:havana:place:1",
     );
-    refused(
+    refused_action(
         &mut session,
         &path,
         Syndicate,
@@ -671,7 +646,7 @@ fn a_limited_rally_after_an_operation_pays_one_space_and_takes_no_profit() {
             let reason = refuse(&mut session, &path, action);
             assert!(reason.contains("Limited"), "{action}: {reason}");
         }
-        refused(
+        refused_action(
             &mut session,
             &path,
             Syndicate,
@@ -1006,7 +981,7 @@ fn a_format_45_save_is_refused_and_both_files_stay() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 45; this build reads format 46"),
+        error.contains("in format 45; this build reads format 47"),
         "{error}"
     );
     let after = (

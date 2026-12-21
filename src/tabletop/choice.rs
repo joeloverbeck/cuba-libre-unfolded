@@ -438,6 +438,13 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     Some(crate::ProfitSide::Close) => "Choose a +3 tag on the map first".into(),
                     _ => "Choose a holder on the map first".into(),
                 }
+            } else if c.action() == crate::game::muscle::COMMIT {
+                match &view.muscle {
+                    Some(muscle) if muscle.from.is_empty() => {
+                        "Choose cubes on the map first".into()
+                    }
+                    _ => "Choose other cubes first".into(),
+                }
             } else if c.action() == crate::game::fangio_shaded::COMMIT {
                 if view
                     .fangio_shaded
@@ -1857,6 +1864,9 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     // another faction's recorded Rally, which keeps its own lines below. Profit mode
     // pauses either one.
     let profit_mode = view.profit.as_ref().is_some_and(|profit| profit.mode);
+    if let Some(muscle) = view.muscle.as_ref().filter(|muscle| muscle.mode) {
+        return muscle_lines(view, muscle);
+    }
     if let Some(rally) = shown_rally(view)
         && (view.executing != Some(Faction::Syndicate) || rally.faction == Faction::Syndicate)
         && !view.construct_launder_pending
@@ -2233,9 +2243,11 @@ fn construct_paid(view: &Observation) -> impl Iterator<Item = (String, String)> 
 }
 
 /// What Construct has done, under DONE: each paid space, then each item the committed
-/// Profit did. Its Finish briefing repeats them.
+/// Profit or Muscle did. Its Finish briefing repeats them.
 pub(super) fn construct_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
-    construct_paid(view).chain(profit_done(view))
+    construct_paid(view)
+        .chain(profit_done(view))
+        .chain(muscle_done(view))
 }
 
 /// What the committed Profit did, one DONE item each in the authority's words: each
@@ -2256,6 +2268,55 @@ pub(super) fn profit_done(view: &Observation) -> impl Iterator<Item = (String, S
     })
 }
 
+/// Muscle mode (#558), as Profit's: what to choose on the map, the paused Operation's paid
+/// spaces under DONE, what the selection would do under ON COMMIT, then the rule notes. The
+/// rows hold the selection, the commit and the ways out.
+fn muscle_lines(view: &Observation, muscle: &crate::MuscleView) -> PanelText {
+    let destination = muscle
+        .destination
+        .as_ref()
+        .and_then(|id| view.spaces.iter().find(|space| space.id == *id));
+    let instruction = match (destination, muscle.kind) {
+        (Some(space), Some(kind)) => format!(
+            "Muscle mode · choose 1 or 2 {} on the map · to {}",
+            crate::game::muscle::kind_name(kind),
+            space.name
+        ),
+        _ => "Muscle mode · choose a destination on the map".to_owned(),
+    };
+    let mut text = PanelText::instructed("muscle-map-line", instruction);
+    text.done(construct_paid(view));
+    if let Some(rally) = shown_rally(view).filter(|r| r.faction == Faction::Syndicate) {
+        text.done(rally_done(view, rally));
+    }
+    if let Some(commit) = view
+        .choices
+        .iter()
+        .find(|c| c.action() == crate::game::muscle::COMMIT)
+    {
+        text.on_commit("muscle-outcome", OnCommit::of(commit));
+    }
+    if let Some(unselected) = &muscle.unselected {
+        text.note("muscle-unselected", unselected);
+    }
+    text.note(
+        "muscle-pause",
+        &format!(
+            "{} resumes when Muscle is done.",
+            super::transfer::activity(view)
+        ),
+    );
+    text
+}
+
+/// What the committed Muscle did, one DONE item in the authority's words (R 4.5.3).
+fn muscle_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+    view.muscle
+        .iter()
+        .flat_map(|muscle| &muscle.done)
+        .map(|item| ("muscle-record".to_owned(), item.text.clone()))
+}
+
 /// The Profit commit's action (`profit:commit`).
 const PROFIT_COMMIT: &str = "profit:commit";
 
@@ -2269,7 +2330,8 @@ fn profit_sides(view: &Observation) -> String {
 }
 
 /// What a paid Rally has done, in the order paid: each space, then its Cash moves. In
-/// Syndicate's Rally the committed Profit's items follow (#556), as Construct lists them.
+/// Syndicate's Rally the committed Profit's or Muscle's items follow (#556, #558), as
+/// Construct lists them.
 pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(String, String)> {
     let mut items = vec![];
     for step in &rally.resolutions {
@@ -2291,6 +2353,7 @@ pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(S
     }
     if rally.faction == Faction::Syndicate {
         items.extend(profit_done(view));
+        items.extend(muscle_done(view));
     }
     items
 }
@@ -2735,15 +2798,12 @@ pub(super) fn panel_subtitle(
             } else {
                 "1 Resource per Rally space"
             }
-        } else if let Some(profit) = view
-            .profit
-            .as_ref()
-            .filter(|_| faction == Faction::Syndicate)
+        } else if faction == Faction::Syndicate && (view.profit.is_some() || view.muscle.is_some())
         {
-            if profit.committed {
-                "Profit used"
-            } else {
-                "1 Resource per Rally space"
+            match view.special_activity.as_deref() {
+                Some("Profit") => "Profit used",
+                Some("Muscle") => "Muscle used",
+                _ => "1 Resource per Rally space",
             }
         } else {
             "Without a Special Activity"
@@ -3489,8 +3549,11 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
         } else if act == crate::game::transport::OPEN
             || act == crate::game::air_strike::OPEN
             || act == crate::game::reprisal::OPEN
+            || act == crate::game::muscle::USE
         {
             special_activity_disabled_pill(choice)
+        } else if act == crate::game::muscle::COMMIT {
+            (!choice.supported).then_some("CHOOSE FIRST")
         } else {
             (!choice.supported).then(|| profit_pill(view, act).unwrap_or("INSPECT"))
         };
@@ -3507,8 +3570,8 @@ fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Opt
     }
 }
 
-/// Status pill for a disabled `transport`, `air-strike` or `reprisal` row inside an open Government
-/// Operation.
+/// Status pill for a disabled `transport`, `air-strike` or `reprisal` row inside an open
+/// Government Operation, or `muscle` inside Syndicate's.
 fn special_activity_disabled_pill(choice: &Choice) -> Option<&'static str> {
     (!choice.supported).then_some(if choice.remedies.is_empty() {
         "UNAVAILABLE"
@@ -7900,12 +7963,12 @@ mod tests {
         // Finish waits for a paid space, and Profit is named while Rally may use it.
         assert_eq!(
             instruction(&open),
-            "Choose a space on the map. You may also use Profit."
+            "Choose a space on the map. You may also use Profit or Muscle."
         );
         let paid = play(&["paid-rally:la-habana:place:1"]);
         assert_eq!(
             instruction(&paid),
-            "Choose a space on the map or finish Rally. You may also use Profit."
+            "Choose a space on the map or finish Rally. You may also use Profit or Muscle."
         );
         let spaces = done(&paid);
         assert_eq!(spaces.len(), 1);
@@ -7928,6 +7991,125 @@ mod tests {
         );
         let managing = play(&["remove"]);
         silent_on_construct(&managing);
+    }
+
+    /// #558: the panel in each phase of Muscle, inside Rally and inside Construct: the
+    /// destination, the cubes, what the commit does, and the DONE record beside the paid
+    /// space's own.
+    #[test]
+    fn syndicate_card_17_panel_follows_muscle_through_each_phase() {
+        const POLICE_LINE: &str = "Muscle mode · choose 1 or 2 Police on the map · to Havana";
+        for (open, name, pay, paid, title) in [
+            (
+                "syndicate:rally",
+                "Rally",
+                "paid-rally:havana:place:1",
+                "rally-record:havana",
+                "Syndicate · Rally",
+            ),
+            (
+                "syndicate:construct",
+                "Construct",
+                "construct:havana:place",
+                "construct-record:havana",
+                "Syndicate · Construct",
+            ),
+        ] {
+            let mut game = Game::opening_with_seed(5);
+            let mut play = |actions: &[&str]| {
+                for action in actions {
+                    decide(&mut game, action);
+                }
+                let view = game.observe();
+                assert_eq!(panel_title(&view, false), title);
+                let text = panel_lines(&view);
+                let flat = |line: &PanelLine| {
+                    let words = panel_line_content(&view, false, line);
+                    (line.name.clone(), words.replace('\n', " "))
+                };
+                let list = |done: bool| -> Vec<(String, String)> {
+                    text.lists
+                        .iter()
+                        .flat_map(|l| &l.items)
+                        .filter(|l| (l.kind == LineKind::DoneResult) == done)
+                        .map(flat)
+                        .collect()
+                };
+                (
+                    text.lines.iter().map(flat).collect::<Vec<_>>(),
+                    list(false),
+                    list(true),
+                )
+            };
+            let own = |lines: &[(&str, &str)]| -> Vec<(String, String)> {
+                lines
+                    .iter()
+                    .map(|&(name, words)| (name.to_owned(), words.to_owned()))
+                    .collect()
+            };
+            let pause = format!("{name} resumes when Muscle is done.");
+
+            let (lines, ..) = play(&["pass", "directorio:pass", "government:pass", open]);
+            assert!(
+                lines[0].1.ends_with("You may also use Profit or Muscle."),
+                "{lines:?}"
+            );
+            let (lines, commit, done) = play(&["muscle"]);
+            assert_eq!(
+                lines,
+                own(&[
+                    (
+                        "muscle-map-line",
+                        "Muscle mode · choose a destination on the map"
+                    ),
+                    ("muscle-pause", &pause),
+                ])
+            );
+            assert!(commit.is_empty() && done.is_empty());
+            let (lines, commit, _) = play(&["muscle:to:havana"]);
+            assert_eq!(
+                lines,
+                own(&[
+                    ("muscle-map-line", POLICE_LINE),
+                    (
+                        "muscle-unselected",
+                        "Selected · 1 or 2 Police: none yet. They may come from one space or two (R 4.5.3)."
+                    ),
+                    ("muscle-pause", &pause),
+                ])
+            );
+            assert!(commit.is_empty());
+            let (lines, commit, _) =
+                play(&["muscle:take:camaguey-city:1", "muscle:take:santiago:1"]);
+            assert_eq!(
+                lines,
+                own(&[("muscle-map-line", POLICE_LINE), ("muscle-pause", &pause)])
+            );
+            assert_eq!(
+                commit
+                    .into_iter()
+                    .map(|(_, words)| words)
+                    .collect::<Vec<_>>(),
+                [
+                    "Muscle moves 1 Police from Camagüey City (2 → 1)",
+                    "Muscle moves 1 Police from Santiago de Cuba (1 → 0)",
+                    "Havana: Government Police 4 → 6",
+                    "Santiago de Cuba: Government Control → none",
+                ]
+            );
+            const RECORD: &str =
+                "Muscle · 1 Police from Camagüey City and 1 Police from Santiago de Cuba to Havana";
+            let (lines, _, done) = play(&["muscle:commit"]);
+            assert_eq!(done, own(&[("muscle-record", RECORD)]));
+            assert!(!lines[0].1.contains("You may also use"), "{lines:?}");
+            let (_, _, done) = play(&[pay]);
+            assert_eq!(
+                done.iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>(),
+                [paid, "muscle-record"]
+            );
+        }
     }
 
     #[test]

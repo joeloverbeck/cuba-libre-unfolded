@@ -35,6 +35,8 @@ mod card_17_infiltrate;
 mod card_17_limited;
 #[path = "native/card_17_march.rs"]
 mod card_17_march;
+#[path = "native/card_17_muscle.rs"]
+mod card_17_muscle;
 #[path = "native/card_17_rally.rs"]
 mod card_17_rally;
 #[path = "native/card_17_reprisal.rs"]

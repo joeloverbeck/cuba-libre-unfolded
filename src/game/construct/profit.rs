@@ -44,13 +44,6 @@ const CLOSE_GAIN: u8 = 3;
 /// The rules every step of Profit mode falls under: a Special Activity (4.1), Profit
 /// (4.5.1).
 const PROFIT_RULE: &str = "R 4.1, 4.5.1";
-pub(in crate::game) const OWED_POLICY: &str = "Profit is committed, so Construct must still pay for a space: keep a legal space and 5 Resources (local policy).";
-/// The same policy for a Rally, whose space costs 1 Resource (#556).
-pub(in crate::game) const RALLY_OWED_POLICY: &str = "Profit is committed, so Rally must still pay for a space: keep a space it can Rally in and 1 Resource (local policy, #556).";
-/// Why Profit cannot commit before Rally has paid for a space (#556).
-const RALLY_EARLY_REFUSAL: &str = "Profit needs Rally in at least one space (R 4.1), and no space could be paid after it. Before Rally's first payment, Profit commits only while a space it can Rally in and 1 Resource remain for it (local policy, #556).";
-/// Why Profit cannot commit before Construct has paid for a space.
-const EARLY_REFUSAL: &str = "Profit needs Construct in at least one space (R 4.1), and no space could be paid after it. Before Construct's first payment, Profit commits only while a legal space and 5 Resources remain for it (local policy).";
 /// The last ON COMMIT item of Profit's commit: the Special Activity is then used.
 const USED: &str = "Profit is then used for this action (R 4.1, 4.5.1)";
 /// What Profit mode says while nothing is selected on `side`.
@@ -68,8 +61,7 @@ const EMPTY_CLOSE: &str = "Choose a +3 tag on the map. Profit closes at least on
 /// The name of a piece kind that can hold Cash, as Profit's rows and records say it.
 fn holder_kind(kind: Kind) -> &'static str {
     match kind {
-        Kind::Troops => "Troops",
-        Kind::Police => "Police",
+        Kind::Troops | Kind::Police => super::super::muscle::kind_name(kind),
         _ => "Guerrilla",
     }
 }
@@ -99,11 +91,10 @@ impl ProfitSide {
     }
 }
 
-/// Profit in the Operation it may accompany (R 4.1): unused, selecting in Profit mode,
+/// Profit in the Operation it accompanies (R 4.1): selecting in Profit mode,
 /// which pauses the Operation, or committed at its one moment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProfitState {
-    Unused,
     Selecting(Selection),
     Committed(Selection),
 }
@@ -430,8 +421,8 @@ pub struct CloseTag {
     pub selected: bool,
 }
 
-/// What the table shows of Profit while Syndicate executes Construct with Profit or its
-/// card-17 Rally.
+/// What the table shows of Profit during Syndicate's Construct with Profit on card 20, or
+/// its Construct or Rally on card 17.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProfitView {
     /// Whether Profit mode is open: the Operation is paused.
@@ -545,7 +536,7 @@ fn close_candidates(items: &[CloseItem]) -> Vec<Vec<CloseItem>> {
     candidates
 }
 
-fn open_casino(space: &Space) -> bool {
+pub(in crate::game) fn open_casino(space: &Space) -> bool {
     space.casino_count(State::Open) > 0
 }
 
@@ -573,87 +564,28 @@ fn spaces(count: usize) -> String {
 }
 
 impl Game {
-    /// Syndicate's paid Rally that Profit may accompany (#556), open or finished.
-    fn profit_rally(&self) -> Option<&PaidRally> {
-        self.paid_rally
-            .as_ref()
-            .filter(|rally| rally.profit.is_some())
-    }
-
     /// Profit's state in the Operation that carries it: Rally or Construct.
     fn profit(&self) -> Option<&ProfitState> {
-        if let Some(rally) = self.profit_rally() {
-            return rally.profit.as_ref();
+        match self.syndicate_activity()? {
+            SyndicateActivity::Profit(state) => Some(state),
+            _ => None,
         }
-        match &self.construct.as_ref()?.special {
-            Special::Profit(state) => Some(state),
-            Special::None => None,
-        }
-    }
-
-    fn profit_mut(&mut self) -> Option<&mut ProfitState> {
-        if self.profit_rally().is_some() {
-            return self.paid_rally.as_mut()?.profit.as_mut();
-        }
-        match &mut self.construct.as_mut()?.special {
-            Special::Profit(state) => Some(state),
-            Special::None => None,
-        }
-    }
-
-    /// Whether the Operation that carries Profit is still open.
-    fn profit_operation_open(&self) -> bool {
-        self.profit_rally()
-            .map_or_else(|| self.construct_is_open(), PaidRally::payment_open)
-    }
-
-    /// The name of the Operation that carries Profit.
-    fn profit_operation(&self) -> &'static str {
-        if self.profit_rally().is_some() {
-            "Rally"
-        } else {
-            "Construct"
-        }
-    }
-
-    /// Whether the Operation that carries Profit has paid for no space yet.
-    fn profit_before_payment(&self) -> bool {
-        self.profit_rally().map_or_else(
-            || self.construct_paid().is_empty(),
-            |rally| rally.resolutions.is_empty(),
-        )
-    }
-
-    /// Whether the Operation that carries Profit can pay for a space now.
-    fn profit_space_payable(&self) -> bool {
-        self.profit_rally().map_or_else(
-            || self.can_afford_construct_payment(self.construct_balance()),
-            |rally| self.rally_space_payable(rally),
-        )
-    }
-
-    /// The rule note of a Profit committed before its Operation's first payment.
-    fn profit_owed_note(&self) -> String {
-        format!(
-            "{} must then pay for a space before Finish (R 4.1).",
-            self.profit_operation()
-        )
     }
 
     /// The selection in Profit mode.
     fn profit_selection(&self) -> Option<&Selection> {
         match self.profit()? {
-            ProfitState::Selecting(selection) if self.profit_operation_open() => Some(selection),
+            ProfitState::Selecting(selection) if self.activity_operation_open() => Some(selection),
             _ => None,
         }
     }
 
     fn profit_selection_mut(&mut self) -> Option<&mut Selection> {
-        if !self.profit_operation_open() {
+        if !self.activity_operation_open() {
             return None;
         }
-        match self.profit_mut()? {
-            ProfitState::Selecting(selection) => Some(selection),
+        match self.syndicate_activity_mut()? {
+            SyndicateActivity::Profit(ProfitState::Selecting(selection)) => Some(selection),
             _ => None,
         }
     }
@@ -664,12 +596,6 @@ impl Game {
 
     pub(in crate::game) fn profit_committed(&self) -> bool {
         matches!(self.profit(), Some(ProfitState::Committed(_)))
-    }
-
-    /// Whether a committed Profit still waits for its Operation's first paid space
-    /// (R 4.1).
-    pub(in crate::game) fn profit_owes_space(&self) -> bool {
-        self.profit_operation_open() && self.profit_committed() && self.profit_before_payment()
     }
 
     pub(in crate::game) fn construct_profit_choice(&self) -> Choice {
@@ -741,14 +667,7 @@ impl Game {
     /// Why a Profit committed now could leave its Operation with no payable space,
     /// while none is paid (R 4.1; local policy), or `None`.
     fn early_refusal(&self, after: &Game) -> Option<String> {
-        (self.profit_before_payment() && !after.profit_space_payable()).then(|| {
-            if self.profit_rally().is_some() {
-                RALLY_EARLY_REFUSAL
-            } else {
-                EARLY_REFUSAL
-            }
-            .to_owned()
-        })
+        self.early_activity_refusal(after, SpecialActivity::Profit)
     }
 
     /// Whether `side` can lead to a commit now: it has an item, and, before the
@@ -796,14 +715,15 @@ impl Game {
 
     pub(crate) fn profit_view(&self) -> Option<ProfitView> {
         // Kept once the Operation finishes, so the card's result can state the Profit.
-        let state = self.profit()?;
-        let mode = self.profit_mode();
-        let selection = match state {
-            ProfitState::Selecting(selection) | ProfitState::Committed(selection) => {
-                Some(selection)
-            }
-            ProfitState::Unused => None,
+        let state = match self.syndicate_activity()? {
+            SyndicateActivity::Unused => None,
+            SyndicateActivity::Profit(state) => Some(state),
+            SyndicateActivity::Muscle(_) => return None,
         };
+        let mode = self.profit_mode();
+        let selection = state.map(|state| match state {
+            ProfitState::Selecting(selection) | ProfitState::Committed(selection) => selection,
+        });
         let side = selection.map(Selection::side);
         let holders = if mode && side == Some(ProfitSide::Place) {
             self.profit_reach()
@@ -833,13 +753,13 @@ impl Game {
         // What the selection would do is the Profit commit's ON COMMIT list
         // (`Preview::on_commit`), the one list the panel draws (the final review's S2).
         let unselected = match state {
-            ProfitState::Selecting(selection) if selection.is_empty() => {
+            Some(ProfitState::Selecting(selection)) if selection.is_empty() => {
                 Some(unselected(selection.side()).to_owned())
             }
             _ => None,
         };
         let record = match state {
-            ProfitState::Committed(selection) => self.selection_sentences(selection),
+            Some(ProfitState::Committed(selection)) => self.selection_sentences(selection),
             _ => vec![],
         };
         let done = record
@@ -879,7 +799,7 @@ impl Game {
 
     /// "Use Profit", while the Operation that carries Profit is open and Profit is unused.
     pub(in crate::game) fn use_profit_choice(&self) -> Option<Choice> {
-        if !matches!(self.profit(), Some(ProfitState::Unused)) || !self.profit_operation_open() {
+        if !self.syndicate_activity_unused() {
             return None;
         }
         let place = self.side_refusal(ProfitSide::Place);
@@ -903,7 +823,7 @@ impl Game {
             refusal.map_or_else(|| {
                 Said::words(format!(
                     "Open Profit mode: {} pauses while Syndicate chooses on the map, then resumes. {}; {}. Profit takes one side or the other.",
-                    self.profit_operation(),
+                    self.activity_operation().name(),
                     self.side_label(ProfitSide::Place),
                     self.side_label(ProfitSide::Close)
                 ))
@@ -911,6 +831,17 @@ impl Game {
                 .then("Leaving Profit mode does nothing.")
             }, Said::from),
         ))
+    }
+
+    /// Profit's row in a Limited Operation, which takes no Special Activity (R 2.3.5).
+    pub(in crate::game) fn limited_profit_choice(&self) -> Choice {
+        self.offer(
+            USE,
+            "Use Profit",
+            false,
+            "R 2.3.5, 4.1, 4.5.1",
+            NO_LIMITED_ACTIVITY,
+        )
     }
 
     /// The side Profit mode opens on: Place Cash where it can, else Close.
@@ -1051,7 +982,7 @@ impl Game {
             PROFIT_RULE,
             format!(
                 "Return to {} with nothing placed or closed. Profit stays unused.",
-                self.profit_operation()
+                self.activity_operation().name()
             ),
         ));
         choices
@@ -1106,8 +1037,8 @@ impl Game {
             let effects: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
             let explanation = format!("At once: {}. {USED}.", effects.join("; "));
             let notes: Vec<String> = self
-                .profit_before_payment()
-                .then(|| self.profit_owed_note())
+                .activity_before_payment()
+                .then(|| self.activity_owed_note())
                 .into_iter()
                 .collect();
             let mut choice = self.offer(
@@ -1367,14 +1298,15 @@ impl Game {
                     return Err("Profit cannot be used now.".into());
                 }
                 let side = self.first_side();
-                *self.profit_mut().expect("An Operation with Profit") =
-                    ProfitState::Selecting(Selection::new(side));
+                self.set_syndicate_activity(SyndicateActivity::Profit(ProfitState::Selecting(
+                    Selection::new(side),
+                )));
             }
             LEAVE => {
                 if !self.profit_mode() {
                     return Err("Profit mode is not open.".into());
                 }
-                *self.profit_mut().expect("Profit mode is open") = ProfitState::Unused;
+                self.set_syndicate_activity(SyndicateActivity::Unused);
             }
             COMMIT => {
                 let selection = self
@@ -1385,12 +1317,10 @@ impl Game {
                     return Err(refusal);
                 }
                 self.apply_selection(&selection);
-                *self.profit_mut().expect("Profit mode is open") =
-                    ProfitState::Committed(selection);
-                match &mut self.paid_rally {
-                    Some(rally) if rally.profit.is_some() => rally.committed_side_effect = true,
-                    _ => self.mark_construct_side_effect(),
-                }
+                self.set_syndicate_activity(SyndicateActivity::Profit(ProfitState::Committed(
+                    selection,
+                )));
+                self.mark_activity_side_effect();
             }
             _ if let Some(side) = action.strip_prefix(SIDE) => {
                 let side = ProfitSide::ALL
@@ -1491,8 +1421,8 @@ impl Game {
         if after.cash_available() != self.cash_available() {
             notes.push(format!("{}.", self.available_change(after)));
         }
-        if after.profit_owes_space() {
-            notes.push(self.profit_owed_note());
+        if after.activity_owing_space().is_some() {
+            notes.push(self.activity_owed_note());
         }
         notes
     }
@@ -2521,7 +2451,10 @@ mod tests {
         ok(&mut game, LA_HABANA_CASINO);
         let both = offered(&game, COMMIT);
         assert!(!both.supported, "closing both leaves no Control");
-        assert_eq!(both.explanation, EARLY_REFUSAL);
+        assert_eq!(
+            both.explanation,
+            game.early_activity_policy(SpecialActivity::Profit)
+        );
         refuse(&mut game, COMMIT);
 
         ok(&mut game, "profit:close:pinar-del-rio:casino:1");
@@ -2554,7 +2487,10 @@ mod tests {
         ok(&mut game, CONSTRUCT_PROFIT);
         let use_profit = offered(&game, USE);
         assert!(!use_profit.supported);
-        assert_eq!(use_profit.explanation, EARLY_REFUSAL);
+        assert_eq!(
+            use_profit.explanation,
+            game.early_activity_policy(SpecialActivity::Profit)
+        );
         assert!(!use_profit.explanation.contains("is committed"));
         refuse(&mut game, USE);
     }

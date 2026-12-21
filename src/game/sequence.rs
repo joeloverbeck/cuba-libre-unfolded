@@ -69,6 +69,7 @@ pub enum SpecialActivity {
     Transport,
     AirStrike,
     Reprisal,
+    Muscle,
 }
 impl SpecialActivity {
     pub fn name(self) -> &'static str {
@@ -82,6 +83,7 @@ impl SpecialActivity {
             Self::Transport => "Transport",
             Self::AirStrike => "Air Strike",
             Self::Reprisal => "Reprisal",
+            Self::Muscle => "Muscle",
         }
     }
 }

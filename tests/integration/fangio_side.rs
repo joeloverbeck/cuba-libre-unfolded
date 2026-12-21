@@ -8,7 +8,7 @@
 //! Played routes vs rule fixtures are separated explicitly: every test starts from the
 //! ordinary opening through checked decisions unless explicitly labelled as a rule fixture.
 use super::persistence::{SPLIT, havana_tie};
-use super::session::act;
+use super::session::{act, refused_action};
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::save::Session;
 use cuba_libre_unfolded::{Faction, HeldCash, Kind, Observation, State, Transfer};
@@ -61,23 +61,6 @@ fn held(view: &Observation) -> Vec<(String, Faction, Kind, u8, u8)> {
         .collect()
 }
 
-fn refused(
-    session: &mut Session,
-    path: &Path,
-    owner: Faction,
-    revision: u64,
-    action: &str,
-) -> String {
-    let (seen, bytes) = (session.observe(), std::fs::read(path).unwrap());
-    let reason = session
-        .submit(owner, revision, &format!("{revision}:{action}"))
-        .expect_err(action)
-        .to_string();
-    assert_eq!(session.observe(), seen, "{action} mutated state");
-    assert_eq!(std::fs::read(path).unwrap(), bytes, "{action} mutated save");
-    reason
-}
-
 fn pieces_of(view: &Observation, space_id: &str, faction: Faction, kind: Kind) -> u8 {
     view.spaces
         .iter()
@@ -125,8 +108,8 @@ fn unshaded_fangio_side_decisions_preserve_giver_authority_restart_and_effects()
     );
     // Government cannot authorize or commit Fangio while Directorio decides.
     let at = asking.revision;
-    refused(&mut session, &path, Government, at, "authorize:2");
-    refused(&mut session, &path, Government, at, "fangio:shift:havana");
+    refused_action(&mut session, &path, Government, at, "authorize:2");
+    refused_action(&mut session, &path, Government, at, "fangio:shift:havana");
     // Faction seat views reflect giver authority and that Fangio stays open.
     let players = [Player::Agent, Player::Human, Player::Agent, Player::Human];
     let dr_view = View::of(
@@ -265,7 +248,7 @@ fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_co
     let in_removal = session.observe();
     let at = in_removal.revision;
     // Removing the holder without a destination is refused without mutation.
-    let no_dest = refused(
+    let no_dest = refused_action(
         &mut session,
         &path,
         Government,
@@ -301,14 +284,14 @@ fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_co
 
     // Both stale pre-removal commit revision and current-revision commit are refused
     // without mutating state, save, or Las Villas's closed Casino (no partial effect!).
-    refused(
+    refused_action(
         &mut session,
         &path,
         Government,
         ready_rev,
         "fangio:shaded:commit",
     );
-    refused(
+    refused_action(
         &mut session,
         &path,
         Government,
@@ -386,7 +369,7 @@ fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_co
         avail_obs.fangio_shaded.as_ref().unwrap().obsolete,
         ["havana"]
     );
-    refused(
+    refused_action(
         &mut to_avail,
         &avail_path,
         Government,
@@ -438,7 +421,7 @@ fn shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_co
         other_obs.fangio_shaded.as_ref().unwrap().obsolete,
         ["havana"]
     );
-    refused(
+    refused_action(
         &mut to_other,
         &other_path,
         Government,
@@ -524,14 +507,14 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
         );
         assert!(view.choices.is_empty(), "{seat:?}: {:?}", view.choices);
     }
-    refused(
+    refused_action(
         &mut session,
         &path,
         Government,
         opening.revision,
         "cash-transfer",
     );
-    refused(
+    refused_action(
         &mut session,
         &path,
         Syndicate,
@@ -586,14 +569,14 @@ fn evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21
         assert!(view.choices.is_empty(), "{seat:?}: {:?}", view.choices);
     }
     // Submitting cash-transfer is refused without mutation for both Government and Syndicate.
-    refused(
+    refused_action(
         &mut session,
         &path,
         Government,
         open.revision,
         "cash-transfer",
     );
-    refused(
+    refused_action(
         &mut session,
         &path,
         Syndicate,

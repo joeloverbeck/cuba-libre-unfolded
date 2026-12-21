@@ -242,7 +242,7 @@ mod tests {
                     // Card 17's 1st Eligible menu (#525).
                     PlayedOn {
                         card: 17,
-                        optional_activity: Some("Profit"),
+                        optional_activity: None,
                     },
                     PlayedOn {
                         card: 18,

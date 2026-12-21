@@ -531,6 +531,13 @@ fn fangio_shaded_open(view: &Observation) -> bool {
     view.fangio_shaded.as_ref().is_some_and(|event| event.open)
 }
 
+/// Whether Muscle mode is open (#558): a space's popover offers it as the destination, or
+/// its cubes.
+fn muscle_mode(view: &Observation) -> bool {
+    view.muscle.as_ref().is_some_and(|muscle| muscle.mode)
+}
+
+const MUSCLE_FOOTER: &str = "Chosen here; commit Muscle in the panel.";
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
@@ -689,6 +696,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         && !air_strike
         && !reprisal
         && !profit_mode(view)
+        && !muscle_mode(view)
         && view
             .paid_rally
             .as_ref()
@@ -719,7 +727,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let fangio_unshaded = fangio_unshaded_open(view);
     let profit = profit_mode(view);
     let fangio_shaded = fangio_shaded_open(view);
-    let construct = construct(view) && !profit;
+    let muscle = muscle_mode(view);
+    let construct = construct(view) && !profit && !muscle;
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
     // Profit's holder rows, as the authority lists them (B+, from A).
     let holder = |choice: &Choice| {
@@ -747,6 +756,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Air Strike".into())
         } else if reprisal {
             (choice.label.clone(), "Reprisal".into())
+        } else if muscle {
+            (choice.label.clone(), "Muscle".into())
         } else if profit {
             // A holder row names the piece and who would own the Cash.
             let owner = holder(choice).map_or(String::new(), |row| {
@@ -835,7 +846,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         choice.label.clone()
                     }
-                } else if profit || fangio_shaded {
+                } else if profit || fangio_shaded || muscle {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {
                     if choice.site.as_ref().is_some_and(|site| site.effect) {
@@ -945,6 +956,14 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         });
     }
     let blocked = |choice: &&&Choice| !choice.supported;
+    // The quantity Muscle already takes from here.
+    let muscle_selected = |choice: &Choice| {
+        muscle
+            && view.muscle.iter().flat_map(|m| &m.from).any(|from| {
+                choice.action()
+                    == format!("{}{}:{}", crate::game::muscle::TAKE, from.space, from.count)
+            })
+    };
     for choice in here
         .iter()
         .filter(blocked)
@@ -953,7 +972,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let (head, _) = head(choice);
         rows.push(Row {
             head: head.replace(" · from Government", ""),
-            kind: "not yet".into(),
+            kind: if muscle_selected(choice) {
+                "selected"
+            } else {
+                "not yet"
+            }
+            .into(),
             lines: vec![note(reason(choice))],
             ..Row::of(choice)
         });
@@ -1034,6 +1058,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         format!("{terrain} · Air Strike · 0 Resources")
     } else if reprisal {
         format!("{terrain} · Reprisal · 0 Resources")
+    } else if muscle {
+        format!("{terrain} · Muscle · 0 Resources")
     } else if profit {
         "Profit · who holds the Cash".to_owned()
     } else if fangio_shaded {
@@ -1131,7 +1157,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         stepper: None,
         cancel: false,
         cancel_submit: None,
-        footer: if profit {
+        footer: if muscle {
+            MUSCLE_FOOTER.into()
+        } else if profit {
             PROFIT_FOOTER.into()
         } else if fangio_shaded {
             FANGIO_SHADED_FOOTER.into()

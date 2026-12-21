@@ -22,18 +22,17 @@
 //!   (one space, no Special Activity, R 2.3.5), and after its Event an Operation, with a
 //!   Special Activity if desired. R 2.3.6's Launder needs Cash on the map after an
 //!   Operation without a Special Activity, which card 17 never has.
-use super::session::act;
+use super::session::{act, refused};
 use cuba_libre_unfolded::{
     CardEndEligibility, Choice, EligibilityReason, Faction, Kind, Observation, SequenceBox, State,
     reports::Action, save::Session,
 };
 use std::path::Path;
-use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
-/// The after-Event box note (cards 20 and 17).
-const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
+/// Card 17's after-Event box note (`CARD_17_CONSTRUCT_BOX`).
+const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4).";
 
 fn act_without_launder(session: &mut Session, action: &str) {
     act(session, action);
@@ -55,21 +54,6 @@ fn ids(view: &Observation) -> Vec<String> {
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))
-}
-
-/// Submits `choice` as `owner` at `revision` and checks it is refused with the match,
-/// its observation, its save and the save's previous record unchanged.
-fn refused(session: &mut Session, path: &Path, owner: Faction, revision: u64, choice: &str) {
-    let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
-    let previous = std::fs::read(previous_path(path)).ok();
-    assert!(
-        session.submit(owner, revision, choice).is_err(),
-        "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
-    );
-    assert_eq!(session.game().observe(), before);
-    assert_eq!(std::fs::read(path).unwrap(), bytes);
-    assert_eq!(std::fs::read(previous_path(path)).ok(), previous);
 }
 
 fn casinos(view: &Observation, space: &str) -> (u8, u8) {
@@ -151,11 +135,14 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     let plain = offered(&menu, "syndicate:construct");
     assert!(plain.supported);
     assert_eq!(plain.label, "Construct · Operation");
-    let profit = offered(&menu, "syndicate:construct-profit");
-    assert!(profit.supported);
-    assert_eq!(profit.label, "Construct · with Profit");
-    // Rally is playable (#556), March and Terror lack a Guerrilla (#557), and Muscle and
-    // Bribe stay inspection-only.
+    // One Construct row offers both Special Activities inside it (#558).
+    assert!(
+        menu.choices
+            .iter()
+            .all(|c| c.action() != "syndicate:construct-profit")
+    );
+    // Rally is playable (#556), March and Terror lack a Guerrilla (#557), Muscle waits for
+    // Rally or Construct (#558), and Bribe stays inspection-only.
     for other in [
         "syndicate:march",
         "syndicate:terror",
@@ -165,7 +152,7 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
         assert!(!offered(&menu, other).supported, "{other}");
     }
 
-    act_without_launder(&mut session, "syndicate:construct-profit");
+    act_without_launder(&mut session, "syndicate:construct");
     let open = session.game().observe();
     assert_eq!(open.executing, Some(Syndicate));
     assert_eq!(open.owner, Syndicate);
@@ -415,7 +402,7 @@ fn a_1st_eligible_profit_close_before_construct_loses_la_habana_and_needs_a_spac
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("close.json");
     let mut session = three_passes(&path);
-    act_without_launder(&mut session, "syndicate:construct-profit");
+    act_without_launder(&mut session, "syndicate:construct");
     assert!(offered(&session.game().observe(), "profit").supported);
     act_without_launder(&mut session, "profit");
     let place = session.game().observe();
@@ -768,7 +755,6 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
         "{}",
         plain.explanation
     );
-    assert!(offered(&menu, "syndicate:construct-profit").supported);
     assert!(
         menu.choices
             .iter()
@@ -778,6 +764,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
     act_without_launder(&mut session, "syndicate:construct");
     let open = session.game().observe();
     assert_eq!(open.operation, "Syndicate executes Construct");
+    assert!(offered(&open, "profit").supported);
     assert_eq!(
         open.construct_box,
         Some(SequenceBox::OperationWithSpecialActivity)
@@ -819,7 +806,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
 
 /// `EVID-9` challenge for Profit before Construct on card 17: Syndicate gives 26July
 /// 15 or 11 Resources during its shaded Event, so after Directorio's and Government's
-/// Passes it opens Construct with Profit at 0 or 4, unable to pay for a space. Use
+/// Passes it opens Construct at 0 or 4, unable to pay for a space. Use
 /// Profit is accepted on its Close side only; closing the three open Casinos adds 9,
 /// which pays for Havana, where Government keeps Control. Place Cash, which changes no
 /// Resources, is refused before Construct there, as the policy says.
@@ -837,7 +824,7 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
             "resolve-shaded".to_owned(),
             "directorio:pass".to_owned(),
             "government:pass".to_owned(),
-            "syndicate:construct-profit".to_owned(),
+            "syndicate:construct".to_owned(),
         ] {
             act_without_launder(&mut session, &action);
         }
@@ -911,7 +898,7 @@ fn profit_close_remedies_name_the_items_a_commit_still_needs() {
             "resolve-shaded".to_owned(),
             "directorio:pass".to_owned(),
             "government:pass".to_owned(),
-            "syndicate:construct-profit".to_owned(),
+            "syndicate:construct".to_owned(),
             "profit".to_owned(),
         ] {
             act_without_launder(&mut session, &action);
@@ -1070,7 +1057,7 @@ fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event
     let path = dir.path().join("event-profit.json");
     let mut session = after_the_shaded_event(&path);
     let before = session.game().observe().resources[Syndicate.index()];
-    act_without_launder(&mut session, "syndicate:construct-profit");
+    act_without_launder(&mut session, "syndicate:construct");
     act_without_launder(&mut session, "construct:havana:place");
     act_without_launder(&mut session, "profit");
     let place = session
@@ -1543,11 +1530,11 @@ fn a_construct_after_government_s_event_records_the_after_event_box() {
 }
 
 /// K8 (unshaded Event route, Profit unused): after 26July's unshaded Event and two
-/// Passes, Syndicate chooses Construct with Profit, builds in Havana and finishes
+/// Passes, Syndicate chooses Construct, builds in Havana and finishes
 /// without using Profit (R 4.1 makes the Special Activity optional); the after-Event
 /// box is recorded and the card settles with 26July and Syndicate Ineligible.
 #[test]
-fn construct_with_profit_finishes_with_profit_unused_after_the_unshaded_event() {
+fn construct_finishes_with_profit_unused_after_the_unshaded_event() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("unshaded-profit-unused.json");
     let mut session = played(
@@ -1561,10 +1548,10 @@ fn construct_with_profit_finishes_with_profit_unused_after_the_unshaded_event() 
         ],
     );
     let menu = session.game().observe();
-    assert!(offered(&menu, "syndicate:construct-profit").supported);
+    assert!(offered(&menu, "syndicate:construct").supported);
     let settled = construct_havana(
         &mut session,
-        "syndicate:construct-profit",
+        "syndicate:construct",
         SequenceBox::OperationWithSpecialActivity,
     );
     assert_eq!(
@@ -1634,7 +1621,7 @@ fn an_edition_reports_syndicate_s_profit_close_to_the_human_playing_government()
         "pass",
         "directorio:pass",
         "government:pass",
-        "syndicate:construct-profit",
+        "syndicate:construct",
         "profit",
         "profit:side:close",
         "profit:close:la-habana:casino:1",

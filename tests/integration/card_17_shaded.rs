@@ -22,7 +22,7 @@
 //!   faction acts, showing the true upcoming order and offering the human's advance
 //!   into Pact of Caracas, which stops at its 1st Eligible faction's decision unless
 //!   26July's Terror with Kidnap preceded Directorio's Event (#545).
-use super::session::act;
+use super::session::{act, refused};
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
     EventProgress, EventStatus, EventText, Faction, Game, Kind, Operation, SpecialActivity, State,
@@ -42,23 +42,6 @@ use Faction::{Directorio, Government, M26, Syndicate};
 
 fn reopen(path: &Path) -> Session {
     Session::open(path, None).unwrap_or_else(|err| panic!("reopen {}: {err}", path.display()))
-}
-
-fn assert_refused_without_mutation(
-    session: &mut Session,
-    path: &Path,
-    owner: Faction,
-    revision: u64,
-    choice: &str,
-) {
-    let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
-    assert!(
-        session.submit(owner, revision, choice).is_err(),
-        "expected refusal for {owner:?} at rev {revision} choice `{choice}`"
-    );
-    assert_eq!(session.game().observe(), before);
-    assert_eq!(std::fs::read(path).unwrap(), bytes);
 }
 
 fn piece_count(
@@ -184,7 +167,7 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
         asking.choices
     );
     let ask_rev = asking.revision;
-    assert_refused_without_mutation(
+    refused(
         &mut session,
         &path,
         M26,
@@ -326,7 +309,7 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
         "event:unshaded",
         "directorio:limited-operation",
     ] {
-        assert_refused_without_mutation(
+        refused(
             &mut session,
             &path,
             Directorio,
@@ -538,7 +521,8 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
             ("syndicate:terror", Syndicate, false),
             // Playable on card 17 since #525.
             ("syndicate:construct", Syndicate, true),
-            ("syndicate:construct-profit", Syndicate, true),
+            // Chosen inside Rally or Construct since #558.
+            ("syndicate:profit", Syndicate, false),
             ("syndicate:muscle", Syndicate, false),
             ("syndicate:bribe", Syndicate, false),
         ]
@@ -549,7 +533,7 @@ fn government_shaded_after_two_passes_overrides_26july_pass_and_hands_to_syndica
         "event:unshaded",
         "syndicate:limited-operation",
     ] {
-        assert_refused_without_mutation(
+        refused(
             &mut session,
             &path,
             Syndicate,
@@ -1025,7 +1009,7 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
                 .all(|c| c.action() != "event:shaded" && c.action() != "event:unshaded")
         );
         let rev = view.revision;
-        assert_refused_without_mutation(
+        refused(
             &mut s_e,
             &path_e,
             faction,

@@ -976,7 +976,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "46", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "47", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1019,7 +1019,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "46",
+        saved["identity"]["format"], "47",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1465,7 +1465,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "46",
+        saved["identity"]["format"], "47",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1502,16 +1502,15 @@ fn save_format_matches_all_persisted_type_shapes() {
         r#"src/game/attack.rs::Attack #[serde(deny_unknown_fields)] = Paid(AttackSite) | Resolved { #[serde(deserialize_with = "Option::deserialize")] face: Option < u8 >, remaining: u8, revision: u64, site: AttackSite, strength: u8 } | Selecting { faction: Faction, removal_committed: bool }"#,
         "src/game/attack.rs::AttackSite = CamagueyProvince | Havana | Santiago",
         "src/game/cards.rs::EventText = Shaded | Unshaded",
-        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool, special: Special }",
+        "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { #[serde(deserialize_with = \"Option::deserialize\")] activity: Option < SyndicateActivity >, launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
         "src/game/construct.rs::ConstructResolution #[serde(deny_unknown_fields)] { paid: u8, plan: ConstructPlan, space: String }",
-        "src/game/construct.rs::Special = None | Profit(ProfitState)",
         "src/game/construct/holder_return.rs::CashDestination = Available | Holder(CashPlacement)",
         "src/game/construct/holder_return.rs::ReturnedCash #[serde(deny_unknown_fields)] { cash: u8, destination: CashDestination, kind: Kind, owner: Faction, space: String }",
         "src/game/construct/profit.rs::CashPlacement #[serde(deny_unknown_fields)] { faction: Faction, holder: Option < u8 >, kind: Kind, space: String, state: State }",
         "src/game/construct/profit.rs::CloseItem #[serde(deny_unknown_fields)] { n: u8, space: String, target: CloseTarget }",
         r#"src/game/construct/profit.rs::CloseTarget #[serde(rename_all = "kebab-case")] = Cash { holder: u8, state: State } | Casino"#,
-        "src/game/construct/profit.rs::ProfitState = Committed(Selection) | Selecting(Selection) | Unused",
+        "src/game/construct/profit.rs::ProfitState = Committed(Selection) | Selecting(Selection)",
         "src/game/construct/profit.rs::Selection = Close(Vec < CloseItem >) | Place(Vec < CashPlacement >)",
         "src/game/directorio_terror.rs::DirectorioTerror #[serde(deny_unknown_fields)] { assassinate: assassinate :: Assassinate, removal_committed: bool, resolved: Vec < String > }",
         "src/game/directorio_terror/assassinate.rs::Assassinate #[serde(deny_unknown_fields)] = Available | Cash(CashPlacement) | ChoosingSpace | ChoosingTarget(String) | Commandeer(CashPlacement) | Used(Assassination)",
@@ -1536,7 +1535,10 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/march.rs::MarchSelection #[serde(deny_unknown_fields)] = Destination { origin: String } | Origin | Quantity { count: [u8 ; 2], destination: String, origin: String }",
         "src/game/march.rs::MovingGroup #[serde(deny_unknown_fields)] { count: [u8 ; 2], destination: String, origin: String }",
         "src/game/march.rs::ResolvedGroup #[serde(deny_unknown_fields)] { moved: MovingGroup, remaining_at_destination: [u8 ; 2] }",
-        r#"src/game/paid_rally.rs::PaidRally #[serde(deny_unknown_fields)] { committed_side_effect: bool, faction: Faction, finished: bool, launder_pending: bool, #[serde(deserialize_with = "Option::deserialize")] pending_exchange: Option < PendingExchange >, #[serde(deserialize_with = "Option::deserialize")] profit: Option < ProfitState >, resolutions: Vec < RallyResolution > }"#,
+        "src/game/muscle.rs::CubesFrom #[serde(deny_unknown_fields)] { count: u8, space: String }",
+        "src/game/muscle.rs::MuscleMove #[serde(deny_unknown_fields)] { destination: String, from: Vec < CubesFrom > }",
+        "src/game/muscle.rs::MuscleState = Committed(MuscleMove) | SelectingCubes(MuscleMove) | SelectingDestination",
+        r#"src/game/paid_rally.rs::PaidRally #[serde(deny_unknown_fields)] { #[serde(deserialize_with = "Option::deserialize")] activity: Option < SyndicateActivity >, committed_side_effect: bool, faction: Faction, finished: bool, launder_pending: bool, #[serde(deserialize_with = "Option::deserialize")] pending_exchange: Option < PendingExchange >, resolutions: Vec < RallyResolution > }"#,
         "src/game/paid_rally.rs::PendingExchange #[serde(deny_unknown_fields)] { active: u8, holders: Vec < PendingHolderCash >, space: String, underground: u8 }",
         r#"src/game/paid_rally.rs::PendingHolderCash #[serde(deny_unknown_fields)] { cash: u8, #[serde(deserialize_with = "Option::deserialize")] destination: Option < CashDestination >, destination_obsolete: bool, holder: u8, obsolete: bool, state: State }"#,
         "src/game/rally.rs::Rally #[serde(deny_unknown_fields)] { beneficiary: Faction, resolutions: Vec < RallyResolution > }",
@@ -1549,12 +1551,13 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/sequence.rs::CardActionKind #[serde(deny_unknown_fields)] = Event(Option < EventText >) | LimitedOperation(Operation) | OperationOnly(Operation) | OperationWithSpecialActivity { operation: Operation, special_activity: Option < SpecialActivity > } | Pass { from: u8, to: u8 }",
         "src/game/sequence.rs::Operation #[serde(deny_unknown_fields)] = Assault | Attack | Construct | Garrison | March | Rally | Sweep | Terror | Train",
         "src/game/sequence.rs::Sequence #[serde(deny_unknown_fields)] { actions: Vec < CardAction >, opening: [bool ; 4] }",
-        "src/game/sequence.rs::SpecialActivity #[serde(deny_unknown_fields)] = AirStrike | Ambush | Assassinate | Infiltrate | Kidnap | Profit | Reprisal | Subvert | Transport",
+        "src/game/sequence.rs::SpecialActivity #[serde(deny_unknown_fields)] = AirStrike | Ambush | Assassinate | Infiltrate | Kidnap | Muscle | Profit | Reprisal | Subvert | Transport",
         "src/game/subvert.rs::Subvert #[serde(deny_unknown_fields)] = Selecting | Used",
         r#"src/game/sweep.rs::Sweep #[serde(deny_unknown_fields)] { activations: Vec < SweepActivation >, destinations: Vec < String >, moves: Vec < SweepMove >, #[serde(deserialize_with = "Option::deserialize")] paid: Option < u8 >, phase: SweepPhase, side_effect_committed: bool }"#,
         "src/game/sweep.rs::SweepActivation #[serde(deny_unknown_fields)] { activated: Vec < (Faction , u8) >, space: String }",
         "src/game/sweep.rs::SweepMove #[serde(deny_unknown_fields)] { destination: String, origin: String, troops: u8 }",
         "src/game/sweep.rs::SweepPhase #[serde(deny_unknown_fields)] = Activating { pending_spaces: Vec < String > } | Done | Planning | PlanningOrigin { destination: String } | PlanningQuantity { destination: String, origin: String, troops: u8 }",
+        "src/game/syndicate_activity.rs::SyndicateActivity = Muscle(MuscleState) | Profit(ProfitState) | Unused",
         r#"src/game/the_twelve.rs::TheTwelve #[serde(deny_unknown_fields)] { #[serde(deserialize_with = "Option::deserialize")] removal: Option < TwelveRemoval > }"#,
         r#"src/game/the_twelve.rs::TwelveRemoval #[serde(deny_unknown_fields)] { pieces: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] space: Option < String > }"#,
         "src/game/train.rs::CivicActionOutcome #[serde(deny_unknown_fields)] { space: String, steps: Vec < CivicActionStep > }",

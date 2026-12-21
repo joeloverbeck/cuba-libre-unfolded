@@ -51,7 +51,7 @@ fn casinos(view: &Value, space: &str) -> (u64, u64) {
 
 /// Card 17's Construct (#525) in two roles, chosen on the map at 3840 × 2160:
 /// - 1st Eligible after 26July, Directorio and Government Pass, Syndicate takes
-///   Construct with Profit: it pays Havana (15 → 10), Profit mode marks Havana alone,
+///   Construct and uses Profit: it pays Havana (15 → 10), Profit mode marks Havana alone,
 ///   Cash goes under a Government Police cube, Transfer Cash is listed for inspection,
 ///   a restart resumes the commit, and Finish settles the card with Operation +
 ///   Special Activity and no Launder. A held Government client is refused.
@@ -60,28 +60,23 @@ fn casinos(view: &Value, space: &str) -> (u64, u64) {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card-17 Construct frames"]
 fn native_card_17_construct_with_profit_and_limited_construct_settle_at_4k() {
-    // 1st Eligible Construct with Profit.
+    // 1st Eligible Construct, using Profit.
     let mut app = super::available_forces::unlaunched("profit-1st-", "issue-525");
     prepare(&app.save, &["pass", "directorio:pass", "government:pass"]);
     app.launch_size("3840x2160");
     let menu = app.settle();
     assert_eq!(menu["observation"]["owner"], "Syndicate");
     assert_eq!(menu["observation"]["resources"], json!([9, 1, 6, 15]));
-    let profit = choices(&menu)
+    let construct = choices(&menu)
         .iter()
-        .find(|c| {
-            c["id"]
-                .as_str()
-                .unwrap()
-                .ends_with(":syndicate:construct-profit")
-        })
+        .find(|c| c["id"].as_str().unwrap().ends_with(":syndicate:construct"))
         .unwrap();
-    assert_eq!(profit["label"], "Construct · with Profit");
-    assert_eq!(profit["supported"], true);
+    assert_eq!(construct["label"], "Construct · Operation");
+    assert_eq!(construct["supported"], true);
     let revision = app.revision();
-    app.activate("option:syndicate:construct-profit", revision);
-    app.capture("profit-option");
-    app.choose("syndicate:construct-profit");
+    app.activate("option:syndicate:construct", revision);
+    app.capture("construct-option");
+    app.choose("syndicate:construct");
     let open = app.settled_table();
     assert_eq!(
         choice_part(&open, "choice-heading")["text"],
