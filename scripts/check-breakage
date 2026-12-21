@@ -9,7 +9,8 @@
 # did, a command that fails on the unbroken code, a command that is not there, and a shell
 # script that pipes without pipefail. A command that could not run under the breakage (127)
 # and a command that leaves a change exit 2 with a receipt that has no verdict of caught or
-# missed.
+# missed. A TERM sent to the script alone, while the command runs under the breakage,
+# restores the file and exits 130, and the script returns only then.
 #
 # The probe is unfolded-tabletop's `plant-fault` (`cuba-dev plant-fault`), whose own tests
 # are in that repository; these cases hold what scripts/breakage makes of it.
@@ -59,7 +60,7 @@ OLD='        if self.current_card == 17 {' NEW='        if true {' \
 [[ $status -eq 0 ]] || fail "a caught breakage exited $status, not 0"
 clean "a caught breakage"
 grep -q 'edit 1: .*OLD 1 -> 0, NEW 0 -> 1' "$out/caught" || fail "the receipt lacks the edit's counts"
-grep -q '^+        if true {' "$out/caught" || fail "the receipt lacks the diff"
+grep -q '^+        if true {' "$out/caught" || fail "the receipt lacks the edit's texts"
 grep -q '^exit: 1$' "$out/caught" || fail "the receipt lacks the command's exit"
 grep -q '^verdict: caught' "$out/caught" || fail "the receipt lacks the caught verdict"
 grep -q '^restore: clean' "$out/caught" || fail "the receipt lacks the restore"
@@ -117,7 +118,7 @@ OLD_1='if self.current_card == 17 {' NEW_1='if true {' \
 clean "two edits"
 grep -q 'edit 2: .*OLD 1 -> 0, NEW 0 -> 1' "$out/two" || fail "the receipt lacks the second edit's counts"
 
-# Refusals before the command runs.
+# Refusals before the breakage is planted.
 OLD='current_card' NEW='current_card_x' refused holds code.rs 1 -- true
 OLD='ab' NEW='a' refused rejoins join.rs 1 -- true
 OLD_1='if self.current_card == 17 {' NEW_1='if true {' OLD_2='absent' NEW_2='x' \
@@ -160,4 +161,24 @@ grep -q '^verdict: none (the restore left changes)' "$out/leaves" || fail "the r
 rm -f made.rs
 clean "removing the left change"
 
-printf 'scripts/breakage: caught, first panic, missed, two edits, refusals, the first run, restores and receipts checked\n'
+# A TERM that reaches the script alone: the command waits under the breakage, in a
+# directory outside the checkout, until the script is told to end.
+OLD='current_card' NEW='x' "$breakage" "$out/ended" code.rs 1 -- \
+  sh -c "grep -q current_card code.rs && exit 0; : > '$out/waiting'; sleep 60" 2> /dev/null &
+script=$!
+for _ in $(seq 300); do
+  [[ -e $out/waiting ]] && break
+  sleep 0.1
+done
+[[ -e $out/waiting ]] || fail "the command did not start under the breakage"
+grep -q '^        if self.x == 17 {$' code.rs || fail "the breakage was not planted when the command waited"
+SECONDS=0
+kill -s TERM "$script"
+status=0
+wait "$script" || status=$?
+[[ $status -eq 130 ]] || fail "a TERM sent to the script alone exited $status, not 130"
+((SECONDS < 30)) || fail "the script took $SECONDS s to end after a TERM"
+clean "a TERM sent to the script alone"
+! grep -q -e '^verdict: caught' -e '^verdict: missed' "$out/ended" || fail "the receipt of an ended probe keeps a verdict of caught or missed"
+
+printf 'scripts/breakage: caught, first panic, missed, two edits, refusals, the first run, restores, a TERM and receipts checked\n'

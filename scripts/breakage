@@ -41,14 +41,15 @@
 # COMMAND failing on the unbroken code, piping without pipefail, or exiting 126 or 127
 # under the breakage (it could not run); a file that was not restored; a change left in
 # the checkout, which the receipt names; and a `cuba-dev` that does not build. A refusal
-# before the breakage is planted writes no receipt. An interrupt or TERM restores the files
-# and exits 130, leaving a receipt without a verdict of caught or missed.
+# before the breakage is planted writes no receipt. An interrupt, a hang-up or a TERM, also
+# one that reaches this script alone, restores the files and exits 130, leaving a receipt
+# without a verdict of caught or missed.
 #
 # Each file's bytes come back from a copy `plant-fault` keeps while COMMAND runs, with a
 # modification time later than that run, so Cargo does not reuse the broken build.
 #
-# `cuba-dev` builds, when it must, into the target `scripts/heavy` would choose, outside
-# the heavy lock: COMMAND's own `scripts/heavy` takes that.
+# `cuba-dev` builds, when it must, through `scripts/heavy`, which gives the lock back before
+# COMMAND runs: COMMAND's own `scripts/heavy` takes it again.
 #
 # #666's retrospective: hand-chained probes left one mutant's before-counts out of the
 # handoff, and the reviewer could check them only against the handoff's word.
@@ -98,31 +99,43 @@ for ((i = 0; i < n; i++)); do
   edits+=(--edit-times "$file" "${counts[i]}" "${!oldvar}" "${!newvar}")
 done
 
-# This script's own checkout holds `cuba-dev`, wherever the probe runs. Its target is the
-# one `scripts/heavy` chooses there: a set CARGO_TARGET_DIR, else a worktree's
-# `<main checkout>/local/target-<branch>`, else Cargo's default.
+# This script's own checkout holds `cuba-dev`, wherever the probe runs. `scripts/heavy`
+# builds it there and chooses the target. Inside a heavy scope, as in `scripts/check`, and
+# in CI, which has no user systemd, it builds in place, as `scripts/native` does.
 home=$(dirname -- "$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")")
-target=${CARGO_TARGET_DIR:-}
-if [[ -z $target ]]; then
-  main=$(dirname -- "$(git -C "$home" rev-parse --path-format=absolute --git-common-dir)")
-  branch=$(git -C "$home" branch --show-current)
-  if [[ $home != "$main" && -n $branch ]]; then
-    target=$main/local/target-${branch//\//-}
-  else
-    target=$home/target
-  fi
-fi
-CARGO_TARGET_DIR=$target cargo build --locked --quiet --manifest-path "$home/Cargo.toml" -p cuba-dev ||
+build='cargo build --locked --quiet -p cuba-dev >&2 && printf %s "${CARGO_TARGET_DIR:-$PWD/target}"'
+heavy=(scripts/heavy)
+if [[ -n ${CUBA_HEAVY_SCOPE:-} || -n ${CI:-} ]]; then heavy=(); fi
+target=$(cd -- "$home" && "${heavy[@]}" sh -c "$build") ||
   die "cuba-dev did not build, so nothing was broken"
 
-status=0
-"$target/debug/cuba-dev" plant-fault --receipt "$receipt" "${edits[@]}" -- "$@" || status=$?
+# A signal can reach this script alone, as from `kill` or a caller's timeout. It goes on to
+# `plant-fault` as a TERM, and the script waits for it to restore the files and end. A
+# trap ends `wait` early with a status that is not the tool's, so the wait is repeated
+# until it gives the tool's own; 127 from a repeated wait means that the wait before it
+# had already collected the tool's status.
+tool=''
+signalled=''
+trap 'signalled=1; [[ -z $tool ]] || kill -s TERM "$tool" 2> /dev/null || :' TERM HUP INT
+"$target/debug/cuba-dev" plant-fault --receipt "$receipt" "${edits[@]}" -- "$@" &
+tool=$!
+[[ -z $signalled ]] || kill -s TERM "$tool" 2> /dev/null || :
+status=127
+while :; do
+  signalled=''
+  waited=0
+  wait "$tool" || waited=$?
+  [[ $waited -ne 127 ]] || break
+  status=$waited
+  [[ -n $signalled ]] || break
+done
+trap - TERM HUP INT
 
-# `plant-fault` restored the files it changed. A change that is still here is the
-# command's own, and with it the probe shows nothing.
+# `plant-fault` restores the files it changed. With a change still here, the command's
+# own or a file that could not be restored, the probe shows nothing.
 left=$(git status --porcelain)
 [[ -n $left ]] || exit "$status"
-[[ -e $receipt ]] || die "the command left changes in the checkout, and nothing was broken: $left"
+[[ -e $receipt ]] || die "the checkout has changes after the command ran, and nothing was broken: $left"
 # `plant-fault` ends its receipt with its verdict, which this one replaces.
 last=$(tail -n 1 -- "$receipt")
 if [[ $last == 'verdict: '* ]]; then
@@ -130,4 +143,4 @@ if [[ $last == 'verdict: '* ]]; then
   printf '%s\nset aside: %s\n' "$kept" "$last" > "$receipt"
 fi
 printf 'restore: the checkout still differs:\n%s\nverdict: none (the restore left changes)\n' "$left" >> "$receipt"
-die "the command left changes in the checkout; see $receipt"
+die "the checkout still differs after the probe; see $receipt"
