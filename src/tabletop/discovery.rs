@@ -247,7 +247,15 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   or Full (#551 retro);
 /// - every named Operation and Limited Operation menu choice uses `<Name> · Operation` or
 ///   `<Name> · Limited Operation` across `Choice.label`, `row_presentation`, and briefing
-///   title (`choice::check_operation_menu_labels`, #649).
+///   title (`choice::check_operation_menu_labels`, #649);
+/// - Special Activity instruction parity (CODING_STANDARDS.md, #703), closed-world over
+///   `special_activities::SPECIAL_ACTIVITIES`. It fails when an open Operation offers a
+///   listed Special Activity that its instruction does not name; when a Government or
+///   Syndicate `· Special Activity` menu row is not listed; when an opener matches an entry
+///   by its action or its label (the name, alone or after "Use ") but not by both, such as
+///   one left at `open: None` or a misspelled name; and when no explored state offers an
+///   entry that has an `open`. `explore` stops at card 18's opening, so it reads menu rows
+///   there and instructions on card 17 only.
 #[test]
 fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states() {
     #[derive(Default)]
@@ -648,14 +656,8 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     }
                 }
 
-                // Special Activity instruction parity (CODING_STANDARDS.md): while an open
-                // Government or Syndicate Operation offers a Special Activity, its
-                // instruction names it. Closed-world over `SPECIAL_ACTIVITIES`, both ways:
-                // either faction's Special Activity row on the action choice that it does not
-                // list fails, and so does an opener inside an Operation that matches an entry
-                // by its action or its label but not by both, such as one left at
-                // `open: None` or a misspelled name. While one Special Activity is open, no
-                // opener is offered (R 4.1).
+                // Special Activity instruction parity (this test's rustdoc). While one Special
+                // Activity is open, no opener is offered (R 4.1).
                 let registry = &crate::game::special_activities::SPECIAL_ACTIVITIES;
                 let instruction = panel_text
                     .lines

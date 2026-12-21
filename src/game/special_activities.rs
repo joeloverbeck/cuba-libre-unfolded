@@ -24,10 +24,10 @@ impl SpecialActivityEntry {
 /// Every Special Activity of Government and Syndicate, in their menus' order: the one list
 /// read by the panel's instructions and the commit button's label on a refused row, except
 /// Profit's opener, which has its own words (`tabletop::choice`, CODING_STANDARDS.md
-/// "Special Activity instruction parity"), and by the discovery invariant that checks them.
-/// That invariant fails on either faction's Special Activity row missing here, on an opener
-/// that matches an entry by its action or its label but not by both, and on an entry with an
-/// `open` that no explored state offers. 26July's and Directorio's are not listed.
+/// "Special Activity instruction parity"), and by the invariant that checks them, whose
+/// rustdoc says what it covers
+/// (`choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states`).
+/// 26July's and Directorio's are not listed.
 /// Adding one: `docs/agents/special-activities.md`.
 pub(crate) const SPECIAL_ACTIVITIES: [SpecialActivityEntry; 6] = [
     SpecialActivityEntry {

@@ -11,8 +11,12 @@ set -euo pipefail
 {
 
 if (($# == 0)); then
-  echo "usage: scripts/heavy COMMAND [ARG ...] | scripts/heavy --stop" >&2
+  echo "usage: scripts/heavy COMMAND [ARG ...] | scripts/heavy --stop | scripts/heavy --help" >&2
   exit 2
+fi
+if [[ $1 == -h || $1 == --help ]]; then
+  awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"
+  exit 0
 fi
 checkout=$(git rev-parse --show-toplevel)
 main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
