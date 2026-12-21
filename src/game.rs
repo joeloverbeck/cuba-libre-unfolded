@@ -6000,7 +6000,7 @@ impl Game {
         };
         let march = Said::words("Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.").cites();
         let terror = Said::words("Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage.").cites();
-        let [(march, no_march), (terror, no_terror)] =
+        let [(march, march_why), (terror, terror_why)] =
             if self.current_card == 17 && !has_guerrilla(None) {
                 [
                     (march, "Syndicate has no Guerrilla on the map to move."),
@@ -6023,7 +6023,7 @@ impl Game {
                 "R 3.3.2",
                 march,
                 limited,
-                no_march,
+                march_why,
             ),
             self.syndicate_refusal(
                 "terror",
@@ -6031,7 +6031,7 @@ impl Game {
                 "R 3.3.4",
                 terror,
                 limited,
-                no_terror,
+                terror_why,
             ),
             construct,
         ]

@@ -7766,7 +7766,8 @@ mod tests {
     /// #557: on card 17 the confirmation button for Syndicate's March and Terror names the
     /// Guerrilla it lacks, on one line. The label follows the pieces: in a fixture that puts
     /// a Syndicate Guerrilla on the map, which no card-17 route does before Syndicate acts,
-    /// the refusal is this build's again. Cards 18, 20 and 22 keep "Inspection only".
+    /// the refusal is this build's again. Cards 18, 20 and 22 keep "Inspection only" along
+    /// the two named routes.
     #[test]
     fn syndicate_s_march_and_terror_buttons_name_the_missing_guerrilla_on_card_17() {
         const ROWS: [&str; 2] = ["syndicate:march", "syndicate:terror"];

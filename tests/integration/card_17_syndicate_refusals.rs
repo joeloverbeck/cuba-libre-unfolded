@@ -11,6 +11,7 @@ use crate::explore::{all_explored, parallel_chunks};
 use crate::routes::{CARD_18_ASSAULT, CARDS_17_TO_22};
 use cuba_libre_unfolded::{Choice, Faction, Kind, Observation, State, save::Session};
 use std::{collections::BTreeSet, path::Path};
+use unfolded_record_replacement::previous_path;
 
 use Faction::Syndicate;
 
@@ -48,22 +49,29 @@ fn sentences(parts: &[&str]) -> String {
 
 fn refuse(session: &mut Session, path: &Path, action: &str) {
     let before = session.game().observe();
-    let bytes = std::fs::read(path).unwrap();
+    let saved = || {
+        (
+            std::fs::read(path).unwrap(),
+            std::fs::read(previous_path(path)).unwrap(),
+        )
+    };
+    let records = saved();
     let id = format!("{}:{action}", before.revision);
     assert!(
         session.submit(Syndicate, before.revision, &id).is_err(),
         "{action}"
     );
     assert_eq!(session.game().observe(), before, "{action}");
-    assert_eq!(std::fs::read(path).unwrap(), bytes, "{action}");
+    assert_eq!(saved(), records, "{action}");
 }
 
-/// Each way Syndicate reaches its action choice: as 1st Eligible, after either Event text,
-/// and after an Operation without and with its Special Activity, by each faction that can
-/// act first. Rally and Construct stay playable beside the refusals.
+/// Syndicate as 1st Eligible after three Passes; as 2nd Eligible after 26July's Event with
+/// either text, and after Directorio's and Government's shaded Event; and in a Limited
+/// Operation after each faction's Operation Only and after 26July's Terror with Kidnap, the
+/// one Special Activity played here. Rally and Construct stay playable beside the refusals.
 #[test]
 fn march_and_terror_are_refused_for_want_of_a_guerrilla_in_every_role() {
-    let routes: [(&[&str], bool); 7] = [
+    let routes: [(&[&str], bool); 9] = [
         (&["pass", "directorio:pass", "government:pass"], false),
         (
             &[
@@ -82,6 +90,14 @@ fn march_and_terror_are_refused_for_want_of_a_guerrilla_in_every_role() {
                 "directorio:pass",
                 "government:pass",
             ],
+            false,
+        ),
+        (
+            &["pass", "event:shaded", "resolve-shaded", "government:pass"],
+            false,
+        ),
+        (
+            &["pass", "directorio:pass", "event:shaded", "resolve-shaded"],
             false,
         ),
         // 26July's Terror without Kidnap, funded by Syndicate.
@@ -225,15 +241,20 @@ fn no_syndicate_guerrilla_is_on_the_map_wherever_syndicate_chooses_its_action() 
 }
 
 /// On cards 18, 20 and 22 both rows are still what this build has not built, in the words
-/// they had before #557.
+/// they had before #557. Card 22 is reached both ways: after 26July's Rally, where they are
+/// Limited, and after its Pass, where they are not.
 #[test]
 fn later_cards_keep_march_and_terror_for_inspection() {
+    let passed: Vec<_> = [CARDS_17_TO_22.before("rally"), &["pass"]].concat();
     let mut seen = BTreeSet::new();
-    for route in [CARDS_17_TO_22, CARD_18_ASSAULT] {
+    for (seed, decisions) in [
+        (CARDS_17_TO_22.seed, CARDS_17_TO_22.decisions),
+        (CARDS_17_TO_22.seed, &passed),
+        (CARD_18_ASSAULT.seed, CARD_18_ASSAULT.decisions),
+    ] {
         let dir = tempfile::tempdir().unwrap();
-        let mut session =
-            Session::create_seeded(&dir.path().join("match.json"), route.seed).unwrap();
-        for action in route.decisions {
+        let mut session = Session::create_seeded(&dir.path().join("match.json"), seed).unwrap();
+        for action in decisions {
             act(&mut session, action);
             let view = session.game().observe();
             let listed = view.choices.iter().any(|c| c.action() == "syndicate:march");
@@ -258,8 +279,11 @@ fn later_cards_keep_march_and_terror_for_inspection() {
                 sentences(&[TERROR, no_target, restriction, UNBUILT])
             );
             assert!(!march.supported && !terror.supported);
-            seen.insert(view.current_card);
+            seen.insert((view.current_card, !restriction.is_empty()));
         }
     }
-    assert_eq!(seen, BTreeSet::from([18, 20, 22]));
+    assert_eq!(
+        seen,
+        BTreeSet::from([(18, false), (20, false), (22, false), (22, true)])
+    );
 }

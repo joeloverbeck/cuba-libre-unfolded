@@ -274,7 +274,7 @@ fn syndicate_s_seat_is_told_it_has_no_guerrilla_for_march_or_terror() {
             json!({"op":"choose","player":player,"revision":before.revision,"id":id.as_str()}),
         );
         let answer = seats.answers.remove(&req).expect("choose answers at once");
-        assert_ne!(answer["status"], "applied", "{answer}");
+        assert_eq!(answer["status"], "refused", "{answer}");
         assert_eq!(seats.room.0.game().observe(), before, "{action}");
     }
 }
