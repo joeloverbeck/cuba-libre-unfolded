@@ -82,8 +82,6 @@ Before exact review, record the candidate revision, selectors, elapsed time and 
 
 When a finding names one member of a family, such as one path alias, encoding or boundary value, fix the family with a closed rule and test its representative members. In #571 (PR #574), three review passes found a single link that escaped the refusal (and untested path aliases), then a chain of links, then the chain's limit, until an `OPS-4` stop; the closed rule (a list that is a link is refused) passed its first review.
 
-Before exact review of a standalone native delivery, apply the [suite timing guidance](../../../docs/agents/native-tests.md#tickets-and-deliveries). When the focused routes are evidenced and you choose to overlap, follow [Launch the standalone native suite](#launch-the-standalone-native-suite).
-
 Keep one current status at the top of the existing handoff. Replace it in place when requesting review, starting a follow-up pass, or closing out. Record the current candidate or delivery revision, the current safe return point, the revision the checks ran on, the native fingerprint when applicable, and the follow-up pass status. At closeout, reread the opening and confirm its return point matches the delivered state. Keep earlier review and run records under their own revisions.
 
 ## Delivery
@@ -94,7 +92,7 @@ Take each step's expected result from the integration test that plays the same p
 
 After review clears, use the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) to classify the handoff. Read native-changing from the verdict that `scripts/native --changed-since` prints, run from the work's base on the reviewed head, unless the guide's **New exclusions** applies; the activation comment records no classification. For a child going to a spec's integration branch, record its focused results in the ticket handoff. For a standalone delivery, [check the live base](../../../docs/agents/issue-tracker.md#final-base-check), merge it in if needed, and ensure `scripts/check` has passed on the reviewed delivery head (rerun through `scripts/heavy` or `scripts/detached` if a merge or fix changed the head).
 
-When the native guide requires a complete run, await an eligible run started alongside review on that same head, or start the required run if one is due. Reuse earlier full evidence only under the native suite reuse conditions. Use focused native checks for review when the delta from a candidate with complete native evidence is a [small follow-up limited to wording](../implement-spec/SKILL.md#small-follow-up) and the cards, renderer and environment match. A commit made after review, a merge that changes reviewed files or a fix for a failed suite is reviewed as code-review's "Fixes" describes.
+When the native guide requires a complete run, start it on the reviewed head, or await one already running there. Reuse earlier full evidence only under the native suite reuse conditions. Use focused native checks for review when the delta from a candidate with complete native evidence is a [small follow-up limited to wording](../implement-spec/SKILL.md#small-follow-up) and the cards, renderer and environment match. A commit made after review, a merge that changes reviewed files or a fix for a failed suite is reviewed as code-review's "Fixes" describes.
 
 For a standalone delivery, when a wording fix changes the suite inputs, start the replacement complete run when the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) says: the closing check compares the merged tree's suite inputs with a complete run's.
 
@@ -110,4 +108,4 @@ With `CUBA_TEST_CARDS` set, run this four-worker command on the RTX 2080 Ti.
 scripts/native-shards --test-threads=4 --check-live-base
 ```
 
-Use `--test-threads=2` or `--test-threads=1` when the [shard guide](../../../docs/agents/native-runs.md#detached-native-shards) calls for fewer workers. As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true`. If the header reads `false`, stop that service and relaunch with `--check-live-base`.
+Use `--test-threads=2` or `--test-threads=1` when the [shard guide](../../../docs/agents/native-runs.md#detached-native-shards) calls for fewer workers. As soon as the printed evidence directory's `run.log` has its header, confirm `check live base: true`. If the header reads `false`, [cancel the run](../../../docs/agents/native-runs.md#detached-native-shards) and relaunch with `--check-live-base`.

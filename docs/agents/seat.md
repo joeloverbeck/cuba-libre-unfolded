@@ -62,7 +62,28 @@ Before exact review of changed table text, capture the affected surfaces at 3840
 
 Build the executables from the reviewed checkout into the review package with `scripts/heavy scripts/package-review-binaries "$package"` (requires `jq`). Before building, it exits 1 when tracked files have uncommitted changes, or when the package holds a `REVIEW.md` that does not name the checkout's revision. Then it writes that revision to the package's `revision` and writes an executable `play.sh` wired to the packaged checkout's resolved `art/atlas` directory and default `--cards` (pass `--save …`, plus any override flags). So write `REVIEW.md` first—giving each independent fresh-save route its own numbered heading and distinct `--save` path rather than nesting two fresh-save routes under one heading—and rehearse the `REVIEW.md` launch command once with `play.sh --save <tmp> --agent-seat --socket <sock>` + `quit` from its named directory before handing over, launching it as [Launch and connect](#launch-and-connect) does.
 
-Include the executables in the package manifest. Have the replay script launch the packaged game and call `"$package/cuba-tools" seat`. Keep the input and recovery saves with their recorded hashes, and run each branch on a fresh copy. When preparing a playtest or verification seed save without launching a Vulkan seat, use `"$package/cuba-tools" replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]` (with no decisions it writes the opening save at revision 0 without reading stdin; pass `--stdin` or `-` to read one action per line from stdin; it refuses to overwrite existing files and removes its intermediate `.previous` file on success). When a focused run on the reviewed head produces the owner's checkpoint, package and rehearse it, then hand it over. The complete native shards gate the merge, and the handoff takes the playtest row's checks in [Tickets and deliveries](native-tests.md#tickets-and-deliveries).
+Include the executables in the package manifest. Have the replay script source the checkout's `scripts/seat-steps`, which launches the packaged game and pins, commits, pays, checks and captures through its seat; the header lists the steps:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+checkout=/path/to/the/worktree
+package=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")") # this script is in the package
+run=$(mktemp -d /tmp/rehearsal.XXXXXX)                     # a fresh save
+. "$checkout/scripts/seat-steps"
+seat_open "$package" "$run/rally.json" "$package/rehearsal"
+choose pass
+want "Directorio decides" .observation.owner '"Directorio"'
+choose directorio:pass
+choose government:pass
+choose syndicate:rally
+popover havana paid-rally:havana:place:1
+want "Resources after Havana" '.observation.resources[3]' 14
+shot after-havana
+offered paid-rally:finish true
+```
+
+Keep the input and recovery saves with their recorded hashes, and run each branch on a fresh copy. When preparing a playtest or verification seed save without launching a Vulkan seat, use `"$package/cuba-tools" replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]` (with no decisions it writes the opening save at revision 0 without reading stdin; pass `--stdin` or `-` to read one action per line from stdin; it refuses to overwrite existing files and removes its intermediate `.previous` file on success). When a focused run on the reviewed head produces the owner's checkpoint, package and rehearse it, then hand it over. The complete native shards gate the merge, and the handoff takes the playtest row's checks in [Tickets and deliveries](native-tests.md#tickets-and-deliveries).
 
 For a comparison package, make `review.sh --help` list every variant and position, their defaults, and which positions use a playable save or a read-only fixture. Put the recommended comparison commands and what to inspect in the package's `REVIEW.md`. Keep names stable when replacing a package to repair it. Before handoff, run help and the listed commands from a fresh terminal outside the checkout without touching the owner's saves.
 

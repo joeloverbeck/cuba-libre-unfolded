@@ -31,6 +31,7 @@ suite_input_exclusions=(
   'scripts/rehearse-review'
   'scripts/replace'
   'scripts/rules-text'
+  'scripts/seat-steps'
   'scripts/smoke-play'
   'scripts/usage'
   'scripts/usage-cases.sh'

@@ -44,16 +44,16 @@ read -r started _ < /proc/uptime
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 revision=$(git rev-parse --verify HEAD)
 
-# A hash of tracked files the native suite could build or read. The repository check
-# and its CPU-only fixtures drive this runner from CI. The waiter, comparison and
-# composition tools observe runs. No native runner, test or game code refers to the other
-# scripts excluded here (#694). All of them are outside the hardware run, and so
-# are the sources of `cuba-dev` in `tools/src`, a workspace member the native build never
-# compiles. Cargo still reads its manifest, which names its one target and turns off target
-# discovery, so nothing under `tools/src` is read. New files count by default, so each script
-# is excluded by its exact name. The private cards are admitted separately; the renderer and
-# environment are only recorded, in each summary. Prints nothing while a suite input
-# differs from HEAD.
+# A hash of tracked files the native suite could build or read. The repository check and
+# its CPU-only fixtures drive this runner from CI. The waiter, comparison and composition
+# tools observe runs. No native runner, test or game code refers to the other scripts
+# excluded here (#694; `seat-steps`, #556 retro). All of them are outside the hardware
+# run, and so are the sources of `cuba-dev` in `tools/src`, a workspace member the native
+# build never compiles. Cargo still reads its manifest, which names its one target and
+# turns off target discovery, so nothing under `tools/src` is read. New files count by
+# default, so each script is excluded by its exact name. The private cards are admitted
+# separately; the renderer and environment are only recorded, in each summary. Prints
+# nothing while a suite input differs from HEAD.
 among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
   ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
   ':(exclude).mcp.json' ':(exclude)scripts/breakage' ':(exclude)scripts/check'
@@ -64,7 +64,7 @@ among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agent
   ':(exclude)scripts/markdown-lines' ':(exclude)scripts/markdown-lines-cases.sh'
   ':(exclude)scripts/native-compare' ':(exclude)scripts/native-composition'
   ':(exclude)scripts/package-review-binaries' ':(exclude)scripts/rehearse-review'
-  ':(exclude)scripts/replace' ':(exclude)scripts/rules-text' ':(exclude)scripts/smoke-play'
+  ':(exclude)scripts/replace' ':(exclude)scripts/rules-text' ':(exclude)scripts/seat-steps' ':(exclude)scripts/smoke-play'
   ':(exclude)scripts/usage' ':(exclude)scripts/usage-cases.sh' ':(exclude)tools/src')
 suite_inputs() {
   local dirty
