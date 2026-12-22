@@ -375,6 +375,7 @@ run_hook_suites() (
     .agents/hooks/adapter-cases.sh
     .githooks/commit-msg-cases.sh
     .claude/skills/implement/scripts/inspect-siblings-cases.sh
+    .claude/skills/to-tickets/scripts/check-source-links-cases.sh
     .claude/skills/code-review/scripts/launch-review-cases.sh
     scripts/markdown-lines-cases.sh
     scripts/usage-cases.sh
