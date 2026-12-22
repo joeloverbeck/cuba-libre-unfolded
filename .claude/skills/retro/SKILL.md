@@ -18,7 +18,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
    ../unfolded-tabletop/.claude/skills/retro/scripts/session-report ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl
    ```
 
-   That variable names the current session; put another session's ID in its place. For one further question, or without that checkout, query the transcript with `jq` and print chosen fields: a single record can hold 100,000 characters.
+   That variable names the current session; put another session's ID in its place. For one further question, or where that script is missing, query the transcript with `jq` and print chosen fields: a single record can hold 100,000 characters.
 
 3. Look for candidates for improvement in these categories.
 
