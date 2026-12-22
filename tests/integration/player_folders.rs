@@ -160,12 +160,14 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 /// The package's manifest by its path from the root of the checkout that tracks it: empty
-/// in a source copy below a repository, and nothing where `git` gives no answer.
+/// in a source copy that no repository tracks, and nothing where `git` gives no answer. A
+/// copy that another repository tracks has a longer path, as a package moved into a
+/// subfolder would, and fails the two tests below.
 fn tracked_manifest() -> Option<String> {
     git(&["ls-files", "--full-name", "--", "Cargo.toml"])
 }
 
-/// `checkout_from` relies on this.
+/// `checkout_from` relies on this. It shows nothing where Git tracks no such manifest.
 #[test]
 fn the_package_lies_at_the_root_of_its_checkout() {
     let tracked = tracked_manifest().unwrap_or_default();
