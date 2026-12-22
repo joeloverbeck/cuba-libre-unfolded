@@ -553,6 +553,9 @@ run_tests_with_summary() (
 )
 timed "tests" run_tests_with_summary
 timed "cuba-dev tests" cargo test --locked -p cuba-dev
+# One unfolded-tabletop revision in both manifests that pin it. Cargo accepts two and
+# builds shared code twice, or tools older than the game's (#720).
+timed "shared pins" cargo run --locked --quiet -p cuba-dev -- shared-pins Cargo.toml tools/Cargo.toml
 # One Bevy version and one wgpu version in Cargo.lock, the one lockfile that holds Bevy,
 # with unfolded-tabletop's `wgpu-hal` patch. `bevy = "=…"` holds only the `bevy` package,
 # and the game takes each Bevy release together with unfolded-tabletop (its
