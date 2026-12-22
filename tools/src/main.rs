@@ -11,7 +11,7 @@ mod surface_diff;
 
 use anyhow::{Context, Result, bail};
 use std::path::Path;
-use unfolded_dev_tools::{bevy_version, planted_fault};
+use unfolded_dev_tools::{bevy_version, planted_fault, shared_pins};
 
 fn usage() -> String {
     format!(
@@ -19,6 +19,7 @@ fn usage() -> String {
        {}
        {}
        {}
+       cuba-dev shared-pins MANIFEST ...
        cuba-dev bevy-version LOCKFILE
        cuba-dev plant-fault [OPTION ...] -- COMMAND [ARG ...]
        cuba-dev -h | --help
@@ -30,6 +31,8 @@ surface-diff: compares two JSONL dumps taken at two revisions (docs/agents/libra
 native-table-diff: compares two native runs' recorded seat tables per test, table.NAME (--field is required), settled replies only unless --all-replies (docs/agents/native-timing.md, \"Comparing complete runs\"; the rules are in the native_table_diff module's documentation). FILE, by default RUN_B.table-diff.txt beside RUN_B, holds the complete lists. Shows only that the recorded values match, not the pixels. Exits 0 when nothing differs, 1 when something does, 2 on any error.
 
 prune-verification: dry-run by default; with --apply removes superseded passing native-shards runs, merged/gone-branch focused native runs, and stale check/ci/diagnosis runs while protecting the latest passing main run, current branch's latest passing run, active services, local/handoffs citations, .keep markers, check-passes, and named baselines (docs/agents/native-runs.md). Reports disk usage against EVID-8 ceilings (100 MiB/passing run, 15 GiB steady-state). Exits 0 on success, 2 on any error.
+
+shared-pins: unfolded-tabletop's shared check (unfolded_dev_tools::shared_pins) that every MANIFEST pins that repository, its wgpu-hal patch included, at one full revision; scripts/check runs it on Cargo.toml and tools/Cargo.toml. Prints a summary, or a report naming each problem; pins that disagree are listed by revision, with the lines that declare them. Exits 0 when it passes, 1 when it refuses, 2 when a MANIFEST cannot be read or none is given.
 
 bevy-version: unfolded-tabletop's shared check (unfolded_dev_tools::bevy_version) that LOCKFILE holds one Bevy version and one wgpu version, with unfolded-tabletop's wgpu-hal patch; scripts/check runs it on Cargo.lock. Prints a summary, or a report naming each problem. Exits 0 when it passes, 1 when it refuses, 2 when LOCKFILE cannot be read.
 
@@ -88,7 +91,10 @@ where
         "native-table-diff" => Ok(native_table_diff::run(&args)),
         // Exits 0 on success and 2 on error (usage, git, or filesystem failure).
         "prune-verification" => Ok(prune_verification::run(&args)),
-        // The shared check prints its summary or its report and chooses the status.
+        // Each shared check prints its summary or its report and chooses the status.
+        "shared-pins" => Ok(shared_pins::run(shared_pins::Args {
+            manifests: args.iter().map(Into::into).collect(),
+        })),
         "bevy-version" if args.len() == 1 => Ok(bevy_version::run(bevy_version::Args {
             lockfile: args[0].clone().into(),
         })),
@@ -160,5 +166,58 @@ mod tests {
             assert!(out.is_empty(), "error path must not write to stdout");
             assert_eq!(err.to_string(), usage());
         }
+    }
+
+    /// Runs on copies of the two manifests that `scripts/check` gives the command.
+    #[test]
+    fn shared_pins_refuses_a_pin_that_moved_alone() {
+        const OTHER_REVISION: &str = "3121c60b39744f8cd92e46ce3d634d7674897ebb";
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("tools/ sits directly under the repository root");
+        let read = |path: &str| std::fs::read_to_string(repository.join(path)).expect(path);
+        let (game, tools) = (read("Cargo.toml"), read("tools/Cargo.toml"));
+        let revision = &tools.split_once("rev = \"").expect("a pin").1[..40];
+        let with_moved_pin = |text: &str, package: &str| {
+            let declaration = text
+                .lines()
+                .find(|line| line.starts_with(&format!("{package} = ")))
+                .expect(package);
+            assert!(declaration.contains(revision), "{declaration}");
+            text.replacen(
+                declaration,
+                &declaration.replace(revision, OTHER_REVISION),
+                1,
+            )
+        };
+        let scratch = tempfile::tempdir().expect("a scratch folder");
+        let status = |game: &str, tools: &str| {
+            let manifests = [("game.toml", game), ("tools.toml", tools)].map(|(name, text)| {
+                let path = scratch.path().join(name);
+                std::fs::write(&path, text).expect(name);
+                path.to_str().expect("a UTF-8 scratch path").to_owned()
+            });
+            let args = ["shared-pins".to_owned()].into_iter().chain(manifests);
+            run_with(args, &mut Vec::new()).expect("the check's own status")
+        };
+
+        assert_eq!(status(&game, &tools), 0, "as committed");
+        for (package, game, tools) in [
+            (
+                "unfolded-dev-tools",
+                &game,
+                &with_moved_pin(&tools, "unfolded-dev-tools"),
+            ),
+            ("wgpu-hal", &with_moved_pin(&game, "wgpu-hal"), &tools),
+            (
+                "unfolded-random",
+                &with_moved_pin(&game, "unfolded-random"),
+                &tools,
+            ),
+        ] {
+            assert_eq!(status(game, tools), 1, "{package} moved alone");
+        }
+        let none = run_with(["shared-pins"], &mut Vec::new());
+        assert_eq!(none.expect("the check's own status"), 2, "no manifest");
     }
 }
