@@ -9,7 +9,7 @@ if (( $# < 1 )); then
 fi
 root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 prefix=https://github.com/joeloverbeck/cuba-libre-unfolded/blob/
-url_end='^[^[:space:]<>()`"]*'
+url_end=$'^[^][:space:]<>()`"\']*'
 line_anchor='^L([1-9][0-9]*)(-L([1-9][0-9]*))?$'
 declare -A seen=()
 
