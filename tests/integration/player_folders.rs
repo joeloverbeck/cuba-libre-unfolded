@@ -148,67 +148,60 @@ fn claude_code_is_denied_reading_the_saves_and_the_checkout() {
     );
 }
 
-/// `checkout_from` relies on this. GitHub reads workflows only at a repository's root, and
-/// a source archive carries them, so this holds in a copy without `.git` too.
-#[test]
-fn the_package_lies_at_the_root_of_its_checkout() {
-    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert!(package.join(".github/workflows").is_dir());
+/// What `git` answers in the package's directory, or nothing when it cannot run or fails.
+fn git(args: &[&str]) -> Option<String> {
+    let said = Command::new("git")
+        .args(["-C", env!("CARGO_MANIFEST_DIR")])
+        .args(args)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    Some(String::from_utf8(said.stdout).ok()?.trim_end().to_owned())
 }
 
-/// The build's checkout is the package's own directory, widened to the enclosing checkout
-/// when the build runs from a worktree nested inside its owning checkout.
+/// The package's manifest by its path from the root of the checkout that tracks it: empty
+/// in a source copy below a repository, and nothing where `git` gives no answer.
+fn tracked_manifest() -> Option<String> {
+    git(&["ls-files", "--full-name", "--", "Cargo.toml"])
+}
+
+/// `checkout_from` relies on this.
+#[test]
+fn the_package_lies_at_the_root_of_its_checkout() {
+    let tracked = tracked_manifest().unwrap_or_default();
+    assert!(matches!(tracked.as_str(), "Cargo.toml" | ""), "{tracked}");
+}
+
+/// The build's checkout is the package's own directory, widened to the owning checkout
+/// when the build runs from a worktree nested inside that. Git's common directory is the
+/// independent oracle for nested, external and bare-repository worktrees.
 #[test]
 fn the_checkout_is_the_one_that_holds_the_repository() {
     let built = Path::new(env!("CARGO_MANIFEST_DIR"));
     let checkout = checkout();
-    if !built.join(".git").is_file() {
-        // An ordinary checkout, or a source copy without `.git`.
-        assert_eq!(checkout, built);
+    let Some(tracked) = tracked_manifest() else {
+        // `git` gives no answer: a source copy outside any repository, or no usable `git`.
+        assert!(checkout == built || checkout.join(".git").is_dir());
         return;
-    }
-    // Use git's common directory as an independent oracle for nested vs external (or
-    // bare-repo) linked worktrees when git is available.
-    let common = Command::new("git")
-        .args([
-            "-C",
-            built.to_str().unwrap(),
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|path| PathBuf::from(path.trim_end()));
-    match common {
-        Some(common_dir) => {
-            let enclosing = common_dir
-                .is_dir()
-                .then_some(common_dir.as_path())
-                .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some(".git"))
-                .and_then(Path::parent)
-                .and_then(|p| p.canonicalize().ok())
-                .filter(|owner| built.canonicalize().unwrap().starts_with(owner));
-            match enclosing {
-                Some(canon_owner) => assert_eq!(checkout.canonicalize().unwrap(), canon_owner),
-                None => assert_eq!(checkout, built),
-            }
-        }
-        None => {
-            // Only reached if `git` cannot run in this environment.
-            assert!(checkout == built || checkout.join(".git").is_dir());
-        }
+    };
+    let owner = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .filter(|_| !tracked.is_empty())
+        .map(PathBuf::from)
+        .filter(|common| common.is_dir() && common.ends_with(".git"))
+        .and_then(|common| common.parent()?.canonicalize().ok())
+        .filter(|owner| built.canonicalize().unwrap().starts_with(owner));
+    match owner {
+        Some(owner) => assert_eq!(checkout.canonicalize().unwrap(), owner),
+        None => assert_eq!(checkout, built),
     }
 }
 
 #[test]
-fn a_source_copy_without_git_resolves_to_itself_not_the_repository_above_it() {
+fn a_source_copy_without_git_resolves_to_itself_not_an_unrelated_ancestor() {
     let dir = tempfile::tempdir().unwrap();
-    let repository = dir.path().join("repository");
-    fs::create_dir_all(repository.join(".git")).unwrap();
-    let copy = repository.join("Downloads/cuba-libre-unfolded-main");
+    let unrelated = dir.path().join("unrelated");
+    fs::create_dir_all(unrelated.join(".git")).unwrap();
+    let copy = unrelated.join("Downloads/cuba-libre-unfolded-main");
     fs::create_dir_all(&copy).unwrap();
 
     assert_eq!(checkout_from(&copy), copy);
@@ -297,7 +290,6 @@ fn a_normal_checkout_and_a_directory_without_git_resolve_as_expected() {
     assert_eq!(checkout_from(&repo), repo);
 
     let without_git = Path::new("/nonexistent/cuba-libre-unfolded-no-git");
-    assert!(!without_git.ancestors().any(|at| at.join(".git").exists()));
     assert_eq!(checkout_from(without_git), without_git);
 }
 

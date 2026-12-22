@@ -109,8 +109,8 @@ pub fn checkout() -> PathBuf {
 }
 
 /// The checkout to deny for a package at `built`, the root of its checkout: `built`, or
-/// the checkout that holds it when it is a linked worktree nested inside one. A source
-/// copy without `.git` is its own checkout, whatever repository lies above it.
+/// its owning checkout when it is a linked worktree nested inside that. A source copy
+/// without `.git` is its own checkout, whatever repository lies above it.
 pub fn checkout_from(built: &Path) -> PathBuf {
     enclosing_worktree_checkout(built).unwrap_or_else(|| built.to_owned())
 }
