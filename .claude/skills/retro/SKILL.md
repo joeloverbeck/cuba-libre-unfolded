@@ -12,6 +12,14 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 
 2. Read the primary sources for the session the user specifies. This may mean searching through session logs on this machine. If the user doesn't specify a session, default to the current one.
 
+   For a Claude Code session, start with unfolded-tabletop's `session-report`, which lists the largest results, the slowest calls and the errors. From the main checkout, with that repository's checkout beside it:
+
+   ```bash
+   ../unfolded-tabletop/.claude/skills/retro/scripts/session-report ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl
+   ```
+
+   That variable names the current session; put another session's ID in its place. For one further question, or where that script is missing, query the transcript with `jq` and print chosen fields: a single record can hold 100,000 characters.
+
 3. Look for candidates for improvement in these categories.
 
 - **Navigation**: how easy was it for the agent to find the right files? Are there hidden dependencies between files? Would a **navigation pointer** make it easier? _Use when_ the session took a long time to find a piece of information.
@@ -22,7 +30,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 - **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
 - **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
 
-4. Present these candidates to the user, in order of severity. A candidate, or a ticket written from one, states what an existing test or check would do under a change only after running it; otherwise it asks.
+4. Present these candidates to the user, in order of severity. A candidate, or a ticket written from one, states what an existing test or check would do under a change only after running it; otherwise it asks. A ticket that removes a measured cost quotes the log lines that place the cost inside the step it changes.
 
 ## Reference
 
