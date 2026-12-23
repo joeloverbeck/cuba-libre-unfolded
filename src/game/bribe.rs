@@ -5,8 +5,8 @@
 //! Support or Syndicate presence is needed. It accompanies Rally or Construct once, before,
 //! between or after the paid spaces, in Profit's or Muscle's place, and never a Limited
 //! Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the open Operation.
-use super::results::pieces;
 use super::*;
+use super::{reprisal::face_word, results::pieces};
 
 /// Opens Bribe mode from Rally's or Construct's menu.
 pub(crate) const USE: &str = "bribe";
@@ -96,7 +96,7 @@ impl BribedPieces {
         match self.effect {
             BribeEffect::Remove => format!("{} removed", self.words()),
             BribeEffect::Flip => {
-                format!("{} flipped to {}", self.words(), face_name(self.after()))
+                format!("{} flipped to {}", self.words(), face_word(self.after()))
             }
         }
     }
@@ -158,6 +158,18 @@ impl Bribe {
             .sum()
     }
 
+    /// `selected` with one more `piece`, or a new selection of that piece alone in `space`.
+    /// So a selection always holds a piece.
+    fn adding(selected: Option<&Self>, space: &str, piece: &BribedPieces) -> Self {
+        selected.map_or_else(
+            || Self {
+                space: space.to_owned(),
+                pieces: vec![BribedPieces { count: 1, ..*piece }],
+            },
+            |selected| selected.with(piece),
+        )
+    }
+
     /// This selection with one more `piece`.
     fn with(&self, piece: &BribedPieces) -> Self {
         let mut more = self.clone();
@@ -194,15 +206,18 @@ pub struct BribeView {
     pub done: Vec<ResultItem>,
 }
 
-fn face_name(state: State) -> &'static str {
-    if state == State::Active {
-        "Active"
-    } else {
-        "Underground"
-    }
-}
-
 impl BribeView {
+    /// The selection once no further piece may join it: 1 Base, or 2 cubes or Guerrillas
+    /// (R 4.5.4).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn full_selection(&self) -> Option<String> {
+        if self.pieces.iter().any(|row| row.kind == Kind::Base) {
+            return Some("1 Base".to_owned());
+        }
+        let count: u8 = self.pieces.iter().map(|row| row.count).sum();
+        (count >= MAX_PIECES).then(|| format!("{count} pieces"))
+    }
+
     /// Whether `action` selects a piece that the selection already holds.
     #[cfg(feature = "tabletop")]
     pub(crate) fn selects(&self, action: &str) -> bool {
@@ -520,11 +535,7 @@ impl Game {
                 clearing_helps && self.piece_refusal(None, space, piece).is_none(),
             ));
         }
-        let empty = Bribe {
-            space: space.id.clone(),
-            pieces: vec![],
-        };
-        let one = selected.unwrap_or(&empty).with(piece);
+        let one = Bribe::adding(selected, &space.id, piece);
         let mut refusal = self.bribe_commit_refusal(&one);
         for second in targets(space) {
             if refusal.is_none() {
@@ -701,7 +712,7 @@ impl Game {
                     || {
                         let effect = match piece.effect {
                             BribeEffect::Remove => "to Available Forces".to_owned(),
-                            BribeEffect::Flip => format!("to {}", face_name(piece.after())),
+                            BribeEffect::Flip => format!("to {}", face_word(piece.after())),
                         };
                         format!(
                             "Select {} in {} to {} {effect} (R 4.5.4). Commit Bribe in the panel.",
@@ -771,11 +782,7 @@ impl Game {
                 if let Some((refusal, _)) = selection_refusal(space, checked.as_ref(), row) {
                     return Err(refusal);
                 }
-                let empty = Bribe {
-                    space: space.id.clone(),
-                    pieces: vec![],
-                };
-                checked = Some(checked.unwrap_or(empty).with(row));
+                checked = Some(Bribe::adding(checked.as_ref(), &space.id, row));
             }
         }
         if checked.is_none() {
@@ -871,11 +878,7 @@ impl Game {
                 if let Some((refusal, _)) = self.piece_refusal(selected.as_ref(), space, &piece) {
                     return Err(refusal);
                 }
-                let empty = Bribe {
-                    space: id.to_owned(),
-                    pieces: vec![],
-                };
-                let mut bribe = selected.unwrap_or(empty).with(&piece);
+                let mut bribe = Bribe::adding(selected.as_ref(), id, &piece);
                 let order = targets(space);
                 bribe
                     .pieces

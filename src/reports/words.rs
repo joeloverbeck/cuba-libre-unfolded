@@ -5,8 +5,8 @@ use super::{
     standings,
 };
 use crate::{
-    Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, resources, support_level,
-    total,
+    Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, game::reprisal::face_word,
+    resources, support_level, total,
 };
 
 /// Where a returned holder's Cash went and who owns it, or that it went back to
@@ -696,16 +696,9 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                             verb(row.count, "returns", "return")
                         ),
                         crate::BribeEffect::Flip => {
-                            let face = |state| {
-                                if state == State::Active {
-                                    "Active"
-                                } else {
-                                    "Underground"
-                                }
-                            };
                             format!(
                                 "{owner}: {}.",
-                                turned(row.count, face(row.state), face(row.after()))
+                                turned(row.count, face_word(row.state), face_word(row.after()))
                             )
                         }
                     }

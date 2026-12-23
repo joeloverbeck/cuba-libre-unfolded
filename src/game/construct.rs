@@ -702,7 +702,7 @@ impl Game {
         // A Finish that waits for a payment names it when some space can be paid now
         // or after a Resource transfer (honest hints, #525; as Assault's, #524).
         // Every Construct owes a paid space: a Limited one its one space (R 2.3.5), an
-        // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), and Profit's too (R 4.1).
+        // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), with a Special Activity too.
         let owes = paid.is_empty();
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
@@ -923,7 +923,7 @@ impl Game {
 }
 
 impl Game {
-    /// The notes of Syndicate's Construct and Profit, on any card: `None` for a step
+    /// The notes of Syndicate's Construct and its Special Activity, on any card: `None` for a step
     /// that is not Construct's.
     pub(super) fn construct_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
         let returns = self.construct_is_open()

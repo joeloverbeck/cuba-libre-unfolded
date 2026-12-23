@@ -1506,10 +1506,10 @@ pub struct Observation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
     /// Muscle in Syndicate's open or finished Operation on card 17 (R 4.5.3): `None` where
-    /// it takes no Special Activity or takes another.
+    /// it may take no Special Activity or takes another.
     pub muscle: Option<MuscleView>,
     /// Bribe in Syndicate's open or finished Operation on card 17 (R 4.5.4): `None` where
-    /// it takes no Special Activity or takes another.
+    /// it may take no Special Activity or takes another.
     pub bribe: Option<BribeView>,
 }
 /// Which Operation is currently executing, decided once by [`Game::active_operation`]

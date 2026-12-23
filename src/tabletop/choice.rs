@@ -2329,13 +2329,15 @@ fn bribe_lines(view: &Observation, bribe: &crate::BribeView) -> PanelText {
         .space
         .as_ref()
         .and_then(|id| view.spaces.iter().find(|space| space.id == *id));
+    let instruction = match (space, bribe.full_selection()) {
+        (None, _) => "Bribe mode · choose a piece on the map".to_owned(),
+        (Some(space), None) => format!("Bribe mode · choose up to 2 pieces in {}", space.name),
+        (Some(space), Some(chosen)) => format!("Bribe mode · {chosen} chosen in {}", space.name),
+    };
     activity_mode_lines(
         view,
         "bribe",
-        space.map_or_else(
-            || "Bribe mode · choose a piece on the map".to_owned(),
-            |space| format!("Bribe mode · choose up to 2 pieces in {}", space.name),
-        ),
+        instruction,
         crate::game::bribe::COMMIT,
         bribe.unselected.as_deref(),
         ("bribe-pause", activity_pause(view, "Bribe")),
@@ -7990,7 +7992,8 @@ mod tests {
         };
         assert!(done(&open).is_empty());
         silent_on_construct(&open);
-        // Finish waits for a paid space, and Profit is named while Rally may use it.
+        // Finish waits for a paid space, and each Special Activity is named while Rally may
+        // use it.
         assert_eq!(
             instruction(&open),
             "Choose a space on the map. You may also use Profit, Muscle or Bribe."
@@ -8091,9 +8094,37 @@ mod tests {
                 ])
             );
             assert!(commit.is_empty() && done.is_empty());
-            const IN_SANTIAGO: &str = "Bribe mode · choose up to 2 pieces in Santiago de Cuba";
-            let (lines, commit, _) = play(&["bribe:remove:santiago:26july-underground"]);
-            assert_eq!(lines[0], own(&[("bribe-map-line", IN_SANTIAGO)])[0]);
+            // A Base goes alone, so the instruction asks for no second piece.
+            let (lines, commit, _) = play(&["bribe:remove:sierra-maestra:26july-base"]);
+            assert_eq!(
+                lines,
+                own(&[
+                    (
+                        "bribe-map-line",
+                        "Bribe mode · 1 Base chosen in Sierra Maestra"
+                    ),
+                    ("bribe-pause", &pause),
+                ])
+            );
+            assert_eq!(
+                words(commit),
+                [
+                    "Syndicate Resources 15 → 12",
+                    "Sierra Maestra: 1 26July Base returns to Available",
+                    "Sierra Maestra: 26July Control → none",
+                    "26July 7 → 6 (margin -8 → -9)",
+                    "Syndicate 3 → 3 (margin -15 → -18)",
+                ]
+            );
+            let (lines, commit, _) =
+                play(&["bribe:clear", "bribe:remove:santiago:26july-underground"]);
+            assert_eq!(
+                lines[0],
+                own(&[(
+                    "bribe-map-line",
+                    "Bribe mode · choose up to 2 pieces in Santiago de Cuba"
+                )])[0]
+            );
             assert_eq!(lines[1].0, "bribe-unselected");
             assert!(
                 lines[1]
@@ -8105,7 +8136,13 @@ mod tests {
             let (lines, commit, _) = play(&["bribe:flip:santiago:26july-underground"]);
             assert_eq!(
                 lines,
-                own(&[("bribe-map-line", IN_SANTIAGO), ("bribe-pause", &pause)])
+                own(&[
+                    (
+                        "bribe-map-line",
+                        "Bribe mode · 2 pieces chosen in Santiago de Cuba"
+                    ),
+                    ("bribe-pause", &pause),
+                ])
             );
             assert_eq!(
                 words(commit),

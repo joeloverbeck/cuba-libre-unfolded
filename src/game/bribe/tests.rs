@@ -1,6 +1,6 @@
 //! Rule fixtures for Bribe (#559, R 4.5.4) at prepared positions, for which no played card-17
 //! route was found: each starts from the prepared opening after three Passes, then changes
-//! pieces or Cash directly, keeping inventories.
+//! pieces, Cash or Resources directly, keeping the pieces' inventories.
 
 use super::super::muscle::tests::{
     CASINO, POLICE, TROOPS, bare, count, deploy, payable, play, refused, submit, three_passes,
@@ -11,7 +11,7 @@ type Piece = (Faction, Kind, State);
 
 const M26: Faction = Faction::M26;
 const DIRECTORIO: Faction = Faction::Directorio;
-const HIDDEN: State = State::Underground;
+const UNDERGROUND: State = State::Underground;
 const ACTIVE: State = State::Active;
 
 fn guerrilla(faction: Faction, state: State) -> Piece {
@@ -48,11 +48,19 @@ fn every_selection_is_accepted_or_refused_as_the_rules_say() {
     let groups: [(Piece, u8, &str); 10] = [
         (TROOPS, 3, "troops"),
         (POLICE, 1, "police"),
-        (guerrilla(M26, HIDDEN), 2, "26july-underground"),
+        (guerrilla(M26, UNDERGROUND), 2, "26july-underground"),
         (guerrilla(M26, ACTIVE), 1, "26july-active"),
-        (guerrilla(DIRECTORIO, HIDDEN), 1, "directorio-underground"),
+        (
+            guerrilla(DIRECTORIO, UNDERGROUND),
+            1,
+            "directorio-underground",
+        ),
         (guerrilla(DIRECTORIO, ACTIVE), 1, "directorio-active"),
-        (guerrilla(SYNDICATE, HIDDEN), 1, "syndicate-underground"),
+        (
+            guerrilla(SYNDICATE, UNDERGROUND),
+            1,
+            "syndicate-underground",
+        ),
         (guerrilla(SYNDICATE, ACTIVE), 1, "syndicate-active"),
         (base(M26), 1, "26july-base"),
         (base(DIRECTORIO), 1, "directorio-base"),
@@ -97,7 +105,7 @@ fn every_selection_is_accepted_or_refused_as_the_rules_say() {
                         Kind::Base => true,
                         Kind::Guerrilla if flips && state == ACTIVE => true,
                         Kind::Guerrilla if flips => {
-                            on_board(faction, &[Kind::Guerrilla], Some(HIDDEN)) == 1
+                            on_board(faction, &[Kind::Guerrilla], Some(UNDERGROUND)) == 1
                         }
                         Kind::Guerrilla => on_board(faction, &[Kind::Guerrilla], None) == 1,
                         _ => on_board(faction, &cubes, None) == 1,
@@ -195,7 +203,7 @@ fn a_base_of_government_or_directorio_is_removed_beside_its_defenders() {
         (
             "camaguey-province",
             DIRECTORIO,
-            guerrilla(DIRECTORIO, HIDDEN),
+            guerrilla(DIRECTORIO, UNDERGROUND),
         ),
     ] {
         let mut game = three_passes();
@@ -225,7 +233,7 @@ fn bribe_may_occur_in_an_economic_center() {
     const CENTER: &str = "ec-pinar-la-habana";
     let mut game = three_passes();
     deploy(&mut game, CENTER, TROOPS, 1);
-    deploy(&mut game, CENTER, guerrilla(M26, HIDDEN), 1);
+    deploy(&mut game, CENTER, guerrilla(M26, UNDERGROUND), 1);
     for (picks, left) in [
         (&["bribe:remove:ec-pinar-la-habana:troops"][..], (0, 1)),
         (
@@ -240,7 +248,7 @@ fn bribe_may_occur_in_an_economic_center() {
         assert_eq!(
             (
                 group(&game, CENTER, TROOPS),
-                group(&game, CENTER, guerrilla(M26, HIDDEN))
+                group(&game, CENTER, guerrilla(M26, UNDERGROUND))
             ),
             left
         );
@@ -252,10 +260,10 @@ fn bribe_may_occur_in_an_economic_center() {
 /// eligible piece: the one beside it then suffices (local policy, #559; R 4.5.2).
 #[test]
 fn a_piece_that_holds_cash_is_no_target_and_obliges_no_second() {
-    let hidden = guerrilla(M26, HIDDEN);
+    let underground = guerrilla(M26, UNDERGROUND);
     let mut game = three_passes();
-    hold(&mut game, "santiago", hidden);
-    hold(&mut game, "oriente", hidden);
+    hold(&mut game, "santiago", underground);
+    hold(&mut game, "oriente", underground);
     hold(&mut game, "camaguey-city", TROOPS);
     hold(&mut game, "camaguey-city", POLICE);
     let cash = |game: &Game| -> Vec<Vec<CashHolder>> {
@@ -284,7 +292,7 @@ fn a_piece_that_holds_cash_is_no_target_and_obliges_no_second() {
     // One of 2 in Santiago, and one Police cube of 2, is free: it goes alone, and the
     // holder stays with its Cash.
     for (space, slug, piece) in [
-        ("santiago", "26july-underground", hidden),
+        ("santiago", "26july-underground", underground),
         ("camaguey-city", "police", POLICE),
     ] {
         let mut game = game.clone();
@@ -359,7 +367,7 @@ fn an_early_bribe_may_create_construct_s_only_payable_space() {
     play(&mut game, &["construct:havana:place", "end-construct"]);
 
     let mut none = bare();
-    deploy(&mut none, "havana", guerrilla(DIRECTORIO, HIDDEN), 1);
+    deploy(&mut none, "havana", guerrilla(DIRECTORIO, UNDERGROUND), 1);
     play(&mut none, &["syndicate:construct"]);
     let reason = refused(&mut none, "bribe");
     assert!(!reason.is_empty());
@@ -376,7 +384,7 @@ fn an_early_bribe_may_create_construct_s_only_payable_space() {
 #[test]
 fn an_early_bribe_may_give_rally_a_guerrilla_to_place() {
     let mut game = three_passes();
-    let own = guerrilla(SYNDICATE, HIDDEN);
+    let own = guerrilla(SYNDICATE, UNDERGROUND);
     let all = i16::from(total(&game.available, SYNDICATE, Kind::Guerrilla));
     deploy(&mut game, "santiago", own, all);
     for space in ["havana", "la-habana", "pinar-del-rio"] {
@@ -415,7 +423,7 @@ fn a_cost_refusal_names_a_transfer_only_where_it_helps() {
         let mut game = bare();
         deploy(&mut game, "las-villas", TROOPS, cubes);
         // 3 Directorio Guerrillas keep Bribe from giving Syndicate Havana's Control.
-        deploy(&mut game, "havana", guerrilla(DIRECTORIO, HIDDEN), 1);
+        deploy(&mut game, "havana", guerrilla(DIRECTORIO, UNDERGROUND), 1);
         game.resources[SYNDICATE.index()] = 7;
         game.resources[GOVERNMENT.index()] = 10;
         play(&mut game, &["syndicate:construct"]);
@@ -435,7 +443,7 @@ fn after_an_early_bribe_the_casino_the_owed_space_needs_stays_open() {
     deploy(&mut construct, "la-habana", CASINO, 1);
     let mut rally = three_passes();
     let all = i16::from(total(&rally.available, SYNDICATE, Kind::Guerrilla));
-    deploy(&mut rally, "havana", guerrilla(SYNDICATE, HIDDEN), all);
+    deploy(&mut rally, "havana", guerrilla(SYNDICATE, UNDERGROUND), all);
     for (mut game, open, others, last, pay) in [
         (
             construct,

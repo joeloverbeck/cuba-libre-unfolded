@@ -122,7 +122,7 @@ const UNSHADED: [&str; 5] = [
 const TROOPS: Kind = Kind::Troops;
 const POLICE: Kind = Kind::Police;
 const PLAIN: State = State::Ordinary;
-const HIDDEN: State = State::Underground;
+const UNDERGROUND: State = State::Underground;
 const ACTIVE: State = State::Active;
 
 /// The brief's worked positions, each after its route and with Rally open.
@@ -137,7 +137,7 @@ const WORKED: [Worked; 11] = [
         ],
         left: &[
             (Government, TROOPS, PLAIN, 1),
-            (M26, Kind::Guerrilla, HIDDEN, 2),
+            (M26, Kind::Guerrilla, UNDERGROUND, 2),
         ],
         control: Some(M26),
     },
@@ -178,7 +178,7 @@ const WORKED: [Worked; 11] = [
         left: &[
             (Government, TROOPS, PLAIN, 4),
             (Government, POLICE, PLAIN, 4),
-            (Directorio, Kind::Guerrilla, HIDDEN, 2),
+            (Directorio, Kind::Guerrilla, UNDERGROUND, 2),
             (Syndicate, Kind::Casino, State::Open, 1),
         ],
         control: Some(Government),
@@ -215,24 +215,24 @@ const WORKED: [Worked; 11] = [
         route: &UNSHADED,
         space: "sierra-maestra",
         picks: &["bribe:remove:sierra-maestra:26july-base"],
-        left: &[(M26, Kind::Guerrilla, HIDDEN, 4)],
+        left: &[(M26, Kind::Guerrilla, UNDERGROUND, 4)],
         control: Some(M26),
     },
     Worked {
-        name: "one of Santiago's Active Guerrillas hidden alone",
+        name: "one of Santiago's Active Guerrillas flipped Underground alone",
         route: &SHADED,
         space: "santiago",
         picks: &["bribe:flip:santiago:26july-active"],
         left: &[
             (Government, TROOPS, PLAIN, 2),
             (Government, POLICE, PLAIN, 1),
-            (M26, Kind::Guerrilla, HIDDEN, 1),
+            (M26, Kind::Guerrilla, UNDERGROUND, 1),
             (M26, Kind::Guerrilla, ACTIVE, 1),
         ],
         control: Some(Government),
     },
     Worked {
-        name: "one Active Guerrilla removed and the other hidden",
+        name: "one Active Guerrilla removed and the other flipped Underground",
         route: &SHADED,
         space: "santiago",
         picks: &[
@@ -242,12 +242,12 @@ const WORKED: [Worked; 11] = [
         left: &[
             (Government, TROOPS, PLAIN, 2),
             (Government, POLICE, PLAIN, 1),
-            (M26, Kind::Guerrilla, HIDDEN, 1),
+            (M26, Kind::Guerrilla, UNDERGROUND, 1),
         ],
         control: Some(Government),
     },
     Worked {
-        name: "both Active Guerrillas hidden",
+        name: "both Active Guerrillas flipped Underground",
         route: &SHADED,
         space: "santiago",
         picks: &[
@@ -257,14 +257,24 @@ const WORKED: [Worked; 11] = [
         left: &[
             (Government, TROOPS, PLAIN, 2),
             (Government, POLICE, PLAIN, 1),
-            (M26, Kind::Guerrilla, HIDDEN, 2),
+            (M26, Kind::Guerrilla, UNDERGROUND, 2),
         ],
         control: Some(Government),
     },
 ];
 
-/// Each worked position: the preview states the same pieces, Control and 26July total that
-/// the commit leads to, 3 Resources are paid once, and no piece leaves the game.
+/// `faction`'s victory total, as the observation states it.
+fn total(view: &Observation, faction: Faction) -> i16 {
+    view.standings
+        .iter()
+        .find(|standing| standing.faction == faction)
+        .unwrap()
+        .score
+}
+
+/// Each worked position: the preview states the pieces, the Control and every faction's
+/// total that the commit leads to, 26July's falls by 1 for its Base alone, 3 Resources are
+/// paid once, and no piece leaves the game.
 #[test]
 fn the_worked_positions_hold_in_the_preview_and_after_the_commit() {
     for worked in WORKED {
@@ -309,6 +319,17 @@ fn the_worked_positions_hold_in_the_preview_and_after_the_commit() {
             (picked("remove"), picked("flip")),
             "{name}"
         );
+        // Opposition + Bases is 26July's total; no worked position changes Opposition.
+        let base = worked.picks.iter().any(|pick| pick.ends_with("-base"));
+        let expected = total(&before, M26) - i16::from(base);
+        let previewed = [Government, M26, Directorio, Syndicate].map(|faction| {
+            preview
+                .standings
+                .iter()
+                .find(|standing| standing.faction == faction)
+                .map_or(total(&before, faction), |standing| standing.score_to)
+        });
+        assert_eq!(previewed[1], expected, "{name}: previewed 26July total");
 
         table.play(&["bribe:commit"]);
         let after = table.view();
@@ -316,6 +337,11 @@ fn the_worked_positions_hold_in_the_preview_and_after_the_commit() {
         assert_eq!(table.control(worked.space), worked.control, "{name}");
         assert_eq!(after.resources[3], before.resources[3] - 3, "{name}");
         assert_eq!(inventory(&after), inventory(&before), "{name}");
+        assert_eq!(
+            [Government, M26, Directorio, Syndicate].map(|faction| total(&after, faction)),
+            previewed,
+            "{name}: totals after the commit"
+        );
         for space in after.spaces.iter().filter(|s| s.id != worked.space) {
             assert_eq!(space, spot(&before, &space.id), "{name}");
         }
@@ -510,7 +536,10 @@ fn two_cubes_leave_santiago_before_construct_pays_in_havana() {
     assert_eq!(pact.bribe, None);
     assert_eq!(
         pieces(&pact, "santiago"),
-        [(Government, TROOPS, PLAIN, 1), guerrillas(M26, HIDDEN, 2)]
+        [
+            (Government, TROOPS, PLAIN, 1),
+            guerrillas(M26, UNDERGROUND, 2)
+        ]
     );
     assert_eq!(pact.resources[3], 7);
     table.reopens();
@@ -526,7 +555,7 @@ fn rally_s_new_guerrilla_shares_a_bribe_with_directorio_s() {
     const OWN: &str = "bribe:flip:camaguey-province:syndicate-underground";
     for (picks, face) in [
         (&[DIRECTORIO, OWN][..], ACTIVE),
-        (&[DIRECTORIO][..], HIDDEN),
+        (&[DIRECTORIO][..], UNDERGROUND),
     ] {
         let mut table = Table::after(&THREE_PASSES);
         table.play(&["syndicate:rally", "paid-rally:camaguey-province:place:1"]);
@@ -575,7 +604,7 @@ fn syndicate_s_own_guerrilla_may_be_bribed_alone_or_as_the_second_piece() {
             &[
                 (Government, TROOPS, PLAIN, 2),
                 (Government, POLICE, PLAIN, 1),
-                (M26, Kind::Guerrilla, HIDDEN, 2),
+                (M26, Kind::Guerrilla, UNDERGROUND, 2),
                 (Syndicate, Kind::Guerrilla, ACTIVE, 1),
             ][..],
         ),
@@ -584,7 +613,7 @@ fn syndicate_s_own_guerrilla_may_be_bribed_alone_or_as_the_second_piece() {
             &[
                 (Government, TROOPS, PLAIN, 2),
                 (Government, POLICE, PLAIN, 1),
-                (M26, Kind::Guerrilla, HIDDEN, 2),
+                (M26, Kind::Guerrilla, UNDERGROUND, 2),
             ],
         ),
         (
@@ -595,7 +624,7 @@ fn syndicate_s_own_guerrilla_may_be_bribed_alone_or_as_the_second_piece() {
             &[
                 (Government, TROOPS, PLAIN, 2),
                 (Government, POLICE, PLAIN, 1),
-                (M26, Kind::Guerrilla, HIDDEN, 1),
+                (M26, Kind::Guerrilla, UNDERGROUND, 1),
                 (Syndicate, Kind::Guerrilla, ACTIVE, 1),
             ],
         ),

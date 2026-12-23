@@ -182,7 +182,8 @@ fn holder_choices(space: &Space, faction: Faction, state: State) -> Vec<Option<u
         .collect()
 }
 
-fn face_word(state: State) -> &'static str {
+/// A Guerrilla's face, as the rules name it.
+pub(crate) fn face_word(state: State) -> &'static str {
     match state {
         State::Active => "Active",
         _ => "Underground",

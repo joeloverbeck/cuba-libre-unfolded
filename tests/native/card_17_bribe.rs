@@ -28,8 +28,8 @@ fn past_edition(app: &mut Native) -> Value {
 }
 
 /// After three Passes the human opens Syndicate's one Rally row and places a Guerrilla in
-/// Havana, whose Bribe popover then holds the most rows of the prepared opening. In Bribe
-/// mode Santiago de Cuba's popover offers each piece with what happens to it: a 26July
+/// Havana, whose Bribe popover then has six rows, inside the map when all are refused. In
+/// Bribe mode Santiago de Cuba's popover offers each piece with what happens to it: a 26July
 /// Guerrilla is removed by pointer, which leaves the commit waiting for a second piece, and
 /// the other is Activated by keyboard. The panel states the cost and both pieces before the
 /// commit, Government's seat cannot commit it, and the ended Rally lists Bribe under DONE.
