@@ -31,9 +31,9 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
 /// headline of the `finished` faction's Action report.
 pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
     format!(
-        "{} has finished. {} transfers its Cash or keeps it.",
+        "{} has finished. {}.",
         finished.name(),
-        owner.name()
+        crate::game::cash_transfer::asks(owner)
     )
 }
 

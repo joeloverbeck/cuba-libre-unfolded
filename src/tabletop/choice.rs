@@ -982,6 +982,17 @@ pub(super) fn panel_rows<'a>(
         })
 }
 
+/// The drawn row of `option` (frame units: left, top, width, height), or None when the
+/// panel lists none for it.
+fn option_row(view: &Observation, ui: &Interface, option: &str) -> Option<[f32; 4]> {
+    panel_rows(view, ui)
+        .find(|(choice, _)| choice.action() == option)
+        .map(|(choice, top)| {
+            let height = row_height(wrapped_label(choice).as_deref());
+            [fig::ROW_X, top, fig::ROW_W, height]
+        })
+}
+
 /// The bottom of the panel's last option row (frame units), the pending withdrawal's
 /// included, or None when it draws none.
 fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
@@ -991,6 +1002,16 @@ fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
         .map(|(choice, top)| top + row_height(wrapped_label(choice).as_deref()))
         .chain(withdrawal.map(|top| top + fig::ROW_H))
         .reduce(f32::max)
+}
+
+/// The top of the panel's first option row (frame units), the pending withdrawal's
+/// included, or None when it draws none.
+#[cfg(test)]
+pub(super) fn first_row_top(view: &Observation, ui: &Interface) -> Option<f32> {
+    let withdrawal =
+        pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
+    let rows = panel_rows(view, ui).map(|(_, top)| top);
+    rows.chain(withdrawal).reduce(f32::min)
 }
 
 /// How far the decision panel grows below its authored foot, in reference px. When the
@@ -2755,8 +2776,8 @@ pub(super) fn panel_subtitle(
 ) -> String {
     if let Some(asked) = view.cash_ask {
         return format!(
-            "Syndicate has finished its Operation.\n{} transfers its Cash or keeps it.",
-            asked.name()
+            "Syndicate has finished its Operation.\n{}.",
+            crate::game::cash_transfer::asks(asked)
         );
     }
     if view.infiltrate_open {
@@ -3060,13 +3081,24 @@ pub(super) fn panel_subtitle(
             resources(view.resources[Faction::M26.index()])
         ),
     };
-    let instruction = match &view.transfer {
+    // A previous card 17 action's subtitle note occupies line 2, as on cards 18, 20 and 22,
+    // and the rows begin below it. An open Resource transfer's line then stands alone, as
+    // in Rally: the decider's role and balance would push the note into the first row.
+    let noted = subtitle_note(view).is_some();
+    let transfer = match &view.transfer {
         Some(Transfer::Authorizing { giver, .. }) => {
-            format!("{} decides the Resource transfer", giver.name())
+            Some(format!("{} decides the Resource transfer", giver.name()))
         }
-        Some(Transfer::Selecting) => format!("{} composes the Resource transfer", executor.name()),
-        // A previous card 17 action's subtitle note occupies line 2, as on cards 18, 20 and 22.
-        None if agent || subtitle_note(view).is_some() => return position,
+        Some(Transfer::Selecting) => Some(format!(
+            "{} composes the Resource transfer",
+            executor.name()
+        )),
+        None => None,
+    };
+    let instruction = match transfer {
+        Some(transfer) if noted => return transfer,
+        Some(transfer) => transfer,
+        None if agent || noted => return position,
         None if view.removal.is_some() => {
             if executor == Faction::Syndicate {
                 "Select a Syndicate piece on the map, or select Done".into()
@@ -4276,8 +4308,10 @@ fn strip_hint(
 ) -> Option<String> {
     let mut options = panel_options(view, ui).peekable();
     options.peek()?;
-    Some(if options.any(|choice| ui.can_confirm(choice)) {
-        // Of another faction's decision, only its own Cash is the human's (R 4.5.2).
+    let own_cash = |choice: &Choice| {
+        crate::game::cash_transfer::is_transfer(choice.action()) && ui.can_confirm(choice)
+    };
+    Some(if options.any(own_cash) {
         format!(
             "{}'s seat decides. You may transfer your own Cash.",
             faction.name()
@@ -5054,16 +5088,7 @@ pub(super) fn draw(
     // The active row's outline: an option at the action choice, or a step during
     // Terror (the step a mode holds open is outlined by the panel itself).
     let row = if choosing {
-        panel_rows(&view, &Interface::default())
-            .find(|(c, _)| c.action() == option)
-            .map(|(choice, top)| {
-                [
-                    fig::ROW_X,
-                    top,
-                    fig::ROW_W,
-                    row_height(wrapped_label(choice).as_deref()),
-                ]
-            })
+        option_row(&view, &ui, &option)
     } else if super::execution::held(&view) == Some(option.as_str()) {
         None
     } else {
@@ -7971,6 +7996,11 @@ mod tests {
         assert!(row_actions(&selecting, &Interface::default()).is_empty());
         let agent_selects = seated(&[Faction::Syndicate]);
         assert_eq!(row_actions(&selecting, &agent_selects), all);
+        // A hovered or pinned row is outlined where the panel draws it.
+        for (choice, top) in panel_rows(&selecting, &agent_selects) {
+            let outline = option_row(&selecting, &agent_selects, choice.action());
+            assert_eq!(outline.map(|row| row[1]), Some(top), "{}", choice.action());
+        }
 
         decide(&mut game, &format!("ask:{}:1", Faction::Directorio.index()));
         let asked = game.observe();
@@ -8007,6 +8037,47 @@ mod tests {
         assert!(names[0].ends_with(":reopen"), "{names:?}");
         assert!(names.contains(&format!("option:{TO_DIRECTORIO}")));
         assert!(names.last().unwrap().ends_with(TO_TROOPS), "{names:?}");
+    }
+
+    /// While a Resource request waits during Construct, the subtitle is the request's line,
+    /// so the note of Government's Pass keeps line 2 and the first row stands below both.
+    #[test]
+    fn a_waiting_request_during_construct_leaves_the_rows_clear_of_the_subtitle() {
+        let mut game = card_17_cash();
+        for action in ["transfer", "ask:0:1", "wait"] {
+            decide(&mut game, action);
+        }
+        let view = game.observe();
+        assert_eq!(
+            panel_subtitle(&view, Faction::Syndicate, false, false),
+            "Government decides the Resource transfer"
+        );
+        let note = subtitle_note(&view).unwrap();
+        assert_eq!(note, "Government Passed · +3 (6 → 9) (R 2.3.3)");
+        let two_lines = fig::SUBTITLE[1] + fig::SUBTITLE_LINE * 2.;
+        assert!(first_row_top(&view, &Interface::default()).unwrap() >= two_lines);
+    }
+
+    /// While an agent places under the Manifesto, 26July keeps its own side decisions
+    /// (#243): the hint above the strip names the placement, not a Cash transfer
+    /// (SEATS.md).
+    #[test]
+    fn the_strip_s_hint_names_the_manifesto_s_placement_beside_26july_s_own_choices() {
+        let view = (1..16)
+            .map(|steps| played(steps).observe())
+            .find(|view| {
+                view.manifesto.as_ref().and_then(crate::Manifesto::pending)
+                    == Some(Faction::Directorio)
+            })
+            .expect("Directorio places under the Manifesto");
+        let ui = seated(&[Faction::Directorio]);
+        assert!(panel_options(&view, &ui).any(|choice| ui.can_confirm(choice)));
+        let strip =
+            super::super::seat_cards::strip(&view, &ui).expect("Directorio's agent decides");
+        assert_eq!(
+            strip_hint(&view, &ui, strip).unwrap(),
+            "Hover an option for its briefing. Directorio decides placement."
+        );
     }
 
     /// Syndicate's Finish asks Government: the panel names it, lists its transfers and

@@ -268,7 +268,7 @@ fn cash_without_another_guerrilla_or_cube_beside_it_stays() {
 }
 
 /// The third worked position: with Government's Cash on the map, Syndicate's Finish asks
-/// Government before anything is recorded. Only Government acts then: its three transfers
+/// Government before anything is recorded. Only Government acts then: its two transfers
 /// and keeping the Cash. Keeping it settles the card with nothing moved.
 #[test]
 fn finish_asks_government_to_transfer_or_keep_before_the_card_settles() {
@@ -367,7 +367,7 @@ fn pending(view: &Observation) -> impl PartialEq + std::fmt::Debug + use<> {
 /// A transfer made beside each decision Syndicate's action can wait at leaves that
 /// decision pending, with the same owner, the same choices and, for a Resource request,
 /// the same giver, recipient and amount. Each position reopens. Government owns the Cash
-/// first, then Directorio, and gives it back in the last step.
+/// first; each transfer moves it to the other of Government and Directorio.
 #[test]
 fn a_transfer_leaves_every_pending_decision_as_it_was() {
     let request = |giver, amount| Transfer::Authorizing {
@@ -391,8 +391,9 @@ fn a_transfer_leaves_every_pending_decision_as_it_was() {
             // The Operation's own menu, before and after another paid space.
             (&[][..], Syndicate, None),
             (&[second][..], Syndicate, None),
-            // The open Resource transfer, a request awaiting its giver, who owns the Cash,
-            // then one awaiting a giver who does not, and the menu once it is answered.
+            // The open Resource transfer; a request awaiting Government, then one awaiting
+            // Directorio, each while Directorio owns the Cash; the menu once each is
+            // answered.
             (&["transfer"][..], Syndicate, Some(Transfer::Selecting)),
             (&["ask:0:1"][..], Government, Some(request(Government, 1))),
             (&["authorize:1"][..], Syndicate, None),
@@ -433,12 +434,59 @@ fn a_transfer_leaves_every_pending_decision_as_it_was() {
     }
 }
 
+/// Profit may come before the Operation's first paid space (R 4.1). A transfer made then
+/// leaves the payment owed: Finish stays refused, and paying for Havana goes on from the
+/// moved Cash. Syndicate has 15 Resources; Construct costs 5 and Rally 1.
+#[test]
+fn a_transfer_before_the_first_payment_leaves_the_payment_owed() {
+    for (operation, pay, finish, left) in [
+        (
+            "syndicate:construct",
+            "construct:havana:place",
+            "end-construct",
+            10,
+        ),
+        (
+            "syndicate:rally",
+            "paid-rally:havana:place:1",
+            "paid-rally:finish",
+            14,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("match.json");
+        let mut session = played(
+            &path,
+            &THREE_PASSES,
+            &[
+                operation,
+                "profit",
+                "profit:place:havana:government:police",
+                "profit:commit",
+            ],
+        );
+        let before = session.game().observe();
+        act(&mut session, &give(POLICE, DIRECTORIO));
+        let after = session.game().observe();
+        assert_eq!(pending(&after), pending(&before), "{operation}");
+        assert_eq!(cash(&after), havana(Directorio, Kind::Guerrilla));
+        assert_eq!(after.resources, [9, 1, 6, 15], "{operation}");
+        assert!(!offered(&after, finish).supported, "{operation}");
+        reopens(&session, &path);
+        act(&mut session, pay);
+        let paid = session.game().observe();
+        assert_eq!(paid.resources, [9, 1, 6, left], "{operation}");
+        assert_eq!(cash(&paid), havana(Directorio, Kind::Guerrilla));
+        assert!(offered(&paid, finish).supported, "{operation}");
+    }
+}
+
 /// A transfer is its owner's alone. With Syndicate deciding, each other faction's
 /// submission of Government's transfer, Syndicate's included, and Government's own at a
 /// stale revision are refused with the match, its save and its previous record unchanged.
 /// So is a piece that is not there, one that cannot hold Cash, one in another space, and
-/// one that would change nothing. The same holds for a transfer and for keeping the Cash
-/// once Finish asks Government.
+/// one that would change nothing. The same holds once Finish asks Government, for keeping
+/// the Cash too, and every transfer is refused once the card has settled.
 #[test]
 fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -463,8 +511,17 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
             revision - 1,
             &format!("{}:{transfer}", revision - 1),
         );
+        assert_eq!(
+            refused_action(
+                &mut session,
+                &path,
+                Government,
+                revision,
+                &give(POLICE, POLICE)
+            ),
+            "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2)."
+        );
         for absent in [
-            give(POLICE, POLICE),
             give(POLICE, SYNDICATE),
             give(POLICE, "syndicate:open-casino"),
             give(POLICE, "directorio:active"),
@@ -486,6 +543,29 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
             "cash-transfer:havana:government:police:1:to:la-habana:government:troops",
         );
     }
+    // Keeping the Cash is the asked owner's too, at the present revision.
+    let revision = session.game().observe().revision;
+    for other in [M26, Directorio, Syndicate] {
+        assert_eq!(
+            refused_action(&mut session, &path, other, revision, "keep-cash"),
+            "Only the current decision owner may submit."
+        );
+    }
+    let stale = format!("{}:keep-cash", revision - 1);
+    refused(&mut session, &path, Government, revision - 1, &stale);
+    // Once the card has settled, the Cash and the Troops are still there.
+    act(&mut session, "keep-cash");
+    let revision = session.game().observe().revision;
+    assert_eq!(
+        refused_action(
+            &mut session,
+            &path,
+            Government,
+            revision,
+            &give(POLICE, TROOPS)
+        ),
+        "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2)."
+    );
 }
 
 /// Every route's last owner, after the route's own transfers, stays the owner through the
@@ -725,6 +805,13 @@ fn each_commit_states_the_pieces_the_owner_and_the_question() {
             to_directorio,
             "Directorio transfers its Cash or keeps it before card 17 settles",
         ]
+    );
+    // It answers the question, whether or not another one follows.
+    assert_eq!(
+        offered(&asked, &give(POLICE, DIRECTORIO)).explanation,
+        format!(
+            "{to_directorio} (R 1.5.1, 4.5.2). It costs nothing, moves no piece and answers the question that Syndicate's Finish asks (local policy)."
+        )
     );
     let settles = [
         "Records Operation + Special Activity (R 2.3.4)",

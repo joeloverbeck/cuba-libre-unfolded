@@ -352,12 +352,27 @@ impl Game {
         }
     }
 
-    /// Whether Syndicate's Operation, such as this Construct, is the 2nd Eligible's after
-    /// the 1st Eligible's Event, the case whose box the rules do not name (cards 20 and 17).
-    pub(super) fn construct_follows_event(&self) -> bool {
+    /// Whether Syndicate's Operation is the 2nd Eligible's after the 1st Eligible's Event,
+    /// the case whose box the rules do not name (cards 20 and 17).
+    fn syndicate_follows_event(&self) -> bool {
         self.sequence.first_non_pass().is_some_and(|first| {
             first.faction != SYNDICATE && matches!(first.kind, CardActionKind::Event(_))
         })
+    }
+
+    /// Why Syndicate's Operation after an Event takes its box, for the commit that records
+    /// it there: Construct's Finish on cards 20 and 17, and on card 17 the answer of the
+    /// last Cash owner that Finish asks, after Construct or Rally (#560). Not a 1st
+    /// Eligible Operation with a Special Activity on card 17 (#525, #558, #559).
+    pub(super) fn syndicate_box_note(&self, preview: &Preview) -> Option<String> {
+        let noted = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+            && self.syndicate_follows_event();
+        let note = match self.current_card {
+            17 if self.construct_is_open() => CARD_17_CONSTRUCT_BOX,
+            17 => CARD_17_SYNDICATE_RALLY_BOX,
+            _ => CARD_20_CONSTRUCT_BOX,
+        };
+        noted.then(|| note.into())
     }
 
     /// Whether R 2.3.6 offers a Launder opportunity at Finish Construct: on Raúl (card 22),
@@ -424,20 +439,7 @@ impl Game {
         if action != FINISH {
             return None;
         }
-        let mut notes = vec![];
-        // The box note is the 2nd Eligible's after an Event (cards 20 and 17), not a 1st
-        // Eligible Construct with a Special Activity on card 17 (#525, #558, #559).
-        if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
-            && self.construct_follows_event()
-        {
-            let note = if self.current_card == 17 {
-                CARD_17_CONSTRUCT_BOX
-            } else {
-                CARD_20_CONSTRUCT_BOX
-            };
-            notes.push(note.into());
-        }
-        Some(notes)
+        Some(self.syndicate_box_note(preview).into_iter().collect())
     }
 
     /// Rule note for **Finish without laundering** after a paid Limited Construct on Raúl.

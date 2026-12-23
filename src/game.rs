@@ -1438,12 +1438,12 @@ pub struct Observation {
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
-    /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
-    /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
     /// The Cash owner Syndicate's Finish on card 17 asks now: it transfers its Cash or
     /// keeps it before the card settles (R 4.5.2; local policy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
+    /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
+    /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pact_plays_on: bool,
     pub special_activity: Option<String>,
@@ -2436,12 +2436,9 @@ impl Game {
         } else {
             None
         };
-        let cash_ask_status = self.cash_asked().map(|asked| {
-            format!(
-                "{} transfers its Cash or keeps it before card 17 settles",
-                asked.name()
-            )
-        });
+        let cash_ask_status = self
+            .cash_asked()
+            .map(|asked| format!("{} before card 17 settles", cash_transfer::asks(asked)));
         let pact_stop_status = self.pact_stops().then(|| {
             format!(
                 "{} is 1st Eligible on card 18. This build stops at that decision.",

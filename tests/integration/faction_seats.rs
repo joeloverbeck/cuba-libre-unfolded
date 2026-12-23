@@ -3056,7 +3056,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     assert_eq!(view["state"]["cash_ask"], "Government");
     assert_eq!(
         view["decision"]["note"],
-        "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (R 4.5.2)."
+        "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2)."
     );
     assert_eq!(actions(view), [own, back, "keep-cash"]);
     same_choices_as_the_table(&mut s, &government, "end-construct");
@@ -3064,7 +3064,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     assert_eq!(waiting["decision"]["yours"], false);
     assert_eq!(
         waiting["decision"]["note"],
-        "Syndicate has finished. Government transfers its Cash or keeps it before card 17 settles (R 4.5.2)."
+        "Syndicate has finished. Government transfers its Cash or keeps it before card 17 settles (local policy; R 4.5.2)."
     );
 
     // The report so far tells the asked faction where its Cash came from.

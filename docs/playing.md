@@ -260,8 +260,8 @@ At the prepared opening, Place Cash reaches Havana alone, the one open Casino wi
 
 The faction whose piece holds Cash owns it, and from Profit's commit until card 17 settles it may move that Cash to another Guerrilla or cube in the same space, of any faction (R 4.5.2, [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560), [local policy](local-rule-policies.md#voluntary-cash-transfers)). The receiving piece's faction then owns it and cannot refuse it. It costs nothing, and the decision that was open stays open.
 
-- **While Syndicate decides:** the panel lists a row for each transfer of every faction you play, such as **Transfer Government's Cash in Havana to Directorio Guerrilla · Underground**, even while an agent plays Syndicate. Click it, or reach it with Tab and press Enter; the briefing says which piece gives, which receives and who owns the Cash afterwards. **Transfer the Cash** commits it. While your own Resource transfer window is open, cancel it or set it aside first.
-- **When Syndicate finishes:** each other faction that could transfer Cash is asked once, before the card settles. Choose one of its transfers or **Keep the Cash**. A faction that receives the Cash then is asked next, unless it has been asked already.
+- **While Syndicate decides:** the panel lists a row for each transfer of every faction you play, such as **Transfer Government's Cash in Havana to Directorio Guerrilla · Underground**, even while an agent plays Syndicate. Click it, or reach it with Tab and press Enter; the briefing names the piece that holds the Cash, the piece that receives it and who owns the Cash afterwards. **Transfer the Cash** commits it. While your own Resource transfer window is open, cancel it or set it aside first.
+- **When Syndicate finishes:** each other faction that could transfer Cash is asked once, before the card settles. Choose one of its transfers or **Keep the Cash**. A faction that receives the Cash then is asked next, unless it is Syndicate or has been asked already.
 
 An agent's faction sees and makes its own transfers in its session, and is woken when it is asked.
 

@@ -15,6 +15,8 @@ const PREFIX: &str = "cash-transfer:";
 const TO: &str = ":to:";
 const RULE: &str = "R 1.5.1, 4.5.2";
 const NOT_THERE: &str = "That Cash, or the piece to receive it, is not there (R 4.5.2).";
+const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
+const CLOSED: &str = "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2).";
 /// Keeps the Cash when Syndicate's Finish asks its owner.
 pub(crate) const KEEP: &str = "keep-cash";
 
@@ -25,6 +27,11 @@ pub(crate) const KEEP: &str = "keep-cash";
 #[serde(deny_unknown_fields)]
 pub(super) struct CashAsk {
     asked: Vec<Faction>,
+}
+
+/// What Syndicate's Finish asks of a Cash owner.
+pub(crate) fn asks(owner: Faction) -> String {
+    format!("{} transfers its Cash or keeps it", owner.name())
 }
 
 /// Whether `action` transfers Cash, or names a holder whose Cash cannot be transferred.
@@ -117,25 +124,35 @@ fn held(space: &Space) -> Vec<Held> {
         .collect()
 }
 
-/// The holder and the receiver that `action` names, if both are there in `spaces`, with
-/// the holder's index in its space's `cash`.
-fn named(spaces: &[Space], action: &str) -> Option<(usize, CashTransfer)> {
-    let (from, to) = action.strip_prefix(PREFIX)?.split_once(TO)?;
-    let (id, from) = from.split_once(':')?;
-    let from = CashPlacement::from_slug(id, from)?;
-    let to = CashPlacement::from_slug(id, to)?;
-    let space = spaces.iter().find(|s| s.id == id)?;
-    let held = held(space).into_iter().find(|held| held.at == from)?;
-    held.receivers.contains(&to).then(|| {
+/// The transfer that `action` names in `spaces`, with the holder's index in its space's
+/// `cash`, or why the pieces there cannot make it.
+fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'static str> {
+    let pieces = || {
+        let (from, to) = action.strip_prefix(PREFIX)?.split_once(TO)?;
+        let (id, from) = from.split_once(':')?;
+        let from = CashPlacement::from_slug(id, from)?;
+        let to = CashPlacement::from_slug(id, to)?;
+        let space = spaces.iter().find(|s| s.id == id)?;
+        let held = held(space).into_iter().find(|held| held.at == from)?;
+        Some((space, held, to))
+    };
+    let (space, held, to) = pieces().ok_or(NOT_THERE)?;
+    if held.receivers.contains(&to) {
         let cash = space.cash[held.index].cash;
-        (held.index, CashTransfer { from, to, cash })
-    })
+        let from = held.at;
+        Ok((held.index, CashTransfer { from, to, cash }))
+    } else if to.holder.is_none() && to.piece() == held.at.piece() {
+        Err(UNCHANGED)
+    } else {
+        Err(NOT_THERE)
+    }
 }
 
 /// The Cash transfer that `action` made from the position `before` it, or `None` for any
 /// other decision.
 pub(crate) fn transferred_cash(before: &[Space], action: &str) -> Option<CashTransfer> {
-    named(before, action).map(|(_, transfer)| transfer)
+    let (_, transfer) = named(before, action).ok()?;
+    Some(transfer)
 }
 
 /// The table's notice for a Cash owner's commit, or for the Finish that asks one: what
@@ -160,7 +177,7 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
         } else {
             ""
         };
-        format!("{opened}{} transfers its Cash or keeps it.", asked.name())
+        format!("{opened}{}.", asks(asked))
     });
     let settled = (before.cash_ask.is_some() && after.cash_ask.is_none())
         .then(|| "Eligibility for card 18 recorded.".to_owned());
@@ -185,6 +202,11 @@ impl Game {
             return vec![];
         }
         let mut choices = vec![];
+        let effect = if self.cash_ask.is_some() {
+            "It costs nothing, moves no piece and answers the question that Syndicate's Finish asks (local policy)."
+        } else {
+            "It costs nothing, moves no piece and leaves the open decision as it is."
+        };
         for space in &self.spaces {
             for held in held(space) {
                 let from = format!("{PREFIX}{}:{}", space.id, held.at.slug());
@@ -224,7 +246,7 @@ impl Game {
                         true,
                         Said::words(format!("{}.", transfer.sentence(&space.name)))
                             .cites()
-                            .then("It costs nothing, moves no piece and leaves the open decision as it is."),
+                            .then(effect),
                     );
                 }
             }
@@ -270,8 +292,8 @@ impl Game {
     pub(super) fn cash_ask_note(&self) -> String {
         self.next_cash_owner().map_or(String::new(), |owner| {
             format!(
-                " Before the card settles, {} transfers its Cash or keeps it (local policy; R 4.5.2).",
-                owner.name()
+                " Before the card settles, {} (local policy; R 4.5.2).",
+                asks(owner)
             )
         })
     }
@@ -291,8 +313,8 @@ impl Game {
         }
         if let Some(asked) = after.cash_asked() {
             items.push(ResultItem::new(format!(
-                "{} transfers its Cash or keeps it before card 17 settles",
-                asked.name()
+                "{} before card 17 settles",
+                asks(asked)
             )));
         }
         items
@@ -315,17 +337,7 @@ impl Game {
         action: &str,
         preview: &Preview,
     ) -> Option<Vec<String>> {
-        if !commits(action) {
-            return None;
-        }
-        let after_event = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
-            && self.construct_follows_event();
-        let note = if self.construct_is_open() {
-            CARD_17_CONSTRUCT_BOX
-        } else {
-            CARD_17_SYNDICATE_RALLY_BOX
-        };
-        Some(after_event.then(|| note.into()).into_iter().collect())
+        commits(action).then(|| self.syndicate_box_note(preview).into_iter().collect())
     }
 
     /// Ends Syndicate's finished Operation: asks the next other faction that could
@@ -351,12 +363,17 @@ impl Game {
     /// offered.
     pub(super) fn cash_transfer_refusal(&self, action: &str) -> Option<String> {
         if is_transfer(action) {
-            return Some(NOT_THERE.into());
+            if !self.cash_transfers_open() {
+                return Some(CLOSED.into());
+            }
+            if let Err(why) = named(&self.spaces, action) {
+                return Some(why.into());
+            }
         }
         self.cash_asked().map(|asked| {
             format!(
-                "Syndicate has finished. {} first transfers its Cash or keeps it (local policy; R 4.5.2).",
-                asked.name()
+                "Syndicate has finished. First, {} (local policy; R 4.5.2).",
+                asks(asked)
             )
         })
     }
@@ -364,7 +381,7 @@ impl Game {
     /// Moves the Cash the checked transfer `action` names. Nothing else changes, except
     /// that it answers the owner asked at Finish.
     pub(super) fn apply_cash_transfer(&mut self, action: &str) -> Result<(), String> {
-        let (index, transfer) = named(&self.spaces, action).ok_or(NOT_THERE)?;
+        let (index, transfer) = named(&self.spaces, action)?;
         let space = self
             .spaces
             .iter_mut()

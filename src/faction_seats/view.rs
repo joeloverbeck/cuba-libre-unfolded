@@ -387,11 +387,12 @@ impl Decision {
                     .to_owned()
             }
             Stands::Open if yours && seen.cash_ask.is_some() => {
-                "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (R 4.5.2)."
+                "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2)."
                     .to_owned()
             }
-            Stands::Open if seen.cash_ask.is_some() => format!(
-                "Syndicate has finished. {decider} transfers its Cash or keeps it before card 17 settles (R 4.5.2)."
+            Stands::Open if let Some(asked) = seen.cash_ask => format!(
+                "Syndicate has finished. {} before card 17 settles (local policy; R 4.5.2).",
+                crate::game::cash_transfer::asks(asked)
             ),
             Stands::Open if yours && construct_launder_pending => {
                 "Construct's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."

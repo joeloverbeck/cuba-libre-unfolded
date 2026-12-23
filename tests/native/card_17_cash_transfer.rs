@@ -1,7 +1,8 @@
-//! #560: Cash owners at the table on *Alberto Bayo* (card 17): a human whose faction does
-//! not decide moves its Cash with the keyboard, and answers Syndicate's Finish with the
-//! pointer, while agents hold the other seats. The rules, the refusals, the saves and
-//! every pair of holders are `card_17_cash_transfer`'s integration tests.
+//! #560: Cash owners at the table on *Alberto Bayo* (card 17): the human moves the Cash of
+//! the deciding faction and of one that does not decide, with the pointer and with the
+//! keyboard, and answers Syndicate's Finish, while agents take other seats. The rules, the
+//! refusals, the saves and every pair of holders are `card_17_cash_transfer`'s integration
+//! tests.
 use super::*;
 use super::{
     construct::choose_row,
@@ -53,32 +54,39 @@ fn assert_rows_clear(view: &Value, rows: &[&str], foot: &str) {
     assert!(top >= above, "`{foot}` starts at {top}, above {above}");
 }
 
-/// After three Passes, Syndicate's Construct in Havana and its Profit put 1 Cash under
-/// Government's Police. With Syndicate and Directorio held by agents, the human's
-/// Government transfers it to its Troops by keyboard while Syndicate decides, whose turn
-/// goes on. Syndicate's Finish then asks Government: the panel lists its transfers and
-/// Keep the Cash. The question survives a restart; the pointer gives the Cash to
+/// After three Passes, Syndicate's Rally in Havana and its Profit put 1 Cash under its new
+/// Guerrilla. The human's Syndicate, deciding, gives it to Government's Police with the
+/// pointer. An agent then takes Syndicate, and while it decides the human's Government
+/// moves the Cash to its Troops by keyboard, and back and forth with the pointer;
+/// Syndicate's turn goes on. Its Finish asks Government: the panel lists the transfers and
+/// Keep the Cash. The question survives a restart; the keyboard gives the Cash to
 /// Directorio, whose waiting seat wakes to its own question and keeps it, and card 17
 /// settles.
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained card-17 Cash transfer frames"]
 fn native_card_17_cash_owners_transfer_and_answer_finish_at_4k() {
+    const SYNDICATE_TO_POLICE: &str =
+        "cash-transfer:havana:syndicate:underground:1:to:government:police";
     const POLICE_TO_TROOPS: &str = "cash-transfer:havana:government:police:1:to:government:troops";
     const POLICE_TO_DIRECTORIO: &str =
         "cash-transfer:havana:government:police:1:to:directorio:underground";
     const TROOPS_TO_POLICE: &str = "cash-transfer:havana:government:troops:1:to:government:police";
     const TROOPS_TO_DIRECTORIO: &str =
         "cash-transfer:havana:government:troops:1:to:directorio:underground";
+    const POLICE_TO_SYNDICATE: &str =
+        "cash-transfer:havana:government:police:1:to:syndicate:underground";
+    const TROOPS_TO_SYNDICATE: &str =
+        "cash-transfer:havana:government:troops:1:to:syndicate:underground";
     let mut app = available_forces::unlaunched("cash-owner-", "issue-560");
     let mut session = Session::create_seeded(&app.save, SEED).unwrap();
     for action in [
         "pass",
         "directorio:pass",
         "government:pass",
-        "syndicate:construct",
-        "construct:havana:place",
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
         "profit",
-        "profit:place:havana:government:police",
+        "profit:place:havana:syndicate:underground",
         "profit:commit",
     ] {
         let view = session.observe();
@@ -88,6 +96,9 @@ fn native_card_17_cash_owners_transfer_and_answer_finish_at_4k() {
     drop(session);
     app.launch_size("3840x2160");
     app.settle();
+    // The deciding faction's own Cash, with the pointer.
+    choose_row(&mut app, SYNDICATE_TO_POLICE);
+    past_edition(&mut app);
     let syndicate = app.seat_agent(SYNDICATE, "syndicate");
     let placed = past_edition(&mut app);
     assert_eq!(placed["observation"]["owner"], "Syndicate");
@@ -111,7 +122,7 @@ fn native_card_17_cash_owners_transfer_and_answer_finish_at_4k() {
     );
     assert_rows_clear(
         &pinned,
-        &[POLICE_TO_TROOPS, POLICE_TO_DIRECTORIO],
+        &[POLICE_TO_TROOPS, POLICE_TO_DIRECTORIO, POLICE_TO_SYNDICATE],
         "choice-commit",
     );
     app.capture("transfer-pinned");
@@ -124,17 +135,25 @@ fn native_card_17_cash_owners_transfer_and_answer_finish_at_4k() {
     let moved = past_edition(&mut app);
     assert_eq!(holder(&moved), ("Government".into(), "Troops".into()));
     assert_eq!(moved["observation"]["owner"], "Syndicate");
-    assert_eq!(moved["observation"]["resources"], json!([9, 1, 6, 10]));
+    assert_eq!(moved["observation"]["resources"], json!([9, 1, 6, 14]));
     // The panel breaks the record's line where its column is full.
     let record = choice_part(&moved, "profit-record")["text"].as_str();
     assert_eq!(
         record.unwrap().replace('\n', " "),
-        "Profit · Havana: placed 1 Cash under Government's Police, since moved"
+        "Profit · Havana: placed 1 Cash under Syndicate's Guerrilla, since moved"
     );
     app.capture("transferred");
+    // They answer the pointer too.
+    choose_row(&mut app, TROOPS_TO_POLICE);
+    assert_eq!(
+        holder(&past_edition(&mut app)),
+        ("Government".into(), "Police".into())
+    );
+    choose_row(&mut app, POLICE_TO_TROOPS);
+    past_edition(&mut app);
 
     // Finish asks Government, and a restart keeps the question.
-    app.decide(&syndicate, "end-construct", "applied");
+    app.decide(&syndicate, "paid-rally:finish", "applied");
     let asked = past_edition(&mut app);
     assert_eq!(asked["observation"]["cash_ask"], "Government");
     app.quit();
@@ -145,15 +164,26 @@ fn native_card_17_cash_owners_transfer_and_answer_finish_at_4k() {
         choice_part(&reopened, "choice-heading")["text"],
         "Government · Cash"
     );
-    let rows = [TROOPS_TO_POLICE, TROOPS_TO_DIRECTORIO, "keep-cash"];
+    let rows = [
+        TROOPS_TO_POLICE,
+        TROOPS_TO_DIRECTORIO,
+        TROOPS_TO_SYNDICATE,
+        "keep-cash",
+    ];
     assert_rows_clear(&reopened, &rows, "choice-commit");
     app.capture("finish-asks-government");
 
-    // The pointer gives the Cash to Directorio, whose agent wakes to its own question.
+    // The keyboard gives the Cash to Directorio, whose agent wakes to its own question.
     let directorio = app.seat_agent(DIRECTORIO, "directorio");
     let mut wait = app.player("directorio-wait", &["wait", &directorio]);
     app.until_waiting("Directorio");
-    choose_row(&mut app, TROOPS_TO_DIRECTORIO);
+    let row = format!("option:{TROOPS_TO_DIRECTORIO}");
+    tab_to(&mut app, &row);
+    let pinned = press(&mut app, "Enter", &row);
+    let revision = pinned["observation"]["revision"].as_u64().unwrap();
+    let commit = format!("{revision}:{TROOPS_TO_DIRECTORIO}");
+    tab_to(&mut app, &commit);
+    press(&mut app, "Enter", &commit);
     let (code, woke) = app.answered(&mut wait);
     assert_eq!((code, &woke["status"]), (0, &json!("decision")), "{woke}");
     assert_eq!(woke["view"]["state"]["cash_ask"], "Directorio");
