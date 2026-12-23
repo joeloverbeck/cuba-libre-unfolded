@@ -746,6 +746,12 @@ fn a_handoff_that_names_a_focused_run_in_any_form_protects_that_run_alone() {
             "then `…-140108-qFcjH7`, the Casino test alone".into(),
         ),
         ("its ending alone", "and `140108-qFcjH7/one.png`".into()),
+        (
+            "its id after an ellipsis",
+            "plus `0a1b2c3d-…-qFcjH7` and".into(),
+        ),
+        ("its id alone", "runs (`qFcjH7` and `INjtKI`)".into()),
+        ("its id in a path", "the fixture (`…/qFcjH7/cash-1`)".into()),
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let (native, handoffs, options) = focused_fixture(tmp.path());
@@ -769,6 +775,7 @@ fn a_handoff_that_names_no_existing_run_of_a_cited_branch_protects_all_of_them()
         "native/gone/0a1b2c3d-*",
         "native/gone/<run>/shot.png",
         "native/gone/0a1b2c3d-20261223-140108-deleted",
+        "native/gone/0a1b2c3d-20261223-140108-qFcjH7-old",
         "native/gone/0a1b2c3d-20261223-140108-qFcjH7 and native/gone/",
     ] {
         let tmp = tempfile::tempdir().unwrap();
@@ -795,7 +802,7 @@ fn a_cited_run_in_a_folder_pruned_by_age_protects_the_whole_folder() {
             (format!("Captures of `{CITED}`"), true),
             ("`…-140108-qFcjH7`".into(), true),
             (format!("native/{folder}/"), true),
-            ("no run at all".into(), false),
+            ("a longer word, qFcjH7x or xqFcjH7".into(), false),
         ] {
             let tmp = tempfile::tempdir().unwrap();
             let (native, handoffs, mut options) = focused_fixture(tmp.path());

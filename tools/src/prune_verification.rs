@@ -17,6 +17,8 @@ use std::os::unix::fs::MetadataExt;
 pub const PASSING_SHARD_CEILING_BYTES: u64 = 100 * 1024 * 1024;
 pub const STEADY_STATE_CEILING_BYTES: u64 = 15 * 1024 * 1024 * 1024;
 const MAX_HANDOFF_SCAN_BYTES: u64 = 2 * 1024 * 1024;
+/// The length of the random id `mktemp` ends a focused run's name with.
+const RUN_ID_LEN: usize = 6;
 /// Pictures, models and fonts kept beside handoffs. They cite nothing, and are most of the bytes
 /// there. Any other file is read as text, whatever it holds.
 const ART_EXTENSIONS: [&str; 8] = [
@@ -339,24 +341,15 @@ fn scan_text_for_refs(text: &str, refs: &mut HandoffRefs) {
         }
         offset = i.max(start + 1);
     }
-    // A focused run, wherever its name or its ending stands: in a path, alone, or in a longer
-    // file name. Its characters are all branch characters, so one word holds all of it.
-    if let Some(shortest) = refs
-        .focused_runs
-        .iter()
-        .map(|run| run_ending(run).len())
-        .min()
-    {
-        for word in bytes
-            .split(|b| !is_branch_char(*b))
-            .filter(|word| word.len() >= shortest)
-            .filter_map(|word| std::str::from_utf8(word).ok())
-        {
-            for run in &refs.focused_runs {
-                if word.contains(run_ending(run)) {
-                    refs.cited_focused_runs.insert(run.clone());
-                }
-            }
+    // A focused run, wherever the id that ends its name stands as a word: handoffs write the
+    // whole name, `…-085533-D17ung`, `6ea5d2d-…-P5JLQC` or the id alone.
+    let ids: BTreeSet<&[u8]> = bytes
+        .split(|b| !b.is_ascii_alphanumeric())
+        .filter(|word| word.len() == RUN_ID_LEN)
+        .collect();
+    for run in &refs.focused_runs {
+        if run_id(run).map_or_else(|| text.contains(run), |id| ids.contains(id.as_bytes())) {
+            refs.cited_focused_runs.insert(run.clone());
         }
     }
     // `native/<branch>` with no run on disk after it, such as `native/<branch>/` or a glob,
@@ -383,18 +376,16 @@ fn leading_name(text: &str) -> &str {
     text[..end].trim_end_matches('.')
 }
 
-/// The `HHMMSS-XXXXXX` that ends a run's name, which handoffs shorten it to, as in
-/// `…-085533-D17ung`; the whole name where it ends otherwise.
-fn run_ending(run: &str) -> &str {
-    let mut parts = run.rsplit('-');
-    match (parts.next(), parts.next()) {
-        (Some(id), Some(time))
-            if id.len() == 6 && time.len() == 6 && time.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            &run[run.len() - "HHMMSS-XXXXXX".len()..]
-        }
-        _ => run,
-    }
+/// The random id that ends a run's name, `<revision>-<date>-<HHMMSS>-<id>`; `None` for a
+/// directory named otherwise.
+fn run_id(run: &str) -> Option<&str> {
+    let (rest, id) = run.rsplit_once('-')?;
+    let (_, time) = rest.rsplit_once('-')?;
+    let shaped = id.len() == RUN_ID_LEN
+        && id.bytes().all(|b| b.is_ascii_alphanumeric())
+        && time.len() == "HHMMSS".len()
+        && time.bytes().all(|b| b.is_ascii_digit());
+    shaped.then_some(id)
 }
 
 /// The names of the run directories under each `native/<branch>`.
