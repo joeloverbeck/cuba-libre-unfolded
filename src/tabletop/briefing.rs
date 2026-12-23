@@ -577,7 +577,7 @@ fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
-/// The briefing of a Construct step, or of a Profit or Muscle mode step in Construct
+/// The briefing of a Construct step, or of a Profit, Muscle or Bribe mode step in Construct
 /// or Rally: what it does, and for Finish the Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
@@ -595,15 +595,13 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
             entries.push(texts(LineKind::DoneResult, done));
         }
     }
-    // Where the authority states the commit as items (Profit's or Muscle's commit,
+    // Where the authority states the commit as items (Profit's, Muscle's or Bribe's commit,
     // Finish), they are an ON COMMIT list and its notes the rules line. The mode's other rows
     // change only the selection: their explanation says what to do. Otherwise the
     // explanation describes the option.
     entries.push(if let Some(list) = on_commit(OnCommit::of(choice)) {
         list
-    } else if view.profit.as_ref().is_some_and(|profit| profit.mode)
-        || view.muscle.as_ref().is_some_and(|muscle| muscle.mode)
-    {
+    } else if view.syndicate_activity_mode() {
         instruction("SELECTION", said(choice))
     } else {
         entry("OPTION", said(choice))
@@ -649,8 +647,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     }
     if view.syndicate_constructs()
         || view.construct_launder_pending
-        || view.profit.as_ref().is_some_and(|profit| profit.mode)
-        || view.muscle.as_ref().is_some_and(|muscle| muscle.mode)
+        || view.syndicate_activity_mode()
     {
         return construct_content(view, option);
     }

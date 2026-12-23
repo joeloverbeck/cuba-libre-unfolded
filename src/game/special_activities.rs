@@ -57,7 +57,7 @@ pub(crate) const SPECIAL_ACTIVITIES: [SpecialActivityEntry; 6] = [
     },
     SpecialActivityEntry {
         menu: "syndicate:bribe",
-        open: None,
+        open: Some(bribe::USE),
         name: "Bribe",
     },
 ];

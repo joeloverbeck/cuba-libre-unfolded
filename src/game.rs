@@ -5,6 +5,8 @@ use unfolded_random::SeededRandom;
 pub(crate) mod assault;
 mod attack;
 pub use attack::{Attack, AttackSite};
+pub(crate) mod bribe;
+pub use bribe::{BribeEffect, BribeView, BribedPieces};
 mod cards;
 pub(crate) mod cash;
 mod construct;
@@ -1120,7 +1122,7 @@ pub enum Bound {
     /// the Terror (local policy, #563).
     TerrorPayment,
     /// Syndicate's committed Special Activity waits for its Rally's or Construct's first
-    /// paid space (local policy, #346, #556, #558).
+    /// paid space (local policy, #346, #556, #558, #559).
     SpecialActivity {
         activity: SpecialActivity,
         operation: Operation,
@@ -1148,6 +1150,8 @@ impl From<Bound> for &'static str {
                 activity,
                 operation,
             } => match (activity, operation) {
+                (SpecialActivity::Bribe, Operation::Rally) => "BribeRally",
+                (SpecialActivity::Bribe, _) => "BribeConstruct",
                 (SpecialActivity::Muscle, Operation::Rally) => "MuscleRally",
                 (SpecialActivity::Muscle, _) => "MuscleConstruct",
                 (SpecialActivity::Profit, Operation::Rally) => "ProfitRally",
@@ -1497,13 +1501,16 @@ pub struct Observation {
     /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
     /// Profit in Syndicate's Construct with Profit on card 20, or its Construct or Rally on
-    /// card 17 unless that takes Muscle (R 4.5.1): Profit mode and its selection, or what
-    /// it committed, and where it can or cannot place Cash.
+    /// card 17 unless that takes Muscle or Bribe (R 4.5.1): Profit mode and its selection, or
+    /// what it committed, and where it can or cannot place Cash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
     /// Muscle in Syndicate's open or finished Operation on card 17 (R 4.5.3): `None` where
-    /// it takes no Special Activity or takes Profit.
+    /// it may take no Special Activity or takes another.
     pub muscle: Option<MuscleView>,
+    /// Bribe in Syndicate's open or finished Operation on card 17 (R 4.5.4): `None` where
+    /// it may take no Special Activity or takes another.
+    pub bribe: Option<BribeView>,
 }
 /// Which Operation is currently executing, decided once by [`Game::active_operation`]
 /// and published on [`Observation`] (`CODING_STANDARDS.md`, "One authority"; #550
@@ -1547,6 +1554,15 @@ impl Observation {
     #[cfg(feature = "tabletop")]
     pub(crate) fn syndicate_constructs(&self) -> bool {
         self.active_operation == Some(ActiveOperation::SyndicateConstruct)
+    }
+
+    /// Whether a Special Activity of Syndicate's pauses its Operation: Profit, Muscle or
+    /// Bribe mode is open.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn syndicate_activity_mode(&self) -> bool {
+        self.profit.as_ref().is_some_and(|profit| profit.mode)
+            || self.muscle.as_ref().is_some_and(|muscle| muscle.mode)
+            || self.bribe.as_ref().is_some_and(|bribe| bribe.mode)
     }
 
     pub(crate) fn card_18_complete(&self) -> bool {
@@ -1666,7 +1682,7 @@ pub struct Choice {
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
     /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
-    /// for Profit's and Muscle's commits, the Passes, Finish Assault, Construct and Rally, and the
+    /// for Profit's, Muscle's and Bribe's commits, the Passes, Finish Assault, Construct and Rally, and the
     /// card 17 shaded Event (`Game::commit_notes`). The explanation states the same
     /// facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2728,6 +2744,7 @@ impl Game {
             },
             profit: self.profit_view(),
             muscle: self.muscle_view(),
+            bribe: self.bribe_view(),
             owed_terror: self
                 .directorio_terror_owed()
                 .or_else(|| (!after_card_18 && self.owes_santiago()).then(|| "santiago".into())),
@@ -2832,6 +2849,8 @@ impl Game {
                     Some(self.profit_reason(space))
                 } else if self.muscle_mode() {
                     Some(self.muscle_reason(space))
+                } else if self.bribe_mode() {
+                    Some(self.bribe_reason(space))
                 } else if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if let Some(Attack::Selecting { faction, .. }) = self.attack
@@ -3247,6 +3266,12 @@ impl Game {
         let sweep_moving = action == sweep::COMMIT;
         let transporting = transport::resolves(action);
         let muscling = action == muscle::COMMIT;
+        // One Guerrilla removed and one flipped would read here as two removed, so Bribe's
+        // own selection states its returns and flips.
+        let bribing = action == bribe::COMMIT;
+        if bribing {
+            (preview.removed, preview.flips) = self.bribe_changes();
+        }
         // Reprisal changes no piece but the 1 Guerrilla it relocates, which its own item
         // names as a move: it is neither a return nor a placement (R 4.2.3).
         let relocating = reprisal::resolves(action);
@@ -3257,7 +3282,7 @@ impl Game {
             }
             spaces_changed = true;
             let id = || before.id.clone();
-            if before.pieces != now.pieces {
+            if before.pieces != now.pieces && !bribing {
                 for f in Faction::ALL {
                     for kind in [
                         Kind::Troops,
@@ -3963,8 +3988,8 @@ impl Game {
         self.card_complete(22)
     }
 
-    /// Records a finished paid Rally (R 3.3.1), with Infiltrate, Subvert, Profit or
-    /// Muscle when used on card 17. Otherwise on card 17 its box comes from the card's
+    /// Records a finished paid Rally (R 3.3.1), with Infiltrate, Subvert, Profit, Muscle or
+    /// Bribe when used on card 17. Otherwise on card 17 its box comes from the card's
     /// Sequence of Play (R 2.3.4–5): Operation Only as 1st Eligible, Limited Operation
     /// after an Operation, and the Operation + Special Activity box after an Event (the
     /// card-20 local policy #521 extends). Cards 19 and 21 keep Operation Only for
@@ -4758,7 +4783,7 @@ impl Game {
                     self.assault_opening(),
                 )
                 .into(),
-            // Construct (#525) or Rally (#556), with or without Profit or Muscle (#558), as
+            // Construct (#525) or Rally (#556), with or without Profit, Muscle (#558) or Bribe (#559), as
             // 1st Eligible or after the 1st Eligible's Event (R 2.3.4, 4.1).
             Faction::Syndicate => {
                 let mut choices: Vec<Choice> = self
@@ -4768,7 +4793,7 @@ impl Game {
                         self.plain_construct_choice(),
                     )
                     .into();
-                choices.extend(self.syndicate_special_activities(
+                choices.extend([
                     self.syndicate_activity_preview(
                         "profit",
                         "Profit · Special Activity",
@@ -4781,7 +4806,13 @@ impl Game {
                         "R 4.1, 4.5.3",
                         "choose Rally or Construct, then use Muscle before, between or after its paid spaces to move 1 or 2 Police to a City with an open Casino, or 1 or 2 Troops to a Province with an open Casino or to an economic center.",
                     ),
-                ));
+                    self.syndicate_activity_preview(
+                        "bribe",
+                        "Bribe · Special Activity",
+                        "R 4.1, 4.5.4",
+                        "choose Rally or Construct, then use Bribe before, between or after its paid spaces. In 1 space, for 3 Resources, it removes up to 2 cubes, removes or flips up to 2 Guerrillas, or removes another faction's Base.",
+                    ),
+                ]);
                 choices
             }
             Faction::M26 => unreachable!("26July uses opening_choices on card 17"),
@@ -4991,8 +5022,8 @@ impl Game {
     }
 
     /// Syndicate's playable Rally on card 17, as 1st Eligible or after the 1st Eligible's
-    /// Event (R 2.3.4, 3.3.1). Profit and Muscle are offered inside it (R 4.1,
-    /// 4.5.1, 4.5.3; #556, #558).
+    /// Event (R 2.3.4, 3.3.1). Profit, Muscle and Bribe are offered inside it (R 4.1,
+    /// 4.5.1, 4.5.3, 4.5.4; #556, #558, #559).
     fn syndicate_rally_choice(&self) -> Choice {
         let record = if self.sequence.first_non_pass().is_some() {
             "It is recorded in the Operation + Special Activity box (local policy, #556)"
@@ -5004,7 +5035,7 @@ impl Game {
             "Rally · Operation",
             true,
             "R 3.3.1",
-            Said::colon("pay 1 Resource in each selected City or Province, at any Support level, to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. Profit or Muscle may accompany it (R 4.5.1, 4.5.3).")
+            Said::colon("pay 1 Resource in each selected City or Province, at any Support level, to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4).")
                 .then(format!("{record}. While Syndicate executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).")),
         )
     }
@@ -6099,18 +6130,14 @@ impl Game {
         )
     }
 
-    fn syndicate_special_activities(&self, profit: Choice, muscle: Choice) -> [Choice; 3] {
-        [
-            profit,
-            muscle,
-            self.syndicate_inspection(
-                "bribe",
-                "Bribe · Special Activity",
-                "R 4.1, 4.5.4",
-                "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
-                false,
-            ),
-        ]
+    fn syndicate_bribe_inspection(&self) -> Choice {
+        self.syndicate_inspection(
+            "bribe",
+            "Bribe · Special Activity",
+            "R 4.1, 4.5.4",
+            "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
+            false,
+        )
     }
 
     /// Syndicate's Pass, Operations and Special Activities. The 1st Eligible may
@@ -6165,8 +6192,11 @@ impl Game {
             // Construct (R 2.3.4, 4.1).
             self.construct_profit_choice()
         };
-        choices
-            .extend(self.syndicate_special_activities(profit, self.syndicate_muscle_inspection()));
+        choices.extend([
+            profit,
+            self.syndicate_muscle_inspection(),
+            self.syndicate_bribe_inspection(),
+        ]);
         choices
     }
 
@@ -6972,6 +7002,9 @@ impl Game {
             }
             _ if self.paid_rally.is_some() && Self::is_muscle_action(action) => {
                 self.apply_muscle(action)?
+            }
+            _ if self.paid_rally.is_some() && Self::is_bribe_action(action) => {
+                self.apply_bribe(action)?
             }
             // 26July's paid Rally as 1st Eligible on Alberto Bayo or Raúl (R 2.3.4, 3.3.1).
             "rally" if matches!(self.current_card, 17 | 22) => {

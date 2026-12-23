@@ -11,8 +11,8 @@ pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
-/// Syndicate's ordinary paid Rally on card 17, which Profit or Muscle may accompany
-/// (R 2.3.4, 3.3.1, 4.5.1, 4.5.3; #556, #558).
+/// Syndicate's ordinary paid Rally on card 17, which Profit, Muscle or Bribe may accompany
+/// (R 2.3.4, 3.3.1, 4.5.1, 4.5.3, 4.5.4; #556, #558, #559).
 pub(super) const SYNDICATE_START: &str = "syndicate:rally";
 /// Syndicate's one-space Limited Rally on card 17 (R 2.3.5, 3.3.1; #556). Limited
 /// Construct holds `syndicate:limited-operation`.
@@ -838,12 +838,16 @@ impl Game {
         if self.muscle_mode() {
             return self.muscle_choices();
         }
+        if self.bribe_mode() {
+            return self.bribe_choices();
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
         let mut choices = self.paid_rally_choices(rally);
         choices.extend(self.use_profit_choice());
         choices.extend(self.use_muscle_choice());
+        choices.extend(self.use_bribe_choice());
         if rally.faction == Faction::M26
             && !self.rally_is_limited(rally)
             && rally.pending_exchange.is_none()
@@ -862,6 +866,7 @@ impl Game {
             // As Subvert's refusal inside a Limited Rally (R 2.3.5).
             choices.push(self.limited_profit_choice());
             choices.push(self.limited_muscle_choice());
+            choices.push(self.limited_bribe_choice());
         }
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
@@ -1199,7 +1204,7 @@ impl Game {
                 )
             } else {
                 let effects = if faction == Faction::Syndicate {
-                    "a paid space, a committed Profit or Muscle, a removal or a closed Casino"
+                    "a paid space, a committed Profit, Muscle or Bribe, a removal or a closed Casino"
                 } else {
                     "a paid space or a removal"
                 };
@@ -1466,7 +1471,9 @@ impl Game {
         let rally = self.paid_rally.as_ref().filter(|r| r.payment_open())?;
         if rally.faction == Faction::Syndicate
             && self.rally_is_limited(rally)
-            && (Self::is_profit_action(action) || Self::is_muscle_action(action))
+            && (Self::is_profit_action(action)
+                || Self::is_muscle_action(action)
+                || Self::is_bribe_action(action))
         {
             return Some(format!("{NO_LIMITED_ACTIVITY} (R 2.3.5)"));
         }

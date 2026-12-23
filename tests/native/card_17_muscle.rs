@@ -28,7 +28,7 @@ fn settled(app: &mut Native) -> Value {
 }
 
 /// After three Passes the human opens Syndicate's one Construct row, whose instruction
-/// names Profit and Muscle. In Muscle mode Havana is chosen and Camagüey City gives 1
+/// names Profit, Muscle and Bribe. In Muscle mode Havana is chosen and Camagüey City gives 1
 /// Police by pointer, and Santiago de Cuba gives 1 by keyboard. The panel states both
 /// origins and Havana's 4 → 6 before the commit, Government's seat cannot commit it, and
 /// the ended Construct lists the Muscle under DONE.
@@ -51,7 +51,7 @@ fn native_card_17_muscle_takes_police_from_two_cities_at_4k() {
     choose_row(&mut app, "syndicate:construct");
     let open = app.settled_table();
     assert!(
-        words(&open, "construct-map-line").ends_with("You may also use Profit or Muscle."),
+        words(&open, "construct-map-line").ends_with("You may also use Profit, Muscle or Bribe."),
         "{open}"
     );
     app.capture("construct-open");

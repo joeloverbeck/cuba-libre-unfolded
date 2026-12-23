@@ -218,7 +218,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
             ("syndicate:terror", Syndicate, false),
             // Playable on card 17 since #525.
             ("syndicate:construct", Syndicate, true),
-            // Chosen inside Rally or Construct since #558.
+            // Chosen inside Rally or Construct since #558, and Bribe since #559.
             ("syndicate:profit", Syndicate, false),
             ("syndicate:muscle", Syndicate, false),
             ("syndicate:bribe", Syndicate, false),

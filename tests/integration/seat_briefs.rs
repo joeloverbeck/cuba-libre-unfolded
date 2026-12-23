@@ -513,7 +513,13 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
                 // Not with a Limited Operation (R 2.3.5).
                 "on card 17 as 1st Eligible or 2nd Eligible after an Event",
             ),
-            ("Bribe", "R 4.5.4", "any Operation (R 4.1.1)", NOT),
+            (
+                "Bribe",
+                "R 4.5.4",
+                "any Operation (R 4.1.1)",
+                // Not with a Limited Operation (R 2.3.5).
+                "on card 17 as 1st Eligible or 2nd Eligible after an Event",
+            ),
         ],
     ),
 ];
@@ -639,6 +645,9 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         }
         muscle if muscle == "muscle" || muscle.starts_with("muscle:") => {
             vec![(choice.owner, "Muscle")]
+        }
+        bribe if bribe == "bribe" || bribe.starts_with("bribe:") => {
+            vec![(choice.owner, "Bribe")]
         }
         "directorio:rally"
         | "directorio:limited-operation"

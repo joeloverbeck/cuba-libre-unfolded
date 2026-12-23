@@ -19,7 +19,7 @@ use unfolded_record_replacement::previous_path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
-const THREE_PASSES: [&str; 3] = ["pass", "directorio:pass", "government:pass"];
+pub(super) const THREE_PASSES: [&str; 3] = ["pass", "directorio:pass", "government:pass"];
 /// Muscle with one Police cube from each of two spaces to Havana, before its commit.
 const TWO_ORIGINS: [&str; 4] = [
     "muscle",
@@ -28,15 +28,16 @@ const TWO_ORIGINS: [&str; 4] = [
     "muscle:take:santiago:1",
 ];
 
-struct Table {
+/// A saved match on card 17, which `card_17_bribe` plays too.
+pub(super) struct Table {
     _dir: tempfile::TempDir,
-    path: PathBuf,
-    session: Session,
+    pub(super) path: PathBuf,
+    pub(super) session: Session,
 }
 
 impl Table {
     /// Card 17 after `route`, with each action accepted through the checked session.
-    fn after(route: &[&str]) -> Self {
+    pub(super) fn after(route: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("match.json");
         let session = Session::create_seeded(&path, 5).unwrap();
@@ -49,24 +50,24 @@ impl Table {
         table
     }
 
-    fn play(&mut self, actions: &[&str]) {
+    pub(super) fn play(&mut self, actions: &[&str]) {
         for action in actions {
             act(&mut self.session, action);
         }
     }
 
-    fn view(&self) -> Observation {
+    pub(super) fn view(&self) -> Observation {
         self.session.game().observe()
     }
 
     /// Refused for Syndicate now, with the match, its save and `.previous` unchanged.
-    fn refuse(&mut self, action: &str) -> String {
+    pub(super) fn refuse(&mut self, action: &str) -> String {
         let revision = self.view().revision;
         refused_action(&mut self.session, &self.path, Syndicate, revision, action)
     }
 
     /// The match reopened from its save equals the one that wrote it.
-    fn reopens(&self) {
+    pub(super) fn reopens(&self) {
         assert_eq!(
             Session::open(&self.path, None).unwrap().game().observe(),
             self.view()
@@ -77,12 +78,40 @@ impl Table {
         cubes(&self.view(), space)
     }
 
-    fn control(&self, space: &str) -> Option<Faction> {
+    pub(super) fn control(&self, space: &str) -> Option<Faction> {
         spot(&self.view(), space).control()
+    }
+
+    /// Its save, rewritten as `format`'s, is refused by name, and the save and its previous
+    /// record stay byte for byte (ADR 0003).
+    pub(super) fn refuses_as_format(self, format: &str) {
+        let Self {
+            _dir,
+            path,
+            session,
+        } = self;
+        drop(session);
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        record["identity"]["format"] = serde_json::json!(format);
+        std::fs::write(&path, reseal(&record)).unwrap();
+        let files = |path: &Path| {
+            [path.to_owned(), previous_path(path)].map(|file| std::fs::read(file).unwrap())
+        };
+        let before = files(&path);
+        let Err(error) = Session::open(&path, None) else {
+            panic!("a format-{format} save must be refused");
+        };
+        let error = error.to_string();
+        assert!(
+            error.contains(&format!("in format {format}; this build reads format 48")),
+            "{error}"
+        );
+        assert_eq!(files(&path), before);
     }
 }
 
-fn spot<'a>(view: &'a Observation, space: &str) -> &'a cuba_libre_unfolded::Space {
+pub(super) fn spot<'a>(view: &'a Observation, space: &str) -> &'a cuba_libre_unfolded::Space {
     view.spaces.iter().find(|s| s.id == space).unwrap()
 }
 
@@ -107,7 +136,7 @@ fn all_cubes(view: &Observation) -> (u8, u8) {
         .fold((0, 0), |sum, here| (sum.0 + here.0, sum.1 + here.1))
 }
 
-fn offered<'a>(view: &'a Observation, action: &str) -> &'a Choice {
+pub(super) fn offered<'a>(view: &'a Observation, action: &str) -> &'a Choice {
     view.choices
         .iter()
         .find(|c| c.action() == action)
@@ -119,14 +148,14 @@ fn offered<'a>(view: &'a Observation, action: &str) -> &'a Choice {
         })
 }
 
-fn supported(view: &Observation, action: &str) -> bool {
+pub(super) fn supported(view: &Observation, action: &str) -> bool {
     view.choices
         .iter()
         .any(|c| c.action() == action && c.supported)
 }
 
 /// The rest of each supported action that starts with `prefix`, in map order.
-fn choices(view: &Observation, prefix: &str) -> Vec<String> {
+pub(super) fn choices(view: &Observation, prefix: &str) -> Vec<String> {
     view.choices
         .iter()
         .filter(|c| c.supported)
@@ -135,7 +164,7 @@ fn choices(view: &Observation, prefix: &str) -> Vec<String> {
         .collect()
 }
 
-fn reason<'a>(view: &'a Observation, space: &str) -> &'a str {
+pub(super) fn reason<'a>(view: &'a Observation, space: &str) -> &'a str {
     &view
         .space_reasons
         .iter()
@@ -144,7 +173,7 @@ fn reason<'a>(view: &'a Observation, space: &str) -> &'a str {
         .reason
 }
 
-fn on_commit(view: &Observation, action: &str) -> Vec<String> {
+pub(super) fn on_commit(view: &Observation, action: &str) -> Vec<String> {
     offered(view, action)
         .preview
         .as_ref()
@@ -155,7 +184,7 @@ fn on_commit(view: &Observation, action: &str) -> Vec<String> {
         .collect()
 }
 
-fn economic_centers(view: &Observation) -> Vec<String> {
+pub(super) fn economic_centers(view: &Observation) -> Vec<String> {
     view.spaces
         .iter()
         .filter(|s| s.terrain == Terrain::EconomicCenter)
@@ -822,32 +851,8 @@ fn the_action_choice_names_the_operations_that_open_profit_and_muscle() {
     }
 }
 
-/// A format-46 save, from before Muscle, is refused by name. The save and its previous
-/// record stay byte for byte (ADR 0003).
+/// A format-46 save, from before Muscle, is refused by name.
 #[test]
 fn a_format_46_save_is_refused_and_both_files_stay() {
-    let table = Table::after(&THREE_PASSES);
-    let Table {
-        _dir,
-        path,
-        session,
-    } = table;
-    drop(session);
-    let mut record: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    record["identity"]["format"] = serde_json::json!("46");
-    std::fs::write(&path, reseal(&record)).unwrap();
-    let files = |path: &Path| {
-        [path.to_owned(), previous_path(path)].map(|file| std::fs::read(file).unwrap())
-    };
-    let before = files(&path);
-    let Err(error) = Session::open(&path, None) else {
-        panic!("a format-46 save must be refused");
-    };
-    let error = error.to_string();
-    assert!(
-        error.contains("in format 46; this build reads format 47"),
-        "{error}"
-    );
-    assert_eq!(files(&path), before);
+    Table::after(&THREE_PASSES).refuses_as_format("46");
 }

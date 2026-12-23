@@ -5,8 +5,8 @@ use super::{
     standings,
 };
 use crate::{
-    Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, resources, support_level,
-    total,
+    Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, game::reprisal::face_word,
+    resources, support_level, total,
 };
 
 /// Where a returned holder's Cash went and who owns it, or that it went back to
@@ -674,6 +674,36 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     there.0, there.1
                 ));
                 Some(article("Muscle", lines))
+            }
+            Item::Bribe {
+                space,
+                paid,
+                balance,
+                pieces: bribed,
+            } => {
+                let mut lines = vec![pays(Faction::Syndicate, *paid, *balance)];
+                lines.extend(bribed.iter().map(|row| {
+                    let owner = row.faction.name();
+                    match row.effect {
+                        crate::BribeEffect::Remove => format!(
+                            "{owner}: {} {} to Available Forces.",
+                            pieces(&Group {
+                                faction: row.faction,
+                                kind: row.kind,
+                                state: row.state,
+                                count: row.count,
+                            }),
+                            verb(row.count, "returns", "return")
+                        ),
+                        crate::BribeEffect::Flip => {
+                            format!(
+                                "{owner}: {}.",
+                                turned(row.count, face_word(row.state), face_word(row.after()))
+                            )
+                        }
+                    }
+                }));
+                Some(article(format!("Bribe in {space}"), lines))
             }
             Item::Shaded { flips } => {
                 let mut lines: Vec<String> = flips

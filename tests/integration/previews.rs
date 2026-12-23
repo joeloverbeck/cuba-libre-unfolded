@@ -717,8 +717,8 @@ fn operation_effect(choice: &Choice) -> bool {
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
         ["directorio", "terror", space] => space != "finish",
-        // Muscle (#558): its choices are reversible until the commit moves the cubes.
-        ["profit" | "muscle", "commit"] | ["close-casino", ..] => true,
+        // Muscle (#558) and Bribe (#559): their choices are reversible until the commit.
+        ["profit" | "muscle" | "bribe", "commit"] | ["close-casino", ..] => true,
         // Directorio's committed Subvert (#548) gains Resources and shifts a Province.
         ["subvert", space] => space != "cancel",
         ["paid-rally", _, "place" | "flip" | "base", _] | ["paid-rally", "exchange", "commit"] => {
@@ -1042,9 +1042,11 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                     {
                         continue;
                     }
-                    // Muscle (#558): follow the first destination and the first cubes offered, so
-                    // the BFS checks its commit without branching over every one.
-                    if choice.action().starts_with("muscle:")
+                    // Muscle (#558) and Bribe (#559): follow the first destination and cubes, or
+                    // the first pieces, offered, so the BFS checks each commit without
+                    // branching over every one.
+                    if (choice.action().starts_with("muscle:")
+                        || choice.action().starts_with("bribe:"))
                         && choice.space().is_some()
                         && view
                             .choices

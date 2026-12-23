@@ -2,8 +2,10 @@
 //! Construct on cards 17 and 20 each carry one [`SyndicateActivity`], so an Operation
 //! takes one type at most. This file answers for either Operation what its activity needs
 //! to know: whether it is still open, whether it has paid for a space, and what a Special
-//! Activity committed before the first paid space leaves owed (local policy, #346, #556, #558).
+//! Activity committed before the first paid space leaves owed (local policy, #346, #556, #558,
+//! #559).
 use super::*;
+use bribe::BribeState;
 use construct::ProfitState;
 use muscle::MuscleState;
 use paid_rally::PaidRally;
@@ -14,6 +16,7 @@ pub enum SyndicateActivity {
     Unused,
     Profit(ProfitState),
     Muscle(MuscleState),
+    Bribe(BribeState),
 }
 
 /// Why a Limited Operation offers no Special Activity (R 2.3.5).
@@ -61,9 +64,11 @@ impl Game {
         match self.syndicate_activity()? {
             SyndicateActivity::Profit(ProfitState::Committed(_)) => Some(SpecialActivity::Profit),
             SyndicateActivity::Muscle(MuscleState::Committed(_)) => Some(SpecialActivity::Muscle),
+            SyndicateActivity::Bribe(BribeState::Committed(_)) => Some(SpecialActivity::Bribe),
             SyndicateActivity::Unused
             | SyndicateActivity::Profit(_)
-            | SyndicateActivity::Muscle(_) => None,
+            | SyndicateActivity::Muscle(_)
+            | SyndicateActivity::Bribe(_) => None,
         }
     }
 
@@ -178,6 +183,7 @@ fn owed_space(operation: Operation) -> &'static str {
 
 fn policy_source(activity: SpecialActivity, operation: Operation) -> &'static str {
     match (activity, operation) {
+        (SpecialActivity::Bribe, _) => "local policy, #559",
         (SpecialActivity::Muscle, _) => "local policy, #558",
         (SpecialActivity::Profit, Operation::Rally) => "local policy, #556",
         (SpecialActivity::Profit, _) => "local policy",

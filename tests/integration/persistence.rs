@@ -976,7 +976,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "47", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "48", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1019,7 +1019,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "47",
+        saved["identity"]["format"], "48",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1465,7 +1465,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "47",
+        saved["identity"]["format"], "48",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1501,6 +1501,10 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/assault.rs::AssaultResolution #[serde(deny_unknown_fields)] { detail: AssaultDetail, paid: u8, returned: u8, space: String }",
         r#"src/game/attack.rs::Attack #[serde(deny_unknown_fields)] = Paid(AttackSite) | Resolved { #[serde(deserialize_with = "Option::deserialize")] face: Option < u8 >, remaining: u8, revision: u64, site: AttackSite, strength: u8 } | Selecting { faction: Faction, removal_committed: bool }"#,
         "src/game/attack.rs::AttackSite = CamagueyProvince | Havana | Santiago",
+        "src/game/bribe.rs::Bribe #[serde(deny_unknown_fields)] { pieces: Vec < BribedPieces >, space: String }",
+        "src/game/bribe.rs::BribeEffect #[serde(deny_unknown_fields)] = Flip | Remove",
+        "src/game/bribe.rs::BribeState = Committed(Bribe) | SelectingPieces(Bribe) | SelectingSpace",
+        "src/game/bribe.rs::BribedPieces #[serde(deny_unknown_fields)] { count: u8, effect: BribeEffect, faction: Faction, kind: Kind, state: State }",
         "src/game/cards.rs::EventText = Shaded | Unshaded",
         "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { #[serde(deserialize_with = \"Option::deserialize\")] activity: Option < SyndicateActivity >, launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
@@ -1551,13 +1555,13 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/sequence.rs::CardActionKind #[serde(deny_unknown_fields)] = Event(Option < EventText >) | LimitedOperation(Operation) | OperationOnly(Operation) | OperationWithSpecialActivity { operation: Operation, special_activity: Option < SpecialActivity > } | Pass { from: u8, to: u8 }",
         "src/game/sequence.rs::Operation #[serde(deny_unknown_fields)] = Assault | Attack | Construct | Garrison | March | Rally | Sweep | Terror | Train",
         "src/game/sequence.rs::Sequence #[serde(deny_unknown_fields)] { actions: Vec < CardAction >, opening: [bool ; 4] }",
-        "src/game/sequence.rs::SpecialActivity #[serde(deny_unknown_fields)] = AirStrike | Ambush | Assassinate | Infiltrate | Kidnap | Muscle | Profit | Reprisal | Subvert | Transport",
+        "src/game/sequence.rs::SpecialActivity #[serde(deny_unknown_fields)] = AirStrike | Ambush | Assassinate | Bribe | Infiltrate | Kidnap | Muscle | Profit | Reprisal | Subvert | Transport",
         "src/game/subvert.rs::Subvert #[serde(deny_unknown_fields)] = Selecting | Used",
         r#"src/game/sweep.rs::Sweep #[serde(deny_unknown_fields)] { activations: Vec < SweepActivation >, destinations: Vec < String >, moves: Vec < SweepMove >, #[serde(deserialize_with = "Option::deserialize")] paid: Option < u8 >, phase: SweepPhase, side_effect_committed: bool }"#,
         "src/game/sweep.rs::SweepActivation #[serde(deny_unknown_fields)] { activated: Vec < (Faction , u8) >, space: String }",
         "src/game/sweep.rs::SweepMove #[serde(deny_unknown_fields)] { destination: String, origin: String, troops: u8 }",
         "src/game/sweep.rs::SweepPhase #[serde(deny_unknown_fields)] = Activating { pending_spaces: Vec < String > } | Done | Planning | PlanningOrigin { destination: String } | PlanningQuantity { destination: String, origin: String, troops: u8 }",
-        "src/game/syndicate_activity.rs::SyndicateActivity = Muscle(MuscleState) | Profit(ProfitState) | Unused",
+        "src/game/syndicate_activity.rs::SyndicateActivity = Bribe(BribeState) | Muscle(MuscleState) | Profit(ProfitState) | Unused",
         r#"src/game/the_twelve.rs::TheTwelve #[serde(deny_unknown_fields)] { #[serde(deserialize_with = "Option::deserialize")] removal: Option < TwelveRemoval > }"#,
         r#"src/game/the_twelve.rs::TwelveRemoval #[serde(deny_unknown_fields)] { pieces: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] space: Option < String > }"#,
         "src/game/train.rs::CivicActionOutcome #[serde(deny_unknown_fields)] { space: String, steps: Vec < CivicActionStep > }",

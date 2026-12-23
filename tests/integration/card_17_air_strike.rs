@@ -593,7 +593,7 @@ fn format_42_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 42 save must be refused"),
     };
     assert!(
-        err.contains("in format 42; this build reads format 47"),
+        err.contains("in format 42; this build reads format 48"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);
@@ -651,7 +651,7 @@ fn the_finished_operation_survives_reopen_and_a_format_43_save_is_refused() {
         Ok(_) => panic!("Format 43 save must be refused"),
     };
     assert!(
-        err.contains("in format 43; this build reads format 47"),
+        err.contains("in format 43; this build reads format 48"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);
