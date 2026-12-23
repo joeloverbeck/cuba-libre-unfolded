@@ -8,6 +8,10 @@
 # Beforehand, it refuses a simple command shaped like an edit that reaches such a checkout
 # (docs/agents/parallel-work.md, "Detached local checks", lists the shapes and exceptions): in
 # the #563 delivery two perl edit scripts voided two full native suites.
+# It also refuses `systemctl stop` or `kill` on the service of a check or shard run, which
+# leaves the command running in its heavy scope, and names `scripts/heavy --stop` instead: three
+# sessions stopped a service in three days, and a timed stop took 90 s (#559 retro). It misses a
+# unit held whole in a variable, and a stop in an `if`, a loop, parentheses or `xargs`.
 # Before a command, this keeps a baseline of each such checkout for each run it has not seen
 # yet: the commit and the content of each path that differs from it. After the command, or
 # after it fails, it reports a checkout that differs from the baseline of its oldest run (a
@@ -214,6 +218,7 @@ command_shape() {
     cargo) cargo_shape "${rest[@]}" ;;
     patch) printf '%s\n' "${rest[@]}" | grep -qxF -- --dry-run || echo edit ;;
     git) git_shape "${rest[@]}" ;;
+    systemctl) printf '%s\n' "${rest[@]}" | grep -qxE 'stop|kill' && echo stop ;;
   esac
 }
 
@@ -332,7 +337,7 @@ first_edit() {
       operand=()
     fi
     case $shape in
-      '') ;;
+      '' | stop) ;;
       cd)
         to=${word[-1]#$'\x02'}
         [[ $to != cd ]] || to=$HOME
@@ -353,11 +358,34 @@ first_edit() {
   done < <(simple_commands "$command_text")
 }
 
+# UNIT...: the first simple command of this Bash call that stops one of these check or shard run
+# services by systemctl, by its name, a pattern or a name that holds an expansion.
+first_service_stop() {
+  local line name unit
+  local -a word
+  [[ $command_text == *systemctl* ]] || return
+  while IFS= read -r line; do
+    IFS=$'\x1f' read -ra word <<<"$line"
+    [[ $(command_shape "${word[@]}") == stop ]] || continue
+    for name in "${word[@]}"; do
+      for unit in "$@"; do
+        [[ $unit == cuba-check.* || $unit == native-shards.* ]] || continue
+        # shellcheck disable=SC2053 # systemctl reads the name as a pattern too
+        if [[ $unit == $name || $unit == $name.service ||
+          $name == $'\x02'*"${unit%%.*}."* ]]; then
+          printf '%s\n' "${word[*]//$'\x02'/}"
+          return
+        fi
+      done
+    done
+  done < <(simple_commands "$command_text")
+}
+
 before() {
   [[ -d $records ]] || mkdir -m 700 -- "$records" || return
   # Baselines and reports of runs long ended.
   find "$records" -maxdepth 1 -type f -mmin +1440 -delete 2> /dev/null
-  local checkout units edit shard_only reason=''
+  local checkout units edit shard_only reason='' stopped stops=''
   local -a unit_arr
   while IFS=$'\t' read -r checkout units; do
     baseline_key "$checkout" "$units" > /dev/null
@@ -365,13 +393,20 @@ before() {
     read -ra unit_arr <<<"$units"
     shard_only=no
     if is_shard_only_units "${unit_arr[@]}"; then shard_only=yes; fi
+    stopped=$(first_service_stop "${unit_arr[@]}")
+    [[ -z $stopped ]] ||
+      stops+="${stops:+ }\`${stopped:0:120}\` reaches only the service's own processes and leaves the command running in its heavy scope. To end the run, run \`scripts/heavy --stop\` from $checkout, and repeat it if it finds nothing running."
     edit=$(first_edit "$checkout" "$shard_only")
     [[ -n $edit ]] || continue
     reason+="${reason:+ }$units reads $checkout, and \`${edit:0:120}\` is shaped like an edit that may change it."
   done < <(busy)
+  if [[ -n $reason ]]; then
+    reason+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
+    reason+=" Wait for the run, or stop it first with \`scripts/heavy --stop\` from that checkout; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with CUBA_EDIT_DURING_RUN=1 assigned before it (docs/agents/parallel-work.md, \"Detached local checks\")."
+  fi
+  [[ -z $stops ]] ||
+    reason+="${reason:+ }$stops See docs/agents/parallel-work.md, \"Detached local checks\"."
   [[ -n $reason ]] || return
-  reason+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
-  reason+=" Wait for the run, or stop it first; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with CUBA_EDIT_DURING_RUN=1 assigned before it (docs/agents/parallel-work.md, \"Detached local checks\")."
   jq -n --arg r "$reason" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }

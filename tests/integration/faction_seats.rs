@@ -2886,6 +2886,17 @@ fn syndicate_s_seat_plays_bribe_and_the_affected_factions_see_it() {
                 "26July: 1 Guerrilla turns Underground → Active.",
             ],
         ),
+        (
+            [
+                "bribe:remove:havana:directorio-underground",
+                "bribe:flip:havana:directorio-underground",
+            ],
+            Directorio,
+            &[
+                "Directorio: 1 Underground Guerrilla returns to Available Forces.",
+                "Directorio: 1 Guerrilla turns Underground → Active.",
+            ],
+        ),
     ] {
         let mut s = Sitting::new();
         for action in ["pass", "directorio:pass", "government:pass"] {
