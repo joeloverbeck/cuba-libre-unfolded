@@ -30,7 +30,7 @@ EOF
 }
 
 # Foundation 3 ("Before every feature") names these siblings; keep the two in step.
-public_siblings=(arkham-unfolded baseball-highlights-unfolded campaign-unfolded netrunner-unfolded unfolded-tabletop)
+public_siblings=(arkham-unfolded baseball-highlights-unfolded campaign-unfolded netrunner-unfolded poker-unfolded unfolded-tabletop)
 private_siblings=(between-tides-unfolded mudsong)
 all_siblings=("${public_siblings[@]}" "${private_siblings[@]}")
 

@@ -32,6 +32,7 @@ make_sibling() {
     make_sibling unfolded-tabletop lib.rs 'pub fn shared_token() {}' 'Tabletop note' &&
     make_sibling baseball-highlights-unfolded lib.rs 'pub fn baseball_token() {}' 'Baseball note' &&
     make_sibling campaign-unfolded lib.rs 'pub fn campaign_token() {}' 'Campaign note' &&
+    make_sibling poker-unfolded lib.rs 'pub fn poker_token() {}' 'Poker note' &&
     make_sibling between-tides-unfolded tides_only.rs 'pub fn secret_tides_token() {}' 'secret_tides_md'
 } || { echo "inspect-siblings cases: scratch setup failed" >&2; exit 1; }
 
@@ -66,7 +67,7 @@ record() {
   fi
 }
 
-# 1. --no-fetch keeps old origin/main, prints all 4 SHAs, and works from outside the repo CWD.
+# 1. --no-fetch keeps old origin/main, prints SHAs, and works from outside the repo CWD.
 out=$(cd "$tmp" && CUBA_SIBLINGS_ROOT="$siblings" "$tool" --no-fetch 2>&1)
 rc=$?
 if ((rc == 0)) && [[ $out == *"arkham-unfolded: $old_arkham_sha"* && $out == *"mudsong:"* ]]; then
@@ -105,10 +106,11 @@ else
   record "each private sibling's details go only to its own log" 0 "unexpected stdout or private logs"
 fi
 
-if [[ $out == *"baseball-highlights-unfolded:"*"baseball_token"* && $out == *"campaign-unfolded:"*"campaign_token"* ]]; then
-  record "public Baseball and Campaign siblings are searched" 1 ""
+if [[ $out == *"baseball-highlights-unfolded:"*"baseball_token"* && $out == *"campaign-unfolded:"*"campaign_token"* ]] &&
+  [[ $out == *"poker-unfolded:"*"poker_token"* ]]; then
+  record "public Baseball, Campaign and Poker siblings are searched" 1 ""
 else
-  record "public Baseball and Campaign siblings are searched" 0 "missing public sibling hits"
+  record "public Baseball, Campaign and Poker siblings are searched" 0 "missing public sibling hits"
 fi
 
 # 3. --rust restricts matches to *.rs (drops NOTES.md hits in both public stdout and private log).
@@ -198,7 +200,7 @@ else
   record "--all-paths includes vendor/ and docs/principles/" 0 "exit $rc"
 fi
 
-# 10. All four SHAs print before grep output, --max-matches caps lines, and invalid value exits 2.
+# 10. Every sibling's SHA prints before grep output, --max-matches caps lines, and invalid value exits 2.
 {
   printf 'cap_line 1\ncap_line 2\ncap_line 3\ncap_line 4\n' >> "$pusher/NOTES.md" &&
     git_as_cases -C "$pusher" add NOTES.md &&
@@ -207,10 +209,11 @@ fi
 } || { echo "inspect-siblings cases: cap_line setup failed" >&2; exit 1; }
 out=$(CUBA_SIBLINGS_ROOT="$siblings" "$tool" --max-matches 2 --private-dir "$private_dir" 'cap_line' 2>&1)
 rc=$?
-header=$(head -n 7 <<<"$out")
+header=$(head -n 8 <<<"$out")
 if ((rc == 0)) &&
   [[ $header == *"arkham-unfolded: "* && $header == *"netrunner-unfolded: "* && $header == *"unfolded-tabletop: "* && $header == *"mudsong: "* ]] &&
   [[ $header == *"baseball-highlights-unfolded: "* && $header == *"campaign-unfolded: "* && $header == *"between-tides-unfolded: "* ]] &&
+  [[ $header == *"poker-unfolded: "* ]] &&
   [[ $out == *"2 more match(es) omitted"* ]] &&
   [[ $out != *"cap_line 3"* ]]; then
   record "SHAs print first and --max-matches caps per-sibling output" 1 ""
