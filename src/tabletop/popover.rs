@@ -854,7 +854,14 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         choice.label.clone()
                     }
-                } else if profit || fangio_shaded || muscle || bribe {
+                } else if bribe {
+                    // The row's head names the piece; with it the button would not fit.
+                    if choice.action().starts_with(crate::game::bribe::FLIP) {
+                        "Choose to flip".into()
+                    } else {
+                        "Choose to remove".into()
+                    }
+                } else if profit || fangio_shaded || muscle {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {
                     if choice.site.as_ref().is_some_and(|site| site.effect) {
@@ -3196,9 +3203,19 @@ pub(super) fn check_card_fit(card: &Card) -> Vec<String> {
         width: button_max,
         naming: Naming::Emblems,
     };
+    // On the red button 26July keeps its name, since its emblem is red (`emblems::segments`).
+    let names = lettering::Column {
+        naming: Naming::Names,
+        ..button_col
+    };
+    let m26 = Faction::M26.name();
+    let drawn = |column: lettering::Column, words: &str| {
+        column.width_in(lettering::Face::Bold, words, &[false; 4])
+    };
     for row in &card.rows {
         if let Some(btn) = &row.button {
-            let w = button_col.width_in(lettering::Face::Bold, btn, &[false; 4]);
+            let around: f32 = btn.split(m26).map(|part| drawn(button_col, part)).sum();
+            let w = around + btn.matches(m26).count() as f32 * drawn(names, m26);
             if w > button_max + 0.01 {
                 errors.push(format!(
                     "popover button {btn:?} measures {w:.1} > {button_max:.1}"
