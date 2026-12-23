@@ -3,12 +3,29 @@
 //! Construct's Bribe are `card_17_bribe`'s integration tests.
 use super::*;
 use super::{
-    card_17_muscle::{settled, words},
     construct::choose_row,
     faction_seats::GOVERNMENT,
     map_keys::{press, tab_to},
 };
 use cuba_libre_unfolded::save::Session;
+
+/// A panel part's text on one line.
+fn panel_words(view: &Value, name: &str) -> String {
+    choice_part(view, name)["text"]
+        .as_str()
+        .unwrap()
+        .replace('\n', " ")
+}
+
+/// The settled table, with any Edition that opened put away.
+fn past_edition(app: &mut Native) -> Value {
+    let view = app.settled_table();
+    if view["table"]["newspaper"]["open"].is_null() {
+        view
+    } else {
+        app.key("Escape")
+    }
+}
 
 /// After three Passes the human opens Syndicate's one Rally row and places a Guerrilla in
 /// Havana, whose Bribe popover then holds the most rows of the prepared opening. In Bribe
@@ -37,7 +54,7 @@ fn native_card_17_bribe_removes_one_guerrilla_and_activates_another_at_4k() {
     choose_row(&mut app, "syndicate:rally");
     let open = app.settled_table();
     assert!(
-        words(&open, "rally-map-line").ends_with("You may also use Profit, Muscle or Bribe."),
+        panel_words(&open, "rally-map-line").ends_with("You may also use Profit, Muscle or Bribe."),
         "{open}"
     );
     let at = app.revision();
@@ -48,7 +65,7 @@ fn native_card_17_bribe_removes_one_guerrilla_and_activates_another_at_4k() {
     choose_row(&mut app, "bribe");
     let mode = app.settled_table();
     assert_eq!(
-        words(&mode, "bribe-map-line"),
+        panel_words(&mode, "bribe-map-line"),
         "Bribe mode · choose a piece on the map"
     );
     app.capture("choose-a-piece");
@@ -76,7 +93,7 @@ fn native_card_17_bribe_removes_one_guerrilla_and_activates_another_at_4k() {
     };
     assert!(!commit(&one));
     assert!(
-        words(&one, "bribe-unselected").contains("26July has another Guerrilla"),
+        panel_words(&one, "bribe-unselected").contains("26July has another Guerrilla"),
         "{one}"
     );
     app.capture("one-piece");
@@ -102,7 +119,7 @@ fn native_card_17_bribe_removes_one_guerrilla_and_activates_another_at_4k() {
             "Santiago de Cuba: 1 Underground 26July Guerrilla returns to Available",
         ),
     ] {
-        assert_eq!(words(&two, part), text);
+        assert_eq!(panel_words(&two, part), text);
     }
     app.capture("two-pieces");
     // With 2 pieces chosen elsewhere, each of Havana's six rows is refused with its reason
@@ -127,19 +144,19 @@ fn native_card_17_bribe_removes_one_guerrilla_and_activates_another_at_4k() {
     app.decide(&government, "bribe:commit", "refused");
     assert_eq!(app.save_bytes(), before);
     choose_row(&mut app, "bribe:commit");
-    let bribed = settled(&mut app);
+    let bribed = past_edition(&mut app);
     assert_eq!(bribed["observation"]["special_activity"], "Bribe");
     let record = "Bribe in Santiago de Cuba · paid 3 Resources";
-    assert_eq!(words(&bribed, "bribe-record"), record);
+    assert_eq!(panel_words(&bribed, "bribe-record"), record);
     app.capture("committed");
 
     choose_row(&mut app, "paid-rally:finish");
-    let ended = settled(&mut app);
+    let ended = past_edition(&mut app);
     assert_eq!(
         ended["observation"]["eligibility"]["syndicate_box"],
         "OperationWithSpecialActivity"
     );
-    assert_eq!(words(&ended, "bribe-record"), record);
+    assert_eq!(panel_words(&ended, "bribe-record"), record);
     app.capture("settled");
     app.quit();
 }

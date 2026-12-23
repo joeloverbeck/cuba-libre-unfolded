@@ -10,7 +10,7 @@ use super::{
 use cuba_libre_unfolded::save::Session;
 
 /// The text of the panel part `name`, on one line.
-pub(super) fn words(view: &Value, name: &str) -> String {
+fn words(view: &Value, name: &str) -> String {
     choice_part(view, name)["text"]
         .as_str()
         .unwrap()
@@ -18,7 +18,7 @@ pub(super) fn words(view: &Value, name: &str) -> String {
 }
 
 /// The table once any Edition that opened is put away.
-pub(super) fn settled(app: &mut Native) -> Value {
+fn settled(app: &mut Native) -> Value {
     let view = app.settled_table();
     if view["table"]["newspaper"]["open"].is_null() {
         view
