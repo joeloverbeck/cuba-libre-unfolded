@@ -76,13 +76,14 @@ scripts/detached --wait "$check_run" &&
 
 Inspect `scripts/heavy scripts/native --changed-since "$base" --list` beforehand (or check the detached run's `changed since` header right after launch) so an unexpected fan-out—such as a module-level import matching a shared helper—is caught before waiting on the run. Keep the `native-changing verdict:` log for exact review. Run the [wider focused selectors](../../../docs/agents/native-tests.md#evidence-for-exact-review) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks) after the repository check passes.
 
-For a ticket without native work, start the classification as soon as the check is launched, and request review while it runs. The build lock queues the two:
+For a ticket without native work, set `base` to the commit its branch started from, and use the same gate for the classification alone:
 
 ```bash
-scripts/detached scripts/native --changed-since "$base" --list
+scripts/detached --wait "$check_run" &&
+  scripts/detached scripts/native --changed-since "$base" --list
 ```
 
-Record its verdict in the handoff before delivery.
+Once the check has passed, request review while the classification runs, with its verdict marked pending in the handoff. Record the verdict there before delivery. If it reads other than "not native-changing", the ticket has native work: follow the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries).
 
 Require recorded exit 0 with the matching clean candidate and the required selectors. When extending play past the previous build end, include the [worked handoff and seat-state checks](../../../docs/agents/native-selectors.md#card-advances-and-event-decisions). If a repair changes the candidate, rerun those required checks on the replacement commit (including `scripts/native --changed-since REV` through `scripts/detached` for a native ticket) before requesting follow-up review.
 
