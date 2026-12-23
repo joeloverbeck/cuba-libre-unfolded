@@ -17,6 +17,18 @@ use std::os::unix::fs::MetadataExt;
 pub const PASSING_SHARD_CEILING_BYTES: u64 = 100 * 1024 * 1024;
 pub const STEADY_STATE_CEILING_BYTES: u64 = 15 * 1024 * 1024 * 1024;
 const MAX_HANDOFF_SCAN_BYTES: u64 = 2 * 1024 * 1024;
+/// Pictures, models and fonts kept beside handoffs. They cite nothing, and are most of the bytes
+/// there. Any other file is read as text, whatever it holds.
+const ART_EXTENSIONS: [&str; 8] = [
+    "png",
+    "jpg",
+    "gif",
+    "glb",
+    "blend",
+    "ttf",
+    "figcraft",
+    "vectorcraft",
+];
 pub const USAGE_LINE: &str = "cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--branch NAME] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]";
 
 #[derive(Clone)]
@@ -81,7 +93,16 @@ struct HandoffRefs {
     /// Those of them a handoff names, in a path or alone.
     cited_focused_runs: BTreeSet<String>,
     /// Branches cited as `native/<branch>` where no run on disk is named after it.
-    native_branches: BTreeSet<String>,
+    wholly_cited_branches: BTreeSet<String>,
+}
+
+impl HandoffRefs {
+    /// Whether a handoff names this focused run's directory.
+    fn cites_run(&self, run: &Path) -> bool {
+        run.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| self.cited_focused_runs.contains(name))
+    }
 }
 
 struct ShardEntry {
@@ -318,16 +339,21 @@ fn scan_text_for_refs(text: &str, refs: &mut HandoffRefs) {
         }
         offset = i.max(start + 1);
     }
-    // A focused run, wherever its name stands: in a path, alone, or in a longer file name. Its
-    // characters are all branch characters, so one word holds all of it.
-    if let Some(shortest) = refs.focused_runs.iter().map(String::len).min() {
+    // A focused run, wherever its name or its ending stands: in a path, alone, or in a longer
+    // file name. Its characters are all branch characters, so one word holds all of it.
+    if let Some(shortest) = refs
+        .focused_runs
+        .iter()
+        .map(|run| run_ending(run).len())
+        .min()
+    {
         for word in bytes
             .split(|b| !is_branch_char(*b))
             .filter(|word| word.len() >= shortest)
             .filter_map(|word| std::str::from_utf8(word).ok())
         {
             for run in &refs.focused_runs {
-                if word.contains(run.as_str()) {
+                if word.contains(run_ending(run)) {
                     refs.cited_focused_runs.insert(run.clone());
                 }
             }
@@ -343,7 +369,7 @@ fn scan_text_for_refs(text: &str, refs: &mut HandoffRefs) {
         offset = start + branch.len();
         let run = text[offset..].strip_prefix('/').map_or("", leading_name);
         if !branch.is_empty() && !refs.focused_runs.contains(run) {
-            refs.native_branches.insert(branch.to_string());
+            refs.wholly_cited_branches.insert(branch.to_string());
         }
     }
 }
@@ -355,6 +381,20 @@ fn leading_name(text: &str) -> &str {
         .position(|b| !is_branch_char(b))
         .unwrap_or(text.len());
     text[..end].trim_end_matches('.')
+}
+
+/// The `HHMMSS-XXXXXX` that ends a run's name, which handoffs shorten it to, as in
+/// `…-085533-D17ung`; the whole name where it ends otherwise.
+fn run_ending(run: &str) -> &str {
+    let mut parts = run.rsplit('-');
+    match (parts.next(), parts.next()) {
+        (Some(id), Some(time))
+            if id.len() == 6 && time.len() == 6 && time.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            &run[run.len() - "HHMMSS-XXXXXX".len()..]
+        }
+        _ => run,
+    }
 }
 
 /// The names of the run directories under each `native/<branch>`.
@@ -380,6 +420,14 @@ fn child_dirs(dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+fn is_art(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        ART_EXTENSIONS
+            .iter()
+            .any(|art| extension.eq_ignore_ascii_case(art))
+    })
+}
+
 fn scan_handoffs(dir: &Path, refs: &mut HandoffRefs) {
     let Ok(meta) = fs::symlink_metadata(dir) else {
         return;
@@ -402,9 +450,8 @@ fn scan_handoffs(dir: &Path, refs: &mut HandoffRefs) {
             scan_handoffs(&path, refs);
         } else if m.is_file()
             && m.len() <= MAX_HANDOFF_SCAN_BYTES
+            && !is_art(&path)
             && let Ok(bytes) = fs::read(&path)
-            // A file with a NUL byte is binary, such as a capture, and cites nothing.
-            && !bytes.contains(&0)
         {
             let text = String::from_utf8_lossy(&bytes);
             scan_text_for_refs(&text, refs);
@@ -771,7 +818,10 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 };
                 let decision = if pinned {
                     Decision::Keep("pinned by .keep".into())
-                } else if handoff_refs.native_branches.contains(&name) {
+                } else if handoff_refs.wholly_cited_branches.contains(&name)
+                    // A folder pruned by age goes whole, so one cited run keeps all of it.
+                    || by_age && child_dirs(&path).iter().any(|run| handoff_refs.cites_run(run))
+                {
                     Decision::Keep("cited in local/handoffs/".into())
                 } else if name.starts_with("timing-") {
                     if is_older_than(mtime, options.now, options.older_than_days) {
@@ -1001,7 +1051,7 @@ fn focused_run_rows(branch: &Path, display: &str, refs: &HandoffRefs) -> Vec<Act
                 .into_owned();
             let decision = if contains_keep_marker(&path) {
                 Decision::Keep("pinned by .keep".into())
-            } else if refs.cited_focused_runs.contains(&name) {
+            } else if refs.cites_run(&path) {
                 Decision::Keep("cited in local/handoffs/".into())
             } else {
                 Decision::Prune("uncited run of a merged or gone branch".into())

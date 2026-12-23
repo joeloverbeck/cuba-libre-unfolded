@@ -741,6 +741,11 @@ fn a_handoff_that_names_a_focused_run_in_any_form_protects_that_run_alone() {
             "after an equals sign",
             format!("run=/x/native/gone/{CITED}\n"),
         ),
+        (
+            "its ending after an ellipsis",
+            "then `…-140108-qFcjH7`, the Casino test alone".into(),
+        ),
+        ("its ending alone", "and `140108-qFcjH7/one.png`".into()),
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let (native, handoffs, options) = focused_fixture(tmp.path());
@@ -776,6 +781,46 @@ fn a_handoff_that_names_no_existing_run_of_a_cited_branch_protects_all_of_them()
             assert!(run.join("shot.png").exists(), "{note}:\n{text}");
         }
         assert!(!other.exists(), "{note}:\n{text}");
+    }
+}
+
+#[test]
+fn a_cited_run_in_a_folder_pruned_by_age_protects_the_whole_folder() {
+    const CITED: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    const UNCITED: &str = "4e5f6a7b-20261223-140150-IuZAj1";
+    for folder in ["detached", "timing-old"] {
+        for (note, kept) in [
+            (format!("local/verification/native/{folder}/{CITED}"), true),
+            (format!("native/{folder}/{CITED}/shot.png"), true),
+            (format!("Captures of `{CITED}`"), true),
+            ("`…-140108-qFcjH7`".into(), true),
+            (format!("native/{folder}/"), true),
+            ("no run at all".into(), false),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let (native, handoffs, mut options) = focused_fixture(tmp.path());
+            options.older_than_days = 0;
+            options.now = SystemTime::now() + Duration::from_secs(172_800);
+            let runs = [CITED, UNCITED].map(|run| make_focused_run(&native, folder, run));
+            fs::write(handoffs.join("handoff.md"), &note).unwrap();
+            let text = execute_text(&options);
+            for run in runs {
+                assert_eq!(run.exists(), kept, "{folder}, {note}:\n{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_text_log_with_a_nul_byte_still_cites_a_run_and_an_image_does_not() {
+    const RUN: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    for (file, kept) in [("run.log", true), ("notes", true), ("shot.PNG", false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (native, handoffs, options) = focused_fixture(tmp.path());
+        let run = make_focused_run(&native, "gone", RUN);
+        fs::write(handoffs.join(file), format!("\0 native/gone/{RUN}\n")).unwrap();
+        let text = execute_text(&options);
+        assert_eq!(run.exists(), kept, "{file}:\n{text}");
     }
 }
 
