@@ -71,12 +71,14 @@ Show counts and a one-line summary per item. Let the maintainer pick.
 
 2. **Verify the claim.** Before recommending a state or grilling, check that the claim holds up. For a bug, reproduce it from the reporter's steps. For a PR, confirm the diff does what it claims: check it out, run the relevant tests or commands. Report what happened: confirmed (with code path), failed, or insufficient detail (a strong `needs-info` signal). A confirmed verification makes a much stronger agent brief. Keep the output behind each figure you will publish in `local/verification/triage-<number>/` of the main checkout, where a reviewer can read it.
 
+   **Settle rules doubts first.** Where a reading of the game's rules is in doubt, research it before recommending one: official texts, then designers' answers and published discussion, found by web search. BoardGameGeek refuses agents, so give the maintainer direct links in order of importance, with what each should settle, and wait for the text they paste; a search result's summary of a thread settles nothing. The rules text outranks a forum post. In #559 the pasted threads settled several questions in the designers' words.
+
 3. **Recommend.** Tell the maintainer your category and state recommendation with reasoning, plus a brief codebase summary relevant to the request (including whether it's already implemented). Recommend the state this triage moves the issue to: `needs-info`, `ready-for-agent`, `ready-for-human` or `wontfix`. `needs-triage` is the outcome only when the maintainer stops before one of these (step 5). When investigation falsifies the request's premise, recommend grilling it into a re-scoped request. Wait for direction.
 
 4. **Grill (if needed).** If the request needs fleshing out, call the Skill tool twice, for "grilling" and "domain-modeling", and grill it into shape a round of questions at a time, sharpening domain terms and updating `GLOSSARY.md`/ADRs inline as decisions land.
 
 5. **Apply the outcome:**
-   - `ready-for-agent`: post an agent brief comment ([AGENT-BRIEF.md](AGENT-BRIEF.md)).
+   - `ready-for-agent`: post an agent brief comment ([AGENT-BRIEF.md](AGENT-BRIEF.md)). Then tell the maintainer that the brief carries what the work needs, and suggest starting it in a fresh session (`/clear`). #559's implementation began with 268,000 tokens of triage in context, and was compacted within three minutes, while it was still reading the code.
    - `ready-for-human`: same structure as an agent brief, but note why it can't be delegated (judgment calls, external access, design decisions, manual testing).
    - `needs-info`: post triage notes (template below).
    - For `wontfix`, close the issue, with the comment depending on *why*:

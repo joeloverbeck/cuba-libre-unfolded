@@ -60,6 +60,11 @@ When implementation adds a Cargo dependency or a general mechanism beyond activa
 
 Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-issues) in the commit that starts candidate verification. Before committing a candidate or review-fix delta that edits Rust code (`src/`, `tests/`, or `tools/src/`), run `scripts/heavy cargo clippy --locked --all-targets -- -D warnings` (plus `--features tabletop`, `--features occupancy-review`, or `-p cuba-dev` matching the touched targets, as `scripts/check` does) so lint failures are caught before freezing commits or delta patches.
 
+For a native ticket, two more reads belong before that commit, since each finding changes the candidate and restarts its check:
+
+- **Every new or changed capture** of the development probes, whole and then cropped where the view is scaled down. #559 stopped two checks for display defects on screens it had captured before the first one started.
+- **The native selection:** `scripts/heavy scripts/native --changed-since "$base" --list`, with `base` set to the ticket's base. It reads uncommitted changes. A fan-out comes from a change that many regressions reach by name, such as a module-level import matching a shared helper. #559 made two private helpers of one native test visible and selected 178 regressions; with helpers of its own, 3.
+
 Run the [affected integration selectors before Vulkan](../../../docs/agents/native-tests.md#before-vulkan). When the first native probe runs a regression, use the [single-selector procedure](../../../docs/agents/native-tests.md#evidence-for-exact-review). For a playable extension, use the probe to ground the existing route inventory before committing the first candidate for broader checks.
 
 For a native rules ticket with unchanged launcher, harness and assets, commit the local candidate after the affected integration selectors and any early probe pass. Gather native evidence for review on that commit. For other native tickets, the usual order is to commit after the focused development probes pass. Keep dirty runs available for diagnosis.
@@ -74,7 +79,7 @@ scripts/detached --wait "$check_run" &&
     --setenv="WGPU_BACKEND=${WGPU_BACKEND:-vulkan}" scripts/native --changed-since "$base"
 ```
 
-Inspect `scripts/heavy scripts/native --changed-since "$base" --list` beforehand (or check the detached run's `changed since` header right after launch) so an unexpected fan-out—such as a module-level import matching a shared helper—is caught before waiting on the run. Keep the `native-changing verdict:` log for exact review. Run the [wider focused selectors](../../../docs/agents/native-tests.md#evidence-for-exact-review) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks) after the repository check passes.
+Keep the `native-changing verdict:` log for exact review. Run the [wider focused selectors](../../../docs/agents/native-tests.md#evidence-for-exact-review) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks) after the repository check passes.
 
 For a ticket without native work, set `base` to the work's base (`git merge-base HEAD origin/main`, or the integration branch the ticket started from), and use the same gate for the classification alone:
 
