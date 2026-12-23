@@ -135,6 +135,9 @@ pub struct State {
     pub removal: Option<Removal>,
     pub transfer: Option<Transfer>,
     pub transfer_terms: Vec<TransferTerms>,
+    /// The Cash owner Syndicate's Finish on card 17 asks now (R 4.5.2; local policy).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cash_ask: Option<Faction>,
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
@@ -383,6 +386,13 @@ impl Decision {
                 "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
+            Stands::Open if yours && seen.cash_ask.is_some() => {
+                "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (R 4.5.2)."
+                    .to_owned()
+            }
+            Stands::Open if seen.cash_ask.is_some() => format!(
+                "Syndicate has finished. {decider} transfers its Cash or keeps it before card 17 settles (R 4.5.2)."
+            ),
             Stands::Open if yours && construct_launder_pending => {
                 "Construct's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
                     .to_owned()
@@ -494,6 +504,7 @@ impl State {
             removal: seen.removal.clone(),
             transfer: seen.transfer.clone(),
             transfer_terms: seen.transfer_terms.clone(),
+            cash_ask: seen.cash_ask,
             construct_launder_pending: seen.construct_launder_pending,
             resources: seen.resources,
             standings: seen.standings.clone(),

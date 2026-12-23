@@ -1277,8 +1277,9 @@ impl Game {
             )
         } else {
             format!(
-                "Finish Rally and adjust Eligibility. {name} becomes Ineligible (R 2.3.7).{}",
-                self.card_17_rally_box_note()
+                "Finish Rally and adjust Eligibility. {name} becomes Ineligible (R 2.3.7).{}{}",
+                self.card_17_rally_box_note(),
+                self.cash_ask_note()
             )
         };
         let owes = rally.resolutions.is_empty();

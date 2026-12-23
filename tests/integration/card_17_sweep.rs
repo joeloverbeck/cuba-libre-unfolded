@@ -561,7 +561,7 @@ fn format_40_save_is_refused_preserving_save_and_previous() {
         Ok(_) => panic!("Format 40 save must be refused"),
     };
     assert!(
-        err.contains("in format 40; this build reads format 48"),
+        err.contains("in format 40; this build reads format 49"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

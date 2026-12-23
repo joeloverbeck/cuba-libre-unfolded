@@ -140,6 +140,10 @@ impl Reports {
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
         });
+        moment.cash_transfer = self
+            .moments
+            .last()
+            .and_then(|before| crate::game::transferred_cash(&before.spaces, action));
         self.moments.push(moment);
     }
 
@@ -229,6 +233,10 @@ struct Moment {
     withdrawn_rally_request: bool,
     /// Where the Cash of a holder this decision returned went (R 4.5.2).
     returned_cash: Option<crate::ReturnedCash>,
+    /// The Cash transfer this decision made on card 17 (R 4.5.2).
+    cash_transfer: Option<crate::CashTransfer>,
+    /// The Cash owner Syndicate's Finish asks now.
+    cash_ask: Option<Faction>,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.
     kidnap_space: Option<String>,
@@ -297,6 +305,8 @@ impl Moment {
             transfer: seen.transfer.clone(),
             withdrawn_rally_request: false,
             returned_cash: None,
+            cash_transfer: None,
+            cash_ask: seen.cash_ask,
             removal: seen.removal.clone(),
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
@@ -604,6 +614,11 @@ enum Item {
         plan: ConstructPlan,
         effects: CasinoEffects,
     },
+    /// A Cash owner's transfer on card 17: the space, both pieces and the Cash (R 4.5.2).
+    CashTransfer {
+        space: String,
+        transfer: crate::CashTransfer,
+    },
     /// Profit's committed result: the spaces it acted in, each Cash placed with its
     /// holder and owner or each Casino closed and Cash removed, the Cash Available and
     /// Syndicate's Resources before and after (R 4.5.1–4.5.2).
@@ -766,7 +781,10 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     let told = !items.is_empty() || complete || (!continues && action != Action::Undecided);
     let again = continues && first.action_of(faction) == action;
     let first_eligible = first.eligibility.first == faction;
-    let summary = words::summary(faction, &items);
+    let summary = match last.cash_ask {
+        Some(owner) => Some(words::cash_ask(faction, owner)),
+        None => words::summary(faction, &items),
+    };
     told.then(|| Report {
         faction,
         action,
@@ -1225,6 +1243,12 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             resources: balance(before, after, Faction::Syndicate),
         });
     }
+    if let Some(transfer) = &after.cash_transfer {
+        items.push(Item::CashTransfer {
+            space: name(&transfer.from.space),
+            transfer: transfer.clone(),
+        });
+    }
     if before.muscle.is_none()
         && let Some(muscle) = &after.muscle
         && let (Some(destination), Some(kind)) = (&muscle.destination, muscle.kind)
@@ -1577,6 +1601,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::ManagedCasinos { space, .. }
             | Item::PlacedManifesto { space, .. }
             | Item::FangioShift { space, .. }
+            | Item::CashTransfer { space, .. }
             | Item::Rally { space, .. } => vec![space],
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),

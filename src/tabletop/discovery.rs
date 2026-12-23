@@ -465,7 +465,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
             }
             if execution::decision_panel(view) && choice::uses_briefing_tag(view) {
-                for (option, _) in choice::panel_rows(view) {
+                for (option, _) in choice::panel_rows(view, &Interface::default()) {
                     if let Some(content) = briefing::content(view, option.action()) {
                         for part in [content.title.as_str(), content.rules.as_str()]
                             .into_iter()
@@ -631,7 +631,14 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     batch.subtitle_notes += 1;
                 }
                 let panel_text = choice::panel_lines(&view);
-                let rows: Vec<_> = choice::panel_rows(&view).collect();
+                let rows: Vec<_> = choice::panel_rows(&view, &Interface::default()).collect();
+                let dropped = choice::options_without_a_row(&view);
+                if !dropped.is_empty() {
+                    batch.violations.push(format!(
+                        "{start} (card {}, owner {:?}, op {:?}): the panel has no row for {dropped:?}",
+                        view.current_card, view.owner, view.operation
+                    ));
+                }
                 let first_below = panel_text
                     .lines
                     .iter()

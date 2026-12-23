@@ -254,7 +254,16 @@ Syndicate acts last on card 17, so its Construct always settles the card ([#525]
 - **2nd Eligible after the 1st Eligible's Event:** **Construct · Operation**, recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-after-an-event)).
 - **2nd Eligible after the 1st Eligible's Operation**, such as 26July's Terror or Government's Assault: **Construct · Limited Operation**, even when Government Passed in between. Pay for exactly one space, without Profit, Muscle or Bribe (R 2.3.5); Finish waits for it. **Back to the action choice** is offered until the first paid space or Casino management; a Resource transfer does not close it and stays. It returns to Syndicate's action choice, either Event text included after Terror with Kidnap ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)). After Government's Havana Assault closes its Casino, Limited Construct can reopen it for 5.
 
-At the prepared opening, Place Cash reaches Havana alone, the one open Casino with a Guerrilla or cube beside it. Once Profit places Cash, **Transfer Cash** is listed for inspection; the Cash stays with its holder when the card settles. No Launder decision appears on card 17. In the action choice Syndicate's Profit, Muscle and Bribe say to choose Rally or Construct first.
+At the prepared opening, Place Cash reaches Havana alone, the one open Casino with a Guerrilla or cube beside it. Once Profit places Cash, its owner may [transfer it](#transferring-cash-on-alberto-bayo). No Launder decision appears on card 17. In the action choice Syndicate's Profit, Muscle and Bribe say to choose Rally or Construct first.
+
+## Transferring Cash on Alberto Bayo
+
+The faction whose piece holds Cash owns it, and from Profit's commit until card 17 settles it may move that Cash to another Guerrilla or cube in the same space, of any faction (R 4.5.2, [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560), [local policy](local-rule-policies.md#voluntary-cash-transfers)). The receiving piece's faction then owns it and cannot refuse it. It costs nothing, and the decision that was open stays open.
+
+- **While Syndicate decides:** the panel lists a row for each transfer of every faction you play, such as **Transfer Government's Cash in Havana to Directorio Guerrilla · Underground**, even while an agent plays Syndicate. Click it, or reach it with Tab and press Enter; the briefing says which piece gives, which receives and who owns the Cash afterwards. **Transfer the Cash** commits it. While your own Resource transfer window is open, cancel it or set it aside first.
+- **When Syndicate finishes:** each other faction that could transfer Cash is asked once, before the card settles. Choose one of its transfers or **Keep the Cash**. A faction that receives the Cash then is asked next, unless it has been asked already.
+
+An agent's faction sees and makes its own transfers in its session, and is woken when it is asked.
 
 ## Syndicate's Muscle on Alberto Bayo
 

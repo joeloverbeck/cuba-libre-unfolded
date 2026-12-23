@@ -129,7 +129,7 @@ fn record(view: &Observation) -> Value {
 
     let mut briefings = Map::new();
     if execution::decision_panel(view) && choice::uses_briefing_tag(view) {
-        for (option, _) in choice::panel_rows(view) {
+        for (option, _) in choice::panel_rows(view, &Interface::default()) {
             let action = option.action();
             if let Some(b) = briefing::content(view, action) {
                 insert(&mut briefings, action, to_value(b));

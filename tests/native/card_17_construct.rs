@@ -52,9 +52,10 @@ fn casinos(view: &Value, space: &str) -> (u64, u64) {
 /// Card 17's Construct (#525) in two roles, chosen on the map at 3840 × 2160:
 /// - 1st Eligible after 26July, Directorio and Government Pass, Syndicate takes
 ///   Construct and uses Profit: it pays Havana (15 → 10), Profit mode marks Havana alone,
-///   Cash goes under a Government Police cube, Transfer Cash is listed for inspection,
-///   a restart resumes the commit, and Finish settles the card with Operation +
-///   Special Activity and no Launder. A held Government client is refused.
+///   Cash goes under a Government Police cube, which Government may then transfer, a
+///   restart resumes the commit, and Finish settles the card, once Government keeps the
+///   Cash, with Operation + Special Activity and no Launder. A held Government client is
+///   refused.
 /// - After Government's Havana Assault closes the Casino, Syndicate's Limited Construct
 ///   reopens it (15 → 10), offers no second space and settles the card.
 #[test]
@@ -135,7 +136,8 @@ fn native_card_17_construct_with_profit_and_limited_construct_settle_at_4k() {
         placed = app.key("Escape");
     }
     assert_eq!(placed["observation"]["cash_available"], 3);
-    assert!(offers(&placed, "cash-transfer"), "Transfer Cash is listed");
+    let to_troops = "cash-transfer:havana:government:police:1:to:government:troops";
+    assert!(offers(&placed, to_troops), "Government may transfer it");
     app.capture("profit-placed");
 
     let placed_bytes = app.save_bytes();
@@ -149,6 +151,9 @@ fn native_card_17_construct_with_profit_and_limited_construct_settle_at_4k() {
     app.activate("option:end-construct", revision);
     app.capture("finish-briefing");
     app.choose("end-construct");
+    // Government, which holds the Cash, is asked before the card settles (#560).
+    assert_eq!(app.settled_table()["observation"]["cash_ask"], "Government");
+    choose_row(&mut app, "keep-cash");
     let mut settled = app.settled_table();
     if !settled["table"]["newspaper"]["open"].is_null() {
         settled = app.key("Escape");

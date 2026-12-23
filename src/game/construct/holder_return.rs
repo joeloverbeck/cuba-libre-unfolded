@@ -101,7 +101,7 @@ fn free(space: &Space, group: &Group) -> u8 {
 }
 
 /// `space` once `n` pieces of `group` and the holder at `holder` have left it.
-fn without(space: &Space, group: &Group, n: u8, holder: usize) -> Space {
+pub(in crate::game) fn without(space: &Space, group: &Group, n: u8, holder: usize) -> Space {
     let mut after = space.clone();
     after.cash.remove(holder);
     for piece in &mut after.pieces {
@@ -451,9 +451,10 @@ impl Game {
         notes
     }
 
-    /// A voluntary Cash transfer, for inspection only, while any Cash is held.
+    /// A voluntary Cash transfer, for inspection only, while any Cash is held. Card 17
+    /// offers its owners' transfers instead (`Game::cash_transfer_choices`).
     pub(in crate::game) fn voluntary_cash_transfer_choice(&self) -> Option<Choice> {
-        (self.cash_available() < CASH_MARKERS).then(|| {
+        (self.current_card != 17 && self.cash_available() < CASH_MARKERS).then(|| {
             self.offer(
                 VOLUNTARY,
                 "Transfer Cash",

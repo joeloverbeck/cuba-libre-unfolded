@@ -170,6 +170,7 @@ impl Game {
             return self.profit_commit_items();
         }
         let mut items = self.preview_items(after, action, preview);
+        items.extend(self.cash_transfer_items(after, action));
         items.extend(self.garrison_commit_items(action));
         items.extend(self.sweep_commit_items(action));
         if self.assassination().is_none()

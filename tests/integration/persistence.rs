@@ -976,7 +976,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "48", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "49", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1019,7 +1019,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "48",
+        saved["identity"]["format"], "49",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1059,6 +1059,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
             "assault",
             "attack",
             "available",
+            "cash_ask",
             "construct",
             "current_card",
             "directorio_terror",
@@ -1465,7 +1466,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "48",
+        saved["identity"]["format"], "49",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1482,7 +1483,7 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game.rs::EventProgress #[serde(deny_unknown_fields)] = ChooseRallyBeneficiary | Complete(EventOutcome) | ExecuteShaded | Rally(Rally)",
         "src/game.rs::Faction = Directorio | Government | M26 | Syndicate",
         "src/game.rs::Flip #[serde(deny_unknown_fields)] { count: u8, faction: Faction, from: State, kind: Kind, space: String, to: State }",
-        r#"src/game.rs::Game #[serde(deny_unknown_fields)] { action: ActionChoice, #[serde(deserialize_with = "Option::deserialize")] activity_after: Option < government_activity :: OperationProgress >, #[serde(deserialize_with = "Option::deserialize")] air_strike: Option < air_strike :: AirStrike >, alliance: UsAlliance, #[serde(deserialize_with = "Option::deserialize")] assault: Option < assault :: Assault >, #[serde(deserialize_with = "Option::deserialize")] attack: Option < Attack >, available: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] construct: Option < construct :: Construct >, current_card: u8, #[serde(deserialize_with = "Option::deserialize")] directorio_terror: Option < directorio_terror :: DirectorioTerror >, draw_deck: Vec < u8 >, effect: bool, #[serde(deserialize_with = "Option::deserialize")] event: Option < EventProgress >, #[serde(deserialize_with = "Option::deserialize")] event_executor: Option < Faction >, #[serde(deserialize_with = "Option::deserialize")] fangio: Option < Fangio >, #[serde(deserialize_with = "Option::deserialize")] fangio_shaded: Option < FangioShaded >, #[serde(deserialize_with = "Option::deserialize")] finished_operation: Option < government_activity :: FinishedOperation >, #[serde(deserialize_with = "Option::deserialize")] garrison: Option < garrison :: Garrison >, #[serde(deserialize_with = "Option::deserialize")] infiltrate: Option < infiltrate :: Infiltrate >, #[serde(deserialize_with = "Option::deserialize")] kidnap: Option < Kidnap >, kidnap_open: bool, m26_action_ended: bool, #[serde(deserialize_with = "Option::deserialize")] manifesto: Option < Manifesto >, #[serde(deserialize_with = "Option::deserialize")] march: Option < March >, #[serde(deserialize_with = "Option::deserialize")] paid_rally: Option < PaidRally >, random: u64, #[serde(deserialize_with = "Option::deserialize")] removal: Option < Removal >, #[serde(deserialize_with = "Option::deserialize")] reprisal: Option < reprisal :: Reprisal >, resources: [u8 ; 4], revision: u64, sequence: Sequence, spaces: Vec < Space >, #[serde(deserialize_with = "Option::deserialize")] subvert: Option < subvert :: Subvert >, #[serde(deserialize_with = "Option::deserialize")] sweep: Option < sweep :: Sweep >, terror_resolved: Vec < String >, #[serde(deserialize_with = "Option::deserialize")] the_twelve: Option < TheTwelve >, #[serde(deserialize_with = "Option::deserialize")] train: Option < train :: Train >, #[serde(deserialize_with = "Option::deserialize")] transfer: Option < Transfer >, #[serde(deserialize_with = "Option::deserialize")] transport: Option < transport :: Transport > }"#,
+        r#"src/game.rs::Game #[serde(deny_unknown_fields)] { action: ActionChoice, #[serde(deserialize_with = "Option::deserialize")] activity_after: Option < government_activity :: OperationProgress >, #[serde(deserialize_with = "Option::deserialize")] air_strike: Option < air_strike :: AirStrike >, alliance: UsAlliance, #[serde(deserialize_with = "Option::deserialize")] assault: Option < assault :: Assault >, #[serde(deserialize_with = "Option::deserialize")] attack: Option < Attack >, available: Vec < Group >, #[serde(deserialize_with = "Option::deserialize")] cash_ask: Option < cash_transfer :: CashAsk >, #[serde(deserialize_with = "Option::deserialize")] construct: Option < construct :: Construct >, current_card: u8, #[serde(deserialize_with = "Option::deserialize")] directorio_terror: Option < directorio_terror :: DirectorioTerror >, draw_deck: Vec < u8 >, effect: bool, #[serde(deserialize_with = "Option::deserialize")] event: Option < EventProgress >, #[serde(deserialize_with = "Option::deserialize")] event_executor: Option < Faction >, #[serde(deserialize_with = "Option::deserialize")] fangio: Option < Fangio >, #[serde(deserialize_with = "Option::deserialize")] fangio_shaded: Option < FangioShaded >, #[serde(deserialize_with = "Option::deserialize")] finished_operation: Option < government_activity :: FinishedOperation >, #[serde(deserialize_with = "Option::deserialize")] garrison: Option < garrison :: Garrison >, #[serde(deserialize_with = "Option::deserialize")] infiltrate: Option < infiltrate :: Infiltrate >, #[serde(deserialize_with = "Option::deserialize")] kidnap: Option < Kidnap >, kidnap_open: bool, m26_action_ended: bool, #[serde(deserialize_with = "Option::deserialize")] manifesto: Option < Manifesto >, #[serde(deserialize_with = "Option::deserialize")] march: Option < March >, #[serde(deserialize_with = "Option::deserialize")] paid_rally: Option < PaidRally >, random: u64, #[serde(deserialize_with = "Option::deserialize")] removal: Option < Removal >, #[serde(deserialize_with = "Option::deserialize")] reprisal: Option < reprisal :: Reprisal >, resources: [u8 ; 4], revision: u64, sequence: Sequence, spaces: Vec < Space >, #[serde(deserialize_with = "Option::deserialize")] subvert: Option < subvert :: Subvert >, #[serde(deserialize_with = "Option::deserialize")] sweep: Option < sweep :: Sweep >, terror_resolved: Vec < String >, #[serde(deserialize_with = "Option::deserialize")] the_twelve: Option < TheTwelve >, #[serde(deserialize_with = "Option::deserialize")] train: Option < train :: Train >, #[serde(deserialize_with = "Option::deserialize")] transfer: Option < Transfer >, #[serde(deserialize_with = "Option::deserialize")] transport: Option < transport :: Transport > }"#,
         "src/game.rs::Group #[serde(deny_unknown_fields)] { count: u8, faction: Faction, kind: Kind, state: State }",
         "src/game.rs::Kidnap #[serde(deny_unknown_fields)] { die: u8, government_before: u8, m26_before: u8, proceeds: u8, random_before: u64, revision: u64 }",
         "src/game.rs::Kind = Base | Casino | Guerrilla | Police | Troops",
@@ -1506,6 +1507,7 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game/bribe.rs::BribeState = Committed(Bribe) | SelectingPieces(Bribe) | SelectingSpace",
         "src/game/bribe.rs::BribedPieces #[serde(deny_unknown_fields)] { count: u8, effect: BribeEffect, faction: Faction, kind: Kind, state: State }",
         "src/game/cards.rs::EventText = Shaded | Unshaded",
+        "src/game/cash_transfer.rs::CashAsk #[serde(deny_unknown_fields)] { asked: Vec < Faction > }",
         "src/game/construct.rs::Construct #[serde(deny_unknown_fields)] { #[serde(deserialize_with = \"Option::deserialize\")] activity: Option < SyndicateActivity >, launder_pending: bool, paid: Vec < ConstructResolution >, side_effect_committed: bool }",
         "src/game/construct.rs::ConstructPlan = Open | Place",
         "src/game/construct.rs::ConstructResolution #[serde(deny_unknown_fields)] { paid: u8, plan: ConstructPlan, space: String }",

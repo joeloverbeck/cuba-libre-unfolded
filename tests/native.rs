@@ -25,6 +25,8 @@ mod card_17_air_strike;
 mod card_17_attack;
 #[path = "native/card_17_bribe.rs"]
 mod card_17_bribe;
+#[path = "native/card_17_cash_transfer.rs"]
+mod card_17_cash_transfer;
 #[path = "native/card_17_construct.rs"]
 mod card_17_construct;
 #[path = "native/card_17_directorio_rally.rs"]

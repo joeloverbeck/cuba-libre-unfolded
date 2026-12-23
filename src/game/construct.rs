@@ -7,7 +7,7 @@ mod profit;
 
 pub(in crate::game) use holder_return::{
     CASH_MOVES, CHOOSE_DESTINATION, cash_words, destinations as cash_destinations,
-    destinations_after_return, no_own_holder_left,
+    destinations_after_return, no_own_holder_left, without,
 };
 pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{
@@ -16,7 +16,9 @@ pub(crate) use holder_return::{
 };
 #[cfg(feature = "tabletop")]
 pub(super) use profit::USE as PROFIT_USE;
-pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, open_casino};
+pub(super) use profit::{
+    COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, holder_kind, open_casino,
+};
 pub use profit::{
     CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
     ProfitView, Selection,
@@ -185,7 +187,7 @@ impl Game {
 
     /// Records Syndicate's finished Construct in its Sequence of Play box, naming
     /// the Special Activity that accompanied the Operation (R 2.3.4, 4.1).
-    fn record_construct(&mut self) {
+    pub(super) fn record_construct(&mut self) {
         let kind = match self.construct_box() {
             SequenceBox::OperationWithSpecialActivity => {
                 CardActionKind::OperationWithSpecialActivity {
@@ -649,7 +651,7 @@ impl Game {
         let record = self.construct_box().record_words();
         let launder_opportunity = self.construct_launder_opportunity();
         let activity = self.syndicate_activity_committed();
-        let explanation = match (limited, paid.last()) {
+        let mut explanation = match (limited, paid.last()) {
             (false, None) if let Some(activity) = activity => format!(
                 "{} needs Construct in at least one space: pay for a space on the map first (R 4.1). {}",
                 activity.name(),
@@ -704,6 +706,9 @@ impl Game {
         // Every Construct owes a paid space: a Limited one its one space (R 2.3.5), an
         // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), with a Special Activity too.
         let owes = paid.is_empty();
+        if !owes {
+            explanation.push_str(&self.cash_ask_note());
+        }
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
         });
@@ -821,7 +826,7 @@ impl Game {
                     .filter(|op| op.launder_pending)
                     .ok_or("Construct Launder is not pending.")?;
                 construct.launder_pending = false;
-                self.record_construct();
+                self.record_or_ask_cash_owner();
                 self.transfer = None;
             }
             _ if self.construct_launder_pending() => {
@@ -860,7 +865,7 @@ impl Game {
                         .expect("Construct is open")
                         .launder_pending = true;
                 } else {
-                    self.record_construct();
+                    self.record_or_ask_cash_owner();
                 }
                 self.transfer = None;
             }

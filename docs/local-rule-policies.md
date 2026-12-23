@@ -135,9 +135,23 @@ On 2026-12-10 the owner also decided that Operations that are not Limited follow
 
 **Rules:** R 4.5.2: "The owner may transfer the Cash to another Guerrilla or cube in the same space at any time (even as the Guerrilla is removed or replaced and including to another Faction's piece)", and "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." R 1.5.1 limits the timing of Resource transfers only.
 
-**Official reading:** a Cash owner may move its Cash to another Guerrilla or cube in the same space, of any faction, at any time, including during another faction's action. The readings recorded on [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) (RulesPal's Cuba Libre FAQ and BGG threads 1041922 and 2253585) agree; no designer ruling or errata was found in them or in the pinned rules.
+**This build's reading:** a Cash owner may move its Cash to another Guerrilla or cube in the same space, of any faction, at any time, including during another faction's action. The readings recorded on [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) (RulesPal's Cuba Libre FAQ and BGG threads 1041922 and 2253585) say the same. One published reading differs: Oerjan Ariander, not a designer, wrote on [19 July 2016](https://boardgamegeek.com/thread/1050185/article/23228802#23228802) that "with the reprint rules, you can only do so when either the giving or the receiving Faction is executing an OP, SA or Event", of both Cash and Resources. No designer answered it, and no errata settles it. The printed R 1.5.1 puts that limit on "Resources only", which this build follows.
 
-**Policy:** this build offers a standalone voluntary Cash transfer for inspection only. While any Cash is held on the board, **Transfer Cash** (`cash-transfer`) is listed and refused on Construct's action list and piece management (card 20), at *Fangio*'s opening decision, during Government's execution of either *Fangio* Event text and its voluntary removal (card 21), and at Directorio's card 21 handoff, paid Rally (including removal mode and pending Base-exchange Cash destination steps) and pending Launder decision, citing R 1.5.1, R 4.5.2 and this entry; faction-seat views expose the same refused offer to both the deciding seat and every Cash-owning seat.
+**Policy:** card 17 plays the transfer ([#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560)); cards 20 to 22 list it for inspection only. On card 17:
+
+1. **At any time.** From Profit's commit until the card settles, each faction holding Cash may transfer it at every decision, whichever faction decides, as often as it likes. Government and Directorio may pass Cash to each other during Syndicate's turn, which Ariander's reading would bar.
+2. **The owner alone decides.** The faction whose piece receives the Cash is told and cannot refuse it. The rules do not say whether it could, so this is a reading. Volko Ruhnke, a designer, [answered in September 2013](https://boardgamegeek.com/thread/1043410/cash-money) that an owner may hand Cash to any faction in the space ("yes (cop could hand it off)"); that post concerns a removed holder and an earlier printing, and nobody asked him about refusing.
+3. **Asked once at Finish.** "At any time" gives no moment at which an owner has declined. When Syndicate finishes, each other faction whose Cash could be transferred is asked once, in turn, to transfer it or keep it, and then the card settles. Syndicate is not asked: it could transfer before finishing.
+
+A transfer to a piece like the holder (from one Police cube to another) would change nothing and is not offered. Cash with no other Guerrilla or cube in its space is refused with that reason.
+
+**Examined on card 17 (`EVID-9`):** decision 3 narrows "at any time" to the card's decisions and one question. The library and integration tests play the twelve transfers between Havana's four groups, transfers at every pending decision of Construct and Rally (payment, Profit, piece management, a Resource request and its giver's answer), and Finish after three Passes and after each text of 26July's Event (`tests/integration/card_17_cash_transfer.rs`).
+
+In every explored card-17 position the supported transfers are exactly the holder's to each other group in its space, and none gives 26July Cash, puts two Cash in one space or offers a transfer outside Havana (`card_17_cash_transfer::every_explored_position_offers_exactly_the_owner_s_transfers`). La Habana's Cash, which that graph does not reach, has no piece to go to on the played Rally route (`cash_without_another_guerrilla_or_cube_beside_it_stays`).
+
+The graph prunes branches other modules cover, so positions only those branches reach are unproven. Cash carried on to card 18 stops at its opening ([#545](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/545)) and was not examined further.
+
+**On cards 20 to 22** this build offers a standalone voluntary Cash transfer for inspection only. While any Cash is held on the board, **Transfer Cash** (`cash-transfer`) is listed and refused on Construct's action list and piece management (card 20), at *Fangio*'s opening decision, during Government's execution of either *Fangio* Event text and its voluntary removal (card 21), and at Directorio's card 21 handoff, paid Rally (including removal mode and pending Base-exchange Cash destination steps) and pending Launder decision, citing R 1.5.1, R 4.5.2 and this entry; faction-seat views expose the same refused offer to both the deciding seat and every Cash-owning seat.
 
 A removed or replaced holder's Cash is played in full and is not narrowed: any executing faction returning its own piece holding Cash (Syndicate returning a Guerrilla during Construct on card 20, Government returning a Troop or Police cube during *Fangio* on card 21, or Directorio removing or exchanging Cash-holding Guerrillas for a Base during Rally on card 21) names its destination — any other Guerrilla or cube in the space of any faction, or Available (R 4.5.2), preserving stacked Cash accounting, and flipping Cash-holding Guerrillas Underground carries every Cash marker with them.
 
@@ -223,7 +237,11 @@ laundering**):
   conditional funding examined then was removed by #530); those occurrences remain
   unproven under `EVID-9`.
 
-**Decided:** the owner selected spec #343, which decides this for the build, kept it
+**Decided:** the owner decided card 17's play on 2026-12-23 when approving
+[#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463),
+and pasted the forum threads quoted above. Recheck it if a designer rules on when Cash may
+be transferred voluntarily under the reprint, or on refusing Cash. For the later cards the
+owner selected spec #343, which decides this for the build, kept it
 in the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652)
 on a removed holder's Cash ([#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)),
 selected spec [#398](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/398)
@@ -242,6 +260,16 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other ten come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
 
 #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all thirteen as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
+
+### Transfers between one player's factions
+
+**Rules:** R 1.5: "Players may not voluntarily transfer (1.5.1) anything between their own Factions (including Cash, 4.5.2)."
+
+**Policy:** each faction counts as its own player. This build does not refuse a transfer of Resources, or on card 17 of Cash, between two factions the same person plays. The rules authority does not know who holds a seat, and a seat may change hands during a match, so it cannot tell one player's factions from two players'. A person who plays several factions keeps R 1.5 themselves.
+
+**Narrowing and scope (`EVID-9`):** this policy refuses nothing: it allows more than the rule does, for every Resource transfer this build plays and for card 17's Cash. Examined: Government's Cash given to Directorio and given back in one match, with nothing asked about who plays either (`card_17_cash_transfer::a_new_owner_is_asked_in_turn_and_nobody_twice`), and Resources between Syndicate and Government during Construct (`card_17_seats::syndicate_s_construct_wakes_government_for_the_transfer_reply`). Transfers between other pairs were not rechecked for this entry.
+
+**Decided:** the owner, on 2026-12-23, when approving [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463).
 
 ### Going back from Terror
 

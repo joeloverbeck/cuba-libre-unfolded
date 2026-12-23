@@ -148,6 +148,10 @@ _Avoid_: Cash
 A marker carried by a cube or Guerrilla, with specific transfer and use rules. Possessing Cash is distinct from having Resources available to pay a cost. The faction of the piece holding it owns it (R 4.5.2); four markers exist, and those on no piece are Cash Available.
 _Avoid_: Resources, spendable balance, supply (for Cash Available)
 
+**Cash transfer**:
+The owner's voluntary move of its Cash to another Guerrilla or cube in the same space, of any faction, whose faction then owns it (R 4.5.2). It moves no Resources and no piece.
+_Avoid_: Resource transfer, giving Cash away, laundering
+
 **Cash holder**:
 The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order: "holder 1", "holder 2" in seat ids, while player-facing text names the first plainly and a later one by its ordinal ("the 2nd Guerrilla holding Cash", "the 2nd Underground holder's Cash"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2). Reprisal's relocation instead names a holder by the Cash it holds (`cash:<n>`), since holders of equal Cash moved away leave the same position.
 _Avoid_: carrier, Cash piece

@@ -366,6 +366,7 @@ const TOLD: &[&str] = &[
     "cards",
     "carried_cash",
     "cash",
+    "cash_ask",
     "cash_available",
     "cash_moves",
     "choice",
@@ -1363,8 +1364,8 @@ impl ViewCheckAcc {
             let view = View::of(&seen, told_of.clone(), &[], faction, PLAYERS);
             for choice in &view.choices {
                 let whole = seen.choices.iter().find(|c| c.id == choice.id).unwrap();
-                // The Voluntary Cash transfer is also shown to each faction holding
-                // Cash, such as Government after Profit on card 17 (#525).
+                // The inspection-only Cash transfer of the later cards is also shown to
+                // each faction holding Cash; card 17's belongs to its owner (#560).
                 let holds_cash = seen
                     .spaces
                     .iter()
@@ -2980,6 +2981,140 @@ fn syndicate_s_seat_plays_muscle_and_government_s_sees_its_cubes_move() {
     ] {
         assert!(told.contains(line), "{line}");
     }
+}
+
+/// #560: Cash that reaches a seat's faction does not wake it, and its view names the Cash,
+/// the piece that holds it and the transfers it may make while Syndicate decides. Finish
+/// wakes the owner it asks; a new owner is asked in turn; keeping the Cash settles the card.
+#[test]
+fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question() {
+    let mut s = Sitting::new();
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct",
+        "construct:havana:place",
+        "profit",
+        "profit:place:havana:directorio:underground",
+    ] {
+        s.human(action);
+    }
+    let government = s.seat(Government);
+    let directorio = s.seat(Directorio);
+    let holders = |view: &Value| -> Vec<(String, String, u64)> {
+        let held = view["state"]["cash"].as_array().unwrap().iter();
+        held.map(|c| {
+            let text = |field: &str| c[field].as_str().unwrap().to_owned();
+            (text("owner"), text("kind"), c["cash"].as_u64().unwrap())
+        })
+        .collect()
+    };
+    assert_eq!(actions(&s.observe(&directorio)), [""; 0]);
+    let asleep = [s.wait(&government), s.wait(&directorio)];
+
+    // Profit gives Directorio the Cash: Syndicate still decides, so nobody wakes.
+    s.human("profit:commit");
+    assert_eq!(asleep.map(|wait| s.answer(wait)), [None, None]);
+    let view = s.observe(&directorio);
+    assert_eq!(view["decision"]["yours"], false);
+    assert_eq!(
+        holders(&view),
+        [("Directorio".into(), "Guerrilla".into(), 1)]
+    );
+    let to_police = "cash-transfer:havana:directorio:underground:1:to:government:police";
+    let to_troops = "cash-transfer:havana:directorio:underground:1:to:government:troops";
+    assert_eq!(actions(&view), [to_troops, to_police]);
+    assert_eq!(actions(&s.observe(&government)), [""; 0]);
+    // Only its owner's seat moves it.
+    let wrong = s.choice(&government, to_police);
+    s.refused(wrong);
+
+    // Directorio gives it to Government while Syndicate decides. Government now owns it
+    // and is not woken; Directorio has nothing left to transfer.
+    s.applied(&directorio, to_police);
+    assert_eq!(asleep.map(|wait| s.answer(wait)), [None, None]);
+    assert_eq!(actions(&s.observe(&directorio)), [""; 0]);
+    let view = s.observe(&government);
+    assert_eq!(view["decision"]["yours"], false);
+    assert_eq!(holders(&view), [("Government".into(), "Police".into(), 1)]);
+    let back = "cash-transfer:havana:government:police:1:to:directorio:underground";
+    let own = "cash-transfer:havana:government:police:1:to:government:troops";
+    assert_eq!(actions(&view), [own, back]);
+
+    // Its brief says that it may.
+    let brief = json!(Brief::of(&s.room.session.observe(), Government)).to_string();
+    let said = "on card 17, once Profit has placed Cash, its owner may also transfer it";
+    assert!(brief.contains(said), "{brief}");
+
+    // Syndicate finishes: Government is asked, and only it wakes.
+    s.human("end-construct");
+    let told = s.answer(asleep[0]).expect("Government is asked");
+    assert_eq!(told["status"], "decision");
+    assert!(s.answer(asleep[1]).is_none());
+    let view = &told["view"];
+    assert_eq!(view["state"]["cash_ask"], "Government");
+    assert_eq!(
+        view["decision"]["note"],
+        "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (R 4.5.2)."
+    );
+    assert_eq!(actions(view), [own, back, "keep-cash"]);
+    same_choices_as_the_table(&mut s, &government, "end-construct");
+    let waiting = s.observe(&directorio);
+    assert_eq!(waiting["decision"]["yours"], false);
+    assert_eq!(
+        waiting["decision"]["note"],
+        "Syndicate has finished. Government transfers its Cash or keeps it before card 17 settles (R 4.5.2)."
+    );
+
+    // The report so far tells the asked faction where its Cash came from.
+    let line = "Havana: 1 Cash goes from Directorio's Guerrilla (Underground) to Government's Police, Government owns it.";
+    assert!(view["results"].to_string().contains(line), "{view}");
+
+    // Government gives it back, so Directorio is asked in turn and keeps it.
+    s.applied(&government, back);
+    let told = s.answer(asleep[1]).expect("Directorio is asked");
+    assert_eq!(actions(&told["view"]), [to_troops, to_police, "keep-cash"]);
+    let settled = s.applied(&directorio, "keep-cash");
+    assert!(settled["view"]["state"].get("cash_ask").is_none());
+    assert_eq!(
+        holders(&settled["view"]),
+        [("Directorio".into(), "Guerrilla".into(), 1)]
+    );
+    assert_eq!(s.room.session.game().observe().current_card, 17);
+}
+
+/// #560: the question survives a change of player. A session that joins while its faction
+/// is asked sees it, and the human who takes the faction back answers it.
+#[test]
+fn the_question_at_finish_passes_between_the_human_and_a_seat() {
+    let mut s = Sitting::new();
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct",
+        "construct:havana:place",
+        "profit",
+        "profit:place:havana:government:troops",
+        "profit:commit",
+        "end-construct",
+    ] {
+        s.human(action);
+    }
+    let government = s.seat(Government);
+    let view = s.observe(&government);
+    assert_eq!(view["decision"]["yours"], true);
+    assert_eq!(actions(&view).last().unwrap(), "keep-cash");
+    s.take_back(Government);
+    let gone = s.choice(&government, "keep-cash");
+    assert_eq!(s.ask(gone)["status"], "closed");
+    assert!(s.room.session.game().observe().cash_ask.is_some());
+    s.human("keep-cash");
+    assert_eq!(
+        s.room.session.game().observe().choices[0].action(),
+        "advance-card"
+    );
 }
 
 // --- Recovery -----------------------------------------------------------------------
