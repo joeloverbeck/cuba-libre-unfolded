@@ -64,7 +64,8 @@ From Profit's commit until card 17 settles, the accepted panel also lists each C
 
 - **The rows** follow the decision's own rows, at the pitch of rows within a section: "Transfer Government's Cash in Havana to Directorio Guerrilla · Underground". A label too long for one line takes two, and the rows below move down. Below a pending withdrawal, they start on the next row.
 - **The commit** of a pinned transfer reads "Transfer the Cash". While an agent decides, it stands in the strip's place, as [SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides) says.
-- **While a Resource transfer is open** its window covers the panel, which then lists none of them, until the human cancels it or sets it aside. The subtitle of Construct is then its one line, "Government decides the Resource transfer" or "Syndicate composes the Resource transfer", with the previous action's note below it, as Rally's is.
+- **While the human's own Resource transfer window is open** it covers the panel, which then lists none of them, until the human cancels it or sets it aside. While an agent composes or decides the Resource transfer, they stay listed.
+- **The subtitle while a Resource transfer is open,** where the previous action's note has line 2, is the transfer's line alone: "Government decides the Resource transfer" or "Syndicate composes the Resource transfer". Rally keeps its own line while the transfer is composed.
 - **The question at Syndicate's Finish** has the asked faction's emblem and "Government · Cash", the subtitle "Syndicate has finished its Operation." over "Government transfers its Cash or keeps it.", a rule note that each other faction holding Cash is asked once, that faction's transfers, and "Keep the Cash". It draws no result list.
 
 ## Result lists (D · Ruled headings)

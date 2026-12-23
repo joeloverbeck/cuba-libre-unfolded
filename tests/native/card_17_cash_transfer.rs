@@ -55,7 +55,7 @@ fn assert_rows_clear(view: &Value, rows: &[&str], foot: &str) {
 }
 
 /// After three Passes, Syndicate's Rally in Havana and its Profit put 1 Cash under its new
-/// Guerrilla. The human's Syndicate, deciding, gives it to Government's Police with the
+/// Guerrilla. The human's Syndicate, deciding, transfers it to Government's Police with the
 /// pointer. An agent then takes Syndicate, and while it decides the human's Government
 /// moves the Cash to its Troops by keyboard, and back and forth with the pointer;
 /// Syndicate's turn goes on. Its Finish asks Government: the panel lists the transfers and

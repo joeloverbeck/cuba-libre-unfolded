@@ -321,8 +321,8 @@ fn finish_asks_government_to_transfer_or_keep_before_the_card_settles() {
     reopens(&session, &path);
 }
 
-/// Each faction is asked at most once. Government gives its Cash to Directorio, so
-/// Directorio is asked; Directorio gives it back, and the card settles.
+/// Each faction is asked at most once. Government transfers its Cash to Directorio, so
+/// Directorio is asked; Directorio transfers it back, and the card settles.
 #[test]
 fn a_new_owner_is_asked_in_turn_and_nobody_twice() {
     let dir = tempfile::tempdir().unwrap();
@@ -486,7 +486,8 @@ fn a_transfer_before_the_first_payment_leaves_the_payment_owed() {
 /// stale revision are refused with the match, its save and its previous record unchanged.
 /// So is a piece that is not there, one that cannot hold Cash, one in another space, and
 /// one that would change nothing. The same holds once Finish asks Government, for keeping
-/// the Cash too, and every transfer is refused once the card has settled.
+/// the Cash too, and once the card has settled a transfer that Finish would have taken is
+/// refused.
 #[test]
 fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -531,7 +532,7 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
         ] {
             assert_eq!(
                 refused_action(&mut session, &path, Government, revision, &absent),
-                "That Cash, or the piece to receive it, is not there (R 4.5.2).",
+                "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).",
                 "{absent}"
             );
         }
@@ -553,6 +554,15 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
     }
     let stale = format!("{}:keep-cash", revision - 1);
     refused(&mut session, &path, Government, revision - 1, &stale);
+    // Syndicate's Guerrilla is the only one of its group in Havana: no other is there.
+    let lone = dir.path().join("lone.json");
+    let mut alone = rally_with_cash(&lone, &THREE_PASSES, SYNDICATE);
+    let revision = alone.game().observe().revision;
+    let to_itself = give(SYNDICATE, SYNDICATE);
+    assert_eq!(
+        refused_action(&mut alone, &lone, Syndicate, revision, &to_itself),
+        "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2)."
+    );
     // Once the card has settled, the Cash and the Troops are still there.
     act(&mut session, "keep-cash");
     let revision = session.game().observe().revision;
@@ -577,7 +587,7 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
     type Route<'a> = (&'a [&'a str], &'a [&'a str], Faction, Kind);
     let to = |from: &str, to: &str| -> &'static str { give(from, to).leak() };
     let routes: [Route; 6] = [
-        // Government gives its Cash to Directorio before Finish, which then asks
+        // Government transfers its Cash to Directorio before Finish, which then asks
         // Directorio.
         (
             &[to(POLICE, DIRECTORIO)],
@@ -593,7 +603,7 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
             Directorio,
             Kind::Guerrilla,
         ),
-        // Directorio gives it back, and Government is not asked again.
+        // Directorio transfers it back, and Government is not asked again.
         (
             &[],
             &[to(POLICE, DIRECTORIO), to(DIRECTORIO, POLICE)],

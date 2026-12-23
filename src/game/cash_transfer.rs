@@ -14,7 +14,8 @@ use super::*;
 const PREFIX: &str = "cash-transfer:";
 const TO: &str = ":to:";
 const RULE: &str = "R 1.5.1, 4.5.2";
-const NOT_THERE: &str = "That Cash, or the piece to receive it, is not there (R 4.5.2).";
+const NOT_THERE: &str =
+    "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).";
 const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
 const CLOSED: &str = "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2).";
 /// Keeps the Cash when Syndicate's Finish asks its owner.
@@ -93,6 +94,8 @@ struct Held {
     at: CashPlacement,
     index: usize,
     receivers: Vec<CashPlacement>,
+    /// Whether another piece of the holder's own group there holds no Cash.
+    alike: bool,
 }
 
 /// Every Cash holder in `space` with the pieces its Cash may go to: each other Guerrilla
@@ -111,14 +114,15 @@ fn held(space: &Space) -> Vec<Held> {
                 .nth(nth)?
                 .0;
             let group = space.pieces.iter().find(|g| g.piece() == at.piece())?;
-            let receivers = cash_holders(&without(space, group, 1, index))
-                .into_iter()
-                .filter(|to| to.holder.is_some() || to.piece() != at.piece())
-                .collect();
+            let (alike, receivers): (Vec<_>, Vec<_>) =
+                cash_holders(&without(space, group, 1, index))
+                    .into_iter()
+                    .partition(|to| to.holder.is_none() && to.piece() == at.piece());
             Some(Held {
                 at,
                 index,
                 receivers,
+                alike: !alike.is_empty(),
             })
         })
         .collect()
@@ -141,7 +145,7 @@ fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'stat
         let cash = space.cash[held.index].cash;
         let from = held.at;
         Ok((held.index, CashTransfer { from, to, cash }))
-    } else if to.holder.is_none() && to.piece() == held.at.piece() {
+    } else if held.alike && to.holder.is_none() && to.piece() == held.at.piece() {
         Err(UNCHANGED)
     } else {
         Err(NOT_THERE)

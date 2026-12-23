@@ -3083,7 +3083,8 @@ pub(super) fn panel_subtitle(
     };
     // A previous card 17 action's subtitle note occupies line 2, as on cards 18, 20 and 22,
     // and the rows begin below it. An open Resource transfer's line then stands alone, as
-    // in Rally: the decider's role and balance would push the note into the first row.
+    // Rally's does while the giver decides: the decider's role and balance would push the
+    // note into the first row.
     let noted = subtitle_note(view).is_some();
     let transfer = match &view.transfer {
         Some(Transfer::Authorizing { giver, .. }) => {
@@ -4972,8 +4973,15 @@ fn run_in(
 }
 
 /// What [`draw`] last drew: the revision, the shown option (pinned, with tabs), the
-/// open tab and the window size.
-type Drawn = (u64, Option<(String, bool, bool)>, String, [u32; 2]);
+/// open tab, the factions the human plays, on which the rows' places depend, and the
+/// window size.
+type Drawn = (
+    u64,
+    Option<(String, bool, bool)>,
+    String,
+    [bool; 4],
+    [u32; 2],
+);
 
 /// A row of remedy chips in the tag, HF-A's chip plate hugging each remedy.
 fn chips(commands: &mut Commands, art: &Art, chips: &[String], at: Vec2, s: f32) -> Entity {
@@ -5036,6 +5044,22 @@ fn chips(commands: &mut Commands, art: &Art, chips: &[String], at: Vec2, s: f32)
     row
 }
 
+/// The state [`draw`] draws from: it draws again when this changes.
+fn drawn(
+    revision: u64,
+    wanted: Option<&(String, bool, bool)>,
+    ui: &Interface,
+    size: [f32; 2],
+) -> Drawn {
+    let tab = if wanted.is_some_and(|w| w.2) {
+        ui.choice.tab().to_owned()
+    } else {
+        String::new()
+    };
+    let size = size.map(f32::to_bits);
+    (revision, wanted.cloned(), tab, ui.played(), size)
+}
+
 /// Draws the briefing tag and the active row's outline when what they show changes.
 #[allow(clippy::too_many_arguments)] // The shared hover, layout and drawn entities.
 pub(super) fn draw(
@@ -5052,16 +5076,8 @@ pub(super) fn draw(
         return;
     };
     let wanted = wanted(game, &ui, popover.open());
-    let key = (
-        game.revision,
-        wanted.clone(),
-        if wanted.as_ref().is_some_and(|w| w.2) {
-            ui.choice.tab().to_owned()
-        } else {
-            String::new()
-        },
-        [window.width().to_bits(), window.height().to_bits()],
-    );
+    let size = [window.width(), window.height()];
+    let key = drawn(game.revision, wanted.as_ref(), &ui, size);
     if previous.as_ref() == Some(&key) {
         return;
     }
@@ -7996,7 +8012,7 @@ mod tests {
         assert!(row_actions(&selecting, &Interface::default()).is_empty());
         let agent_selects = seated(&[Faction::Syndicate]);
         assert_eq!(row_actions(&selecting, &agent_selects), all);
-        // A hovered or pinned row is outlined where the panel draws it.
+        // Each listed row has an outline, at its own place. `draw` passes the interface.
         for (choice, top) in panel_rows(&selecting, &agent_selects) {
             let outline = option_row(&selecting, &agent_selects, choice.action());
             assert_eq!(outline.map(|row| row[1]), Some(top), "{}", choice.action());
@@ -8037,6 +8053,31 @@ mod tests {
         assert!(names[0].ends_with(":reopen"), "{names:?}");
         assert!(names.contains(&format!("option:{TO_DIRECTORIO}")));
         assert!(names.last().unwrap().ends_with(TO_TROOPS), "{names:?}");
+    }
+
+    /// An agent's Rally waits for Directorio's agent, and the human has pinned Government's
+    /// transfer. Once the human takes Syndicate back, its withdrawal takes the first row and
+    /// the transfer moves down, with no new decision: the outline must be drawn again.
+    #[test]
+    fn taking_a_seat_back_draws_a_moved_row_s_outline_again() {
+        let mut game = card_17_cash_in(["syndicate:rally", "paid-rally:havana:place:1"]);
+        decide(&mut game, "transfer");
+        decide(&mut game, &format!("ask:{}:1", Faction::Directorio.index()));
+        let view = game.observe();
+        let mut agents = seated(&[Faction::Syndicate, Faction::Directorio]);
+        let mut taken = seated(&[Faction::Directorio]);
+        for ui in [&mut agents, &mut taken] {
+            ui.choice.pinned = Some(TO_TROOPS.into());
+        }
+        let top = |ui: &Interface| option_row(&view, ui, TO_TROOPS).unwrap()[1];
+        assert!(top(&taken) >= top(&agents) + fig::ROW_H);
+        let key = |ui: &Interface| {
+            let wanted = wanted(&game, ui, false);
+            assert_eq!(wanted.as_ref().unwrap().0, TO_TROOPS);
+            drawn(view.revision, wanted.as_ref(), ui, [3840., 2160.])
+        };
+        assert_eq!(key(&agents), key(&agents));
+        assert_ne!(key(&agents), key(&taken));
     }
 
     /// While a Resource request waits during Construct, the subtitle is the request's line,
