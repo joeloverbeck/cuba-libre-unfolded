@@ -3661,6 +3661,8 @@ impl Game {
             }
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
+        } else if let Some(cash) = self.cash_transfer_notes(after, action) {
+            notes.extend(cash);
         } else if let Some(construct) = self.construct_notes(after, action) {
             notes.extend(construct);
         } else if let Some(train) = self.train_notes(after, action) {
@@ -4345,8 +4347,9 @@ impl Game {
             })
             .collect()
     }
-    /// Who decides now: the Cash owner Syndicate's Finish asks, a pending giver, the executor of a Manifesto side decision,
-    /// the faction placing under the Manifesto, or the owner of another open action.
+    /// Who decides now: the Cash owner Syndicate's Finish asks, a pending giver, the
+    /// executor of a Manifesto side decision, the faction placing under the Manifesto, or
+    /// the owner of another open action.
     pub(crate) fn owner(&self) -> Faction {
         if let Some(asked) = self.cash_asked() {
             asked

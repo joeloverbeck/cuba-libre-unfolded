@@ -352,8 +352,8 @@ impl Game {
         }
     }
 
-    /// Whether this Construct is the 2nd Eligible's Operation after the 1st Eligible's
-    /// Event, the case whose box the rules do not name (cards 20 and 17).
+    /// Whether Syndicate's Operation, such as this Construct, is the 2nd Eligible's after
+    /// the 1st Eligible's Event, the case whose box the rules do not name (cards 20 and 17).
     pub(super) fn construct_follows_event(&self) -> bool {
         self.sequence.first_non_pass().is_some_and(|first| {
             first.faction != SYNDICATE && matches!(first.kind, CardActionKind::Event(_))
@@ -928,6 +928,19 @@ impl Game {
 }
 
 impl Game {
+    /// What a commit that settles the card says of the card's end and the next card.
+    pub(super) fn card_ends_note(&self) -> String {
+        let card = self.current_card;
+        if card == 18 {
+            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
+        } else {
+            format!(
+                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
+                titles::title(self.draw_deck[0])
+            )
+        }
+    }
+
     /// The notes of Syndicate's Construct and its Special Activity, on any card: `None` for a step
     /// that is not Construct's.
     pub(super) fn construct_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
@@ -936,15 +949,6 @@ impl Game {
         if !Self::is_construct_action(action) && !returns {
             return None;
         }
-        let card = self.current_card;
-        let ends = if card == 18 {
-            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
-        } else {
-            format!(
-                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
-                titles::title(self.draw_deck[0])
-            )
-        };
         Some(match action {
             construct::FINISH if after.construct_launder_pending() => vec![
                 "Closes Construct's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts.".into(),
@@ -952,7 +956,7 @@ impl Game {
             construct::FINISH => {
                 let mut notes = vec![];
                 if after.card_adjustment().is_some() {
-                    notes.push(ends);
+                    notes.push(self.card_ends_note());
                 }
                 notes
             }

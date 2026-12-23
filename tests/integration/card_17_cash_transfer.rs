@@ -101,6 +101,11 @@ fn reopens(session: &Session, path: &Path) {
     assert_eq!(reopened.game().observe(), session.game().observe());
 }
 
+const CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4).";
+const RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy, #556; R 2.3.4).";
+const CARD_ENDS: &str =
+    "Card 17 ends after Eligibility is adjusted. Pact of Caracas stays in preview (R 2.3.7).";
+
 const POLICE: &str = "government:police";
 const TROOPS: &str = "government:troops";
 const DIRECTORIO: &str = "directorio:underground";
@@ -557,9 +562,28 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("match.json");
         let mut session = open(&path, opening, POLICE);
-        for action in before.iter().chain([finish]).chain(*asked) {
+        // The answer that settles the card says what Finish says when nobody is asked:
+        // why the 2nd Eligible's Operation takes its box, and that the card ends.
+        let steps: Vec<_> = before.iter().chain([finish]).chain(*asked).collect();
+        let (last, earlier) = steps.split_last().unwrap();
+        let said = |session: &Session, action: &str| {
+            let view = session.observe();
+            let choice = offered(&view, action);
+            let notes = &choice.preview.as_ref().unwrap().notes;
+            let ends = notes.iter().any(|note| note.text == CARD_ENDS);
+            (choice.rule_notes.clone(), ends)
+        };
+        for action in earlier {
+            assert_eq!(said(&session, action), (vec![], false), "{at}: {action}");
             act(&mut session, action);
         }
+        let box_note = match (*role, *operation) {
+            ("three Passes", _) => vec![],
+            (_, "Construct") => vec![CONSTRUCT_BOX.to_owned()],
+            _ => vec![RALLY_BOX.to_owned()],
+        };
+        assert_eq!(said(&session, last), (box_note, true), "{at}: {last}");
+        act(&mut session, last);
         let settled = session.game().observe();
         assert_eq!(cash(&settled), havana(*owner, *kind), "{at}");
         assert_eq!(settled.cash_ask, None, "{at}");

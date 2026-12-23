@@ -315,10 +315,10 @@ impl Game {
     }
 
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
-    /// choices whose commit ends an action. The Pass, Assault, paid Rally, Construct and
-    /// Manifesto families each state their own (`pass_rule_notes`,
-    /// `assault_rule_notes`, `paid_rally_rule_notes`, `construct_rule_notes`,
-    /// `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
+    /// choices whose commit ends an action. The Pass, Assault, paid Rally, Cash transfer,
+    /// Construct and Manifesto families each state their own (`pass_rule_notes`,
+    /// `assault_rule_notes`, `paid_rally_rule_notes`, `cash_transfer_rule_notes`,
+    /// `construct_rule_notes`, `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
     /// Underground Guerrilla, is stated here. Profit's commit states its own. The
     /// explanation the held seats read states the same facts.
     pub(super) fn commit_notes(&self, choice: &mut Choice) {
@@ -338,6 +338,8 @@ impl Game {
             notes = self.assault_rule_notes(preview);
         } else if let Some(rally) = self.paid_rally_rule_notes(action) {
             notes = rally;
+        } else if let Some(cash) = self.cash_transfer_rule_notes(action, preview) {
+            notes = cash;
         } else if let Some(construct) = self.construct_rule_notes(action, preview) {
             notes = construct;
         } else if let Some(manifesto) = Self::manifesto_rule_notes(action, choice.owner, preview) {

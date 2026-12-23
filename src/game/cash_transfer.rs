@@ -2,7 +2,7 @@
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
 //! decision from Profit's commit until Syndicate finishes (local policy, “Voluntary Cash
-//! transfers”). Every other card lists one inspection-only row instead
+//! transfers”). Cards 20 to 22 list one inspection-only row instead
 //! (`Game::voluntary_cash_transfer_choice`).
 //!
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
@@ -296,6 +296,36 @@ impl Game {
             )));
         }
         items
+    }
+
+    /// The preview notes of a Cash owner's commit: that the card ends, where it answers
+    /// the last question. `None` for any other action.
+    pub(super) fn cash_transfer_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if !commits(action) {
+            return None;
+        }
+        let settles = self.cash_ask.is_some() && after.card_adjustment().is_some();
+        Some(settles.then(|| self.card_ends_note()).into_iter().collect())
+    }
+
+    /// The rule notes under a Cash owner's ON COMMIT list: why the Operation that the last
+    /// answer records takes its box after an Event. `None` for any other action.
+    pub(super) fn cash_transfer_rule_notes(
+        &self,
+        action: &str,
+        preview: &Preview,
+    ) -> Option<Vec<String>> {
+        if !commits(action) {
+            return None;
+        }
+        let after_event = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+            && self.construct_follows_event();
+        let note = if self.construct_is_open() {
+            CARD_17_CONSTRUCT_BOX
+        } else {
+            CARD_17_SYNDICATE_RALLY_BOX
+        };
+        Some(after_event.then(|| note.into()).into_iter().collect())
     }
 
     /// Ends Syndicate's finished Operation: asks the next other faction that could
