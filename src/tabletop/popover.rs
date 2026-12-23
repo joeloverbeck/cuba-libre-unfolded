@@ -537,7 +537,13 @@ fn muscle_mode(view: &Observation) -> bool {
     view.muscle.as_ref().is_some_and(|muscle| muscle.mode)
 }
 
+/// Whether Bribe mode is open (#559): a space's popover lists the pieces it could affect.
+fn bribe_mode(view: &Observation) -> bool {
+    view.bribe.as_ref().is_some_and(|bribe| bribe.mode)
+}
+
 const MUSCLE_FOOTER: &str = "Chosen here; commit Muscle in the panel.";
+const BRIBE_FOOTER: &str = "Chosen here; commit Bribe in the panel.";
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
@@ -695,8 +701,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         && !transport
         && !air_strike
         && !reprisal
-        && !profit_mode(view)
-        && !muscle_mode(view)
+        && !view.syndicate_activity_mode()
         && view
             .paid_rally
             .as_ref()
@@ -728,7 +733,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let profit = profit_mode(view);
     let fangio_shaded = fangio_shaded_open(view);
     let muscle = muscle_mode(view);
-    let construct = construct(view) && !profit && !muscle;
+    let bribe = bribe_mode(view);
+    let construct = construct(view) && !view.syndicate_activity_mode();
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
     // Profit's holder rows, as the authority lists them (B+, from A).
     let holder = |choice: &Choice| {
@@ -758,6 +764,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Reprisal".into())
         } else if muscle {
             (choice.label.clone(), "Muscle".into())
+        } else if bribe {
+            (choice.label.clone(), "Bribe".into())
         } else if profit {
             // A holder row names the piece and who would own the Cash.
             let owner = holder(choice).map_or(String::new(), |row| {
@@ -846,7 +854,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         choice.label.clone()
                     }
-                } else if profit || fangio_shaded || muscle {
+                } else if profit || fangio_shaded || muscle || bribe {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {
                     if choice.site.as_ref().is_some_and(|site| site.effect) {
@@ -956,13 +964,18 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         });
     }
     let blocked = |choice: &&&Choice| !choice.supported;
-    // The quantity Muscle already takes from here.
-    let muscle_selected = |choice: &Choice| {
+    // The quantity Muscle already takes from here, or the piece Bribe already affects.
+    let selected_for_activity = |choice: &Choice| {
         muscle
             && view.muscle.iter().flat_map(|m| &m.from).any(|from| {
                 choice.action()
                     == format!("{}{}:{}", crate::game::muscle::TAKE, from.space, from.count)
             })
+            || bribe
+                && view
+                    .bribe
+                    .as_ref()
+                    .is_some_and(|bribe| bribe.selects(choice.action()))
     };
     for choice in here
         .iter()
@@ -972,7 +985,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         let (head, _) = head(choice);
         rows.push(Row {
             head: head.replace(" · from Government", ""),
-            kind: if muscle_selected(choice) {
+            kind: if selected_for_activity(choice) {
                 "selected"
             } else {
                 "not yet"
@@ -1060,6 +1073,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         format!("{terrain} · Reprisal · 0 Resources")
     } else if muscle {
         format!("{terrain} · Muscle · 0 Resources")
+    } else if bribe {
+        format!(
+            "{terrain} · Bribe · {}",
+            crate::resources(crate::game::bribe::COST)
+        )
     } else if profit {
         "Profit · who holds the Cash".to_owned()
     } else if fangio_shaded {
@@ -1159,6 +1177,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         cancel_submit: None,
         footer: if muscle {
             MUSCLE_FOOTER.into()
+        } else if bribe {
+            BRIBE_FOOTER.into()
         } else if profit {
             PROFIT_FOOTER.into()
         } else if fangio_shaded {

@@ -675,6 +675,43 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 ));
                 Some(article("Muscle", lines))
             }
+            Item::Bribe {
+                space,
+                paid,
+                balance,
+                pieces: bribed,
+            } => {
+                let mut lines = vec![pays(Faction::Syndicate, *paid, *balance)];
+                lines.extend(bribed.iter().map(|row| {
+                    let owner = row.faction.name();
+                    match row.effect {
+                        crate::BribeEffect::Remove => format!(
+                            "{owner}: {} {} to Available Forces.",
+                            pieces(&Group {
+                                faction: row.faction,
+                                kind: row.kind,
+                                state: row.state,
+                                count: row.count,
+                            }),
+                            verb(row.count, "returns", "return")
+                        ),
+                        crate::BribeEffect::Flip => {
+                            let face = |state| {
+                                if state == State::Active {
+                                    "Active"
+                                } else {
+                                    "Underground"
+                                }
+                            };
+                            format!(
+                                "{owner}: {}.",
+                                turned(row.count, face(row.state), face(row.after()))
+                            )
+                        }
+                    }
+                }));
+                Some(article(format!("Bribe in {space}"), lines))
+            }
             Item::Shaded { flips } => {
                 let mut lines: Vec<String> = flips
                     .iter()

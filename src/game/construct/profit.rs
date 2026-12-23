@@ -718,7 +718,7 @@ impl Game {
         let state = match self.syndicate_activity()? {
             SyndicateActivity::Unused => None,
             SyndicateActivity::Profit(state) => Some(state),
-            SyndicateActivity::Muscle(_) => return None,
+            SyndicateActivity::Muscle(_) | SyndicateActivity::Bribe(_) => return None,
         };
         let mode = self.profit_mode();
         let selection = state.map(|state| match state {

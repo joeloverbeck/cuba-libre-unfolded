@@ -7,7 +7,7 @@ What you can do in the current build and how to operate it. [README](../README.m
 The native task begins with 26July's decision as 1st Eligible on card 17, *Alberto Bayo*. In faction order, the card shows 26July, Directorio, Government and Syndicate. [First task (#8)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/8) · [Directorio continuation (#117)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/117)
 
 - **Playable:** Pass in card order (26July, Directorio, Government and Syndicate, as 1st or 2nd Eligible), both Event texts of *Alberto Bayo* (unshaded and shaded) wherever a faction earns the Event (1st Eligible or 2nd Eligible after Kidnap, Ambush or Infiltrate), 26July's Attack with optional Ambush and Terror with optional Kidnap in Santiago, 26July's paid Rally and March with optional [Infiltrate](#infiltrate-with-rally-or-march), Directorio's [Attack](#directorios-attack-on-alberto-bayo) and [paid Rally](#directorios-rally-on-alberto-bayo) in every role card 17 gives them, [Terror](#directorios-terror-on-alberto-bayo), with optional [Subvert](#subvert-with-directorios-rally-or-march) in Rally or March,
-  Government's [Train](#governments-train-on-alberto-bayo), [Garrison](#governments-garrison-on-alberto-bayo), [Sweep](#governments-sweep-on-alberto-bayo) and [Assault](#governments-assault-on-alberto-bayo) with optional [Transport](#transport-with-governments-operations) or, with Garrison, Sweep and Assault, [Air Strike](#air-strike-with-governments-operations) or [Reprisal](#reprisal-with-governments-operations), and Syndicate's [Construct](#syndicates-construct-on-alberto-bayo) and [Rally](#syndicates-rally-on-alberto-bayo), each with or without Profit or [Muscle](#syndicates-muscle-on-alberto-bayo), in each role they can take, Resource transfers and voluntary piece removal (including Syndicate Casino management when Syndicate executes).
+  Government's [Train](#governments-train-on-alberto-bayo), [Garrison](#governments-garrison-on-alberto-bayo), [Sweep](#governments-sweep-on-alberto-bayo) and [Assault](#governments-assault-on-alberto-bayo) with optional [Transport](#transport-with-governments-operations) or, with Garrison, Sweep and Assault, [Air Strike](#air-strike-with-governments-operations) or [Reprisal](#reprisal-with-governments-operations), and Syndicate's [Construct](#syndicates-construct-on-alberto-bayo) and [Rally](#syndicates-rally-on-alberto-bayo), each with or without Profit, [Muscle](#syndicates-muscle-on-alberto-bayo) or [Bribe](#syndicates-bribe-on-alberto-bayo), in each role they can take, Resource transfers and voluntary piece removal (including Syndicate Casino management when Syndicate executes).
 - **At 26July's opening decision**, Pass, both Event texts of *Alberto Bayo* (unshaded and shaded), Terror, Attack, Rally and [March](#march-on-alberto-bayo) are playable. Choose Infiltrate from within Rally or March. Its opening rows explain the accompanying Operations.
 - **Attack in Santiago.** Choose Attack, request 1 Resource, then select Santiago on the map and pay. In the prepared position, ordinary Attack Activates both Guerrillas and succeeds on a 1 or 2. Ambush Activates one and succeeds without rolling. On either success, remove two Government cubes. Choose both Troops or one Troop and one Police. After the removals, a roll of 1 or an Ambush places one Available Guerrilla Underground in Santiago.
   Finish Attack to give Directorio its choice. A failed roll still executes the paid Operation. If funding is refused, you can reconsider before your first Operation effect. The [voluntary-removal policy](local-rule-policies.md#committing-a-voluntary-removal-before-26july-pays-for-attack-on-alberto-bayo) explains which choices change when you pay.
@@ -248,13 +248,13 @@ A Reprisal changes what the Operation can still do: Garrison's and Sweep's pendi
 
 ## Syndicate's Construct on Alberto Bayo
 
-Syndicate acts last on card 17, so its Construct always settles the card ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)). Construct works as on [card 20](#syndicates-pass-or-construct-on-card-20): 5 Resources per City or Province that Government or Syndicate Controls, chosen on the map, with Resource transfers and **Manage own pieces**. Inside it, **Use Profit** opens Profit's two sides and **Use Muscle** opens [Muscle](#syndicates-muscle-on-alberto-bayo) ([#558](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/558)); one Construct takes one of them, before, between or after its paid spaces.
+Syndicate acts last on card 17, so its Construct always settles the card ([#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525)). Construct works as on [card 20](#syndicates-pass-or-construct-on-card-20): 5 Resources per City or Province that Government or Syndicate Controls, chosen on the map, with Resource transfers and **Manage own pieces**. Inside it, **Use Profit** opens Profit's two sides, **Use Muscle** opens [Muscle](#syndicates-muscle-on-alberto-bayo) ([#558](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/558)) and **Use Bribe** opens [Bribe](#syndicates-bribe-on-alberto-bayo) ([#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559)); one Construct takes one of them, before, between or after its paid spaces.
 
-- **1st Eligible**, after 26July, Directorio and Government Pass: **Construct · Operation**. Finish records Operation Only, or Operation + Special Activity once Profit or Muscle is committed. Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)), and before the first effect **Back to the action choice** returns to the menu.
+- **1st Eligible**, after 26July, Directorio and Government Pass: **Construct · Operation**. Finish records Operation Only, or Operation + Special Activity once Profit, Muscle or Bribe is committed. Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)), and before the first effect **Back to the action choice** returns to the menu.
 - **2nd Eligible after the 1st Eligible's Event:** **Construct · Operation**, recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-after-an-event)).
-- **2nd Eligible after the 1st Eligible's Operation**, such as 26July's Terror or Government's Assault: **Construct · Limited Operation**, even when Government Passed in between. Pay for exactly one space, without Profit or Muscle (R 2.3.5); Finish waits for it. **Back to the action choice** is offered until the first paid space or Casino management; a Resource transfer does not close it and stays. It returns to Syndicate's action choice, either Event text included after Terror with Kidnap ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)). After Government's Havana Assault closes its Casino, Limited Construct can reopen it for 5.
+- **2nd Eligible after the 1st Eligible's Operation**, such as 26July's Terror or Government's Assault: **Construct · Limited Operation**, even when Government Passed in between. Pay for exactly one space, without Profit, Muscle or Bribe (R 2.3.5); Finish waits for it. **Back to the action choice** is offered until the first paid space or Casino management; a Resource transfer does not close it and stays. It returns to Syndicate's action choice, either Event text included after Terror with Kidnap ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)). After Government's Havana Assault closes its Casino, Limited Construct can reopen it for 5.
 
-At the prepared opening, Place Cash reaches Havana alone, the one open Casino with a Guerrilla or cube beside it. Once Profit places Cash, **Transfer Cash** is listed for inspection; the Cash stays with its holder when the card settles. No Launder decision appears on card 17. In the action choice Syndicate's Profit and Muscle say to choose Rally or Construct first, and Bribe is listed for inspection only.
+At the prepared opening, Place Cash reaches Havana alone, the one open Casino with a Guerrilla or cube beside it. Once Profit places Cash, **Transfer Cash** is listed for inspection; the Cash stays with its holder when the card settles. No Launder decision appears on card 17. In the action choice Syndicate's Profit, Muscle and Bribe say to choose Rally or Construct first.
 
 ## Syndicate's Muscle on Alberto Bayo
 
@@ -266,8 +266,28 @@ Choose **Use Muscle** inside Syndicate's Rally or Construct on card 17 to move 1
 
 **Leave Muscle mode · nothing done** returns to the Operation with Muscle still unused. Muscle costs nothing and needs none of Syndicate's Guerrillas.
 
-- An Operation takes Profit or Muscle, not both (R 4.1), and a Limited Rally or Limited Construct takes neither (R 2.3.5).
+- An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Rally or Limited Construct takes none (R 2.3.5).
 - Before the first paid space, Muscle commits only while the Operation keeps a space it can pay for, and Finish then waits for that space ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
+
+## Syndicate's Bribe on Alberto Bayo
+
+Choose **Use Bribe** inside Syndicate's Rally or Construct on card 17 to pay 3 Resources and act on pieces in one space (R 4.5.4; [#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559)). Bribe does one of these:
+
+- remove up to 2 of Government's cubes, Troops and Police in any mix;
+- remove or turn over up to 2 Guerrillas of any faction, Syndicate's included; one may be removed and the other turned over;
+- remove 1 Base of 26July, Directorio or Government, even beside its Guerrillas or cubes.
+
+The Operation waits while you choose:
+
+1. Choose a space on the map, then a piece and what happens to it. The space need not be one the Operation pays for.
+2. Choose a second cube or Guerrilla there if you want one. The panel lists each chosen piece, where **×** takes it out, and **Clear selection** starts again.
+3. Commit Bribe. **ON COMMIT** lists the cost, each piece and any change of Control. Removed pieces return to Available Forces.
+
+**Leave Bribe mode · nothing done** returns to the Operation with Bribe still unused.
+
+- One piece is not enough where it removes another faction's cube or Guerrilla while that faction has another there, or turns one Active while that faction has another Underground there. The commit then asks for a second piece, which may be any that Bribe allows ([local policy](local-rule-policies.md#how-many-pieces-bribe-takes)).
+- An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Rally or Limited Construct takes none (R 2.3.5).
+- Before the first paid space, Bribe commits only while the Operation keeps a space it can pay for: at least 4 Resources with Rally and 8 with Construct. Finish then waits for that space ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
 
 ## Syndicate's March and Terror on Alberto Bayo
 
@@ -277,11 +297,11 @@ Both are listed and refused in every role, because Syndicate has no Guerrilla on
 
 Syndicate acts last on card 17, so its Rally always settles the card ([#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)). Pay 1 Resource per City or Province, at any Support level, and choose each space on the map. In each, place one Guerrilla from Available Forces or, where Syndicate has an open Casino, turn all its Guerrillas there Underground instead (R 3.3.1). Resource transfers and **Manage own pieces** work as in Construct.
 
-- **1st Eligible**, after 26July, Directorio and Government Pass: **Rally · Operation**, with **Use Profit** and [**Use Muscle**](#syndicates-muscle-on-alberto-bayo) offered before, between or after the paid spaces. Finish records Operation Only, or Operation + Special Activity once either is committed.
+- **1st Eligible**, after 26July, Directorio and Government Pass: **Rally · Operation**, with **Use Profit**, [**Use Muscle**](#syndicates-muscle-on-alberto-bayo) and [**Use Bribe**](#syndicates-bribe-on-alberto-bayo) offered before, between or after the paid spaces. Finish records Operation Only, or Operation + Special Activity once one of them is committed.
 - **2nd Eligible after the 1st Eligible's Event:** the same, recorded in the Operation + Special Activity box either way ([local policy](local-rule-policies.md#the-operation--special-activity-box-after-an-event)).
-- **2nd Eligible after the 1st Eligible's Operation:** **Rally · Limited Operation**, beside Limited Construct: exactly one space, without Profit or Muscle (R 2.3.5).
+- **2nd Eligible after the 1st Eligible's Operation:** **Rally · Limited Operation**, beside Limited Construct: exactly one space, without Profit, Muscle or Bribe (R 2.3.5).
 
-Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). Profit or Muscle used before the first paid space leaves that space owed ([policy](local-rule-policies.md#profit-before-construct-on-card-20)). **Back to the action choice** is offered until the first paid space, Casino management or committed Profit or Muscle; a Resource transfer does not close it and stays.
+Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). Profit, Muscle or Bribe used before the first paid space leaves that space owed ([policy](local-rule-policies.md#profit-before-construct-on-card-20)). **Back to the action choice** is offered until the first paid space, Casino management or committed Profit, Muscle or Bribe; a Resource transfer does not close it and stays.
 
 A Guerrilla that Rally places beside an open Casino can hold Profit's Cash at once. At the prepared opening Place Cash reaches Havana alone; after Rally in La Habana and Pinar del Río it reaches them too.
 

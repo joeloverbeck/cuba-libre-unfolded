@@ -41,6 +41,7 @@ mod back_after_transfer;
 mod card_17_advance;
 mod card_17_air_strike;
 mod card_17_assault;
+mod card_17_bribe;
 mod card_17_construct;
 mod card_17_directorio_attack;
 mod card_17_directorio_rally;

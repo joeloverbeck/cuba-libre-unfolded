@@ -62,7 +62,7 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
     /// Whether a side decision has committed an effect: managing Syndicate's own
-    /// pieces, Profit or Muscle. A Resource transfer commits no Construct (R 1.5.1; owner's
+    /// pieces, Profit, Muscle or Bribe. A Resource transfer commits no Construct (R 1.5.1; owner's
     /// decisions of 2026-12-10, #530, #531).
     pub(super) side_effect_committed: bool,
     /// The Special Activity this Construct may take, or `None` for a Construct without
@@ -291,7 +291,7 @@ impl Game {
                 true,
                 "R 3.3.5",
                 format!(
-                    "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, as 2nd Eligible after {}'s Event (R 2.3.4, 3.3.5). Profit or Muscle may accompany it (R 4.5.1, 4.5.3). It is recorded in the Operation + Special Activity box (local policy). Finishing settles card 17 (R 2.3.7).",
+                    "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, as 2nd Eligible after {}'s Event (R 2.3.4, 3.3.5). Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4). It is recorded in the Operation + Special Activity box (local policy). Finishing settles card 17 (R 2.3.7).",
                     first.faction.name()
                 ),
             );
@@ -300,7 +300,7 @@ impl Game {
             // Card 17, 1st Eligible after the other three factions Pass (#525).
             return self.offer(
                 CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
-                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino (R 2.3.4, 3.3.5). Profit or Muscle may accompany it (R 4.5.1, 4.5.3); without a Special Activity it is recorded as Operation Only. No faction follows Syndicate on card 17, so finishing settles the card (R 2.3.7).",
+                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino (R 2.3.4, 3.3.5). Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4); without a Special Activity it is recorded as Operation Only. No faction follows Syndicate on card 17, so finishing settles the card (R 2.3.7).",
             );
         }
         if self.current_card == 20 {
@@ -324,7 +324,7 @@ impl Game {
     /// Special Activity box, with or without Profit (local policy; R 2.3.4 names none).
     /// Card 22's 2nd Eligible Construct after 26July's Rally is a Limited Operation (R 2.3.4–5).
     /// Card 17's box follows its Sequence of Play (#525): as 1st Eligible, Operation +
-    /// Special Activity once Profit or Muscle is committed and Operation Only otherwise (R 2.3.4);
+    /// Special Activity once Profit, Muscle or Bribe is committed and Operation Only otherwise (R 2.3.4);
     /// after the 1st Eligible's Event, the Operation + Special Activity box (local
     /// policy); after its Operation, a Limited Operation (R 2.3.4–5).
     pub(super) fn construct_box(&self) -> SequenceBox {
@@ -424,7 +424,7 @@ impl Game {
         }
         let mut notes = vec![];
         // The box note is the 2nd Eligible's after an Event (cards 20 and 17), not a 1st
-        // Eligible Construct with Profit or Muscle on card 17 (#525, #558).
+        // Eligible Construct with a Special Activity on card 17 (#525, #558, #559).
         if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
             && self.construct_follows_event()
         {
@@ -592,6 +592,9 @@ impl Game {
         if self.muscle_mode() {
             return self.muscle_choices();
         }
+        if self.bribe_mode() {
+            return self.bribe_choices();
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -690,9 +693,11 @@ impl Game {
         };
         choices.extend(self.use_profit_choice());
         choices.extend(self.use_muscle_choice());
+        choices.extend(self.use_bribe_choice());
         if limited && self.current_card == 17 {
             choices.push(self.limited_profit_choice());
             choices.push(self.limited_muscle_choice());
+            choices.push(self.limited_bribe_choice());
         }
         // A Finish that waits for a payment names it when some space can be paid now
         // or after a Resource transfer (honest hints, #525; as Assault's, #524).
@@ -777,6 +782,7 @@ impl Game {
             || payment(action).is_some()
             || action == profit::COMMIT
             || action == muscle::COMMIT
+            || action == bribe::COMMIT
     }
 
     pub(super) fn construct_payment_notes(&self, action: &str) -> Option<Vec<String>> {
@@ -837,6 +843,7 @@ impl Game {
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             _ if Self::is_muscle_action(action) => self.apply_muscle(action)?,
+            _ if Self::is_bribe_action(action) => self.apply_bribe(action)?,
             "remove" => self.removal = Some(Removal::Selecting),
             BACK => self.leave_construct(),
             FINISH => {
@@ -947,6 +954,7 @@ impl Game {
             construct::DECLINE_LAUNDER => vec![self.construct_decline_note()],
             _ if action == construct::PROFIT_COMMIT => self.profit_notes(after),
             _ if action == muscle::COMMIT => self.muscle_notes(after),
+            _ if action == bribe::COMMIT => self.bribe_notes(after),
             _ if returns => {
                 let mut notes = vec!["0 Resources · no Profit.".to_owned()];
                 notes.extend(self.holder_return_notes(action));

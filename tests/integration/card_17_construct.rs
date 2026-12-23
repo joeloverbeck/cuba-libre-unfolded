@@ -32,7 +32,7 @@ use std::path::Path;
 use Faction::{Directorio, Government, M26, Syndicate};
 
 /// Card 17's after-Event box note (`CARD_17_CONSTRUCT_BOX`).
-const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4).";
+const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4).";
 
 fn act_without_launder(session: &mut Session, action: &str) {
     act(session, action);
@@ -135,14 +135,14 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     let plain = offered(&menu, "syndicate:construct");
     assert!(plain.supported);
     assert_eq!(plain.label, "Construct · Operation");
-    // One Construct row offers both Special Activities inside it (#558).
+    // One Construct row offers its Special Activities inside it (#558, #559).
     assert!(
         menu.choices
             .iter()
             .all(|c| c.action() != "syndicate:construct-profit")
     );
-    // Rally is playable (#556), March and Terror lack a Guerrilla (#557), Muscle waits for
-    // Rally or Construct (#558), and Bribe stays inspection-only.
+    // Rally is playable (#556), March and Terror lack a Guerrilla (#557), and Muscle and Bribe
+    // wait for Rally or Construct (#558, #559).
     for other in [
         "syndicate:march",
         "syndicate:terror",

@@ -2016,6 +2016,10 @@ mod reader {
     /// with the cubes it gave and those it had before.
     type CubesMoved = (Kind, String, i32, Vec<(String, i32, i32)>);
 
+    /// Bribe (#559): its space, Syndicate's Resources before, and each group it affected
+    /// with whether it was removed.
+    type Bribed = (String, i32, Vec<(Faction, Kind, State, i32, bool)>);
+
     /// What the decisions of a span did, in order.
     #[derive(Default)]
     struct Done {
@@ -2085,6 +2089,7 @@ mod reader {
         /// commit, calls for; the space of each Casino it closes; Syndicate's gain.
         profit: Option<(Vec<String>, Vec<String>, i32)>,
         muscle: Option<CubesMoved>,
+        bribe: Option<Bribed>,
         /// Shaded Fangio's commit (Card 21): the sentences its selection calls for, and
         /// the space of each closed Casino it opens.
         fangio_shaded: Option<(Vec<String>, Vec<String>)>,
@@ -2112,6 +2117,12 @@ mod reader {
         ("attack", ""),
         ("attack", "finish"),
         ("back", ""),
+        ("bribe", ""),
+        ("bribe", "clear"),
+        ("bribe", "drop"),
+        ("bribe", "flip"),
+        ("bribe", "leave"),
+        ("bribe", "remove"),
         ("directorio", "attack"),
         ("directorio", "limited-operation"),
         ("directorio", "march"),
@@ -2743,6 +2754,20 @@ mod reader {
                         }
                         done.at(&name(to));
                         done.muscle = Some((kind, name(to), had(to), from));
+                    }
+                    ("bribe", _) if parts.get(1) == Some(&"commit") => {
+                        let bribe = seen.bribe.as_ref().unwrap();
+                        let here = name(bribe.space.as_deref().unwrap());
+                        done.at(&here);
+                        let bribed = bribe
+                            .pieces
+                            .iter()
+                            .map(|p| {
+                                let removed = p.effect == cuba_libre_unfolded::BribeEffect::Remove;
+                                (p.faction, p.kind, p.state, i32::from(p.count), removed)
+                            })
+                            .collect();
+                        done.bribe = Some((here, i32::from(seen.resources[3]), bribed));
                     }
                     ("fangio", _)
                         if parts.get(1) == Some(&"shaded") && parts.get(2) == Some(&"commit") =>
@@ -3414,7 +3439,10 @@ mod reader {
                 Some("Operation + Special Activity (local policy)")
             }
             "end-construct"
-                if card == 17 && all().any(|a| matches!(a, "profit:commit" | "muscle:commit")) =>
+                if card == 17
+                    && all().any(|a| {
+                        matches!(a, "profit:commit" | "muscle:commit" | "bribe:commit")
+                    }) =>
             {
                 Some("Operation + Special Activity")
             }
@@ -3806,6 +3834,9 @@ mod reader {
         }
         if done.muscle.is_some() {
             due.push("Muscle".into());
+        }
+        if let Some((space, ..)) = &done.bribe {
+            due.push(format!("Bribe in {space}"));
         }
         if done.fangio_shaded.is_some() {
             due.push("Fangio".into());
@@ -4360,6 +4391,47 @@ mod reader {
                 there + moved
             ));
             return same("Muscle lines", &article.lines, &lines);
+        }
+        if let Some(held) = scan(title, "Bribe in {}") {
+            let (space, had, bribed) = done.bribe.as_ref().ok_or("no committed Bribe")?;
+            same("space", &held[0].to_owned(), space)?;
+            let [payment, rest @ ..] = &lines[..] else {
+                return Err("sentences left out".into());
+            };
+            pays(payment, Faction::Syndicate, *had, position)?;
+            same("lines", &rest.len(), &bribed.len())?;
+            // R 4.5.4: each group returns to Available Forces, or its Guerrillas turn over.
+            for (line, &(owner, kind, state, n, removed)) in rest.iter().zip(bribed) {
+                let line = line
+                    .strip_prefix(&format!("{}: ", owner.name()))
+                    .ok_or("another faction's piece")?;
+                if removed {
+                    let face = match state {
+                        State::Underground => "Underground ",
+                        State::Active => "Active ",
+                        _ => "",
+                    };
+                    let what = match kind {
+                        Kind::Troops => several(n, "Troop returns", "Troops return"),
+                        Kind::Police => several(n, "Police cube returns", "Police cubes return"),
+                        Kind::Guerrilla => several(n, "Guerrilla returns", "Guerrillas return"),
+                        Kind::Base => several(n, "Base returns", "Bases return"),
+                        Kind::Casino => return Err("Bribe removes no Casino".into()),
+                    };
+                    let what = what.split_once(' ').unwrap().1.to_owned();
+                    let told = format!("{n} {face}{what} to Available Forces.");
+                    same("returned", &line.to_owned(), &told)?;
+                    position.add(space, owner, kind, state, -n);
+                } else {
+                    turns(
+                        line.strip_suffix('.').ok_or("no stop")?,
+                        space,
+                        owner,
+                        position,
+                    )?;
+                }
+            }
+            return Ok(());
         }
         if title == "Fangio" {
             let (lines, opened) = done

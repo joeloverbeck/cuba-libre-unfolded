@@ -290,7 +290,8 @@ mod tests {
     ///   Rally; then card 20's Event, The Twelve's split return, and either
     ///   Syndicate's Pass or Construct with Profit, both Profit sides and Finish;
     ///   then card 21's *Fangio*, both shaded and unshaded Events;
-    /// - card 17's Muscle (seed 5, #558) inside Syndicate's Rally and Construct;
+    /// - card 17's Muscle (seed 5, #558) and Bribe (#559) inside Syndicate's Rally and
+    ///   Construct;
     /// - card 18's Assault (seed 2, as `choice.rs`'s Assault tests reach it), each
     ///   offered Assault plan paid in turn, and Finish.
     fn positions() -> Vec<(String, Game)> {
@@ -555,6 +556,50 @@ mod tests {
             (
                 "syndicate:construct",
                 &["muscle", "muscle:to:la-habana", "muscle:take:havana:2"][..],
+            ),
+        ] {
+            walk(
+                Game::opening_with_seed(5),
+                &[
+                    &["pass", "directorio:pass", "government:pass", open],
+                    chosen,
+                ]
+                .concat(),
+                &mut out,
+            );
+        }
+        // Card 17's Bribe (#559), inside each (seed 5): a Troop and the Police cube of
+        // Santiago; there also a Guerrilla removed and another Activated; Directorio's lone
+        // Guerrilla removed beside Syndicate's own, Activated; and a Base.
+        for (open, chosen) in [
+            (
+                "syndicate:construct",
+                &[
+                    "bribe",
+                    "bribe:remove:santiago:troops",
+                    "bribe:remove:santiago:police",
+                ][..],
+            ),
+            (
+                "syndicate:construct",
+                &[
+                    "bribe",
+                    "bribe:remove:santiago:26july-underground",
+                    "bribe:flip:santiago:26july-underground",
+                ][..],
+            ),
+            (
+                "syndicate:rally",
+                &[
+                    "paid-rally:camaguey-province:place:1",
+                    "bribe",
+                    "bribe:remove:camaguey-province:directorio-underground",
+                    "bribe:flip:camaguey-province:syndicate-underground",
+                ][..],
+            ),
+            (
+                "syndicate:rally",
+                &["bribe", "bribe:remove:sierra-maestra:26july-base"][..],
             ),
         ] {
             walk(
@@ -1173,7 +1218,19 @@ mod tests {
             return Some(of_kind(a, face) - of_kind(b, face) == n);
         }
         if words.ends_with(" to Available") {
-            return Some(of_kind(b, face) - of_kind(a, face) == n);
+            // Bribe may turn others of the same face over beside the removal (#559), so
+            // the Guerrillas its other face gained did not return.
+            let turned = match face {
+                Some(face @ (State::Underground | State::Active)) => {
+                    let other = Some(match face {
+                        State::Underground => State::Active,
+                        _ => State::Underground,
+                    });
+                    (of_kind(a, other) - of_kind(b, other)).max(0)
+                }
+                _ => 0,
+            };
+            return Some(of_kind(b, face) - of_kind(a, face) - turned == n);
         }
         if let Some((_, to)) = words.rsplit_once(" → ") {
             let state = match to {

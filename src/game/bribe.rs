@@ -1,0 +1,974 @@
+//! Syndicate's Bribe on Alberto Bayo (R 4.1, 4.5.4; #559).
+//!
+//! For 3 Resources, in one space, it removes up to 2 Government cubes, removes or flips up
+//! to 2 Guerrillas of any faction, or removes another faction's Base. No Control, terrain,
+//! Support or Syndicate presence is needed. It accompanies Rally or Construct once, before,
+//! between or after the paid spaces, in Profit's or Muscle's place, and never a Limited
+//! Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the open Operation.
+use super::results::pieces;
+use super::*;
+
+/// Opens Bribe mode from Rally's or Construct's menu.
+pub(crate) const USE: &str = "bribe";
+/// Selects one piece to remove: `bribe:remove:<space>:<piece>`.
+pub(crate) const REMOVE: &str = "bribe:remove:";
+/// Selects one Guerrilla to flip: `bribe:flip:<space>:<piece>`.
+pub(crate) const FLIP: &str = "bribe:flip:";
+/// Takes a selected row out: `bribe:drop:remove:<piece>` or `bribe:drop:flip:<piece>`.
+pub(crate) const DROP: &str = "bribe:drop:";
+/// Clears the selection, so that any space can be chosen.
+pub(crate) const CLEAR: &str = "bribe:clear";
+pub(crate) const COMMIT: &str = "bribe:commit";
+pub(crate) const LEAVE: &str = "bribe:leave";
+
+const SYNDICATE: Faction = Faction::Syndicate;
+const GOVERNMENT: Faction = Faction::Government;
+const RULE: &str = "R 4.1, 4.5.4";
+/// What Bribe costs, the only Special Activity with a cost (R 4.5.4).
+pub(crate) const COST: u8 = 3;
+/// Bribe takes up to 2 cubes or 2 Guerrillas (R 4.5.4).
+const MAX_PIECES: u8 = 2;
+/// The only card whose Operations offer Bribe. On card 20 a piece can hold Cash (#509).
+const CARD: u8 = 17;
+/// The remedy for a row that the present selection keeps out.
+const CLEAR_REMEDY: &str = "Clear Bribe's selection";
+/// The remedy for one piece that cannot commit alone.
+const SECOND_REMEDY: &str = "Choose a second piece for Bribe";
+/// The last part of the commit's explanation: the Special Activity is then used.
+const USED: &str = "Bribe is then used for this action (R 4.1, 4.5.4)";
+
+/// What Bribe does to a piece: removes it to Available Forces, or turns a Guerrilla over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum BribeEffect {
+    Remove,
+    Flip,
+}
+
+/// Pieces of one faction, kind and face, as they stand before Bribe, and what it does to
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BribedPieces {
+    pub faction: Faction,
+    pub kind: Kind,
+    pub state: State,
+    pub effect: BribeEffect,
+    pub count: u8,
+}
+
+impl BribedPieces {
+    /// Whether `other` is the same group with the same effect, in any number.
+    fn same_row(&self, other: &Self) -> bool {
+        self.same_group(other) && self.effect == other.effect
+    }
+
+    fn same_group(&self, other: &Self) -> bool {
+        (self.faction, self.kind, self.state) == (other.faction, other.kind, other.state)
+    }
+
+    /// The face these pieces stand on afterwards.
+    pub(crate) fn after(&self) -> State {
+        match (self.effect, self.state) {
+            (BribeEffect::Flip, State::Underground) => State::Active,
+            (BribeEffect::Flip, State::Active) => State::Underground,
+            (_, state) => state,
+        }
+    }
+
+    /// "1 Underground 26July Guerrilla".
+    fn words(&self) -> String {
+        pieces(self.faction, self.kind, self.state, self.count)
+    }
+
+    /// "Remove 1 Government Troop", "Flip 1 Active 26July Guerrilla".
+    fn label(&self) -> String {
+        let verb = match self.effect {
+            BribeEffect::Remove => "Remove",
+            BribeEffect::Flip => "Flip",
+        };
+        format!("{verb} {}", self.words())
+    }
+
+    /// What Bribe does to them, as DONE and the commit state it: "1 Government Troop
+    /// removed", "1 Underground 26July Guerrilla flipped to Active".
+    fn result(&self) -> String {
+        match self.effect {
+            BribeEffect::Remove => format!("{} removed", self.words()),
+            BribeEffect::Flip => {
+                format!("{} flipped to {}", self.words(), face_name(self.after()))
+            }
+        }
+    }
+
+    /// The end of its choices: "troops", "26july-underground", "directorio-base".
+    fn slug(&self) -> String {
+        match self.kind {
+            Kind::Troops => "troops".into(),
+            Kind::Police => "police".into(),
+            Kind::Base | Kind::Casino => format!("{}-base", self.faction.slug()),
+            Kind::Guerrilla => format!(
+                "{}-{}",
+                self.faction.slug(),
+                if self.state == State::Active {
+                    "active"
+                } else {
+                    "underground"
+                }
+            ),
+        }
+    }
+
+    /// The choice that selects one of them in `space`.
+    fn select_action(&self, space: &str) -> String {
+        let prefix = match self.effect {
+            BribeEffect::Remove => REMOVE,
+            BribeEffect::Flip => FLIP,
+        };
+        format!("{prefix}{space}:{}", self.slug())
+    }
+
+    fn effect_slug(&self) -> &'static str {
+        match self.effect {
+            BribeEffect::Remove => "remove",
+            BribeEffect::Flip => "flip",
+        }
+    }
+}
+
+/// One Bribe: its space and the pieces it affects there, in the order the space lists them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bribe {
+    pub space: String,
+    pub pieces: Vec<BribedPieces>,
+}
+
+impl Bribe {
+    fn total(&self) -> u8 {
+        self.pieces.iter().map(|row| row.count).sum()
+    }
+
+    /// How many pieces of `piece`'s group are selected, whatever happens to them.
+    fn taken(&self, piece: &BribedPieces) -> u8 {
+        self.pieces
+            .iter()
+            .filter(|row| row.same_group(piece))
+            .map(|row| row.count)
+            .sum()
+    }
+
+    /// This selection with one more `piece`.
+    fn with(&self, piece: &BribedPieces) -> Self {
+        let mut more = self.clone();
+        if let Some(row) = more.pieces.iter_mut().find(|row| row.same_row(piece)) {
+            row.count += 1;
+        } else {
+            more.pieces.push(BribedPieces { count: 1, ..*piece });
+        }
+        more
+    }
+}
+
+/// Bribe in the Operation it accompanies: choosing its first piece, which settles the
+/// space, then holding a selection of one or two pieces, or done.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BribeState {
+    SelectingSpace,
+    SelectingPieces(Bribe),
+    Committed(Bribe),
+}
+
+/// What the table and the seats read of Bribe.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BribeView {
+    /// Whether Bribe mode is open: the Operation waits while Syndicate chooses.
+    pub mode: bool,
+    pub committed: bool,
+    pub space: Option<String>,
+    /// The selected or affected pieces, as they stood before Bribe.
+    pub pieces: Vec<BribedPieces>,
+    /// What the selection still lacks: a first piece, or a second that the rules require.
+    pub unselected: Option<String>,
+    /// What the committed Bribe did, as DONE lists it.
+    pub done: Vec<ResultItem>,
+}
+
+fn face_name(state: State) -> &'static str {
+    if state == State::Active {
+        "Active"
+    } else {
+        "Underground"
+    }
+}
+
+impl BribeView {
+    /// Whether `action` selects a piece that the selection already holds.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn selects(&self, action: &str) -> bool {
+        self.space.as_deref().is_some_and(|space| {
+            self.pieces
+                .iter()
+                .any(|row| row.select_action(space) == action)
+        })
+    }
+}
+
+/// The kinds Bribe tells apart: cubes, Guerrillas and Bases are never combined (R 4.5.4).
+fn class(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Troops | Kind::Police => "cubes",
+        Kind::Guerrilla => "Guerrillas",
+        Kind::Base | Kind::Casino => "a Base",
+    }
+}
+
+/// Every piece Bribe could affect in `space`, one row for each group and effect, whether or
+/// not it may be selected now: cubes, then each faction's Guerrillas, then the other
+/// factions' Bases. A Casino is none of them (R 4.5.4).
+fn targets(space: &Space) -> Vec<BribedPieces> {
+    let row = |faction, kind, state, effect| BribedPieces {
+        faction,
+        kind,
+        state,
+        effect,
+        count: 1,
+    };
+    let mut rows = vec![];
+    for kind in [Kind::Troops, Kind::Police] {
+        rows.push(row(GOVERNMENT, kind, State::Ordinary, BribeEffect::Remove));
+    }
+    for faction in Faction::ALL {
+        for state in [State::Underground, State::Active] {
+            for effect in [BribeEffect::Remove, BribeEffect::Flip] {
+                rows.push(row(faction, Kind::Guerrilla, state, effect));
+            }
+        }
+    }
+    // "an enemy Base" (R 4.5.4): Syndicate's own are its Casinos.
+    for faction in Faction::ALL {
+        if faction != SYNDICATE {
+            rows.push(row(
+                faction,
+                Kind::Base,
+                State::Ordinary,
+                BribeEffect::Remove,
+            ));
+        }
+    }
+    rows.retain(|row| here(space, row) > 0);
+    rows
+}
+
+/// How many pieces of `piece`'s group `space` has.
+fn here(space: &Space, piece: &BribedPieces) -> u8 {
+    space
+        .pieces
+        .iter()
+        .filter(|group| {
+            (group.faction, group.kind, group.state) == (piece.faction, piece.kind, piece.state)
+        })
+        .map(|group| group.count)
+        .sum()
+}
+
+/// How many of them Bribe may affect: those holding no Cash. No card-17 route places Cash
+/// before Syndicate's action, so only a fixture has a holder; Contraband is #509's and #560's.
+fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
+    let holders = space
+        .cash
+        .iter()
+        .filter(|held| {
+            (held.faction, held.kind, held.state) == (piece.faction, piece.kind, piece.state)
+        })
+        .count();
+    here(space, piece).saturating_sub(u8::try_from(holders).unwrap_or(u8::MAX))
+}
+
+/// Why `bribe`'s one piece does not suffice, or `None` where it does or two are selected.
+///
+/// This build's reading of R 1.4.1 (local policy, #559), kept in this one place: once an
+/// enemy faction is targeted, removing or Activating its pieces goes to the extent of
+/// Bribe's ability. So a second piece must follow where the first **removes** an enemy cube
+/// or Guerrilla and that faction has another of that kind here, or **Activates** an enemy
+/// Guerrilla and that faction has another Underground one here. Any legal second piece
+/// serves. Flipping one Underground, and anything done to Syndicate's own, may stop at one.
+fn second_piece_owed(space: &Space, bribe: &Bribe) -> Option<String> {
+    let [only] = &bribe.pieces[..] else {
+        return None;
+    };
+    if only.count > 1 || only.faction == SYNDICATE {
+        return None;
+    }
+    let (others, noun, verb): (Vec<(Kind, State)>, _, _) = match (only.kind, only.effect) {
+        (Kind::Troops | Kind::Police, _) => (
+            vec![
+                (Kind::Troops, State::Ordinary),
+                (Kind::Police, State::Ordinary),
+            ],
+            "cube",
+            "removing",
+        ),
+        (Kind::Guerrilla, BribeEffect::Remove) => (
+            vec![
+                (Kind::Guerrilla, State::Underground),
+                (Kind::Guerrilla, State::Active),
+            ],
+            "Guerrilla",
+            "removing",
+        ),
+        (Kind::Guerrilla, BribeEffect::Flip) if only.state == State::Underground => (
+            vec![(Kind::Guerrilla, State::Underground)],
+            "Underground Guerrilla",
+            "flipping",
+        ),
+        _ => return None,
+    };
+    let eligible: u8 = others
+        .into_iter()
+        .map(|(kind, state)| {
+            bribable(
+                space,
+                &BribedPieces {
+                    kind,
+                    state,
+                    ..*only
+                },
+            )
+        })
+        .sum();
+    (eligible > 1).then(|| {
+        format!(
+            "{} has another {noun} in {}, so {verb} one obliges Syndicate to choose a second piece (R 1.4.1; this build's reading, #559).",
+            only.faction.name(),
+            space.name
+        )
+    })
+}
+
+/// Why `piece` cannot join `selected` under the rules, with whether clearing the selection
+/// would change that; `None` where it can. The early-commit policy is not read here.
+fn selection_refusal(
+    space: &Space,
+    selected: Option<&Bribe>,
+    piece: &BribedPieces,
+) -> Option<(String, bool)> {
+    let group = BribedPieces { count: 1, ..*piece };
+    let free = bribable(space, piece);
+    if here(space, piece) == 0 {
+        return Some((
+            format!("{} has no such piece for Bribe (R 4.5.4).", space.name),
+            false,
+        ));
+    }
+    if free == 0 {
+        return Some((
+            format!(
+                "Every {} here holds Cash, and this build does not let Bribe affect a piece that holds Cash (R 4.5.2, 4.5.4; local policy, #559).",
+                group.words().trim_start_matches("1 ")
+            ),
+            false,
+        ));
+    }
+    let selected = selected?;
+    let chosen = &selected.pieces[0];
+    let reason = if selected.space != space.id {
+        "Bribe occurs in 1 space, and a piece in another space is selected (R 4.5.4).".to_owned()
+    } else if class(chosen.kind) != class(piece.kind) {
+        format!(
+            "Bribe affects cubes, Guerrillas or a Base, never two of these, and {} selected (R 4.5.4).",
+            match chosen.kind {
+                Kind::Base | Kind::Casino => "a Base is",
+                Kind::Guerrilla => "a Guerrilla is",
+                Kind::Troops | Kind::Police => "a cube is",
+            }
+        )
+    } else if piece.kind == Kind::Base {
+        "Bribe removes 1 Base, and one is selected (R 4.5.4).".to_owned()
+    } else if selected.total() >= MAX_PIECES {
+        format!(
+            "Bribe affects at most {MAX_PIECES} {}, and {MAX_PIECES} are selected (R 4.5.4).",
+            class(piece.kind)
+        )
+    } else if selected.taken(piece) >= free {
+        if here(space, piece) > free {
+            "Selected for Bribe, and any other here holds Cash (R 4.5.2; local policy, #559)."
+        } else {
+            "Selected for Bribe, and it has no other here."
+        }
+        .to_owned()
+    } else {
+        return None;
+    };
+    Some((reason, true))
+}
+
+impl Game {
+    fn bribe(&self) -> Option<&BribeState> {
+        match self.syndicate_activity()? {
+            SyndicateActivity::Bribe(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// Whether Bribe mode is open: the Operation is paused while Syndicate chooses.
+    pub(crate) fn bribe_mode(&self) -> bool {
+        self.activity_operation_open()
+            && matches!(
+                self.bribe(),
+                Some(BribeState::SelectingSpace | BribeState::SelectingPieces(_))
+            )
+    }
+
+    pub(super) fn bribe_selection(&self) -> Option<&Bribe> {
+        match self.bribe()? {
+            BribeState::SelectingPieces(bribe) if self.bribe_mode() => Some(bribe),
+            _ => None,
+        }
+    }
+
+    pub(super) fn bribe_view(&self) -> Option<BribeView> {
+        // Kept once the Operation finishes, so the card's result can state it.
+        let state = match self.syndicate_activity()? {
+            SyndicateActivity::Unused if self.current_card == CARD => None,
+            SyndicateActivity::Bribe(state) => Some(state),
+            _ => return None,
+        };
+        let bribe = match state {
+            Some(BribeState::SelectingPieces(bribe) | BribeState::Committed(bribe)) => Some(bribe),
+            _ => None,
+        };
+        let committed = matches!(state, Some(BribeState::Committed(_)));
+        let mode = self.bribe_mode();
+        Some(BribeView {
+            mode,
+            committed,
+            space: bribe.map(|bribe| bribe.space.clone()),
+            pieces: bribe.map_or(vec![], |bribe| bribe.pieces.clone()),
+            unselected: mode
+                .then(|| match bribe {
+                    Some(bribe) => second_piece_owed(self.space_named(&bribe.space), bribe),
+                    None => Some(
+                        "Selected · none yet. In 1 space: up to 2 cubes, up to 2 Guerrillas, or 1 Base of another faction (R 4.5.4).".to_owned(),
+                    ),
+                })
+                .flatten(),
+            done: bribe
+                .filter(|_| committed)
+                .map(|bribe| self.bribe_done(bribe))
+                .unwrap_or_default(),
+        })
+    }
+
+    /// The committed Bribe's DONE items: what it paid, then each piece's result.
+    fn bribe_done(&self, bribe: &Bribe) -> Vec<ResultItem> {
+        let space = &self.space_named(&bribe.space).name;
+        std::iter::once(format!("Bribe in {space} · paid {}", resources(COST)))
+            .chain(
+                bribe
+                    .pieces
+                    .iter()
+                    .map(|row| format!("Bribe in {space} · {}", row.result())),
+            )
+            .map(ResultItem::new)
+            .collect()
+    }
+
+    /// Each piece's result, then the space: "1 Government Troop removed and 1 Government
+    /// Police cube removed in Camagüey City".
+    fn bribe_sentence(&self, bribe: &Bribe) -> String {
+        let results: Vec<String> = bribe.pieces.iter().map(BribedPieces::result).collect();
+        format!(
+            "{} in {}",
+            results::either_and(&results),
+            self.space_named(&bribe.space).name
+        )
+    }
+
+    /// The position after `bribe`, without committing it.
+    fn after_bribe(&self, bribe: &Bribe) -> Result<Game, String> {
+        let mut after = self.clone();
+        after.pay_bribe(bribe)?;
+        Ok(after)
+    }
+
+    /// Why `bribe` cannot commit now, or `None` where it can: one piece must suffice, and an
+    /// unpaid Operation keeps a space it can pay for after Bribe's cost and effect (local
+    /// policy, #559).
+    fn bribe_commit_refusal(&self, bribe: &Bribe) -> Option<String> {
+        if let Some(owed) = second_piece_owed(self.space_named(&bribe.space), bribe) {
+            return Some(owed);
+        }
+        match self.after_bribe(bribe) {
+            Ok(after) => self.early_activity_refusal(&after, SpecialActivity::Bribe),
+            Err(refusal) => Some(refusal),
+        }
+    }
+
+    /// Why `piece` in `space` cannot join the selection now, with whether clearing it would
+    /// change that; `None` where a Bribe that includes it can commit.
+    fn piece_refusal(
+        &self,
+        selected: Option<&Bribe>,
+        space: &Space,
+        piece: &BribedPieces,
+    ) -> Option<(String, bool)> {
+        if let Some((reason, clearing_helps)) = selection_refusal(space, selected, piece) {
+            return Some((
+                reason,
+                clearing_helps && self.piece_refusal(None, space, piece).is_none(),
+            ));
+        }
+        let empty = Bribe {
+            space: space.id.clone(),
+            pieces: vec![],
+        };
+        let one = selected.unwrap_or(&empty).with(piece);
+        let mut refusal = self.bribe_commit_refusal(&one);
+        for second in targets(space) {
+            if refusal.is_none() {
+                break;
+            }
+            if selection_refusal(space, Some(&one), &second).is_none() {
+                refusal = self.bribe_commit_refusal(&one.with(&second));
+            }
+        }
+        refusal.map(|reason| (reason, false))
+    }
+
+    /// Whether some piece on the map can begin a Bribe that commits.
+    fn bribe_is_possible(&self) -> bool {
+        self.spaces.iter().any(|space| {
+            targets(space)
+                .iter()
+                .any(|piece| self.piece_refusal(None, space, piece).is_none())
+        })
+    }
+
+    /// Why Bribe cannot be used now, with whether a Resource transfer would change that.
+    fn bribe_refusal(&self) -> Option<(String, bool)> {
+        if self.transfer.is_some() {
+            return Some(("Finish the Resource transfer first.".to_owned(), false));
+        }
+        let early = self.activity_before_payment();
+        let needed = COST + if early { self.activity_cost() } else { 0 };
+        let balance = self.resources[SYNDICATE.index()];
+        if balance < needed {
+            let mut funded = self.clone();
+            funded.resources[SYNDICATE.index()] = needed;
+            let helps = self.balance_after_transfers(SYNDICATE) >= needed
+                && funded.bribe_refusal().is_none();
+            let reason = if early {
+                format!(
+                    "Syndicate has {} and needs {}: {COST} for Bribe (R 4.5.4), then {} for {}'s first space. {}",
+                    resources(balance),
+                    resources(needed),
+                    self.activity_cost(),
+                    self.activity_operation().name(),
+                    self.early_activity_policy(SpecialActivity::Bribe)
+                )
+            } else {
+                format!(
+                    "Bribe costs {}, and Syndicate has {} (R 4.5.4).",
+                    resources(COST),
+                    resources(balance)
+                )
+            };
+            return Some((reason, helps));
+        }
+        if self.bribe_is_possible() {
+            return None;
+        }
+        // Some piece is refused for a reason of its own, or none is on the map.
+        let reason = self
+            .spaces
+            .iter()
+            .find_map(|space| {
+                let piece = *targets(space).first()?;
+                self.piece_refusal(None, space, &piece)
+            })
+            .map_or_else(
+                || "No cube, Guerrilla or Base of another faction is on the map (R 4.5.4).".into(),
+                |(reason, _)| reason,
+            );
+        Some((reason, false))
+    }
+
+    /// "Use Bribe", while the Operation that carries it is open and has used no Special
+    /// Activity. Only card 17 offers it.
+    pub(super) fn use_bribe_choice(&self) -> Option<Choice> {
+        if self.current_card != CARD || !self.syndicate_activity_unused() {
+            return None;
+        }
+        let refusal = self.bribe_refusal();
+        let mut choice = self.offer(
+            USE,
+            "Use Bribe",
+            refusal.is_none(),
+            RULE,
+            refusal.as_ref().map_or_else(
+                || {
+                    Said::words(format!(
+                        "Open Bribe mode: {} pauses while Syndicate chooses on the map, then resumes. In 1 space, for {COST} Resources, remove up to 2 cubes, remove or flip up to 2 Guerrillas, or remove another faction's Base.",
+                        self.activity_operation().name()
+                    ))
+                    .cites()
+                    .then("Leaving Bribe mode does nothing and costs nothing.")
+                },
+                |(refusal, _)| Said::from(refusal.clone()),
+            ),
+        );
+        if refusal.is_some_and(|(_, transfer_helps)| transfer_helps) {
+            choice.remedies.push(TRANSFER_REMEDY.to_owned());
+        }
+        Some(choice)
+    }
+
+    /// Bribe's row in a Limited Operation, which takes no Special Activity (R 2.3.5).
+    pub(super) fn limited_bribe_choice(&self) -> Choice {
+        self.offer(
+            USE,
+            "Use Bribe",
+            false,
+            "R 2.3.5, 4.1, 4.5.4",
+            NO_LIMITED_ACTIVITY,
+        )
+    }
+
+    /// Bribe mode's choices: every piece it could affect on the map, the selection, the
+    /// commit and the ways out.
+    pub(super) fn bribe_choices(&self) -> Vec<Choice> {
+        let selected = self.bribe_selection();
+        let mut choices: Vec<Choice> = self
+            .spaces
+            .iter()
+            .flat_map(|space| {
+                targets(space)
+                    .into_iter()
+                    .map(move |piece| self.piece_choice(selected, space, &piece))
+            })
+            .collect();
+        if let Some(bribe) = selected {
+            for row in &bribe.pieces {
+                choices.push(self.offer(
+                    &format!("{DROP}{}:{}", row.effect_slug(), row.slug()),
+                    format!("{} ×", row.label()),
+                    true,
+                    RULE,
+                    format!(
+                        "Take {} out of Bribe's selection. Nothing changes until the commit.",
+                        row.words()
+                    ),
+                ));
+            }
+            choices.push(self.bribe_commit_choice(bribe));
+            choices.push(self.offer(
+                CLEAR,
+                "Clear selection",
+                true,
+                RULE,
+                "Choose again in any space. Nothing is paid or changed.",
+            ));
+        }
+        choices.push(self.offer(
+            LEAVE,
+            "Leave Bribe mode · nothing done",
+            true,
+            RULE,
+            format!(
+                "Return to {} with nothing paid or changed. Bribe stays unused.",
+                self.activity_operation().name()
+            ),
+        ));
+        choices
+    }
+
+    fn piece_choice(
+        &self,
+        selected: Option<&Bribe>,
+        space: &Space,
+        piece: &BribedPieces,
+    ) -> Choice {
+        let refusal = self.piece_refusal(selected, space, piece);
+        let mut choice = self
+            .offer(
+                &piece.select_action(&space.id),
+                piece.label(),
+                refusal.is_none(),
+                RULE,
+                refusal.as_ref().map_or_else(
+                    || {
+                        let effect = match piece.effect {
+                            BribeEffect::Remove => "to Available Forces".to_owned(),
+                            BribeEffect::Flip => format!("to {}", face_name(piece.after())),
+                        };
+                        format!(
+                            "Select {} in {} to {} {effect} (R 4.5.4). Commit Bribe in the panel.",
+                            piece.words(),
+                            space.name,
+                            piece.effect_slug()
+                        )
+                    },
+                    |(refusal, _)| refusal.clone(),
+                ),
+            )
+            .at(&space.id, true);
+        if refusal.is_some_and(|(_, clearing_helps)| clearing_helps) {
+            choice.remedies.push(CLEAR_REMEDY.to_owned());
+        }
+        choice
+    }
+
+    fn bribe_commit_choice(&self, bribe: &Bribe) -> Choice {
+        let label = format!(
+            "Bribe · Pay {COST} in {}",
+            self.space_named(&bribe.space).name
+        );
+        if let Some(refusal) = self.bribe_commit_refusal(bribe) {
+            let mut choice = self.offer(COMMIT, label, false, RULE, refusal);
+            // A piece joins the selection only where some Bribe with it can commit, so a
+            // selection that cannot commit has one piece and a second that serves.
+            choice.remedies.push(SECOND_REMEDY.to_owned());
+            return choice;
+        }
+        let owed = self
+            .activity_before_payment()
+            .then(|| self.activity_owed_note());
+        let mut choice = self.offer(
+            COMMIT,
+            label,
+            true,
+            RULE,
+            [
+                Some(format!(
+                    "At once, for {}: {}. {USED}.",
+                    resources(COST),
+                    self.bribe_sentence(bribe)
+                )),
+                owed.clone(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" "),
+        );
+        choice.rule_notes = owed.into_iter().collect();
+        choice
+    }
+
+    /// Pays for `bribe` and applies it, checked whole before anything changes.
+    fn pay_bribe(&mut self, bribe: &Bribe) -> Result<(), String> {
+        let index = self
+            .spaces
+            .iter()
+            .position(|space| space.id == bribe.space)
+            .ok_or("Unknown Bribe space.")?;
+        let mut checked: Option<Bribe> = None;
+        for row in &bribe.pieces {
+            for _ in 0..row.count {
+                let space = &self.spaces[index];
+                if let Some((refusal, _)) = selection_refusal(space, checked.as_ref(), row) {
+                    return Err(refusal);
+                }
+                let empty = Bribe {
+                    space: space.id.clone(),
+                    pieces: vec![],
+                };
+                checked = Some(checked.unwrap_or(empty).with(row));
+            }
+        }
+        if checked.is_none() {
+            return Err("Choose a piece for Bribe on the map (R 4.5.4).".into());
+        }
+        let paid = self.resources[SYNDICATE.index()]
+            .checked_sub(COST)
+            .ok_or_else(|| format!("Bribe costs {} (R 4.5.4).", resources(COST)))?;
+        // Both changes are made on copies and kept together, as Air Strike's are.
+        let mut pieces = self.spaces[index].pieces.clone();
+        let mut available = self.available.clone();
+        for row in &bribe.pieces {
+            let count = i16::from(row.count);
+            rally::adjust(&mut pieces, row.faction, row.kind, row.state, -count)?;
+            match row.effect {
+                BribeEffect::Flip => {
+                    rally::adjust(&mut pieces, row.faction, row.kind, row.after(), count)?;
+                }
+                BribeEffect::Remove => {
+                    // Available Forces hold Guerrillas Underground.
+                    let state = if row.kind == Kind::Guerrilla {
+                        State::Underground
+                    } else {
+                        State::Ordinary
+                    };
+                    rally::adjust(&mut available, row.faction, row.kind, state, count)?;
+                }
+            }
+        }
+        pieces.retain(|group| group.count > 0);
+        self.spaces[index].pieces = pieces;
+        self.available = available;
+        self.resources[SYNDICATE.index()] = paid;
+        Ok(())
+    }
+
+    pub(super) fn apply_bribe(&mut self, action: &str) -> Result<(), String> {
+        if action == USE {
+            if self.use_bribe_choice().is_none_or(|c| !c.supported) {
+                return Err("Bribe cannot be used now.".into());
+            }
+            self.set_syndicate_activity(SyndicateActivity::Bribe(BribeState::SelectingSpace));
+            return Ok(());
+        }
+        if !self.bribe_mode() {
+            return Err("Bribe mode is not open.".into());
+        }
+        let selection = self.bribe_selection().cloned();
+        let state = match (action, selection) {
+            (LEAVE, _) => SyndicateActivity::Unused,
+            (CLEAR, Some(_)) => SyndicateActivity::Bribe(BribeState::SelectingSpace),
+            (COMMIT, Some(bribe)) => {
+                if let Some(refusal) = self.bribe_commit_refusal(&bribe) {
+                    return Err(refusal);
+                }
+                self.pay_bribe(&bribe)?;
+                self.mark_activity_side_effect();
+                SyndicateActivity::Bribe(BribeState::Committed(bribe))
+            }
+            (_, Some(mut bribe)) if let Some(row) = action.strip_prefix(DROP) => {
+                let before = bribe.pieces.len();
+                bribe
+                    .pieces
+                    .retain(|piece| format!("{}:{}", piece.effect_slug(), piece.slug()) != row);
+                if bribe.pieces.len() == before {
+                    return Err("That piece is not in Bribe's selection.".into());
+                }
+                SyndicateActivity::Bribe(if bribe.pieces.is_empty() {
+                    BribeState::SelectingSpace
+                } else {
+                    BribeState::SelectingPieces(bribe)
+                })
+            }
+            (_, selected) => {
+                let (effect, rest) = [(REMOVE, BribeEffect::Remove), (FLIP, BribeEffect::Flip)]
+                    .into_iter()
+                    .find_map(|(prefix, effect)| Some((effect, action.strip_prefix(prefix)?)))
+                    .ok_or("Unsupported Bribe decision.")?;
+                let (id, slug) = rest
+                    .split_once(':')
+                    .ok_or("Unknown Bribe choice (R 4.5.4).")?;
+                let space = self
+                    .spaces
+                    .iter()
+                    .find(|space| space.id == id)
+                    .ok_or("Unknown Bribe space.")?;
+                let piece = targets(space)
+                    .into_iter()
+                    .find(|piece| piece.effect == effect && piece.slug() == slug)
+                    .ok_or_else(|| {
+                        format!("{} has no such piece for Bribe (R 4.5.4).", space.name)
+                    })?;
+                if let Some((refusal, _)) = self.piece_refusal(selected.as_ref(), space, &piece) {
+                    return Err(refusal);
+                }
+                let empty = Bribe {
+                    space: id.to_owned(),
+                    pieces: vec![],
+                };
+                let mut bribe = selected.unwrap_or(empty).with(&piece);
+                let order = targets(space);
+                bribe
+                    .pieces
+                    .sort_by_key(|row| order.iter().position(|target| target.same_row(row)));
+                SyndicateActivity::Bribe(BribeState::SelectingPieces(bribe))
+            }
+        };
+        self.set_syndicate_activity(state);
+        Ok(())
+    }
+
+    /// Whether `action` is one of Bribe's decisions.
+    pub(super) fn is_bribe_action(action: &str) -> bool {
+        matches!(action, USE | LEAVE | COMMIT | CLEAR)
+            || [REMOVE, FLIP, DROP]
+                .iter()
+                .any(|prefix| action.starts_with(prefix))
+    }
+
+    /// Why each space is in its map state in Bribe mode (#170).
+    pub(super) fn bribe_reason(&self, space: &Space) -> String {
+        let targets = targets(space);
+        match self.bribe_selection() {
+            Some(bribe) if bribe.space == space.id => {
+                format!(
+                    "Selected · {}",
+                    match bribe.total() {
+                        1 => "1 piece".to_owned(),
+                        n => format!("{n} pieces"),
+                    }
+                )
+            }
+            Some(_) => "Bribe is in another space".into(),
+            None if targets.is_empty() => "Nothing to Bribe (R 4.5.4)".into(),
+            None if targets.iter().all(|piece| bribable(space, piece) == 0) => {
+                "Cash on every piece".into()
+            }
+            None if targets
+                .iter()
+                .all(|piece| self.piece_refusal(None, space, piece).is_some()) =>
+            {
+                "Bribe cannot commit here".into()
+            }
+            None => "Bribe can act here".into(),
+        }
+    }
+
+    /// The pieces the selected Bribe returns and those it flips, for its commit's preview. A
+    /// space's counts alone cannot tell one Guerrilla removed and one flipped from two
+    /// removed.
+    pub(super) fn bribe_changes(&self) -> (Vec<Returned>, Vec<Flip>) {
+        let (mut removed, mut flips) = (vec![], vec![]);
+        for (space, row) in self
+            .bribe_selection()
+            .into_iter()
+            .flat_map(|bribe| bribe.pieces.iter().map(|row| (&bribe.space, row)))
+        {
+            match row.effect {
+                BribeEffect::Remove => removed.push(Returned {
+                    space: space.clone(),
+                    faction: row.faction,
+                    kind: row.kind,
+                    state: row.state,
+                    count: row.count,
+                }),
+                BribeEffect::Flip => flips.push(Flip {
+                    space: space.clone(),
+                    faction: row.faction,
+                    kind: row.kind,
+                    from: row.state,
+                    to: row.after(),
+                    count: row.count,
+                }),
+            }
+        }
+        (removed, flips)
+    }
+
+    /// The commit's notes: what Bribe did, and whether the Operation still owes a space.
+    pub(super) fn bribe_notes(&self, after: &Game) -> Vec<String> {
+        let Some(bribe) = self.bribe_selection() else {
+            return vec![];
+        };
+        let mut notes = vec![format!(
+            "Syndicate pays {}: {} (R 4.5.4).",
+            resources(COST),
+            self.bribe_sentence(bribe)
+        )];
+        if after.activity_owing_space().is_some() {
+            notes.push(self.activity_owed_note());
+        }
+        notes
+    }
+}
+
+#[cfg(test)]
+mod tests;

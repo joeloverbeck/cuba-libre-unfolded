@@ -108,7 +108,7 @@ fn no_offered_choice_denies_the_committed_special_activity() {
         }
     }
     assert!(denials.is_empty(), "{denials:#?}");
-    for activity in ["Muscle", "Profit"] {
+    for activity in ["Bribe", "Muscle", "Profit"] {
         for finish in ["end-construct", "paid-rally:finish"] {
             for after_event in [false, true] {
                 let reached = (activity.to_owned(), finish.to_owned(), after_event);
@@ -231,7 +231,7 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             vec!["directorio:rally".into()],
             vec!["directorio:march".into()],
         ],
-        // Syndicate's Profit and Muscle are chosen inside its Rally or Construct (#558).
+        // Syndicate's Special Activities are chosen inside its Rally or Construct (#558, #559).
         "Choose Rally or Construct" => vec![
             vec!["syndicate:rally".into()],
             vec!["syndicate:construct".into()],
@@ -417,6 +417,13 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 sequences.push(so_far);
             }
             sequences
+        }
+        // Bribe (#559).
+        "Clear Bribe's selection" => vec![vec!["bribe:clear".into()]],
+        "Choose a second piece for Bribe" => {
+            let mut seconds = offered_with(game, "bribe:remove:");
+            seconds.extend(offered_with(game, "bribe:flip:"));
+            seconds
         }
         "Choose a Casino or Cash to close" | "Choose another Casino or Cash to close" => {
             offered_with(game, "profit:close:")

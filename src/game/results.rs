@@ -58,7 +58,7 @@ fn record_item(record: SequenceBox) -> ResultItem {
 
 /// Syndicate's Rally as 2nd Eligible after the Event on card 17 (#556): the same box
 /// policy as [`CARD_17_RALLY_BOX`].
-pub const CARD_17_SYNDICATE_RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit or Muscle (local policy, #556; R 2.3.4).";
+pub const CARD_17_SYNDICATE_RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy, #556; R 2.3.4).";
 
 /// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
 /// box policy, extended by spec #521 with no owner ruling.
@@ -69,8 +69,8 @@ pub const CARD_17_RALLY_BOX: &str = "Directorio's Rally after the Event takes th
 pub const CARD_20_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
 
 /// Card 17's 2nd Eligible Construct after an Event (#525): the same box policy as
-/// [`CARD_20_CONSTRUCT_BOX`], where Muscle may accompany it too (#558).
-pub const CARD_17_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4).";
+/// [`CARD_20_CONSTRUCT_BOX`], where Muscle and Bribe may accompany it too (#558, #559).
+pub const CARD_17_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4).";
 
 impl SequenceBox {
     /// The box an action was recorded in, as one done item, the past of what its
@@ -373,7 +373,7 @@ impl Game {
 
 /// `count` pieces of one faction, kind and face, as an item names them: "2 Active
 /// 26July Guerrillas", "1 Government Troop", "1 closed Syndicate Casino".
-fn pieces(faction: Faction, kind: Kind, state: State, count: u8) -> String {
+pub(super) fn pieces(faction: Faction, kind: Kind, state: State, count: u8) -> String {
     let one = count == 1;
     let name = match kind {
         Kind::Troops if one => "Troop",

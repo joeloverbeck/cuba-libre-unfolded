@@ -319,6 +319,7 @@ fn unseen_changed(game: &Game) -> Game {
 const TOLD: &[&str] = &[
     "Authorizing",
     "AwaitingOperation",
+    "Bribe",
     "Closed",
     "Committed",
     "Complete",
@@ -338,6 +339,7 @@ const TOLD: &[&str] = &[
     "Resolved",
     "Selecting",
     "SelectingCubes",
+    "SelectingPieces",
     "Shaded",
     "Unshaded",
     "accompanies",
@@ -2836,6 +2838,83 @@ fn an_agent_26july_asks_the_human_and_another_seat_and_may_withdraw() {
     assert_eq!(s.room.session.observe().resources, [6, 0, 5, 15]);
 }
 
+/// The seat is offered what the table offers, each choice playable or refused alike.
+fn same_choices_as_the_table(s: &mut Sitting, player: &str, after: &str) {
+    let table: Vec<_> = s
+        .room
+        .session
+        .observe()
+        .choices
+        .iter()
+        .map(|c| (c.id.clone(), c.supported))
+        .collect();
+    let seat: Vec<_> = s.observe(player)["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["id"].as_str().unwrap().to_owned(),
+                c["supported"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(seat, table, "{after}");
+}
+
+/// Syndicate's seat plays Bribe inside Rally with the table's own choices (#559), and the
+/// seats of the factions whose pieces it affected see what happened to them.
+#[test]
+fn syndicate_s_seat_plays_bribe_and_the_affected_factions_see_it() {
+    for (picks, seat, others_line) in [
+        (
+            [
+                "bribe:remove:santiago:troops",
+                "bribe:remove:santiago:troops",
+            ],
+            Government,
+            &["Government: 2 Troops return to Available Forces."][..],
+        ),
+        (
+            [
+                "bribe:remove:santiago:26july-underground",
+                "bribe:flip:santiago:26july-underground",
+            ],
+            M26,
+            &[
+                "26July: 1 Underground Guerrilla returns to Available Forces.",
+                "26July: 1 Guerrilla turns Underground → Active.",
+            ],
+        ),
+    ] {
+        let mut s = Sitting::new();
+        for action in ["pass", "directorio:pass", "government:pass"] {
+            s.human(action);
+        }
+        let syndicate = s.seat(Syndicate);
+        let affected = s.seat(seat);
+        for action in ["syndicate:rally", "paid-rally:havana:place:1", "bribe"]
+            .into_iter()
+            .chain(picks)
+        {
+            s.applied(&syndicate, action);
+            same_choices_as_the_table(&mut s, &syndicate, action);
+        }
+        // The affected faction's seat cannot commit it.
+        let wrong = s.choice(&affected, "bribe:commit");
+        s.refused(wrong);
+        s.applied(&syndicate, "bribe:commit");
+        s.applied(&syndicate, "paid-rally:finish");
+        let told = s.observe(&affected).to_string();
+        for line in ["Syndicate pays 3 Resources, 14 → 11."]
+            .iter()
+            .chain(others_line)
+        {
+            assert!(told.contains(line), "{seat:?}: {line}");
+        }
+    }
+}
+
 /// Syndicate's seat plays Muscle inside Construct with the table's own choices (#558),
 /// and Government's seat then sees where its cubes went, on the map and in the report.
 #[test]
@@ -2873,27 +2952,7 @@ fn syndicate_s_seat_plays_muscle_and_government_s_sees_its_cubes_move() {
         "muscle:take:santiago:1",
     ] {
         s.applied(&syndicate, action);
-        // The seat is offered what the table offers, each choice playable or refused alike.
-        let table: Vec<_> = s
-            .room
-            .session
-            .observe()
-            .choices
-            .iter()
-            .map(|c| (c.id.clone(), c.supported))
-            .collect();
-        let seat: Vec<_> = s.observe(&syndicate)["choices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| {
-                (
-                    c["id"].as_str().unwrap().to_owned(),
-                    c["supported"].as_bool().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(seat, table, "{action}");
+        same_choices_as_the_table(&mut s, &syndicate, action);
     }
     // Government's seat cannot commit it.
     let wrong = s.choice(&government, "muscle:commit");

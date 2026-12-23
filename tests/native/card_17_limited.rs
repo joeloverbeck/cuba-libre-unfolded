@@ -310,7 +310,7 @@ fn native_card_17_limited_construct_back_transfer_and_ended_panel_at_4k() {
     );
     assert_eq!(
         note_words(&ended, "ended-note:box"),
-        "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit or Muscle (local policy; R 2.3.4)."
+        "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4)."
     );
     app.capture("construct-after-event-ended");
     app.quit();

@@ -63,6 +63,10 @@ fn family(choice: &Choice) -> String {
         ["muscle", "to", _] => Some("muscle:to:<space>"),
         ["muscle", "take", _, _] => Some("muscle:take:<space>:<n>"),
         ["muscle", "drop", _] => Some("muscle:drop:<space>"),
+        ["bribe", "remove", _, _] => Some("bribe:remove:<space>:<piece>"),
+        ["bribe", "flip", _, _] => Some("bribe:flip:<space>:<piece>"),
+        ["bribe", "drop", "remove", _] => Some("bribe:drop:remove:<piece>"),
+        ["bribe", "drop", "flip", _] => Some("bribe:drop:flip:<piece>"),
         ["reprisal", "space", _] => Some("reprisal:space:<space>"),
         ["reprisal", "here", _] => Some("reprisal:here:<space>"),
         ["reprisal", "move", _, _, _] => Some("reprisal:move:<space>:<faction>:<face>"),
@@ -668,6 +672,19 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut subvert, action);
         observe(&subvert);
+    }
+    // #559: a Guerrilla chosen for Bribe to flip; the explorer follows a removal.
+    let mut bribe = Game::opening_with_seed(5);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "bribe",
+        "bribe:flip:santiago:26july-underground",
+    ] {
+        explore::choose(&mut bribe, action);
+        observe(&bribe);
     }
     // #553: Transport opens inside Government's card-17 Operations (Train, Garrison, Sweep, Assault).
     let mut transport = Game::opening_with_seed(19);

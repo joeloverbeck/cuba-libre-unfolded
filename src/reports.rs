@@ -251,6 +251,8 @@ struct Moment {
     profit: Option<CommittedProfit>,
     /// This action's committed Muscle (R 4.5.3).
     muscle: Option<crate::MuscleView>,
+    /// This action's committed Bribe (R 4.5.4).
+    bribe: Option<crate::BribeView>,
     cash_available: u8,
 }
 
@@ -328,6 +330,7 @@ impl Moment {
                     }
                 }),
             muscle: seen.muscle.clone().filter(|muscle| muscle.committed),
+            bribe: seen.bribe.clone().filter(|bribe| bribe.committed),
             cash_available: seen.cash_available,
         }
     }
@@ -617,6 +620,14 @@ enum Item {
         kind: Kind,
         from: Vec<(String, u8, (u8, u8))>,
         there: (u8, u8),
+    },
+    /// Bribe's committed result: its space, what Syndicate paid, and the pieces it returned
+    /// or flipped, as they stood before (R 4.5.4).
+    Bribe {
+        space: String,
+        paid: u8,
+        balance: Balance,
+        pieces: Vec<crate::BribedPieces>,
     },
     Shaded {
         /// A space and the Guerrillas Activated there.
@@ -1239,6 +1250,17 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             there: change(destination),
         });
     }
+    if before.bribe.is_none()
+        && let Some(bribe) = &after.bribe
+        && let Some(space) = &bribe.space
+    {
+        items.push(Item::Bribe {
+            space: name(space),
+            paid: crate::game::bribe::COST,
+            balance: balance(before, after, Faction::Syndicate),
+            pieces: bribe.pieces.clone(),
+        });
+    }
     if let (None, Some(flips)) = (before.flips(), after.flips()) {
         items.push(Item::Shaded {
             flips: flips
@@ -1583,7 +1605,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
                 .map(|(space, ..)| space)
                 .chain([destination])
                 .collect(),
-            Item::AirStrike { space, .. } => vec![space],
+            Item::AirStrike { space, .. } | Item::Bribe { space, .. } => vec![space],
             Item::Reprisal {
                 space, destination, ..
             } => std::iter::once(space).chain(destination).collect(),

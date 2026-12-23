@@ -1,15 +1,17 @@
 //! Rule fixtures for Muscle (#558, R 4.5.3) at prepared positions, for which no played
 //! card-17 route was found: each starts from the prepared opening after three Passes, then changes pieces or Cash
-//! directly, keeping inventories.
+//! directly, keeping inventories. Bribe's fixtures (`bribe/tests.rs`) use these helpers.
 
 use super::*;
 
 const SYNDICATE: Faction = Faction::Syndicate;
-const POLICE: (Faction, Kind, State) = (GOVERNMENT, Kind::Police, State::Ordinary);
-const TROOPS: (Faction, Kind, State) = (GOVERNMENT, Kind::Troops, State::Ordinary);
-const CASINO: (Faction, Kind, State) = (SYNDICATE, Kind::Casino, State::Open);
+pub(in crate::game) const POLICE: (Faction, Kind, State) =
+    (GOVERNMENT, Kind::Police, State::Ordinary);
+pub(in crate::game) const TROOPS: (Faction, Kind, State) =
+    (GOVERNMENT, Kind::Troops, State::Ordinary);
+pub(in crate::game) const CASINO: (Faction, Kind, State) = (SYNDICATE, Kind::Casino, State::Open);
 
-fn three_passes() -> Game {
+pub(in crate::game) fn three_passes() -> Game {
     let mut game = Game::opening_with_seed(5);
     for action in ["pass", "directorio:pass", "government:pass"] {
         game.apply(action).unwrap();
@@ -18,7 +20,12 @@ fn three_passes() -> Game {
 }
 
 /// Moves `count` pieces between Available Forces and a space; a negative one returns them.
-fn deploy(game: &mut Game, space: &str, piece: (Faction, Kind, State), count: i16) {
+pub(in crate::game) fn deploy(
+    game: &mut Game,
+    space: &str,
+    piece: (Faction, Kind, State),
+    count: i16,
+) {
     let (faction, kind, state) = piece;
     let available = game
         .available
@@ -39,7 +46,7 @@ fn deploy(game: &mut Game, space: &str, piece: (Faction, Kind, State), count: i1
 /// The opening with every Government cube, and La Habana's and Pinar del Río's Casinos,
 /// back in Available Forces: Havana keeps its open Casino and 2 Directorio Guerrillas, and
 /// Syndicate Controls no space.
-fn bare() -> Game {
+pub(in crate::game) fn bare() -> Game {
     let mut game = three_passes();
     let cubes: Vec<_> = game
         .spaces
@@ -61,31 +68,31 @@ fn bare() -> Game {
     game
 }
 
-fn submit(game: &mut Game, action: &str) -> Result<(), String> {
+pub(in crate::game) fn submit(game: &mut Game, action: &str) -> Result<(), String> {
     let revision = game.observe().revision;
     game.submit(SYNDICATE, revision, &format!("{revision}:{action}"))
         .map_err(|error| error.to_string())
 }
 
-fn play(game: &mut Game, actions: &[&str]) {
+pub(in crate::game) fn play(game: &mut Game, actions: &[&str]) {
     for action in actions {
         submit(game, action).unwrap_or_else(|e| panic!("{action}: {e}"));
     }
 }
 
-fn refused(game: &mut Game, action: &str) -> String {
+pub(in crate::game) fn refused(game: &mut Game, action: &str) -> String {
     let before = game.clone();
     let error = submit(game, action).unwrap_err();
     assert_eq!(*game, before, "{action} changed the position");
     error
 }
 
-fn count(game: &Game, space: &str, piece: (Faction, Kind, State)) -> u8 {
+pub(in crate::game) fn count(game: &Game, space: &str, piece: (Faction, Kind, State)) -> u8 {
     total(&game.space_named(space).pieces, piece.0, piece.1)
 }
 
 /// The spaces Construct can pay for now.
-fn payable(game: &Game) -> Vec<String> {
+pub(in crate::game) fn payable(game: &Game) -> Vec<String> {
     game.observe()
         .choices
         .iter()

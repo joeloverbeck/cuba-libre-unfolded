@@ -176,6 +176,7 @@ pub fn action(choice: &Choice) -> Action {
         "government:reprisal" => "reprisal",
         "syndicate:profit" => "profit",
         "syndicate:muscle" => "muscle",
+        "syndicate:bribe" => "bribe",
         other => other,
     };
     (choice.owner, name.into())
@@ -424,9 +425,10 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
         // Syndicate's Rally (#556), as its Construct below: no piece management, one paid
         // space, the first payable, a transfer only while nothing is paid or payable, and
-        // in Profit mode the current side's first offered selection, and in Muscle mode
-        // (#558) the first destination and the first cubes. `card_17_muscle` and
-        // `card_17_syndicate_rally` play the rest.
+        // in Profit mode the current side's first offered selection, in Muscle mode (#558)
+        // the first destination and the first cubes, and in Bribe mode (#559) the first
+        // pieces. `card_17_muscle`, `card_17_bribe` and `card_17_syndicate_rally` play the
+        // rest.
         if rally.faction == Faction::Syndicate {
             let first = view
                 .choices
@@ -437,7 +439,9 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
                 return choice.action().starts_with("profit:side:")
                     || (choice.space().is_some() && other);
             }
-            if view.muscle.as_ref().is_some_and(|m| m.mode) {
+            if view.muscle.as_ref().is_some_and(|m| m.mode)
+                || view.bribe.as_ref().is_some_and(|b| b.mode)
+            {
                 return choice.space().is_some() && other;
             }
             let paid = !rally.resolutions.is_empty();
@@ -495,7 +499,8 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     // Syndicate's open card-17 Construct (#525), as Assault below: no piece
     // management, a transfer only while nothing is paid and no space can be paid, and
     // one paid space, the first payable. In Profit mode, Profit's current side and its
-    // first offered selection only; in Muscle mode (#558) the first destination and cubes.
+    // first offered selection only; in Muscle mode (#558) the first destination and cubes;
+    // in Bribe mode (#559) the first pieces.
     if view.construct_box.is_some() {
         let first = view
             .choices
@@ -505,7 +510,9 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
             return choice.action().starts_with("profit:side:")
                 || (choice.space().is_some() && first.is_some_and(|f| f.id != choice.id));
         }
-        if view.muscle.as_ref().is_some_and(|m| m.mode) {
+        if view.muscle.as_ref().is_some_and(|m| m.mode)
+            || view.bribe.as_ref().is_some_and(|b| b.mode)
+        {
             return choice.space().is_some() && first.is_some_and(|f| f.id != choice.id);
         }
         let paid = !view.construct_paid.is_empty();

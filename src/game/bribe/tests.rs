@@ -1,0 +1,476 @@
+//! Rule fixtures for Bribe (#559, R 4.5.4) at prepared positions, for which no played card-17
+//! route was found: each starts from the prepared opening after three Passes, then changes
+//! pieces or Cash directly, keeping inventories.
+
+use super::super::muscle::tests::{
+    CASINO, POLICE, TROOPS, bare, count, deploy, payable, play, refused, submit, three_passes,
+};
+use super::*;
+
+type Piece = (Faction, Kind, State);
+
+const M26: Faction = Faction::M26;
+const DIRECTORIO: Faction = Faction::Directorio;
+const HIDDEN: State = State::Underground;
+const ACTIVE: State = State::Active;
+
+fn guerrilla(faction: Faction, state: State) -> Piece {
+    (faction, Kind::Guerrilla, state)
+}
+
+fn base(faction: Faction) -> Piece {
+    (faction, Kind::Base, State::Ordinary)
+}
+
+/// How many of exactly this group `space` has.
+fn group(game: &Game, space: &str, piece: Piece) -> u8 {
+    game.space_named(space)
+        .pieces
+        .iter()
+        .filter(|p| (p.faction, p.kind, p.state) == piece)
+        .map(|p| p.count)
+        .sum()
+}
+
+fn hold(game: &mut Game, space: &str, piece: Piece) {
+    crate::game::cash::fixture::hold(game, space, piece, 1);
+}
+
+/// Every selection of one or two pieces from a space that holds each kind of target, in
+/// either order, against R 4.5.4 and the reading of R 1.4.1 as computed here from the space
+/// alone. An accepted one changes exactly its pieces and Available Forces; a refused one
+/// changes nothing.
+#[test]
+fn every_selection_is_accepted_or_refused_as_the_rules_say() {
+    const SPACE: &str = "las-villas";
+    // Cubes: 3 Troops and 1 Police. Guerrillas: 26July 2 Underground and 1 Active,
+    // Directorio 1 and 1, Syndicate 1 and 1. Bases: 26July's and Directorio's.
+    let groups: [(Piece, u8, &str); 10] = [
+        (TROOPS, 3, "troops"),
+        (POLICE, 1, "police"),
+        (guerrilla(M26, HIDDEN), 2, "26july-underground"),
+        (guerrilla(M26, ACTIVE), 1, "26july-active"),
+        (guerrilla(DIRECTORIO, HIDDEN), 1, "directorio-underground"),
+        (guerrilla(DIRECTORIO, ACTIVE), 1, "directorio-active"),
+        (guerrilla(SYNDICATE, HIDDEN), 1, "syndicate-underground"),
+        (guerrilla(SYNDICATE, ACTIVE), 1, "syndicate-active"),
+        (base(M26), 1, "26july-base"),
+        (base(DIRECTORIO), 1, "directorio-base"),
+    ];
+    let mut start = three_passes();
+    for (piece, wanted, _) in groups {
+        let have = group(&start, SPACE, piece);
+        deploy(&mut start, SPACE, piece, i16::from(wanted - have));
+    }
+    // A space is paid already, so the early-commit policy asks nothing.
+    play(
+        &mut start,
+        &["syndicate:rally", "paid-rally:havana:place:1", "bribe"],
+    );
+
+    // What may happen to one piece of each group: removal, and a flip for a Guerrilla.
+    let mut rows: Vec<(usize, bool)> = vec![];
+    for (n, ((_, kind, _), ..)) in groups.iter().enumerate() {
+        rows.push((n, false));
+        if *kind == Kind::Guerrilla {
+            rows.push((n, true));
+        }
+    }
+    let on_board = |faction: Faction, kinds: &[Kind], state: Option<State>| -> u8 {
+        groups
+            .iter()
+            .filter(|((f, k, s), ..)| {
+                *f == faction && kinds.contains(k) && state.is_none_or(|state| state == *s)
+            })
+            .map(|(_, n, _)| n)
+            .sum()
+    };
+    let cubes = [Kind::Troops, Kind::Police];
+    let allowed = |chosen: &[(usize, bool)]| -> bool {
+        let kind = |&(n, _): &(usize, bool)| groups[n].0.1;
+        match chosen {
+            [one] => {
+                let (faction, _, state) = groups[one.0].0;
+                let flips = one.1;
+                faction == SYNDICATE
+                    || match kind(one) {
+                        Kind::Base => true,
+                        Kind::Guerrilla if flips && state == ACTIVE => true,
+                        Kind::Guerrilla if flips => {
+                            on_board(faction, &[Kind::Guerrilla], Some(HIDDEN)) == 1
+                        }
+                        Kind::Guerrilla => on_board(faction, &[Kind::Guerrilla], None) == 1,
+                        _ => on_board(faction, &cubes, None) == 1,
+                    }
+            }
+            [first, second] => {
+                let both =
+                    |kinds: &[Kind]| kinds.contains(&kind(first)) && kinds.contains(&kind(second));
+                (both(&cubes) || both(&[Kind::Guerrilla]))
+                    && (first.0 != second.0 || groups[first.0].1 >= 2)
+            }
+            _ => false,
+        }
+    };
+
+    let mut selections: Vec<Vec<(usize, bool)>> = rows.iter().map(|&row| vec![row]).collect();
+    for &first in &rows {
+        selections.extend(rows.iter().map(|&second| vec![first, second]));
+    }
+    let mut accepted = 0;
+    for chosen in &selections {
+        let mut game = start.clone();
+        let words = |&(n, flips): &(usize, bool)| {
+            let effect = if flips { "flip" } else { "remove" };
+            format!("bribe:{effect}:{SPACE}:{}", groups[n].2)
+        };
+        let actions: Vec<String> = chosen.iter().map(words).collect();
+        let took = actions
+            .iter()
+            .map(String::as_str)
+            .chain([COMMIT])
+            .all(|action| {
+                let before = game.clone();
+                let done = submit(&mut game, action).is_ok();
+                assert!(done || game == before, "{actions:?}: {action} changed it");
+                done
+            });
+        assert_eq!(took, allowed(chosen), "{actions:?}");
+        if !took {
+            continue;
+        }
+        accepted += 1;
+        for (n, &(piece, had, slug)) in groups.iter().enumerate() {
+            let left = chosen.iter().filter(|row| row.0 == n).count();
+            // A flipped Guerrilla joins its faction's other face.
+            let joined = chosen
+                .iter()
+                .filter(|&&(m, flips)| {
+                    let (faction, _, state) = groups[m].0;
+                    flips && faction == piece.0 && piece.1 == Kind::Guerrilla && state != piece.2
+                })
+                .count();
+            assert_eq!(
+                usize::from(group(&game, SPACE, piece)),
+                usize::from(had) - left + joined,
+                "{actions:?}: {slug}"
+            );
+        }
+        for (faction, kind) in groups
+            .iter()
+            .map(|((faction, kind, _), ..)| (*faction, *kind))
+        {
+            let returned = chosen
+                .iter()
+                .filter(|&&(n, flips)| !flips && (groups[n].0.0, groups[n].0.1) == (faction, kind))
+                .count();
+            assert_eq!(
+                usize::from(total(&game.available, faction, kind)),
+                usize::from(total(&start.available, faction, kind)) + returned,
+                "{actions:?}: {faction:?} {kind:?} Available"
+            );
+        }
+        assert_eq!(game.resources[3], start.resources[3] - COST, "{actions:?}");
+    }
+    // Both outcomes were reached, for one piece and for two.
+    for size in [1, 2] {
+        for outcome in [false, true] {
+            assert!(
+                selections
+                    .iter()
+                    .any(|chosen| chosen.len() == size && allowed(chosen) == outcome),
+                "{size} {outcome}"
+            );
+        }
+    }
+    assert!(accepted > 0);
+}
+
+/// A Base goes alone, whatever stands beside it: Government's beside its cubes, and
+/// Directorio's beside its Guerrilla (R 4.5.4).
+#[test]
+fn a_base_of_government_or_directorio_is_removed_beside_its_defenders() {
+    for (space, faction, defenders) in [
+        ("santiago", GOVERNMENT, TROOPS),
+        (
+            "camaguey-province",
+            DIRECTORIO,
+            guerrilla(DIRECTORIO, HIDDEN),
+        ),
+    ] {
+        let mut game = three_passes();
+        deploy(&mut game, space, base(faction), 1);
+        let (beside, available) = (
+            group(&game, space, defenders),
+            total(&game.available, faction, Kind::Base),
+        );
+        assert!(beside > 0);
+        play(&mut game, &["syndicate:rally", "bribe"]);
+        play(
+            &mut game,
+            &[
+                &format!("bribe:remove:{space}:{}-base", faction.slug()),
+                "bribe:commit",
+            ],
+        );
+        assert_eq!(group(&game, space, base(faction)), 0);
+        assert_eq!(group(&game, space, defenders), beside);
+        assert_eq!(total(&game.available, faction, Kind::Base), available + 1);
+    }
+}
+
+/// Any space qualifies, economic centers included (R 4.5.4).
+#[test]
+fn bribe_may_occur_in_an_economic_center() {
+    const CENTER: &str = "ec-pinar-la-habana";
+    let mut game = three_passes();
+    deploy(&mut game, CENTER, TROOPS, 1);
+    deploy(&mut game, CENTER, guerrilla(M26, HIDDEN), 1);
+    for (picks, left) in [
+        (&["bribe:remove:ec-pinar-la-habana:troops"][..], (0, 1)),
+        (
+            &["bribe:remove:ec-pinar-la-habana:26july-underground"],
+            (1, 0),
+        ),
+    ] {
+        let mut game = game.clone();
+        play(&mut game, &["syndicate:construct", "bribe"]);
+        play(&mut game, picks);
+        play(&mut game, &["bribe:commit"]);
+        assert_eq!(
+            (
+                group(&game, CENTER, TROOPS),
+                group(&game, CENTER, guerrilla(M26, HIDDEN))
+            ),
+            left
+        );
+        assert_eq!(game.space_named(CENTER).control(), None);
+    }
+}
+
+/// A piece that holds Cash is refused as a target, keeps its Cash, and is not another
+/// eligible piece: the one beside it then suffices (local policy, #559; R 4.5.2).
+#[test]
+fn a_piece_that_holds_cash_is_no_target_and_obliges_no_second() {
+    let hidden = guerrilla(M26, HIDDEN);
+    let mut game = three_passes();
+    hold(&mut game, "santiago", hidden);
+    hold(&mut game, "oriente", hidden);
+    hold(&mut game, "camaguey-city", TROOPS);
+    hold(&mut game, "camaguey-city", POLICE);
+    let cash = |game: &Game| -> Vec<Vec<CashHolder>> {
+        game.spaces.iter().map(|space| space.cash.clone()).collect()
+    };
+    let before = cash(&game);
+    play(
+        &mut game,
+        &["syndicate:rally", "paid-rally:havana:place:1", "bribe"],
+    );
+    // Oriente's only Guerrilla and Camagüey City's only Troop hold Cash.
+    for action in [
+        "bribe:remove:oriente:26july-underground",
+        "bribe:flip:oriente:26july-underground",
+        "bribe:remove:camaguey-city:troops",
+    ] {
+        let reason = refused(&mut game, action);
+        assert!(
+            reason.contains("holds Cash") && reason.contains("local policy, #559"),
+            "{reason}"
+        );
+    }
+    let reason = |game: &Game, space| game.bribe_reason(game.space_named(space));
+    assert_eq!(reason(&game, "oriente"), "Cash on every piece");
+    assert_eq!(reason(&game, "camaguey-city"), "Bribe can act here");
+    // One of 2 in Santiago, and one Police cube of 2, is free: it goes alone, and the
+    // holder stays with its Cash.
+    for (space, slug, piece) in [
+        ("santiago", "26july-underground", hidden),
+        ("camaguey-city", "police", POLICE),
+    ] {
+        let mut game = game.clone();
+        let had = group(&game, space, piece);
+        let pick = format!("bribe:remove:{space}:{slug}");
+        play(&mut game, &[&pick]);
+        let again = refused(&mut game, &pick);
+        assert!(again.contains("holds Cash"), "{again}");
+        play(&mut game, &["bribe:commit"]);
+        assert_eq!(group(&game, space, piece), had - 1);
+        assert_eq!(cash(&game), before);
+        assert_eq!(game.cash_violation(), None);
+    }
+}
+
+/// Before Construct pays, Bribe may not end Control of the only space it can pay for (local
+/// policy, #559): 2 of Las Villas's 3 Troops may go, and with 2 there neither may, since one
+/// obliges the other.
+#[test]
+fn an_early_bribe_leaves_construct_its_only_payable_space() {
+    for (troops, allowed) in [(3, true), (2, false)] {
+        let mut game = bare();
+        deploy(&mut game, "las-villas", TROOPS, troops);
+        play(&mut game, &["syndicate:construct"]);
+        assert_eq!(payable(&game), ["las-villas"]);
+        play(&mut game, &["bribe"]);
+        const TROOP: &str = "bribe:remove:las-villas:troops";
+        if allowed {
+            play(&mut game, &[TROOP, TROOP, "bribe:commit"]);
+            assert_eq!(payable(&game), ["las-villas"]);
+            continue;
+        }
+        let reason = refused(&mut game, TROOP);
+        assert!(reason.contains("local policy, #559"), "{reason}");
+        assert_eq!(
+            game.bribe_reason(game.space_named("las-villas")),
+            "Bribe cannot commit here"
+        );
+        // Once Construct has paid, nothing is owed and both may go.
+        play(
+            &mut game,
+            &[
+                "bribe:leave",
+                "construct:las-villas:place",
+                "bribe",
+                TROOP,
+                TROOP,
+                "bribe:commit",
+            ],
+        );
+        assert_eq!(count(&game, "las-villas", TROOPS), 0);
+    }
+}
+
+/// Bribe may give Construct the space it lacks: without Directorio's 2 Guerrillas, 3 Police
+/// Control Havana against one open Casino, and Construct pays there. Where no Bribe gives it
+/// one, Bribe is refused with the policy: with 3 Directorio Guerrillas and no Police there,
+/// removing 2 leaves 1 against the Casino, and no Control (R 1.7).
+#[test]
+fn an_early_bribe_may_create_construct_s_only_payable_space() {
+    let mut game = bare();
+    deploy(&mut game, "havana", POLICE, 3);
+    play(&mut game, &["syndicate:construct"]);
+    assert_eq!(payable(&game), Vec::<String>::new());
+    const DIRECTORIO_ONE: &str = "bribe:remove:havana:directorio-underground";
+    play(
+        &mut game,
+        &["bribe", DIRECTORIO_ONE, DIRECTORIO_ONE, "bribe:commit"],
+    );
+    assert_eq!(payable(&game), ["havana"]);
+    refused(&mut game, "end-construct");
+    play(&mut game, &["construct:havana:place", "end-construct"]);
+
+    let mut none = bare();
+    deploy(&mut none, "havana", guerrilla(DIRECTORIO, HIDDEN), 1);
+    play(&mut none, &["syndicate:construct"]);
+    let reason = refused(&mut none, "bribe");
+    assert!(!reason.is_empty());
+    let row = none.use_bribe_choice().unwrap();
+    assert!(
+        row.explanation.contains("local policy, #559") && row.remedies.is_empty(),
+        "{row:?}"
+    );
+}
+
+/// Rally's owed space needs an Available Guerrilla or an open Casino (R 3.3.1). With no
+/// Casino on the map and all of Syndicate's Guerrillas in Santiago, removing one of them gives
+/// Rally a space to pay for, and nothing else does (local policy, #559).
+#[test]
+fn an_early_bribe_may_give_rally_a_guerrilla_to_place() {
+    let mut game = three_passes();
+    let own = guerrilla(SYNDICATE, HIDDEN);
+    let all = i16::from(total(&game.available, SYNDICATE, Kind::Guerrilla));
+    deploy(&mut game, "santiago", own, all);
+    for space in ["havana", "la-habana", "pinar-del-rio"] {
+        deploy(&mut game, space, CASINO, -1);
+    }
+    play(&mut game, &["syndicate:rally"]);
+    let rally = |game: &Game| {
+        game.observe()
+            .choices
+            .iter()
+            .any(|c| c.supported && c.action().starts_with("paid-rally:") && c.space().is_some())
+    };
+    assert!(!rally(&game));
+    play(&mut game, &["bribe"]);
+    let reason = refused(&mut game, "bribe:remove:oriente:26july-underground");
+    assert!(reason.contains("local policy, #559"), "{reason}");
+    // Activating one of its own is offered, since removing another beside it would help.
+    play(&mut game, &["bribe:flip:santiago:syndicate-underground"]);
+    let reason = refused(&mut game, COMMIT);
+    assert!(reason.contains("local policy, #559"), "{reason}");
+    play(
+        &mut game,
+        &[
+            "bribe:remove:santiago:syndicate-underground",
+            "bribe:commit",
+        ],
+    );
+    assert!(rally(&game));
+}
+
+/// A cost refusal names the transfer only where funding Bribe would allow it: not where
+/// Construct would still have no space to pay for.
+#[test]
+fn a_cost_refusal_names_a_transfer_only_where_it_helps() {
+    for (cubes, helps) in [(3, true), (0, false)] {
+        let mut game = bare();
+        deploy(&mut game, "las-villas", TROOPS, cubes);
+        // 3 Directorio Guerrillas keep Bribe from giving Syndicate Havana's Control.
+        deploy(&mut game, "havana", guerrilla(DIRECTORIO, HIDDEN), 1);
+        game.resources[SYNDICATE.index()] = 7;
+        game.resources[GOVERNMENT.index()] = 10;
+        play(&mut game, &["syndicate:construct"]);
+        let row = game.use_bribe_choice().unwrap();
+        assert!(!row.supported);
+        assert!(row.explanation.contains("needs 8 Resources"), "{row:?}");
+        assert_eq!(!row.remedies.is_empty(), helps, "{row:?}");
+    }
+}
+
+/// After an early Bribe, own-piece management may not remove the last space the Operation
+/// can pay for (local policy, #559): Construct's rests on Syndicate's lone Casino in La
+/// Habana, Rally's on Havana's open Casino with no Guerrilla Available.
+#[test]
+fn after_an_early_bribe_the_casino_the_owed_space_needs_stays_open() {
+    let mut construct = bare();
+    deploy(&mut construct, "la-habana", CASINO, 1);
+    let mut rally = three_passes();
+    let all = i16::from(total(&rally.available, SYNDICATE, Kind::Guerrilla));
+    deploy(&mut rally, "havana", guerrilla(SYNDICATE, HIDDEN), all);
+    for (mut game, open, others, last, pay) in [
+        (
+            construct,
+            "syndicate:construct",
+            &[][..],
+            "close-casino:la-habana:open-casino:1",
+            "construct:la-habana:place",
+        ),
+        (
+            rally,
+            "syndicate:rally",
+            &[
+                "close-casino:la-habana:open-casino:1",
+                "close-casino:pinar-del-rio:open-casino:1",
+            ][..],
+            "close-casino:havana:open-casino:1",
+            "paid-rally:havana:flip:0",
+        ),
+    ] {
+        play(
+            &mut game,
+            &[
+                open,
+                "bribe",
+                "bribe:remove:oriente:26july-underground",
+                "bribe:commit",
+                "remove",
+            ],
+        );
+        play(&mut game, others);
+        let reason = refused(&mut game, last);
+        assert!(
+            reason.contains("Bribe is committed") && reason.contains("must still pay for a space"),
+            "{reason}"
+        );
+        play(&mut game, &["done-removal", pay, "remove", last]);
+    }
+}
