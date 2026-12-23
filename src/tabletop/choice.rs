@@ -2171,34 +2171,19 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         text.done(construct_done(view));
         return text;
     }
-    let profit = view.profit.as_ref();
-    let paid = construct_paid(view);
-    if let Some(profit) = profit.filter(|profit| profit.mode) {
-        // Profit mode (B+, #346, #347) as D's lists (#358): its Operation is paused; the
-        // paid spaces under DONE, what the selection would do under ON COMMIT, then
-        // the rule notes; the rows hold the switch, the selection and one commit.
+    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
         let side = match profit.side {
             Some(crate::ProfitSide::Close) => "Close for Resources",
             _ => "Place Cash",
         };
-        let mut text = PanelText::instructed(
-            "profit-map-line",
+        return activity_mode_lines(
+            view,
+            "profit",
             format!("Profit mode · choose on the map · {side}"),
+            PROFIT_COMMIT,
+            profit.unselected.as_deref(),
+            ("profit-sides", profit_sides(view)),
         );
-        text.done(paid);
-        if let Some(rally) = shown_rally(view).filter(|r| r.faction == Faction::Syndicate) {
-            text.done(rally_done(view, rally));
-        }
-        // What the selection would do is the Profit commit's own list, whole (the
-        // final review's S2): its outcome, then that Profit is then used.
-        if let Some(commit) = view.choices.iter().find(|c| c.action() == PROFIT_COMMIT) {
-            text.on_commit("profit-outcome", OnCommit::of(commit));
-        }
-        if let Some(unselected) = &profit.unselected {
-            text.note("profit-unselected", unselected);
-        }
-        text.note("profit-sides", &profit_sides(view));
-        return text;
     }
     let line = if view.construct_paid.is_empty() {
         super::execution::MAP_LINE.into()
@@ -2242,35 +2227,72 @@ fn construct_paid(view: &Observation) -> impl Iterator<Item = (String, String)> 
     })
 }
 
-/// What Construct has done, under DONE: each paid space, then each item the committed
-/// Profit or Muscle did. Its Finish briefing repeats them.
+/// What Construct has done, under DONE: each paid space, then what its committed Special
+/// Activity did. Its Finish briefing repeats them.
 pub(super) fn construct_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
-    construct_paid(view)
-        .chain(profit_done(view))
-        .chain(muscle_done(view))
+    construct_paid(view).chain(syndicate_activity_done(view))
 }
 
-/// What the committed Profit did, one DONE item each in the authority's words: each
-/// Cash placed with its holder and owner, or each Casino closed and Cash removed
-/// (R 4.5.1–4.5.2). The first is `profit-record`, the rest `profit-record:<n>`.
-pub(super) fn profit_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
-    let done = view
-        .profit
-        .as_ref()
-        .filter(|profit| profit.committed)
-        .map_or(&[][..], |profit| &profit.done[..]);
-    done.iter().enumerate().map(|(i, item)| {
-        let name = match i {
-            0 => "profit-record".to_owned(),
-            n => format!("profit-record:{}", n + 1),
-        };
-        (name, item.text.clone())
-    })
+/// What the Special Activity committed in Syndicate's Operation did, one DONE item each in
+/// the authority's words: Profit's Cash placed with its holder and owner, or its Casinos
+/// closed and Cash removed (R 4.5.1–4.5.2), or Muscle's cubes moved (R 4.5.3). An Operation
+/// takes one (R 4.1). The first is `profit-record` or `muscle-record`, the rest
+/// `<part>-record:<n>`.
+fn syndicate_activity_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+    let profit = view.profit.iter().filter(|profit| profit.committed);
+    let muscle = view.muscle.iter().filter(|muscle| muscle.committed);
+    let named = |part, done| {
+        std::iter::zip(1.., done).map(move |(n, item): (usize, &crate::ResultItem)| {
+            let name = match n {
+                1 => format!("{part}-record"),
+                n => format!("{part}-record:{n}"),
+            };
+            (name, item.text.clone())
+        })
+    };
+    profit
+        .flat_map(move |profit| named("profit", &profit.done))
+        .chain(muscle.flat_map(move |muscle| named("muscle", &muscle.done)))
 }
 
-/// Muscle mode (#558), as Profit's: what to choose on the map, the paused Operation's paid
-/// spaces under DONE, what the selection would do under ON COMMIT, then the rule notes. The
-/// rows hold the selection, the commit and the ways out.
+/// The panel while a Special Activity of Syndicate's pauses its Operation, as D's lists
+/// (#358): Profit mode (B+, #346, #347) and Muscle mode (#558). It says what to choose on the
+/// map, lists the Operation's paid spaces under DONE and what the selection would do, the
+/// `commit` row's own list, whole (the final review's S2), under ON COMMIT, then adds what
+/// the selection lacks and the mode's own `note`. The rows hold the selection, the commit and
+/// the ways out. `part` begins the other parts' names, as in `profit-map-line`.
+fn activity_mode_lines(
+    view: &Observation,
+    part: &str,
+    instruction: String,
+    commit: &str,
+    unselected: Option<&str>,
+    note: (&str, String),
+) -> PanelText {
+    let mut text = PanelText::instructed(&format!("{part}-map-line"), instruction);
+    text.done(construct_paid(view));
+    if let Some(rally) = shown_rally(view).filter(|r| r.faction == Faction::Syndicate) {
+        text.done(rally_done(view, rally));
+    }
+    if let Some(commit) = view.choices.iter().find(|c| c.action() == commit) {
+        text.on_commit(&format!("{part}-outcome"), OnCommit::of(commit));
+    }
+    if let Some(unselected) = unselected {
+        text.note(&format!("{part}-unselected"), unselected);
+    }
+    text.note(note.0, &note.1);
+    text
+}
+
+/// That the paused Operation resumes when the Special Activity `name` is done.
+fn activity_pause(view: &Observation, name: &str) -> String {
+    format!(
+        "{} resumes when {name} is done.",
+        super::transfer::activity(view)
+    )
+}
+
+/// Muscle mode's instruction, over the panel it shares ([`activity_mode_lines`]).
 fn muscle_lines(view: &Observation, muscle: &crate::MuscleView) -> PanelText {
     let destination = muscle
         .destination
@@ -2284,37 +2306,14 @@ fn muscle_lines(view: &Observation, muscle: &crate::MuscleView) -> PanelText {
         ),
         _ => "Muscle mode · choose a destination on the map".to_owned(),
     };
-    let mut text = PanelText::instructed("muscle-map-line", instruction);
-    text.done(construct_paid(view));
-    if let Some(rally) = shown_rally(view).filter(|r| r.faction == Faction::Syndicate) {
-        text.done(rally_done(view, rally));
-    }
-    if let Some(commit) = view
-        .choices
-        .iter()
-        .find(|c| c.action() == crate::game::muscle::COMMIT)
-    {
-        text.on_commit("muscle-outcome", OnCommit::of(commit));
-    }
-    if let Some(unselected) = &muscle.unselected {
-        text.note("muscle-unselected", unselected);
-    }
-    text.note(
-        "muscle-pause",
-        &format!(
-            "{} resumes when Muscle is done.",
-            super::transfer::activity(view)
-        ),
-    );
-    text
-}
-
-/// What the committed Muscle did, one DONE item in the authority's words (R 4.5.3).
-fn muscle_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
-    view.muscle
-        .iter()
-        .flat_map(|muscle| &muscle.done)
-        .map(|item| ("muscle-record".to_owned(), item.text.clone()))
+    activity_mode_lines(
+        view,
+        "muscle",
+        instruction,
+        crate::game::muscle::COMMIT,
+        muscle.unselected.as_deref(),
+        ("muscle-pause", activity_pause(view, "Muscle")),
+    )
 }
 
 /// The Profit commit's action (`profit:commit`).
@@ -2324,14 +2323,14 @@ const PROFIT_COMMIT: &str = "profit:commit";
 /// Profit mode merged").
 fn profit_sides(view: &Observation) -> String {
     format!(
-        "Profit takes one side or the other, not both (R 4.5.1). {} resumes when Profit is done.",
-        super::transfer::activity(view)
+        "Profit takes one side or the other, not both (R 4.5.1). {}",
+        activity_pause(view, "Profit")
     )
 }
 
 /// What a paid Rally has done, in the order paid: each space, then its Cash moves. In
-/// Syndicate's Rally the committed Profit's or Muscle's items follow (#556, #558), as
-/// Construct lists them.
+/// Syndicate's Rally what its committed Special Activity did follows (#556, #558), as
+/// Construct lists it.
 pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(String, String)> {
     let mut items = vec![];
     for step in &rally.resolutions {
@@ -2352,8 +2351,7 @@ pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(S
         }
     }
     if rally.faction == Faction::Syndicate {
-        items.extend(profit_done(view));
-        items.extend(muscle_done(view));
+        items.extend(syndicate_activity_done(view));
     }
     items
 }
