@@ -8,10 +8,10 @@
 # Beforehand, it refuses a simple command shaped like an edit that reaches such a checkout
 # (docs/agents/parallel-work.md, "Detached local checks", lists the shapes and exceptions): in
 # the #563 delivery two perl edit scripts voided two full native suites.
-# It also refuses `systemctl stop` or `kill` on the service of a check or shard run, which takes
-# 90 s and leaves the command running in its heavy scope, and names `scripts/heavy --stop`
-# instead: three sessions met this in three days (#559 retro). A unit held whole in a variable
-# is not seen.
+# It also refuses `systemctl stop` or `kill` on the service of a check or shard run, which
+# leaves the command running in its heavy scope, and names `scripts/heavy --stop` instead: three
+# sessions stopped a service in three days, and a timed stop took 90 s (#559 retro). It misses a
+# unit held whole in a variable, and a stop in an `if`, a loop, parentheses or `xargs`.
 # Before a command, this keeps a baseline of each such checkout for each run it has not seen
 # yet: the commit and the content of each path that differs from it. After the command, or
 # after it fails, it reports a checkout that differs from the baseline of its oldest run (a
@@ -395,7 +395,7 @@ before() {
     if is_shard_only_units "${unit_arr[@]}"; then shard_only=yes; fi
     stopped=$(first_service_stop "${unit_arr[@]}")
     [[ -z $stopped ]] ||
-      stops+="${stops:+ }\`${stopped:0:120}\` reaches only the service's own shell: it takes 90 s and leaves the command running in its heavy scope. To end the run, run \`scripts/heavy --stop\` from $checkout."
+      stops+="${stops:+ }\`${stopped:0:120}\` reaches only the service's own processes and leaves the command running in its heavy scope. To end the run, run \`scripts/heavy --stop\` from $checkout, and repeat it if it finds nothing running."
     edit=$(first_edit "$checkout" "$shard_only")
     [[ -n $edit ]] || continue
     reason+="${reason:+ }$units reads $checkout, and \`${edit:0:120}\` is shaped like an edit that may change it."
