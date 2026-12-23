@@ -30,7 +30,9 @@ Record the delivery destination in the activation comment. For grouped delivery,
 
 **Decision-only (`EVID-4`) tickets.** When a ticket produces no commits or PR (for example a bounded measurement or audit whose deliverable is a comment on the issue, [#607](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/607)), keep the activation batch (`WORK-1`, `WORK-3`, appetite, confirming closure stays with the owner, and cleanup of the disposable worktree and branch while retaining the warm target and `local/verification/issue-<N>/` evidence), the Foundation 3 `inspect-siblings` check, and `EVID-2` metadata in the issue comment. Skip the save-format check, `/code-review` pass (unless the owner asks for one), `scripts/check` delivery gate, PR, and merge; discard disposable instrumentation and leave the issue open without filing follow-up tickets until the owner picks a branch.
 
-For a native ticket, choose the [worktree's Cargo target](../../../docs/agents/parallel-work.md#builds) before its first heavy command and prepare the warm target if one is available. Record the target and the verified `CUBA_TEST_CARDS` directory in the private activation handoff; README's ["Where files live"](../../../README.md#where-files-live) table names the default directory. Verify it with the app's own admission check, which names any missing or incompatible file: `scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- check-native-assets DIR`. Use `check-native-assets` rather than a sandboxed `ls` on `~/.local/share/...`, which can report `No such file or directory` when `$HOME/.local/share` is unmounted. If card admission is pending, record the missing input and continue input-independent checks while resolving it. Use the [native launcher preparation](../../../docs/agents/native-runs.md#detached-native-shards) if the installed set is incomplete.
+Before a worktree's first heavy command, choose its [Cargo target](../../../docs/agents/parallel-work.md#builds) and prepare the warm target if one is available. A ticket without native work needs this too, because its [native classification](#candidate-verification) builds the native tests: from an empty target, beside another repository's build, that compiled for over 8 minutes in #724.
+
+For a native ticket, record the target and the verified `CUBA_TEST_CARDS` directory in the private activation handoff; README's ["Where files live"](../../../README.md#where-files-live) table names the default directory. Verify it with the app's own admission check, which names any missing or incompatible file: `scripts/heavy cargo run --locked --features tabletop --quiet --bin cuba-tools -- check-native-assets DIR`. Use `check-native-assets` rather than a sandboxed `ls` on `~/.local/share/...`, which can report `No such file or directory` when `$HOME/.local/share` is unmounted. If card admission is pending, record the missing input and continue input-independent checks while resolving it. Use the [native launcher preparation](../../../docs/agents/native-runs.md#detached-native-shards) if the installed set is incomplete.
 
 ## Implementation
 
@@ -74,6 +76,14 @@ scripts/detached --wait "$check_run" &&
 
 Inspect `scripts/heavy scripts/native --changed-since "$base" --list` beforehand (or check the detached run's `changed since` header right after launch) so an unexpected fan-out—such as a module-level import matching a shared helper—is caught before waiting on the run. Keep the `native-changing verdict:` log for exact review. Run the [wider focused selectors](../../../docs/agents/native-tests.md#evidence-for-exact-review) through the [detached launcher](../../../docs/agents/parallel-work.md#detached-local-checks) after the repository check passes.
 
+For a ticket without native work, start the classification as soon as the check is launched, and request review while it runs. The build lock queues the two:
+
+```bash
+scripts/detached scripts/native --changed-since "$base" --list
+```
+
+Record its verdict in the handoff before delivery.
+
 Require recorded exit 0 with the matching clean candidate and the required selectors. When extending play past the previous build end, include the [worked handoff and seat-state checks](../../../docs/agents/native-selectors.md#card-advances-and-event-decisions). If a repair changes the candidate, rerun those required checks on the replacement commit (including `scripts/native --changed-since REV` through `scripts/detached` for a native ticket) before requesting follow-up review.
 
 ## Review and fixes
@@ -97,6 +107,8 @@ When the native guide requires a complete run, start it on the reviewed head, or
 For a standalone delivery, when a wording fix changes the suite inputs, start the replacement complete run when the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) says: the closing check compares the merged tree's suite inputs with a complete run's.
 
 If the complete standalone run is due after review, follow [Launch the standalone native suite](#launch-the-standalone-native-suite).
+
+Write the pull request body as the [pr skill](../pr/SKILL.md) says. Read that file whole: its Evidence section, after the menu of visuals, says what the body shows for a workflow change.
 
 If publication authority covers a draft, [start hosted CI alongside final native verification](../../../docs/agents/issue-tracker.md#draft-pr-during-final-verification).
 
