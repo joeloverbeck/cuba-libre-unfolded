@@ -8122,8 +8122,8 @@ mod tests {
                 words(done),
                 [
                     "Bribe in Santiago de Cuba · paid 3 Resources",
-                    "Bribe in Santiago de Cuba · 1 Underground 26July Guerrilla removed",
-                    "Bribe in Santiago de Cuba · 1 Underground 26July Guerrilla flipped to Active",
+                    "Bribe · 1 Underground 26July Guerrilla removed",
+                    "Bribe · 1 Underground 26July Guerrilla flipped to Active",
                 ]
             );
             let (_, _, done) = play(&[pay]);

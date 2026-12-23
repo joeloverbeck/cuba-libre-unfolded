@@ -460,7 +460,8 @@ impl Game {
         })
     }
 
-    /// The committed Bribe's DONE items: what it paid, then each piece's result.
+    /// The committed Bribe's DONE items: its space and what it paid, then each piece's
+    /// result, short enough for one line of the panel.
     fn bribe_done(&self, bribe: &Bribe) -> Vec<ResultItem> {
         let space = &self.space_named(&bribe.space).name;
         std::iter::once(format!("Bribe in {space} · paid {}", resources(COST)))
@@ -468,7 +469,7 @@ impl Game {
                 bribe
                     .pieces
                     .iter()
-                    .map(|row| format!("Bribe in {space} · {}", row.result())),
+                    .map(|row| format!("Bribe · {}", row.result())),
             )
             .map(ResultItem::new)
             .collect()

@@ -466,8 +466,8 @@ fn two_cubes_leave_santiago_before_construct_pays_in_havana() {
             .collect::<Vec<_>>(),
         [
             "Bribe in Santiago de Cuba · paid 3 Resources",
-            "Bribe in Santiago de Cuba · 1 Government Troop removed",
-            "Bribe in Santiago de Cuba · 1 Government Police cube removed",
+            "Bribe · 1 Government Troop removed",
+            "Bribe · 1 Government Police cube removed",
         ]
     );
     table.reopens();
