@@ -197,7 +197,8 @@ before() {
     if ((rc == 0)) && jq -e --arg wt "$wt" '
       .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
       .permissionDecisionReason | contains("native-shards.cases.service reads \($wt), and") and
-        contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1")' \
+        contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1") and
+        contains("`scripts/heavy --stop` from that checkout")' \
       <<<"$out" > /dev/null 2>&1; then
       pass=$((pass + 1))
     else
@@ -267,6 +268,41 @@ before "git apply --check" "$wt" '' 'git apply --check fix.patch'
 before "patch --dry-run" "$wt" '' 'patch --dry-run -i fix.patch'
 before "put-back with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 git checkout -q -- a.txt'
 before "edit with no run" "$wt" 'rm -f -- "$busy_file"' 'cargo fmt --all'
+
+# stop NAME COMMAND [refused]: the before event for COMMAND in an idle checkout, while a check
+# reads the first worktree and a shard run its sibling; a refusal says how to stop that run.
+stop() {
+  total=$((total + 1))
+  if ! fresh ': > "$busy_file.check"'; then fail "$1" "setup failed"; return; fi
+  event PreToolUse "$repo" "$2"
+  if [[ ${3:-} != refused ]]; then
+    expect "$1" PreToolUse
+  elif ((rc == 0)) && jq -e --arg wt "$wt" '
+    .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
+    .permissionDecisionReason | contains("run `scripts/heavy --stop` from \($wt)") and
+      contains("docs/agents/parallel-work.md") and (contains("shaped like an edit") | not)' \
+    <<<"$out" > /dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "$1" "want the stop refused, exit $rc"
+  fi
+}
+stop "a check's service" 'systemctl --user stop cuba-check.cases.service' refused
+stop "a check's service without its suffix" 'systemctl --user stop cuba-check.cases' refused
+stop "a shard run's service" 'systemctl --user stop native-shards.cases.service' refused
+stop "a stop after other commands" 'pwd; systemctl --user stop cuba-check.cases.service; pwd' refused
+stop "a stop through a wrapper" 'timeout 20 systemctl --user stop cuba-check.cases.service' refused
+stop "a kill" 'systemctl --user kill cuba-check.cases.service' refused
+stop "every check by pattern" "systemctl --user stop 'cuba-check.*'" refused
+stop "a check named by an expansion" 'systemctl --user stop "cuba-check.$id.service"' refused
+stop "one check among other units" 'systemctl --user stop a.service cuba-check.cases.service' refused
+stop "the heavy scope alone" 'systemctl --user stop run-cuba-heavy-cases-1.scope'
+stop "another check's service" 'systemctl --user stop cuba-check.ended.service'
+stop "a CI watcher" 'systemctl --user stop cuba-ci-731.cases.service'
+stop "a check's status" 'systemctl --user status cuba-check.cases.service'
+stop "a check's properties" 'systemctl --user show cuba-check.cases.service -p ActiveState'
+stop "a stop only printed" "echo 'systemctl --user stop cuba-check.cases.service'"
+stop "the documented stop" 'scripts/heavy --stop'
 
 # Shard-only suite-input filtering (#673): after(), before(), unit classification, and drift.
 shard_note='Changes outside scripts/native --inputs do not end a native shard run.'
