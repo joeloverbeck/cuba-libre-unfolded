@@ -17,7 +17,21 @@ use std::os::unix::fs::MetadataExt;
 pub const PASSING_SHARD_CEILING_BYTES: u64 = 100 * 1024 * 1024;
 pub const STEADY_STATE_CEILING_BYTES: u64 = 15 * 1024 * 1024 * 1024;
 const MAX_HANDOFF_SCAN_BYTES: u64 = 2 * 1024 * 1024;
-pub const USAGE_LINE: &str = "cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]";
+/// The length of the random id `mktemp` ends a focused run's name with.
+const RUN_ID_LEN: usize = 6;
+/// Pictures, models and fonts kept beside handoffs. They cite nothing, and are most of the bytes
+/// there. Any other file is read as text, whatever it holds.
+const ART_EXTENSIONS: [&str; 8] = [
+    "png",
+    "jpg",
+    "gif",
+    "glb",
+    "blend",
+    "ttf",
+    "figcraft",
+    "vectorcraft",
+];
+pub const USAGE_LINE: &str = "cuba-dev prune-verification [--apply] [--native-shards-only] [--include-failed] [--branch NAME] [--older-than-days N] [--root DIR] [--shards-dir DIR] [--handoffs DIR] [--repo DIR] [--current-branch NAME]";
 
 #[derive(Clone)]
 pub enum ActiveServices {
@@ -32,6 +46,8 @@ pub struct Options {
     pub apply: bool,
     pub native_shards_only: bool,
     pub include_failed: bool,
+    /// Evaluate only this branch's focused runs, `native/<branch>`.
+    pub branch: Option<String>,
     pub older_than_days: u64,
     pub root: Option<PathBuf>,
     pub shards_dir: Option<PathBuf>,
@@ -50,6 +66,7 @@ impl Default for Options {
             apply: false,
             native_shards_only: false,
             include_failed: false,
+            branch: None,
             older_than_days: 7,
             root: None,
             shards_dir: None,
@@ -73,7 +90,21 @@ struct KeptPassingShard {
 #[derive(Default)]
 struct HandoffRefs {
     run_ids: BTreeSet<String>,
-    native_branches: BTreeSet<String>,
+    /// The focused runs on disk, `native/<branch>/<run>`, by directory name.
+    focused_runs: BTreeSet<String>,
+    /// Those of them a handoff names, in a path or alone.
+    cited_focused_runs: BTreeSet<String>,
+    /// Branches cited as `native/<branch>` where no run on disk is named after it.
+    wholly_cited_branches: BTreeSet<String>,
+}
+
+impl HandoffRefs {
+    /// Whether a handoff names this focused run's directory.
+    fn cites_run(&self, run: &Path) -> bool {
+        run.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| self.cited_focused_runs.contains(name))
+    }
 }
 
 struct ShardEntry {
@@ -111,6 +142,7 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
             "--apply" => opts.apply = true,
             "--native-shards-only" => opts.native_shards_only = true,
             "--include-failed" => opts.include_failed = true,
+            "--branch" => opts.branch = Some(iter.next().with_context(usage)?.clone()),
             "--older-than-days" => {
                 let raw = iter.next().with_context(usage)?;
                 opts.older_than_days = raw.parse().with_context(|| {
@@ -131,6 +163,9 @@ fn parse(args: &[String]) -> Result<Option<Options>> {
     }
     if opts.native_shards_only && opts.include_failed {
         bail!("--include-failed cannot be combined with --native-shards-only");
+    }
+    if opts.branch.is_some() && (opts.native_shards_only || opts.include_failed) {
+        bail!("--branch cannot be combined with --native-shards-only or --include-failed");
     }
     Ok(Some(opts))
 }
@@ -306,20 +341,82 @@ fn scan_text_for_refs(text: &str, refs: &mut HandoffRefs) {
         }
         offset = i.max(start + 1);
     }
-    // `verification/native/<branch>`
-    let marker = "verification/native/";
+    // A focused run, wherever the id that ends its name stands as a word: handoffs write the
+    // whole name, `…-085533-D17ung`, `6ea5d2d-…-P5JLQC` or the id alone.
+    let ids: BTreeSet<&[u8]> = bytes
+        .split(|b| !b.is_ascii_alphanumeric())
+        .filter(|word| word.len() == RUN_ID_LEN)
+        .collect();
+    for run in &refs.focused_runs {
+        if run_id(run).map_or_else(|| text.contains(run), |id| ids.contains(id.as_bytes())) {
+            refs.cited_focused_runs.insert(run.clone());
+        }
+    }
+    // `native/<branch>` with no run on disk after it, such as `native/<branch>/` or a glob,
+    // cites the whole branch.
+    let marker = "native/";
     let mut offset = 0;
     while let Some(pos) = text[offset..].find(marker) {
         let start = offset + pos + marker.len();
-        let mut end = start;
-        while end < bytes.len() && is_branch_char(bytes[end]) {
-            end += 1;
+        let branch = leading_name(&text[start..]);
+        offset = start + branch.len();
+        let run = text[offset..].strip_prefix('/').map_or("", leading_name);
+        if !branch.is_empty() && !refs.focused_runs.contains(run) {
+            refs.wholly_cited_branches.insert(branch.to_string());
         }
-        if end > start {
-            refs.native_branches.insert(text[start..end].to_string());
-        }
-        offset = end.max(start);
     }
+}
+
+/// The branch or run name `text` starts with, without the full stop that ends a sentence.
+fn leading_name(text: &str) -> &str {
+    let end = text
+        .bytes()
+        .position(|b| !is_branch_char(b))
+        .unwrap_or(text.len());
+    text[..end].trim_end_matches('.')
+}
+
+/// The random id that ends a run's name, `<revision>-<date>-<HHMMSS>-<id>`; `None` for a
+/// directory named otherwise.
+fn run_id(run: &str) -> Option<&str> {
+    let (rest, id) = run.rsplit_once('-')?;
+    let (_, time) = rest.rsplit_once('-')?;
+    let shaped = id.len() == RUN_ID_LEN
+        && id.bytes().all(|b| b.is_ascii_alphanumeric())
+        && time.len() == "HHMMSS".len()
+        && time.bytes().all(|b| b.is_ascii_digit());
+    shaped.then_some(id)
+}
+
+/// The names of the run directories under each `native/<branch>`.
+fn focused_run_names(native_dir: &Path) -> BTreeSet<String> {
+    child_dirs(native_dir)
+        .iter()
+        .flat_map(|branch| child_dirs(branch))
+        .filter_map(|run| Some(run.file_name()?.to_string_lossy().into_owned()))
+        .collect()
+}
+
+/// The directories in `dir`, symlinks excluded, in name order.
+fn child_dirs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+fn is_art(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        ART_EXTENSIONS
+            .iter()
+            .any(|art| extension.eq_ignore_ascii_case(art))
+    })
 }
 
 fn scan_handoffs(dir: &Path, refs: &mut HandoffRefs) {
@@ -344,6 +441,7 @@ fn scan_handoffs(dir: &Path, refs: &mut HandoffRefs) {
             scan_handoffs(&path, refs);
         } else if m.is_file()
             && m.len() <= MAX_HANDOFF_SCAN_BYTES
+            && !is_art(&path)
             && let Ok(bytes) = fs::read(&path)
         {
             let text = String::from_utf8_lossy(&bytes);
@@ -535,7 +633,21 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
         .clone()
         .unwrap_or_else(|| main_root.as_ref().unwrap().join("local/handoffs"));
 
+    let native_dir = root.join("native");
+    let only_branch = options.branch.as_deref().map(sanitize_branch);
+    if let Some(branch) = &only_branch
+        && !native_dir.join(branch).is_dir()
+    {
+        bail!(
+            "no focused runs under {}",
+            native_dir.join(branch).display()
+        );
+    }
+
     let mut handoff_refs = HandoffRefs::default();
+    if !options.native_shards_only {
+        handoff_refs.focused_runs = focused_run_names(&native_dir);
+    }
     scan_handoffs(&handoffs_dir, &mut handoff_refs);
 
     let (active_units, systemd_available) = match &options.active_services {
@@ -561,7 +673,9 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
     let mut kept_passing_shards: Vec<KeptPassingShard> = Vec::new();
 
     // 1. Evaluate `native-shards.*` entries.
-    if let Ok(entries) = fs::read_dir(&shards_dir) {
+    if only_branch.is_none()
+        && let Ok(entries) = fs::read_dir(&shards_dir)
+    {
         let mut shard_entries: Vec<ShardEntry> = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
@@ -663,7 +777,6 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
 
     // 2. Evaluate focused `local/verification/native/<branch>/` and stale top-level dirs.
     if !options.native_shards_only {
-        let native_dir = root.join("native");
         if let Ok(entries) = fs::read_dir(&native_dir) {
             let active_wt = worktree_branches(&options.repo);
             let unmerged = unmerged_local_branches(&options.repo, main_ref_name.as_deref());
@@ -672,6 +785,9 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
             for entry in sub_entries {
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
+                if only_branch.as_ref().is_some_and(|only| *only != name) {
+                    continue;
+                }
                 let Ok(meta) = fs::symlink_metadata(&path) else {
                     continue;
                 };
@@ -685,10 +801,18 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 }
                 let size = disk_bytes(&path);
                 let mtime = latest_mtime(&path);
-                let pinned = contains_keep_marker(&path);
+                let by_age = name.starts_with("timing-") || name == "detached";
+                let pinned = if by_age {
+                    contains_keep_marker(&path)
+                } else {
+                    fs::symlink_metadata(path.join(".keep")).is_ok()
+                };
                 let decision = if pinned {
                     Decision::Keep("pinned by .keep".into())
-                } else if handoff_refs.native_branches.contains(&name) {
+                } else if handoff_refs.wholly_cited_branches.contains(&name)
+                    // A folder pruned by age goes whole, so one cited run keeps all of it.
+                    || by_age && child_dirs(&path).iter().any(|run| handoff_refs.cites_run(run))
+                {
                     Decision::Keep("cited in local/handoffs/".into())
                 } else if name.starts_with("timing-") {
                     if is_older_than(mtime, options.now, options.older_than_days) {
@@ -713,6 +837,15 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
                 } else if unmerged.contains(&name) {
                     Decision::Keep("unmerged local branch".into())
                 } else {
+                    // Each run on its own. A kept run also keeps the loose files beside it.
+                    let runs = focused_run_rows(&path, &display, &handoff_refs);
+                    if runs
+                        .iter()
+                        .any(|run| matches!(run.decision, Decision::Keep(_)))
+                    {
+                        rows.extend(runs);
+                        continue;
+                    }
                     Decision::Prune("merged or gone branch".into())
                 };
                 rows.push(ActionRow {
@@ -724,7 +857,9 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
             }
         }
 
-        if let Ok(entries) = fs::read_dir(&root) {
+        if only_branch.is_none()
+            && let Ok(entries) = fs::read_dir(&root)
+        {
             let mut top_entries: Vec<_> = entries.flatten().collect();
             top_entries.sort_by_key(|e| e.file_name());
             for entry in top_entries {
@@ -776,10 +911,10 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
     writeln!(
         out,
         "prune-verification ({mode}, scope: {}):",
-        if options.native_shards_only {
-            "native-shards-only"
-        } else {
-            "all"
+        match &only_branch {
+            Some(branch) => format!("native/{branch}"),
+            None if options.native_shards_only => "native-shards-only".into(),
+            None => "all".into(),
         }
     )?;
     if !systemd_available {
@@ -893,6 +1028,33 @@ pub fn execute(options: &Options, out: &mut impl Write) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// One row for each run directory of a merged or gone branch.
+fn focused_run_rows(branch: &Path, display: &str, refs: &HandoffRefs) -> Vec<ActionRow> {
+    child_dirs(branch)
+        .into_iter()
+        .map(|path| {
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let decision = if contains_keep_marker(&path) {
+                Decision::Keep("pinned by .keep".into())
+            } else if refs.cites_run(&path) {
+                Decision::Keep("cited in local/handoffs/".into())
+            } else {
+                Decision::Prune("uncited run of a merged or gone branch".into())
+            };
+            ActionRow {
+                display: format!("{display}/{name}"),
+                size: disk_bytes(&path),
+                path,
+                decision,
+            }
+        })
+        .collect()
 }
 
 fn measure_verification_totals(root: &Path) -> (u64, u64) {

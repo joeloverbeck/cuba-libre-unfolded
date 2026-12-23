@@ -679,3 +679,244 @@ fn unavailable_systemd_protects_runs_without_exit_and_symlinks_everywhere_are_sk
     assert!(!native.join("timing-abc123").exists(), "{text}");
     assert!(!native.join("detached").exists(), "{text}");
 }
+
+/// A repository with an empty `local/handoffs/` and `local/verification/native/`, and the
+/// options that prune it.
+fn focused_fixture(tmp: &Path) -> (PathBuf, PathBuf, Options) {
+    let repo = tmp.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_repo(&repo);
+    let root = repo.join("local/verification");
+    let handoffs = repo.join("local/handoffs");
+    fs::create_dir_all(root.join("native")).unwrap();
+    fs::create_dir_all(&handoffs).unwrap();
+    let options = Options {
+        apply: true,
+        root: Some(root.clone()),
+        handoffs: Some(handoffs.clone()),
+        repo,
+        active_services: ActiveServices::Known(BTreeSet::new()),
+        ..Options::default()
+    };
+    (root.join("native"), handoffs, options)
+}
+
+fn make_focused_run(native: &Path, branch: &str, run: &str) -> PathBuf {
+    let dir = native.join(branch).join(run);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("shot.png"), "png").unwrap();
+    dir
+}
+
+fn execute_text(options: &Options) -> String {
+    let mut out = Vec::new();
+    execute(options, &mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn a_handoff_that_names_a_focused_run_in_any_form_protects_that_run_alone() {
+    const CITED: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    const UNCITED: &str = "0a1b2c3d-dirty-20261223-132057-MgtMm1";
+    for (form, note) in [
+        (
+            "long path",
+            format!("`local/verification/native/gone/{CITED}`"),
+        ),
+        (
+            "short path",
+            format!("evidence `native/gone/{CITED}`, 3 passed"),
+        ),
+        ("bare name", format!("Captures of `{CITED}` show it")),
+        (
+            "a file in the run",
+            format!("native/gone/{CITED}/bribe-1/one.png"),
+        ),
+        ("a file named after it", format!("see {CITED}.log")),
+        (
+            "the end of a sentence",
+            format!("It ran in native/gone/{CITED}."),
+        ),
+        (
+            "after an equals sign",
+            format!("run=/x/native/gone/{CITED}\n"),
+        ),
+        (
+            "its ending after an ellipsis",
+            "then `…-140108-qFcjH7`, the Casino test alone".into(),
+        ),
+        ("its ending alone", "and `140108-qFcjH7/one.png`".into()),
+        (
+            "its id after an ellipsis",
+            "plus `0a1b2c3d-…-qFcjH7` and".into(),
+        ),
+        ("its id alone", "runs (`qFcjH7` and `INjtKI`)".into()),
+        ("its id in a path", "the fixture (`…/qFcjH7/cash-1`)".into()),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (native, handoffs, options) = focused_fixture(tmp.path());
+        let cited = make_focused_run(&native, "gone", CITED);
+        let uncited = make_focused_run(&native, "gone", UNCITED);
+        fs::write(handoffs.join("handoff.md"), note).unwrap();
+        let text = execute_text(&options);
+        assert!(cited.join("shot.png").exists(), "{form}:\n{text}");
+        assert!(!uncited.exists(), "{form}:\n{text}");
+    }
+}
+
+#[test]
+fn a_handoff_that_names_no_existing_run_of_a_cited_branch_protects_all_of_them() {
+    const FIRST: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    const SECOND: &str = "4e5f6a7b-20261223-140150-IuZAj1";
+    for note in [
+        "local/verification/native/gone",
+        "Runs are under native/gone.",
+        "`native/gone/` (newest directories)",
+        "native/gone/0a1b2c3d-*",
+        "native/gone/<run>/shot.png",
+        "native/gone/0a1b2c3d-20261223-140108-deleted",
+        "native/gone/0a1b2c3d-20261223-140108-qFcjH7-old",
+        "native/gone/0a1b2c3d-20261223-140108-qFcjH7 and native/gone/",
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (native, handoffs, options) = focused_fixture(tmp.path());
+        let runs = [FIRST, SECOND].map(|run| make_focused_run(&native, "gone", run));
+        let other = make_focused_run(&native, "gone-too", SECOND);
+        fs::write(handoffs.join("handoff.md"), note).unwrap();
+        let text = execute_text(&options);
+        for run in runs {
+            assert!(run.join("shot.png").exists(), "{note}:\n{text}");
+        }
+        assert!(!other.exists(), "{note}:\n{text}");
+    }
+}
+
+#[test]
+fn a_cited_run_in_a_folder_pruned_by_age_protects_the_whole_folder() {
+    const CITED: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    const UNCITED: &str = "4e5f6a7b-20261223-140150-IuZAj1";
+    for folder in ["detached", "timing-old"] {
+        for (note, kept) in [
+            (format!("local/verification/native/{folder}/{CITED}"), true),
+            (format!("native/{folder}/{CITED}/shot.png"), true),
+            (format!("Captures of `{CITED}`"), true),
+            ("`…-140108-qFcjH7`".into(), true),
+            (format!("native/{folder}/"), true),
+            ("a longer word, qFcjH7x or xqFcjH7".into(), false),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let (native, handoffs, mut options) = focused_fixture(tmp.path());
+            options.older_than_days = 0;
+            options.now = SystemTime::now() + Duration::from_secs(172_800);
+            let runs = [CITED, UNCITED].map(|run| make_focused_run(&native, folder, run));
+            fs::write(handoffs.join("handoff.md"), &note).unwrap();
+            let text = execute_text(&options);
+            for run in runs {
+                assert_eq!(run.exists(), kept, "{folder}, {note}:\n{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_text_log_with_a_nul_byte_still_cites_a_run_and_an_image_does_not() {
+    const RUN: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    for (file, kept) in [("run.log", true), ("notes", true), ("shot.PNG", false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (native, handoffs, options) = focused_fixture(tmp.path());
+        let run = make_focused_run(&native, "gone", RUN);
+        fs::write(handoffs.join(file), format!("\0 native/gone/{RUN}\n")).unwrap();
+        let text = execute_text(&options);
+        assert_eq!(run.exists(), kept, "{file}:\n{text}");
+    }
+}
+
+#[test]
+fn a_pinned_focused_run_keeps_itself_and_loose_files_but_not_its_siblings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (native, _, options) = focused_fixture(tmp.path());
+    let pinned = make_focused_run(&native, "gone", "0a1b2c3d-20261223-140108-qFcjH7");
+    let sibling = make_focused_run(&native, "gone", "4e5f6a7b-20261223-140150-IuZAj1");
+    fs::write(pinned.join(".keep"), "").unwrap();
+    fs::write(native.join("gone/notes.txt"), "loose").unwrap();
+    let external = tmp.path().join("external");
+    fs::create_dir_all(&external).unwrap();
+    fs::write(external.join("precious.txt"), "keep").unwrap();
+    std::os::unix::fs::symlink(&external, native.join("gone/link")).unwrap();
+
+    let text = execute_text(&options);
+    assert!(pinned.join("shot.png").exists(), "{text}");
+    assert!(!sibling.exists(), "{text}");
+    assert!(native.join("gone/notes.txt").exists(), "{text}");
+    assert!(
+        native.join("gone/link").symlink_metadata().is_ok(),
+        "{text}"
+    );
+    assert!(external.join("precious.txt").exists(), "{text}");
+}
+
+#[test]
+fn branch_option_prunes_only_that_branch_and_still_protects_what_is_cited() {
+    const CITED: &str = "0a1b2c3d-20261223-140108-qFcjH7";
+    const UNCITED: &str = "4e5f6a7b-20261223-140150-IuZAj1";
+    let tmp = tempfile::tempdir().unwrap();
+    let (native, handoffs, mut options) = focused_fixture(tmp.path());
+    let cited = make_focused_run(&native, "feat-one", CITED);
+    let uncited = make_focused_run(&native, "feat-one", UNCITED);
+    let other = make_focused_run(&native, "gone", UNCITED);
+    let root = native.parent().unwrap().to_owned();
+    fs::create_dir_all(root.join("check.old123")).unwrap();
+    fs::write(root.join("check.old123/exit"), "0\n").unwrap();
+    options.older_than_days = 0;
+    options.now = SystemTime::now() + Duration::from_secs(172_800);
+    let main_rev = git(&options.repo, &["rev-parse", "main"]);
+    for name in ["native-shards.older1", "native-shards.newer2"] {
+        make_shard_run(
+            &root.join("native-shards"),
+            name,
+            &main_rev,
+            "main",
+            true,
+            16,
+        );
+    }
+    fs::write(handoffs.join("handoff.md"), CITED).unwrap();
+
+    // The branch's own spelling, slash included, names its directory.
+    options.branch = Some("feat/one".into());
+    let text = execute_text(&options);
+    assert!(text.contains("scope: native/feat-one"), "{text}");
+    assert!(cited.exists(), "{text}");
+    assert!(!uncited.exists(), "{text}");
+    assert!(other.exists(), "{text}");
+    assert!(root.join("check.old123").exists(), "{text}");
+    assert!(
+        root.join("native-shards/native-shards.older1").exists(),
+        "{text}"
+    );
+    assert!(
+        root.join("native-shards/native-shards.newer2").exists(),
+        "{text}"
+    );
+
+    options.branch = Some("no-such-branch".into());
+    let error = execute(&options, &mut Vec::new()).unwrap_err();
+    assert!(
+        error.to_string().contains("native/no-such-branch"),
+        "{error}"
+    );
+}
+
+#[test]
+fn branch_option_refuses_the_scopes_it_would_contradict() {
+    for other in ["--native-shards-only", "--include-failed"] {
+        let args = ["--branch", "issue-1", other].map(String::from);
+        let error = parse(&args).err().expect(other).to_string();
+        assert!(error.contains("--branch"), "{error}");
+    }
+    let args = ["--branch", "issue-1"].map(String::from);
+    assert_eq!(
+        parse(&args).unwrap().unwrap().branch.as_deref(),
+        Some("issue-1")
+    );
+}
