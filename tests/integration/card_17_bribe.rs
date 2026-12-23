@@ -272,9 +272,9 @@ fn total(view: &Observation, faction: Faction) -> i16 {
         .score
 }
 
-/// Each worked position: the preview states the pieces, the Control and every faction's
-/// total that the commit leads to, 26July's falls by 1 for its Base alone, 3 Resources are
-/// paid once, and no piece leaves the game.
+/// Each worked position: the preview states how many pieces are removed and flipped, and the
+/// Control and every faction's total that the commit leads to. 26July's total falls by 1 for
+/// its Base alone, 3 Resources are paid once, and no piece leaves the game.
 #[test]
 fn the_worked_positions_hold_in_the_preview_and_after_the_commit() {
     for worked in WORKED {

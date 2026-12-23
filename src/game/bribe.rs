@@ -207,8 +207,8 @@ pub struct BribeView {
 }
 
 impl BribeView {
-    /// The selection once no further piece may join it: 1 Base, or 2 cubes or Guerrillas
-    /// (R 4.5.4).
+    /// The selection once it holds the most that one Bribe may take: 1 Base, or 2 cubes or
+    /// Guerrillas (R 4.5.4).
     #[cfg(feature = "tabletop")]
     pub(crate) fn full_selection(&self) -> Option<String> {
         if self.pieces.iter().any(|row| row.kind == Kind::Base) {
