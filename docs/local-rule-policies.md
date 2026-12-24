@@ -549,10 +549,14 @@ It applies to Syndicate's Rally with Profit on card 17 too ([#556](https://githu
 
 ### The Event's executor removes no pieces during the free Rally it granted
 
-**Rules:** R 1.4.1: "A player Faction while executing an Operation, Special Activity, or Event may remove its own pieces (including Casinos) to Available Forces." While another faction makes the free Rally of *Alberto Bayo*'s unshaded text, the faction that executes the Event is still executing it ([Who opens a Resource transfer](#who-opens-a-resource-transfer), R 5.5).
+**Rules:** R 1.4.1: "A player Faction while executing an Operation, Special Activity, or Event may remove its own pieces (including Casinos) to Available Forces." While another faction makes the free Rally of *Alberto Bayo*'s unshaded text, the faction that executes the Event is still executing it ([Who opens a Resource transfer](#who-opens-a-resource-transfer), R 5.5). R 1.4.5 adds: "The Syndicate may voluntarily remove or close Casinos (1.4.1)."
 
-**Policy:** during that Rally only the faction making it may remove its own pieces. The Event's executor may remove its own until it names the Rally's beneficiary. The rules allow the later removal; this restriction is the build's own.
+**Policy:** during that Rally only the faction making it may remove its own pieces. The Event's executor may remove its own, and Syndicate as executor may also close its own Casinos in place, until it names the Rally's beneficiary. The rules allow both during the Rally too; this restriction is the build's own.
 
-**Narrowing and scope (`EVID-9`):** it bars a removal by Directorio, Government or Syndicate while 26July Rallies on card 17. What is lost is the chance to remove after seeing part of the Rally. Such a removal could not change what the Rally may do there: only Support, Bases and the Rallying faction's own pieces limit it (R 1.4.2, 3.3.1), and no Event executor has a Base on this card. Rechecked by `card_17_worked::during_the_free_rally_only_its_beneficiary_removes_pieces`, with Directorio's Event. Directorio's own free Rally cannot arise on this card, where it never has a Base.
+**Narrowing and scope (`EVID-9`):** it bars a removal by Directorio, Government or Syndicate, and Syndicate's closing of a Casino, while 26July Rallies on card 17. What is lost is the chance to do so after seeing part of the Rally. Neither could change what the Rally may do: only Support, non-Casino Bases and the Rallying faction's own pieces limit it (R 1.4.2, 3.3.1), and no Event executor has such a Base on this card. Directorio's own free Rally cannot arise on this card, where it never has a Base.
+
+Rechecked for each executor:
+- **Directorio:** `card_17_worked::during_the_free_rally_only_its_beneficiary_removes_pieces` plays one position of its Event.
+- **Government and Syndicate:** `card_17_whole::every_choice_family_is_played_through_or_is_unreachable_for_its_reason` fails if one of its plays is offered a removal of cubes or a Casino, or the closing of a Casino, during the Rally. With the restriction lifted on purpose, it failed for both executors and for the closing. It would not notice a removal of Guerrillas, but neither has one on the map when it executes this Event. Positions that its plays do not reach are not examined.
 
 **Decided:** the agent implementing [#561](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/561) adopted it on 2026-12-24, on finding that the build already played so. No ticket specifies it, and no owner ruling on it is recorded.

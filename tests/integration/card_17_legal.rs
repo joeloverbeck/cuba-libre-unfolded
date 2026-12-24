@@ -1,7 +1,17 @@
 //! #561: what the March 2019 Living Rules allow on card 17, worked from the board and the
 //! decisions so far, and compared with the game in each position that `card_17_whole` plays.
 //! A legal choice that the game does not offer is a defect, and so is one it offers that is
-//! not legal. Two answers follow local policy instead of the rules and say so.
+//! not legal.
+//!
+//! These expected answers follow local policy (`docs/local-rule-policies.md`) and not the
+//! rules alone. The comment at each names its policy.
+//! - A Special Activity before the Operation's first space must leave what that space needs:
+//!   its cost, Santiago's Terror after a Kidnap, and for Construct a Controlled space.
+//! - Transport moves at least 1 Troop.
+//! - Reprisal may choose a space where no Guerrilla stands.
+//! - Air Strike has no target where only a closed Casino stands.
+//! - Profit stays shut once no open Casino is left, though a Close of nothing would be legal.
+//! - Sweep pays for all its spaces together.
 //!
 //! Compared, wherever a play reaches it:
 //! - The menu of actions, for each faction in each role (R 2.3.3–2.3.5).
@@ -15,8 +25,9 @@
 //! Not compared here: what follows the first planned move of March, Garrison or Sweep; how
 //! many pieces or which faces move, except in Transport and Reprisal; how many cubes Train
 //! places; which pieces an Attack, Assault, Bribe or Activation affects, and how many; Muscle's
-//! origins; the limits of removals and Resource transfers. Other card-17 tests assert these
-//! in positions of their own.
+//! origins; which piece Profit puts Cash under, and the Cash transfers offered after it; the
+//! limits of removals and Resource transfers. Other tests assert much of this in positions of
+//! their own.
 use super::card_17_whole::{Turn, is_ec, on_map, pieces, space};
 use cuba_libre_unfolded::{
     Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
@@ -99,10 +110,13 @@ fn spaces(view: &Observation, legal: impl Fn(&Space) -> bool) -> BTreeSet<String
     spaces.map(|space| space.id.clone()).collect()
 }
 
-/// One comparison: what was asked, what the game offers and what the rules allow.
+/// One comparison between the game and the rules, or the local policy cited at its place.
 pub(super) struct Compared {
+    /// What is compared.
     pub(super) what: String,
+    /// What the game offers, or for `follows` what a decision left in the game.
     pub(super) offered: BTreeSet<String>,
+    /// What it should offer or leave.
     pub(super) legal: BTreeSet<String>,
 }
 
@@ -248,8 +262,8 @@ pub(super) fn follows(
             ("a Terror space", -entry(id))
         }
         (Some(_), ["construct", _, _]) => ("a Construct space", -5),
-        // R 3.2.1–3.2.4 and the US Alliance track (R 6.3.1). A Train space is paid for once
-        // its cubes are placed, or at once where it takes none.
+        // R 3.2.1–3.2.4 and the US Alliance track (R 6.3.1). This build takes a Train space's
+        // payment once its cubes are placed, or at once where it takes none.
         (Some(_), ["train", "select", id]) => {
             let there = space(before, id);
             let takes_cubes = there.terrain == Terrain::City || all(there, Government, Base) > 0;
@@ -260,6 +274,8 @@ pub(super) fn follows(
         }
         (Some(_), ["train", "place", "confirm"]) => ("a Train space", -cost),
         (Some(_), ["garrison", "commit-moves"]) => ("Garrison", -cost),
+        // R 3.2.3 prices each space. That all are paid for together is local policy, "Mid-Sweep
+        // Transport does not add new Sweep destinations after commitment".
         (Some(_), ["sweep", "commit"]) => {
             let destinations = before
                 .sweep
@@ -571,7 +587,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         );
     }
 
-    // R 4.2.1: up to 3 Troops go to any 1 other space.
+    // R 4.2.1: up to 3 Troops go to any 1 other space. That at least 1 goes is local policy,
+    // "Transport requires moving 1 to 3 Troops".
     if has("transport:change-origin") {
         let most = all(space(view, &turn.from), Government, Troops).min(3);
         let others = view.spaces.iter().filter(|s| s.id != turn.from);
@@ -630,9 +647,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         );
     }
     // R 4.3.3: Kidnap is in Santiago, the only City with a 26July Guerrilla, where Terror was
-    // or will be selected. A Terror still to come must be paid for: by 26July's balance, or by
-    // the Kidnap, which takes at least 1 from a Government that has any. "If a targeted
-    // Faction runs out of Resources, no more is transferred", so Government may have none.
+    // or will be selected. That a Terror still to come can be paid for is local policy, "Owed
+    // Terror after an early Kidnap": by 26July's balance, or by the Kidnap, which takes at least
+    // 1 from a Government that has any. "If a targeted Faction runs out of Resources, no more is
+    // transferred", so by the rules Government may have none.
     if top && turn.name == "Terror" && turn.actor == M26 {
         let santiago = space(view, "santiago");
         let terror = turn.selected.contains("santiago")
@@ -693,7 +711,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     let mut closed = BTreeSet::new();
     match (turn.actor, operation) {
         (M26, "Rally" | "March") => {
-            // R 4.3.1.
+            // R 4.3.1. It names no cube as a condition of the space; that one must be there is read
+            // from its procedure, "Remove or replace 1 cube in the space".
             let legal = spaces(view, |s| {
                 (is_ec(&s.id) || s.support <= 0) && cubes(s) > 0 && near_underground(s)
             });
@@ -705,14 +724,15 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             activities.insert("subvert", (&["subvert:"], legal));
         }
         (Government, _) => {
-            // R 4.2.1.
+            // R 4.2.1, with a Troop to move ("Transport requires moving 1 to 3 Troops").
             let legal = spaces(view, |s| {
                 (s.terrain == Terrain::City || all(s, Government, Base) > 0)
                     && all(s, Government, Troops) > 0
             });
             activities.insert("transport", (&["transport:origin:"], legal));
             if operation != "Train" {
-                // R 4.2.2; US Alliance stays Firm on card 17.
+                // R 4.2.2; US Alliance stays Firm on card 17. That a closed Casino is no target is
+                // local policy, "Air Strike offers no closed Casino as its only target".
                 let legal = spaces(view, |s| {
                     s.terrain != Terrain::City
                         && Faction::ALL.into_iter().any(|f| {
@@ -725,15 +745,20 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                         })
                 });
                 activities.insert("air-strike", (&["air-strike:strike:"], legal));
-                // R 4.2.3.
+                // R 4.2.3 names only Control. That a space without a Guerrilla qualifies is local
+                // policy, "Reprisal without a Guerrilla there".
                 let legal = spaces(view, |s| controls(s, Government));
                 activities.insert("reprisal", (&["reprisal:space:", "reprisal:here:"], legal));
             }
         }
         (Syndicate, _) => {
-            // R 4.1 asks for "an Operation in at least 1 space". So before Construct pays for
-            // one, a Special Activity must leave a space that Government or Syndicate Controls
-            // once it has changed their pieces there (Bribe can always turn a Guerrilla over).
+            // Before Construct pays for a space, Profit and Muscle must leave it one that
+            // Government or Syndicate Controls after they have changed the pieces there. The
+            // rules set no such condition. It is local policy, "Profit before Construct on card
+            // 20", which its paragraph "Muscle on card 17" extends to Muscle. Only their buttons
+            // are checked for it here, not the destinations that Muscle lists. It covers Bribe
+            // too, whose button stays open while a Guerrilla can be turned over: that changes no
+            // Control.
             let leaves_construct = |changes: &dyn Fn(&Space) -> [i32; 2]| {
                 let controlled = |s: &Space| {
                     let [mut government, m26, directorio, mut syndicate] =
@@ -785,7 +810,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             }
             activities.insert("muscle", (&["muscle:to:"], legal));
             // R 4.5.1: placing Cash needs a piece to hold it, and closing a Casino does not. A
-            // closed one gives no Control.
+            // closed one gives no Control. That one open Casino is needed at all is local policy,
+            // "An empty Profit Close": Syndicate has no Cash on the map before its Profit here.
             let legal = spaces(view, |s| {
                 let places = holds_cash(s) && view.cash_available > 0;
                 let closed = |at: &Space| [0, -i32::from(at.id == s.id)];
@@ -803,9 +829,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         }
         _ => {}
     }
-    // R 4.1: a Special Activity accompanies an Operation "in at least 1 space". That the first
-    // space must still be affordable before it is local policy, "An ordinary Operation needs an
-    // executed space" (`docs/local-rule-policies.md`).
+    // What the first space costs, which must still be affordable after an earlier Special
+    // Activity. The rules set no such condition. It is local policy: for Infiltrate and Subvert
+    // "An ordinary Operation needs an executed space", for Government's three "Leaving Limited
+    // Construct on card 18", and for Syndicate's three "Profit before Construct on card 20".
     let first_space = match operation {
         "Rally" => 1,
         "March" => u32::from(!view.spaces.iter().any(|s| {

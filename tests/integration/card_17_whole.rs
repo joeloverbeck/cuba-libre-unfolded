@@ -1414,7 +1414,7 @@ struct Reader {
 enum Rule {
     /// An action the table does not name.
     Named,
-    /// What may be selected is what the rules allow on that board (`card_17_legal`).
+    /// What `card_17_legal` compares agrees with the rules, or with the local policy it cites.
     Legal,
     /// The record is what the decisions executed (R 2.3.4).
     Recorded,
@@ -3024,8 +3024,9 @@ fn random_play_keeps_what_the_rules_keep() {
     assert_eq!(stuck, [], "plays that did not settle");
 }
 
-/// What the game offers and does agrees with the rules in each comparison that `card_17_legal`
-/// lists at its head, in every position of these plays where that comparison applies.
+/// What the game offers and does agrees with the rules, or with the local policy cited there,
+/// in each comparison that `card_17_legal` lists at its head, in every position of these plays
+/// where that comparison applies.
 #[test]
 fn the_menus_selections_and_prices_compared_follow_the_rules() {
     let mut kinds: BTreeMap<String, (usize, &String)> = BTreeMap::new();
