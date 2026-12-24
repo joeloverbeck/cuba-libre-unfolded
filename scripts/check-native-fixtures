@@ -2222,8 +2222,8 @@ SH
   hosted_check "$scratch/depth-1/scripts/check"
   expect_every_phase 'base not fetched' 'the checkout is not a merge whose two parents were fetched'
 
-  # GitHub starts no run when a pull request's target changes, so a pass that skipped phases
-  # against another branch would count for `main`.
+  # The workflow does not run when a pull request's target changes, so a pass that skipped
+  # phases against another branch would count for `main`.
   hosted_check GITHUB_BASE_REF=integration/spec-1 "$hosted/scripts/check"
   expect_every_phase 'another target branch' 'this pull request targets integration/spec-1, not main'
 
