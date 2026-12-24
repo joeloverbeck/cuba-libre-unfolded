@@ -2211,10 +2211,10 @@ SH
   [[ ! -e $hosted/local ]] || { echo 'check reuse fixture: hosted pull request wrote a receipt' >&2; return 1; }
 
   # The same merge as the workflow fetches it, and with its base left out of the fetch.
-  git clone --quiet --depth 2 -- "file://$hosted" "$scratch/depth-2"
+  git clone --quiet -c advice.detachedHead=false --depth 2 -- "file://$hosted" "$scratch/depth-2"
   hosted_check "$scratch/depth-2/scripts/check"
   expect_skip 'documents only, two commits deep'
-  git clone --quiet --depth 1 -- "file://$hosted" "$scratch/depth-1"
+  git clone --quiet -c advice.detachedHead=false --depth 1 -- "file://$hosted" "$scratch/depth-1"
   hosted_check "$scratch/depth-1/scripts/check"
   expect_every_phase 'base not fetched' 'the checkout is not a merge whose two parents were fetched'
 
