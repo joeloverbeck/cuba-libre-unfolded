@@ -25,7 +25,7 @@
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
     card_17_legal::{Compared, compare},
-    explore::parallel,
+    explore::{Explored, all_explored, parallel},
     random_play::{Match, Picks, pick_by_kind},
     routes::Route,
     session::{act, try_act},
@@ -3010,6 +3010,40 @@ fn every_position_offers_what_the_rules_allow_there() {
         list.len(),
         list.join("\n")
     );
+}
+
+/// R 2.3.6 lets a faction launder Cash only after an Operation that "executes no Special
+/// Activity". No Cash starts on the map and only Profit, a Special Activity of Syndicate,
+/// puts any there (R 4.5.1). Syndicate is last in card 17's order, so no Operation follows
+/// its own, and that one has executed Profit. So nobody can launder, whoever holds the Cash.
+/// The positions played above and the explored graph's agree.
+#[test]
+fn no_card_17_position_offers_launder() {
+    assert!(
+        FOUND
+            .offered
+            .keys()
+            .all(|(_, _, family)| family != "Launder")
+    );
+    let mut with_cash = 0;
+    for Explored { start, nodes } in all_explored() {
+        let found = parallel(nodes, |_, node| {
+            let view = node.game.observe();
+            if view.current_card != 17 {
+                return false;
+            }
+            for choice in &view.choices {
+                assert!(
+                    !choice.action().contains("launder"),
+                    "{start}: {}",
+                    choice.id
+                );
+            }
+            view.spaces.iter().any(|space| !space.cash.is_empty())
+        });
+        with_cash += found.iter().filter(|cash| **cash).count();
+    }
+    assert!(with_cash > 0, "no explored position has Cash on the map");
 }
 
 /// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24 (#561): in every position of every
