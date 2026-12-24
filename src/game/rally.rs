@@ -518,6 +518,63 @@ pub(super) fn adjust(
 mod tests {
     use super::*;
 
+    /// R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the
+    /// Cash marker to another Guerrilla or cube or remove it." The Event's executor returns a
+    /// piece holding Cash during the free Rally under the same choices and with the same result
+    /// as before it names the beneficiary (#737). A prepared rule fixture: only Syndicate's
+    /// Profit puts Cash on the map and it acts last, so no played position of this Event has
+    /// any. Here one of Directorio's 2 Guerrillas in Havana holds 1 of the 4 markers.
+    #[test]
+    fn the_executor_s_returned_piece_moves_its_cash_during_the_free_rally() {
+        let act = |game: &mut Game, action: &str| {
+            let view = game.observe();
+            let choice = view.choices.iter().find(|c| c.action() == action);
+            let choice = choice.unwrap_or_else(|| panic!("{action} is offered"));
+            game.submit(choice.owner, view.revision, &choice.id)
+                .unwrap();
+        };
+        let returns = |game: &Game| -> Vec<(String, bool, String)> {
+            let removes = |c: &Choice| c.action().starts_with("remove:");
+            let choices = game.observe().choices.into_iter().filter(removes);
+            choices
+                .map(|c| (c.action().to_owned(), c.supported, c.explanation))
+                .collect()
+        };
+        let mut before = Game::opening_with_seed(5);
+        act(&mut before, "pass");
+        act(&mut before, "event:unshaded");
+        let havana = before.spaces.iter().position(|s| s.id == "havana").unwrap();
+        before.spaces[havana].cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        let mut during = before.clone();
+        act(&mut before, "remove");
+        act(&mut during, "rally:beneficiary:26july");
+        act(&mut during, "executor:remove");
+        assert_eq!(returns(&during), returns(&before));
+
+        for (destination, holder, available) in [
+            ("available", None, 4),
+            ("government:troops", Some(Faction::Government), 3),
+            ("directorio:underground", Some(Faction::Directorio), 3),
+        ] {
+            let action = format!("remove:havana:underground:1:holder:1:cash:{destination}");
+            let (mut before, mut during) = (before.clone(), during.clone());
+            act(&mut before, &action);
+            act(&mut during, &action);
+            assert_eq!(during.spaces, before.spaces, "{destination}");
+            assert_eq!(during.available, before.available, "{destination}");
+            assert_eq!(during.cash_available(), available, "{destination}");
+            let owners = during.spaces[havana].cash.iter().map(|held| held.faction);
+            assert_eq!(owners.collect::<Vec<_>>(), Vec::from_iter(holder));
+            act(&mut during, "done-removal");
+            assert_eq!(during.owner(), Faction::M26);
+        }
+    }
+
     fn sierra_maestra(game: &Game) -> &Space {
         game.spaces
             .iter()

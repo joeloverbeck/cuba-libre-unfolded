@@ -117,7 +117,7 @@ To flip an Underground Guerrilla to Active; unless the text specifies an Undergr
 _Avoid_: Spend, use (when meaning flipping a Guerrilla)
 
 **Executing faction**:
-The faction currently carrying out an Operation, Special Activity or Event. Passing is not executing.
+The faction currently carrying out an Operation, Special Activity or Event. Passing is not executing. Two factions execute while one makes a free Operation that the other's Event grants it.
 _Avoid_: Active player, current turn (when meaning execution)
 
 **Resource transfer**:

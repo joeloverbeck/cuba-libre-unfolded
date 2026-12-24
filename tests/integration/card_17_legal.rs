@@ -21,12 +21,14 @@
 //! - The space of each Special Activity, and its button before, between and after the
 //!   Operation's spaces (R 4.1); where Transport and Reprisal move which pieces.
 //! - The Resources that each decision leaves, and the cube that Infiltrate takes.
+//! - Which factions may open a removal or a Resource transfer while the Event is open, and which
+//!   pieces each may return or close (R 1.4.1, 1.4.5, 1.5.1).
 //!
 //! Not compared here: what follows the first planned move of March, Garrison or Sweep; how
 //! many pieces or which faces move, except in Transport and Reprisal; how many cubes Train
 //! places; which pieces an Attack, Assault, Bribe or Activation affects, and how many; Muscle's
 //! origins; which piece Profit puts Cash under, and the Cash transfers offered after it; the
-//! limits of removals and Resource transfers. Other tests assert much of this in positions of
+//! limits of Resource transfers, and removals during an Operation. Other tests assert much of this in positions of
 //! their own.
 use super::card_17_whole::{Turn, is_ec, on_map, pieces, space};
 use cuba_libre_unfolded::{
@@ -108,6 +110,34 @@ fn offered(view: &Observation, start: &str, keep: usize) -> BTreeSet<String> {
 fn spaces(view: &Observation, legal: impl Fn(&Space) -> bool) -> BTreeSet<String> {
     let spaces = view.spaces.iter().filter(|space| legal(space));
     spaces.map(|space| space.id.clone()).collect()
+}
+
+/// Every number of each group of its own pieces that `faction` may return to Available while it
+/// executes (R 1.4.1), and for the Syndicate also each open Casino it may close (R 1.4.5). No
+/// piece holds Cash while card 17's Event is open: only Syndicate's Profit places any, and the
+/// Syndicate acts last.
+fn returns(view: &Observation, faction: Faction) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for space in &view.spaces {
+        for group in space.pieces.iter().filter(|g| g.faction == faction) {
+            let name = match (group.kind, group.state) {
+                (Troops, _) => "troops",
+                (Police, _) => "police",
+                (Base, _) => "base",
+                (Guerrilla, Active) => "active",
+                (Guerrilla, _) => "underground",
+                (Casino, Open) => "open-casino",
+                (Casino, _) => "closed-casino",
+            };
+            for n in 1..=group.count {
+                found.insert(format!("remove:{}:{name}:{n}", space.id));
+                if name == "open-casino" {
+                    found.insert(format!("close-casino:{}:{name}:{n}", space.id));
+                }
+            }
+        }
+    }
+    found
 }
 
 /// One comparison between the game and the rules, or the local policy cited at its place.
@@ -381,6 +411,42 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         matches!(turn.activity, Some(("Kidnap", _))) && !turn.selected.contains("santiago");
 
     if turn.name.starts_with("Event") {
+        let during = match turn.free_rally {
+            Some(_) => "the free Rally",
+            None => "the Event",
+        };
+        // R 1.4.1, 1.5.1: each executing faction opens both, once.
+        if selecting {
+            let opens = ["transfer", "remove"];
+            let mut times: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+            for choice in view.choices.iter().filter(|c| c.supported) {
+                let word = choice.action().rsplit(':').next().unwrap();
+                if opens.contains(&word) {
+                    *times.entry((choice.owner.name(), word)).or_default() += 1;
+                }
+            }
+            let said = |((by, word), n): ((&str, &str), usize)| format!("{by} {word} x{n}");
+            let legal = turn.executing().into_iter();
+            add(
+                &format!("side decisions during {during}"),
+                times.into_iter().map(said).collect(),
+                legal
+                    .flat_map(|by| opens.map(|word| said(((by.name(), word), 1))))
+                    .collect(),
+            );
+        }
+        if let (Some(_), Some(opener)) = (&view.removal, turn.opener) {
+            let removals = ["remove:", "close-casino:"];
+            let listed = view.choices.iter().map(|c| c.action());
+            add(
+                &format!("own pieces to return during {during}"),
+                listed
+                    .filter(|action| removals.iter().any(|start| action.starts_with(start)))
+                    .map(str::to_owned)
+                    .collect(),
+                returns(view, opener),
+            );
+        }
         if turn.free_rally.is_some() && top {
             add(
                 "the free Rally",

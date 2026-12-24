@@ -2795,7 +2795,10 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.capture("removal-mode");
     let mode = app.table();
     assert_eq!(mode["observation"]["map_piece_count"], 29);
-    assert_eq!(mode["observation"]["removal"], "Selecting");
+    assert_eq!(
+        mode["observation"]["removal"],
+        json!({"Selecting":{"faction":"M26"}})
+    );
     std::fs::copy(&app.save, app.root.join("removal-mode-valid.json")).unwrap();
     app.quit();
     app.launch();
@@ -2808,7 +2811,10 @@ fn native_own_removal_restart_obligation_and_all_pieces_finish() {
     app.remove("santiago:underground", 1);
     let removed = app.table();
     assert_eq!(removed["observation"]["map_piece_count"], 28);
-    assert_eq!(removed["observation"]["removal"], "Selecting");
+    assert_eq!(
+        removed["observation"]["removal"],
+        json!({"Selecting":{"faction":"M26"}})
+    );
     assert!(
         removed["table"]["notice"]
             .as_str()
@@ -7475,7 +7481,10 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     // Removing a Santiago Guerrilla: Kidnap becomes unavailable, the mode stays open.
     app.remove("santiago:underground", 1);
     let one = app.table();
-    assert_eq!(one["observation"]["removal"], "Selecting");
+    assert_eq!(
+        one["observation"]["removal"],
+        json!({"Selecting":{"faction":"M26"}})
+    );
     assert_eq!(one["observation"]["map_piece_count"], 28);
     assert_eq!(one["table"]["popover"], Value::Null);
     assert_removal_map_agrees(&one);

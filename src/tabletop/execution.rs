@@ -361,7 +361,7 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
                     Some(Transfer::Authorizing { giver, .. }) => {
                         Status::Note(format!("pending · {} decides", giver.name()), true)
                     }
-                    Some(Transfer::Selecting) => Status::Note("open".into(), true),
+                    Some(Transfer::Selecting { .. }) => Status::Note("open".into(), true),
                     None => note("opens the transfer"),
                 },
                 StepId::Remove if is_held => Status::Note("removal mode · on".into(), true),

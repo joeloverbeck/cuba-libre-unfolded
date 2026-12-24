@@ -349,6 +349,7 @@ const TOLD: &[&str] = &[
     "after",
     "aid",
     "alliance",
+    "also_executing",
     "amount",
     "arithmetic",
     "articles",
@@ -2782,6 +2783,59 @@ fn a_giver_that_set_its_decision_aside_is_held_and_not_told_again() {
     assert_eq!(s.answer(waiting).unwrap()["status"], "decision");
 }
 
+/// During the free Rally that Directorio's Event grants 26July both execute (R 3.1.2, #737):
+/// each player's view says so, Directorio plays its own side choices while 26July decides,
+/// and neither can play the other's. Nobody is called for a choice that may be left alone.
+#[test]
+fn both_agents_are_told_that_they_may_act_during_the_free_rally() {
+    let mut s = Sitting::new();
+    let m26 = s.seat(M26);
+    let directorio = s.seat(Directorio);
+    s.applied(&m26, "pass");
+    s.applied(&directorio, "event:unshaded");
+    let sent = s.choose_and_wait(&directorio, "rally:beneficiary:26july");
+    s.pass(60);
+    assert!(s.answer(sent).is_none(), "a side choice wakes nobody");
+
+    let both = "While 26July Rallies, 26July and Directorio may each transfer Resources or remove their own pieces (R 1.4.1, 1.5.1).";
+    let note = |view: &Value| view["decision"]["note"].as_str().unwrap().to_owned();
+    let deciding = s.observe(&m26);
+    assert_eq!(deciding["decision"]["yours"], true);
+    assert_eq!(
+        note(&deciding),
+        format!("You decide: make one of your supported choices. {both}")
+    );
+    assert!(actions(&deciding).contains(&"remove".to_owned()));
+    assert!(
+        !actions(&deciding)
+            .iter()
+            .any(|a| a.starts_with("executor:"))
+    );
+    let beside = s.observe(&directorio);
+    assert_eq!(beside["decision"]["yours"], false);
+    assert_eq!(
+        note(&beside),
+        format!(
+            "26July decides its free Rally. You are executing the Event meanwhile, so you may make one of your choices below first, or none: nothing waits for them, and they end with the Rally. {both}"
+        )
+    );
+    assert_eq!(actions(&beside), ["executor:transfer", "executor:remove"]);
+
+    s.applied(&directorio, "executor:remove");
+    let resumes = "26July’s free Rally remains open during this decision.";
+    let own = s.observe(&directorio);
+    assert_eq!(own["decision"]["yours"], true);
+    assert!(note(&own).ends_with(resumes), "{}", note(&own));
+    let waiting = s.observe(&m26);
+    assert_eq!(waiting["decision"]["yours"], false);
+    assert_eq!(note(&waiting), format!("Directorio decides. {resumes}"));
+    assert_eq!(actions(&waiting), [""; 0]);
+    s.applied(&directorio, "remove:havana:underground:1");
+    s.applied(&directorio, "done-removal");
+    assert_eq!(s.room.session.observe().owner, M26);
+    s.applied(&m26, "rally:sierra-maestra:place:4");
+    assert_eq!(actions(&s.observe(&directorio)), [""; 0]);
+}
 /// 26July keeps its withdrawal while another giver decides (local policy, #58): it sees
 /// it, may submit it, and is not woken for it.
 #[test]

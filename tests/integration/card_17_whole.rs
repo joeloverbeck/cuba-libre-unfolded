@@ -479,7 +479,10 @@ const NEVER: &[Never] = &[
     Never {
         faction: Directorio,
         roles: &ROLES,
-        families: &["*: returns its Base"],
+        families: &[
+            "*: returns its Base",
+            "Event, unshaded: returns its Base during the free Rally",
+        ],
         reason: "Directorio never has a Base on this card.",
     },
     Never {
@@ -600,6 +603,7 @@ const NEVER: &[Never] = &[
         families: &[
             "Event, unshaded: returns its Base",
             "Event, shaded: returns its Base",
+            "Event, unshaded: returns its Base during the free Rally",
             "Garrison: returns its Base",
             "Sweep: returns its Base",
             "Assault: returns its Base",
@@ -633,6 +637,7 @@ const NEVER: &[Never] = &[
         families: &[
             "Event, unshaded: returns its Guerrillas",
             "Event, shaded: returns its Guerrillas",
+            "Event, unshaded: returns its Guerrillas during the free Rally",
             "Construct: returns its Guerrillas",
             "Limited Construct: returns its Guerrillas",
             "Construct: returns a Guerrilla that holds Cash",
@@ -727,6 +732,15 @@ fn table(never: &[Never]) -> Table {
                 name(faction, role, text.into(), None);
                 for side in own_pieces(faction).iter().chain(&TRANSFERS) {
                     name(faction, role, format!("{text}: {side}"), None);
+                }
+            }
+            // While 26July makes the free Rally, this faction executes the Event that grants it
+            // (R 3.1.2, 5.5), so what it may do while it executes it may do then too. 26July's
+            // own are in `FREE_RALLY`, where it may be the executor as well.
+            if EVENT.contains(&role) && faction != M26 {
+                for side in own_pieces(faction).iter().chain(&TRANSFERS) {
+                    let family = format!("Event, unshaded: {side} during the free Rally");
+                    name(faction, role, family, None);
                 }
             }
             if EVENT.contains(&role) {
@@ -849,6 +863,8 @@ pub(super) struct Turn {
     pub(super) followed_up: bool,
     /// 26July makes the unshaded text's free Rally, in this many spaces so far.
     pub(super) free_rally: Option<usize>,
+    /// The faction that opened the last removal or Resource transfer.
+    pub(super) opener: Option<Faction>,
     /// March's selected origin and destination, and its planned groups.
     pub(super) origin: String,
     pub(super) destination: String,
@@ -878,6 +894,7 @@ impl Turn {
             selected: BTreeSet::new(),
             followed_up: false,
             free_rally: None,
+            opener: None,
             origin: String::new(),
             destination: String::new(),
             groups: vec![],
@@ -889,21 +906,34 @@ impl Turn {
             cells: vec![],
         }
     }
-    /// The faction that this build lets open a Resource transfer now: the actor, or 26July while
-    /// it makes the free Rally that the Event grants it. By the rules both execute then: local
-    /// policy, "Who opens a Resource transfer" (`docs/local-rule-policies.md`).
-    fn executing(&self) -> Faction {
-        if self.free_rally.is_some() {
-            M26
-        } else {
-            self.actor
+    /// The factions that may remove their own pieces and open a Resource transfer now (R 1.4.1,
+    /// 1.5.1): the actor, and 26July too while it makes the free Rally that the Event grants it.
+    /// R 3.1.2 has a free Operation "executed by a Faction other than the one playing an Event".
+    pub(super) fn executing(&self) -> Vec<Faction> {
+        let rallying = self.free_rally.map(|_| M26);
+        let rallying = rallying.filter(|&faction| faction != self.actor);
+        rallying.into_iter().chain([self.actor]).collect()
+    }
+    /// The faction that `action` lets open a removal or a transfer: the one the Operation or the
+    /// free Rally belongs to, or the Event's executor beside it.
+    fn opens(&self, action: &str) -> Option<Faction> {
+        match action {
+            "transfer" | "remove" if self.free_rally.is_some() => Some(M26),
+            "transfer" | "remove" => Some(self.actor),
+            "executor:transfer" | "executor:remove" if self.free_rally.is_some() => {
+                Some(self.actor).filter(|&actor| actor != M26)
+            }
+            _ => None,
         }
     }
-    fn part(&self, part: &str) -> String {
-        if self.free_rally.is_some() {
+    /// The family of `part` when `by` plays it.
+    fn part(&self, by: Faction, part: &str) -> String {
+        if self.free_rally.is_none() {
+            format!("{}: {part}", self.name)
+        } else if by == M26 {
             format!("{}: 26July {part}", self.name)
         } else {
-            format!("{}: {part}", self.name)
+            format!("{}: {part} during the free Rally", self.name)
         }
     }
 }
@@ -943,6 +973,8 @@ pub(super) fn is_ec(id: &str) -> bool {
 /// Decisions that select, cancel or look, and so play no family by themselves.
 const NAVIGATION: &[&str] = &[
     "transfer",
+    "executor:transfer",
+    "executor:remove",
     "back",
     "wait",
     "reopen",
@@ -1022,14 +1054,24 @@ fn activity_of(action: &str) -> Option<&'static str> {
     })
 }
 
-/// The families `action` would play in `turn` at `view`, by the rules' own names. An error
-/// where the action is none this file knows: the table cannot then be closed.
+/// The families `action`, played by `owner`, would play in `turn` at `view`, by the rules' own
+/// names. An error where the action is none this file knows: the table cannot then be closed.
 ///
 /// What depends on the committed result (a roll, the pieces that moved) is read afterwards
 /// by `outcome`.
-fn families(turn: &Turn, view: &Observation, action: &str) -> Result<Vec<String>, String> {
+fn families(
+    turn: &Turn,
+    view: &Observation,
+    owner: Faction,
+    action: &str,
+) -> Result<Vec<String>, String> {
     let words: Vec<&str> = action.split(':').collect();
-    let named = |part: &str| Ok(vec![turn.part(part)]);
+    // The giver authorizes; the faction that asked receives.
+    let by = match words[0] {
+        "authorize" => turn.opener.unwrap_or(turn.actor),
+        _ => owner,
+    };
+    let named = |part: &str| Ok(vec![turn.part(by, part)]);
     if action.contains("launder") {
         return Ok(vec!["Launder".into()]);
     }
@@ -1124,16 +1166,19 @@ fn families(turn: &Turn, view: &Observation, action: &str) -> Result<Vec<String>
                 let origins = turn.groups.iter().filter(|(_, to)| to == destination);
                 let origins: BTreeSet<&str> = origins.map(|(from, _)| from.as_str()).collect();
                 if origins.len() > 1 {
-                    found.push(turn.part("from two origins into one destination"));
+                    found.push(turn.part(by, "from two origins into one destination"));
                 }
-                found.push(turn.part(if is_ec(destination) {
-                    "into an Economic Center"
-                } else {
-                    "into a City or Province"
-                }));
+                found.push(turn.part(
+                    by,
+                    if is_ec(destination) {
+                        "into an Economic Center"
+                    } else {
+                        "into a City or Province"
+                    },
+                ));
             }
             if to.len() > 1 {
-                found.push(turn.part("into two destinations"));
+                found.push(turn.part(by, "into two destinations"));
             }
             Ok(found)
         }
@@ -1362,7 +1407,8 @@ fn outcome(turn: &Turn, before: &Observation, action: &str, after: &Observation)
         }
         _ => {}
     }
-    found.into_iter().map(|part| turn.part(part)).collect()
+    let named = found.into_iter().map(|part| turn.part(turn.actor, part));
+    named.collect()
 }
 
 /// The actions that pay for a space, or for Garrison's and Sweep's whole Operation.
@@ -1424,7 +1470,8 @@ enum Rule {
     Conserved,
     /// Eligibility and card 18's opening (R 2.3.7–8).
     Advanced,
-    /// Only the executing faction opens a Resource transfer, and the asked one answers.
+    /// Only an executing faction opens a Resource transfer or a removal and carries it on, and
+    /// the faction it asks answers.
     Transfers,
 }
 
@@ -1493,7 +1540,7 @@ impl Reader {
         let action = choice.action();
         let (faction, names) = match &self.turn {
             None => (choice.owner, vec![menu(self.role, action)?]),
-            Some(turn) => (turn.actor, families(turn, view, action)?),
+            Some(turn) => (turn.actor, families(turn, view, choice.owner, action)?),
         };
         let cells = names
             .into_iter()
@@ -1592,7 +1639,7 @@ impl Reader {
             (None, _) if self.record.is_empty() => return,
             (None, _) => "a handoff",
             (_, "authorize") => "a transfer reply",
-            (_, "transfer" | "remove" | "give" | "ask") => return,
+            (_, "transfer" | "remove" | "executor" | "give" | "ask") => return,
             _ if matches!(action, "attack:roll" | "kidnap:roll") => "a roll",
             _ if commits_activity(action) => "a Special Activity decision",
             (Some(turn), _)
@@ -1613,13 +1660,18 @@ impl Reader {
         self.waits.insert((owner.name(), kind));
     }
 
-    /// R 1.5.1 and 1.8 as local policy narrows them ("Who opens a Resource transfer",
-    /// `docs/local-rule-policies.md`): `Turn::executing` gives or asks, and only the faction it
-    /// asked answers.
+    /// R 1.4.1, and R 1.5.1 and 1.8 as local policy narrows them ("Who opens a Resource
+    /// transfer", `docs/local-rule-policies.md`): one of `Turn::executing` removes its pieces,
+    /// gives or asks, and only the faction it asked answers.
     fn checks_transfer(&mut self, owner: Faction, action: &str) {
         let words: Vec<_> = action.split(':').collect();
+        let turn = self.turn.as_ref();
         let expected = match words[0] {
-            "give" | "ask" | "transfer" => self.turn.as_ref().map(Turn::executing),
+            "transfer" | "executor" => turn.and_then(|turn| turn.opens(action)),
+            "remove" if words.len() == 1 => turn.and_then(|turn| turn.opens(action)),
+            "give" | "ask" | "remove" | "close-casino" | "done-removal" => {
+                turn.and_then(|turn| turn.opener)
+            }
             "authorize" | "decline" | "wait" | "reopen" => self.asked,
             _ => return,
         };
@@ -1642,7 +1694,7 @@ impl Reader {
     /// Resources given at once, or authorized on request, move from giver to receiver in the
     /// named amount and change nothing else.
     fn moves_resources(&mut self, before: &Observation, action: &str, after: &Observation) {
-        let executing = self.turn.as_ref().map(Turn::executing);
+        let executing = self.turn.as_ref().and_then(|turn| turn.opener);
         let words: Vec<_> = action.split(':').collect();
         let (giver, receiver, amount) = match *words {
             ["give", other, amount] => (executing, Some(by_index(other)), amount),
@@ -1694,6 +1746,9 @@ impl Reader {
             self.records(before, after);
             return;
         };
+        if turn.opens(action).is_some() {
+            turn.opener = Some(actor);
+        }
         if action == "back-to-choice" {
             if turn.paid > 0 || turn.activity.is_some() {
                 self.fault(Rule::Recorded, "went back after an effect".into());
@@ -1703,7 +1758,7 @@ impl Reader {
         }
         // An opened or selected Special Activity counts when it is committed.
         let selects = activity_of(action).is_some() && !commits_activity(action);
-        let mut named = match families(turn, before, action) {
+        let mut named = match families(turn, before, actor, action) {
             Ok(named) => named,
             Err(why) => {
                 self.fault(Rule::Named, why);
@@ -1738,7 +1793,7 @@ impl Reader {
                 let spaces = turn.free_rally.as_mut().expect("26July Rallies");
                 *spaces += 1;
                 if *spaces == 2 {
-                    named.push(turn.part("Rallies in two Base spaces"));
+                    named.push(turn.part(M26, "Rallies in two Base spaces"));
                 }
             }
             ["bribe", "remove", _, group] => turn.bribed.push((true, group.into())),
@@ -1822,7 +1877,8 @@ impl Reader {
             turn.cells.retain(|cell| !cell.starts_with(&start));
             for (removes, group) in turn.bribed.clone() {
                 let how = if removes { "remove" } else { "flip" };
-                let again = families(turn, before, &format!("bribe:{how}:havana:{group}")).unwrap();
+                let again =
+                    families(turn, before, actor, &format!("bribe:{how}:havana:{group}")).unwrap();
                 turn.cells
                     .extend(again.into_iter().filter(|name| name.contains(": ")));
             }
@@ -2109,7 +2165,7 @@ fn kind(action: &str) -> String {
 }
 
 /// How many kinds of comparison `card_17_legal` makes over these plays.
-const KINDS: usize = 169;
+const KINDS: usize = 175;
 
 /// Who a play means to have act 1st and 2nd; the factions before and between them Pass.
 /// Without a plan, Passes would leave Government and Syndicate few plays.
@@ -2222,6 +2278,8 @@ fn pick(plan: &Plan, view: &Observation, picks: &mut Picks) -> Option<String> {
         "muscle:leave",
         "bribe:leave",
         "bribe:clear",
+        "executor:remove",
+        "executor:transfer",
         "transfer",
     ];
     // A faction that can pay for nothing asks for Resources more often.
@@ -3097,12 +3155,13 @@ fn no_card_17_position_offers_launder() {
     assert!(with_cash > 0, "no explored position has Cash on the map");
 }
 
-/// Local policy, "Who opens a Resource transfer" (`docs/local-rule-policies.md`): in every
-/// position of these plays only the executing faction, or 26July during its free Rally, gives
-/// or asks for Resources, only the faction it asked answers, and the amount moves between
-/// those two. Who executes is read from the decisions, not from the game.
+/// R 1.4.1 and local policy, "Who opens a Resource transfer" (`docs/local-rule-policies.md`): in
+/// every position of these plays only an executing faction, which during the free Rally is
+/// 26July or the Event's executor, removes its pieces, gives or asks for Resources. The one that
+/// opened the transfer carries it on, only the faction it asked answers, and the amount moves
+/// between those two. Who executes is read from the decisions, not from the game.
 #[test]
-fn only_the_executing_faction_opens_a_resource_transfer() {
+fn only_an_executing_faction_opens_a_transfer_or_a_removal() {
     let wrong = wrong(Rule::Transfers);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

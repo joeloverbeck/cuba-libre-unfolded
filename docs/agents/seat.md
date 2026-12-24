@@ -382,6 +382,7 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:transfer` | Opens a Resource transfer during Terror, card 17 Event choices, either Rally, Government's Assault, Syndicate's Construct, the Manifesto, The Twelve's shaded Event or either Fangio Event text. |
 | `<revision>:remove` | Opens voluntary removal during Terror, card 17 Event choices, either Rally, Government's Assault, the Manifesto, The Twelve's shaded Event or either Fangio Event text. Before an ordinary Operation's first space, it is refused until the faction holds that space's cost, and Terror keeps the last Underground Guerrilla in a Terror space ([policy](../local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). During Construct, Syndicate's Rally or Syndicate's card 17 Event, it opens **Manage own pieces**. |
 | `<revision>:directorio:terror:<space>`, `<revision>:directorio:terror:finish` | Select a Terror space on the map or finish the open Directorio Operation. Limited Terror resolves in one space. |
+| `<revision>:executor:transfer`, `<revision>:executor:remove` | While 26July makes card 17's free Rally, the same two decisions for the faction that executes the Event, beside 26July's own `transfer` and `remove` (R 1.4.1, 1.5.1, 3.1.2, #737). The owner is `observation.event_executor`. For Syndicate, `executor:remove` opens **Manage own pieces**. Offered while `observation.also_executing` is set and neither faction has a removal or a transfer open; never when 26July executes the Event itself. |
 | `<revision>:back-to-choice` | Goes back to the action choice from Terror, Construct, Assault or paid Rally (Limited Operations included) until the first effect. A Resource transfer is not an effect: it stays, and Back stays offered (#530 for Limited Operations, #531 for Terror and paid Rally). During a pending Construct, Assault or paid Rally request, the human requester can use the offered withdrawal when the pending tab is showing. Unavailable in removal mode or while Kidnap is open. |
 | `<revision>:paid-rally:withdraw` | Withdraws the Rallying faction's pending request after a Rally effect has committed and returns to Rally. The requester owns the choice. Use **Withdraw request · continue Rally** when the pending tab is showing. |
 | `<revision>:kidnap:roll`, `<revision>:kidnap:cancel` | Kidnap's Roll and Cancel. The roll's `preview.on_commit` holds the proceeds the die can take and, when the roll owes Santiago's Terror, the reserved Resource and Guerrilla (spec #353); opening Kidnap commits neither, so its `notes` state them. Once rolled, `observation.kidnap` holds the die and both balances; the execution panel's DONE item `kidnap-record` states the die and what Government paid. |
@@ -394,8 +395,8 @@ Each choice id starts with the revision it was offered at. Submit supported ids 
 | `<revision>:keep-cash` | When Syndicate's Finish on card 17 asks a Cash owner (`observation.cash_ask`): keeps the Cash where it is. Finish then asks the next owner other than Syndicate that it has not asked, or the card settles. |
 | `<revision>:close-casino:<space>:open-casino:<n>` | In Syndicate's piece management (during Construct, its Rally or a card 17 Event), closes `n` open Casinos in place. Use `open-casino` or `closed-casino` for the groups in a return choice. |
 | `<revision>:done-removal` | Leaves removal mode; removed pieces stay in Available. |
-| `<revision>:give:<faction>:<amount>` | The executing faction gives its own Resources immediately. |
-| `<revision>:ask:<faction>:<amount>` | The executing faction asks another faction for Resources. The giver decides how much moves. |
+| `<revision>:give:<faction>:<amount>` | The faction that opened the transfer gives its own Resources immediately. |
+| `<revision>:ask:<faction>:<amount>` | The faction that opened the transfer asks another faction for Resources. The giver decides how much moves. |
 | `<revision>:back` | Closes an open transfer without moving anything. |
 | `<revision>:authorize:<amount>`, `<revision>:decline`, `<revision>:wait` | The asked faction's decision. Wait sets the request aside. |
 | `<revision>:reopen` | Shows a waiting decision again. |
@@ -404,8 +405,14 @@ Faction indices in choices are Government 0, 26July 1, Directorio 2 and Syndicat
 
 The observation reports `event_executor` for the faction carrying out Alberto Bayo,
 `executing` for the current play window and `owner` for the current decision. During 26July's
-free Rally, those are Directorio, 26July and 26July until a Resource request passes the
-decision to its giver.
+free Rally in Directorio's Event, those are Directorio, 26July and 26July until a Resource
+request passes the decision to its giver. Both factions are executing then, and
+`also_executing` names the other one, Directorio. While Directorio's own removal or transfer
+is open (`executor:remove`, `executor:transfer`), `executing` is Directorio and
+`also_executing` 26July; closing it gives the Rally back to 26July. Pin `option:executor:transfer` or
+`option:executor:remove` to reach its confirmation. The panel labels all four side choices with
+their faction and says that both may act. An agent's are listed too, and the human cannot
+commit them.
 
 During the Manifesto, `transfer` and `remove` belong to 26July even during another faction’s placement turn. Pin `option:transfer` or `option:remove` to reach its confirmation. The placement choices return to the pending faction when the side decision closes.
 
@@ -469,7 +476,7 @@ The table the seat drives hosts agent sessions' faction seats (#203, [foundation
 - **The view's cards.** `current_card` and `preview_card` carry `texts`: what each text of the Event does, in the rules authority's own words, with its rules and which factions may execute it in this build. An Event option that the authority previews nothing for has its text's statement as its preview's note, in the view only.
 - **Frames.** A windowless table runs only inside the seat's requests, so a session is answered when one comes. While a session has work that only frames do, `pending` names `faction seats`, and `settle` runs it. `cuba-tools seat-wait SOCKET [--timeout SECONDS]` settles the table again and again (the shared loop of `unfolded-seat-client`) until it needs this seat: no agent's faction is awaited, or something opened here holds an agent's choice. Its requests keep the session from its 30-minute end; a faction session's do not.
 - **What holds an agent's choice.** A card or the Kidnap die in motion, a landed die for its first 2 seconds (or until Continue), a popover, the transfer modal while it asks a faction the human plays, a pinned or opened briefing, a pinned card tag, an edition that is due or open, an open proclamation composer, or an open Broadsheet. Pinning a decision step's row also holds the choice. `table.faction_seats.holding` lists the current holds.
-- **The human's input.** While a handed-over faction decides, no control that would submit for it is shown: no choice, `popover:commit`, commit or transfer modal. `advance-card` stays the human's, and so does 26July's withdrawal while the human plays it and another giver answers: pin `step:end-terror` or `step:back-to-choice`, and its commit takes the strip's place. So do the Cash transfers of a faction the human plays on card 17 (`option:cash-transfer:…`). Pinning, hovering, popovers and the camera work as always.
+- **The human's input.** While a handed-over faction decides, no control that would submit for it is shown: no choice, `popover:commit`, commit or transfer modal. `advance-card` stays the human's, and so does 26July's withdrawal while the human plays it and another giver answers: pin `step:end-terror` or `step:back-to-choice`, and its commit takes the strip's place. So do the Cash transfers of a faction the human plays on card 17 (`option:cash-transfer:…`), and `option:executor:transfer` and `option:executor:remove` while the human plays the Event's executor and an agent makes card 17's free Rally (#737). Pinning, hovering, popovers and the camera work as always.
 - **A real session.** `cuba-tools player-folders` writes the folders a session runs in and installs its client, in `$XDG_DATA_HOME` or `~/.local/share` ([the play guide](../playing.md#opening-a-session)); `seat:<faction>:copy` gives the line to paste. A session runs its installed client, so run `player-folders` again after a change. Sessions cost quota: a ticket names the ones it starts.
 - **Clipboard.** The windowless table keeps the copied line itself, in `table.faction_seats.copied`; it never writes the desktop's clipboard.
 - **Save.** Who plays which faction is in no save. After a relaunch every faction is the human's.
@@ -566,6 +573,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/in
 | `observation.owner` | Faction for the current decision context. |
 | `observation.action` | 26July's card 17 action choice (`Open`, `Pass` or `Terror`); resets to `Open` on card 19+. |
 | `observation.executing` | Faction currently executing an Operation or Event, or null. |
+| `observation.also_executing` | The other of two factions executing at once: during card 17's free Rally in another faction's Event, the Event's executor, or 26July while that executor's own removal or transfer is open (R 3.1.2, #737). Null whenever at most one faction executes. |
 | `observation.event_executor` | Faction owning the current card's Event (cards 17–21) while open or resolved on that card (omitted when null). |
 | `observation.eligibility` | Sequence of Play eligibility state, recorded boxes, chronological `card_actions` on the current card (each `{faction, kind}`: `{"Pass": {"from", "to"}}` with committed balances, `{"OperationOnly": "Assault"}`, `{"LimitedOperation": "Construct"}`, `{"OperationWithSpecialActivity": {"operation", "special_activity"}}` or `{"Event": "Shaded" \| "Unshaded" \| null}`; empty on a newly advanced card and omitted while empty) and `next_card` / `event_restriction`. |
 | `observation.event` | Card 17 Event progress while open or resolved through card 18 (omitted when null). |

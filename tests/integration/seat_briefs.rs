@@ -673,10 +673,11 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             "rally" => vec![(choice.owner, "Rally")],
             "assault" => vec![(choice.owner, "Assault")],
             "construct" => vec![(choice.owner, "Construct")],
-            "pass" | "event" | "resolve-shaded" | "transfer" | "give" | "ask" | "authorize"
-            | "decline" | "wait" | "reopen" | "back" | "back-to-choice" | "remove"
-            | "done-removal" | "end-terror" | "end-assault" | "end-construct" | "advance-card"
-            | "manifesto" | "the-twelve" | "fangio" | "cash-transfer" | "keep-cash" => vec![],
+            "pass" | "event" | "resolve-shaded" | "executor" | "transfer" | "give" | "ask"
+            | "authorize" | "decline" | "wait" | "reopen" | "back" | "back-to-choice"
+            | "remove" | "done-removal" | "end-terror" | "end-assault" | "end-construct"
+            | "advance-card" | "manifesto" | "the-twelve" | "fangio" | "cash-transfer"
+            | "keep-cash" => vec![],
             _ => panic!("{action}"),
         },
     }
@@ -944,13 +945,18 @@ impl OfferedSummary {
                 "rally:beneficiary:directorio" => {
                     self.selected.insert(Directorio.index());
                 }
-                action @ ("transfer" | "remove") => {
-                    let name = if action == "remove" {
+                action @ ("transfer" | "remove" | "executor:transfer" | "executor:remove") => {
+                    let name = if action.ends_with("remove") {
                         "remove"
                     } else {
                         "transfer"
                     };
-                    let executing = seen.executing.expect("R 1.5.1, 1.4.1");
+                    let executing = if action.starts_with("executor:") {
+                        seen.also_executing
+                    } else {
+                        seen.executing
+                    };
+                    let executing = executing.expect("R 1.5.1, 1.4.1");
                     assert_eq!(choice.owner, executing);
                     self.dealings
                         .entry(name)

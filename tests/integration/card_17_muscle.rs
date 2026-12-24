@@ -104,7 +104,7 @@ impl Table {
         };
         let error = error.to_string();
         assert!(
-            error.contains(&format!("in format {format}; this build reads format 49")),
+            error.contains(&format!("in format {format}; this build reads format 50")),
             "{error}"
         );
         assert_eq!(files(&path), before);

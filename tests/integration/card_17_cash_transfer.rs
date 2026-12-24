@@ -394,7 +394,11 @@ fn a_transfer_leaves_every_pending_decision_as_it_was() {
             // The open Resource transfer; a request awaiting Government, then one awaiting
             // Directorio, each while Directorio owns the Cash; the menu once each is
             // answered.
-            (&["transfer"][..], Syndicate, Some(Transfer::Selecting)),
+            (
+                &["transfer"][..],
+                Syndicate,
+                Some(Transfer::Selecting { faction: Syndicate }),
+            ),
             (&["ask:0:1"][..], Government, Some(request(Government, 1))),
             (&["authorize:1"][..], Syndicate, None),
             (

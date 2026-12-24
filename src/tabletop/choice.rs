@@ -950,7 +950,7 @@ pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
-    let tops = if view.current_card == 18
+    let compact = if view.current_card == 18
         || view.manifesto.is_some()
         || view.the_twelve.is_some()
         || view.fangio_shaded.is_some()
@@ -960,15 +960,20 @@ pub(super) fn panel_rows<'a>(
         || view.event.as_ref().is_some_and(EventProgress::pending)
         || card_17_compact_rows(view)
     {
-        let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
-        let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
-        std::array::from_fn(|i| first + i as f32 * within_section_pitch)
+        Some(record_rows_top(view).unwrap_or(fig::ROWS[0]))
     } else {
-        fig::ROWS
+        None
     };
+    // Compact rows go on below the authored ones: the free Rally on card 17 can list more
+    // options than they hold (#737).
+    let pitch = fig::ROWS[2] - fig::ROWS[1];
+    let tops = (0..).map_while(move |i| match compact {
+        Some(first) => Some(first + i as f32 * pitch),
+        None => fig::ROWS.get(i).copied(),
+    });
     // The Manifesto has a single Event. Leave the second Event slot empty so
     // the Operations still begin at their authored position.
-    let tops = tops.into_iter().enumerate().filter_map(|(i, top)| {
+    let tops = tops.enumerate().filter_map(|(i, top)| {
         (view.current_card != 19 || view.manifesto.is_some() || i != 2).then_some(top)
     });
     // The pending withdrawal stands on the first row.
@@ -2911,7 +2916,7 @@ pub(super) fn panel_subtitle(
                     "A Resource request awaits {}.\nPlacement decision · {placement}",
                     giver.name()
                 ),
-                Some(Transfer::Selecting) => {
+                Some(Transfer::Selecting { .. }) => {
                     format!("26July chooses a Resource transfer.\nPlacement decision · {placement}")
                 }
                 None if view.removal.is_some() => format!(
@@ -2938,7 +2943,7 @@ pub(super) fn panel_subtitle(
                 resources(view.resources[recipient.index()])
             );
         }
-        if matches!(view.transfer, Some(Transfer::Selecting)) {
+        if matches!(view.transfer, Some(Transfer::Selecting { .. })) {
             return "Government composes the Resource transfer\nFangio stays open until resolved"
                 .into();
         }
@@ -3090,7 +3095,7 @@ pub(super) fn panel_subtitle(
         Some(Transfer::Authorizing { giver, .. }) => {
             Some(format!("{} decides the Resource transfer", giver.name()))
         }
-        Some(Transfer::Selecting) => Some(format!(
+        Some(Transfer::Selecting { .. }) => Some(format!(
             "{} composes the Resource transfer",
             executor.name()
         )),
@@ -3108,6 +3113,18 @@ pub(super) fn panel_subtitle(
             }
         }
         None if view.march.is_some() => return position,
+        None if let Some(also) = view.also_executing => {
+            let rally = if view.choices.iter().any(|c| c.site.is_some()) {
+                "Click a map space".to_owned()
+            } else {
+                format!("{} Rallies", executor.name())
+            };
+            format!(
+                "{rally} · {} may also {}",
+                also.name(),
+                side_decisions(also)
+            )
+        }
         None if matches!(view.event, Some(EventProgress::Rally(_)))
             && view.choices.iter().any(|c| c.site.is_some()) =>
         {
@@ -3523,6 +3540,10 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             format!("{} · Shaded Event", executor.name())
         }
         Some(EventProgress::ChooseRallyBeneficiary) => "Choose who Rallies".into(),
+        // The Event's executor removes pieces or transfers during the free Rally.
+        Some(EventProgress::Rally(rally)) if executor != rally.beneficiary => {
+            format!("{} · Unshaded Event", executor.name())
+        }
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
         _ if directorio => "Directorio's options".into(),
         _ if view.current_card == 17 && view.owner != Faction::M26 => {
@@ -4300,6 +4321,15 @@ pub(super) fn panel(
     );
 }
 
+/// What a faction executing beside another may do meanwhile (R 1.4.1, 1.4.5, 1.5.1).
+fn side_decisions(faction: Faction) -> &'static str {
+    if faction == Faction::Syndicate {
+        "transfer or manage pieces"
+    } else {
+        "transfer or remove pieces"
+    }
+}
+
 /// The line above the strip while an agent's faction decides and the panel lists options:
 /// how to read them, who chooses, or what the human may do of their own.
 fn strip_hint(
@@ -4316,6 +4346,15 @@ fn strip_hint(
         format!(
             "{}'s seat decides. You may transfer your own Cash.",
             faction.name()
+        )
+    } else if let Some(also) = view
+        .also_executing
+        .filter(|&also| ui.plays(also) && view.removal.is_none() && view.transfer.is_none())
+    {
+        format!(
+            "{}'s seat decides. You may also {}.",
+            faction.name(),
+            side_decisions(also)
         )
     } else if matches!(view.current_card, 20..=22)
         && state == crate::faction_seats::SeatState::BuildEnds
@@ -8160,6 +8199,200 @@ mod tests {
         assert_eq!(row_actions(&view, &ui).len(), 3);
         ui.choice.pinned = Some("keep-cash".into());
         assert!(!commit(&view, &ui).enabled);
+    }
+
+    /// Decisions from the opening (seed 5) that grant 26July the free Rally in each other
+    /// faction's Event, with what the panel says that faction may also do.
+    const RALLY_GRANTS: [(Faction, &[&str], &str); 3] = [
+        (Faction::Directorio, &["pass"], "transfer or remove pieces"),
+        (
+            Faction::Government,
+            &["pass", "directorio:pass"],
+            "transfer or remove pieces",
+        ),
+        (
+            Faction::Syndicate,
+            &["pass", "directorio:pass", "government:pass"],
+            "transfer or manage pieces",
+        ),
+    ];
+
+    fn granted(before: &[&str]) -> Game {
+        let mut game = Game::opening_with_seed(5);
+        for action in before
+            .iter()
+            .chain(&["event:unshaded", "rally:beneficiary:26july"])
+        {
+            decide(&mut game, action);
+        }
+        game
+    }
+
+    /// The panel's title and its subtitle's second line.
+    fn headed(view: &Observation, agent: bool) -> (String, String) {
+        let executor = view.executing.unwrap();
+        let subtitle = panel_subtitle(view, executor, false, agent);
+        let second = subtitle.lines().nth(1).unwrap_or_default().to_owned();
+        (panel_title(view, agent), second)
+    }
+
+    /// During the free Rally 26July and the Event's executor each remove pieces and transfer
+    /// (#737): the panel lists both factions' choices under their names and says so. While
+    /// the executor's own side decision is open, the panel is the executor's.
+    #[test]
+    fn the_free_rally_s_panel_names_whose_side_choices_it_lists() {
+        for (executor, before, may) in RALLY_GRANTS {
+            let mut game = granted(before);
+            let view = game.observe();
+            let name = executor.name();
+            assert_eq!(
+                headed(&view, false),
+                (
+                    "26July · Free Rally".into(),
+                    format!("26July Rallies · {name} may also {may}")
+                )
+            );
+            let ui = Interface::default();
+            let sides: Vec<&str> = panel_rows(&view, &ui)
+                .filter(|(c, _)| !c.action().starts_with("rally:"))
+                .map(|(c, _)| c.label.as_str())
+                .collect();
+            let manage = if executor == Faction::Syndicate {
+                "Manage own pieces"
+            } else {
+                "Remove own pieces"
+            };
+            assert_eq!(
+                sides,
+                [
+                    "26July · Resource transfer".to_owned(),
+                    "26July · Remove own pieces".into(),
+                    format!("{name} · Resource transfer"),
+                    format!("{name} · {manage}"),
+                ]
+            );
+            assert_eq!(options_without_a_row(&view), [""; 0]);
+            assert_eq!(check_panel_row_and_commit_fit(&view), [""; 0]);
+
+            let removal = if executor == Faction::Syndicate {
+                (
+                    "Syndicate · Manage own pieces".to_owned(),
+                    "Select a Syndicate piece on the map, or select Done".to_owned(),
+                )
+            } else {
+                (
+                    format!("{name} · Voluntary removal"),
+                    "Click a marked piece, or select Done".into(),
+                )
+            };
+            decide(&mut game, "executor:remove");
+            let open = game.observe();
+            assert_eq!(headed(&open, false), removal);
+            let done = open.choices.iter().find(|c| c.action() == "done-removal");
+            assert_eq!(
+                done.unwrap().explanation,
+                "Returns to 26July's free Rally. The removed pieces stay in Available."
+            );
+            decide(&mut game, "done-removal");
+            decide(&mut game, "executor:transfer");
+            assert_eq!(
+                headed(&game.observe(), false),
+                (
+                    format!("{name} · Unshaded Event"),
+                    format!("{name} composes the Resource transfer")
+                )
+            );
+            assert_eq!(
+                super::super::transfer::activity(&game.observe()),
+                "Alberto Bayo"
+            );
+            decide(&mut game, "back");
+            assert_eq!(headed(&game.observe(), false).0, "26July · Free Rally");
+        }
+    }
+
+    /// While an agent decides one of the two factions, the human commits only the other's
+    /// side choices and reads the agent's (#206, #737). The hint above the strip says which.
+    #[test]
+    fn a_human_commits_only_their_own_faction_s_side_choices_during_the_free_rally() {
+        for (executor, before, may) in RALLY_GRANTS {
+            let view = granted(before).observe();
+            for agent in [Faction::M26, executor] {
+                let mut ui = seated(&[agent]);
+                assert_eq!(options_without_a_row(&view), [""; 0]);
+                for choice in panel_options(&view, &ui) {
+                    assert_eq!(ui.can_confirm(choice), choice.owner != agent);
+                }
+                let strip = super::super::seat_cards::strip(&view, &ui);
+                assert_eq!(strip.is_some(), agent == Faction::M26);
+                if let Some(strip) = strip {
+                    assert_eq!(
+                        strip_hint(&view, &ui, strip).unwrap(),
+                        format!("26July's seat decides. You may also {may}.")
+                    );
+                }
+                for action in ["remove", "executor:remove"] {
+                    ui.choice.pinned = Some(action.into());
+                    let own = (action == "remove") == (agent == executor);
+                    let commit = commit(&view, &ui);
+                    assert_eq!(commit.enabled, own, "{executor:?} {agent:?} {action}");
+                    let strip = super::super::seat_cards::strip(&view, &ui);
+                    assert_eq!(strip.is_some(), agent == Faction::M26 && !own);
+                }
+            }
+            // Both are agents: nothing is the human's, and the hint claims nothing.
+            let ui = seated(&[Faction::M26, executor]);
+            let strip = super::super::seat_cards::strip(&view, &ui).unwrap();
+            let hint = strip_hint(&view, &ui, strip);
+            assert!(!hint.unwrap_or_default().contains("You may"));
+        }
+    }
+
+    /// The longest list the free Rally gives in one Base space: 26July has marched 3
+    /// Guerrillas into Sierra Maestra (R 3.3.2), so beside placing 0 to 4 it may replace 2
+    /// with a Base (R 3.3.1), and 4 side choices follow. Turning an Active Guerrilla over
+    /// would be one more, but only Reprisal brings one there, after 26July Passed, and then
+    /// it stands alone. Several Base spaces list no space rows. Every option has a row, clear
+    /// of what stands beneath, inside the reference window.
+    #[test]
+    fn the_free_rally_s_longest_list_keeps_a_row_for_every_option() {
+        const WINDOW_HEIGHT: f32 = 1280.;
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "march",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "march:origin:oriente",
+            "march:destination:ec-oriente-sierra",
+            "march:group:1:0",
+            "march:resolve-plan",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "march:origin:santiago",
+            "march:destination:sierra-maestra",
+            "march:group:3:0",
+            "march:finish",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+        ] {
+            decide(&mut game, action);
+        }
+        let view = game.observe();
+        assert!(
+            view.choices
+                .iter()
+                .any(|c| c.action() == "rally:sierra-maestra:base:2")
+        );
+        assert_eq!(view.choices.len(), 10);
+        assert_eq!(options_without_a_row(&view), [""; 0]);
+        for ui in [Interface::default(), seated(&[Faction::M26])] {
+            let extents = panel_extents(&view, &ui);
+            assert!(extents.last_row.unwrap() < extents.beneath, "{extents:?}");
+            assert!(extents.bottom <= WINDOW_HEIGHT, "{extents:?}");
+        }
     }
 
     #[test]

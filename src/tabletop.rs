@@ -1661,9 +1661,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
     }
     if let Some((id, _, n)) = choice.and_then(Choice::casino_closure) {
         return format!(
-            "Closed {n} {} in {}. Choose Done to return to Construct. Saved.",
+            "Closed {n} {} in {}. Choose Done to return to {}. Saved.",
             if n == 1 { "Casino" } else { "Casinos" },
-            place(id)
+            place(id),
+            syndicate_resumes(after)
         );
     }
     if let Some((_, group, n)) = choice.and_then(Choice::removal) {
@@ -1675,7 +1676,8 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 _ => "Guerrillas",
             };
             return format!(
-                "Returned {n} {piece} to Available Forces. Choose Done to return to Construct. Saved."
+                "Returned {n} {piece} to Available Forces. Choose Done to return to {}. Saved.",
+                syndicate_resumes(after)
             );
         }
         if after.current_card == 18 {
@@ -1732,16 +1734,18 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         ),
         "reopen" => format!("{} decides the Transfer request. Saved.", owner.name()),
         "back" => "Transfer closed. Nothing moved. Saved.".into(),
-        "transfer" => "Resource transfer open: nothing has moved. Saved.".into(),
+        _ if crate::game::actions::opens_transfer(action) => {
+            "Resource transfer open: nothing has moved. Saved.".into()
+        }
         "kidnap" => "Kidnap opened: nothing rolled. Roll the die or cancel. Saved.".into(),
         "kidnap:cancel" => "Kidnap cancelled: nothing rolled and nothing changed. Saved.".into(),
         "kidnap:roll" => {
             "Kidnap roll saved. The die is landing: click it or press Space to skip.".into()
         }
-        "remove" if owner == Faction::Syndicate => {
+        _ if crate::game::actions::opens_removal(action) && owner == Faction::Syndicate => {
             "Piece management is open. Select a Syndicate piece on the map. Saved.".into()
         }
-        crate::game::actions::REMOVE => format!(
+        _ if crate::game::actions::opens_removal(action) => format!(
             "Removal mode: click a corner-marked {} piece on the map. Saved.",
             owner.name()
         ),
@@ -1757,6 +1761,14 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                     after.owner.name()
                 )
             }
+        }
+        crate::game::actions::DONE_REMOVAL if let Some(executor) = after.also_executing
+            && executor == owner =>
+        {
+            format!(
+                "Returned to {}. Piece changes are saved.",
+                free_rally_named(after)
+            )
         }
         crate::game::actions::DONE_REMOVAL
             if owner == Faction::Syndicate && after.current_card == 17 =>
@@ -1916,6 +1928,30 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         _ => "Decision saved.".into(),
     }
 }
+/// The free Rally in progress, by the faction that makes it: "26July's free Rally".
+fn free_rally_named(view: &Observation) -> String {
+    match &view.event {
+        Some(crate::EventProgress::Rally(rally)) => {
+            format!("{}'s free Rally", rally.beneficiary.name())
+        }
+        _ => "the Event".into(),
+    }
+}
+
+/// What Syndicate's Done returns to while it manages its pieces: its Event on card 17, or
+/// the free Rally it granted, else Construct.
+fn syndicate_resumes(view: &Observation) -> String {
+    if view
+        .event
+        .as_ref()
+        .is_some_and(crate::EventProgress::pending)
+    {
+        free_rally_named(view)
+    } else {
+        "Construct".into()
+    }
+}
+
 /// One reference pixel in logical window pixels. The reference's top-left corner is
 /// the window's, so an area anchored there needs no offset. An area keeps its
 /// distance from the edge or centre its layout anchors it to (`areas::Anchor`): the
@@ -2362,6 +2398,58 @@ mod tests {
             noticed(&mut settle, "done-removal", |_, _| {}),
             "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved."
         );
+
+        // The Event's executor acts during the free Rally it granted (#737): each notice names
+        // what is open or what goes on.
+        for (executor, grant) in [
+            (Faction::Directorio, &["pass"][..]),
+            (
+                Faction::Syndicate,
+                &["pass", "directorio:pass", "government:pass"],
+            ),
+        ] {
+            let mut granted = Game::opening_with_seed(5);
+            for action in grant
+                .iter()
+                .chain(&["event:unshaded", "rally:beneficiary:26july"])
+            {
+                granted.apply(action).unwrap();
+            }
+            let mut says = |action: &str, words: &str| {
+                assert_eq!(noticed(&mut granted, action, |_, _| {}), words);
+            };
+            says(
+                "executor:transfer",
+                "Resource transfer open: nothing has moved. Saved.",
+            );
+            says(
+                "give:1:1",
+                &format!("{} gave 1 to 26July. Saved.", executor.name()),
+            );
+            if executor == Faction::Syndicate {
+                says(
+                    "executor:remove",
+                    "Piece management is open. Select a Syndicate piece on the map. Saved.",
+                );
+                says(
+                    "close-casino:la-habana:open-casino:1",
+                    "Closed 1 Casino in La Habana. Choose Done to return to 26July's free Rally. Saved.",
+                );
+            } else {
+                says(
+                    "executor:remove",
+                    "Removal mode: click a corner-marked Directorio piece on the map. Saved.",
+                );
+            }
+            says(
+                "done-removal",
+                "Returned to 26July's free Rally. Piece changes are saved.",
+            );
+            says(
+                "transfer",
+                "Resource transfer open: nothing has moved. Saved.",
+            );
+        }
 
         // Card 17 multi-space free Rally: resolving space 1 names the space and says who continues.
         let mut multi = Game::opening_with_seed(5);

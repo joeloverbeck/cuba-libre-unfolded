@@ -633,7 +633,10 @@ fn explore(start: Game) -> Vec<Node> {
             for choice in followed(&view.choices) {
                 if !starts_during_event
                     && view.event_executor.is_some()
-                    && matches!(choice.action(), "transfer" | "remove")
+                    && matches!(
+                        choice.action(),
+                        "transfer" | "remove" | "executor:transfer" | "executor:remove"
+                    )
                 {
                     continue;
                 }

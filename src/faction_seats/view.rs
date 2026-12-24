@@ -95,6 +95,7 @@ pub struct State {
     /// Whether the displayed 26July action is recorded.
     pub m26_action_recorded: bool,
     pub executing: Option<Faction>,
+    pub also_executing: Option<Faction>,
     pub event_executor: Option<Faction>,
     pub event: Option<EventProgress>,
     #[serde(
@@ -304,6 +305,7 @@ impl Decision {
             .as_ref()
             .is_some_and(|rally| rally.launder_pending);
         let construct_launder_pending = seen.construct_launder_pending;
+        let in_side_decision = seen.removal.is_some() || seen.transfer.is_some();
         let fangio_handoff = seen.current_card == 21
             && seen.paid_rally.is_none()
             && (seen
@@ -415,6 +417,9 @@ impl Decision {
                     .to_owned()
             }
             Stands::Open if yours => "You decide: make one of your supported choices.".to_owned(),
+            Stands::Open if seen.also_executing == Some(faction) && !in_side_decision => format!(
+                "{decider} decides its free Rally. You are executing the Event meanwhile, so you may make one of your choices below first, or none: nothing waits for them, and they end with the Rally."
+            ),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
             ),
@@ -443,7 +448,26 @@ impl Decision {
             }
             Stands::Open => format!("{decider} decides."),
         };
-        if (seen.removal.is_some() || seen.transfer.is_some())
+        // Two factions execute during card 17's free Rally (R 3.1.2, 5.5; #737).
+        if let Some(EventProgress::Rally(rally)) = &seen.event
+            && let (Some(executor), Some(_)) = (seen.event_executor, seen.also_executing)
+        {
+            let rallying = rally.beneficiary.name();
+            note.push_str(&if in_side_decision {
+                format!(" {rallying}’s free Rally remains open during this decision.")
+            } else {
+                format!(
+                    " While {rallying} Rallies, {rallying} and {} may each transfer Resources or {} (R 1.4.1, 1.5.1).",
+                    executor.name(),
+                    if executor == Faction::Syndicate {
+                        "remove their own pieces, and Syndicate may close its Casinos"
+                    } else {
+                        "remove their own pieces"
+                    },
+                )
+            });
+        }
+        if in_side_decision
             && let Some(placement) = seen.manifesto.as_ref().and_then(Manifesto::pending)
         {
             note.push_str(&format!(
@@ -455,7 +479,7 @@ impl Decision {
             .paid_rally
             .as_ref()
             .filter(|rally| rally.payment_open())
-            && (seen.transfer.is_some() || seen.removal.is_some())
+            && in_side_decision
         {
             note.push_str(&format!(
                 " {}’s Rally remains open during this decision.",
@@ -464,7 +488,7 @@ impl Decision {
         }
         if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)
             || seen.fangio_shaded.as_ref().is_some_and(|e| e.open))
-            && (seen.transfer.is_some() || seen.removal.is_some())
+            && in_side_decision
         {
             note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
@@ -484,6 +508,7 @@ impl State {
             action: seen.action,
             m26_action_recorded: seen.finished,
             executing: seen.executing,
+            also_executing: seen.also_executing,
             event_executor: seen.event_executor,
             event: seen.event.clone(),
             manifesto: seen.manifesto.clone(),
