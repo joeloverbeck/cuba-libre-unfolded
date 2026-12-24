@@ -425,20 +425,28 @@ BASH
 
   # 2. Contended run: if sccache idled out while waiting on flock, the post-lock refresh
   # restarts it via a transient user service outside run-cuba-heavy-* and without FD 9.
+  # Each step waits for the one before it, as a loaded machine can delay any of them
+  # (#561). The launcher counts its wait in whole seconds and refreshes only after one.
   mkdir -p -- "$fixture/local"
   (
     exec 9>"$fixture/local/heavy.lock"
     flock 9
-    sleep 1.4
+    : > "$scratch/locked"
+    while [[ -d $scratch && ! -e $scratch/release ]]; do sleep 0.05; done
   ) &
   locker=$!
-  sleep 0.2
+  for _ in {1..200}; do [[ -e $scratch/locked ]] && break; sleep 0.05; done
   run_heavy ./scripts/heavy cargo test > "$scratch/stdout" 2> "$scratch/stderr" &
   waiter=$!
-  sleep 0.3
+  for _ in {1..200}; do
+    grep -Fq 'waiting for the shared build lock' "$scratch/stderr" && break
+    sleep 0.05
+  done
   kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
+  for _ in {1..200}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.05; done
   rm -f -- "$uds"
+  sleep 1.1
+  : > "$scratch/release"
   wait "$locker"
   if ! wait "$waiter"; then
     echo 'heavy sccache check: contended cargo test failed' >&2
