@@ -9,6 +9,9 @@ pub(crate) mod bribe;
 pub use bribe::{BribeEffect, BribeView, BribedPieces};
 mod cards;
 pub(crate) mod cash;
+pub(crate) mod cash_transfer;
+pub use cash_transfer::CashTransfer;
+pub(crate) use cash_transfer::transferred_cash;
 mod construct;
 mod counts;
 mod directorio_terror;
@@ -907,6 +910,9 @@ pub struct Game {
     paid_rally: Option<PaidRally>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) transfer: Option<Transfer>,
+    /// The question Syndicate's Finish on card 17 puts to each other Cash owner (R 4.5.2).
+    #[serde(deserialize_with = "Option::deserialize")]
+    cash_ask: Option<cash_transfer::CashAsk>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) kidnap: Option<Kidnap>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1432,6 +1438,10 @@ pub struct Observation {
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
+    /// The Cash owner Syndicate's Finish on card 17 asks now: it transfers its Cash or
+    /// keeps it before the card settles (R 4.5.2; local policy).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cash_ask: Option<Faction>,
     /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
     /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -2288,6 +2298,7 @@ impl Game {
             manifesto: None,
             paid_rally: None,
             transfer: None,
+            cash_ask: None,
             kidnap: None,
             removal: None,
             action: ActionChoice::Open,
@@ -2425,6 +2436,9 @@ impl Game {
         } else {
             None
         };
+        let cash_ask_status = self
+            .cash_asked()
+            .map(|asked| format!("{} before card 17 settles", cash_transfer::asks(asked)));
         let pact_stop_status = self.pact_stops().then(|| {
             format!(
                 "{} is 1st Eligible on card 18. This build stops at that decision.",
@@ -2495,6 +2509,7 @@ impl Game {
             choices,
             next: self.next(),
             operation: match self.action {
+                _ if let Some(status) = cash_ask_status.as_deref() => status,
                 _ if self.directorio_terror.is_some() => "Directorio executes Terror",
                 _ if let Some(status) = pact_stop_status.as_deref() => status,
                 _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
@@ -2748,6 +2763,7 @@ impl Game {
             owed_terror: self
                 .directorio_terror_owed()
                 .or_else(|| (!after_card_18 && self.owes_santiago()).then(|| "santiago".into())),
+            cash_ask: self.cash_asked(),
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
             kidnap,
@@ -2813,6 +2829,7 @@ impl Game {
         let rally = self.paid_rally.as_ref().filter(|rally| {
             matches!(self.current_card, 17 | 19 | 21 | 22)
                 && rally.payment_open()
+                && self.cash_ask.is_none()
                 && self.transfer.is_none()
                 && self.removal.is_none()
         });
@@ -3221,6 +3238,7 @@ impl Game {
                 || action == paid_rally::EXCHANGE_COMMIT
                 || action == paid_rally::FINISH
                 || action == paid_rally::DECLINE_LAUNDER
+                || cash_transfer::commits(action)
                 || manifesto::is_placement(action)
                 || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
                 || subvert::resolves(action)
@@ -3497,6 +3515,7 @@ impl Game {
             || the_twelve::resolves(action)
             || action.starts_with("rally:")
             || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
+            || cash_transfer::commits(action)
             || subvert::resolves(action)
             || transport::resolves(action)
             || air_strike::resolves(action)
@@ -3541,13 +3560,14 @@ impl Game {
         if later.removal.is_some() {
             later.apply("done-removal").ok();
         }
-        let later = later.choices();
+        // Transfers of Cash belong to its owners, not to the Operation.
+        let later = later.decision_choices();
         let suffix = |c: &Choice| {
             c.id.split_once(':')
                 .map_or(String::new(), |(_, a)| a.to_owned())
         };
         let mut unavailable = vec![];
-        for choice in menu.choices().iter().filter(|c| c.supported) {
+        for choice in menu.decision_choices().iter().filter(|c| c.supported) {
             let name = suffix(choice);
             if name == action {
                 continue;
@@ -3638,6 +3658,8 @@ impl Game {
             }
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
+        } else if let Some(cash) = self.cash_transfer_notes(after, action) {
+            notes.extend(cash);
         } else if let Some(construct) = self.construct_notes(after, action) {
             notes.extend(construct);
         } else if let Some(train) = self.train_notes(after, action) {
@@ -4322,10 +4344,13 @@ impl Game {
             })
             .collect()
     }
-    /// Who decides now: a pending giver, the executor of a Manifesto side decision,
-    /// the faction placing under the Manifesto, or the owner of another open action.
+    /// Who decides now: the Cash owner Syndicate's Finish asks, a pending giver, the
+    /// executor of a Manifesto side decision, the faction placing under the Manifesto, or
+    /// the owner of another open action.
     pub(crate) fn owner(&self) -> Faction {
-        if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
+        if let Some(asked) = self.cash_asked() {
+            asked
+        } else if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
         } else if self.directorio_terror.is_some() {
             self.assassination_owner().unwrap_or(Faction::Directorio)
@@ -5340,7 +5365,18 @@ impl Game {
         }
     }
 
+    /// Every choice offered now: the open decision's, then each Cash owner's transfers.
     pub(crate) fn choices(&self) -> Vec<Choice> {
+        if let Some(asked) = self.cash_asked() {
+            return self.cash_ask_choices(asked);
+        }
+        let mut choices = self.decision_choices();
+        choices.extend(self.cash_transfer_choices());
+        choices
+    }
+
+    /// The open decision's own choices, and any another faction may take beside it.
+    fn decision_choices(&self) -> Vec<Choice> {
         if self.current_card == 22 {
             return self.raul_choices();
         }
@@ -6842,7 +6878,9 @@ impl Game {
                 choice
                     .split_once(':')
                     .and_then(|(seen, action)| {
-                        if let Some(reason) = self.transfer_refusal(action) {
+                        if let Some(reason) = self.cash_transfer_refusal(action) {
+                            Some(reason)
+                        } else if let Some(reason) = self.transfer_refusal(action) {
                             Some(reason)
                         } else if seen.parse::<u64>() == Ok(revision) {
                             self.construct_refusal(action)
@@ -6902,6 +6940,14 @@ impl Game {
         // R 2.3.3. Only offered at the action choice.
         if let Some(faction) = Faction::from_pass_action(action) {
             self.apply_pass(faction);
+            return Ok(());
+        }
+        // A Cash owner's transfer leaves whatever decision is open as it is.
+        if cash_transfer::is_transfer(action) {
+            return self.apply_cash_transfer(action);
+        }
+        if action == cash_transfer::KEEP {
+            self.record_or_ask_cash_owner();
             return Ok(());
         }
         match action {
@@ -7052,9 +7098,7 @@ impl Game {
                 if open_launder {
                     rally.launder_pending = true;
                 } else {
-                    rally.finished = true;
-                    let faction = rally.faction;
-                    self.record_paid_rally(faction);
+                    self.record_or_ask_cash_owner();
                 }
                 self.transfer = None;
             }
@@ -7064,9 +7108,7 @@ impl Game {
                     .as_mut()
                     .expect("Paid Rally Launder is pending");
                 rally.launder_pending = false;
-                rally.finished = true;
-                let faction = rally.faction;
-                self.record_paid_rally(faction);
+                self.record_or_ask_cash_owner();
             }
             MANIFESTO_DECLINE => {
                 self.manifesto
@@ -7373,6 +7415,10 @@ impl Game {
     /// [`Observation::active_operation`] so game logic (`operation_may_go_back`,
     /// pending-transfer withdrawal) and tabletop surfaces share one authority (#550 retro).
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
+        // Syndicate has finished, whether or not its Operation is recorded yet.
+        if self.cash_ask.is_some() {
+            return None;
+        }
         if self.construct_is_open() {
             return (!self.construct_launder_pending())
                 .then_some(ActiveOperation::SyndicateConstruct);

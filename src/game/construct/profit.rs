@@ -59,7 +59,7 @@ fn unselected(side: ProfitSide) -> &'static str {
 const EMPTY_CLOSE: &str = "Choose a +3 tag on the map. Profit closes at least one Casino or Cash; to do nothing, leave Profit mode (local policy).";
 
 /// The name of a piece kind that can hold Cash, as Profit's rows and records say it.
-fn holder_kind(kind: Kind) -> &'static str {
+pub(in crate::game) fn holder_kind(kind: Kind) -> &'static str {
     match kind {
         Kind::Troops | Kind::Police => super::super::muscle::kind_name(kind),
         _ => "Guerrilla",
@@ -447,7 +447,8 @@ pub struct ProfitView {
     /// In Profit mode with nothing selected, what the selection is to hold:
     /// "Selected: none yet. Each open Casino or Syndicate Cash is +3 (R 4.5.1)."
     pub unselected: Option<String>,
-    /// Each committed item, as the record states it.
+    /// Each committed item, as the record states it. Cash that has left the piece Profit
+    /// chose is "placed 1 Cash under Government's Police, since moved".
     pub record: Vec<String>,
     /// Each committed item as a done result: "Profit · Havana: 1 Cash under
     /// Syndicate's Guerrilla, Syndicate owns it", one per Cash placed, Casino closed or
@@ -759,6 +760,9 @@ impl Game {
             _ => None,
         };
         let record = match state {
+            Some(ProfitState::Committed(Selection::Place(placements))) => {
+                placements.iter().map(|p| self.placed_cash(p)).collect()
+            }
             Some(ProfitState::Committed(selection)) => self.selection_sentences(selection),
             _ => vec![],
         };
@@ -1102,6 +1106,19 @@ impl Game {
         match selection {
             Selection::Place(p) => p.iter().map(|p| p.sentence(&name(&p.space))).collect(),
             Selection::Close(items) => items.iter().map(|i| i.sentence(&name(&i.space))).collect(),
+        }
+    }
+
+    /// The record of Cash that Profit placed: who owns it while that piece still holds
+    /// Cash, or that it has gone since (R 4.5.2).
+    fn placed_cash(&self, placement: &CashPlacement) -> String {
+        let space = self.space_named(&placement.space);
+        let piece = (placement.faction, placement.kind, placement.state);
+        if space.cash.iter().any(|held| held.piece() == piece) {
+            placement.sentence(&space.name)
+        } else {
+            let under = placement.under();
+            format!("{}: placed 1 Cash {under}, since moved", space.name)
         }
     }
 

@@ -27,6 +27,16 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
     }
 }
 
+/// The question Syndicate's Finish puts to `owner` before card 17 settles, under the
+/// headline of the `finished` faction's Action report.
+pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
+    format!(
+        "{} has finished. {}.",
+        finished.name(),
+        crate::game::cash_transfer::asks(owner)
+    )
+}
+
 /// The most spaces a headline names; it counts more.
 const NAMED: usize = 3;
 
@@ -653,6 +663,10 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 }
                 Some(article("Profit", lines))
             }
+            Item::CashTransfer { space, transfer } => Some(article(
+                "Cash transfer",
+                vec![format!("{}.", transfer.sentence(space))],
+            )),
             Item::Muscle {
                 destination,
                 kind,

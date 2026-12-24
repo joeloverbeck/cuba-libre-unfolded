@@ -118,7 +118,8 @@ pub(super) fn deciding(view: &Observation, ui: &Interface) -> Option<(Faction, S
 }
 
 /// The same, while the strip is shown for it: a choice of the human's own that they
-/// pinned, 26July's withdrawal while another giver answers, has its commit there instead.
+/// pinned, such as 26July's withdrawal while another giver answers or a transfer of a
+/// Cash owner they play (#560), has its commit there instead.
 pub(super) fn strip(view: &Observation, ui: &Interface) -> Option<(Faction, SeatState)> {
     let own = ui.choice.pinned.as_deref().is_some_and(|pinned| {
         view.choices

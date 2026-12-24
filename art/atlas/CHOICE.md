@@ -54,9 +54,19 @@ On card 20 the owner selected **B+ · Profit mode** ([design](../proposals/const
 - **The map, Place Cash:** Highlights mark each space where Profit can place Cash ([HIGHLIGHTS.md](HIGHLIGHTS.md)). Each other space with an open Casino carries a callout below its region, "Pinar del Río: no Guerrilla or cube", in The Twelve's callout style at 14/18 of its size (`src/tabletop/callouts.rs`).
 - **The map, Close:** each space with an open Casino or Syndicate Cash carries, where the reasons stand, one ruled tag per item, naming its space, "Havana · Casino +3" or "Havana · Cash +3", and a space's 2nd or later Syndicate holder of one face "Havana · 2nd Underground holder's Cash +3" (a tag below Havana stands over La Habana's label), at the same size; a selected tag is inked (paper words on ink). A click or Enter toggles it (`src/tabletop/profit_tags.rs`).
 - **The popover:** "Profit · who holds the Cash" over one row per Guerrilla or cube group there, each naming the faction that would own the Cash ("Government owns it"). The chosen row's button selects that piece; the footer says to commit in the panel.
-- **After the commit:** DONE adds one item for each Cash placed, Casino closed or Cash removed, "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it" or "Profit · La Habana: 1 open Casino closed", and the card's result repeats each on its own line.
+- **After the commit:** DONE adds one item for each Cash placed, Casino closed or Cash removed, "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it" or "Profit · La Habana: 1 open Casino closed", and the card's result repeats each on its own line. Once no such piece there holds Cash, the item reads "Profit · Havana: placed 1 Cash under Syndicate's Guerrilla, since moved" (#560).
 
 The frame's mode band, its two-segment switch (drawn here as two rows), the "SELECTED · 1 OR 2 SPACES" caption, its "No second space qualifies…" note and the close-mode inset's separate box are not drawn. The frame's "Leave Profit mode · nothing placed" reads "Leave Profit mode · nothing done", since the Close side places nothing.
+
+## Cash transfers on card 17
+
+From Profit's commit until card 17 settles, the accepted panel also lists each Cash transfer the human may make, whichever faction decides (#560, [local policy](../../docs/local-rule-policies.md#voluntary-cash-transfers)).
+
+- **The rows** follow the decision's own rows, at the pitch of rows within a section: "Transfer Government's Cash in Havana to Directorio Guerrilla · Underground". A label too long for one line takes two, and the rows below move down. Below a pending withdrawal, they start on the next row.
+- **The commit** of a pinned transfer reads "Transfer the Cash". While an agent decides, it stands in the strip's place, as [SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides) says.
+- **While the human's own Resource transfer window is open** it covers the panel, which then lists none of them, until the human cancels it or sets it aside. While an agent composes or decides the Resource transfer, they stay listed.
+- **The subtitle while a Resource transfer is open,** where the previous action's note has line 2, is the transfer's line alone: "Government decides the Resource transfer" or "Syndicate composes the Resource transfer". Rally keeps its own line while the transfer is composed.
+- **The question at Syndicate's Finish** has the asked faction's emblem and "Government · Cash", the subtitle "Syndicate has finished its Operation." over "Government transfers its Cash or keeps it.", a rule note that each other faction holding Cash is asked once, that faction's transfers, and "Keep the Cash". It draws no result list.
 
 ## Result lists (D · Ruled headings)
 

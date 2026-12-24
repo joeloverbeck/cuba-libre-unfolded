@@ -660,7 +660,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         "paid-rally:finish" => vec![],
         paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
         "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel"
-        | "m26:event" | "cash-transfer" => vec![],
+        | "m26:event" => vec![],
         beneficiary if beneficiary.starts_with("rally:beneficiary:") => vec![],
         action => match action.split(':').next().unwrap() {
             "terror" => vec![(choice.owner, "Terror")],
@@ -676,7 +676,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             "pass" | "event" | "resolve-shaded" | "transfer" | "give" | "ask" | "authorize"
             | "decline" | "wait" | "reopen" | "back" | "back-to-choice" | "remove"
             | "done-removal" | "end-terror" | "end-assault" | "end-construct" | "advance-card"
-            | "manifesto" | "the-twelve" | "fangio" => vec![],
+            | "manifesto" | "the-twelve" | "fangio" | "cash-transfer" | "keep-cash" => vec![],
             _ => panic!("{action}"),
         },
     }

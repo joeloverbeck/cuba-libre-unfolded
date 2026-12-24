@@ -222,7 +222,11 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 /// state reached by `explore::all_explored()` (explored card 17 states and reached
 /// card 18 openings) without launching Vulkan (#500 retrospective):
 /// - explicit subtitle and subtitle-note line counts (`lines().count()`) never
-///   overlap the first panel line, result list, or option row;
+///   overlap the first panel line, result list, pending withdrawal or option row, with the
+///   human playing every faction and with an agent deciding (#560);
+/// - every option of the panel has a row (`choice::options_without_a_row`), with the human
+///   playing every faction, as in every check here that does not name another seating
+///   (#560);
 /// - every option row in `choice::panel_rows` (supported and unsupported) of a
 ///   briefing-tag choice panel resolves to `Some(briefing)`;
 /// - pending card 17 Events never emit Construct panel lines or Construct briefing
@@ -465,7 +469,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
             }
             if execution::decision_panel(view) && choice::uses_briefing_tag(view) {
-                for (option, _) in choice::panel_rows(view) {
+                for (option, _) in choice::panel_rows(view, &Interface::default()) {
                     if let Some(content) = briefing::content(view, option.action()) {
                         for part in [content.title.as_str(), content.rules.as_str()]
                             .into_iter()
@@ -631,17 +635,33 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     batch.subtitle_notes += 1;
                 }
                 let panel_text = choice::panel_lines(&view);
-                let rows: Vec<_> = choice::panel_rows(&view).collect();
-                let first_below = panel_text
+                let rows: Vec<_> = choice::panel_rows(&view, &Interface::default()).collect();
+                let dropped = choice::options_without_a_row(&view);
+                if !dropped.is_empty() {
+                    batch.violations.push(format!(
+                        "{start} (card {}, owner {:?}, op {:?}): the panel has no row for {dropped:?}",
+                        view.current_card, view.owner, view.operation
+                    ));
+                }
+                let first_text = panel_text
                     .lines
                     .iter()
                     .map(|line| line.top)
                     .chain(panel_text.lists.iter().map(|list| list.top))
-                    .chain(rows.iter().map(|(_, top)| *top))
                     .reduce(f32::min);
 
-                if let Some(below_top) = first_below {
-                    for agent in [false, true] {
+                // With an agent deciding, a Resource transfer's window is not open over the
+                // panel, so its rows show, as they do once the human sets a request aside.
+                for agent in [false, true] {
+                    let mut ui = Interface::default();
+                    if agent {
+                        ui.seats[view.owner.index()] = crate::faction_seats::SeatState::Thinking;
+                    }
+                    let first_below = first_text
+                        .into_iter()
+                        .chain(choice::first_row_top(&view, &ui))
+                        .reduce(f32::min);
+                    if let Some(below_top) = first_below {
                         let subtitle = choice::panel_subtitle(&view, executor, directorio, agent);
                         let total_lines = subtitle.lines().count()
                             + note.as_ref().map_or(0, |text| text.lines().count());

@@ -7,7 +7,7 @@ mod profit;
 
 pub(in crate::game) use holder_return::{
     CASH_MOVES, CHOOSE_DESTINATION, cash_words, destinations as cash_destinations,
-    destinations_after_return, no_own_holder_left,
+    destinations_after_return, no_own_holder_left, without,
 };
 pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{
@@ -16,7 +16,9 @@ pub(crate) use holder_return::{
 };
 #[cfg(feature = "tabletop")]
 pub(super) use profit::USE as PROFIT_USE;
-pub(super) use profit::{COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, open_casino};
+pub(super) use profit::{
+    COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, holder_kind, open_casino,
+};
 pub use profit::{
     CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
     ProfitView, Selection,
@@ -185,7 +187,7 @@ impl Game {
 
     /// Records Syndicate's finished Construct in its Sequence of Play box, naming
     /// the Special Activity that accompanied the Operation (R 2.3.4, 4.1).
-    fn record_construct(&mut self) {
+    pub(super) fn record_construct(&mut self) {
         let kind = match self.construct_box() {
             SequenceBox::OperationWithSpecialActivity => {
                 CardActionKind::OperationWithSpecialActivity {
@@ -350,12 +352,27 @@ impl Game {
         }
     }
 
-    /// Whether this Construct is the 2nd Eligible's Operation after the 1st Eligible's
-    /// Event, the case whose box the rules do not name (cards 20 and 17).
-    pub(super) fn construct_follows_event(&self) -> bool {
+    /// Whether Syndicate's Operation is the 2nd Eligible's after the 1st Eligible's Event,
+    /// the case whose box the rules do not name (cards 20 and 17).
+    fn syndicate_follows_event(&self) -> bool {
         self.sequence.first_non_pass().is_some_and(|first| {
             first.faction != SYNDICATE && matches!(first.kind, CardActionKind::Event(_))
         })
+    }
+
+    /// Why Syndicate's Operation after an Event takes its box, for the commit that records
+    /// it there: Construct's Finish on cards 20 and 17, and on card 17 the answer of the
+    /// last Cash owner that Finish asks, after Construct or Rally (#560). Not a 1st
+    /// Eligible Operation with a Special Activity on card 17 (#525, #558, #559).
+    pub(super) fn syndicate_box_note(&self, preview: &Preview) -> Option<String> {
+        let noted = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+            && self.syndicate_follows_event();
+        let note = match self.current_card {
+            17 if self.construct_is_open() => CARD_17_CONSTRUCT_BOX,
+            17 => CARD_17_SYNDICATE_RALLY_BOX,
+            _ => CARD_20_CONSTRUCT_BOX,
+        };
+        noted.then(|| note.into())
     }
 
     /// Whether R 2.3.6 offers a Launder opportunity at Finish Construct: on Raúl (card 22),
@@ -422,20 +439,7 @@ impl Game {
         if action != FINISH {
             return None;
         }
-        let mut notes = vec![];
-        // The box note is the 2nd Eligible's after an Event (cards 20 and 17), not a 1st
-        // Eligible Construct with a Special Activity on card 17 (#525, #558, #559).
-        if preview.records == Some(SequenceBox::OperationWithSpecialActivity)
-            && self.construct_follows_event()
-        {
-            let note = if self.current_card == 17 {
-                CARD_17_CONSTRUCT_BOX
-            } else {
-                CARD_20_CONSTRUCT_BOX
-            };
-            notes.push(note.into());
-        }
-        Some(notes)
+        Some(self.syndicate_box_note(preview).into_iter().collect())
     }
 
     /// Rule note for **Finish without laundering** after a paid Limited Construct on Raúl.
@@ -649,7 +653,7 @@ impl Game {
         let record = self.construct_box().record_words();
         let launder_opportunity = self.construct_launder_opportunity();
         let activity = self.syndicate_activity_committed();
-        let explanation = match (limited, paid.last()) {
+        let mut explanation = match (limited, paid.last()) {
             (false, None) if let Some(activity) = activity => format!(
                 "{} needs Construct in at least one space: pay for a space on the map first (R 4.1). {}",
                 activity.name(),
@@ -704,6 +708,9 @@ impl Game {
         // Every Construct owes a paid space: a Limited one its one space (R 2.3.5), an
         // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), with a Special Activity too.
         let owes = paid.is_empty();
+        if !owes {
+            explanation.push_str(&self.cash_ask_note());
+        }
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
         });
@@ -821,7 +828,7 @@ impl Game {
                     .filter(|op| op.launder_pending)
                     .ok_or("Construct Launder is not pending.")?;
                 construct.launder_pending = false;
-                self.record_construct();
+                self.record_or_ask_cash_owner();
                 self.transfer = None;
             }
             _ if self.construct_launder_pending() => {
@@ -860,7 +867,7 @@ impl Game {
                         .expect("Construct is open")
                         .launder_pending = true;
                 } else {
-                    self.record_construct();
+                    self.record_or_ask_cash_owner();
                 }
                 self.transfer = None;
             }
@@ -923,6 +930,19 @@ impl Game {
 }
 
 impl Game {
+    /// What a commit that settles the card says of the card's end and the next card.
+    pub(super) fn card_ends_note(&self) -> String {
+        let card = self.current_card;
+        if card == 18 {
+            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
+        } else {
+            format!(
+                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
+                titles::title(self.draw_deck[0])
+            )
+        }
+    }
+
     /// The notes of Syndicate's Construct and its Special Activity, on any card: `None` for a step
     /// that is not Construct's.
     pub(super) fn construct_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
@@ -931,15 +951,6 @@ impl Game {
         if !Self::is_construct_action(action) && !returns {
             return None;
         }
-        let card = self.current_card;
-        let ends = if card == 18 {
-            "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
-        } else {
-            format!(
-                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
-                titles::title(self.draw_deck[0])
-            )
-        };
         Some(match action {
             construct::FINISH if after.construct_launder_pending() => vec![
                 "Closes Construct's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision before Eligibility adjusts.".into(),
@@ -947,7 +958,7 @@ impl Game {
             construct::FINISH => {
                 let mut notes = vec![];
                 if after.card_adjustment().is_some() {
-                    notes.push(ends);
+                    notes.push(self.card_ends_note());
                 }
                 notes
             }

@@ -1621,6 +1621,9 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             .find(|s| s.id == id)
             .map_or(id.to_owned(), |s| s.name.clone())
     };
+    if let Some(cash) = crate::game::cash_transfer::notice(previous, after, action) {
+        return cash;
+    }
     if let Some(transfer) = choice.and_then(Choice::transfer) {
         return match transfer {
             TransferChoice::Give { recipient, amount } => {
@@ -2426,6 +2429,45 @@ mod tests {
             capped,
             "26July passed: +0 Resources (49 → 49) and becomes Ineligible after this card. Government is 2nd Eligible. Saved."
         );
+    }
+
+    /// The notices of a Cash owner's commits on card 17 (#560) and of the Finish that asks
+    /// one name the pieces, the owner and who is asked next, or that the card is recorded.
+    #[test]
+    fn the_cash_transfer_notices_state_the_move_and_the_question() {
+        let mut game = Game::opening_with_seed(5);
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:construct",
+            "construct:havana:place",
+            "profit",
+            "profit:place:havana:government:police",
+            "profit:commit",
+        ] {
+            noticed(&mut game, action, |_, _| {});
+        }
+        for (action, expected) in [
+            (
+                "cash-transfer:havana:government:police:1:to:government:troops",
+                "Havana: 1 Cash goes from Government's Police to Government's Troops, Government still owns it. Saved.",
+            ),
+            (
+                "end-construct",
+                "Syndicate has finished. Government transfers its Cash or keeps it. Saved.",
+            ),
+            (
+                "cash-transfer:havana:government:troops:1:to:directorio:underground",
+                "Havana: 1 Cash goes from Government's Troops to Directorio's Guerrilla (Underground), Directorio owns it. Directorio transfers its Cash or keeps it. Saved.",
+            ),
+            (
+                "keep-cash",
+                "Directorio keeps its Cash. Eligibility for card 18 recorded. Saved.",
+            ),
+        ] {
+            assert_eq!(noticed(&mut game, action, |_, _| {}), expected);
+        }
     }
 
     /// The End Terror notice names the box the authority recorded, not one guessed

@@ -49,6 +49,10 @@ fn family(choice: &Choice) -> String {
     }
     let action = choice.action();
     let march_family = match action.split(':').collect::<Vec<_>>().as_slice() {
+        ["cash-transfer", _, _, _, _, "to", ..] => {
+            Some("cash-transfer:<space>:<holder>:to:<receiver>")
+        }
+        ["cash-transfer", _, _, _, _] => Some("cash-transfer:<space>:<holder>"),
         ["march", "origin", _] => Some("march:origin:<space>"),
         ["march", "destination", _] => Some("march:destination:<space>"),
         ["march", "quantity", _, _] => Some("march:quantity:<face>:<count>"),
@@ -685,6 +689,21 @@ fn visit_continuations(mut visit: impl FnMut(&Observation)) {
     ] {
         explore::choose(&mut bribe, action);
         observe(&bribe);
+    }
+    // #560: Cash under Syndicate's one Guerrilla in La Habana has no piece to go to.
+    let mut stuck_cash = Game::opening_with_seed(5);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "paid-rally:la-habana:place:1",
+        "profit",
+        "profit:place:la-habana:syndicate:underground",
+        "profit:commit",
+    ] {
+        explore::choose(&mut stuck_cash, action);
+        observe(&stuck_cash);
     }
     // #553: Transport opens inside Government's card-17 Operations (Train, Garrison, Sweep, Assault).
     let mut transport = Game::opening_with_seed(19);
