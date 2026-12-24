@@ -11,7 +11,7 @@ Usage: scripts/check [--inputs | --full | -h | --help]
 Runs the repository's checks. Locally (when CI is unset), a clean-covered run
 reuses the covered compile, lint, test, layout-record and native-harness phases
 from an earlier clean pass whose `check inputs` fingerprint matches. A hosted
-pull request run skips them when the pull request changes only files outside
+run of a pull request into main skips them when it changes only files outside
 the check inputs and outside .github/.
 
   --inputs    Print `check inputs: <hash>` and exit (fails if covered files are dirty).
@@ -480,16 +480,20 @@ read_valid_receipt() {
 }
 
 # Exits 0 when the pull request whose merge a hosted run has checked out changes no covered
-# file, and sets `pull_request_base` to its base, the merge's first parent (#747). A base on
-# `main` has then passed with the same covered files, since `main` takes only up-to-date pull
-# requests that passed. One on an integration branch may not have; that branch's own pull
-# request into `main` answers for its covered files. Otherwise, or in any doubt, exits 1 and
-# sets `every_phase_reason`. `.github/` counts as covered here: it holds the workflow, which
-# decides what a hosted run does.
+# file of `main`, and sets `pull_request_base` to its base, the merge's first parent (#747).
+# The base has then passed with the same covered files, since `main` takes only up-to-date pull
+# requests that passed. GitHub starts no run when a pull request's target changes, so only one
+# into `main` may skip: a pass against another branch would go with it to `main`. Otherwise, or
+# in any doubt, exits 1 and sets `every_phase_reason`. `.github/` counts as covered here: it
+# holds the workflow, which decides what a hosted run does.
 pull_request_keeps_covered_files() {
   local path fd pid
   local -a merge=() changed=()
   every_phase_reason=
+  if [[ ${GITHUB_BASE_REF:-} != main ]]; then
+    every_phase_reason="this pull request targets ${GITHUB_BASE_REF:-an unnamed branch}, not main"
+    return 1
+  fi
   if ! "$clean_at_start"; then
     every_phase_reason='the working tree differs from the revision'
     return 1
@@ -501,7 +505,7 @@ pull_request_keeps_covered_files() {
     return 1
   fi
   pull_request_base=${merge[1]}
-  exec {fd}< <(git diff-tree -r -z --name-only --no-renames "$pull_request_base" "$revision")
+  exec {fd}< <(git diff-tree -r -z --name-only --no-renames --ignore-submodules=none "$pull_request_base" "$revision")
   pid=$!
   while IFS= read -r -d '' path <&"$fd"; do
     changed+=("$path")
