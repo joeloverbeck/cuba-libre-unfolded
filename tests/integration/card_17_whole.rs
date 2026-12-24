@@ -1535,7 +1535,8 @@ impl Reader {
     /// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24: the executing faction gives or
     /// asks, and only the faction it asked answers.
     fn checks_transfer(&mut self, owner: Faction, action: &str) {
-        let expected = match action.split(':').next().unwrap() {
+        let words: Vec<_> = action.split(':').collect();
+        let expected = match words[0] {
             "give" | "ask" | "transfer" => self.turn.as_ref().map(Turn::executing),
             "authorize" | "decline" | "wait" | "reopen" => self.asked,
             _ => return,
@@ -1544,6 +1545,36 @@ impl Reader {
             self.fault(
                 Rule::Transfers,
                 format!("{owner:?} is offered {action}, not {expected:?}"),
+            );
+        }
+        if let ["give" | "ask", other, _] = *words
+            && Some(by_index(other)) == expected
+        {
+            self.fault(
+                Rule::Transfers,
+                format!("{expected:?} is offered {action} with itself"),
+            );
+        }
+    }
+
+    /// A gift, or an authorized request, moves its amount from giver to receiver and nothing
+    /// else.
+    fn moves_resources(&mut self, before: &Observation, action: &str, after: &Observation) {
+        let executing = self.turn.as_ref().map(Turn::executing);
+        let words: Vec<_> = action.split(':').collect();
+        let (giver, receiver, amount) = match *words {
+            ["give", other, amount] => (executing, Some(by_index(other)), amount),
+            ["authorize", amount] => (self.asked, executing, amount),
+            _ => return,
+        };
+        let amount: u8 = amount.parse().unwrap();
+        let mut worked = before.resources;
+        worked[giver.unwrap().index()] -= amount;
+        worked[receiver.unwrap().index()] += amount;
+        if after.resources != worked {
+            self.fault(
+                Rule::Transfers,
+                format!("{action} leaves {:?}, not {worked:?}", after.resources),
             );
         }
     }
@@ -1556,8 +1587,9 @@ impl Reader {
             .find(|c| c.action() == action)
             .unwrap()
             .owner;
+        self.moves_resources(before, action, after);
         match action.split(':').collect::<Vec<_>>().as_slice() {
-            ["ask", index, _] => self.asked = Some(Faction::ALL[index.parse::<usize>().unwrap()]),
+            ["ask", index, _] => self.asked = Some(by_index(index)),
             ["authorize", _] | ["decline"] | ["back-to-choice"] | ["paid-rally", "withdraw"] => {
                 self.asked = None;
             }
@@ -1957,6 +1989,11 @@ impl Play {
             }
         }
     }
+}
+
+/// The faction a transfer names by its place in `Faction::ALL`.
+fn by_index(index: &str) -> Faction {
+    Faction::ALL[index.parse::<usize>().unwrap()]
 }
 
 /// The kind of a decision: its words without the spaces and numbers it names, so that a
@@ -3047,8 +3084,9 @@ fn no_card_17_position_offers_launder() {
 }
 
 /// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24 (#561): in every position of every
-/// play, only the executing faction gives or asks for Resources, and only the faction it
-/// asked answers. Who executes is read from the decisions, not from the game.
+/// play, only the executing faction gives or asks for Resources, only the faction it asked
+/// answers, and the amount moves between those two. Who executes is read from the decisions,
+/// not from the game.
 #[test]
 fn only_the_executing_faction_opens_a_resource_transfer() {
     let wrong = wrong(Rule::Transfers);
