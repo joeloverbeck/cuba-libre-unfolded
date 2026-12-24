@@ -21,13 +21,15 @@
 //! `ROUTES` for families that random play seldom reaches. A cell counts as played only in a
 //! match that settled card 17 and opened card 18.
 use super::{
-    card_17_advance::{eligible_after, pact_roles, plays_on},
+    card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
     explore::parallel,
     random_play::{Match, Picks, pick_by_kind, play_on},
     routes::Route,
+    session::{act, try_act},
 };
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, EventText, Faction, Kind, Observation, Space, State, Terrain,
+    save::Session,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -781,6 +783,9 @@ fn table(never: &[Never]) -> Table {
 
 // --- Reading a match into the table's cells -----------------------------------------
 
+/// A faction and the kind of decision a saved match waits for it to make.
+type Wait = (&'static str, &'static str);
+
 /// What a faction has done in its action so far, read from the decisions alone.
 #[derive(Clone, Debug)]
 struct Turn {
@@ -1324,6 +1329,7 @@ struct Reader {
     asked: Option<Faction>,
     offered: BTreeSet<Cell>,
     played: BTreeSet<Cell>,
+    waits: BTreeSet<Wait>,
     wrong: Vec<(Rule, String)>,
 }
 
@@ -1384,6 +1390,7 @@ impl Reader {
             asked: None,
             offered: BTreeSet::new(),
             played: BTreeSet::new(),
+            waits: BTreeSet::new(),
             wrong: vec![],
         }
     }
@@ -1418,6 +1425,7 @@ impl Reader {
         for choice in &supported {
             let action = choice.action();
             self.checks_transfer(choice.owner, action);
+            self.waits_for(choice.owner, action);
             let (faction, named) = match &self.turn {
                 None => (choice.owner, menu(self.role, action).map(|name| vec![name])),
                 Some(turn) => (turn.actor, families(turn, view, action)),
@@ -1431,6 +1439,33 @@ impl Reader {
                 Err(why) => self.fault(Rule::Named, why),
             }
         }
+    }
+
+    /// What a match saved at `choice` waits for (`WAITS`).
+    fn waits_for(&mut self, owner: Faction, action: &str) {
+        let kind = match (&self.turn, action.split(':').next().unwrap()) {
+            (None, _) if self.record.is_empty() => return,
+            (None, _) => "a handoff",
+            (_, "authorize") => "a transfer reply",
+            (_, "transfer" | "remove" | "give" | "ask") => return,
+            _ if matches!(action, "attack:roll" | "kidnap:roll") => "a roll",
+            _ if commits_activity(action) => "a Special Activity decision",
+            (Some(turn), _)
+                if pays_for_a_space(turn, action) || action.starts_with("train:select:") =>
+            {
+                "a payment"
+            }
+            _ if NAVIGATION_WITH.iter().any(|with| action.starts_with(with)) => "a target choice",
+            _ if matches!(
+                action,
+                "attack:troop" | "attack:police" | "attack:guerrilla"
+            ) =>
+            {
+                "a target choice"
+            }
+            _ => return,
+        };
+        self.waits.insert((owner.name(), kind));
     }
 
     /// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24: the executing faction gives or
@@ -1783,32 +1818,36 @@ struct Play {
     name: String,
     /// How it ended: each action taken but Passes, once card 18 opened.
     ending: Option<Ending>,
+    /// The action record card 17 settled with.
+    settled: Vec<CardAction>,
     reader: Reader,
     match_seed: u64,
     decisions: Vec<(Faction, String)>,
 }
 
 /// Who acted 1st and 2nd, and how, by the rules' names.
-type Ending = Vec<(Faction, String)>;
+type Ending = Vec<(&'static str, String)>;
 
 /// Reads `played` from its opening, checking each position.
 fn read(name: String, match_seed: u64, played: &Match) -> Play {
     let mut reader = Reader::new();
     let mut ending = None;
+    let mut settled = vec![];
     reader.conserves(&played.seen[0]);
     for (at, (_, action)) in played.decisions.iter().enumerate() {
         let (before, after) = (&played.seen[at], &played.seen[at + 1]);
         let wrong = reader.wrong.len();
         if action == "advance-card" {
             reader.advances(before, after);
+            settled = before.eligibility.card_actions.clone();
             let acted = |(faction, name, activity): &(Faction, String, Option<&str>)| {
                 let box_ = match activity {
                     Some(_) => "Operation with a Special Activity",
-                    None if name.starts_with("Event") => return (*faction, name.clone()),
+                    None if name.starts_with("Event") => return (faction.name(), name.clone()),
                     None if name.starts_with("Limited") => "Limited Operation",
                     None => "Operation",
                 };
-                (*faction, box_.to_owned())
+                (faction.name(), box_.to_owned())
             };
             let acts = reader.record.iter().filter(|(_, name, _)| name != "Pass");
             ending = Some(acts.map(acted).collect());
@@ -1831,6 +1870,7 @@ fn read(name: String, match_seed: u64, played: &Match) -> Play {
     Play {
         name,
         ending,
+        settled,
         reader,
         match_seed,
         decisions: played.decisions.clone(),
@@ -2265,45 +2305,82 @@ fn wrong(rule: Rule) -> Vec<String> {
         .collect()
 }
 
-/// How the plays fail `table`: a cell offered that it does not name or calls unreachable,
-/// and a playable cell that no settled play played.
-fn failures(table: &Table) -> Vec<String> {
-    let mut offered: BTreeMap<&Cell, &str> = BTreeMap::new();
-    let mut played: BTreeSet<&Cell> = BTreeSet::new();
+/// What the plays offered (with a play that shows it) and played through to card 18.
+struct Found {
+    offered: BTreeMap<Cell, String>,
+    played: BTreeSet<Cell>,
+}
+
+static FOUND: LazyLock<Found> = LazyLock::new(|| {
+    let mut found = Found {
+        offered: BTreeMap::new(),
+        played: BTreeSet::new(),
+    };
     for play in CARD.iter() {
         for cell in play.reader.offered.iter().chain(&play.reader.played) {
-            offered.entry(cell).or_insert(&play.name);
+            if !found.offered.contains_key(cell) {
+                found.offered.insert(cell.clone(), play.name.clone());
+            }
         }
         if play.ending.is_some() {
-            played.extend(&play.reader.played);
+            found.played.extend(play.reader.played.iter().cloned());
         }
     }
-    let mut found = vec![];
-    for (cell, play) in offered {
+    found
+});
+
+/// How `found` fails `table`: a cell offered that it does not name or calls unreachable,
+/// and a playable cell that no settled play played.
+fn failures(table: &Table, found: &Found) -> Vec<String> {
+    let mut failures = vec![];
+    for (cell, play) in &found.offered {
         match table.get(cell) {
-            None => found.push(format!("{cell:?} is offered and not named ({play})")),
-            Some(Some(why)) => found.push(format!("{cell:?} is offered ({play}), yet: {why}")),
+            None => failures.push(format!("{cell:?} is offered and not named ({play})")),
+            Some(Some(why)) => failures.push(format!("{cell:?} is offered ({play}), yet: {why}")),
             Some(None) => {}
         }
     }
     for (cell, reach) in table {
-        if reach.is_none() && !played.contains(cell) {
-            found.push(format!("{cell:?} is playable and was never played through"));
+        if reach.is_none() && !found.played.contains(cell) {
+            failures.push(format!("{cell:?} is playable and was never played through"));
         }
     }
-    found
+    failures
 }
 
 #[test]
 fn every_choice_family_is_played_through_or_is_unreachable_for_its_reason() {
     assert_eq!(wrong(Rule::Named), Vec::<String>::new());
-    let failures = failures(&table(NEVER));
+    let failures = failures(&table(NEVER), &FOUND);
     assert!(
         failures.is_empty(),
         "{} failures:\n{}",
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// The table is closed: without any one playable cell, or with it called unreachable, it no
+/// longer holds.
+#[test]
+fn the_table_fails_without_a_cell_or_with_a_playable_one_called_unreachable() {
+    let mut cells = table(NEVER);
+    let playable: Vec<Cell> = cells
+        .iter()
+        .filter(|(_, reach)| reach.is_none())
+        .map(|(cell, _)| cell.clone())
+        .collect();
+    for cell in playable {
+        cells.insert(cell.clone(), Some("a planted reason"));
+        assert_eq!(
+            failures(&cells, &FOUND).len(),
+            1,
+            "{cell:?} called unreachable"
+        );
+        cells.remove(&cell);
+        assert_eq!(failures(&cells, &FOUND).len(), 1, "{cell:?} deleted");
+        cells.insert(cell, None);
+    }
 }
 
 #[test]
@@ -2325,8 +2402,155 @@ fn random_play_keeps_what_the_rules_keep() {
     assert_eq!(stuck, [], "plays that did not settle");
 }
 
+/// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24 (#561): in every position of every
+/// play, only the executing faction gives or asks for Resources, and only the faction it
+/// asked answers. Who executes is read from the decisions, not from the game.
 #[test]
 fn only_the_executing_faction_opens_a_resource_transfer() {
     let wrong = wrong(Rule::Transfers);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every way R 2.3.4 lets card 17 end: nobody acts, or a 1st Eligible takes one of its four
+/// boxes, alone or followed by one of the actions that box leaves a 2nd Eligible.
+fn endings() -> BTreeSet<Ending> {
+    let order = [M26, Directorio, Government, Syndicate];
+    const EVENTS: [&str; 2] = ["Event, unshaded", "Event, shaded"];
+    const WITH: &str = "Operation with a Special Activity";
+    let mut endings = BTreeSet::from([vec![]]);
+    for (at, first) in order.iter().enumerate() {
+        for (action, left) in [
+            ("Operation", vec!["Limited Operation"]),
+            (WITH, vec!["Limited Operation", EVENTS[0], EVENTS[1]]),
+            (EVENTS[0], vec!["Operation", WITH]),
+            (EVENTS[1], vec!["Operation", WITH]),
+        ] {
+            let first = (first.name(), action.to_owned());
+            endings.insert(vec![first.clone()]);
+            for second in &order[at + 1..] {
+                for then in &left {
+                    endings.insert(vec![first.clone(), (second.name(), (*then).to_owned())]);
+                }
+            }
+        }
+    }
+    endings
+}
+
+/// The shortest play of each ending.
+fn shortest() -> BTreeMap<&'static Ending, &'static Play> {
+    let mut shortest: BTreeMap<&Ending, &Play> = BTreeMap::new();
+    for play in CARD.iter() {
+        if let Some(ending) = &play.ending {
+            let kept = shortest.entry(ending).or_insert(play);
+            if play.decisions.len() < kept.decisions.len() {
+                *kept = play;
+            }
+        }
+    }
+    shortest
+}
+
+/// Plays `play` again as a saved match, opened from disk before every decision: each
+/// position and the last are those of the uninterrupted game, so nothing is repeated,
+/// lost or rolled again. Then card 18 opens once (`advance_to_pact`), or plays on.
+fn resumes_everywhere(play: &Play) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("card-17.json");
+    drop(Session::create_seeded(&path, play.match_seed).unwrap());
+    let mut game = Match::opening(play.match_seed);
+    let (advance, decisions) = play.decisions.split_last().unwrap();
+    assert_eq!(advance.1, "advance-card", "{}", play.name);
+    for (_, action) in decisions {
+        let mut session = Session::open(&path, None).unwrap();
+        assert_eq!(
+            session.observe(),
+            *game.now(),
+            "{} before {action}",
+            play.name
+        );
+        act(&mut session, action);
+        game.play(&[action]);
+        assert_eq!(
+            session.observe(),
+            *game.now(),
+            "{} after {action}",
+            play.name
+        );
+    }
+    let mut session = Session::open(&path, None).unwrap();
+    let settled = session.observe();
+    assert_eq!(settled, *game.now(), "{} settled", play.name);
+    let record = &settled.eligibility.card_actions;
+    if plays_on(record) {
+        act(&mut session, "advance-card");
+        let opening = session.observe();
+        assert_eq!((opening.current_card, opening.owner), (18, Government));
+        assert!(opening.choices.iter().any(|c| c.supported), "{}", play.name);
+        assert!(try_act(&mut session, "advance-card").is_err());
+        assert_eq!(Session::open(&path, None).unwrap().observe(), opening);
+        return;
+    }
+    let eligible = eligible_after(record);
+    let eligible: Vec<Faction> = [M26, Directorio, Government, Syndicate]
+        .into_iter()
+        .filter(|faction| eligible[faction.index()])
+        .collect();
+    advance_to_pact(&mut session, &path, &eligible);
+}
+
+/// Each ending R 2.3.4 names is played, saved and reopened before each of its decisions, and
+/// opens card 18 with the factions R 2.3.7 leaves Eligible; each faction opens it somewhere.
+#[test]
+fn every_ending_resumes_from_each_decision_and_opens_card_18() {
+    let shortest = shortest();
+    let played: BTreeSet<&Ending> = shortest.keys().copied().collect();
+    let named = endings();
+    assert_eq!(named.len(), 65);
+    assert_eq!(played, named.iter().collect());
+    let plays: Vec<&Play> = shortest.values().copied().collect();
+    parallel(&plays, |_, play| resumes_everywhere(play));
+
+    let openers: BTreeSet<&str> = plays
+        .iter()
+        .map(|play| {
+            let last = &play.settled;
+            let eligible = eligible_after(last);
+            pact_roles(|faction| eligible[faction.index()]).0.name()
+        })
+        .collect();
+    assert_eq!(openers.len(), 4, "{openers:?}");
+}
+
+/// What a saved match may be waiting for, by faction. 26July opens card 17, so nothing is
+/// handed to it, and only Attack and Kidnap roll a die (R 3.3.3, 4.3.3).
+const WAITS: [(&str, &[Faction]); 6] = [
+    ("a handoff", &[Directorio, Government, Syndicate]),
+    ("a payment", &Faction::ALL),
+    ("a target choice", &Faction::ALL),
+    ("a roll", &[M26, Directorio]),
+    ("a Special Activity decision", &Faction::ALL),
+    ("a transfer reply", &Faction::ALL),
+];
+
+/// A saved match resumes wherever it stopped: the shortest play that waits for each decision
+/// above is reopened before every one of its decisions.
+#[test]
+fn a_saved_match_resumes_at_each_kind_of_decision() {
+    let mut plays: BTreeMap<Wait, &Play> = BTreeMap::new();
+    for play in CARD.iter().filter(|play| play.ending.is_some()) {
+        for wait in &play.reader.waits {
+            let kept = plays.entry(*wait).or_insert(play);
+            if play.decisions.len() < kept.decisions.len() {
+                *kept = play;
+            }
+        }
+    }
+    let named: BTreeSet<Wait> = WAITS
+        .iter()
+        .flat_map(|(kind, factions)| factions.iter().map(move |f| (f.name(), *kind)))
+        .collect();
+    assert_eq!(plays.keys().copied().collect::<BTreeSet<_>>(), named);
+    let plays: Vec<&Play> = plays.into_values().collect();
+    parallel(&plays, |_, play| resumes_everywhere(play));
 }
