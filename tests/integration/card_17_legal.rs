@@ -1,22 +1,36 @@
-//! #561: where the March 2019 Living Rules let each Operation and Special Activity of card
-//! 17 be executed, worked from the board alone, and compared with what the game offers in
-//! every position `card_17_whole` plays. A legal choice the game does not offer is a
-//! defect, and so is one it offers that is not legal.
+//! #561: what the March 2019 Living Rules allow on card 17, worked from the board and the
+//! decisions so far, and compared with the game in each position that `card_17_whole` plays.
+//! A legal choice that the game does not offer is a defect, and so is one it offers that is
+//! not legal. Two answers follow local policy instead of the rules and say so.
 //!
-//! Compared where a faction selects: an Operation's next space, and a Special Activity's
-//! space while its panel is open. A Special Activity's own button is compared too, so one
-//! that is legal before, between or after the Operation's spaces must be open there (R
-//! 4.1).
+//! Compared, wherever a play reaches it:
+//! - The menu of actions, for each faction in each role (R 2.3.3–2.3.5).
+//! - The next space of Rally with its result there, Terror, Attack, Train, Assault and
+//!   Construct; the first origin and destination of March and Garrison, and the first origin
+//!   of Sweep; Sweep's destinations; the spaces for Train's Base and Civic Action.
+//! - The space of each Special Activity, and its button before, between and after the
+//!   Operation's spaces (R 4.1); where Transport and Reprisal move which pieces.
+//! - The Resources that each decision leaves, and the cube that Infiltrate takes.
+//!
+//! Not compared here: what follows the first planned move of March, Garrison or Sweep; how
+//! many pieces or which faces move, except in Transport and Reprisal; how many cubes Train
+//! places; which pieces an Attack, Assault, Bribe or Activation affects, and how many; Muscle's
+//! origins; the limits of removals and Resource transfers. Other card-17 tests assert these
+//! in positions of their own.
 use super::card_17_whole::{Turn, is_ec, on_map, pieces, space};
-use cuba_libre_unfolded::{Faction, Kind, Observation, Space, State, Terrain};
+use cuba_libre_unfolded::{
+    Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
+    TrainPhaseView,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use Faction::{Directorio, Government, M26, Syndicate};
 use Kind::{Base, Casino, Guerrilla, Police, Troops};
 use State::{Active, Open, Underground};
 
-/// The board's Provinces and Cities beside each other, and each Economic Center beside its
-/// two Provinces (R 1.3; the game board).
+/// The Provinces and Cities that touch on the printed board, and each Economic Center with the
+/// two Provinces whose boundary it covers (R 1.3), checked one by one against the board's
+/// picture. The game's own list, `BORDERS` in `src/game/march.rs`, has the same 15.
 const ADJACENT: [(&str, &str); 15] = [
     ("havana", "la-habana"),
     ("pinar-del-rio", "la-habana"),
@@ -104,20 +118,20 @@ fn rally_results(view: &Observation, faction: Faction, space: &Space) -> BTreeSe
         Directorio if bases_here > 0 => bases_here + population,
         _ => 1,
     };
-    let mut results: BTreeSet<String> = (1..=most.max(1).min(available(view, faction, Guerrilla)))
+    let mut results: BTreeSet<String> = (1..=most.min(available(view, faction, Guerrilla)))
         .map(|n| format!("place:{n}"))
         .collect();
     let insurgent = matches!(faction, M26 | Directorio);
     if insurgent && own >= 2 && bases(space) < 2 && available(view, faction, Base) > 0 {
         let (least, most) = (2u32.saturating_sub(active), (own - active).min(2));
-        results.extend((least..=most).map(|hidden| format!("base:{hidden}")));
+        results.extend((least..=most).map(|underground| format!("base:{underground}")));
     }
-    let hides = if faction == Syndicate {
+    let may_flip = if faction == Syndicate {
         pieces(space, Syndicate, Casino, Some(Open)) > 0
     } else {
         bases_here > 0
     };
-    if hides && active > 0 {
+    if may_flip && active > 0 {
         results.insert("flip".into());
     }
     results
@@ -155,7 +169,161 @@ fn results_in(
         .collect()
 }
 
-/// Every comparison `view` allows in `turn`. A faction selects its Operation's next space
+/// What `faction` may choose at its menu, by the rules' names, the Event aside: a Pass, and
+/// each Operation of its aid sheet that the board gives a space (R 2.3.3–2.3.5, 3.1). Its
+/// Resources close none, since it may ask for more once it executes (R 1.5.1).
+pub(super) fn legal_menu(faction: Faction, limited: bool, view: &Observation) -> Vec<String> {
+    let guerrilla = |state| on_map(view, faction, Guerrilla, state) > 0;
+    let march = ("March", guerrilla(None));
+    let terror = ("Terror", guerrilla(Some(Underground)));
+    let meets_enemy = |s: &Space| {
+        all(s, faction, Guerrilla) > 0 && s.pieces.iter().any(|group| group.faction != faction)
+    };
+    let constructs = |s: &Space| controls(s, Government) || controls(s, Syndicate);
+    let operations = match faction {
+        Government => ["Train", "Garrison", "Sweep", "Assault"].map(|name| (name, true)),
+        Syndicate => [
+            ("Rally", true),
+            march,
+            terror,
+            ("Construct", view.spaces.iter().any(constructs)),
+        ],
+        _ => [
+            ("Rally", true),
+            march,
+            ("Attack", view.spaces.iter().any(meets_enemy)),
+            terror,
+        ],
+    };
+    let limited = if limited { "Limited " } else { "" };
+    let operations = operations.into_iter().filter(|(_, open)| *open);
+    let mut legal = vec!["Pass".to_owned()];
+    legal.extend(operations.map(|(name, _)| format!("{limited}{name}")));
+    legal
+}
+
+/// What the decision `action` does at once by the rules, `before` and `after` it: the
+/// Resources it leaves, and the cube Infiltrate takes. `card_17_whole` checks what a Resource
+/// transfer moves.
+pub(super) fn follows(
+    turn: Option<&Turn>,
+    before: &Observation,
+    action: &str,
+    after: &Observation,
+) -> Vec<Compared> {
+    let words: Vec<&str> = action.split(':').collect();
+    if matches!(words[0], "give" | "authorize") {
+        return vec![];
+    }
+    let cost = i32::from(before.alliance.coin_cost());
+    let entry = |id: &str| i32::from(!is_ec(id));
+    let actor = turn.map_or(before.owner, |turn| turn.actor);
+    let name = turn.map_or_else(|| actor.name(), |turn| &turn.name);
+    let mut worked = before.resources.map(i32::from);
+    // What is paid or received for, and how much.
+    let (what, change) = match (turn, words.as_slice()) {
+        // R 2.3.3.
+        (None, [.., "pass"]) => ("a Pass", if actor == Government { 3 } else { 1 }),
+        (None, _) => ("a decision without a price", 0),
+        // R 3.3.1–3.3.5.
+        (Some(_), ["paid-rally", _, _, _]) => ("a Rally space", -1),
+        (Some(turn), ["march", "finish" | "resolve-plan"]) => {
+            let to: BTreeSet<&String> = turn.groups.iter().map(|(_, to)| to).collect();
+            let new = to.into_iter().filter(|to| !turn.entered.contains(*to));
+            (
+                "March's destinations",
+                -new.map(|to| entry(to)).sum::<i32>(),
+            )
+        }
+        (Some(_), ["attack", id]) if before.spaces.iter().any(|s| s.id == *id) => {
+            ("an Attack space", -1)
+        }
+        (Some(_), ["terror", id] | ["directorio", "terror", id]) if *id != "finish" => {
+            ("a Terror space", -entry(id))
+        }
+        (Some(_), ["construct", _, _]) => ("a Construct space", -5),
+        // R 3.2.1–3.2.4 and the US Alliance track (R 6.3.1). A Train space is paid for once
+        // its cubes are placed, or at once where it takes none.
+        (Some(_), ["train", "select", id]) => {
+            let there = space(before, id);
+            let takes_cubes = there.terrain == Terrain::City || all(there, Government, Base) > 0;
+            let cubes =
+                available(before, Government, Troops) + available(before, Government, Police);
+            let waits = takes_cubes && cubes > 0;
+            ("a Train space", if waits { 0 } else { -cost })
+        }
+        (Some(_), ["train", "place", "confirm"]) => ("a Train space", -cost),
+        (Some(_), ["garrison", "commit-moves"]) => ("Garrison", -cost),
+        (Some(_), ["sweep", "commit"]) => {
+            let destinations = before
+                .sweep
+                .as_ref()
+                .map_or(0, |sweep| sweep.destinations.len());
+            ("Sweep's spaces", -cost * destinations as i32)
+        }
+        (Some(_), ["assault", _, _]) => ("an Assault space", -cost),
+        // R 6.3.2.
+        (Some(_), ["train", "civic", "step"] | ["train", "civic", "space", _]) => {
+            ("Civic Action", -4)
+        }
+        // R 4.3.3: the roll, as far as Government has it.
+        (Some(_), ["kidnap", "roll"]) => {
+            let die = after
+                .kidnap
+                .as_ref()
+                .map_or(0, |kidnap| i32::from(kidnap.die));
+            let taken = die.min(worked[Government.index()]);
+            worked[Government.index()] -= taken;
+            ("Kidnap", taken)
+        }
+        // R 4.4.1.
+        (Some(_), ["subvert", id]) if *id != "cancel" => {
+            ("Subvert", i32::from(space(before, id).population))
+        }
+        // R 4.5.1: 3 for each Casino closed and each Cash marker removed.
+        (Some(_), ["profit", "commit"]) => {
+            let casinos = |view| on_map(view, Syndicate, Casino, Some(Open)) as i32;
+            let closed = casinos(before) - casinos(after);
+            let removed = i32::from(after.cash_available) - i32::from(before.cash_available);
+            ("Profit", 3 * (closed + removed.max(0)))
+        }
+        // R 4.5.4.
+        (Some(_), ["bribe", "commit"]) => ("Bribe", -3),
+        (Some(_), _) => ("a decision without a price", 0),
+    };
+    // R 1.8: Resources stop at 49.
+    let own = &mut worked[actor.index()];
+    *own = (*own + change).min(49);
+    let mut compared = vec![Compared {
+        what: format!("{name}: Resources after {what}"),
+        offered: BTreeSet::from([format!("{:?}", after.resources)]),
+        legal: BTreeSet::from([format!("{worked:?}")]),
+    }];
+    // R 4.3.1: "Police, if any there, otherwise Troops". A replaced cube leaves an Underground
+    // 26July Guerrilla.
+    if let ["infiltrate", id, how @ ("remove" | "replace")] = *words.as_slice() {
+        let count = |view, more: [u32; 3]| {
+            let there = space(view, id);
+            let [police, troops, placed] = more;
+            format!(
+                "{} Police, {} Troops, {} Underground",
+                all(there, Government, Police) + police,
+                all(there, Government, Troops) + troops,
+                pieces(there, M26, Guerrilla, Some(Underground)) + placed
+            )
+        };
+        let police = u32::from(all(space(before, id), Government, Police) > 0);
+        let replaced = u32::from(how == "replace");
+        compared.push(Compared {
+            what: format!("{name}: the cube that Infiltrate takes"),
+            offered: BTreeSet::from([count(after, [police, 1 - police, 0])]),
+            legal: BTreeSet::from([count(before, [0, 0, replaced])]),
+        });
+    }
+    compared
+}
+
+/// The comparisons of `view` in `turn`. A faction selects its Operation's next space
 /// where the menu of that Operation is open: `transfer` is listed there and in no panel.
 pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     let mut compared = vec![];
@@ -175,6 +343,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     let unselected = |space: &Space| !turn.selected.contains(&space.id);
     let province = |space: &Space| !is_ec(&space.id) && space.terrain != Terrain::City;
     let open = has("transfer") && !has("back") && !has("done-removal");
+    // No Resource transfer or removal stands before the Operation's own selection.
+    let selecting = view.transfer.is_none() && view.removal.is_none();
     // A group of March, Garrison or Sweep half selected: finish or cancel it first.
     let half = [
         "march:cancel-selection",
@@ -183,7 +353,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     ];
     let top = open && !half.into_iter().any(has);
     let cost = u32::from(view.alliance.coin_cost());
-    // What a Kidnap before Santiago's Terror still owes it (R 4.3.3).
+    // What a Kidnap before Santiago's Terror still owes it: local policy, "Owed Terror after an
+    // early Kidnap" (`docs/local-rule-policies.md`), not R 4.3.3.
     let owes_santiago =
         matches!(turn.activity, Some(("Kidnap", _))) && !turn.selected.contains("santiago");
 
@@ -329,7 +500,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         }
         if let Some(to) = &sweep.destination
             && sweep.moves.is_empty()
-            && lists("sweep:origin:")
+            && sweep.phase == SweepPhaseView::PlanningOrigin
+            && selecting
         {
             add(
                 "Sweep's origin",
@@ -344,7 +516,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         && garrison.moves.is_empty()
     {
         if let Some(from) = &garrison.origin {
-            if lists("garrison:destination:") {
+            if garrison.phase == GarrisonPhaseView::PlanningDestination && selecting {
                 add(
                     "Garrison's destination",
                     offered(view, "garrison:destination:", 1),
@@ -361,7 +533,12 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             );
         }
     }
-    if lists("train:base:space:") {
+    let training = |phase| {
+        view.train
+            .as_ref()
+            .is_some_and(|train| train.phase == phase)
+    };
+    if training(TrainPhaseView::ChoosingBaseSpace) {
         add(
             "Train's Base",
             offered(view, "train:base:space:", 1),
@@ -373,7 +550,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             }),
         );
     }
-    if lists("train:civic:space:") {
+    if training(TrainPhaseView::ChoosingCivicSpace) {
         add(
             "Civic Action",
             offered(view, "train:civic:space:", 1),
@@ -385,6 +562,45 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     && balance >= 4
                     && (s.terror > 0 || s.support < 2)
             }),
+        );
+    }
+
+    // R 4.2.1: up to 3 Troops go to any 1 other space.
+    if has("transport:change-origin") {
+        let most = all(space(view, &turn.from), Government, Troops).min(3);
+        let others = view.spaces.iter().filter(|s| s.id != turn.from);
+        add(
+            "where Transport moves how many Troops",
+            offered(view, "transport:move:", 2),
+            others
+                .flat_map(|s| (1..=most).map(|n| format!("{}:{n}", s.id)))
+                .collect(),
+        );
+    }
+    // R 4.2.3: 1 Guerrilla of any faction goes to an adjacent space.
+    if has("reprisal:change-space") {
+        let from = space(view, &turn.from);
+        let groups = from
+            .pieces
+            .iter()
+            .filter(|g| g.kind == Guerrilla && g.count > 0);
+        let groups: Vec<String> = groups
+            .map(|g| {
+                let face = if g.state == Active {
+                    "active"
+                } else {
+                    "underground"
+                };
+                format!("{}:{face}", g.faction.slug())
+            })
+            .collect();
+        let beside = view.spaces.iter().filter(|s| beside(&s.id, &from.id));
+        add(
+            "where Reprisal moves which Guerrilla",
+            offered(view, "reprisal:move:", 3),
+            beside
+                .flat_map(|s| groups.iter().map(|group| format!("{}:{group}", s.id)))
+                .collect(),
         );
     }
 
@@ -454,28 +670,26 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     }
 
     // Special Activities: each one's legal spaces, its panel's prefixes and its button.
-    let hidden_26july = |s: &Space| {
-        let hidden = |s: &Space| pieces(s, M26, Guerrilla, Some(Underground)) > 0;
-        hidden(s)
+    let near_underground = |s: &Space| {
+        let underground = |s: &Space| pieces(s, M26, Guerrilla, Some(Underground)) > 0;
+        underground(s)
             || view
                 .spaces
                 .iter()
-                .any(|by| beside(&by.id, &s.id) && hidden(by))
+                .any(|by| beside(&by.id, &s.id) && underground(by))
     };
     let mut activities: BTreeMap<&str, (&[&str], BTreeSet<String>)> = BTreeMap::new();
     match (turn.actor, operation) {
         (M26, "Rally" | "March") => {
             // R 4.3.1.
             let legal = spaces(view, |s| {
-                (is_ec(&s.id) || s.support <= 0) && cubes(s) > 0 && hidden_26july(s)
+                (is_ec(&s.id) || s.support <= 0) && cubes(s) > 0 && near_underground(s)
             });
             activities.insert("infiltrate", (&["infiltrate:"], legal));
         }
         (Directorio, "Rally" | "March") => {
-            // R 4.4.1. Adding 0 to a Neutral Province changes nothing.
-            let legal = spaces(view, |s| {
-                province(s) && controls(s, Directorio) && (s.population > 0 || s.support != 0)
-            });
+            // R 4.4.1.
+            let legal = spaces(view, |s| province(s) && controls(s, Directorio));
             activities.insert("subvert", (&["subvert:"], legal));
         }
         (Government, _) => {
@@ -486,7 +700,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             });
             activities.insert("transport", (&["transport:origin:"], legal));
             if operation != "Train" {
-                // R 4.2.2, Alliance Firm throughout card 17.
+                // R 4.2.2; US Alliance stays Firm on card 17.
                 let legal = spaces(view, |s| {
                     s.terrain != Terrain::City
                         && Faction::ALL.into_iter().any(|f| {
@@ -531,8 +745,9 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         }
         _ => {}
     }
-    // R 4.1: a Special Activity accompanies an Operation "in at least 1 space", so before the
-    // first one that space must still be affordable.
+    // R 4.1: a Special Activity accompanies an Operation "in at least 1 space". That the first
+    // space must still be affordable before it is local policy, "An ordinary Operation needs an
+    // executed space" (`docs/local-rule-policies.md`).
     let first_space = match operation {
         "Rally" => 1,
         "March" => u32::from(!view.spaces.iter().any(|s| {

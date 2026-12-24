@@ -1,5 +1,5 @@
-//! #561: positions of card 17 worked by hand from the March 2019 Living Rules, each written
-//! down before the game was run. `card_17_whole` checks that every choice family is played;
+//! #561: positions of card 17 worked by hand from the March 2019 Living Rules, each with its
+//! working. `card_17_whole` checks that every choice family is played;
 //! these check what some of them give on a board that earlier choices changed.
 //!
 //! The prepared opening: Resources Government 6, 26July 0, Directorio 5, Syndicate 15; the
@@ -11,7 +11,10 @@ use super::{
     session::{act, refused, refused_action},
 };
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, save::Session};
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 use Faction::{Directorio, Government, M26, Syndicate};
 use Kind::{Base, Casino, Guerrilla, Police, Troops};
@@ -99,19 +102,82 @@ fn a_rally_with_infiltrate_changes_what_the_free_rally_offers() {
         ])
     );
 
-    let (_dir, path, mut session) = played(&[
-        "rally",
-        "transfer",
-        "ask:3:2",
-        "authorize:2",
-        "paid-rally:santiago:base:2",
-        "paid-rally:sierra-maestra:place:3",
-        "infiltrate",
-        "infiltrate:santiago:replace",
-        "paid-rally:finish",
-        "event:unshaded",
-        "rally:beneficiary:26july",
-    ]);
+    // With 0 Resources 26July can pay for none of the 6 Neutral or Opposition Provinces and
+    // Cities. Support closes 4 spaces to it, and the 3 Economic Centers are neither.
+    let (_dir, path, mut session) = played(&["rally"]);
+    let opened = session.observe();
+    let mut reasons: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for there in &opened.space_reasons {
+        let spaces = reasons.entry(there.reason.as_str()).or_default();
+        spaces.insert(there.space.as_str());
+    }
+    assert_eq!(
+        reasons,
+        BTreeMap::from([
+            (
+                "Needs 1 26July Resource.",
+                BTreeSet::from([
+                    "santiago",
+                    "matanzas",
+                    "las-villas",
+                    "camaguey-province",
+                    "oriente",
+                    "sierra-maestra",
+                ])
+            ),
+            (
+                "Active Support blocks Rally.",
+                BTreeSet::from(["havana", "pinar-del-rio"])
+            ),
+            (
+                "Passive Support blocks Rally.",
+                BTreeSet::from(["camaguey-city", "la-habana"])
+            ),
+            (
+                "No Rally in economic centers.",
+                BTreeSet::from([
+                    "ec-pinar-la-habana",
+                    "ec-las-villas-camaguey",
+                    "ec-oriente-sierra",
+                ])
+            ),
+        ])
+    );
+    for (actions, balances) in [
+        (&["transfer", "ask:3:2", "authorize:2"][..], [6, 2, 5, 13]),
+        (&["paid-rally:santiago:base:2"], [6, 1, 5, 13]),
+        (&["paid-rally:sierra-maestra:place:3"], [6, 0, 5, 13]),
+    ] {
+        play(&mut session, actions);
+        assert_eq!(session.observe().resources, balances, "{actions:?}");
+    }
+    play(
+        &mut session,
+        &[
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "paid-rally:finish",
+        ],
+    );
+    // R 2.3.4: after an Operation with a Special Activity, a Limited Operation or the Event.
+    let handoff = session.observe();
+    assert_eq!(handoff.owner, Directorio);
+    assert_eq!(
+        options(&handoff, ""),
+        set([
+            "directorio:pass",
+            "directorio:limited-operation",
+            "directorio:march",
+            "directorio:attack",
+            "directorio:terror",
+            "event:unshaded",
+            "event:shaded",
+        ])
+    );
+    play(
+        &mut session,
+        &["event:unshaded", "rally:beneficiary:26july"],
+    );
     let free = session.observe();
     assert_eq!(free.resources, [6, 0, 5, 13]);
     assert_eq!(pieces(&free, "santiago", M26, Base, None), 1);
@@ -213,6 +279,70 @@ fn a_march_with_infiltrate_changes_what_the_free_rally_offers() {
     assert_eq!(available(&pact, Government, Police), 9);
 }
 
+/// Government's Sweep Activates 26July's Guerrillas in Santiago, and its Reprisal sends one to
+/// 26July's Base, where the free Rally that Syndicate then grants may turn it over.
+pub(super) const FREE_FLIP: [&str; 13] = [
+    "pass",
+    "directorio:pass",
+    "government:sweep",
+    "sweep:dest:add:santiago",
+    "sweep:commit",
+    "sweep:activate:santiago:m26=2",
+    "reprisal",
+    "reprisal:space:santiago",
+    "reprisal:move:sierra-maestra:26july:active",
+    "sweep:finish",
+    "event:unshaded",
+    "rally:beneficiary:26july",
+    "rally:sierra-maestra:flip",
+];
+
+/// Passes give 26July and Directorio 1 each (R 2.3.3), and Sweep costs Government 2. Santiago's
+/// 2 Troops and 1 Police Activate both Guerrillas there (R 3.2.3). Government Controls it, 3
+/// to 2, so Reprisal may place a Terror marker and relocate one, still Active, to Sierra
+/// Maestra (R 4.2.3). Syndicate, 2nd Eligible after a Special Activity, may execute the Event.
+/// At the Base the free Rally may place up to 4 or "Flip all its Guerrillas there Underground"
+/// (R 3.3.1); 1 Guerrilla is too few for a 2nd Base, and Santiago has no Base to Rally at.
+#[test]
+fn the_free_rally_flips_the_guerrilla_that_reprisal_relocated() {
+    let (flip, before) = FREE_FLIP.split_last().unwrap();
+    let (_dir, path, mut session) = played(before);
+    let free = session.observe();
+    assert_eq!(free.resources, [4, 1, 6, 15]);
+    let guerrillas = |view: &Observation, space: &str| {
+        [Active, Underground].map(|state| pieces(view, space, M26, Guerrilla, Some(state)))
+    };
+    let terror = |view: &Observation, space: &str| {
+        view.spaces.iter().find(|s| s.id == space).unwrap().terror
+    };
+    assert_eq!(guerrillas(&free, "santiago"), [1, 0]);
+    assert_eq!(guerrillas(&free, "sierra-maestra"), [1, 0]);
+    assert_eq!(terror(&free, "santiago"), 1);
+    assert_eq!(
+        options(&free, "rally:"),
+        set([
+            "sierra-maestra:place:0",
+            "sierra-maestra:place:1",
+            "sierra-maestra:place:2",
+            "sierra-maestra:place:3",
+            "sierra-maestra:place:4",
+            "sierra-maestra:flip",
+        ])
+    );
+
+    act(&mut session, flip);
+    // Sweep and the Event make Government and Syndicate Ineligible; the free Rally leaves
+    // 26July Eligible (R 2.3.7, 3.1.2).
+    let pact = advance_to_pact(&mut session, &path, &[M26, Directorio]);
+    assert_eq!(guerrillas(&pact, "sierra-maestra"), [0, 1]);
+    assert_eq!(pieces(&pact, "sierra-maestra", M26, Base, None), 1);
+    assert_eq!(guerrillas(&pact, "santiago"), [1, 0]);
+    assert_eq!(available(&pact, M26, Guerrilla), 12);
+    assert_eq!(available(&pact, M26, Base), 3);
+    assert_eq!(terror(&pact, "santiago"), 1);
+    assert_eq!(pact.resources, [4, 1, 6, 15]);
+}
+
 /// "All 26July Guerrillas Active. 26July Ineligible through next card": wherever 26July's
 /// March and Infiltrate have put them, an Economic Center too.
 #[test]
@@ -240,8 +370,8 @@ fn the_shaded_text_activates_26julys_guerrillas_where_they_marched() {
     ];
     let moved = session.observe();
     for (space, count) in groups {
-        let hidden = pieces(&moved, space, M26, Guerrilla, Some(Underground));
-        assert_eq!(hidden, count, "{space}");
+        let underground = pieces(&moved, space, M26, Guerrilla, Some(Underground));
+        assert_eq!(underground, count, "{space}");
     }
     play(&mut session, &["event:shaded", "resolve-shaded"]);
     let pact = advance_to_pact(&mut session, &path, &[Government, Syndicate]);
@@ -402,7 +532,7 @@ fn resources_move_both_ways_during_each_factions_operation() {
             ],
             "paid-rally:matanzas:place:1",
         ),
-        // An Assault space costs 2: with 1 none is offered, and Directorio's 1 is enough.
+        // An Assault space costs 2: Government gives all but 1, and Directorio's 1 is enough.
         (
             &["pass", "directorio:pass", "government:assault"],
             &[
@@ -446,7 +576,7 @@ fn resources_move_both_ways_during_each_factions_operation() {
 /// Special Activity, or Event". While 26July makes the free Rally that Directorio's Event
 /// grants it, 26July executes an Operation (R 5.5) and Directorio still executes the Event.
 /// This build lets Directorio open a transfer only until it names 26July, and 26July from
-/// then on (`docs/local-rule-policies.md`, "A faction gives Resources only when asked").
+/// then on (`docs/local-rule-policies.md`, "Who opens a Resource transfer").
 #[test]
 fn the_free_rally_lets_only_its_beneficiary_open_a_transfer() {
     let (_dir, path, mut session) = played(&["pass", "event:unshaded"]);
@@ -465,15 +595,64 @@ fn the_free_rally_lets_only_its_beneficiary_open_a_transfer() {
     let id = format!("{}:transfer", view.revision);
     refused(&mut session, &path, Directorio, view.revision, &id);
 
-    // 26July may still give to Directorio or ask it: only what Directorio would give to, or
-    // ask of, Government or Syndicate is lost.
-    play(
-        &mut session,
-        &["transfer", "give:2:1", "transfer", "ask:2:2"],
-    );
+    // The other party is any faction but 26July. So 26July may still give to Directorio or ask
+    // it: only what Directorio would give to, or ask of, Government or Syndicate is lost.
+    act(&mut session, "transfer");
+    let modal = session.observe();
+    for start in ["give:", "ask:"] {
+        let others: BTreeSet<String> = options(&modal, start)
+            .iter()
+            .map(|option| option.split(':').next().unwrap().to_owned())
+            .collect();
+        assert_eq!(others, set(["0", "2", "3"]), "{start}");
+    }
+    play(&mut session, &["give:2:1", "transfer", "ask:2:2"]);
     let asked = session.observe();
     assert_eq!(asked.resources, [6, 0, 6, 15]);
     assert!(asked.choices.iter().all(|c| c.owner == Directorio));
     act(&mut session, "authorize:2");
     assert_eq!(session.observe().resources, [6, 2, 4, 15]);
+}
+
+/// R 1.4.1 lets a faction executing an Event "remove its own pieces". This build lets
+/// Directorio do so until it names 26July, and then only 26July (`docs/local-rule-policies.md`,
+/// "The Event's executor removes no pieces during the free Rally it granted").
+#[test]
+fn during_the_free_rally_only_its_beneficiary_removes_pieces() {
+    // Before it names 26July, Directorio returns 1 of its 2 Guerrillas in Havana.
+    let (_dir, path, mut session) = played(&["pass", "event:unshaded", "remove"]);
+    let removals = |session: &Session| {
+        let view = session.observe();
+        let removals = view.choices.iter().filter(|c| {
+            c.supported && c.action().starts_with("remove:") && c.action().matches(':').count() == 3
+        });
+        removals
+            .map(|c| (c.owner.name(), c.action().to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let own = "remove:havana:underground:1";
+    assert!(removals(&session).contains(&("Directorio", own.to_owned())));
+    play(
+        &mut session,
+        &[own, "done-removal", "rally:beneficiary:26july"],
+    );
+    assert_eq!(available(&session.observe(), Directorio, Guerrilla), 13);
+
+    // Then the choice is 26July's, for its own pieces only.
+    let view = session.observe();
+    let id = format!("{}:remove", view.revision);
+    refused(&mut session, &path, Directorio, view.revision, &id);
+    act(&mut session, "remove");
+    let offered = removals(&session);
+    assert!(!offered.is_empty());
+    for (owner, action) in &offered {
+        let space = action.split(':').nth(1).unwrap();
+        assert_eq!(*owner, "26July", "{action}");
+        assert!(
+            ["santiago", "oriente", "sierra-maestra"].contains(&space),
+            "{action}"
+        );
+    }
+    let view = session.observe();
+    refused_action(&mut session, &path, Directorio, view.revision, own);
 }

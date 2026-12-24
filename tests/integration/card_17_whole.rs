@@ -19,15 +19,17 @@
 //!
 //! The matches below are `ROUTES`, worked from the rules for families that random play seldom
 //! reaches; random plays on fixed seeds, with nothing pruned; and random plays aimed at each
-//! playable cell that these seldom played. A cell counts as played only in a match that
-//! settled card 17 and opened card 18. `card_17_legal` compares what each of their positions
-//! offers with the rules.
+//! playable cell that no route and few random plays played. A cell counts as played only in a
+//! match that settled card 17 and opened card 18. An unreachable cell fails the check where
+//! one of these matches is offered it; none looks for it, so its reason rests on the rules.
+//! `card_17_legal` says which offers and results of these positions it compares with the rules.
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
-    card_17_legal::{Compared, compare},
+    card_17_legal::{Compared, compare, follows, legal_menu},
+    card_17_worked::FREE_FLIP,
     explore::{Explored, all_explored, parallel},
-    random_play::{Match, Picks, pick_by_kind},
-    routes::Route,
+    random_play::{Match, Picks, pick_by_kind, play_on},
+    routes::{Route, chain},
     session::{act, try_act},
 };
 use cuba_libre_unfolded::{
@@ -35,6 +37,7 @@ use cuba_libre_unfolded::{
     Terrain, save::Session,
 };
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     sync::LazyLock,
 };
@@ -54,6 +57,9 @@ enum Role {
 }
 use Role::{AfterActivity, AfterEvent, AfterOperation, First};
 
+/// The order card 17 prints (R 2.3.2). Each acts or Passes once, so the next to decide is the
+/// one after the last recorded.
+const ORDER: [Faction; 4] = [M26, Directorio, Government, Syndicate];
 const ROLES: [Role; 4] = [First, AfterOperation, AfterActivity, AfterEvent];
 /// The roles that take whole Operations, and those that take Limited ones (R 2.3.4).
 const WHOLE: [Role; 2] = [First, AfterEvent];
@@ -84,6 +90,7 @@ const RALLY: &[&str] = &[
     "recruits at a Base",
     "replaces 2 Guerrillas with a Base",
     "flips its Guerrillas Underground",
+    "pays and changes nothing",
 ];
 const MARCH: &[&str] = &[
     "into a City or Province",
@@ -199,7 +206,11 @@ const OPERATIONS: &[Operation] = &[
     Operation {
         faction: Syndicate,
         name: "Rally",
-        procedures: &["places 1 Guerrilla", "flips its Guerrillas Underground"],
+        procedures: &[
+            "places 1 Guerrilla",
+            "flips its Guerrillas Underground",
+            "pays and changes nothing",
+        ],
     },
     Operation {
         faction: Syndicate,
@@ -324,8 +335,10 @@ const TIMES: [&str; 3] = [
     "between two spaces",
     "after the last space",
 ];
-/// Garrison pays once and Sweep pays for its spaces together (R 3.2.2–3), so neither has a
-/// time between two paid spaces: "before" and "after" are around that one payment.
+/// Garrison pays once (R 3.2.2), and this build pays for all of Sweep's spaces together, though
+/// R 3.2.3 prices each (local policy, "Mid-Sweep Transport does not add new Sweep destinations
+/// after commitment"). So neither has a time between two paid spaces: "before" and "after" are
+/// around that one payment.
 const PAID_AT_ONCE: [&str; 2] = ["Garrison", "Sweep"];
 /// Ambush and Assassinate resolve inside a space their Operation selected (R 4.3.2, 4.4.3),
 /// so they have no time of their own.
@@ -358,6 +371,7 @@ const FREE_RALLY: &[&str] = &[
     "26July recruits at a Base",
     "26July replaces 2 Guerrillas with a Base",
     "26July flips its Guerrillas Underground",
+    "26July changes nothing at a Base",
     "26July Rallies in two Base spaces",
     "26July returns its Guerrillas",
     "26July returns its Base",
@@ -395,10 +409,20 @@ const NEVER: &[Never] = &[
         faction: M26,
         roles: &[First],
         families: &["March: Activates a group on entry"],
-        reason: "R 3.3.2 Activates only on entering Support or an Economic Center with more \
-            than 3 Guerrillas and cubes. From Santiago and Oriente 26July reaches Sierra \
-            Maestra and Camagüey Province, both at Opposition, and one Economic Center, \
-            which only Oriente's 1 Guerrilla borders.",
+        reason: "R 3.3.2 Activates a group that enters an Economic Center, or a City or \
+            Province with Support, only where its Guerrillas and the cubes there exceed 3. \
+            Santiago's 2 Guerrillas, and 1 that Infiltrate adds, can enter only Sierra \
+            Maestra, at Opposition. The others that March are single: Oriente's, and one \
+            that Infiltrate adds in Las Villas once Oriente's has entered Camagüey \
+            Province. No Economic Center and no Province with Support that they border holds \
+            a cube.",
+    },
+    Never {
+        faction: M26,
+        roles: &[First],
+        families: &["Rally: flips its Guerrillas Underground"],
+        reason: "R 3.3.1 turns over Active Guerrillas. 26July acts first, so all its \
+            Guerrillas are Underground, as are those its Rally and Infiltrate add.",
     },
     Never {
         faction: M26,
@@ -442,9 +466,11 @@ const NEVER: &[Never] = &[
             "Rally: recruits at a Base",
             "Rally: replaces 2 Guerrillas with a Base",
             "Rally: flips its Guerrillas Underground",
+            "Rally: pays and changes nothing",
             "Limited Rally: recruits at a Base",
             "Limited Rally: replaces 2 Guerrillas with a Base",
             "Limited Rally: flips its Guerrillas Underground",
+            "Limited Rally: pays and changes nothing",
         ],
         reason: "Directorio has no Base. Its only two Guerrillas in one space are in Havana, \
             at Active Support, where R 3.3.1 forbids its Rally, and nobody shifts Havana \
@@ -587,6 +613,16 @@ const NEVER: &[Never] = &[
     Never {
         faction: Syndicate,
         roles: &ROLES,
+        families: &[
+            "Rally: flips its Guerrillas Underground",
+            "Limited Rally: flips its Guerrillas Underground",
+        ],
+        reason: "No Syndicate Guerrilla is on the map until this Rally places one, and R 3.1 \
+            selects its space only once, so none that Bribe Activates there is turned back.",
+    },
+    Never {
+        faction: Syndicate,
+        roles: &ROLES,
         families: &["March*", "Limited March*", "Terror*", "Limited Terror*"],
         reason: "R 3.3.2 and 3.3.4 need a Syndicate Guerrilla: none is on the map before \
             Syndicate's only action (#557).",
@@ -651,12 +687,14 @@ const LIMITED_ALONE: &str = "R 2.3.5: a Limited Operation has no Special Activit
 const NOT_TOGETHER: &str = "R 3.2–3.3, 4.2–4.5: it does not accompany this Operation.";
 const NOTHING_BEFORE: &str = "R 2.3.2: 26July Passed or is itself 1st Eligible, so Sierra Maestra \
     holds its only Base and no Guerrilla.";
-const NO_FLIP: &str = "R 1.4.3, 3.3.1–3.3.4: no Active 26July Guerrilla is at a 26July Base when the \
-    Event is executed. Rally and Infiltrate place Guerrillas Underground, a March into Sierra Maestra \
-    (Opposition) keeps their face, and Attack and Terror, which build no Base, Activate only in \
-    Santiago and Oriente. Flipping none would change nothing, as placing none does.";
+const NO_FLIP: &str = "R 1.4.3, 3.3.1–3.3.4, 4.2.3: no Active 26July Guerrilla is at a 26July Base \
+    when this faction executes the Event. 26July's own action leaves none there: Rally and Infiltrate \
+    place Guerrillas Underground, a March into Sierra Maestra (Opposition) keeps their face, and Attack \
+    and Terror, which build no Base, Activate only in Santiago and Oriente. Only Government's Reprisal \
+    moves an Active one to Sierra Maestra, and only Syndicate executes the Event after Government.";
 const NO_LAUNDER: &str = "R 2.3.6: only Profit puts Cash on the map, Syndicate acts last, and an \
-    Operation with Profit has executed a Special Activity.";
+    Operation with Profit has executed a Special Activity. After an earlier Operation without one \
+    Syndicate takes only a Limited Operation, so no Profit.";
 
 /// Every cell the rules name, with the reason it cannot be played, or `None` for playable.
 type Table = BTreeMap<Cell, Option<&'static str>>;
@@ -695,7 +733,11 @@ fn table(never: &[Never]) -> Table {
                 for part in FREE_RALLY {
                     let family = format!("Event, unshaded: {part}");
                     let reach = match *part {
-                        "26July flips its Guerrillas Underground" => Some(NO_FLIP),
+                        "26July flips its Guerrillas Underground"
+                            if (faction, role) != (Syndicate, AfterActivity) =>
+                        {
+                            Some(NO_FLIP)
+                        }
                         "26July replaces 2 Guerrillas with a Base"
                         | "26July Rallies in two Base spaces"
                             if role == First =>
@@ -789,7 +831,9 @@ fn table(never: &[Never]) -> Table {
 /// A faction and the kind of decision a saved match waits for it to make.
 type Wait = (&'static str, &'static str);
 
-/// What a faction has done in its action so far, read from the decisions alone.
+/// What a faction has done in its action so far. It is read from its decisions, except for two
+/// things that the board shows after them: whether a Train space is paid for yet, and what a
+/// decision came to (`outcome`).
 #[derive(Clone)]
 pub(super) struct Turn {
     pub(super) actor: Faction,
@@ -809,6 +853,10 @@ pub(super) struct Turn {
     pub(super) origin: String,
     pub(super) destination: String,
     pub(super) groups: Vec<(String, String)>,
+    /// The spaces March has already paid to enter.
+    pub(super) entered: BTreeSet<String>,
+    /// The space from which Transport or Reprisal now moves a piece.
+    pub(super) from: String,
     /// The City or Province Train selected, until its cubes are placed and paid for.
     training: Vec<String>,
     /// The space it selected last.
@@ -833,14 +881,17 @@ impl Turn {
             origin: String::new(),
             destination: String::new(),
             groups: vec![],
+            entered: BTreeSet::new(),
+            from: String::new(),
             training: vec![],
             placing: String::new(),
             bribed: vec![],
             cells: vec![],
         }
     }
-    /// The faction the rules have executing now (R 1.5.1, 5.5): the actor, or 26July while
-    /// it makes the free Rally the Event grants it.
+    /// The faction that this build lets open a Resource transfer now: the actor, or 26July while
+    /// it makes the free Rally that the Event grants it. By the rules both execute then: local
+    /// policy, "Who opens a Resource transfer" (`docs/local-rule-policies.md`).
     fn executing(&self) -> Faction {
         if self.free_rally.is_some() {
             M26
@@ -1048,15 +1099,15 @@ fn families(turn: &Turn, view: &Observation, action: &str) -> Result<Vec<String>
         ["rally", "beneficiary", "directorio"] => {
             named("Directorio has no Base and Rallies nowhere")
         }
-        ["rally", _, "place", "0"] => Ok(vec![]),
+        ["rally", _, "place", "0"] => named("changes nothing at a Base"),
         ["rally", _, "place", _] => named("recruits at a Base"),
         ["rally", _, "base", _] => named("replaces 2 Guerrillas with a Base"),
         ["rally", _, "flip"] => named("flips its Guerrillas Underground"),
         // Rally.
         ["paid-rally", "finish"] => Ok(vec![]),
+        ["paid-rally", _, "place" | "flip", "0"] => named("pays and changes nothing"),
         ["paid-rally", _, "flip", _] => named("flips its Guerrillas Underground"),
         ["paid-rally", _, "base", _] => named("replaces 2 Guerrillas with a Base"),
-        ["paid-rally", _, "place", "0"] => Ok(vec![]),
         ["paid-rally", id, "place", n] => {
             let at_base = pieces(space(view, id), turn.actor, Kind::Base, None) > 0;
             named(if at_base && n != "1" {
@@ -1478,7 +1529,46 @@ impl Reader {
                 }
             }
         }
-        for compared in self.turn.iter().flat_map(|turn| compare(turn, view)) {
+        self.compares(match &self.turn {
+            Some(turn) => compare(turn, view),
+            None => {
+                let next = ORDER[self.record.len()];
+                let choices = supported.iter().map(|choice| {
+                    let named = menu(self.role, choice.action());
+                    format!("{}: {}", choice.owner.name(), named.unwrap_or_default())
+                });
+                vec![Compared {
+                    what: format!("{} {:?}: the menu", next.name(), self.role),
+                    offered: choices.collect(),
+                    legal: legal_menu(next, LIMITED.contains(&self.role), view)
+                        .into_iter()
+                        .chain(
+                            EVENT
+                                .contains(&self.role)
+                                .then_some(["Event, unshaded", "Event, shaded"])
+                                .into_iter()
+                                .flatten()
+                                .map(str::to_owned),
+                        )
+                        .map(|name| format!("{}: {name}", next.name()))
+                        .collect(),
+                }]
+            }
+        });
+        for choice in &supported {
+            let action = choice.action();
+            self.checks_transfer(choice.owner, action);
+            self.waits_for(choice.owner, action);
+            match self.cells(view, choice) {
+                Ok(cells) => self.offered.extend(cells),
+                Err(why) => self.fault(Rule::Named, why),
+            }
+        }
+    }
+
+    /// Counts each comparison and keeps those that differ.
+    fn compares(&mut self, compared: Vec<Compared>) {
+        for compared in compared {
             *self.compared.entry(compared.what.clone()).or_default() += 1;
             if compared.offered != compared.legal {
                 let Compared {
@@ -1490,17 +1580,8 @@ impl Reader {
                 let missing: Vec<_> = legal.difference(&offered).collect();
                 self.wrong.push((
                     Rule::Legal,
-                    format!("{what}: offers {extra:?} unlawfully and not the legal {missing:?}"),
+                    format!("{what}: has {extra:?} against the rules and lacks {missing:?}"),
                 ));
-            }
-        }
-        for choice in &supported {
-            let action = choice.action();
-            self.checks_transfer(choice.owner, action);
-            self.waits_for(choice.owner, action);
-            match self.cells(view, choice) {
-                Ok(cells) => self.offered.extend(cells),
-                Err(why) => self.fault(Rule::Named, why),
             }
         }
     }
@@ -1532,8 +1613,9 @@ impl Reader {
         self.waits.insert((owner.name(), kind));
     }
 
-    /// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24: the executing faction gives or
-    /// asks, and only the faction it asked answers.
+    /// R 1.5.1 and 1.8 as local policy narrows them ("Who opens a Resource transfer",
+    /// `docs/local-rule-policies.md`): `Turn::executing` gives or asks, and only the faction it
+    /// asked answers.
     fn checks_transfer(&mut self, owner: Faction, action: &str) {
         let words: Vec<_> = action.split(':').collect();
         let expected = match words[0] {
@@ -1557,8 +1639,8 @@ impl Reader {
         }
     }
 
-    /// A gift, or an authorized request, moves its amount from giver to receiver and nothing
-    /// else.
+    /// Resources given at once, or authorized on request, move from giver to receiver in the
+    /// named amount and change nothing else.
     fn moves_resources(&mut self, before: &Observation, action: &str, after: &Observation) {
         let executing = self.turn.as_ref().map(Turn::executing);
         let words: Vec<_> = action.split(':').collect();
@@ -1589,6 +1671,7 @@ impl Reader {
             .unwrap()
             .owner;
         self.moves_resources(before, action, after);
+        self.compares(follows(self.turn.as_ref(), before, action, after));
         match action.split(':').collect::<Vec<_>>().as_slice() {
             ["ask", index, _] => self.asked = Some(by_index(index)),
             ["authorize", _] | ["decline"] | ["back-to-choice"] | ["paid-rally", "withdraw"] => {
@@ -1639,6 +1722,7 @@ impl Reader {
                 turn.origin.clear();
                 turn.destination.clear();
             }
+            ["transport", "origin", id] | ["reprisal", "space", id] => turn.from = id.into(),
             ["march", "undo", n] => {
                 turn.groups.remove(n.parse().unwrap());
             }
@@ -1718,7 +1802,8 @@ impl Reader {
             turn.paid += 1;
         }
         if matches!(action, "march:finish" | "march:resolve-plan") {
-            turn.groups.clear();
+            let groups = std::mem::take(&mut turn.groups);
+            turn.entered.extend(groups.into_iter().map(|(_, to)| to));
         }
         if selects {
             // Selected pieces are committed together: keep what they will play.
@@ -1858,7 +1943,8 @@ impl Reader {
         }
     }
 
-    /// The one advance, against R 2.3.7–2.3.8 and the action record the decisions gave.
+    /// The one advance, against R 2.3.7–2.3.8 and the game's action record, which `records`
+    /// has compared with the decisions.
     fn advances(&mut self, settled: &Observation, opening: &Observation) {
         let record: Vec<CardAction> = settled.eligibility.card_actions.clone();
         let eligible = eligible_after(&record);
@@ -1997,8 +2083,9 @@ fn by_index(index: &str) -> Faction {
     Faction::ALL[index.parse::<usize>().unwrap()]
 }
 
-/// The kind of a decision: its words without the spaces and numbers it names, so that a
-/// choice of many amounts or spaces is as likely as a choice of one.
+/// The kind of a decision: its words without the spaces it names and without any word that
+/// starts with a digit (an amount, `26july`, a mix such as `1t1p`), so that a choice of many
+/// amounts or spaces is as likely as a choice of one.
 fn kind(action: &str) -> String {
     const SPACES: [&str; 13] = [
         "havana",
@@ -2020,6 +2107,9 @@ fn kind(action: &str) -> String {
         .filter(|word| !SPACES.contains(word) && !word.starts_with(|c: char| c.is_ascii_digit()));
     words.collect::<Vec<_>>().join(":")
 }
+
+/// How many kinds of comparison `card_17_legal` makes over these plays.
+const KINDS: usize = 169;
 
 /// Who a play means to have act 1st and 2nd; the factions before and between them Pass.
 /// Without a plan, Passes would leave Government and Syndicate few plays.
@@ -2141,7 +2231,8 @@ fn pick(plan: &Plan, view: &Observation, picks: &mut Picks) -> Option<String> {
 
 /// Random plays, with nothing pruned: each seed plans who acts and picks every decision.
 const PLAYS: u64 = 3000;
-/// A playable cell that fewer random plays than this have played is aimed at.
+/// A playable cell that no worked route and fewer random plays than this have played through
+/// is aimed at.
 const ENOUGH: usize = 3;
 /// How many plays aim at one cell before it counts as never played.
 const TRIES: u64 = 1000;
@@ -2156,20 +2247,20 @@ fn play_by(
     plan: &Plan,
     prefer: impl Fn(&Reader, &Observation, &mut Picks) -> Option<String>,
 ) -> Play {
-    let mut picks = Picks(seed);
     let match_seed = 1 + seed;
     let mut played = Match::opening(match_seed);
-    let mut play = Play::new(name, match_seed, &played);
-    while played.now().current_card == 17 && play.decisions.len() < MOST {
+    let play = RefCell::new(Play::new(name, match_seed, &played));
+    let picks = |played: &Match, picks: &mut Picks| {
         let view = played.now();
-        let preferred = prefer(&play.reader, view, &mut picks);
-        let Some(action) = preferred.or_else(|| pick(plan, view, &mut picks)) else {
-            break;
-        };
-        played.play(&[&action]);
-        play.read(&played);
-    }
-    play
+        if view.current_card != 17 {
+            return None;
+        }
+        let preferred = prefer(&play.borrow().reader, view, picks);
+        preferred.or_else(|| pick(plan, view, picks))
+    };
+    let reads = |played: &Match, _: &mut Picks| play.borrow_mut().read(played);
+    play_on(&mut played, &mut Picks(seed), MOST, picks, reads);
+    play.into_inner()
 }
 
 fn random_play(seed: u64) -> Play {
@@ -2182,8 +2273,7 @@ fn random_play(seed: u64) -> Play {
 /// decision is random. They end with the first that plays the cell through.
 fn aimed_plays(index: usize, cell: &Cell) -> Vec<Play> {
     let (faction, role, family) = cell;
-    let order = [M26, Directorio, Government, Syndicate];
-    let at = order.iter().position(|f| f.name() == *faction).unwrap();
+    let at = ORDER.iter().position(|f| f.name() == *faction).unwrap();
     let means = if family.starts_with("Event") {
         Means::Event
     } else if family.contains(" with ") {
@@ -2206,12 +2296,12 @@ fn aimed_plays(index: usize, cell: &Cell) -> Vec<Play> {
         };
         let plan = match earlier {
             None => Plan {
-                first: (order[at], means),
+                first: (ORDER[at], means),
                 second: None,
             },
             Some(earlier) => Plan {
-                first: (order[attempt as usize % at], earlier),
-                second: Some((order[at], means)),
+                first: (ORDER[attempt as usize % at], earlier),
+                second: Some((ORDER[at], means)),
             },
         };
         let prefer = |reader: &Reader, view: &Observation, picks: &mut Picks| {
@@ -2219,7 +2309,7 @@ fn aimed_plays(index: usize, cell: &Cell) -> Vec<Play> {
             let mut wanted: Vec<&str> = vec![];
             let Some(turn) = &reader.turn else {
                 // The menu: the Operation or text that the family belongs to.
-                if view.owner != order[at] || reader.role != *role || picks.below(16) == 0 {
+                if view.owner != ORDER[at] || reader.role != *role || picks.below(16) == 0 {
                     return None;
                 }
                 wanted.extend(supported.map(|c| c.action()).filter(|action| {
@@ -2257,8 +2347,103 @@ fn aimed_plays(index: usize, cell: &Cell) -> Vec<Play> {
     plays
 }
 
+// What two or more of the routes below play after different openings.
+const GARRISON_FROM_TWO_ORIGINS: [&str; 12] = [
+    "directorio:pass",
+    "government:garrison",
+    "garrison:origin:havana",
+    "garrison:destination:ec-las-villas-camaguey",
+    "garrison:quantity:troops:add",
+    "garrison:plan-move",
+    "garrison:origin:las-villas",
+    "garrison:destination:ec-las-villas-camaguey",
+    "garrison:quantity:troops:add",
+    "garrison:plan-move",
+    "garrison:commit-moves",
+    "garrison:finish",
+];
+const SWEEP_FROM_TWO_ORIGINS: [&str; 14] = [
+    "directorio:pass",
+    "government:sweep",
+    "sweep:dest:add:camaguey-province",
+    "sweep:move:camaguey-province",
+    "sweep:origin:las-villas",
+    "sweep:quantity:troops:add",
+    "sweep:plan-move",
+    "sweep:move:camaguey-province",
+    "sweep:origin:camaguey-city",
+    "sweep:quantity:troops:add",
+    "sweep:plan-move",
+    "sweep:commit",
+    "sweep:activate:camaguey-province:directorio=1",
+    "sweep:finish",
+];
+const TRANSPORT_AND_ASSAULT: [&str; 7] = [
+    "directorio:pass",
+    "government:assault",
+    "transport",
+    "transport:origin:havana",
+    "transport:move:sierra-maestra:3",
+    "assault:sierra-maestra:26july",
+    "end-assault",
+];
+const MARCH_SUBVERT_MARCH: [&str; 11] = [
+    "directorio:march",
+    "march:origin:havana",
+    "march:destination:la-habana",
+    "march:group:2:0",
+    "march:resolve-plan",
+    "subvert",
+    "subvert:camaguey-province",
+    "march:origin:camaguey-province",
+    "march:destination:ec-las-villas-camaguey",
+    "march:group:1:0",
+    "march:finish",
+];
+const PROFIT_AND_EVERY_TRANSFER: [&str; 19] = [
+    "directorio:pass",
+    "government:pass",
+    "syndicate:rally",
+    "paid-rally:havana:place:1",
+    "paid-rally:la-habana:place:1",
+    "profit",
+    "profit:place:havana:government:police",
+    "profit:place:la-habana:syndicate:underground",
+    "profit:commit",
+    "cash-transfer:havana:government:police:1:to:syndicate:underground",
+    "cash-transfer:havana:syndicate:underground:1:to:government:police",
+    "cash-transfer:havana:government:police:1:to:directorio:underground",
+    "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+    "cash-transfer:havana:syndicate:underground:1:to:directorio:underground",
+    "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+    "remove",
+    "remove:havana:underground:1:holder:1:cash:directorio:underground",
+    "done-removal",
+    "paid-rally:finish",
+];
+const TRAIN_BUILDS_AND_RETURNS: [&str; 13] = [
+    "directorio:pass",
+    "government:train",
+    "train:select:camaguey-city",
+    "train:place:troops:add",
+    "train:place:police:add",
+    "train:place:confirm",
+    "train:followup:base",
+    "train:base:space:camaguey-city",
+    "train:base:mix:1t1p",
+    "remove",
+    "remove:camaguey-city:base:1",
+    "done-removal",
+    "train:finish",
+];
+
 /// Plays worked from the rules for families that random play seldom reaches.
 const ROUTES: &[Route] = &[
+    Route {
+        name: "Sweep with Reprisal, then Syndicate's Event flips the relocated Guerrilla",
+        seed: 5,
+        decisions: &FREE_FLIP,
+    },
     // R 4.1: Infiltrate after one March group and before the next. Then R 3.3.1: 26July's 2
     // Guerrillas in Sierra Maestra may become a Base in the free Rally Syndicate grants.
     Route {
@@ -2309,41 +2494,15 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Garrison from two origins",
         seed: 5,
-        decisions: &[
-            "pass",
-            "directorio:pass",
-            "government:garrison",
-            "garrison:origin:havana",
-            "garrison:destination:ec-las-villas-camaguey",
-            "garrison:quantity:troops:add",
-            "garrison:plan-move",
-            "garrison:origin:las-villas",
-            "garrison:destination:ec-las-villas-camaguey",
-            "garrison:quantity:troops:add",
-            "garrison:plan-move",
-            "garrison:commit-moves",
-            "garrison:finish",
-        ],
+        decisions: &chain::<13>(&["pass"], &GARRISON_FROM_TWO_ORIGINS),
     },
     Route {
         name: "Garrison from two origins after the Event",
         seed: 5,
-        decisions: &[
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:pass",
-            "government:garrison",
-            "garrison:origin:havana",
-            "garrison:destination:ec-las-villas-camaguey",
-            "garrison:quantity:troops:add",
-            "garrison:plan-move",
-            "garrison:origin:las-villas",
-            "garrison:destination:ec-las-villas-camaguey",
-            "garrison:quantity:troops:add",
-            "garrison:plan-move",
-            "garrison:commit-moves",
-            "garrison:finish",
-        ],
+        decisions: &chain::<14>(
+            &["event:shaded", "resolve-shaded"],
+            &GARRISON_FROM_TWO_ORIGINS,
+        ),
     },
     // R 3.2.3: 2 Troops in a Forest Activate 1 Guerrilla, which R 4.2.2 may then remove.
     Route {
@@ -2372,41 +2531,14 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Sweep from two origins after the Event",
         seed: 5,
-        decisions: &[
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:pass",
-            "government:sweep",
-            "sweep:dest:add:camaguey-province",
-            "sweep:move:camaguey-province",
-            "sweep:origin:las-villas",
-            "sweep:quantity:troops:add",
-            "sweep:plan-move",
-            "sweep:move:camaguey-province",
-            "sweep:origin:camaguey-city",
-            "sweep:quantity:troops:add",
-            "sweep:plan-move",
-            "sweep:commit",
-            "sweep:activate:camaguey-province:directorio=1",
-            "sweep:finish",
-        ],
+        decisions: &chain::<16>(&["event:shaded", "resolve-shaded"], &SWEEP_FROM_TWO_ORIGINS),
     },
     // R 3.2.4, 4.2.1: 3 Troops Transported into Sierra Maestra remove 1 piece there ("only 1
     // piece for every 2 Troops" in Mountain), 26July's Base, as it has no Guerrilla there.
     Route {
         name: "Transport and Assault on Sierra Maestra after the Event",
         seed: 5,
-        decisions: &[
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:pass",
-            "government:assault",
-            "transport",
-            "transport:origin:havana",
-            "transport:move:sierra-maestra:3",
-            "assault:sierra-maestra:26july",
-            "end-assault",
-        ],
+        decisions: &chain::<9>(&["event:shaded", "resolve-shaded"], &TRANSPORT_AND_ASSAULT),
     },
     // R 2.3.5, 3.2.2: a Limited Garrison brings cubes of two origins to one Economic Center,
     // Activates the Guerrilla that marched there and Assaults it.
@@ -2467,55 +2599,33 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Limited Sweep from two origins after March",
         seed: 5,
-        decisions: &[
-            "march",
-            "march:origin:oriente",
-            "march:destination:ec-oriente-sierra",
-            "march:group:1:0",
-            "march:finish",
-            "directorio:pass",
-            "government:sweep",
-            "sweep:dest:add:camaguey-province",
-            "sweep:move:camaguey-province",
-            "sweep:origin:las-villas",
-            "sweep:quantity:troops:add",
-            "sweep:plan-move",
-            "sweep:move:camaguey-province",
-            "sweep:origin:camaguey-city",
-            "sweep:quantity:troops:add",
-            "sweep:plan-move",
-            "sweep:commit",
-            "sweep:activate:camaguey-province:directorio=1",
-            "sweep:finish",
-        ],
+        decisions: &chain::<19>(
+            &[
+                "march",
+                "march:origin:oriente",
+                "march:destination:ec-oriente-sierra",
+                "march:group:1:0",
+                "march:finish",
+            ],
+            &SWEEP_FROM_TWO_ORIGINS,
+        ),
     },
     Route {
         name: "Limited Sweep from two origins after March with Infiltrate",
         seed: 5,
-        decisions: &[
-            "march",
-            "march:origin:oriente",
-            "march:destination:ec-oriente-sierra",
-            "march:group:1:0",
-            "march:resolve-plan",
-            "infiltrate",
-            "infiltrate:santiago:replace",
-            "march:finish",
-            "directorio:pass",
-            "government:sweep",
-            "sweep:dest:add:camaguey-province",
-            "sweep:move:camaguey-province",
-            "sweep:origin:las-villas",
-            "sweep:quantity:troops:add",
-            "sweep:plan-move",
-            "sweep:move:camaguey-province",
-            "sweep:origin:camaguey-city",
-            "sweep:quantity:troops:add",
-            "sweep:plan-move",
-            "sweep:commit",
-            "sweep:activate:camaguey-province:directorio=1",
-            "sweep:finish",
-        ],
+        decisions: &chain::<22>(
+            &[
+                "march",
+                "march:origin:oriente",
+                "march:destination:ec-oriente-sierra",
+                "march:group:1:0",
+                "march:resolve-plan",
+                "infiltrate",
+                "infiltrate:santiago:replace",
+                "march:finish",
+            ],
+            &SWEEP_FROM_TWO_ORIGINS,
+        ),
     },
     // R 3.2.1, 6.3.2: with Troops, Police and Control in Santiago (3 cubes to 2 Guerrillas), 4
     // Resources remove the Terror marker that 26July's Terror placed.
@@ -2563,55 +2673,19 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Transport and Assault on Sierra Maestra",
         seed: 5,
-        decisions: &[
-            "pass",
-            "directorio:pass",
-            "government:assault",
-            "transport",
-            "transport:origin:havana",
-            "transport:move:sierra-maestra:3",
-            "assault:sierra-maestra:26july",
-            "end-assault",
-        ],
+        decisions: &chain::<8>(&["pass"], &TRANSPORT_AND_ASSAULT),
     },
     // R 4.1, 4.4.1: Subvert between March's two groups, before it takes Camagüey Province's
     // only Guerrilla away, and with Directorio Control there; then after the March.
     Route {
         name: "March, Subvert, March",
         seed: 5,
-        decisions: &[
-            "pass",
-            "directorio:march",
-            "march:origin:havana",
-            "march:destination:la-habana",
-            "march:group:2:0",
-            "march:resolve-plan",
-            "subvert",
-            "subvert:camaguey-province",
-            "march:origin:camaguey-province",
-            "march:destination:ec-las-villas-camaguey",
-            "march:group:1:0",
-            "march:finish",
-        ],
+        decisions: &chain::<12>(&["pass"], &MARCH_SUBVERT_MARCH),
     },
     Route {
         name: "March, Subvert, March after the Event",
         seed: 5,
-        decisions: &[
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:march",
-            "march:origin:havana",
-            "march:destination:la-habana",
-            "march:group:2:0",
-            "march:resolve-plan",
-            "subvert",
-            "subvert:camaguey-province",
-            "march:origin:camaguey-province",
-            "march:destination:ec-las-villas-camaguey",
-            "march:group:1:0",
-            "march:finish",
-        ],
+        decisions: &chain::<13>(&["event:shaded", "resolve-shaded"], &MARCH_SUBVERT_MARCH),
     },
     Route {
         name: "March, then Subvert",
@@ -2670,55 +2744,15 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Rally with Profit and every Cash transfer",
         seed: 5,
-        decisions: &[
-            "pass",
-            "directorio:pass",
-            "government:pass",
-            "syndicate:rally",
-            "paid-rally:havana:place:1",
-            "paid-rally:la-habana:place:1",
-            "profit",
-            "profit:place:havana:government:police",
-            "profit:place:la-habana:syndicate:underground",
-            "profit:commit",
-            "cash-transfer:havana:government:police:1:to:syndicate:underground",
-            "cash-transfer:havana:syndicate:underground:1:to:government:police",
-            "cash-transfer:havana:government:police:1:to:directorio:underground",
-            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
-            "cash-transfer:havana:syndicate:underground:1:to:directorio:underground",
-            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
-            "remove",
-            "remove:havana:underground:1:holder:1:cash:directorio:underground",
-            "done-removal",
-            "paid-rally:finish",
-        ],
+        decisions: &chain::<20>(&["pass"], &PROFIT_AND_EVERY_TRANSFER),
     },
     Route {
         name: "Rally with Profit and every Cash transfer after the Event",
         seed: 5,
-        decisions: &[
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:pass",
-            "government:pass",
-            "syndicate:rally",
-            "paid-rally:havana:place:1",
-            "paid-rally:la-habana:place:1",
-            "profit",
-            "profit:place:havana:government:police",
-            "profit:place:la-habana:syndicate:underground",
-            "profit:commit",
-            "cash-transfer:havana:government:police:1:to:syndicate:underground",
-            "cash-transfer:havana:syndicate:underground:1:to:government:police",
-            "cash-transfer:havana:government:police:1:to:directorio:underground",
-            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
-            "cash-transfer:havana:syndicate:underground:1:to:directorio:underground",
-            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
-            "remove",
-            "remove:havana:underground:1:holder:1:cash:directorio:underground",
-            "done-removal",
-            "paid-rally:finish",
-        ],
+        decisions: &chain::<21>(
+            &["event:shaded", "resolve-shaded"],
+            &PROFIT_AND_EVERY_TRANSFER,
+        ),
     },
     // R 3.2.4: 26July's Terror left an Active Guerrilla in Santiago.
     Route {
@@ -2740,27 +2774,17 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Limited Train builds and returns a Base",
         seed: 5,
-        decisions: &[
-            "terror",
-            "transfer",
-            "ask:3:1",
-            "authorize:1",
-            "terror:santiago",
-            "end-terror",
-            "directorio:pass",
-            "government:train",
-            "train:select:camaguey-city",
-            "train:place:troops:add",
-            "train:place:police:add",
-            "train:place:confirm",
-            "train:followup:base",
-            "train:base:space:camaguey-city",
-            "train:base:mix:1t1p",
-            "remove",
-            "remove:camaguey-city:base:1",
-            "done-removal",
-            "train:finish",
-        ],
+        decisions: &chain::<19>(
+            &[
+                "terror",
+                "transfer",
+                "ask:3:1",
+                "authorize:1",
+                "terror:santiago",
+                "end-terror",
+            ],
+            &TRAIN_BUILDS_AND_RETURNS,
+        ),
     },
     // 26July starts with no Resources, so it is given some before it gives any.
     Route {
@@ -2821,22 +2845,7 @@ const ROUTES: &[Route] = &[
     Route {
         name: "Train builds and returns a Base",
         seed: 5,
-        decisions: &[
-            "pass",
-            "directorio:pass",
-            "government:train",
-            "train:select:camaguey-city",
-            "train:place:troops:add",
-            "train:place:police:add",
-            "train:place:confirm",
-            "train:followup:base",
-            "train:base:space:camaguey-city",
-            "train:base:mix:1t1p",
-            "remove",
-            "remove:camaguey-city:base:1",
-            "done-removal",
-            "train:finish",
-        ],
+        decisions: &chain::<14>(&["pass"], &TRAIN_BUILDS_AND_RETURNS),
     },
     // R 3.3.1, 4.3.1: Santiago's 2 Guerrillas become a Base with none left to protect it from
     // Santiago's 2 Troops (R 3.2.4).
@@ -2881,7 +2890,8 @@ fn route_play(route: &Route) -> Play {
 }
 
 /// Every play, read once for all the tests below: the routes, the random plays, and plays
-/// aimed at each playable cell that these seldom played.
+/// aimed at each playable cell that no route and fewer than `ENOUGH` random plays played
+/// through. No play aims at a cell that the table calls unreachable.
 static CARD: LazyLock<Vec<Play>> = LazyLock::new(|| {
     let mut plays: Vec<Play> = ROUTES.iter().map(route_play).collect();
     let routed: BTreeSet<Cell> = plays
@@ -3014,10 +3024,10 @@ fn random_play_keeps_what_the_rules_keep() {
     assert_eq!(stuck, [], "plays that did not settle");
 }
 
-/// Wherever a play selects a space, a Special Activity or a Rally's result, the game offers
-/// exactly what `card_17_legal` works from the rules and that board.
+/// What the game offers and does agrees with the rules in each comparison that `card_17_legal`
+/// lists at its head, in every position of these plays where that comparison applies.
 #[test]
-fn every_position_offers_what_the_rules_allow_there() {
+fn the_menus_selections_and_prices_compared_follow_the_rules() {
     let mut kinds: BTreeMap<String, (usize, &String)> = BTreeMap::new();
     let all = CARD.iter().flat_map(|play| &play.reader.wrong);
     for (_, what) in all.filter(|(rule, _)| *rule == Rule::Legal) {
@@ -3032,8 +3042,8 @@ fn every_position_offers_what_the_rules_allow_there() {
     for (what, n) in CARD.iter().flat_map(|play| &play.reader.compared) {
         *compared.entry(what).or_default() += n;
     }
-    // 92 kinds of selection are compared, none only once or twice.
-    assert_eq!(compared.len(), 92, "{compared:#?}");
+    // The count that a run gave, kept so that no comparison disappears unnoticed.
+    assert_eq!(compared.len(), KINDS, "{compared:#?}");
     let rare: Vec<_> = compared.iter().filter(|(_, n)| **n < 3).collect();
     assert_eq!(rare, [], "compared too seldom");
     let mut kinds: Vec<_> = kinds.into_values().collect();
@@ -3053,7 +3063,9 @@ fn every_position_offers_what_the_rules_allow_there() {
 /// R 2.3.6 lets a faction launder Cash only after an Operation that "executes no Special
 /// Activity". No Cash starts on the map and only Profit, a Special Activity of Syndicate,
 /// puts any there (R 4.5.1). Syndicate is last in card 17's order, so no Operation follows
-/// its own, and that one has executed Profit. So nobody can launder, whoever holds the Cash.
+/// its own, and that one has executed Profit. Nor can Cash serve an earlier faction's paid
+/// Operation: one without a Special Activity leaves Syndicate a Limited Operation, which takes
+/// no Profit (R 2.3.4–2.3.5). So nobody can launder, whoever holds the Cash.
 /// The positions played above and the explored graph's agree.
 #[test]
 fn no_card_17_position_offers_launder() {
@@ -3084,24 +3096,24 @@ fn no_card_17_position_offers_launder() {
     assert!(with_cash > 0, "no explored position has Cash on the map");
 }
 
-/// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24 (#561): in every position of every
-/// play, only the executing faction gives or asks for Resources, only the faction it asked
-/// answers, and the amount moves between those two. Who executes is read from the decisions,
-/// not from the game.
+/// Local policy, "Who opens a Resource transfer" (`docs/local-rule-policies.md`): in every
+/// position of these plays only the executing faction, or 26July during its free Rally, gives
+/// or asks for Resources, only the faction it asked answers, and the amount moves between
+/// those two. Who executes is read from the decisions, not from the game.
 #[test]
 fn only_the_executing_faction_opens_a_resource_transfer() {
     let wrong = wrong(Rule::Transfers);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Every way R 2.3.4 lets card 17 end: nobody acts, or a 1st Eligible takes one of its four
-/// boxes, alone or followed by one of the actions that box leaves a 2nd Eligible.
+/// Every way R 2.3.4 lets card 17 end: nobody acts, or a 1st Eligible takes one of its three
+/// boxes, the Event's with either text, alone or followed by one of the actions that box leaves
+/// a 2nd Eligible.
 fn endings() -> BTreeSet<Ending> {
-    let order = [M26, Directorio, Government, Syndicate];
     const EVENTS: [&str; 2] = ["Event, unshaded", "Event, shaded"];
     const WITH: &str = "Operation with a Special Activity";
     let mut endings = BTreeSet::from([vec![]]);
-    for (at, first) in order.iter().enumerate() {
+    for (at, first) in ORDER.iter().enumerate() {
         for (action, left) in [
             ("Operation", vec!["Limited Operation"]),
             (WITH, vec!["Limited Operation", EVENTS[0], EVENTS[1]]),
@@ -3110,7 +3122,7 @@ fn endings() -> BTreeSet<Ending> {
         ] {
             let first = (first.name(), action.to_owned());
             endings.insert(vec![first.clone()]);
-            for second in &order[at + 1..] {
+            for second in &ORDER[at + 1..] {
                 for then in &left {
                     endings.insert(vec![first.clone(), (second.name(), (*then).to_owned())]);
                 }
