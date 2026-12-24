@@ -183,7 +183,7 @@ pub(super) fn advance_to_pact(
 /// action record at settlement: each faction that executed an Operation or Event is
 /// Ineligible, each that Passed or had no decision stays Eligible (all four began card
 /// 17 Eligible), and the executed shaded text keeps 26July Ineligible through card 18.
-fn eligible_after(actions: &[CardAction]) -> [bool; 4] {
+pub(super) fn eligible_after(actions: &[CardAction]) -> [bool; 4] {
     let mut eligible = [true; 4];
     for action in actions {
         if !action.kind.is_pass() {
@@ -198,7 +198,7 @@ fn eligible_after(actions: &[CardAction]) -> [bool; 4] {
 
 /// Whether card 17's action record is the one route this build plays on into card 18:
 /// 26July's Terror with Kidnap, then Directorio's Event.
-fn plays_on(actions: &[CardAction]) -> bool {
+pub(super) fn plays_on(actions: &[CardAction]) -> bool {
     matches!(
         actions,
         [

@@ -21,78 +21,16 @@ use crate::{
     SEED,
     explore::{drained, parallel},
     longest::{self, CARD_18, HANDOFF},
+    random_play::{Match, walk},
 };
 use cuba_libre_unfolded::{
     Choice, CloseTarget, EventStatus, Faction, Game, Kind, Observation, Space, State, Terrain,
     Transfer, TransferChoice,
     faction_seats::{Host, Player, SeatState, View},
-    reports::{Action, Article, FromTo, Report, Reports},
+    reports::{Action, Article, FromTo, Report},
     save::Session,
 };
 use std::{collections::BTreeMap, time::Instant};
-
-/// A match played decision by decision. Its revisions are its decisions' count.
-#[derive(Clone)]
-struct Match {
-    now: Game,
-    /// What was seen before each decision, and now.
-    seen: Vec<Observation>,
-    /// Each decision: the faction that made it and its action.
-    decisions: Vec<(Faction, String)>,
-    reports: Reports,
-}
-
-impl Match {
-    fn opening(seed: u64) -> Self {
-        Self::at(Game::opening_with_seed(seed))
-    }
-    fn at(game: Game) -> Self {
-        Self {
-            reports: Reports::new(&game.observe()),
-            seen: vec![game.observe()],
-            now: game,
-            decisions: vec![],
-        }
-    }
-    fn played(seed: u64, actions: &[&str]) -> Self {
-        let mut played = Self::opening(seed);
-        played.play(actions);
-        played
-    }
-    fn now(&self) -> &Observation {
-        self.seen.last().unwrap()
-    }
-    fn revision(&self) -> u64 {
-        self.now().revision
-    }
-    fn play(&mut self, actions: &[&str]) {
-        for action in actions {
-            let owner = self
-                .now()
-                .choices
-                .iter()
-                .find(|c| c.action() == *action)
-                .unwrap_or_else(|| panic!("{action} is offered"))
-                .owner;
-            let revision = self.now().revision;
-            self.now
-                .submit(owner, revision, &format!("{revision}:{action}"))
-                .unwrap_or_else(|error| panic!("{action}: {error}"));
-            let seen = self.now.observe();
-            self.reports.record_decision(&seen, action);
-            self.seen.push(seen);
-            self.decisions.push((owner, (*action).to_owned()));
-        }
-    }
-    /// The last report of what followed `revision`.
-    fn last_since(&self, revision: u64) -> Report {
-        self.reports.since(revision).pop().expect("A report")
-    }
-    /// The report of the last action, whole.
-    fn last(&self) -> Report {
-        self.reports.all().pop().expect("A report")
-    }
-}
 
 fn at_card_18() -> Match {
     let mut played = Match::played(5, &HANDOFF);
@@ -886,64 +824,6 @@ fn fangio_unshaded_shifts_a_city_and_records_the_event() {
 }
 
 // --- Every reachable report ---------------------------------------------------------
-
-/// A deterministic source of picks.
-struct Picks(u64);
-
-impl Picks {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) as usize % n
-    }
-}
-
-/// A choice among what the rules offer: first the kind of decision, so that the many
-/// amounts of a transfer do not crowd out the rest, and an ending more rarely.
-fn next_action(played: &Match, picks: &mut Picks) -> Option<String> {
-    let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for choice in &played.now().choices {
-        if choice.supported {
-            let action = choice.action().to_owned();
-            let kind = action.split(':').next().unwrap().to_owned();
-            kinds.entry(kind).or_default().push(action);
-        }
-    }
-    for ending in ["pass", "end-terror", "end-assault", "done-removal"] {
-        if kinds.len() > 1 && picks.below(4) > 0 {
-            kinds.remove(ending);
-        }
-    }
-    if kinds.is_empty() {
-        return None;
-    }
-    let of = picks.below(kinds.len());
-    let actions = kinds.into_values().nth(of).unwrap();
-    Some(actions[picks.below(actions.len())].clone())
-}
-
-/// A match played by picks to an end of the build, or for `most` decisions.
-/// `at` sees the match after each decision.
-fn walk(seed: u64, most: usize, mut at: impl FnMut(&Match, &mut Picks)) {
-    let mut picks = Picks(seed);
-    let mut played = Match::opening(5 + seed % 12);
-    // Most walks start where the later actions are, which a free walk seldom reaches.
-    if seed % 4 >= 1 {
-        played.play(&HANDOFF);
-    }
-    if seed % 4 == 3 {
-        played.play(&CARD_18);
-    }
-    for _ in 0..most {
-        let Some(action) = next_action(&played, &mut picks) else {
-            break;
-        };
-        played.play(&[&action]);
-        at(&played, &mut picks);
-    }
-}
 
 #[test]
 fn government_assault_begins_at_the_directorio_attack_handoff() {

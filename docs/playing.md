@@ -144,6 +144,8 @@ Rolling before Santiago's Terror commits 26July to that Terror ([local policy](l
 
 The Resource transfer step opens the transfer modal ([TRANSFER.md](../art/atlas/TRANSFER.md)). Pick the other faction by its emblem tab, then Give to or Ask from, then the amount: type it, or use 1, 2, Max or the slider. Both balances and the limits update as you go, and an amount beyond a limit is refused with its reason.
 
+Only the executing faction opens a transfer: another faction gives only when asked ([local policy](local-rule-policies.md#who-opens-a-resource-transfer)).
+
 - **Give** moves Resources from the executing faction on confirmation.
 - **Ask** creates a Transfer request that moves nothing yet. The modal turns to the giver's colours. The giver authorizes any amount from 0 to its limit, declines, or waits.
 - **Wait** closes the modal and keeps the request pending, also across Save · quit; its tab in the top band reopens it.
@@ -166,7 +168,7 @@ Supply, Control, standings and legal choices update at once. Earlier Terror, sup
 
 ## Alberto Bayo’s unshaded Event
 
-Whichever faction earns the Event on card 17 can select **Event · unshaded** and commit it to open beneficiary selection. Inspect **Grant Rally to 26July** and **Grant Rally to Directorio** to compare each faction’s qualifying Base spaces. The Event executor can transfer Resources or remove its own pieces (including Syndicate Casino management when Syndicate executes) before choosing. The chosen beneficiary then directs the free Rally and keeps those side controls for its own faction. A Resource request moves nothing until the giver authorizes it.
+Whichever faction earns the Event on card 17 can select **Event · unshaded** and commit it to open beneficiary selection. Inspect **Grant Rally to 26July** and **Grant Rally to Directorio** to compare each faction’s qualifying Base spaces. The Event executor can transfer Resources or remove its own pieces (including Syndicate Casino management when Syndicate executes) before choosing. The chosen beneficiary then directs the free Rally and keeps those side controls for its own faction (local policy on [transfers](local-rule-policies.md#who-opens-a-resource-transfer) and [removal](local-rule-policies.md#the-events-executor-removes-no-pieces-during-the-free-rally-it-granted)). A Resource request moves nothing until the giver authorizes it.
 
 At the untouched opening, Sierra Maestra is 26July’s only qualifying Base space, so its procedures appear in the panel. When more than one qualifying Base space exists, spaces are chosen on the map and nowhere else: click a highlighted space or reach it with Tab and press Enter to open its popover, pick a procedure row, and confirm. Each preview shows the placement ceiling from Bases and population, Available Guerrillas only where fewer remain than the ceiling, the change to Available Forces, and the zero Resource cost. **Place 0 Underground Guerrillas** resolves that qualifying space with its pieces and Available Forces unchanged. Each qualifying space counts as Neutral only for the Rally; actual Support or Opposition stays in place. If the beneficiary has no qualifying Base, the Event finishes without a Rally decision.
 

@@ -142,7 +142,10 @@ pub const LATER: [&str; 17] = [
 const CARDS_17_TO_22_DECISIONS: [&str; 37] = chain(&HAVANA_TIE_DECISIONS, &LATER);
 
 /// `first` followed by `then`, as one array of `N` decisions.
-const fn chain<const N: usize>(first: &[&'static str], then: &[&'static str]) -> [&'static str; N] {
+pub const fn chain<const N: usize>(
+    first: &[&'static str],
+    then: &[&'static str],
+) -> [&'static str; N] {
     assert!(first.len() + then.len() == N);
     let mut out = [""; N];
     let mut i = 0;

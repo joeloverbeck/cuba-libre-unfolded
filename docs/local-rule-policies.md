@@ -265,6 +265,19 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 **Decided:** the owner, on 2026-12-23, when approving [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463).
 
+### Who opens a Resource transfer
+
+**Rules:** R 1.5.1 lets players "voluntarily transfer" Resources "at any time that the giving or receiving Faction is executing an Operation, Special Activity, or Event", and R 1.8 says such a transfer "may only be to or from a Faction executing" one. Neither asks for a request first, and R 8.1.2's play note lets players "transfer (1.5.1) to Non-player Factions normally", which never ask. The rules do not say whether the receiver may refuse. R 5.5 calls a free Rally an Operation that "another Faction" makes inside the Event, so during it both that faction and the Event's executor are executing.
+
+**Policy:** only the executing faction opens a Resource transfer. It gives its own Resources at once, or asks another faction, which then authorizes any amount from 0 to its limit, whatever amount was asked, or declines. During the free Rally of *Alberto Bayo*'s unshaded text, the executing faction for this policy is the one making the Rally, 26July or Directorio, whichever faction executed the Event. Both restrictions are this build's own, and the rules allow what they leave out:
+
+- **An unrequested transfer from a faction that is not executing.** A faction willing to give can say so at the table, and the executing faction can then ask. What is lost is a transfer that the executing faction does not want or does not ask for. Rally the Troops' [online *Andean Abyss*](https://www.rally-the-troops.com/andean-abyss/rules.js), another game of the series and not an official ruling, also lets only the acting faction give or ask (read 2026-12-24). No designer's answer on unrequested transfers, or on refusing one, was found. BoardGameGeek thread [1565730](https://boardgamegeek.com/thread/1565730/question-about-deal-and-trading-of-resources-betwe), read the same day, confirms only that voluntary Resource transfers are allowed.
+- **A transfer opened by the Event's executor during the free Rally that it granted to another faction.** The executor opens transfers until it names the Rally's beneficiary, and afterwards only answers that faction. What is lost is a transfer between the executor and a third faction while the Rally is open. It can still be made before the beneficiary is named, without having seen the Rally.
+
+**Narrowing and scope (`EVID-9`):** the first restriction applies on every card where this build plays Resource transfers, the second on card 17. Rechecked on card 17, over the whole-card check's worked routes and random plays: each choice to give or ask belongs to the faction that the decisions so far have executing under this policy, only the asked giver answers a request, and the amount moves between the executing faction and the one it named (`card_17_whole::only_the_executing_faction_opens_a_resource_transfer`). Directorio opens a transfer before it grants 26July the free Rally, and only 26July after (`card_17_worked::the_free_rally_lets_only_its_beneficiary_open_a_transfer`). Directorio's own free Rally was not rechecked: it never has a Base on card 17, so naming it ends the Event. Cards 18 to 22 were not rechecked for this entry.
+
+**Decided:** the owner, on 2026-12-24, during [#561](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/561), on [unrequested transfers](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/561#issuecomment-8025829074) and on [the free Rally](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/561#issuecomment-8027619819). Recheck it if a designer rules on unrequested transfers or on refusing Resources.
+
 ### Bribe refuses a piece that holds Cash
 
 **Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." R 4.5.4 lets Bribe remove any cube, or remove or flip any Guerrilla, in its space.
@@ -492,7 +505,7 @@ Early Bribe survives at every examined played position that holds both costs. No
 
 ## Adopted by an implementing agent, without a ticket or owner ruling
 
-The agents implementing #346 and #347 adopted these two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
+The agents implementing #346 and #347 adopted the first two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
 
 ### The Operation + Special Activity box after an Event
 
@@ -533,3 +546,17 @@ It applies to Syndicate's Rally with Profit on card 17 too ([#556](https://githu
 **Decided:** The implementing agent applied the existing reconsideration and payment commitments to this position in [#543](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/543). The owner supplied the two forum discussions. The strength-zero result is the agent’s reading of §3.3.3.
 
 [#544](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/544) uses the same commitment for Directorio. A prepayment return must leave one legal Attack space. One Resource is reserved after a return commits the Operation. After payment, a voluntary return can leave no Directorio Guerrilla. Ambush then has no qualifying Underground Guerrilla and the ordinary roll uses the resulting strength.
+
+### The Event's executor removes no pieces during the free Rally it granted
+
+**Rules:** R 1.4.1: "A player Faction while executing an Operation, Special Activity, or Event may remove its own pieces (including Casinos) to Available Forces." While another faction makes the free Rally of *Alberto Bayo*'s unshaded text, the faction that executes the Event is still executing it ([Who opens a Resource transfer](#who-opens-a-resource-transfer), R 5.5). R 1.4.5 adds: "The Syndicate may voluntarily remove or close Casinos (1.4.1)."
+
+**Policy:** during that Rally only the faction making it may remove its own pieces. The Event's executor may remove its own, and Syndicate as executor may also close its own Casinos in place, until it names the Rally's beneficiary. The rules allow both during the Rally too; this restriction is the build's own.
+
+**Narrowing and scope (`EVID-9`):** it bars a removal by Directorio, Government or Syndicate, and Syndicate's closing of a Casino, while 26July Rallies on card 17. What is lost is the chance to do so after seeing part of the Rally. Neither could change what the Rally may do: only Support, non-Casino Bases and the Rallying faction's own pieces limit it (R 1.4.2, 3.3.1), and no Event executor has such a Base on this card. Directorio's own free Rally cannot arise on this card, where it never has a Base.
+
+Rechecked for each executor:
+- **Directorio:** `card_17_worked::during_the_free_rally_only_its_beneficiary_removes_pieces` plays one position of its Event.
+- **Government and Syndicate:** `card_17_whole::every_choice_family_is_played_through_or_is_unreachable_for_its_reason` fails if one of its plays is offered a removal of cubes or a Casino, or the closing of a Casino, during the Rally. With the restriction lifted on purpose, it failed for both executors and for the closing. It would not notice a removal of Guerrillas, but neither has one on the map when it executes this Event. Positions that its plays do not reach are not examined.
+
+**Decided:** the agent implementing [#561](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/561) adopted it on 2026-12-24, on finding that the build already played so. No ticket specifies it, and no owner ruling on it is recorded.
