@@ -48,6 +48,7 @@ mod card_17_directorio_attack;
 mod card_17_directorio_rally;
 mod card_17_garrison;
 mod card_17_infiltrate;
+mod card_17_legal;
 mod card_17_march;
 mod card_17_muscle;
 mod card_17_passes;

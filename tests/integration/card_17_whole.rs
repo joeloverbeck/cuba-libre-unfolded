@@ -22,6 +22,7 @@
 //! match that settled card 17 and opened card 18.
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
+    card_17_legal::{Compared, compare},
     explore::parallel,
     random_play::{Match, Picks, pick_by_kind, play_on},
     routes::Route,
@@ -788,24 +789,30 @@ type Wait = (&'static str, &'static str);
 
 /// What a faction has done in its action so far, read from the decisions alone.
 #[derive(Clone, Debug)]
-struct Turn {
-    actor: Faction,
+pub(super) struct Turn {
+    pub(super) actor: Faction,
     role: Role,
     /// "Rally", "Limited March", "Event, unshaded".
-    name: String,
+    pub(super) name: String,
     /// The Special Activity committed, and how many spaces were paid for before it.
-    activity: Option<(&'static str, usize)>,
-    paid: usize,
+    pub(super) activity: Option<(&'static str, usize)>,
+    pub(super) paid: usize,
+    /// The spaces its Operation, or the free Rally, has selected.
+    pub(super) selected: BTreeSet<String>,
+    /// Train's Base or Civic Action is under way, so no space may follow (R 3.2.1).
+    pub(super) followed_up: bool,
     /// 26July makes the unshaded text's free Rally, in this many spaces so far.
-    free_rally: Option<usize>,
+    pub(super) free_rally: Option<usize>,
     /// March's selected origin and destination, and its planned groups.
-    origin: String,
-    destination: String,
-    groups: Vec<(String, String)>,
+    pub(super) origin: String,
+    pub(super) destination: String,
+    pub(super) groups: Vec<(String, String)>,
     /// The City or Province Train selected, until its cubes are placed and paid for.
     training: Vec<String>,
+    /// The space it selected last.
+    pub(super) placing: String,
     /// Bribe's selected pieces: whether each is removed, and its group.
-    bribed: Vec<(bool, String)>,
+    pub(super) bribed: Vec<(bool, String)>,
     /// The cells its decisions have played, which count once it is recorded.
     cells: Vec<String>,
 }
@@ -818,11 +825,14 @@ impl Turn {
             name,
             activity: None,
             paid: 0,
+            selected: BTreeSet::new(),
+            followed_up: false,
             free_rally: None,
             origin: String::new(),
             destination: String::new(),
             groups: vec![],
             training: vec![],
+            placing: String::new(),
             bribed: vec![],
             cells: vec![],
         }
@@ -845,21 +855,26 @@ impl Turn {
     }
 }
 
-fn space<'a>(view: &'a Observation, id: &str) -> &'a Space {
+pub(super) fn space<'a>(view: &'a Observation, id: &str) -> &'a Space {
     view.spaces
         .iter()
         .find(|space| space.id == id)
         .unwrap_or_else(|| panic!("{id} is a space"))
 }
 
-fn on_map(view: &Observation, faction: Faction, kind: Kind, state: Option<State>) -> u32 {
+pub(super) fn on_map(
+    view: &Observation,
+    faction: Faction,
+    kind: Kind,
+    state: Option<State>,
+) -> u32 {
     view.spaces
         .iter()
         .map(|space| pieces(space, faction, kind, state))
         .sum()
 }
 
-fn pieces(space: &Space, faction: Faction, kind: Kind, state: Option<State>) -> u32 {
+pub(super) fn pieces(space: &Space, faction: Faction, kind: Kind, state: Option<State>) -> u32 {
     space
         .pieces
         .iter()
@@ -868,7 +883,7 @@ fn pieces(space: &Space, faction: Faction, kind: Kind, state: Option<State>) -> 
         .sum()
 }
 
-fn is_ec(id: &str) -> bool {
+pub(super) fn is_ec(id: &str) -> bool {
     id.starts_with("ec-")
 }
 
@@ -1330,6 +1345,8 @@ struct Reader {
     offered: BTreeSet<Cell>,
     played: BTreeSet<Cell>,
     waits: BTreeSet<Wait>,
+    /// How often each selection was compared with the rules (`card_17_legal`).
+    compared: BTreeMap<String, usize>,
     wrong: Vec<(Rule, String)>,
 }
 
@@ -1338,6 +1355,8 @@ struct Reader {
 enum Rule {
     /// An action the table does not name.
     Named,
+    /// What may be selected is what the rules allow on that board (`card_17_legal`).
+    Legal,
     /// The record is what the decisions executed (R 2.3.4).
     Recorded,
     /// Before settlement there is a choice, and no refusal blames the build.
@@ -1391,6 +1410,7 @@ impl Reader {
             offered: BTreeSet::new(),
             played: BTreeSet::new(),
             waits: BTreeSet::new(),
+            compared: BTreeMap::new(),
             wrong: vec![],
         }
     }
@@ -1420,6 +1440,22 @@ impl Reader {
                         format!("a refusal blames the build: {text}"),
                     );
                 }
+            }
+        }
+        for compared in self.turn.iter().flat_map(|turn| compare(turn, view)) {
+            *self.compared.entry(compared.what.clone()).or_default() += 1;
+            if compared.offered != compared.legal {
+                let Compared {
+                    what,
+                    offered,
+                    legal,
+                } = compared;
+                let extra: Vec<_> = offered.difference(&legal).collect();
+                let missing: Vec<_> = legal.difference(&offered).collect();
+                self.wrong.push((
+                    Rule::Legal,
+                    format!("{what}: offers {extra:?} unlawfully and not the legal {missing:?}"),
+                ));
             }
         }
         for choice in &supported {
@@ -1534,14 +1570,23 @@ impl Reader {
             ["march", "origin", id] => turn.origin = id.into(),
             ["march", "destination", id] => turn.destination = id.into(),
             ["march", "group", ..] => {
-                turn.groups
-                    .push((turn.origin.clone(), turn.destination.clone()));
+                let origin = std::mem::take(&mut turn.origin);
+                let destination = std::mem::take(&mut turn.destination);
+                turn.groups.push((origin, destination));
+            }
+            ["march", "cancel-selection"] => {
+                turn.origin.clear();
+                turn.destination.clear();
             }
             ["march", "undo", n] => {
                 turn.groups.remove(n.parse().unwrap());
             }
             // R 3.3.2: a removal releases the plan (`card_17_march`).
-            ["remove", _, _, ..] => turn.groups.clear(),
+            ["remove", _, _, ..] => {
+                turn.groups.clear();
+                turn.origin.clear();
+                turn.destination.clear();
+            }
             ["rally", "beneficiary", "26july"] => turn.free_rally = Some(0),
             ["rally", "beneficiary", _] => {}
             ["rally", _, _, ..] => {
@@ -1559,6 +1604,22 @@ impl Reader {
                 turn.bribed.remove(at);
             }
             ["bribe", "clear" | "leave"] => turn.bribed.clear(),
+            _ => {}
+        }
+        match *action.split(':').collect::<Vec<_>>().as_slice() {
+            ["paid-rally" | "rally" | "assault" | "construct", id, _, ..]
+            | ["terror" | "attack", id]
+            | ["directorio", "terror", id]
+            | ["train", "select", id] => {
+                turn.selected.insert(id.to_owned());
+                turn.placing = id.to_owned();
+            }
+            ["train", "place", "cancel"] => {
+                turn.selected.remove(&turn.placing);
+            }
+            ["train", "base", "mix", _] | ["train", "civic", "space" | "step", ..] => {
+                turn.followed_up = true;
+            }
             _ => {}
         }
         if !selects {
@@ -2400,6 +2461,42 @@ fn random_play_keeps_what_the_rules_keep() {
         .map(|play| (&play.name, play.match_seed, play.decisions.len()))
         .collect();
     assert_eq!(stuck, [], "plays that did not settle");
+}
+
+/// Wherever a play selects a space, a Special Activity or a Rally's result, the game offers
+/// exactly what `card_17_legal` works from the rules and that board.
+#[test]
+fn every_position_offers_what_the_rules_allow_there() {
+    let mut kinds: BTreeMap<String, (usize, &String)> = BTreeMap::new();
+    let all = CARD.iter().flat_map(|play| &play.reader.wrong);
+    for (_, what) in all.filter(|(rule, _)| *rule == Rule::Legal) {
+        let kind = what.lines().next().unwrap().to_owned();
+        let seen = kinds.entry(kind).or_insert((0, what));
+        seen.0 += 1;
+        if what.len() < seen.1.len() {
+            seen.1 = what;
+        }
+    }
+    let mut compared: BTreeMap<&String, usize> = BTreeMap::new();
+    for (what, n) in CARD.iter().flat_map(|play| &play.reader.compared) {
+        *compared.entry(what).or_default() += n;
+    }
+    // 92 kinds of selection are compared, none only once or twice.
+    assert_eq!(compared.len(), 92, "{compared:#?}");
+    let rare: Vec<_> = compared.iter().filter(|(_, n)| **n < 10).collect();
+    assert_eq!(rare, [], "compared too seldom");
+    let mut kinds: Vec<_> = kinds.into_values().collect();
+    kinds.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    let list: Vec<_> = kinds
+        .iter()
+        .map(|(n, what)| format!("{n} x {what}"))
+        .collect();
+    assert!(
+        list.is_empty(),
+        "{} kinds of difference:\n{}",
+        list.len(),
+        list.join("\n")
+    );
 }
 
 /// R 1.5.1 and 1.8 with the owner's policy of 2026-12-24 (#561): in every position of every
