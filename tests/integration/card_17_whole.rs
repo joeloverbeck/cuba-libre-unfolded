@@ -1567,11 +1567,12 @@ impl Reader {
             ["authorize", amount] => (self.asked, executing, amount),
             _ => return,
         };
-        let amount: u8 = amount.parse().unwrap();
-        let mut worked = before.resources;
+        let amount: i16 = amount.parse().unwrap();
+        // A wrong giver may not have the amount: that is a difference to report, not a panic.
+        let mut worked = before.resources.map(i16::from);
         worked[giver.unwrap().index()] -= amount;
         worked[receiver.unwrap().index()] += amount;
-        if after.resources != worked {
+        if after.resources.map(i16::from) != worked {
             self.fault(
                 Rule::Transfers,
                 format!("{action} leaves {:?}, not {worked:?}", after.resources),
