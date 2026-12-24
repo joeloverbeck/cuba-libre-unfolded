@@ -265,11 +265,37 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 **Decided:** the owner, on 2026-12-23, when approving [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463).
 
+### Bribe refuses a piece that holds Cash
+
+**Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." R 4.5.4 lets Bribe remove any cube, or remove or flip any Guerrilla, in its space.
+
+**Policy:** Bribe may neither remove nor flip a cube or Guerrilla that holds Cash. The row is listed disabled with its reason where every piece of its group in the space holds Cash, and a submission is refused without mutation. A piece beside a holder may still be chosen, and the holder does not count as another piece that [a second pick](#how-many-pieces-bribe-takes) would owe. Letting an owner transfer its Cash as another faction removes the holder (R 4.5.2) is not built; [#509](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/509), the refactor before it, waits for the first spec that needs it.
+
+**Narrowing and scope (`EVID-9`):** Defensive: on card 17 only Syndicate's own Profit puts Cash on the map, and an Operation that takes Profit takes no Bribe (R 4.1). Rechecked by `card_17_bribe::no_cash_is_on_the_map_wherever_bribe_is_offered`, over the explored card-17 graph, and by the rule fixture `bribe::tests::a_piece_that_holds_cash_is_no_target_and_obliges_no_second`. That graph prunes branches other modules cover (transfers, other plans, some Special Activities), so positions only those branches reach are unproven.
+
+**Decided:** specified in the [#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559) Agent Brief, which the owner approved on 2026-12-23.
+
+### How many pieces Bribe takes
+
+**Rules:** R 4.5.4 lets Bribe remove "up to 2" cubes, or remove or flip "up to 2" Guerrillas. R 1.4.1: "Once an enemy Faction is targeted, removal or Activation of pieces to the extent of the executing Faction's ability is required." The rules do not say whether the second limits the first.
+
+**Policy:** one piece is enough, except in two cases. It removes an enemy faction's cube or Guerrilla while that faction has another cube or Guerrilla there; Troops and Police are both cubes. Or it turns an enemy faction's Guerrilla from Underground to Active while that faction has another Underground one there. Syndicate must then choose a second piece, which may be any that Bribe allows, another faction's Guerrilla or its own included. Turning a Guerrilla Underground, and anything done to Syndicate's own, may stop at one. The check has one place, `second_piece_owed` in `src/game/bribe.rs`.
+
+**Evidence.**
+- For it: the text of R 1.4.1, and R 3.1 for Operations: "Once targeted, a Faction's pieces are affected to the maximum extent possible (1.4.1)." Attack in Santiago follows the same reading here ([#543](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/543)).
+- For it on removals only, and secondary: Rally the Troops' [online *Andean Abyss*](https://www.rally-the-troops.com/andean-abyss/rules.js), read 2026-12-23, does not let Bribe or Attack stop at one removal while the targeted faction has another eligible piece. It lets a flip stop at one. It is not an official ruling.
+- Perhaps against it: Volko Ruhnke (designer), 17 Jan 2014, on the Cartels' Bribe in *Andean Abyss*: "Remove 1 or 2 cubes", "Remove 1 or 2 Guerrillas", "Flip 1 or 2 Guerrillas" ([thread](https://boardgamegeek.com/thread/944006/exactly-what-may-be-done-on-a-bribe)). He was not asked about R 1.4.1, which that game's [2012 rules](https://www.gmtgames.com/andeanabyss/AARules-1c.pdf) already contained for removals.
+- Settled by the designers for *Cuba Libre* ([thread](https://boardgamegeek.com/thread/1034449/bribe), Sep 2013), and followed here: no cube together with a Guerrilla, Active may be turned Underground, a protected Base may be removed, and one Guerrilla may be removed and another flipped, Syndicate's own included.
+
+**Narrowing and scope (`EVID-9`):** the policy refuses single picks that R 4.5.4's "up to 2" may allow. Examined: at the prepared opening after three Passes, one cube of Santiago de Cuba, and one of its two 26July Guerrillas removed or Activated; after 26July's shaded Event, one of the two Active ones removed. Each is refused with the reason and commits with a second piece, and turning one of those two Underground commits alone (`card_17_bribe::one_piece_is_refused_where_the_rules_require_two`, `the_worked_positions_hold_in_the_preview_and_after_the_commit`). Single picks of a lone Guerrilla, a Base and Syndicate's own are accepted. Every selection of one or two pieces in one prepared space is compared with an oracle written from this policy (`bribe::tests::every_selection_is_accepted_or_refused_as_the_rules_say`). Not examined: whether players expect the single pick.
+
+**Decided:** proposed at triage and approved by the owner on 2026-12-23 ([#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559)). Recheck it if a designer or developer rules on Bribe or Attack together with R 1.4.1.
+
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The other ten come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
 
-#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels all thirteen as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
+#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
 ### Going back from Terror
 
@@ -448,37 +474,11 @@ Early Bribe survives at every examined played position that holds both costs. No
 
 **Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." Government takes such Cash only by Seizure, a step of Assault's procedure (R 3.2.4); Air Strike (R 4.2.2) has none.
 
-**Policy:** Air Strike may not remove an Active Guerrilla when every Active Guerrilla of that faction in the space holds Cash; the row is listed disabled with its reason and a submission is refused without mutation. A non-holder beside a holder may still be struck. Voluntary Cash transfers on removal remain [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560)'s.
+**Policy:** Air Strike may not remove an Active Guerrilla when every Active Guerrilla of that faction in the space holds Cash; the row is listed disabled with its reason and a submission is refused without mutation. A non-holder beside a holder may still be struck. Letting an owner transfer its Cash as another faction removes the holder (R 4.5.2) is not built; [#509](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/509), the refactor before it, waits for the first spec that needs it.
 
 **Narrowing and scope (`EVID-9`):** Defensive: no Cash was found on the map wherever the explored card-17 graph offers a playable Air Strike. That graph prunes branches other modules cover (transfers, other plans, Transport, Air Strike itself), so positions only those branches reach are unproven. Rechecked by `card_17_air_strike::no_cash_is_on_the_map_wherever_air_strike_is_playable` and `air_strike::tests::a_cash_holding_guerrilla_is_refused_but_a_non_holder_beside_it_is_not`.
 
 **Decided:** specified in the [#554](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554) Agent Brief, and ratified by the owner with the activation terms, which list it ([activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/554#issuecomment-7796224646)); there is no ruling comment of its own.
-
-### Bribe refuses a piece that holds Cash
-
-**Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." R 4.5.4 lets Bribe remove any cube, or remove or flip any Guerrilla, in its space.
-
-**Policy:** Bribe may neither remove nor flip a cube or Guerrilla that holds Cash. The row is listed disabled with its reason where every piece of its group in the space holds Cash, and a submission is refused without mutation. A piece beside a holder may still be chosen, and the holder does not count as another piece that [a second pick](#how-many-pieces-bribe-takes) would owe. Voluntary Cash transfers on removal remain [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560)'s.
-
-**Narrowing and scope (`EVID-9`):** Defensive: on card 17 only Syndicate's own Profit puts Cash on the map, and an Operation that takes Profit takes no Bribe (R 4.1). Rechecked by `card_17_bribe::no_cash_is_on_the_map_wherever_bribe_is_offered`, over the explored card-17 graph, and by the rule fixture `bribe::tests::a_piece_that_holds_cash_is_no_target_and_obliges_no_second`. That graph prunes branches other modules cover (transfers, other plans, some Special Activities), so positions only those branches reach are unproven.
-
-**Decided:** specified in the [#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559) Agent Brief, which the owner approved on 2026-12-23.
-
-### How many pieces Bribe takes
-
-**Rules:** R 4.5.4 lets Bribe remove "up to 2" cubes, or remove or flip "up to 2" Guerrillas. R 1.4.1: "Once an enemy Faction is targeted, removal or Activation of pieces to the extent of the executing Faction's ability is required." The rules do not say whether the second limits the first.
-
-**Policy:** one piece is enough, except in two cases. It removes an enemy faction's cube or Guerrilla while that faction has another cube or Guerrilla there; Troops and Police are both cubes. Or it turns an enemy faction's Guerrilla from Underground to Active while that faction has another Underground one there. Syndicate must then choose a second piece, which may be any that Bribe allows, another faction's Guerrilla or its own included. Turning a Guerrilla Underground, and anything done to Syndicate's own, may stop at one. The check has one place, `second_piece_owed` in `src/game/bribe.rs`.
-
-**Evidence.**
-- For it: the text of R 1.4.1, and R 3.1 for Operations: "Once targeted, a Faction's pieces are affected to the maximum extent possible (1.4.1)." Attack in Santiago follows the same reading here ([#543](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/543)).
-- For it on removals only, and secondary: Rally the Troops' [online *Andean Abyss*](https://www.rally-the-troops.com/andean-abyss/rules.js), read 2026-12-23, does not let Bribe or Attack stop at one removal while the targeted faction has another eligible piece. It lets a flip stop at one. It is not an official ruling.
-- Perhaps against it: Volko Ruhnke (designer), 17 Jan 2014, on the Cartels' Bribe in *Andean Abyss*: "Remove 1 or 2 cubes", "Remove 1 or 2 Guerrillas", "Flip 1 or 2 Guerrillas" ([thread](https://boardgamegeek.com/thread/944006/exactly-what-may-be-done-on-a-bribe)). He was not asked about R 1.4.1, which that game's [2012 rules](https://www.gmtgames.com/andeanabyss/AARules-1c.pdf) already contained for removals.
-- Settled by the designers for *Cuba Libre* ([thread](https://boardgamegeek.com/thread/1034449/bribe), Sep 2013), and followed here: no cube together with a Guerrilla, Active may be turned Underground, a protected Base may be removed, and one Guerrilla may be removed and another flipped, Syndicate's own included.
-
-**Narrowing and scope (`EVID-9`):** the policy refuses single picks that R 4.5.4's "up to 2" may allow. Examined: at the prepared opening after three Passes, one cube of Santiago de Cuba, and one of its two 26July Guerrillas removed or Activated; after 26July's shaded Event, one of the two Active ones removed. Each is refused with the reason and commits with a second piece, and turning one of those two Underground commits alone (`card_17_bribe::one_piece_is_refused_where_the_rules_require_two`, `the_worked_positions_hold_in_the_preview_and_after_the_commit`). Single picks of a lone Guerrilla, a Base and Syndicate's own are accepted. Every selection of one or two pieces in one prepared space is compared with an oracle written from this policy (`bribe::tests::every_selection_is_accepted_or_refused_as_the_rules_say`). Not examined: whether players expect the single pick.
-
-**Decided:** proposed at triage and approved by the owner on 2026-12-23 ([#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559)). Recheck it if a designer or developer rules on Bribe or Attack together with R 1.4.1.
 
 ### Reprisal without a Guerrilla there
 

@@ -37,6 +37,19 @@ deny() {
     fail "want deny of cargo $1, exit $rc" "$2"
   fi
 }
+# deny_nested CMD: refused for a scripts/heavy inside another.
+deny_nested() {
+  total=$((total + 1))
+  run "$(jq -n --arg c "$1" '{tool_input: {command: $c}}')"
+  if ((rc == 0)) && jq -e '
+    .hookSpecificOutput.permissionDecision == "deny" and
+    (.hookSpecificOutput.permissionDecisionReason | startswith("Drop the inner scripts/heavy:"))' \
+    <<<"$out" >/dev/null 2>&1; then
+    pass=$((pass + 1))
+  else
+    fail "want deny of a nested scripts/heavy, exit $rc" "$1"
+  fi
+}
 # allow CMD: exit 0 and no output.
 allow() {
   total=$((total + 1))
@@ -272,6 +285,25 @@ cases() {
   deny build $'echo "$(echo hi # a comment\n)"; cargo build'
   deny build 'x=${x:-"don'"'"'t $(cargo build)"}'
   deny build 'a=(<(cargo build))'
+
+  # A scripts/heavy inside scripts/detached or scripts/heavy (#560).
+  deny_nested 'scripts/detached scripts/heavy cargo test --locked --features tabletop --no-run 2>&1 | tail -4'
+  deny_nested 'scripts/heavy scripts/heavy true'
+  deny_nested './scripts/detached ./scripts/heavy scripts/check'
+  deny_nested 'scripts/detached --follow --setenv=CUBA_TEST_CARDS=/c scripts/heavy scripts/native'
+  deny_nested 'scripts/detached timeout 900 scripts/heavy cargo test'
+  deny_nested 'scripts/heavy env A=1 scripts/heavy cargo test'
+  deny_nested 'cd local/worktrees/x && scripts/detached scripts/heavy scripts/check'
+  allow 'scripts/detached scripts/check'
+  allow 'scripts/detached --follow --setenv=A=b scripts/native --changed-since abc'
+  allow 'scripts/detached --ci 320'
+  allow 'scripts/heavy --stop'
+  allow 'scripts/heavy cat scripts/heavy'
+  allow "scripts/heavy env -S 'cargo test --locked'"
+  allow "scripts/detached env -S 'A=1 cargo build'"
+  deny build "scripts/heavy env -S 'cargo test' && cargo build"
+  allow 'scripts/heavy true && scripts/heavy cargo build'
+  allow 'echo scripts/detached scripts/heavy cargo test'
 
   # Payloads with no command to check.
   payload ''

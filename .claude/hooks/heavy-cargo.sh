@@ -27,8 +27,11 @@
 #   stdbuf, time, command, exec, sudo, xargs, systemd-run and nohup. `command -v` and
 #   `command -V` only ask, and are allowed.
 # - A command whose word is a path ending in `scripts/heavy` or `scripts/detached`
-#   is allowed whole. A `heavy` at another path, such as `/tmp/heavy`, is read
-#   through like a wrapper.
+#   is allowed whole, unless the command it runs is `scripts/heavy` again, read past
+#   its options, assignments and the wrappers above. The inner one asks systemd for the
+#   scope name the outer one holds and runs nothing (#560) or, as another process such
+#   as `timeout`'s child, waits for the lock the outer one holds. A `heavy` at another
+#   path, such as `/tmp/heavy`, is read through like a wrapper.
 # - A command whose word is `cargo` or a path ending in `/cargo` is refused, unless it
 #   has no subcommand, has -V, --version, -h, --help, --list or --explain before any
 #   `--`, or its subcommand is one of these. All but install build nothing: fmt,
@@ -43,8 +46,9 @@
 # and keywords not named above, such as `coproc`; a `$((` that bash would read as a
 # command substitution; a `'$(...)'` in a double-quoted `${...}`, whose quotes bash
 # keeps as text and whose substitution it runs; substitutions in unquoted heredoc
-# bodies (the global quoted-heredoc hook refuses those bodies); and commands other
-# than cargo, such as a bare scripts/check.
+# bodies (the global quoted-heredoc hook refuses those bodies); commands other than
+# cargo, such as a bare scripts/check; and a scripts/heavy inside another in a
+# `bash -c` or `env -S` string.
 #
 # The cases are .claude/hooks/heavy-cargo-cases.sh, which scripts/check runs.
 cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
@@ -295,11 +299,23 @@ function shell(p, m,   w, c) {
   if (c && p <= m) push(words[p])
   return ""
 }
+# "nested" when the words after a scripts/heavy or scripts/detached run scripts/heavy. An
+# `env -S` string there is under the launcher, so what wrapper() queues is dropped.
+function nested(p, m,   w, base, queued) {
+  while (p <= m) {
+    w = words[p]; base = w; sub(/.*\//, "", base)
+    if (w ~ /(^|\/)scripts\/heavy$/) return "nested"
+    if (w ~ /^--(follow|setenv=)/ || w ~ ASSIGN) p++
+    else if (base in wrapper_options) { queued = nq; p = wrapper(base, p + 1, m); nq = queued }
+    else return ""
+  }
+  return ""
+}
 function command(m,   p, w, base) {
   for (p = 1; p <= m && (words[p] in keyword || words[p] ~ ASSIGN); p++);
   while (p <= m) {
     w = words[p]; base = w; sub(/.*\//, "", base)
-    if (w ~ /(^|\/)scripts\/(heavy|detached)$/) return ""
+    if (w ~ /(^|\/)scripts\/(heavy|detached)$/) return nested(p + 1, m)
     if (base == "cargo") return cargo(p + 1, m)
     if (base == "sh" || base == "bash") return shell(p + 1, m)
     if (!(base in wrapper_options)) return ""
@@ -348,6 +364,11 @@ END {
   for (q = 1; q <= nq; q++) { r = scan(queue[q]); if (r != "") { print r; exit } }
 }') || exit 0
 [[ -n $refused ]] || exit 0
-jq -n --arg r "Run Cargo through scripts/heavy from the checkout it is for, for example \`scripts/heavy cargo test --locked --test integration seat_brief::\`. It takes the shared build lock, opens a memory scope and sets the worktree's private target (docs/agents/parallel-work.md, \"Builds\"). Refused: ${refused}." \
+if [[ $refused == nested ]]; then
+  reason="Drop the inner scripts/heavy: scripts/detached already runs its command through scripts/heavy, and one inside another runs nothing: it fails on a scope name in use, or waits for the lock the outer one holds. For example \`scripts/detached cargo test --locked --features tabletop --no-run\` (docs/agents/parallel-work.md, \"Detached local checks\")."
+else
+  reason="Run Cargo through scripts/heavy from the checkout it is for, for example \`scripts/heavy cargo test --locked --test integration seat_brief::\`. It takes the shared build lock, opens a memory scope and sets the worktree's private target (docs/agents/parallel-work.md, \"Builds\"). Refused: ${refused}."
+fi
+jq -n --arg r "$reason" \
   '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 exit 0
