@@ -179,7 +179,13 @@ pub(super) fn legal_menu(faction: Faction, limited: bool, view: &Observation) ->
     let meets_enemy = |s: &Space| {
         all(s, faction, Guerrilla) > 0 && s.pieces.iter().any(|group| group.faction != faction)
     };
-    let constructs = |s: &Space| controls(s, Government) || controls(s, Syndicate);
+    // Or that Government would Control once Syndicate, executing, "may remove its own pieces
+    // (including Casinos)" there (R 1.4.1).
+    let constructs = |s: &Space| {
+        let rebels = strength(s, M26) + strength(s, Directorio);
+        let government = !is_ec(&s.id) && strength(s, Government) > rebels;
+        government || controls(s, Syndicate)
+    };
     let operations = match faction {
         Government => ["Train", "Garrison", "Sweep", "Assault"].map(|name| (name, true)),
         Syndicate => [
@@ -648,14 +654,18 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     }
     // R 4.5.1, before anything is selected in its panel.
     let casinos = |s: &Space| pieces(s, Syndicate, Casino, Some(Open)) > 0;
+    let holds_cash = |s: &Space| {
+        s.pieces
+            .iter()
+            .any(|g| g.count > 0 && !matches!(g.kind, Base | Casino))
+    };
     if lists("profit:") && has("profit:leave") && !lists("profit:unselect:") {
         if lists("profit:place:") {
             add(
                 "Profit places Cash",
                 offered(view, "profit:place:", 1),
                 spaces(view, |s| {
-                    let holder = s.pieces.iter().any(|g| !matches!(g.kind, Base | Casino));
-                    casinos(s) && holder && view.cash_available > 0
+                    casinos(s) && holds_cash(s) && view.cash_available > 0
                 }),
             );
         } else if lists("profit:close:") {
@@ -679,6 +689,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 .any(|by| beside(&by.id, &s.id) && underground(by))
     };
     let mut activities: BTreeMap<&str, (&[&str], BTreeSet<String>)> = BTreeMap::new();
+    // The Special Activities that would leave the Operation no space.
+    let mut closed = BTreeSet::new();
     match (turn.actor, operation) {
         (M26, "Rally" | "March") => {
             // R 4.3.1.
@@ -719,21 +731,67 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             }
         }
         (Syndicate, _) => {
+            // R 4.1 asks for "an Operation in at least 1 space". So before Construct pays for
+            // one, a Special Activity must leave a space that Government or Syndicate Controls
+            // once it has changed their pieces there (Bribe can always turn a Guerrilla over).
+            let leaves_construct = |changes: &dyn Fn(&Space) -> [i32; 2]| {
+                let controlled = |s: &Space| {
+                    let [mut government, m26, directorio, mut syndicate] =
+                        Faction::ALL.map(|f| strength(s, f) as i32);
+                    let [cubes, casinos] = changes(s);
+                    government += cubes;
+                    syndicate += casinos;
+                    let rebels = m26 + directorio;
+                    !is_ec(&s.id) && (government - syndicate).abs() > rebels
+                };
+                operation != "Construct" || turn.paid > 0 || view.spaces.iter().any(controlled)
+            };
             // R 4.5.3: a City takes Police, a Province or Economic Center Troops.
-            let elsewhere = |to: &Space| {
-                let kind = if to.terrain == Terrain::City {
+            let taken = |to: &Space| {
+                if to.terrain == Terrain::City {
                     Police
                 } else {
                     Troops
-                };
-                on_map(view, Government, kind, None) > all(to, Government, kind)
+                }
+            };
+            let elsewhere = |to: &Space| {
+                on_map(view, Government, taken(to), None) > all(to, Government, taken(to))
             };
             let legal = spaces(view, |s| {
                 (is_ec(&s.id) || pieces(s, Syndicate, Casino, Some(Open)) > 0) && elsewhere(s)
             });
+            // One cube, or two, from any other spaces.
+            let moves_and_leaves = |to: &String| {
+                let kind = taken(space(view, to));
+                let others = view.spaces.iter().filter(|s| s.id != *to);
+                let cubes: Vec<&String> = others
+                    .flat_map(|s| (0..all(s, Government, kind).min(2)).map(move |_| &s.id))
+                    .collect();
+                let moves = |first: usize, second: usize| {
+                    let moved = [first, second];
+                    let moved = &moved[..if first == second { 1 } else { 2 }];
+                    let changes = |at: &Space| {
+                        let left = moved.iter().filter(|&&cube| *cubes[cube] == at.id).count();
+                        let came = if at.id == *to { moved.len() } else { 0 };
+                        [came as i32 - left as i32, 0]
+                    };
+                    leaves_construct(&changes)
+                };
+                (0..cubes.len())
+                    .any(|first| (first..cubes.len()).any(|second| moves(first, second)))
+            };
+            if !legal.iter().any(moves_and_leaves) {
+                closed.insert("muscle");
+            }
             activities.insert("muscle", (&["muscle:to:"], legal));
-            // R 4.5.1: closing a Casino needs no piece beside it.
-            activities.insert("profit", (&[], spaces(view, casinos)));
+            // R 4.5.1: placing Cash needs a piece to hold it, and closing a Casino does not. A
+            // closed one gives no Control.
+            let legal = spaces(view, |s| {
+                let places = holds_cash(s) && view.cash_available > 0;
+                let closed = |at: &Space| [0, -i32::from(at.id == s.id)];
+                casinos(s) && (places || leaves_construct(&closed))
+            });
+            activities.insert("profit", (&[], legal));
             // R 4.5.4: 3 Resources.
             let legal = spaces(view, |s| {
                 balance >= 3
@@ -771,6 +829,12 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             _ => balance,
         };
         let affordable = turn.paid > 0 || left >= first_space;
+        // Open whenever it has a legal space, at any one time around the Operation's (R 4.1).
+        let open = turn.activity.is_none()
+            && !limited
+            && affordable
+            && !legal.is_empty()
+            && !closed.contains(name);
         if panel.iter().any(|start| lists(start)) {
             if name == "bribe" && !turn.bribed.is_empty() {
                 continue;
@@ -779,9 +843,6 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             let is_space = |word: &String| view.spaces.iter().any(|s| s.id == *word);
             add(name, found.filter(is_space).collect(), legal);
         } else if top && view.choices.iter().any(|c| c.action() == name) {
-            // The button: open whenever the Special Activity has a legal space, at any one
-            // time around the Operation's spaces (R 4.1).
-            let open = turn.activity.is_none() && !limited && affordable && !legal.is_empty();
             let yes = |open: bool| -> BTreeSet<String> {
                 open.then(|| "open".to_owned()).into_iter().collect()
             };
@@ -790,7 +851,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 .iter()
                 .any(|c| c.supported && c.action() == name);
             add(&format!("{name}'s button"), yes(supported), yes(open));
-        } else if top && turn.activity.is_none() && !limited && affordable && !legal.is_empty() {
+        } else if top && open {
             let open = BTreeSet::from(["open".to_owned()]);
             add(&format!("{name}'s button, unlisted"), BTreeSet::new(), open);
         }
