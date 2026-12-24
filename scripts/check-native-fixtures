@@ -1645,7 +1645,7 @@ SH
   local base_path="$bin:/usr/bin:/bin"
   run_inputs() {
     env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOCFLAGS -u RUSTC -u RUSTUP_TOOLCHAIN \
-      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u GITHUB_EVENT_NAME -u CUBA_CHECK_FULL \
+      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u GITHUB_EVENT_NAME -u GITHUB_BASE_REF -u CUBA_CHECK_FULL \
       PATH="$base_path" "$@" "$fixture/scripts/check" --inputs
   }
 
@@ -1894,7 +1894,7 @@ SH
   local base_path="$bin:/usr/bin:/bin"
   run_check() {
     env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOCFLAGS -u RUSTC -u RUSTUP_TOOLCHAIN \
-      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u GITHUB_EVENT_NAME -u CUBA_CHECK_FULL \
+      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u GITHUB_EVENT_NAME -u GITHUB_BASE_REF -u CUBA_CHECK_FULL \
       PATH="$base_path" FAKE_COVERED_LOG="$log" "$@"
   }
 
@@ -2164,8 +2164,11 @@ SH
   local -a hosted_git=(git -C "$hosted" -c user.name=Checks -c user.email=checks@example.invalid
     -c core.hooksPath=/dev/null -c commit.gpgSign=false)
   printf 'A covered file that no check reads.\n' > "$hosted/figure.txt"
-  "${hosted_git[@]}" add -- figure.txt
-  "${hosted_git[@]}" commit --quiet -m 'A covered file to rename'
+  printf '[submodule "vendored"]\n\tpath = vendored\n\turl = ./vendored\n\tignore = all\n' > "$hosted/.gitmodules"
+  "${hosted_git[@]}" add -- figure.txt .gitmodules
+  "${hosted_git[@]}" update-index --add --cacheinfo "160000,$rev1,vendored"
+  mkdir -- "$hosted/vendored"
+  "${hosted_git[@]}" commit --quiet -m 'A covered file to rename and a submodule that Git is told to ignore'
   base=$("${hosted_git[@]}" rev-parse HEAD)
   pull_request() {
     local head
@@ -2179,7 +2182,8 @@ SH
   }
   hosted_check() {
     : > "$log"
-    run_check env CI=true GITHUB_EVENT_NAME=pull_request "$@" > "$scratch/out" 2> "$scratch/err"
+    run_check env CI=true GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main "$@" \
+      > "$scratch/out" 2> "$scratch/err"
   }
   expect_skip() {
     if [[ -s $log ]] || ! grep -Fq 'check phase: source checks' "$scratch/out" ||
@@ -2217,6 +2221,11 @@ SH
   git clone --quiet -c advice.detachedHead=false --depth 1 -- "file://$hosted" "$scratch/depth-1"
   hosted_check "$scratch/depth-1/scripts/check"
   expect_every_phase 'base not fetched' 'the checkout is not a merge whose two parents were fetched'
+
+  # The workflow does not run when a pull request's target changes, so a pass that skipped
+  # phases against another branch would count for `main`.
+  hosted_check GITHUB_BASE_REF=integration/spec-1 "$hosted/scripts/check"
+  expect_every_phase 'another target branch' 'this pull request targets integration/spec-1, not main'
 
   hosted_check CUBA_CHECK_FULL=1 "$hosted/scripts/check"
   expect_every_phase 'CUBA_CHECK_FULL=1'
@@ -2270,6 +2279,14 @@ SH
   pull_request rename_a_covered_file_to_a_document
   hosted_check "$hosted/scripts/check"
   expect_every_phase 'a covered file renamed to a document' 'this pull request changes figure.txt'
+
+  change_a_submodule_too() {
+    change_documents
+    git update-index --cacheinfo "160000,$rev2,vendored"
+  }
+  pull_request change_a_submodule_too
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'a submodule that Git is told to ignore' 'this pull request changes vendored'
 
   pull_request true
   hosted_check "$hosted/scripts/check"
