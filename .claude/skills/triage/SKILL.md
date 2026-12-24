@@ -89,7 +89,7 @@ Show counts and a one-line summary per item. Let the maintainer pick.
      - **Already implemented**: the change already exists in the codebase. Point to where it lives; do **not** write to `.out-of-scope/` (that KB is for *rejected* requests, not built ones).
      - **Rejected (bug)**: give a polite explanation, then close.
      - **Rejected (enhancement)**: write to `.out-of-scope/`, link to it from a comment, then close ([OUT-OF-SCOPE.md](OUT-OF-SCOPE.md)).
-     - **Deferred (enhancement)**: worth doing under a condition that does not hold yet. Give that return condition in the comment, then close; the comment is the record, so `.out-of-scope/` stays unchanged.
+     - **Deferred (enhancement)**: worth doing under a condition that does not hold yet. Give that return condition in the comment, on a line that starts `**When to reopen:**`, then close. [implement](../implement/SKILL.md#candidate-verification) prints those lines before a delivery. The comment is the record, so `.out-of-scope/` stays unchanged.
    - `needs-triage`: apply the role. Optional comment if there's partial progress.
 
    Once the outcome is applied and any change it led to has merged, suggest a fresh session (`/clear`) for what comes next, be it the brief's implementation or another triage. #559's implementation began with 268,000 tokens of triage in context, and was compacted within three minutes, while it was still reading the code.

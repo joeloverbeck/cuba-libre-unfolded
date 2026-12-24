@@ -14,7 +14,7 @@ Before asking for activation on a ticket that adds or carries state across a reo
 
 Before the work starts, and for every ticket, ask in one batch, with your recommendations: which model and effort the reviewers run on, and each activation term the ticket leaves open (the appetite, a `WORK-3` continuation — see [Checking WORK-3](../../../docs/agents/issue-tracker.md#checking-work-3), who merges and who closes the issue, since [merging never closes one](../../../docs/agents/issue-tracker.md#closing-issues)).
 
-Before the activation comment, read `docs/foundation/03-engineering-and-reuse.md`, run `.claude/skills/implement/scripts/inspect-siblings --private-dir local/handoffs/issue-<N> --rust '<PATTERN>'` (drop `--rust` for non-Rust work; `--rust` searches `*.rs` trees across workspace and single-crate layouts, and `--private-dir` keeps each private sibling's log isolated per issue), record each sibling's inspected revision, location and disposition as foundation 3 requires, and read each other document `CLAUDE.md` pairs with the ticket's area; the comment names each document read.
+Before the activation comment, read `docs/foundation/03-engineering-and-reuse.md`, run `.claude/skills/implement/scripts/inspect-siblings --private-dir local/handoffs/issue-<N> --rust '<PATTERN>'` (drop `--rust` for non-Rust work; `--rust` searches `*.rs` trees across workspace and single-crate layouts, and `--private-dir` keeps each private sibling's log isolated per issue), record each sibling's inspected revision, location and disposition as foundation 3 requires, and read each other document `CLAUDE.md` pairs with the ticket's area; the comment names each document read. Where the ticket's brief already holds that sibling record, link to it: the privacy hook asks the owner about each new line that names a private sibling, and #747's activation comment waited 21 minutes for the answer.
 
 Work starts once the appetite and any `WORK-3` continuation are answered (`OPS-1`, `WORK-3`). The activation comment quotes the owner's answers; a merge or closure the owner did not answer reads "not given", and stays the owner's. [#656's activation](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/656#issuecomment-7808616929) shows the sections in order: recorded owner terms, selected outcome and increment (`WORK-1`), reuse survey, documents read and execution. When the ticket's activation already quotes those answers, post a resumption comment that names its safe return point as met. The comment ends any owner-ordered pause ([parallel-work.md](../../../docs/agents/parallel-work.md#briefs-and-ledgers), "Ledgers"). Ask only what that activation leaves open.
 
@@ -71,6 +71,16 @@ Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-
 - **In the native tests:** `git grep -nF -e "$words" -- tests/native tests/native.rs`, once with a run of each sentence's words that holds no variable, and once with each field in both its forms, `-e '["name"]' -e '"name":'`. Read every hit, and add each regression that asserts one to the wider focused selectors. A test can assert a field's kind alone: #737 searched for a field's old value, `"Selecting"`, and missed `["removal"].is_string()`, which then failed in the complete suite.
 
 #560 searched for "Cash" and "transfer", and review then found passages of `seat.md` and `CHOICE.md` it had made untrue, and a wrong hint whose words an unselected native regression asserts. Searched afterwards on that base, the altered ids, fields and sentence reach six of seven such passages. The seventh, a list of what stays the human's, names none of them, so also reread each list the change adds a case to.
+
+**Deferred issues the change wakes.** Before that commit, print the condition of every deferred issue and read each one, since most name a situation and not a file:
+
+```bash
+gh issue list --state closed --label wontfix --limit 500 --json number,comments --jq '
+  .[] | "#\(.number) " + (.comments[].body | split("\n")[]
+    | select(test("^\\W*(when to reopen|return condition)"; "i")) | .[0:500])'
+```
+
+When the change meets one, record it in the handoff. Once the change has merged, reopen that issue with a comment that names the pull request, and replace its `wontfix` label with `needs-triage`. #749 edited the file that #728's condition names, and only the retro noticed.
 
 For a native ticket, two more reads belong before that commit, since each finding changes the candidate and restarts its check:
 
