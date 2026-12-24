@@ -13,7 +13,7 @@ use super::{
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, save::Session};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use Faction::{Directorio, Government, M26, Syndicate};
@@ -663,6 +663,18 @@ const GRANTS: [(Faction, &[&str], [u8; 4]); 3] = [
     (Syndicate, &SYNDICATE_GRANTS, [9, 1, 6, 15]),
 ];
 
+/// Submits each choice of the position as each faction that does not own it: every one is
+/// refused, with the save unchanged.
+#[track_caller]
+fn refuses_every_other_faction(session: &mut Session, path: &Path) {
+    let view = session.observe();
+    for choice in &view.choices {
+        for faction in Faction::ALL.into_iter().filter(|&f| f != choice.owner) {
+            refused(session, path, faction, view.revision, &choice.id);
+        }
+    }
+}
+
 /// Every choice that is not a Rally choice, by its owner.
 fn side_choices(view: &Observation) -> BTreeSet<(&'static str, String)> {
     let choices = view.choices.iter();
@@ -710,15 +722,12 @@ fn both_executing_factions_open_a_resource_transfer_during_the_free_rally() {
         let start = session.observe();
         assert_eq!(start.resources, balances, "{executor:?}");
         assert_both_may_act(&start, executor);
-        for choice in &start.choices {
-            for faction in Faction::ALL.into_iter().filter(|&f| f != choice.owner) {
-                refused(&mut session, &path, faction, start.revision, &choice.id);
-            }
-        }
+        refuses_every_other_faction(&mut session, &path);
 
         act(&mut session, "executor:transfer");
         let modal = session.observe();
         assert!(modal.choices.iter().all(|c| c.owner == executor));
+        refuses_every_other_faction(&mut session, &path);
         assert_eq!(
             [modal.executing, modal.also_executing],
             [Some(executor), Some(M26)]
@@ -751,6 +760,7 @@ fn both_executing_factions_open_a_resource_transfer_during_the_free_rally() {
             let asked = session.observe();
             assert_eq!(asked.owner, giver);
             assert!(asked.choices.iter().all(|c| c.owner == giver));
+            refuses_every_other_faction(&mut session, &path);
             act(&mut session, &format!("authorize:{amount}"));
             assert_both_may_act(&session.observe(), executor);
         }
@@ -771,6 +781,15 @@ fn both_executing_factions_open_a_resource_transfer_during_the_free_rally() {
         let after = session.observe();
         assert_eq!(after.resources, expected, "{executor:?}");
         assert_both_may_act(&after, executor);
+
+        // What the executor saw before 26July's own transfer is stale after it.
+        let give = format!("give:{}:1", executor.index());
+        play(&mut session, &["transfer", &give]);
+        for action in ["executor:transfer", "executor:remove"] {
+            let stale = format!("{}:{action}", after.revision);
+            refused(&mut session, &path, executor, after.revision, &stale);
+        }
+        assert_both_may_act(&session.observe(), executor);
     }
 }
 
@@ -824,8 +843,7 @@ fn each_executor_removes_its_own_pieces_and_no_others_during_the_free_rally() {
         let mode = session.observe();
         assert_eq!(options(&mode, ""), expected, "{executor:?}");
         assert!(mode.choices.iter().all(|c| c.owner == executor));
-        let first = mode.choices[0].id.clone();
-        refused(&mut session, &path, M26, mode.revision, &first);
+        refuses_every_other_faction(&mut session, &path);
         act(&mut session, "done-removal");
         assert_both_may_act(&session.observe(), executor);
 
@@ -965,7 +983,8 @@ fn nothing_is_offered_twice_when_26july_rallies_in_its_own_event() {
 }
 
 /// A reopened save names who decides. The two factions' open decisions look alike but for
-/// the faction that opened them, so each is reopened, and so is a request set aside.
+/// the faction that opened them, so each is reopened as it opens, and a transfer again once
+/// its request is set aside.
 #[test]
 fn an_open_side_decision_of_either_faction_reopens_as_its_own() {
     for (executor, grant, _) in GRANTS {
@@ -977,7 +996,12 @@ fn an_open_side_decision_of_either_faction_reopens_as_its_own() {
         ] {
             let (_dir, path, mut session) = played(grant);
             act(&mut session, open);
-            let mut steps = vec![session.observe()];
+            let opened = session.observe();
+            assert_eq!(opened.owner, owner, "{executor:?} {open}");
+            assert!(opened.choices.iter().all(|c| c.owner == owner));
+            drop(session);
+            let mut session = Session::open(&path, None).unwrap();
+            assert_eq!(session.observe(), opened, "{executor:?} {open}");
             if open.ends_with("transfer") {
                 let giver = if owner == Syndicate {
                     Government
@@ -985,15 +1009,11 @@ fn an_open_side_decision_of_either_faction_reopens_as_its_own() {
                     Syndicate
                 };
                 play(&mut session, &[&format!("ask:{}:1", giver.index()), "wait"]);
-                steps.push(session.observe());
-                assert_eq!(steps[1].owner, giver);
-            }
-            assert_eq!(steps[0].owner, owner, "{executor:?} {open}");
-            assert!(steps[0].choices.iter().all(|c| c.owner == owner));
-            drop(session);
-            let mut session = Session::open(&path, None).unwrap();
-            assert_eq!(session.observe(), *steps.last().unwrap());
-            if steps.len() == 2 {
+                let waiting = session.observe();
+                assert_eq!(waiting.owner, giver);
+                drop(session);
+                session = Session::open(&path, None).unwrap();
+                assert_eq!(session.observe(), waiting, "{executor:?} {open}");
                 play(&mut session, &["reopen", "decline"]);
             } else {
                 act(&mut session, "done-removal");

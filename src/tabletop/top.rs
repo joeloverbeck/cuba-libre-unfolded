@@ -286,7 +286,7 @@ pub(super) fn content(view: &crate::Observation, item: Item) -> Shown {
             vec![
                 // R 1.8
                 "Each faction's own amount pays for its Operations.",
-                "Transfers go only to or from the faction executing\nan Operation, Special Activity or Event.",
+                "Transfers go only to or from a faction executing\nan Operation, Special Activity or Event.",
             ],
         ),
         Item::Cash => (

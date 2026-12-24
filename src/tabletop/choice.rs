@@ -950,7 +950,7 @@ pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
-    let compact = if view.current_card == 18
+    let tops = if view.current_card == 18
         || view.manifesto.is_some()
         || view.the_twelve.is_some()
         || view.fangio_shaded.is_some()
@@ -960,20 +960,15 @@ pub(super) fn panel_rows<'a>(
         || view.event.as_ref().is_some_and(EventProgress::pending)
         || card_17_compact_rows(view)
     {
-        Some(record_rows_top(view).unwrap_or(fig::ROWS[0]))
+        let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
+        let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
+        std::array::from_fn(|i| first + i as f32 * within_section_pitch)
     } else {
-        None
+        fig::ROWS
     };
-    // Compact rows go on below the authored ones: the free Rally on card 17 can list more
-    // options than they hold (#737).
-    let pitch = fig::ROWS[2] - fig::ROWS[1];
-    let tops = (0..).map_while(move |i| match compact {
-        Some(first) => Some(first + i as f32 * pitch),
-        None => fig::ROWS.get(i).copied(),
-    });
     // The Manifesto has a single Event. Leave the second Event slot empty so
     // the Operations still begin at their authored position.
-    let tops = tops.enumerate().filter_map(|(i, top)| {
+    let tops = tops.into_iter().enumerate().filter_map(|(i, top)| {
         (view.current_card != 19 || view.manifesto.is_some() || i != 2).then_some(top)
     });
     // The pending withdrawal stands on the first row.
@@ -3113,7 +3108,7 @@ pub(super) fn panel_subtitle(
             }
         }
         None if view.march.is_some() => return position,
-        None if let Some(also) = view.also_executing => {
+        None if let Some(also) = view.also_may_act() => {
             let rally = if view.choices.iter().any(|c| c.site.is_some()) {
                 "Click a map space".to_owned()
             } else {
@@ -4347,10 +4342,7 @@ fn strip_hint(
             "{}'s seat decides. You may transfer your own Cash.",
             faction.name()
         )
-    } else if let Some(also) = view
-        .also_executing
-        .filter(|&also| ui.plays(also) && view.removal.is_none() && view.transfer.is_none())
-    {
+    } else if let Some(also) = view.also_may_act().filter(|&also| ui.plays(also)) {
         format!(
             "{}'s seat decides. You may also {}.",
             faction.name(),

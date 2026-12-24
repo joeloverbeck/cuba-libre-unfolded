@@ -865,6 +865,8 @@ pub(super) struct Turn {
     pub(super) free_rally: Option<usize>,
     /// The faction that opened the last removal or Resource transfer.
     pub(super) opener: Option<Faction>,
+    /// The removal or the transfer its decisions have opened and not yet closed.
+    pub(super) side: Option<Side>,
     /// March's selected origin and destination, and its planned groups.
     pub(super) origin: String,
     pub(super) destination: String,
@@ -883,6 +885,13 @@ pub(super) struct Turn {
     cells: Vec<String>,
 }
 
+/// A decision that a faction may open beside its Operation or Event (R 1.4.1, 1.5.1).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Side {
+    Removal,
+    Transfer,
+}
+
 impl Turn {
     fn new(actor: Faction, role: Role, name: String) -> Self {
         Self {
@@ -895,6 +904,7 @@ impl Turn {
             followed_up: false,
             free_rally: None,
             opener: None,
+            side: None,
             origin: String::new(),
             destination: String::new(),
             groups: vec![],
@@ -1748,6 +1758,16 @@ impl Reader {
         };
         if turn.opens(action).is_some() {
             turn.opener = Some(actor);
+            turn.side = Some(if action.ends_with("remove") {
+                Side::Removal
+            } else {
+                Side::Transfer
+            });
+        }
+        // Done closes a removal; a gift, an answer or a withdrawal closes a transfer.
+        let word = action.split(':').next().unwrap();
+        if ["done-removal", "back", "give", "authorize", "decline"].contains(&word) {
+            turn.side = None;
         }
         if action == "back-to-choice" {
             if turn.paid > 0 || turn.activity.is_some() {

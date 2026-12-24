@@ -1368,10 +1368,11 @@ pub struct Observation {
     pub owner: Faction,
     /// 26July's action choice: open, Pass or Terror.
     pub action: ActionChoice,
-    /// The faction executing the current Operation or Event. During the free Rally it
-    /// is the faction directing the Operation granted by Directorio's Event (R 5.1).
+    /// The faction executing the current Operation or Event. During card 17's free Rally two
+    /// may execute (R 3.1.2, 5.5): this is then the one making the Rally, or the Event's
+    /// executor while its own removal or transfer is open, and `also_executing` the other.
     pub executing: Option<Faction>,
-    /// Directorio owns the Event even while another faction directs the free Rally.
+    /// The faction that executes card 17's Event, also while another makes its free Rally.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_executor: Option<Faction>,
     /// The other faction executing at the same time (R 3.1.2, 5.5; #737). While a faction
@@ -1570,6 +1571,18 @@ pub(crate) enum ActiveOperation {
 }
 
 impl Observation {
+    /// The other executing faction, while the authority offers it a removal or a transfer of
+    /// its own beside the decision of `executing` (R 1.4.1, 1.5.1; #737).
+    pub(crate) fn also_may_act(&self) -> Option<Faction> {
+        self.also_executing.filter(|&faction| {
+            self.choices.iter().any(|choice| {
+                let action = choice.action();
+                let opens = actions::opens_transfer(action) || actions::opens_removal(action);
+                choice.supported && choice.owner == faction && opens
+            })
+        })
+    }
+
     /// The Operation currently executing, as published by [`Game::active_operation`].
     #[cfg(feature = "tabletop")]
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
@@ -5690,10 +5703,7 @@ impl Game {
         };
         let mut side_choices = vec![self.transfer_choice(executor), remove_choice];
         if let Some(event_executor) = self.free_rally_executor() {
-            // Two factions execute at once, so each label names whose choice it is.
-            for choice in &mut side_choices {
-                choice.label = format!("{} · {}", executor.name(), choice.label);
-            }
+            side_choices.iter_mut().for_each(Self::label_with_owner);
             side_choices.extend(self.executor_side_choices(event_executor));
         }
         let at = if self.event.is_some() || self.m26_action_ended {
@@ -5750,10 +5760,15 @@ impl Game {
         ]
         .map(|(action, mut choice)| {
             choice.id = format!("{}:{action}", self.revision);
-            choice.label = format!("{} · {}", executor.name(), choice.label);
             choice.owner = executor;
+            Self::label_with_owner(&mut choice);
             choice
         })
+    }
+
+    /// Names the faction whose choice it is, for a list in which two factions have the same one.
+    fn label_with_owner(choice: &mut Choice) {
+        choice.label = format!("{} · {}", choice.owner.name(), choice.label);
     }
 
     fn government_inspection(

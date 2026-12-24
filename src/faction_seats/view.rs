@@ -417,7 +417,7 @@ impl Decision {
                     .to_owned()
             }
             Stands::Open if yours => "You decide: make one of your supported choices.".to_owned(),
-            Stands::Open if seen.also_executing == Some(faction) && !in_side_decision => format!(
+            Stands::Open if seen.also_may_act() == Some(faction) => format!(
                 "{decider} decides its free Rally. You are executing the Event meanwhile, so you may make one of your choices below first, or none: nothing waits for them, and they end with the Rally."
             ),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
@@ -453,7 +453,7 @@ impl Decision {
             && let (Some(executor), Some(_)) = (seen.event_executor, seen.also_executing)
         {
             let rallying = rally.beneficiary.name();
-            note.push_str(&if in_side_decision {
+            note.push_str(&if seen.also_may_act().is_none() {
                 format!(" {rallying}’s free Rally remains open during this decision.")
             } else {
                 format!(

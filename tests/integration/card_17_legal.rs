@@ -30,7 +30,7 @@
 //! origins; which piece Profit puts Cash under, and the Cash transfers offered after it; the
 //! limits of Resource transfers, and removals during an Operation. Other tests assert much of this in positions of
 //! their own.
-use super::card_17_whole::{Turn, is_ec, on_map, pieces, space};
+use super::card_17_whole::{Side, Turn, is_ec, on_map, pieces, space};
 use cuba_libre_unfolded::{
     Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
     TrainPhaseView,
@@ -416,7 +416,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             None => "the Event",
         };
         // R 1.4.1, 1.5.1: each executing faction opens both, once.
-        if selecting {
+        if turn.side.is_none() {
             let opens = ["transfer", "remove"];
             let mut times: BTreeMap<(&str, &str), usize> = BTreeMap::new();
             for choice in view.choices.iter().filter(|c| c.supported) {
@@ -435,9 +435,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     .collect(),
             );
         }
-        if let (Some(_), Some(opener)) = (&view.removal, turn.opener) {
+        if let (Some(Side::Removal), Some(opener)) = (turn.side, turn.opener) {
             let removals = ["remove:", "close-casino:"];
-            let listed = view.choices.iter().map(|c| c.action());
+            let allowed = view.choices.iter().filter(|c| c.supported);
+            let listed = allowed.map(|c| c.action());
             add(
                 &format!("own pieces to return during {during}"),
                 listed
@@ -447,7 +448,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 returns(view, opener),
             );
         }
-        if turn.free_rally.is_some() && top {
+        if turn.free_rally.is_some() && turn.side.is_none() {
             add(
                 "the free Rally",
                 offered_results(view, "rally:"),

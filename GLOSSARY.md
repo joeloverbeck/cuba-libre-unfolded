@@ -121,7 +121,7 @@ The faction currently carrying out an Operation, Special Activity or Event. Pass
 _Avoid_: Active player, current turn (when meaning execution)
 
 **Resource transfer**:
-A voluntary movement of Resources from a giver to a recipient, decided by the giver, permitted only while the giver or the recipient is the executing faction. Movements the rules require, such as Kidnap proceeds, are not Resource transfers.
+A voluntary movement of Resources from a giver to a recipient, decided by the giver, permitted only while the giver or the recipient is an executing faction. Movements the rules require, such as Kidnap proceeds, are not Resource transfers.
 _Avoid_: Donation, gift, payment
 
 **Transfer request**:

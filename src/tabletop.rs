@@ -1762,22 +1762,16 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 )
             }
         }
-        crate::game::actions::DONE_REMOVAL if let Some(executor) = after.also_executing
-            && executor == owner =>
-        {
+        crate::game::actions::DONE_REMOVAL if after.also_may_act() == Some(owner) => {
             format!(
                 "Returned to {}. Piece changes are saved.",
                 free_rally_named(after)
             )
         }
-        crate::game::actions::DONE_REMOVAL
-            if owner == Faction::Syndicate && after.current_card == 17 =>
-        {
-            "Returned to Event. Piece changes are saved.".into()
-        }
-        crate::game::actions::DONE_REMOVAL if owner == Faction::Syndicate => {
-            "Returned to Construct. Piece changes are saved.".into()
-        }
+        crate::game::actions::DONE_REMOVAL if owner == Faction::Syndicate => format!(
+            "Returned to {}. Piece changes are saved.",
+            syndicate_resumes(after)
+        ),
         crate::game::actions::DONE_REMOVAL => {
             "Removal mode closed; removed pieces stay in Available. Saved.".into()
         }
@@ -1938,8 +1932,8 @@ fn free_rally_named(view: &Observation) -> String {
     }
 }
 
-/// What Syndicate's Done returns to while it manages its pieces: its Event on card 17, or
-/// the free Rally it granted, else Construct.
+/// What Syndicate's Done returns to while it manages its pieces: its Event on card 17 or the
+/// free Rally it granted, its own paid Rally, else Construct.
 fn syndicate_resumes(view: &Observation) -> String {
     if view
         .event
@@ -1947,6 +1941,12 @@ fn syndicate_resumes(view: &Observation) -> String {
         .is_some_and(crate::EventProgress::pending)
     {
         free_rally_named(view)
+    } else if view
+        .paid_rally
+        .as_ref()
+        .is_some_and(|rally| rally.faction == Faction::Syndicate && rally.payment_open())
+    {
+        "Rally".into()
     } else {
         "Construct".into()
     }
@@ -2448,6 +2448,42 @@ mod tests {
             says(
                 "transfer",
                 "Resource transfer open: nothing has moved. Saved.",
+            );
+        }
+
+        // Syndicate manages its pieces inside its Event, its own Rally or Construct.
+        for (opening, resumes) in [
+            ("event:unshaded", "the Event"),
+            ("syndicate:rally", "Rally"),
+            ("syndicate:construct", "Construct"),
+        ] {
+            let mut managing = Game::opening_with_seed(5);
+            for action in [
+                "pass",
+                "directorio:pass",
+                "government:pass",
+                opening,
+                "remove",
+            ] {
+                managing.apply(action).unwrap();
+            }
+            assert_eq!(
+                noticed(
+                    &mut managing,
+                    "close-casino:la-habana:open-casino:1",
+                    |_, _| {}
+                ),
+                format!("Closed 1 Casino in La Habana. Choose Done to return to {resumes}. Saved.")
+            );
+            assert_eq!(
+                noticed(&mut managing, "remove:havana:open-casino:1", |_, _| {}),
+                format!(
+                    "Returned 1 Casino to Available Forces. Choose Done to return to {resumes}. Saved."
+                )
+            );
+            assert_eq!(
+                noticed(&mut managing, "done-removal", |_, _| {}),
+                format!("Returned to {resumes}. Piece changes are saved.")
             );
         }
 
