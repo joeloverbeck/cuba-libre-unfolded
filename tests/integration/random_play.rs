@@ -89,16 +89,20 @@ impl Picks {
 
 /// A choice among what the rules offer: first the kind of decision, as `kind` reads it from
 /// the action, so that the many amounts of a transfer do not crowd out the rest, and a kind
-/// in `rarely` more rarely. `None` where nothing is offered.
+/// in `rarely` more rarely. Only choices that `keep` keeps; `None` where there is none.
 pub(super) fn pick_by_kind(
     view: &Observation,
     picks: &mut Picks,
     kind: impl Fn(&str) -> String,
+    keep: impl Fn(&str) -> bool,
     rarely: &[&str],
 ) -> Option<String> {
     let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for choice in view.choices.iter().filter(|choice| choice.supported) {
         let action = choice.action().to_owned();
+        if !keep(&action) {
+            continue;
+        }
         kinds.entry(kind(&action)).or_default().push(action);
     }
     for ending in rarely {
@@ -154,6 +158,7 @@ pub(super) fn walk(seed: u64, most: usize, at: impl FnMut(&Match, &mut Picks)) {
                 played.now(),
                 picks,
                 first_word,
+                |_| true,
                 &["pass", "end-terror", "end-assault", "done-removal"],
             )
         },

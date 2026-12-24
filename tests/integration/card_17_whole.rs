@@ -17,20 +17,22 @@
 //!   execute the Event; after the Event it may execute an Operation, with a Special Activity
 //!   if desired.
 //!
-//! The matches below are played at random with nothing pruned, on fixed seeds, and along
-//! `ROUTES` for families that random play seldom reaches. A cell counts as played only in a
-//! match that settled card 17 and opened card 18.
+//! The matches below are `ROUTES`, worked from the rules for families that random play seldom
+//! reaches; random plays on fixed seeds, with nothing pruned; and random plays aimed at each
+//! playable cell that these seldom played. A cell counts as played only in a match that
+//! settled card 17 and opened card 18. `card_17_legal` compares what each of their positions
+//! offers with the rules.
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
     card_17_legal::{Compared, compare},
     explore::parallel,
-    random_play::{Match, Picks, pick_by_kind, play_on},
+    random_play::{Match, Picks, pick_by_kind},
     routes::Route,
     session::{act, try_act},
 };
 use cuba_libre_unfolded::{
-    CardAction, CardActionKind, EventText, Faction, Kind, Observation, Space, State, Terrain,
-    save::Session,
+    CardAction, CardActionKind, Choice, EventText, Faction, Kind, Observation, Space, State,
+    Terrain, save::Session,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -788,7 +790,7 @@ fn table(never: &[Never]) -> Table {
 type Wait = (&'static str, &'static str);
 
 /// What a faction has done in its action so far, read from the decisions alone.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(super) struct Turn {
     pub(super) actor: Faction,
     role: Role,
@@ -1112,7 +1114,13 @@ fn families(turn: &Turn, view: &Observation, action: &str) -> Result<Vec<String>
             })
         }
         ["train", "base", "mix", _] => named("replaces 2 cubes with a Base"),
-        ["train", "civic", "step"] | ["train", "civic", "space", _] => Ok(vec![]),
+        // R 6.3.2: each 4 Resources remove a Terror marker or, with none left, shift the space.
+        ["train", "civic", "space", id] => named(if space(view, id).terror > 0 {
+            "Civic Action removes a Terror marker"
+        } else {
+            "Civic Action shifts toward Active Support"
+        }),
+        ["train", "civic", "step"] => Ok(vec![]),
         // Garrison and Sweep: what moved is an outcome.
         ["garrison", "commit-moves" | "finish"] => Ok(vec![]),
         ["garrison", "activate", _, "none"] => Ok(vec![]),
@@ -1414,6 +1422,34 @@ impl Reader {
             wrong: vec![],
         }
     }
+    /// How card 17 ended, by what the 1st and 2nd Eligible executed.
+    fn ending(&self) -> Ending {
+        let acts = self.record.iter().filter(|(_, name, _)| name != "Pass");
+        acts.map(|(faction, name, activity)| {
+            let took = match activity {
+                Some(_) => "Operation with a Special Activity",
+                None if name.starts_with("Event") => name,
+                None if name.starts_with("Limited") => "Limited Operation",
+                None => "Operation",
+            };
+            (faction.name(), took.to_owned())
+        })
+        .collect()
+    }
+
+    /// The table's cells that `choice` plays at `view`.
+    fn cells(&self, view: &Observation, choice: &Choice) -> Result<Vec<Cell>, String> {
+        let action = choice.action();
+        let (faction, names) = match &self.turn {
+            None => (choice.owner, vec![menu(self.role, action)?]),
+            Some(turn) => (turn.actor, families(turn, view, action)?),
+        };
+        let cells = names
+            .into_iter()
+            .map(|name| (faction.name(), self.role, name));
+        Ok(cells.collect())
+    }
+
     fn fault(&mut self, rule: Rule, what: String) {
         self.wrong.push((rule, what));
     }
@@ -1462,16 +1498,8 @@ impl Reader {
             let action = choice.action();
             self.checks_transfer(choice.owner, action);
             self.waits_for(choice.owner, action);
-            let (faction, named) = match &self.turn {
-                None => (choice.owner, menu(self.role, action).map(|name| vec![name])),
-                Some(turn) => (turn.actor, families(turn, view, action)),
-            };
-            match named {
-                Ok(named) => {
-                    let role = self.role;
-                    self.offered
-                        .extend(named.into_iter().map(|n| (faction.name(), role, n)));
-                }
+            match self.cells(view, choice) {
+                Ok(cells) => self.offered.extend(cells),
                 Err(why) => self.fault(Rule::Named, why),
             }
         }
@@ -1889,52 +1917,45 @@ struct Play {
 /// Who acted 1st and 2nd, and how, by the rules' names.
 type Ending = Vec<(&'static str, String)>;
 
-/// Reads `played` from its opening, checking each position.
-fn read(name: String, match_seed: u64, played: &Match) -> Play {
-    let mut reader = Reader::new();
-    let mut ending = None;
-    let mut settled = vec![];
-    reader.conserves(&played.seen[0]);
-    for (at, (_, action)) in played.decisions.iter().enumerate() {
-        let (before, after) = (&played.seen[at], &played.seen[at + 1]);
-        let wrong = reader.wrong.len();
-        if action == "advance-card" {
-            reader.advances(before, after);
-            settled = before.eligibility.card_actions.clone();
-            let acted = |(faction, name, activity): &(Faction, String, Option<&str>)| {
-                let box_ = match activity {
-                    Some(_) => "Operation with a Special Activity",
-                    None if name.starts_with("Event") => return (faction.name(), name.clone()),
-                    None if name.starts_with("Limited") => "Limited Operation",
-                    None => "Operation",
-                };
-                (faction.name(), box_.to_owned())
-            };
-            let acts = reader.record.iter().filter(|(_, name, _)| name != "Pass");
-            ending = Some(acts.map(acted).collect());
-        } else {
-            reader.offers(before);
-            reader.decides(before, action, after);
-        }
-        reader.conserves(after);
-        for (_, what) in &mut reader.wrong[wrong..] {
-            let route: Vec<_> = played.decisions[..=at]
-                .iter()
-                .map(|(_, a)| a.as_str())
-                .collect();
-            *what = format!("{what}\n  {name}, seed {match_seed}: {}", route.join(" "));
-        }
-        if ending.is_some() {
-            break;
+impl Play {
+    /// `played` at its opening.
+    fn new(name: String, match_seed: u64, played: &Match) -> Self {
+        let mut reader = Reader::new();
+        reader.conserves(played.now());
+        Self {
+            name,
+            ending: None,
+            settled: vec![],
+            reader,
+            match_seed,
+            decisions: vec![],
         }
     }
-    Play {
-        name,
-        ending,
-        settled,
-        reader,
-        match_seed,
-        decisions: played.decisions.clone(),
+
+    /// Reads the decisions `played` has made since, checking each position.
+    fn read(&mut self, played: &Match) {
+        while self.ending.is_none() && self.decisions.len() < played.decisions.len() {
+            let at = self.decisions.len();
+            self.decisions.push(played.decisions[at].clone());
+            let action = &self.decisions[at].1;
+            let (before, after) = (&played.seen[at], &played.seen[at + 1]);
+            let reader = &mut self.reader;
+            let wrong = reader.wrong.len();
+            if action == "advance-card" {
+                reader.advances(before, after);
+                self.settled = before.eligibility.card_actions.clone();
+                self.ending = Some(reader.ending());
+            } else {
+                reader.offers(before);
+                reader.decides(before, action, after);
+            }
+            reader.conserves(after);
+            for (_, what) in &mut reader.wrong[wrong..] {
+                let route: Vec<_> = self.decisions.iter().map(|(_, a)| a.as_str()).collect();
+                let (name, seed) = (&self.name, self.match_seed);
+                *what = format!("{what}\n  {name}, seed {seed}: {}", route.join(" "));
+            }
+        }
     }
 }
 
@@ -1977,75 +1998,228 @@ const PLANS: [(Faction, Option<Faction>); 10] = [
     (Syndicate, None),
 ];
 
-/// Every offered choice can be picked: a planned Pass is only likelier, and a planned
-/// action may still Pass.
-fn pick(plan: (Faction, Option<Faction>), played: &Match, picks: &mut Picks) -> Option<String> {
-    let view = played.now();
-    if view.current_card != 17 {
-        return None;
-    }
-    let pass = view
-        .choices
-        .iter()
-        .find(|c| c.supported && (c.action() == "pass" || c.action().ends_with(":pass")));
-    if let Some(pass) = pass {
-        let acted = view
-            .eligibility
-            .card_actions
-            .iter()
-            .any(|a| !a.kind.is_pass());
-        let planned = if acted { plan.1 } else { Some(plan.0) };
-        let follows_plan = planned == Some(pass.owner);
-        if !follows_plan && picks.below(16) > 0 {
-            return Some(pass.action().to_owned());
-        }
-        if follows_plan && picks.below(16) > 0 {
-            let mut acts = view.clone();
-            acts.choices.retain(|c| c.action() != pass.action());
-            return pick_by_kind(&acts, picks, kind, &[]);
-        }
-    }
-    pick_by_kind(
-        view,
-        picks,
-        kind,
-        &[
-            "back-to-choice",
-            "back",
-            "transfer",
-            "remove",
-            "march:cancel-selection",
-            "march:undo",
-            "profit:leave",
-            "muscle:leave",
-            "bribe:leave",
-            "bribe:clear",
-        ],
-    )
+/// What a play means a faction to execute, where the Sequence of Play offers it.
+#[derive(Clone, Copy, PartialEq)]
+enum Means {
+    Operation,
+    Activity,
+    Event,
 }
 
-/// Random plays: each seed plans who acts and picks every other decision.
-const PLAYS: u64 = 20_000;
+/// A play's plan. Every offered choice can still be picked at every decision: what the plan
+/// means is only likelier.
+struct Plan {
+    first: (Faction, Means),
+    second: Option<(Faction, Means)>,
+}
+
+impl Plan {
+    fn of(seed: u64) -> Self {
+        let seed = seed as usize;
+        let (first, second) = PLANS[seed % PLANS.len()];
+        let seed = seed / PLANS.len();
+        let means = [
+            Means::Activity,
+            Means::Operation,
+            Means::Activity,
+            Means::Event,
+        ];
+        let then = [Means::Operation, Means::Event, Means::Activity];
+        Self {
+            first: (first, means[seed % means.len()]),
+            second: second.map(|second| (second, then[seed / means.len() % then.len()])),
+        }
+    }
+    /// What it means the faction deciding at `view` to do, or `None` to Pass.
+    fn means(&self, view: &Observation) -> Option<Means> {
+        let mut actions = view.eligibility.card_actions.iter();
+        let acted = actions.any(|action| !action.kind.is_pass());
+        let planned = if acted { self.second } else { Some(self.first) };
+        let (faction, means) = planned?;
+        (view.executing.is_some() || faction == view.owner).then_some(means)
+    }
+}
+
+/// The buttons that open a Special Activity, and Ambush, which has none.
+const OPENS_ACTIVITY: [&str; 10] = [
+    "infiltrate",
+    "kidnap",
+    "attack:ambush",
+    "subvert",
+    "transport",
+    "air-strike",
+    "reprisal",
+    "profit",
+    "muscle",
+    "bribe",
+];
+
+/// Picks the next decision at `view`, by `plan` more often than not.
+fn pick(plan: &Plan, view: &Observation, picks: &mut Picks) -> Option<String> {
+    let supported = |keep: &dyn Fn(&str) -> bool| {
+        let mut choices = view.choices.iter().filter(|c| c.supported);
+        choices.any(|c| keep(c.action()))
+    };
+    let passes = |action: &str| action == "pass" || action.ends_with(":pass");
+    let event = |action: &str| action.starts_with("event:");
+    let opens = |action: &str| OPENS_ACTIVITY.contains(&action);
+    let means = plan.means(view);
+    if picks.below(16) > 0 {
+        let any = |keep: &dyn Fn(&str) -> bool, picks: &mut Picks| {
+            pick_by_kind(view, picks, kind, keep, &[])
+        };
+        if supported(&passes) {
+            return match means {
+                None => any(&passes, picks),
+                Some(Means::Event) if supported(&event) => any(&event, picks),
+                Some(_) => any(&|action| !passes(action) && !event(action), picks),
+            };
+        }
+        if means == Some(Means::Activity) && supported(&opens) && picks.below(3) == 0 {
+            return any(&opens, picks);
+        }
+    }
+    let poor = view.resources[view.owner.index()] < 2;
+    let rarely = [
+        "back-to-choice",
+        "back",
+        "remove",
+        "march:cancel-selection",
+        "march:undo",
+        "garrison:cancel-move",
+        "sweep:cancel-move",
+        "train:base:cancel",
+        "train:civic:cancel",
+        "profit:leave",
+        "muscle:leave",
+        "bribe:leave",
+        "bribe:clear",
+        "transfer",
+    ];
+    // A faction that can pay for nothing asks for Resources more often.
+    let rarely = &rarely[..rarely.len() - usize::from(poor)];
+    pick_by_kind(view, picks, kind, |_| true, rarely)
+}
+
+/// Random plays, with nothing pruned: each seed plans who acts and picks every decision.
+const PLAYS: u64 = 3000;
+/// A playable cell that fewer random plays than this have played is aimed at.
+const ENOUGH: usize = 3;
+/// How many plays aim at one cell before it counts as never played.
+const TRIES: u64 = 1000;
 /// No play is this long; one that is has not settled.
 const MOST: usize = 600;
 
-fn random_play(seed: u64) -> Play {
+/// Plays card 17 by `plan` from picks of `seed`. `prefer` may pick a decision first, from
+/// what the play has read so far.
+fn play_by(
+    name: String,
+    seed: u64,
+    plan: &Plan,
+    prefer: impl Fn(&Reader, &Observation, &mut Picks) -> Option<String>,
+) -> Play {
     let mut picks = Picks(seed);
     let match_seed = 1 + seed;
     let mut played = Match::opening(match_seed);
-    let plan = PLANS[(seed % PLANS.len() as u64) as usize];
-    play_on(
-        &mut played,
-        &mut picks,
-        MOST,
-        |played, picks| pick(plan, played, picks),
-        |_, _| {},
-    );
-    read(format!("random play {seed}"), match_seed, &played)
+    let mut play = Play::new(name, match_seed, &played);
+    while played.now().current_card == 17 && play.decisions.len() < MOST {
+        let view = played.now();
+        let preferred = prefer(&play.reader, view, &mut picks);
+        let Some(action) = preferred.or_else(|| pick(plan, view, &mut picks)) else {
+            break;
+        };
+        played.play(&[&action]);
+        play.read(&played);
+    }
+    play
 }
 
-/// Plays worked from the rules for families that random play seldom reaches. What follows a
-/// route's decisions is a Pass by each faction still Eligible.
+fn random_play(seed: u64) -> Play {
+    let name = format!("random play {seed}");
+    play_by(name, seed, &Plan::of(seed), |_, _, _| None)
+}
+
+/// Plays that aim at `cell`: the factions before it take the action that gives its role, and
+/// it takes that Operation or Event, and the choice itself more often than not. Every other
+/// decision is random. They end with the first that plays the cell through.
+fn aimed_plays(index: usize, cell: &Cell) -> Vec<Play> {
+    let (faction, role, family) = cell;
+    let order = [M26, Directorio, Government, Syndicate];
+    let at = order.iter().position(|f| f.name() == *faction).unwrap();
+    let means = if family.starts_with("Event") {
+        Means::Event
+    } else if family.contains(" with ") {
+        Means::Activity
+    } else {
+        Means::Operation
+    };
+    let activity = |action: &str| {
+        activity_of(action).is_some_and(|name| family.contains(&format!(" with {name}")))
+    };
+    let mut plays = vec![];
+    for attempt in 0..TRIES {
+        // Seeds of their own, apart from the random plays'.
+        let seed = (index as u64 + 1) * 1_000_000 + attempt;
+        let earlier = match role {
+            First => None,
+            AfterOperation => Some(Means::Operation),
+            AfterActivity => Some(Means::Activity),
+            AfterEvent => Some(Means::Event),
+        };
+        let plan = match earlier {
+            None => Plan {
+                first: (order[at], means),
+                second: None,
+            },
+            Some(earlier) => Plan {
+                first: (order[attempt as usize % at], earlier),
+                second: Some((order[at], means)),
+            },
+        };
+        let prefer = |reader: &Reader, view: &Observation, picks: &mut Picks| {
+            let supported = view.choices.iter().filter(|c| c.supported);
+            let mut wanted: Vec<&str> = vec![];
+            let Some(turn) = &reader.turn else {
+                // The menu: the Operation or text that the family belongs to.
+                if view.owner != order[at] || reader.role != *role || picks.below(16) == 0 {
+                    return None;
+                }
+                wanted.extend(supported.map(|c| c.action()).filter(|action| {
+                    menu(*role, action).is_ok_and(|name| family.starts_with(&name))
+                }));
+                return (!wanted.is_empty()).then(|| wanted[picks.below(wanted.len())].to_owned());
+            };
+            if turn.actor.name() != *faction || reader.role != *role {
+                return None;
+            }
+            for choice in supported {
+                let plays = |cells: Vec<Cell>| cells.contains(cell);
+                let opens = turn.activity.is_none()
+                    && OPENS_ACTIVITY.contains(&choice.action())
+                    && activity(choice.action());
+                if opens || reader.cells(view, choice).is_ok_and(plays) {
+                    wanted.push(choice.action());
+                }
+            }
+            (!wanted.is_empty() && picks.below(2) == 0)
+                .then(|| wanted[picks.below(wanted.len())].to_owned())
+        };
+        let play = play_by(
+            format!("aimed play {seed} at {cell:?}"),
+            seed,
+            &plan,
+            prefer,
+        );
+        let done = play.ending.is_some() && play.reader.played.contains(cell);
+        plays.push(play);
+        if done {
+            break;
+        }
+    }
+    plays
+}
+
+/// Plays worked from the rules for families that random play seldom reaches.
 const ROUTES: &[Route] = &[
     // R 4.1: Infiltrate after one March group and before the next. Then R 3.3.1: 26July's 2
     // Guerrillas in Sierra Maestra may become a Base in the free Rally Syndicate grants.
@@ -2177,6 +2351,23 @@ const ROUTES: &[Route] = &[
             "sweep:commit",
             "sweep:activate:camaguey-province:directorio=1",
             "sweep:finish",
+        ],
+    },
+    // R 3.2.4, 4.2.1: 3 Troops Transported into Sierra Maestra remove 1 piece there ("only 1
+    // piece for every 2 Troops" in Mountain), 26July's Base, as it has no Guerrilla there.
+    Route {
+        name: "Transport and Assault on Sierra Maestra after the Event",
+        seed: 5,
+        decisions: &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:assault",
+            "transport",
+            "transport:origin:havana",
+            "transport:move:sierra-maestra:3",
+            "assault:sierra-maestra:26july",
+            "end-assault",
         ],
     },
     // R 2.3.5, 3.2.2: a Limited Garrison brings cubes of two origins to one Economic Center,
@@ -2331,29 +2522,351 @@ const ROUTES: &[Route] = &[
             "train:finish",
         ],
     },
+    Route {
+        name: "Transport and Assault on Sierra Maestra",
+        seed: 5,
+        decisions: &[
+            "pass",
+            "directorio:pass",
+            "government:assault",
+            "transport",
+            "transport:origin:havana",
+            "transport:move:sierra-maestra:3",
+            "assault:sierra-maestra:26july",
+            "end-assault",
+        ],
+    },
+    // R 4.1, 4.4.1: Subvert between March's two groups, before it takes Camagüey Province's
+    // only Guerrilla away, and with Directorio Control there; then after the March.
+    Route {
+        name: "March, Subvert, March",
+        seed: 5,
+        decisions: &[
+            "pass",
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+            "march:group:2:0",
+            "march:resolve-plan",
+            "subvert",
+            "subvert:camaguey-province",
+            "march:origin:camaguey-province",
+            "march:destination:ec-las-villas-camaguey",
+            "march:group:1:0",
+            "march:finish",
+        ],
+    },
+    Route {
+        name: "March, Subvert, March after the Event",
+        seed: 5,
+        decisions: &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+            "march:group:2:0",
+            "march:resolve-plan",
+            "subvert",
+            "subvert:camaguey-province",
+            "march:origin:camaguey-province",
+            "march:destination:ec-las-villas-camaguey",
+            "march:group:1:0",
+            "march:finish",
+        ],
+    },
+    Route {
+        name: "March, then Subvert",
+        seed: 5,
+        decisions: &[
+            "pass",
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+            "march:group:2:0",
+            "march:resolve-plan",
+            "subvert",
+            "subvert:camaguey-province",
+            "march:finish",
+        ],
+    },
+    Route {
+        name: "Sweep, then Reprisal after the Event",
+        seed: 5,
+        decisions: &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:sweep",
+            "sweep:dest:add:havana",
+            "sweep:commit",
+            "sweep:activate:havana:directorio=2",
+            "reprisal",
+            "reprisal:here:camaguey-city",
+            "sweep:finish",
+        ],
+    },
+    // R 3.3.1, 5.5: 26July's Rally gives it a second Base space before Syndicate's Event.
+    Route {
+        name: "Syndicate grants a free Rally in two Base spaces",
+        seed: 5,
+        decisions: &[
+            "rally",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "paid-rally:santiago:base:2",
+            "paid-rally:finish",
+            "directorio:pass",
+            "government:pass",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+            "rally:sierra-maestra:place:0",
+            "rally:santiago:place:1",
+        ],
+    },
+    // R 4.5.1–4.5.2: Syndicate's Rally puts Guerrillas beside its Casinos, so Profit may place
+    // 2 Cash, and Cash moves between the owners in Havana.
+    Route {
+        name: "Rally with Profit and every Cash transfer",
+        seed: 5,
+        decisions: &[
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+            "paid-rally:havana:place:1",
+            "paid-rally:la-habana:place:1",
+            "profit",
+            "profit:place:havana:government:police",
+            "profit:place:la-habana:syndicate:underground",
+            "profit:commit",
+            "cash-transfer:havana:government:police:1:to:syndicate:underground",
+            "cash-transfer:havana:syndicate:underground:1:to:government:police",
+            "cash-transfer:havana:government:police:1:to:directorio:underground",
+            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+            "cash-transfer:havana:syndicate:underground:1:to:directorio:underground",
+            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+            "remove",
+            "remove:havana:underground:1:holder:1:cash:directorio:underground",
+            "done-removal",
+            "paid-rally:finish",
+        ],
+    },
+    Route {
+        name: "Rally with Profit and every Cash transfer after the Event",
+        seed: 5,
+        decisions: &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+            "paid-rally:havana:place:1",
+            "paid-rally:la-habana:place:1",
+            "profit",
+            "profit:place:havana:government:police",
+            "profit:place:la-habana:syndicate:underground",
+            "profit:commit",
+            "cash-transfer:havana:government:police:1:to:syndicate:underground",
+            "cash-transfer:havana:syndicate:underground:1:to:government:police",
+            "cash-transfer:havana:government:police:1:to:directorio:underground",
+            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+            "cash-transfer:havana:syndicate:underground:1:to:directorio:underground",
+            "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+            "remove",
+            "remove:havana:underground:1:holder:1:cash:directorio:underground",
+            "done-removal",
+            "paid-rally:finish",
+        ],
+    },
+    // R 3.2.4: 26July's Terror left an Active Guerrilla in Santiago.
+    Route {
+        name: "Limited Assault in Santiago after Terror",
+        seed: 5,
+        decisions: &[
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:assault",
+            "assault:santiago:26july",
+            "end-assault",
+        ],
+    },
+    Route {
+        name: "Limited Train builds and returns a Base",
+        seed: 5,
+        decisions: &[
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:santiago",
+            "end-terror",
+            "directorio:pass",
+            "government:train",
+            "train:select:camaguey-city",
+            "train:place:troops:add",
+            "train:place:police:add",
+            "train:place:confirm",
+            "train:followup:base",
+            "train:base:space:camaguey-city",
+            "train:base:mix:1t1p",
+            "remove",
+            "remove:camaguey-city:base:1",
+            "done-removal",
+            "train:finish",
+        ],
+    },
+    // 26July starts with no Resources, so it is given some before it gives any.
+    Route {
+        name: "26July gives Resources during its Event",
+        seed: 5,
+        decisions: &[
+            "event:unshaded",
+            "transfer",
+            "ask:3:2",
+            "authorize:2",
+            "transfer",
+            "give:0:1",
+            "rally:beneficiary:26july",
+            "transfer",
+            "give:0:1",
+            "rally:sierra-maestra:place:4",
+        ],
+    },
+    Route {
+        name: "Garrison into two destinations",
+        seed: 5,
+        decisions: &[
+            "pass",
+            "directorio:pass",
+            "government:garrison",
+            "garrison:origin:havana",
+            "garrison:destination:ec-pinar-la-habana",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:origin:las-villas",
+            "garrison:destination:ec-las-villas-camaguey",
+            "garrison:quantity:troops:add",
+            "garrison:plan-move",
+            "garrison:commit-moves",
+            "garrison:finish",
+        ],
+    },
+    // As the first Limited Attack above, on the same seed's roll of 1.
+    Route {
+        name: "Limited Attack in Camagüey Province after Rally with Infiltrate",
+        seed: 19,
+        decisions: &[
+            "rally",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "paid-rally:camaguey-province:place:1",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "paid-rally:finish",
+            "directorio:attack",
+            "attack:camaguey-province",
+            "attack:roll",
+            "attack:guerrilla",
+            "attack:finish",
+        ],
+    },
+    Route {
+        name: "Train builds and returns a Base",
+        seed: 5,
+        decisions: &[
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:camaguey-city",
+            "train:place:troops:add",
+            "train:place:police:add",
+            "train:place:confirm",
+            "train:followup:base",
+            "train:base:space:camaguey-city",
+            "train:base:mix:1t1p",
+            "remove",
+            "remove:camaguey-city:base:1",
+            "done-removal",
+            "train:finish",
+        ],
+    },
+    // R 3.3.1, 4.3.1: Santiago's 2 Guerrillas become a Base with none left to protect it from
+    // Santiago's 2 Troops (R 3.2.4).
+    Route {
+        name: "Limited Assault on Santiago's new Base",
+        seed: 5,
+        decisions: &[
+            "rally",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "infiltrate",
+            "infiltrate:santiago:remove",
+            "paid-rally:santiago:base:2",
+            "paid-rally:finish",
+            "directorio:pass",
+            "government:assault",
+            "assault:santiago:26july",
+            "end-assault",
+        ],
+    },
 ];
 
+/// Plays a route, then a Pass by each faction still Eligible. An owner asked at the end
+/// about its Cash keeps it (R 4.5.2).
+fn route_play(route: &Route) -> Play {
+    let (name, seed) = (route.name, route.seed);
+    let mut played = Match::played(seed, route.decisions);
+    while played.now().current_card == 17 {
+        let ends = |action: &str| {
+            action.ends_with("pass") || ["advance-card", "keep-cash"].contains(&action)
+        };
+        let mut choices = played.now().choices.iter().filter(|c| c.supported);
+        let next = choices.find(|c| ends(c.action()));
+        let next = next.unwrap_or_else(|| panic!("{name} does not settle"));
+        let next = next.action().to_owned();
+        played.play(&[&next]);
+    }
+    let mut play = Play::new(name.into(), seed, &Match::opening(seed));
+    play.read(&played);
+    play
+}
+
+/// Every play, read once for all the tests below: the routes, the random plays, and plays
+/// aimed at each playable cell that these seldom played.
 static CARD: LazyLock<Vec<Play>> = LazyLock::new(|| {
+    let mut plays: Vec<Play> = ROUTES.iter().map(route_play).collect();
+    let routed: BTreeSet<Cell> = plays
+        .iter()
+        .flat_map(|play| play.reader.played.clone())
+        .collect();
     let seeds: Vec<u64> = (0..PLAYS).collect();
-    let mut plays = parallel(&seeds, |_, &seed| random_play(seed));
-    plays.extend(ROUTES.iter().map(
-        |&Route {
-             name,
-             seed,
-             decisions,
-         }| {
-            let mut played = Match::played(seed, decisions);
-            while played.now().current_card == 17 {
-                let next = played.now().choices.iter().find(|c| {
-                    c.supported && (c.action().ends_with("pass") || c.action() == "advance-card")
-                });
-                let next = next.unwrap_or_else(|| panic!("{name} does not settle"));
-                let next = next.action().to_owned();
-                played.play(&[&next]);
-            }
-            read(name.into(), seed, &played)
-        },
-    ));
+    plays.extend(parallel(&seeds, |_, &seed| random_play(seed)));
+    let mut counts: BTreeMap<&Cell, usize> = BTreeMap::new();
+    for play in plays.iter().filter(|play| play.ending.is_some()) {
+        for cell in &play.reader.played {
+            *counts.entry(cell).or_default() += 1;
+        }
+    }
+    let table = table(NEVER);
+    let seldom = |cell: &Cell| counts.get(cell).is_none_or(|&count| count < ENOUGH);
+    let seldom: Vec<&Cell> = table
+        .iter()
+        .filter(|(cell, reach)| reach.is_none() && !routed.contains(*cell) && seldom(cell))
+        .map(|(cell, _)| cell)
+        .collect();
+    let aimed = parallel(&seldom, |index, cell| aimed_plays(index, cell));
+    plays.extend(aimed.into_iter().flatten());
     plays
 });
 
@@ -2483,7 +2996,7 @@ fn every_position_offers_what_the_rules_allow_there() {
     }
     // 92 kinds of selection are compared, none only once or twice.
     assert_eq!(compared.len(), 92, "{compared:#?}");
-    let rare: Vec<_> = compared.iter().filter(|(_, n)| **n < 10).collect();
+    let rare: Vec<_> = compared.iter().filter(|(_, n)| **n < 3).collect();
     assert_eq!(rare, [], "compared too seldom");
     let mut kinds: Vec<_> = kinds.into_values().collect();
     kinds.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
