@@ -10,8 +10,11 @@
 //!
 //! is covered by `scripts/check --inputs`. Non-literal `include_*!` and non-literal
 //! `CARGO_MANIFEST_DIR` `concat!` calls fail as opaque. Dynamic runtime expressions
-//! (such as `format!`, `std::env::var`, or variable `.join(expr)`) stay outside static
-//! token scanning and are caught by unconditional hosted `Rust checks`.
+//! (such as `format!`, `std::env::var`, or variable `.join(expr)`) and literal paths with
+//! no such anchor (such as `fs::read("art/…")`) stay outside static token scanning. If a
+//! test reads an excluded file in one of those ways, an edit that breaks it fails the next
+//! complete run of every phase. When the pull request's hosted run skipped the covered
+//! phases, that run comes on `main` after the merge (#747).
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::collections::BTreeMap;

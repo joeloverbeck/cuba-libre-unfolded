@@ -1645,7 +1645,7 @@ SH
   local base_path="$bin:/usr/bin:/bin"
   run_inputs() {
     env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOCFLAGS -u RUSTC -u RUSTUP_TOOLCHAIN \
-      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u CUBA_CHECK_FULL \
+      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u GITHUB_EVENT_NAME -u GITHUB_BASE_REF -u CUBA_CHECK_FULL \
       PATH="$base_path" "$@" "$fixture/scripts/check" --inputs
   }
 
@@ -1861,7 +1861,7 @@ SH
 )
 
 check_check_reuse() (
-  local scratch fixture bin log rev1 rev2 hash1 hash2 receipt pass_dir wt
+  local scratch fixture bin log rev1 rev2 hash1 hash2 receipt pass_dir wt hosted base
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
   fixture=$scratch/checkout
@@ -1894,7 +1894,7 @@ SH
   local base_path="$bin:/usr/bin:/bin"
   run_check() {
     env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u RUSTDOCFLAGS -u RUSTC -u RUSTUP_TOOLCHAIN \
-      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u CUBA_CHECK_FULL \
+      -u CARGO_PROFILE_DEV_DEBUG -u CARGO_BUILD_JOBS -u CI -u GITHUB_EVENT_NAME -u GITHUB_BASE_REF -u CUBA_CHECK_FULL \
       PATH="$base_path" FAKE_COVERED_LOG="$log" "$@"
   }
 
@@ -2156,6 +2156,141 @@ SH
   : > "$log"
   run_check "$fixture/scripts/check" > "$scratch/out" 2> "$scratch/err"
   [[ -s $log ]] || { echo 'check reuse fixture: figcraft-cli addition reused pass' >&2; return 1; }
+
+  # 10. A hosted `pull_request` run checks out the merge of the pull request into its base
+  # (#747). `pull_request` makes such a merge of one commit, whose change is the given function.
+  hosted=$scratch/hosted
+  git clone --quiet -- "$fixture" "$hosted"
+  local -a hosted_git=(git -C "$hosted" -c user.name=Checks -c user.email=checks@example.invalid
+    -c core.hooksPath=/dev/null -c commit.gpgSign=false)
+  printf 'A covered file that no check reads.\n' > "$hosted/figure.txt"
+  printf '[submodule "vendored"]\n\tpath = vendored\n\turl = ./vendored\n\tignore = all\n' > "$hosted/.gitmodules"
+  "${hosted_git[@]}" add -- figure.txt .gitmodules
+  "${hosted_git[@]}" update-index --add --cacheinfo "160000,$rev1,vendored"
+  mkdir -- "$hosted/vendored"
+  "${hosted_git[@]}" commit --quiet -m 'A covered file to rename and a submodule that Git is told to ignore'
+  base=$("${hosted_git[@]}" rev-parse HEAD)
+  pull_request() {
+    local head
+    "${hosted_git[@]}" checkout --quiet --detach "$base"
+    (cd -- "$hosted" && "$@")
+    "${hosted_git[@]}" add --all
+    "${hosted_git[@]}" commit --quiet --allow-empty -m "$1"
+    head=$("${hosted_git[@]}" rev-parse HEAD)
+    "${hosted_git[@]}" checkout --quiet --detach "$base"
+    "${hosted_git[@]}" merge --quiet --no-ff -m "Merge $head into $base" "$head"
+  }
+  hosted_check() {
+    : > "$log"
+    run_check env CI=true GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main "$@" \
+      > "$scratch/out" 2> "$scratch/err"
+  }
+  expect_skip() {
+    if [[ -s $log ]] || ! grep -Fq 'check phase: source checks' "$scratch/out" ||
+      ! grep -Fq "covered phases skipped: this pull request changes no covered file of its base $base" "$scratch/out"; then
+      echo "check reuse fixture: hosted pull request ran covered phases or named no base: $1" >&2
+      cat "$scratch/out" "$scratch/err" "$log" >&2
+      return 1
+    fi
+  }
+  # The second argument is the reason the log must give, if the case has one.
+  expect_every_phase() {
+    if ! grep -Fxq 'cargo test --locked --features tabletop' "$log" ||
+      ! grep -Fxq 'check-native-fixtures' "$log" ||
+      grep -Fq 'covered phases skipped' "$scratch/out" ||
+      { [[ -n ${2:-} ]] && ! grep -Fxq "every phase runs: $2" "$scratch/out"; }; then
+      echo "check reuse fixture: hosted run skipped a covered phase or gave no reason: $1" >&2
+      cat "$scratch/out" "$scratch/err" "$log" >&2
+      return 1
+    fi
+  }
+  change_documents() {
+    printf 'more\n' >> docs/notes.md
+    printf '# new hook\n' > .claude/hooks/new.sh
+  }
+
+  pull_request change_documents
+  hosted_check "$hosted/scripts/check"
+  expect_skip 'documents only'
+  [[ ! -e $hosted/local ]] || { echo 'check reuse fixture: hosted pull request wrote a receipt' >&2; return 1; }
+
+  # The same merge as the workflow fetches it, and with its base left out of the fetch.
+  git clone --quiet -c advice.detachedHead=false --depth 2 -- "file://$hosted" "$scratch/depth-2"
+  hosted_check "$scratch/depth-2/scripts/check"
+  expect_skip 'documents only, two commits deep'
+  git clone --quiet -c advice.detachedHead=false --depth 1 -- "file://$hosted" "$scratch/depth-1"
+  hosted_check "$scratch/depth-1/scripts/check"
+  expect_every_phase 'base not fetched' 'the checkout is not a merge whose two parents were fetched'
+
+  # The workflow does not run when a pull request's target changes, so a pass that skipped
+  # phases against another branch would count for `main`.
+  hosted_check GITHUB_BASE_REF=integration/spec-1 "$hosted/scripts/check"
+  expect_every_phase 'another target branch' 'this pull request targets integration/spec-1, not main'
+
+  hosted_check CUBA_CHECK_FULL=1 "$hosted/scripts/check"
+  expect_every_phase 'CUBA_CHECK_FULL=1'
+  hosted_check "$hosted/scripts/check" --full
+  expect_every_phase '--full'
+  hosted_check GITHUB_EVENT_NAME=push "$hosted/scripts/check"
+  expect_every_phase 'push of a merge that changes only documents'
+  hosted_check CI= "$hosted/scripts/check"
+  expect_every_phase 'the event name without CI'
+
+  if hosted_check FAKE_SOURCE_FAIL=1 "$hosted/scripts/check"; then
+    echo 'check reuse fixture: hosted pull request passed with a failing source check' >&2
+    return 1
+  fi
+  if [[ -s $log ]] || grep -Fq 'covered phases skipped' "$scratch/out"; then
+    echo 'check reuse fixture: hosted pull request went on after a failing source check' >&2
+    return 1
+  fi
+
+  # A Git that names one document and then fails has not named every changed file.
+  mkdir -- "$scratch/failing-git"
+  cat > "$scratch/failing-git/git" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == diff-tree ]]; then printf 'docs/notes.md\0'; exit 128; fi
+exec /usr/bin/git "$@"
+SH
+  chmod +x -- "$scratch/failing-git/git"
+  hosted_check PATH="$scratch/failing-git:$base_path" "$hosted/scripts/check"
+  expect_every_phase 'Git failed' 'Git could not list what this pull request changes'
+
+  printf 'uncommitted\n' >> "$hosted/figure.txt"
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'changed working tree' 'the working tree differs from the revision'
+  "${hosted_git[@]}" checkout --quiet -- figure.txt
+
+  "${hosted_git[@]}" checkout --quiet --detach "$("${hosted_git[@]}" rev-parse 'HEAD^2')"
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'not a merge' 'the checkout is not a merge whose two parents were fetched'
+
+  change_a_covered_file_too() { change_documents; printf '// more\n' >> src/lib.rs; }
+  pull_request change_a_covered_file_too
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'a covered file among documents' 'this pull request changes src/lib.rs'
+
+  change_the_workflow() { printf '# more\n' >> .github/workflows/check.yml; }
+  pull_request change_the_workflow
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'the workflow' 'this pull request changes .github/workflows/check.yml'
+
+  rename_a_covered_file_to_a_document() { mv -- figure.txt docs/figure.md; }
+  pull_request rename_a_covered_file_to_a_document
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'a covered file renamed to a document' 'this pull request changes figure.txt'
+
+  change_a_submodule_too() {
+    change_documents
+    git update-index --cacheinfo "160000,$rev2,vendored"
+  }
+  pull_request change_a_submodule_too
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'a submodule that Git is told to ignore' 'this pull request changes vendored'
+
+  pull_request true
+  hosted_check "$hosted/scripts/check"
+  expect_every_phase 'nothing changed' 'this pull request changes no file'
 )
 check_fixture_runner() (
   local scratch status=0
@@ -2723,7 +2858,7 @@ fixtures=(
   'check_native_composition|native composition: one row per evidence root, each record counted once by its operation'
   'check_native_compare|native compare: run conditions, differing settings, selector joins and duplicate passes'
   'check_check_inputs|check inputs: excluded paths, covered files, file states, tool versions and env vars'
-  'check_check_reuse|check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts and invalidation'
+  'check_check_reuse|check reuse: recording, excluded-only reuse, worktrees, bypasses, CI, corrupt receipts, invalidation and hosted pull requests'
   'check_fixture_runner|fixture runner: --list, selective dispatch and unknown-name exit 2'
   'check_retro_552_guardrails|retro-552 guardrails: --changed-since HEAD fail-fast, heavy main-checkout refusal, packaged play.sh'
   'check_retro_553_guardrails|retro-553 guardrails: 6G/7G 4-worker shards lowered to 2, detached/shard --follow, faction-qualified glossary terms'
