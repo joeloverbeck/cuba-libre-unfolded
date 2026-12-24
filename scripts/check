@@ -10,10 +10,12 @@ Usage: scripts/check [--inputs | --full | -h | --help]
 
 Runs the repository's checks. Locally (when CI is unset), a clean-covered run
 reuses the covered compile, lint, test, layout-record and native-harness phases
-from an earlier clean pass whose `check inputs` fingerprint matches.
+from an earlier clean pass whose `check inputs` fingerprint matches. A hosted
+pull request run skips them when the pull request changes only files outside
+the check inputs and outside .github/.
 
   --inputs    Print `check inputs: <hash>` and exit (fails if covered files are dirty).
-  --full      Run all phases, bypassing any recorded pass (same as CUBA_CHECK_FULL=1).
+  --full      Run all phases, without either shortcut (same as CUBA_CHECK_FULL=1).
   -h, --help  Show this help text.
 EOF
 }
@@ -477,19 +479,75 @@ read_valid_receipt() {
   return 0
 }
 
+# Exits 0 when the pull request whose merge a hosted run has checked out changes no covered
+# file, and sets `pull_request_base` to its base, the merge's first parent. `main` takes only
+# an up-to-date pull request that passed, so its covered files have passed in the base (#747).
+# Otherwise, or in any doubt, exits 1 and sets `every_phase_reason`. `.github/` counts as
+# covered here: it holds the workflow, which decides what a hosted run does.
+pull_request_keeps_covered_files() {
+  local path fd pid
+  local -a merge=() changed=()
+  every_phase_reason=
+  if ! "$clean_at_start"; then
+    every_phase_reason='the working tree differs from the revision'
+    return 1
+  fi
+  # Prints the merge and its parents. A parent that a shallow clone left out is not named.
+  read -r -a merge < <(git rev-list --no-walk --parents "$revision") || true
+  if ((${#merge[@]} != 3)); then
+    every_phase_reason='the checkout is not a merge whose two parents were fetched'
+    return 1
+  fi
+  pull_request_base=${merge[1]}
+  exec {fd}< <(git diff-tree -r -z --name-only --no-renames "$pull_request_base" "$revision")
+  pid=$!
+  while IFS= read -r -d '' path <&"$fd"; do
+    changed+=("$path")
+  done
+  exec {fd}<&-
+  if ! wait "$pid"; then
+    every_phase_reason='Git could not list what this pull request changes'
+    return 1
+  fi
+  if ((${#changed[@]} == 0)); then
+    every_phase_reason='this pull request changes no file'
+    return 1
+  fi
+  for path in "${changed[@]}"; do
+    if [[ $path == .github/* ]] || ! is_excluded_check_path "$path"; then
+      every_phase_reason="this pull request changes $path"
+      return 1
+    fi
+  done
+}
+
 # A step that grows slower shows in the timings (#187), also when a later one fails.
 timings=
 trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
+
+# Ends a run that has passed the source checks and needs none of the covered phases; the
+# argument stands for their timings.
+finish_without_covered_phases() {
+  echo 'skipped covered phases: fmt, CI watcher, replace, breakage, clippy (4), test build, tests, cuba-dev tests, shared pins, Bevy version, layout record, native discovery and filters, native fixtures, native caller logs'
+  timings=$1
+  print_local_targets_notice
+  exit 0
+}
 
 if [[ -z ${CI:-} ]] && ! "$force_full" && [[ -n $check_inputs_start ]]; then
   if read_valid_receipt "$pass_dir/$check_inputs_start" "$check_inputs_start"; then
     printf 'reused covered phases from: revision %s (recorded %s, checkout %s)\n' \
       "$reused_revision" "$reused_recorded_at" "$reused_checkout"
-    echo 'skipped covered phases: fmt, CI watcher, replace, breakage, clippy (4), test build, tests, cuba-dev tests, shared pins, Bevy version, layout record, native discovery and filters, native fixtures, native caller logs'
-    timings='covered phases reused'
-    print_local_targets_notice
-    exit 0
+    finish_without_covered_phases 'covered phases reused'
   fi
+fi
+
+if [[ -n ${CI:-} && ${GITHUB_EVENT_NAME:-} == pull_request ]] && ! "$force_full"; then
+  if pull_request_keeps_covered_files; then
+    printf 'covered phases skipped: this pull request changes no covered file of its base %s\n' "$pull_request_base"
+    finish_without_covered_phases 'covered phases skipped'
+  fi
+  printf 'every phase runs: %s\n' "$every_phase_reason"
 fi
 
 timed() {
