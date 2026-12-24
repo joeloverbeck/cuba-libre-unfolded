@@ -8,7 +8,7 @@
 //! Casinos. US Alliance Firm: a Government space costs 2 (R 6.3.1).
 use super::{
     card_17_advance::advance_to_pact,
-    session::{act, refused_action},
+    session::{act, refused, refused_action},
 };
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, save::Session};
 use std::{collections::BTreeSet, path::PathBuf};
@@ -440,4 +440,40 @@ fn resources_move_both_ways_during_each_factions_operation() {
         assert!(!offered(&view, unpaid), "{unpaid}");
         refused_action(&mut session, &path, view.owner, view.revision, unpaid);
     }
+}
+
+/// R 1.5.1 lets Resources move while the giver or the receiver "is executing an Operation,
+/// Special Activity, or Event". While 26July makes the free Rally that Directorio's Event
+/// grants it, 26July executes an Operation (R 5.5) and Directorio still executes the Event.
+/// This build lets Directorio open a transfer only until it names 26July, and 26July from
+/// then on (`docs/local-rule-policies.md`, "A faction gives Resources only when asked").
+#[test]
+fn the_free_rally_lets_only_its_beneficiary_open_a_transfer() {
+    let (_dir, path, mut session) = played(&["pass", "event:unshaded"]);
+    let opener = |session: &Session| {
+        let view = session.observe();
+        let mut openers = view.choices.iter().filter(|c| c.action() == "transfer");
+        let opener = openers.next().map(|c| (c.owner, c.supported));
+        assert_eq!(openers.next(), None);
+        opener
+    };
+    assert_eq!(opener(&session), Some((Directorio, true)));
+    act(&mut session, "rally:beneficiary:26july");
+    assert_eq!(opener(&session), Some((M26, true)));
+    let view = session.observe();
+    assert!(view.choices.iter().all(|c| c.owner == M26));
+    let id = format!("{}:transfer", view.revision);
+    refused(&mut session, &path, Directorio, view.revision, &id);
+
+    // 26July may still give to Directorio or ask it: only what Directorio would give to, or
+    // ask of, Government or Syndicate is lost.
+    play(
+        &mut session,
+        &["transfer", "give:2:1", "transfer", "ask:2:2"],
+    );
+    let asked = session.observe();
+    assert_eq!(asked.resources, [6, 0, 6, 15]);
+    assert!(asked.choices.iter().all(|c| c.owner == Directorio));
+    act(&mut session, "authorize:2");
+    assert_eq!(session.observe().resources, [6, 2, 4, 15]);
 }

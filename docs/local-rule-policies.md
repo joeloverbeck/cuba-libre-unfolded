@@ -265,6 +265,20 @@ Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-li
 
 **Decided:** the owner, on 2026-12-23, when approving [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463).
 
+### A faction gives Resources only when asked
+
+**Rules:** R 1.5.1 lets players "voluntarily transfer" Resources "at any time that the giving or receiving Faction is executing an Operation, Special Activity, or Event", and R 1.8 says such a transfer "may only be to or from a Faction executing" one. Neither asks for a request first, and R 8.1.2's play note lets players "transfer (1.5.1) to Non-player Factions normally", which never ask. The rules do not say whether the receiver may refuse.
+
+**Policy:** only the executing faction opens a Resource transfer. It gives its own Resources at once, or asks another faction, which then authorizes any amount from 0 to its limit, whatever amount was asked, or declines. A faction that is not executing cannot give before it is asked. The rules allow that gift; this restriction is the build's own. A faction willing to give can say so at the table, and the executing faction can then ask. What is lost is a gift that the executing faction does not want or does not ask for.
+
+While 26July makes the free Rally that another faction's Event grants it, this build counts only 26July as executing. By the rules the faction that executes the Event may transfer too: R 5.5 calls the free Rally an Operation that "another Faction" makes inside the Event, so both are executing (R 1.5.1). Here that faction opens transfers until it names the Rally's beneficiary, and afterwards only answers 26July. What is lost is a transfer between it and a third faction during the Rally. The owner's decision below did not consider this case.
+
+Rally the Troops' [online *Andean Abyss*](https://www.rally-the-troops.com/andean-abyss/rules.js), another game of the series and not an official ruling, works the same way (read 2026-12-24). No designer's answer on an unasked gift, or on refusing one, was found. BoardGameGeek thread [1565730](https://boardgamegeek.com/thread/1565730/question-about-deal-and-trading-of-resources-betwe), read the same day, confirms only that voluntary Resource transfers are allowed.
+
+**Narrowing and scope (`EVID-9`):** this bars a transfer the rules allow, on every card where this build plays Resource transfers. Rechecked on card 17: in every position of the whole-card check's random plays and worked routes, each choice to give or ask belongs to the faction that the decisions so far have executing, and only the asked giver answers a request (`card_17_whole::only_the_executing_faction_opens_a_resource_transfer`); and Directorio opens a transfer before it grants 26July the free Rally, and only 26July after (`card_17_worked::the_free_rally_lets_only_its_beneficiary_open_a_transfer`). Cards 18 to 22 were not rechecked for this entry.
+
+**Decided:** the owner, on 2026-12-24, during [#561](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/561#issuecomment-8025829074), on unasked gifts. Recheck it if a designer rules on unasked gifts or on refusing Resources.
+
 ### Bribe refuses a piece that holds Cash
 
 **Rules:** R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the Cash marker to another Guerrilla or cube or remove it." R 4.5.4 lets Bribe remove any cube, or remove or flip any Guerrilla, in its space.

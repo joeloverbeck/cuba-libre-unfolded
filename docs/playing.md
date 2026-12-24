@@ -144,6 +144,8 @@ Rolling before Santiago's Terror commits 26July to that Terror ([local policy](l
 
 The Resource transfer step opens the transfer modal ([TRANSFER.md](../art/atlas/TRANSFER.md)). Pick the other faction by its emblem tab, then Give to or Ask from, then the amount: type it, or use 1, 2, Max or the slider. Both balances and the limits update as you go, and an amount beyond a limit is refused with its reason.
 
+Only the executing faction opens a transfer: another faction gives only when asked ([local policy](local-rule-policies.md#a-faction-gives-resources-only-when-asked)).
+
 - **Give** moves Resources from the executing faction on confirmation.
 - **Ask** creates a Transfer request that moves nothing yet. The modal turns to the giver's colours. The giver authorizes any amount from 0 to its limit, declines, or waits.
 - **Wait** closes the modal and keeps the request pending, also across Save · quit; its tab in the top band reopens it.
