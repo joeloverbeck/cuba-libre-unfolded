@@ -1372,7 +1372,8 @@ pub struct Observation {
     /// may execute (R 3.1.2, 5.5): this is then the one making the Rally, or the Event's
     /// executor while its own removal or transfer is open, and `also_executing` the other.
     pub executing: Option<Faction>,
-    /// The faction that executes card 17's Event, also while another makes its free Rally.
+    /// The faction that executes the card's Event. On card 17 that stays so while another
+    /// faction makes the free Rally.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_executor: Option<Faction>,
     /// The other faction executing at the same time (R 3.1.2, 5.5; #737). While a faction

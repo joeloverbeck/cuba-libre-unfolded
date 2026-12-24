@@ -865,7 +865,8 @@ pub(super) struct Turn {
     pub(super) free_rally: Option<usize>,
     /// The faction that opened the last removal or Resource transfer.
     pub(super) opener: Option<Faction>,
-    /// The removal or the transfer its decisions have opened and not yet closed.
+    /// The removal or the transfer the Event's decisions have opened and not yet closed. Only
+    /// the Event's comparisons read it: a paid Rally's withdrawal does not clear it.
     pub(super) side: Option<Side>,
     /// March's selected origin and destination, and its planned groups.
     pub(super) origin: String,
