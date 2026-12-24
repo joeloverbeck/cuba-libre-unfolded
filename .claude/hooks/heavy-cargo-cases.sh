@@ -299,6 +299,9 @@ cases() {
   allow 'scripts/detached --ci 320'
   allow 'scripts/heavy --stop'
   allow 'scripts/heavy cat scripts/heavy'
+  allow "scripts/heavy env -S 'cargo test --locked'"
+  allow "scripts/detached env -S 'A=1 cargo build'"
+  deny build "scripts/heavy env -S 'cargo test' && cargo build"
   allow 'scripts/heavy true && scripts/heavy cargo build'
   allow 'echo scripts/detached scripts/heavy cargo test'
 

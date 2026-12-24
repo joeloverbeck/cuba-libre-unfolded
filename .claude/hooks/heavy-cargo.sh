@@ -46,8 +46,9 @@
 # and keywords not named above, such as `coproc`; a `$((` that bash would read as a
 # command substitution; a `'$(...)'` in a double-quoted `${...}`, whose quotes bash
 # keeps as text and whose substitution it runs; substitutions in unquoted heredoc
-# bodies (the global quoted-heredoc hook refuses those bodies); and commands other
-# than cargo, such as a bare scripts/check.
+# bodies (the global quoted-heredoc hook refuses those bodies); commands other than
+# cargo, such as a bare scripts/check; and a scripts/heavy inside another in a
+# `bash -c` or `env -S` string.
 #
 # The cases are .claude/hooks/heavy-cargo-cases.sh, which scripts/check runs.
 cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
@@ -298,13 +299,14 @@ function shell(p, m,   w, c) {
   if (c && p <= m) push(words[p])
   return ""
 }
-# "nested" when the words after a scripts/heavy or scripts/detached run scripts/heavy.
-function nested(p, m,   w, base) {
+# "nested" when the words after a scripts/heavy or scripts/detached run scripts/heavy. An
+# `env -S` string there is under the launcher, so what wrapper() queues is dropped.
+function nested(p, m,   w, base, queued) {
   while (p <= m) {
     w = words[p]; base = w; sub(/.*\//, "", base)
     if (w ~ /(^|\/)scripts\/heavy$/) return "nested"
     if (w ~ /^--(follow|setenv=)/ || w ~ ASSIGN) p++
-    else if (base in wrapper_options) p = wrapper(base, p + 1, m)
+    else if (base in wrapper_options) { queued = nq; p = wrapper(base, p + 1, m); nq = queued }
     else return ""
   }
   return ""

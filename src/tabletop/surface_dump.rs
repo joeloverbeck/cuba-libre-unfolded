@@ -255,13 +255,14 @@ fn later_cards() -> Vec<(u8, Game)> {
     const CAP: usize = 3000;
     const CARRY: usize = 12;
     let shown = |game: &Game| serde_json::to_string(&game.observe()).unwrap();
+    let plays_on = |view: &Observation| view.choices.iter().any(|c| c.supported);
     let mut first = HashSet::new();
     let mut starts: Vec<Game> = explore::explored()
         .iter()
         .flat_map(|e| e.nodes.iter())
         .filter(|n| {
             let view = n.game.observe();
-            view.current_card == 18 && view.choices.iter().any(|c| c.supported)
+            view.current_card == 18 && plays_on(&view)
         })
         .filter(|n| first.insert(shown(&n.game)))
         .map(|n| n.game.clone())
@@ -304,8 +305,8 @@ fn later_cards() -> Vec<(u8, Game)> {
             .map(|(_, g)| g)
             .collect();
         assert!(
-            !on_this.is_empty(),
-            "the walk reached no state on card {card}"
+            on_this.iter().any(|g| plays_on(&g.observe())),
+            "the walk reached no state with a supported choice on card {card}"
         );
         let stride = (on_this.len() / CARRY).max(1);
         for g in on_this.iter().step_by(stride) {
