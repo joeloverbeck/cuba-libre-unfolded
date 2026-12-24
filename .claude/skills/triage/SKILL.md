@@ -71,11 +71,15 @@ Show counts and a one-line summary per item. Let the maintainer pick.
 
    When the request rests on what the sibling repositories have or need, run this with its terms before you report a finding about them: `.claude/skills/implement/scripts/inspect-siblings --private-dir local/handoffs/issue-<N> --max-matches 5 -- '<PATTERN>'`. It covers every sibling that foundation 3 names, also those the issue leaves out: #51 named four and left out `baseball-highlights-unfolded`, which also has private card faces.
 
-2. **Verify the claim.** Before recommending a state or grilling, check that the claim holds up. For a bug, reproduce it from the reporter's steps. For a PR, confirm the diff does what it claims: check it out, run the relevant tests or commands. Report what happened: confirmed (with code path), failed, or insufficient detail (a strong `needs-info` signal). A confirmed verification makes a much stronger agent brief. Keep the output behind each figure you will publish in `local/verification/triage-<number>/` of the main checkout, where a reviewer can read it.
+2. **Verify the claim.** Before recommending a state or grilling, check that the claim holds up. For a bug, reproduce it from the reporter's steps. For a PR, confirm the diff does what it claims: check it out, run the relevant tests or commands. Report what happened: confirmed (with code path), failed, or insufficient detail (a strong `needs-info` signal). A confirmed verification makes a much stronger agent brief. Keep the output behind each figure you will publish in `local/verification/triage-<number>/` of the main checkout, where a reviewer can read it, until the outcome is applied and any change it leads to has merged.
+
+   **Count the request's own cases.** Give each case that the issue or an earlier triage names its own row, and label the row with what the count tests; mark a case you did not count as not counted. #572's table left out the first case the issue listed and called 134 partly selected cards "nothing selected". The owner decided on that table, and reviewers found both errors after the issue was closed.
 
    **Settle rules doubts first.** When the request or your recommendation rests on a reading of the game's rules, work through [rules-doubts.md](../../../docs/agents/rules-doubts.md) before recommending.
 
 3. **Recommend.** Tell the maintainer your category and state recommendation with reasoning, plus a brief codebase summary relevant to the request (including whether it's already implemented). Recommend the state this triage moves the issue to: `needs-info`, `ready-for-agent`, `ready-for-human` or `wontfix`. `needs-triage` is the outcome only when the maintainer stops before one of these (step 5). When investigation falsifies the request's premise, recommend grilling it into a re-scoped request. Mark each question **rules** or **scope**, and quote under a rules question what the research found for each answer. Wait for direction.
+
+   When you recommend a document change along with the outcome, such as a guide that should name a deferral (#742, #745), open [code-review](../code-review/SKILL.md) before you ask: the question about that change's reviewers also settles their follow-up pass.
 
 4. **Grill (if needed).** If the request needs fleshing out, call the Skill tool twice, for "grilling" and "domain-modeling", and grill it into shape a round of questions at a time, sharpening domain terms and updating `GLOSSARY.md`/ADRs inline as decisions land.
 
@@ -89,6 +93,8 @@ Show counts and a one-line summary per item. Let the maintainer pick.
      - **Rejected (enhancement)**: write to `.out-of-scope/`, link to it from a comment, then close ([OUT-OF-SCOPE.md](OUT-OF-SCOPE.md)).
      - **Deferred (enhancement)**: worth doing under a condition that does not hold yet. Give that return condition in the comment, then close; the comment is the record, so `.out-of-scope/` stays unchanged.
    - `needs-triage`: apply the role. Optional comment if there's partial progress.
+
+   Once the outcome is applied, suggest `/clear` before the next triage. #572, the fourth in its session, began with 265,000 tokens in context, and the session was compacted 23 minutes later.
 
 ## Quick state override
 
