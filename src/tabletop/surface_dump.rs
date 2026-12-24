@@ -247,8 +247,10 @@ fn hurry(mut game: Game, card: u8) -> Option<Game> {
 }
 
 /// Breadth-first states on each card from 18 to 22, at most `CAP` per card, starting from the
-/// explored graph's card-18 states and carrying a spread of each card's states to the next.
-/// Transfers above 1 are skipped. This is #508's probe's walk, unchanged.
+/// explored graph's card-18 states that offer a supported choice and carrying a spread of each
+/// card's states to the next. Transfers above 1 are skipped. This is #508's probe's walk, except
+/// for that condition: many explored card-18 states stop at the card's opening (#545), and a
+/// walk that took the first twelve of them reached no later card (#560's retrospective).
 fn later_cards() -> Vec<(u8, Game)> {
     const CAP: usize = 3000;
     const CARRY: usize = 12;
@@ -257,7 +259,10 @@ fn later_cards() -> Vec<(u8, Game)> {
     let mut starts: Vec<Game> = explore::explored()
         .iter()
         .flat_map(|e| e.nodes.iter())
-        .filter(|n| n.game.observe().current_card == 18)
+        .filter(|n| {
+            let view = n.game.observe();
+            view.current_card == 18 && view.choices.iter().any(|c| c.supported)
+        })
         .filter(|n| first.insert(shown(&n.game)))
         .map(|n| n.game.clone())
         .take(CARRY)
@@ -298,6 +303,10 @@ fn later_cards() -> Vec<(u8, Game)> {
             .filter(|(c, _)| *c == card)
             .map(|(_, g)| g)
             .collect();
+        assert!(
+            !on_this.is_empty(),
+            "the walk reached no state on card {card}"
+        );
         let stride = (on_this.len() / CARRY).max(1);
         for g in on_this.iter().step_by(stride) {
             if starts.len() >= 2 * CARRY {
