@@ -39,6 +39,7 @@ Main checkout: `<absolute path>` (stays on `main`; edit tracked files and switch
 
 - Your ticket's acceptance criteria bound the work. <What this spec leaves unchanged: rules, layout, art, siblings, the shared pin.>
 - Stop and report with evidence and a recommendation when: <the spec's own stop conditions>; or the ticket and the code disagree in a way that changes what the ticket promises.
+- When the work meets a rule that the ticket does not settle, when the build turns out stricter than the rules, or before recording a local policy, work through `docs/agents/rules-doubts.md`, steps 1 to 3. Report what is still a doubt to the orchestrator, who asks the owner.
 - Before adding a dependency or a general mechanism (text measurement, layout, input, persistence, or tooling that reads another repository's files, such as Cargo manifests or pins), inspect the siblings for it as foundation 3, "Before every feature", says. A sibling implementation is a stop.
 - `OPS-4`'s stops apply (`rule OPS-4`). Note your start time.
 - Zero paid calls. You launch no subagents.

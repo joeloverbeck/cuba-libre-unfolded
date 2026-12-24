@@ -425,20 +425,43 @@ BASH
 
   # 2. Contended run: if sccache idled out while waiting on flock, the post-lock refresh
   # restarts it via a transient user service outside run-cuba-heavy-* and without FD 9.
+  # Each step waits for the one before it, as a loaded machine can delay any of them
+  # (#561). A wait that runs out fails the check: past one, the launcher's start before
+  # the lock could spawn the second server, and the refresh would go untested. The
+  # launcher counts its wait in whole seconds and refreshes only after one. The lock
+  # holder outlasts every wait, and ends by itself if this check is killed.
+  await() {
+    local what=$1
+    shift
+    for _ in {1..400}; do
+      "$@" && return 0
+      sleep 0.05
+    done
+    echo "heavy sccache check: gave up waiting for $what" >&2
+    return 1
+  }
+  server_ended() { ! kill -0 "$pid" 2>/dev/null; }
   mkdir -p -- "$fixture/local"
   (
     exec 9>"$fixture/local/heavy.lock"
     flock 9
-    sleep 1.4
+    : > "$scratch/locked"
+    for _ in {1..1200}; do
+      [[ -d $scratch && ! -e $scratch/release ]] || break
+      sleep 0.05
+    done
   ) &
   locker=$!
-  sleep 0.2
+  await 'the lock to be held' test -e "$scratch/locked" || return 1
   run_heavy ./scripts/heavy cargo test > "$scratch/stdout" 2> "$scratch/stderr" &
   waiter=$!
-  sleep 0.3
+  await 'the second command to wait for the lock' \
+    grep -Fqs 'waiting for the shared build lock' "$scratch/stderr" || return 1
   kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
+  await 'the first server to end' server_ended || return 1
   rm -f -- "$uds"
+  sleep 1.1
+  : > "$scratch/release"
   wait "$locker"
   if ! wait "$waiter"; then
     echo 'heavy sccache check: contended cargo test failed' >&2
