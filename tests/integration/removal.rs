@@ -73,7 +73,12 @@ fn removal_mode_removes_nothing_until_a_removal_and_defeats_kidnap_but_not_terro
     let mut game = funded_terror();
     let initial = game.observe();
     choose(&mut game, "remove");
-    assert_eq!(game.observe().removal, Some(Removal::Selecting));
+    assert_eq!(
+        game.observe().removal,
+        Some(Removal::Selecting {
+            faction: Faction::M26
+        })
+    );
     assert_eq!(game.observe().spaces, initial.spaces);
     // Done with nothing removed is no effect and leaves the mode.
     choose(&mut game, "done-removal");
@@ -132,7 +137,12 @@ fn a_stack_returns_several_pieces_in_one_decision_and_the_mode_stays_open() {
     assert_eq!(available(&game, Kind::Guerrilla), 14);
     assert_eq!((view.map_piece_count, view.available_piece_count), (27, 59));
     // Removal mode stays open for more pieces until Done.
-    assert_eq!(view.removal, Some(Removal::Selecting));
+    assert_eq!(
+        view.removal,
+        Some(Removal::Selecting {
+            faction: Faction::M26
+        })
+    );
     assert!(offered(&view, "remove:santiago:underground:1").is_none());
     // Oriente's Guerrilla is now the last one Terror could flip before it has resolved
     // a space, so it stays (local policy, #563).

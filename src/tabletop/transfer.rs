@@ -167,7 +167,8 @@ impl State {
             return;
         }
         let request = transfer.without_wait();
-        if request != Transfer::Selecting && self.request.as_ref() == Some(&request) {
+        if !matches!(request, Transfer::Selecting { .. }) && self.request.as_ref() == Some(&request)
+        {
             self.opened = Some(revision);
             self.focus = None;
             return;
@@ -189,7 +190,7 @@ impl State {
 pub(super) fn shown(transfer: Option<&Transfer>, decides: Faction, ui: &Interface) -> bool {
     ui.plays(decides)
         && match transfer {
-            Some(Transfer::Selecting) => true,
+            Some(Transfer::Selecting { .. }) => true,
             Some(Transfer::Authorizing { waited, .. }) => !waited,
             None => false,
         }
@@ -476,7 +477,7 @@ pub(super) const FIELD: &str = "transfer:field";
 pub(super) fn focusable(view: &Observation, ui: &Interface, dispatch: bool) -> Vec<String> {
     let shown = content(view, &ui.transfer);
     let mut names = vec![];
-    if matches!(view.transfer, Some(Transfer::Selecting)) {
+    if matches!(view.transfer, Some(Transfer::Selecting { .. })) {
         names.extend(counterparts(view).map(tab_name));
         names.extend([
             "transfer:direction:give".into(),
@@ -486,7 +487,7 @@ pub(super) fn focusable(view: &Observation, ui: &Interface, dispatch: bool) -> V
     names.push(FIELD.into());
     names.extend(["transfer:quick:1", "transfer:quick:2", "transfer:quick:max"].map(String::from));
     match &view.transfer {
-        Some(Transfer::Selecting) => {
+        Some(Transfer::Selecting { .. }) => {
             names.push(format!("{}:back", view.revision));
         }
         _ => {
@@ -617,7 +618,7 @@ pub(super) fn keys(
     }
     if keys.just_pressed(KeyCode::Escape) {
         let name = match view.transfer {
-            Some(Transfer::Selecting) => format!("{}:back", view.revision),
+            Some(Transfer::Selecting { .. }) => format!("{}:back", view.revision),
             _ => format!("{}:wait", view.revision),
         };
         activate(&mut play, &mut ui, &view, &name);
@@ -1162,7 +1163,11 @@ pub(super) fn activity(view: &Observation) -> &'static str {
         (21, _) => "Fangio",
         (20, _) => "The Twelve",
         (19, _) => "the Manifesto",
-        (_, Some(crate::EventProgress::Rally(_))) => "the free Rally",
+        (_, Some(crate::EventProgress::Rally(rally)))
+            if view.executing == Some(rally.beneficiary) =>
+        {
+            "the free Rally"
+        }
         (_, Some(_)) => "Alberto Bayo",
         (18, None) => "Assault",
         (_, None) => "Terror",

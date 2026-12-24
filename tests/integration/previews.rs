@@ -191,7 +191,9 @@ fn removing_a_santiago_guerrilla_before_kidnap_previews_kidnap_becoming_unavaila
     choose(&mut game, "remove:santiago:underground:1");
     assert_eq!(
         game.observe().removal,
-        Some(cuba_libre_unfolded::Removal::Selecting)
+        Some(cuba_libre_unfolded::Removal::Selecting {
+            faction: Faction::M26
+        })
     );
 }
 

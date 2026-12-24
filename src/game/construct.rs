@@ -851,7 +851,11 @@ impl Game {
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             _ if Self::is_muscle_action(action) => self.apply_muscle(action)?,
             _ if Self::is_bribe_action(action) => self.apply_bribe(action)?,
-            "remove" => self.removal = Some(Removal::Selecting),
+            "remove" => {
+                self.removal = Some(Removal::Selecting {
+                    faction: Faction::Syndicate,
+                });
+            }
             BACK => self.leave_construct(),
             FINISH => {
                 if let Some(activity) = self.activity_owing_space() {

@@ -868,7 +868,10 @@ fn native_casino_management_compares_pinar_and_keeps_the_payment() {
             after["observation"]["construct_paid"],
             before["observation"]["construct_paid"]
         );
-        assert!(after["observation"]["removal"].is_string());
+        assert_eq!(
+            after["observation"]["removal"],
+            json!({"Selecting":{"faction":"Syndicate"}})
+        );
         assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
         app.capture("pinar-after");
         let after_bytes = app.save_bytes();

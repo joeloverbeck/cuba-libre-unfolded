@@ -1994,6 +1994,7 @@ mod reader {
     /// any later words.
     const UNTOLD: &[(&str, &str)] = &[
         ("air-strike", ""),
+        ("air-strike", "cancel"),
         ("attack", ""),
         ("attack", "finish"),
         ("back", ""),
@@ -2013,6 +2014,8 @@ mod reader {
         ("end-construct", ""),
         ("event", "shaded"),
         ("event", "unshaded"),
+        ("executor", "remove"),
+        ("executor", "transfer"),
         ("give", "*"),
         ("government", "assault"),
         ("government", "garrison"),

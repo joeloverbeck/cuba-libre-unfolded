@@ -61,6 +61,19 @@ pub(crate) mod actions {
     pub(crate) const BACK_TO_CHOICE: &str = "back-to-choice";
     pub(crate) const TRANSFER: &str = "transfer";
     pub(crate) const REMOVE: &str = "remove";
+    /// Card 17's Event executor, while another faction makes the free Rally (#737).
+    pub(crate) const EXECUTOR_TRANSFER: &str = "executor:transfer";
+    pub(crate) const EXECUTOR_REMOVE: &str = "executor:remove";
+
+    /// Whether `action` opens a Resource transfer (R 1.5.1).
+    pub(crate) fn opens_transfer(action: &str) -> bool {
+        matches!(action, TRANSFER | EXECUTOR_TRANSFER)
+    }
+
+    /// Whether `action` opens voluntary removal (R 1.4.1).
+    pub(crate) fn opens_removal(action: &str) -> bool {
+        matches!(action, REMOVE | EXECUTOR_REMOVE)
+    }
     pub(crate) const DONE_REMOVAL: &str = "done-removal";
     pub(crate) const CASH_TRANSFER: &str = "cash-transfer";
 }
@@ -988,11 +1001,12 @@ pub struct Game {
 }
 
 /// Removal mode (#73): open from "Remove own pieces" until Done. Each decision in it
-/// returns a chosen quantity of the executing faction's group to Available (R 1.4.1).
+/// returns a chosen quantity of `faction`'s group to Available (R 1.4.1). It names the
+/// faction because card 17's free Rally has two that may open it (#737).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Removal {
-    Selecting,
+    Selecting { faction: Faction },
 }
 /// A removal choice's group, as its id names it: `remove:<space>:<group>:<quantity>`.
 pub fn removal_group(kind: Kind, state: State) -> &'static str {
@@ -1057,15 +1071,16 @@ impl Kidnap {
         ))
     }
 }
-/// A Resource transfer in progress (R 1.5.1). `Selecting` is the transfer modal open
-/// for 26July's choice of "Give to" or "Ask from"; `Authorizing` is a Transfer request
+/// A Resource transfer in progress (R 1.5.1). `Selecting` is the transfer modal open for
+/// `faction`'s choice of "Give to" or "Ask from"; `Authorizing` is a Transfer request
 /// awaiting its giver, whose `amount` is the amount asked, which prefills the giver's
-/// decision. A request whose giver is 26July is the reserved state: a request another
-/// faction started, which nothing in this task creates.
+/// decision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Transfer {
-    Selecting,
+    Selecting {
+        faction: Faction,
+    },
     Authorizing {
         giver: Faction,
         recipient: Faction,
@@ -1076,6 +1091,14 @@ pub enum Transfer {
     },
 }
 impl Transfer {
+    /// The faction that opened it: a request is always put by its recipient.
+    pub fn opener(&self) -> Faction {
+        match *self {
+            Transfer::Selecting { faction } => faction,
+            Transfer::Authorizing { recipient, .. } => recipient,
+        }
+    }
+
     /// The same transfer, as if Wait had never set its decision aside.
     pub fn without_wait(&self) -> Self {
         match self {
@@ -1090,7 +1113,7 @@ impl Transfer {
                 amount: *amount,
                 waited: false,
             },
-            Transfer::Selecting => Transfer::Selecting,
+            Transfer::Selecting { faction } => Transfer::Selecting { faction: *faction },
         }
     }
 }
@@ -1345,12 +1368,19 @@ pub struct Observation {
     pub owner: Faction,
     /// 26July's action choice: open, Pass or Terror.
     pub action: ActionChoice,
-    /// The faction executing the current Operation or Event. During the free Rally it
-    /// is the faction directing the Operation granted by Directorio's Event (R 5.1).
+    /// The faction executing the current Operation or Event. During card 17's free Rally two
+    /// may execute (R 3.1.2, 5.5): this is then the one making the Rally, or the Event's
+    /// executor while its own removal or transfer is open, and `also_executing` the other.
     pub executing: Option<Faction>,
-    /// Directorio owns the Event even while another faction directs the free Rally.
+    /// The faction that executes the card's Event. On card 17 that stays so while another
+    /// faction makes the free Rally.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_executor: Option<Faction>,
+    /// The other faction executing at the same time (R 3.1.2, 5.5; #737). While a faction
+    /// other than the Event's executor makes card 17's free Rally, `executing` and this name
+    /// the two; the one in `executing` changes when the executor's own removal or transfer
+    /// opens or closes. `None` whenever one faction or none executes.
+    pub also_executing: Option<Faction>,
     pub eligibility: Eligibility,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<EventProgress>,
@@ -1542,6 +1572,18 @@ pub(crate) enum ActiveOperation {
 }
 
 impl Observation {
+    /// The other executing faction, while the authority offers it a removal or a transfer of
+    /// its own beside the decision of `executing` (R 1.4.1, 1.5.1; #737).
+    pub(crate) fn also_may_act(&self) -> Option<Faction> {
+        self.also_executing.filter(|&faction| {
+            self.choices.iter().any(|choice| {
+                let action = choice.action();
+                let opens = actions::opens_transfer(action) || actions::opens_removal(action);
+                choice.supported && choice.owner == faction && opens
+            })
+        })
+    }
+
     /// The Operation currently executing, as published by [`Game::active_operation`].
     #[cfg(feature = "tabletop")]
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
@@ -2454,6 +2496,7 @@ impl Game {
                 ActionChoice::Open
             },
             executing: self.executing(),
+            also_executing: self.also_executing(),
             event_executor: if manifesto.is_some() {
                 Some(manifesto::EXECUTOR)
             } else if current_card == 21 {
@@ -3881,6 +3924,40 @@ impl Game {
         preview.notes = notes.into_vec();
         preview
     }
+    /// The faction whose voluntary removal or Resource transfer is open (R 1.4.1, 1.5.1).
+    fn side_decision(&self) -> Option<Faction> {
+        match (&self.removal, &self.transfer) {
+            (Some(Removal::Selecting { faction }), _) => Some(*faction),
+            (None, transfer) => transfer.as_ref().map(Transfer::opener),
+        }
+    }
+
+    /// The Event's executor, while another faction makes the free Rally it granted on card
+    /// 17. Both are executing (R 3.1.2, 5.5), so each may remove its own pieces and open
+    /// Resource transfers (R 1.4.1, 1.5.1).
+    fn free_rally_executor(&self) -> Option<Faction> {
+        let Some(EventProgress::Rally(rally)) = &self.event else {
+            return None;
+        };
+        self.event_executor
+            .filter(|&executor| self.current_card == 17 && executor != rally.beneficiary)
+    }
+
+    /// The other faction executing while `executing` does, if there are two.
+    pub(crate) fn also_executing(&self) -> Option<Faction> {
+        let executor = self.free_rally_executor()?;
+        let Some(EventProgress::Rally(rally)) = &self.event else {
+            return None;
+        };
+        Some(if self.executing() == Some(executor) {
+            rally.beneficiary
+        } else {
+            executor
+        })
+    }
+
+    /// The faction executing now. During card 17's free Rally that is the one making it, or
+    /// the Event's executor while its own removal or transfer is open (#737).
     pub(crate) fn executing(&self) -> Option<Faction> {
         if self.current_card == 22 {
             if self.construct_is_open() {
@@ -3955,7 +4032,9 @@ impl Game {
             Some(EventProgress::ExecuteShaded | EventProgress::ChooseRallyBeneficiary) => {
                 self.event_executor
             }
-            Some(EventProgress::Rally(rally)) => Some(rally.beneficiary),
+            Some(EventProgress::Rally(rally)) => {
+                Some(self.side_decision().unwrap_or(rally.beneficiary))
+            }
             _ => (self.action == ActionChoice::Terror && !self.m26_action_ended)
                 .then_some(Faction::M26),
         }
@@ -4221,7 +4300,7 @@ impl Game {
             && match self.transfer {
                 None => true,
                 Some(Transfer::Authorizing { giver, .. }) => giver != Faction::M26,
-                Some(Transfer::Selecting) => false,
+                Some(Transfer::Selecting { .. }) => false,
             }
     }
     /// One faction's R 7.2/7.3 victory score and margin, optionally recording its
@@ -4404,7 +4483,7 @@ impl Game {
                 self.eligibility().first
             }
         } else if let Some(EventProgress::Rally(rally)) = &self.event {
-            rally.beneficiary
+            self.side_decision().unwrap_or(rally.beneficiary)
         } else if self.event.as_ref().is_some_and(EventProgress::pending) {
             self.event_executor
                 .expect("pending card 17 Event has an executor")
@@ -5618,23 +5697,16 @@ impl Game {
                     && !self.m26_action_ended
                 {
                     Said::words("Voluntary removal:").cites().then(format!("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. An owed Terror restricts removal, and so does Terror's first space: one Underground Guerrilla in Santiago or Oriente stays until Terror resolves a space ({ORDINARY_POLICY})."))
-                } else if executor == Faction::Government {
-                    Said::words("Voluntary removal:").cites().then("choose from Government's Troops, Police and Bases on the map.")
                 } else {
-                    Said::words("Voluntary removal:").cites().then(format!("choose from {}'s Guerrillas and Bases on the map.", executor.name()))
+                    Self::removal_words(executor)
                 },
             )
         };
-        let side_choices = [
-            self.offer(
-                "transfer",
-                "Resource transfer",
-                true,
-                TRANSFER_RULE,
-                format!("Give {}'s Resources to another faction, or request Resources that only their giver may authorize (R 1.5.1).", executor.name()),
-            ),
-            remove_choice,
-        ];
+        let mut side_choices = vec![self.transfer_choice(executor), remove_choice];
+        if let Some(event_executor) = self.free_rally_executor() {
+            side_choices.iter_mut().for_each(Self::label_with_owner);
+            side_choices.extend(self.executor_side_choices(event_executor));
+        }
         let at = if self.event.is_some() || self.m26_action_ended {
             choices.len()
         } else {
@@ -5642,6 +5714,62 @@ impl Game {
         };
         choices.splice(at..at, side_choices);
         choices
+    }
+
+    /// Opens a Resource transfer by `faction` (R 1.5.1).
+    fn transfer_choice(&self, faction: Faction) -> Choice {
+        self.offer(
+            actions::TRANSFER,
+            "Resource transfer",
+            true,
+            TRANSFER_RULE,
+            format!("Give {}'s Resources to another faction, or request Resources that only their giver may authorize (R 1.5.1).", faction.name()),
+        )
+    }
+
+    /// Which of its own pieces `faction` may remove (R 1.4.1).
+    fn removal_words(faction: Faction) -> Said {
+        let pieces = if faction == Faction::Government {
+            "Troops, Police and Bases"
+        } else {
+            "Guerrillas and Bases"
+        };
+        Said::words("Voluntary removal:").cites().then(format!(
+            "choose from {}'s {pieces} on the map.",
+            faction.name()
+        ))
+    }
+
+    /// What the Event's `executor` may do while another faction makes the free Rally: open a
+    /// Resource transfer and remove its own pieces (R 1.4.1, 1.4.5, 1.5.1, 5.5; #737).
+    fn executor_side_choices(&self, executor: Faction) -> [Choice; 2] {
+        let transfer = self.transfer_choice(executor);
+        let removal = if executor == Faction::Syndicate {
+            self.syndicate_manage_choice()
+        } else {
+            self.offer(
+                actions::REMOVE,
+                "Remove own pieces",
+                true,
+                Self::removal_rule(executor),
+                Self::removal_words(executor),
+            )
+        };
+        [
+            (actions::EXECUTOR_TRANSFER, transfer),
+            (actions::EXECUTOR_REMOVE, removal),
+        ]
+        .map(|(action, mut choice)| {
+            choice.id = format!("{}:{action}", self.revision);
+            choice.owner = executor;
+            Self::label_with_owner(&mut choice);
+            choice
+        })
+    }
+
+    /// Names the faction whose choice it is, for a list in which two factions have the same one.
+    fn label_with_owner(choice: &mut Choice) {
+        choice.label = format!("{} · {}", choice.owner.name(), choice.label);
     }
 
     fn government_inspection(
@@ -6291,12 +6419,25 @@ impl Game {
         back
     }
 
+    /// Another faction that decides once the open removal or transfer closes: the one
+    /// placing under the Manifesto, or the one making the free Rally after a side decision
+    /// of the Event's executor.
+    fn resumes_after_side_decision(&self) -> Option<Faction> {
+        self.manifesto
+            .as_ref()
+            .and_then(Manifesto::pending)
+            .or_else(|| {
+                self.also_executing()
+                    .filter(|_| self.executing() == self.event_executor)
+            })
+    }
+
     fn transfer_choices(&self) -> Option<Vec<Choice>> {
         let executor = self.executing()?;
         match self.transfer {
             // "Give to" moves the executor's own Resources at once;
             // "Ask from" creates a Transfer request that moves nothing (R 1.5.1).
-            Some(Transfer::Selecting) => {
+            Some(Transfer::Selecting { .. }) => {
                 let mut choices = vec![];
                 for terms in self.transfer_terms() {
                     let (verb, other) = if terms.giver == executor {
@@ -6373,7 +6514,7 @@ impl Game {
                         )
                     })
                     .collect();
-                let resume = self.manifesto.as_ref().and_then(Manifesto::pending);
+                let resume = self.resumes_after_side_decision();
                 choices.push(self.offer(
                     "decline",
                     format!("{} declines", giver.name()),
@@ -6828,11 +6969,15 @@ impl Game {
             true,
             self.executing().map_or("R 1.4.1", Self::removal_rule),
             if rally_exhausted && event_settles {
-                "No legal Rally choices remain. The removed pieces stay in Available and card 18's eligibility is recorded (R 2.3.7, 5.1.3)."
+                "No legal Rally choices remain. The removed pieces stay in Available and card 18's eligibility is recorded (R 2.3.7, 5.1.3).".to_owned()
             } else if rally_exhausted {
-                "No legal Rally choices remain. The removed pieces stay in Available and the unshaded Event ends (R 2.3.4, 5.1.3)."
+                "No legal Rally choices remain. The removed pieces stay in Available and the unshaded Event ends (R 2.3.4, 5.1.3).".to_owned()
+            } else if self.also_executing().is_some()
+                && let Some(rallying) = self.resumes_after_side_decision()
+            {
+                format!("Returns to {}'s free Rally. The removed pieces stay in Available.", rallying.name())
             } else {
-                "Returns to execution. The removed pieces stay in Available."
+                "Returns to execution. The removed pieces stay in Available.".to_owned()
             },
         ));
         choices.extend(self.voluntary_cash_transfer_choice());
@@ -7217,7 +7362,8 @@ impl Game {
             }
             _ if self.transfer.is_some()
                 || self.removal.is_some()
-                || matches!(action, actions::TRANSFER | actions::REMOVE) =>
+                || actions::opens_transfer(action)
+                || actions::opens_removal(action) =>
             {
                 return self.execute(action, next_revision);
             }
@@ -7235,7 +7381,11 @@ impl Game {
     fn execute(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         // Removal mode: only its own choices are offered, so `submit` has already
         // bound the space, group and quantity to a supported removal.
-        let executor = self.executing().ok_or("No faction is executing.")?;
+        let executor = match action {
+            actions::EXECUTOR_TRANSFER | actions::EXECUTOR_REMOVE => self.free_rally_executor(),
+            _ => self.executing(),
+        }
+        .ok_or("No faction is executing.")?;
         if self.removal.is_some() {
             if action == actions::DONE_REMOVAL {
                 self.removal = None;
@@ -7278,7 +7428,9 @@ impl Game {
             return Ok(());
         }
         match self.transfer.clone() {
-            None if action == actions::REMOVE => self.removal = Some(Removal::Selecting),
+            None if actions::opens_removal(action) => {
+                self.removal = Some(Removal::Selecting { faction: executor });
+            }
             None if action == "kidnap" => self.kidnap_open = true,
             None if action == "kidnap:cancel" => self.kidnap_open = false,
             None if action == "kidnap:roll" => {
@@ -7308,7 +7460,9 @@ impl Game {
                 self.resources[Faction::M26.index()] -= TERROR_COST;
                 self.effect = true;
             }
-            None if action == actions::TRANSFER => self.transfer = Some(Transfer::Selecting),
+            None if actions::opens_transfer(action) => {
+                self.transfer = Some(Transfer::Selecting { faction: executor });
+            }
             None => return Err("Unknown execution choice.".into()),
             Some(_) if action == "back" || action == "decline" => self.transfer = None,
             // The request's giver can set it aside or reopen it without moving
@@ -7326,7 +7480,7 @@ impl Game {
                     waited: action == "wait",
                 });
             }
-            Some(Transfer::Selecting) => {
+            Some(Transfer::Selecting { .. }) => {
                 let (verb, rest) = action.split_once(':').unwrap();
                 let (other, amount) = rest.split_once(':').unwrap();
                 let other = Faction::ALL[other.parse::<usize>().unwrap()];
@@ -7492,7 +7646,7 @@ impl Game {
             return vec![];
         };
         let pairs = match self.transfer {
-            Some(Transfer::Selecting) => Faction::ALL
+            Some(Transfer::Selecting { .. }) => Faction::ALL
                 .into_iter()
                 .filter(|&other| other != executor)
                 .flat_map(|other| [(other, executor), (executor, other)])

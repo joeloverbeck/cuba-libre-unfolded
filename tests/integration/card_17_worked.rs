@@ -13,7 +13,7 @@ use super::{
 use cuba_libre_unfolded::{Faction, Kind, Observation, State, save::Session};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use Faction::{Directorio, Government, M26, Syndicate};
@@ -76,6 +76,15 @@ fn available(view: &Observation, faction: Faction, kind: Kind) -> u8 {
         .filter(|g| g.faction == faction && g.kind == kind)
         .map(|g| g.count)
         .sum()
+}
+
+/// Who Controls a space (R 1.7).
+fn control(view: &Observation, space: &str) -> Option<Faction> {
+    view.spaces
+        .iter()
+        .find(|s| s.id == space)
+        .unwrap()
+        .control()
 }
 
 /// 26July's Rally with Infiltrate gives it a second Base space and Guerrillas at the first,
@@ -572,87 +581,444 @@ fn resources_move_both_ways_during_each_factions_operation() {
     }
 }
 
-/// R 1.5.1 lets Resources move while the giver or the receiver "is executing an Operation,
-/// Special Activity, or Event". While 26July makes the free Rally that Directorio's Event
-/// grants it, 26July executes an Operation (R 5.5) and Directorio still executes the Event.
-/// This build lets Directorio open a transfer only until it names 26July, and 26July from
-/// then on (`docs/local-rule-policies.md`, "Who opens a Resource transfer").
-#[test]
-fn the_free_rally_lets_only_its_beneficiary_open_a_transfer() {
-    let (_dir, path, mut session) = played(&["pass", "event:unshaded"]);
-    let opener = |session: &Session| {
-        let view = session.observe();
-        let mut openers = view.choices.iter().filter(|c| c.action() == "transfer");
-        let opener = openers.next().map(|c| (c.owner, c.supported));
-        assert_eq!(openers.next(), None);
-        opener
-    };
-    assert_eq!(opener(&session), Some((Directorio, true)));
-    act(&mut session, "rally:beneficiary:26july");
-    assert_eq!(opener(&session), Some((M26, true)));
-    let view = session.observe();
-    assert!(view.choices.iter().all(|c| c.owner == M26));
-    let id = format!("{}:transfer", view.revision);
-    refused(&mut session, &path, Directorio, view.revision, &id);
+/// 26July and Directorio gain 1 by passing and Government 3 (R 2.3.3), so Syndicate executes the
+/// Event as 1st Eligible at 9/1/6/15 and grants 26July the free Rally.
+const SYNDICATE_GRANTS: [&str; 5] = [
+    "pass",
+    "directorio:pass",
+    "government:pass",
+    "event:unshaded",
+    "rally:beneficiary:26july",
+];
 
-    // The other party is any faction but 26July. So 26July may still give to Directorio or ask
-    // it: only what Directorio would give to, or ask of, Government or Syndicate is lost.
-    act(&mut session, "transfer");
-    let modal = session.observe();
-    for start in ["give:", "ask:"] {
-        let others: BTreeSet<String> = options(&modal, start)
-            .iter()
-            .map(|option| option.split(':').next().unwrap().to_owned())
-            .collect();
-        assert_eq!(others, set(["0", "2", "3"]), "{start}");
-    }
-    play(&mut session, &["give:2:1", "transfer", "ask:2:2"]);
-    let asked = session.observe();
-    assert_eq!(asked.resources, [6, 0, 6, 15]);
-    assert!(asked.choices.iter().all(|c| c.owner == Directorio));
-    act(&mut session, "authorize:2");
-    assert_eq!(session.observe().resources, [6, 2, 4, 15]);
-}
-
-/// R 1.4.1 lets a faction executing an Event "remove its own pieces". This build lets
-/// Directorio do so until it names 26July, and then only 26July (`docs/local-rule-policies.md`,
-/// "The Event's executor removes no pieces during the free Rally it granted").
+/// R 5.5: the free Rally "interrupts the usual sequence of play", so Syndicate still executes
+/// the Event while 26July Rallies. It may "remove or close Casinos (1.4.1)" (R 1.4.5) and have
+/// Resources transferred to it (R 1.5.1). Its Casino is the only piece in La Habana, and
+/// "Casinos count only if open" (R 1.7), so closing it leaves La Habana uncontrolled.
+/// Sierra Maestra has a Base and Population 1, so 26July places up to 2 + 2 there (R 3.3.1).
+/// It is 26July's only Base, so the Rally then ends, and with it the card: the others Passed.
+/// Only Syndicate executed, "see also Free Operations" (R 2.3.7, 3.1.2), so it alone is
+/// Ineligible for card 18.
 #[test]
-fn during_the_free_rally_only_its_beneficiary_removes_pieces() {
-    // Before it names 26July, Directorio returns 1 of its 2 Guerrillas in Havana.
-    let (_dir, path, mut session) = played(&["pass", "event:unshaded", "remove"]);
-    let removals = |session: &Session| {
-        let view = session.observe();
-        let removals = view.choices.iter().filter(|c| {
-            c.supported && c.action().starts_with("remove:") && c.action().matches(':').count() == 3
-        });
-        removals
-            .map(|c| (c.owner.name(), c.action().to_owned()))
-            .collect::<Vec<_>>()
-    };
-    let own = "remove:havana:underground:1";
-    assert!(removals(&session).contains(&("Directorio", own.to_owned())));
+fn syndicate_closes_a_casino_and_asks_for_resources_during_the_free_rally() {
+    let (_dir, path, mut session) = played(&SYNDICATE_GRANTS);
+    let start = session.observe();
+    assert_eq!(start.resources, [9, 1, 6, 15]);
+    assert_eq!(control(&start, "la-habana"), Some(Syndicate));
+
     play(
         &mut session,
-        &[own, "done-removal", "rally:beneficiary:26july"],
+        &[
+            "executor:remove",
+            "close-casino:la-habana:open-casino:1",
+            "done-removal",
+            "executor:transfer",
+            "ask:0:3",
+        ],
     );
-    assert_eq!(available(&session.observe(), Directorio, Guerrilla), 13);
+    let asked = session.observe();
+    drop(session);
+    let mut session = Session::open(&path, None).unwrap();
+    assert_eq!(session.observe(), asked);
+    assert_eq!(asked.owner, Government);
+    assert!(asked.choices.iter().all(|c| c.owner == Government));
 
-    // Then the choice is 26July's, for its own pieces only.
+    let answered = act(&mut session, "authorize:3");
+    assert_eq!(answered.owner, Government);
+    let back = session.observe();
+    assert_eq!(back.owner, M26);
+    assert_eq!(back.resources, [6, 1, 6, 18]);
+    let casinos = |view: &Observation| {
+        [State::Open, State::Closed]
+            .map(|state| pieces(view, "la-habana", Syndicate, Casino, Some(state)))
+    };
+    assert_eq!(casinos(&back), [0, 1]);
+    assert_eq!(control(&back, "la-habana"), None);
+    assert_eq!(available(&back, Syndicate, Casino), 7);
+    assert_eq!(
+        options(&back, "rally:sierra-maestra:"),
+        set(["place:0", "place:1", "place:2", "place:3", "place:4"])
+    );
+
+    act(&mut session, "rally:sierra-maestra:place:4");
+    let pact = advance_to_pact(&mut session, &path, &[M26, Directorio, Government]);
+    assert_eq!(pact.resources, [6, 1, 6, 18]);
+    assert_eq!(casinos(&pact), [0, 1]);
+    assert_eq!(pieces(&pact, "sierra-maestra", M26, Guerrilla, None), 4);
+    assert_eq!(available(&pact, M26, Guerrilla), 8);
+}
+
+/// Each other executor of the unshaded text, with the decisions that grant 26July the free
+/// Rally and the Resources then (R 2.3.3). Government acts first of the two after two Passes.
+const DIRECTORIO_GRANTS: [&str; 3] = ["pass", "event:unshaded", "rally:beneficiary:26july"];
+const GOVERNMENT_GRANTS: [&str; 4] = [
+    "pass",
+    "directorio:pass",
+    "event:unshaded",
+    "rally:beneficiary:26july",
+];
+const GRANTS: [(Faction, &[&str], [u8; 4]); 3] = [
+    (Directorio, &DIRECTORIO_GRANTS, [6, 1, 5, 15]),
+    (Government, &GOVERNMENT_GRANTS, [6, 1, 6, 15]),
+    (Syndicate, &SYNDICATE_GRANTS, [9, 1, 6, 15]),
+];
+
+/// Submits each choice of the position as each faction that does not own it: every one is
+/// refused, with the save unchanged.
+#[track_caller]
+fn refuses_every_other_faction(session: &mut Session, path: &Path) {
     let view = session.observe();
-    let id = format!("{}:remove", view.revision);
-    refused(&mut session, &path, Directorio, view.revision, &id);
-    act(&mut session, "remove");
-    let offered = removals(&session);
-    assert!(!offered.is_empty());
-    for (owner, action) in &offered {
-        let space = action.split(':').nth(1).unwrap();
-        assert_eq!(*owner, "26July", "{action}");
-        assert!(
-            ["santiago", "oriente", "sierra-maestra"].contains(&space),
-            "{action}"
+    for choice in &view.choices {
+        for faction in Faction::ALL.into_iter().filter(|&f| f != choice.owner) {
+            refused(session, path, faction, view.revision, &choice.id);
+        }
+    }
+}
+
+/// Every choice that is not a Rally choice, by its owner.
+fn side_choices(view: &Observation) -> BTreeSet<(&'static str, String)> {
+    let choices = view.choices.iter();
+    choices
+        .filter(|c| c.supported && !c.action().starts_with("rally:"))
+        .map(|c| (c.owner.name(), c.action().to_owned()))
+        .collect()
+}
+
+/// During the free Rally both 26July (R 3.1.2, "executed by a Faction other than the one
+/// playing an Event") and `executor` (R 5.5) execute, so each may remove its own pieces and
+/// open a transfer, and the other two factions neither. The Rally's own choices are 26July's.
+#[track_caller]
+fn assert_both_may_act(view: &Observation, executor: Faction) {
+    assert_eq!(view.owner, M26);
+    assert_eq!(
+        [view.executing, view.also_executing],
+        [Some(M26), Some(executor)]
+    );
+    assert_eq!(
+        side_choices(view),
+        BTreeSet::from([
+            ("26July", "transfer".to_owned()),
+            ("26July", "remove".to_owned()),
+            (executor.name(), "executor:transfer".to_owned()),
+            (executor.name(), "executor:remove".to_owned()),
+        ])
+    );
+    let rally = view.choices.iter();
+    let rally = rally.filter(|c| c.action().starts_with("rally:"));
+    assert!(rally.map(|c| c.owner).all(|owner| owner == M26));
+    let named = |c: &cuba_libre_unfolded::Choice| c.label.starts_with(c.owner.name());
+    for choice in &view.choices {
+        assert!(choice.action().starts_with("rally:") || named(choice));
+    }
+}
+
+/// R 1.5.1: Resources move "at any time that the giving or receiving Faction is executing".
+/// Each executor gives 1 to 26July, asks it for 1 back, and asks a faction that executes
+/// nothing for 2. That faction opens nothing itself: it only answers.
+#[test]
+fn both_executing_factions_open_a_resource_transfer_during_the_free_rally() {
+    for (executor, grant, balances) in GRANTS {
+        let (_dir, path, mut session) = played(grant);
+        let start = session.observe();
+        assert_eq!(start.resources, balances, "{executor:?}");
+        assert_both_may_act(&start, executor);
+        refuses_every_other_faction(&mut session, &path);
+
+        act(&mut session, "executor:transfer");
+        let modal = session.observe();
+        assert!(modal.choices.iter().all(|c| c.owner == executor));
+        refuses_every_other_faction(&mut session, &path);
+        assert_eq!(
+            [modal.executing, modal.also_executing],
+            [Some(executor), Some(M26)]
+        );
+        for start in ["give:", "ask:"] {
+            let others: BTreeSet<usize> = options(&modal, start)
+                .iter()
+                .map(|option| option.split(':').next().unwrap().parse().unwrap())
+                .collect();
+            let expected = Faction::ALL.into_iter().filter(|&f| f != executor);
+            assert_eq!(others, expected.map(Faction::index).collect(), "{start}");
+        }
+        act(&mut session, "give:1:1");
+        assert_both_may_act(&session.observe(), executor);
+        // What 26July saw before the transfer is stale after it.
+        let stale = format!("{}:rally:sierra-maestra:place:1", start.revision);
+        refused(&mut session, &path, M26, start.revision, &stale);
+
+        let third = if executor == Government {
+            Directorio
+        } else {
+            Government
+        };
+        let mut expected = balances;
+        expected[executor.index()] += 2;
+        expected[third.index()] -= 2;
+        for (giver, amount) in [(M26, 1), (third, 2)] {
+            let ask = format!("ask:{}:{amount}", giver.index());
+            play(&mut session, &["executor:transfer", &ask]);
+            let asked = session.observe();
+            assert_eq!(asked.owner, giver);
+            assert!(asked.choices.iter().all(|c| c.owner == giver));
+            refuses_every_other_faction(&mut session, &path);
+            act(&mut session, &format!("authorize:{amount}"));
+            assert_both_may_act(&session.observe(), executor);
+        }
+        assert_eq!(session.observe().resources, expected, "{executor:?}");
+
+        // 26July's own transfer is as it was, and so is a request declined or withdrawn.
+        play(&mut session, &["transfer", "back"]);
+        play(&mut session, &["executor:transfer", "back"]);
+        let ask = format!("ask:{}:1", third.index());
+        play(&mut session, &["executor:transfer", &ask]);
+        let asked = session.observe();
+        let decline = asked.choices.iter().find(|c| c.action() == "decline");
+        assert_eq!(
+            decline.unwrap().explanation,
+            "Nothing moves, and 26July decides again: a request binds no one (R 1.5.1)."
+        );
+        act(&mut session, "decline");
+        let after = session.observe();
+        assert_eq!(after.resources, expected, "{executor:?}");
+        assert_both_may_act(&after, executor);
+
+        // What the executor saw before 26July's own transfer is stale after it.
+        let give = format!("give:{}:1", executor.index());
+        play(&mut session, &["transfer", &give]);
+        for action in ["executor:transfer", "executor:remove"] {
+            let stale = format!("{}:{action}", after.revision);
+            refused(&mut session, &path, executor, after.revision, &stale);
+        }
+        assert_both_may_act(&session.observe(), executor);
+    }
+}
+
+/// R 1.4.1: a faction executing an Event "may remove its own pieces (including Casinos)", and
+/// the Syndicate may instead close Casinos (R 1.4.5). The pieces are the prepared board's.
+#[test]
+fn each_executor_removes_its_own_pieces_and_no_others_during_the_free_rally() {
+    type Group = (&'static str, &'static str, u8);
+    let groups: [(Faction, &[Group]); 3] = [
+        (
+            Directorio,
+            &[
+                ("havana", "underground", 2),
+                ("camaguey-province", "underground", 1),
+            ],
+        ),
+        (
+            Government,
+            &[
+                ("havana", "troops", 6),
+                ("havana", "police", 4),
+                ("camaguey-city", "troops", 1),
+                ("camaguey-city", "police", 2),
+                ("santiago", "troops", 2),
+                ("santiago", "police", 1),
+                ("las-villas", "troops", 3),
+            ],
+        ),
+        (
+            Syndicate,
+            &[
+                ("havana", "open-casino", 1),
+                ("pinar-del-rio", "open-casino", 1),
+                ("la-habana", "open-casino", 1),
+            ],
+        ),
+    ];
+    for ((executor, grant, _), (faction, groups)) in GRANTS.into_iter().zip(groups) {
+        assert_eq!(executor, faction);
+        let mut expected = BTreeSet::from(["done-removal".to_owned()]);
+        for (space, group, count) in groups {
+            for n in 1..=*count {
+                expected.insert(format!("remove:{space}:{group}:{n}"));
+                if executor == Syndicate {
+                    expected.insert(format!("close-casino:{space}:{group}:{n}"));
+                }
+            }
+        }
+        let (_dir, path, mut session) = played(grant);
+        act(&mut session, "executor:remove");
+        let mode = session.observe();
+        assert_eq!(options(&mode, ""), expected, "{executor:?}");
+        assert!(mode.choices.iter().all(|c| c.owner == executor));
+        refuses_every_other_faction(&mut session, &path);
+        act(&mut session, "done-removal");
+        assert_both_may_act(&session.observe(), executor);
+
+        // 26July's own removal is of its own pieces, as it was.
+        act(&mut session, "remove");
+        let mode = session.observe();
+        assert!(mode.choices.iter().all(|c| c.owner == M26));
+        assert_eq!(
+            options(&mode, "remove:"),
+            set([
+                "santiago:underground:1",
+                "santiago:underground:2",
+                "oriente:underground:1",
+                "sierra-maestra:base:1",
+            ])
         );
     }
-    let view = session.observe();
-    refused_action(&mut session, &path, Directorio, view.revision, own);
+}
+
+/// Supply, Control, standings, Available Forces and Casinos after a removal during the free
+/// Rally are those of the same removal before 26July is named: neither the rules nor the
+/// board differ between the two. The last Government case empties Santiago of cubes, so
+/// 26July's 2 Guerrillas there Control it (R 1.7).
+#[test]
+fn a_removal_during_the_free_rally_does_what_it_does_before_it() {
+    let removals: [(Faction, &[&str]); 5] = [
+        (Directorio, &["remove:havana:underground:2"]),
+        (Government, &["remove:havana:police:3"]),
+        (
+            Government,
+            &["remove:santiago:troops:2", "remove:santiago:police:1"],
+        ),
+        (Syndicate, &["remove:havana:open-casino:1"]),
+        (Syndicate, &["close-casino:pinar-del-rio:open-casino:1"]),
+    ];
+    for (executor, removals) in removals {
+        let grant = GRANTS.iter().find(|grant| grant.0 == executor).unwrap().1;
+        let (name, before) = grant.split_last().unwrap();
+        let removing = |open| [&[open], removals, &["done-removal"]].concat();
+        let (_dir, _, mut early) = played(before);
+        play(&mut early, &removing("remove"));
+        act(&mut early, name);
+        let (_dir, path, mut late) = played(grant);
+        play(&mut late, &removing("executor:remove"));
+
+        let (before, during) = (early.observe(), late.observe());
+        assert_eq!(during.spaces, before.spaces, "{removals:?}");
+        assert_eq!(during.available, before.available, "{removals:?}");
+        assert_eq!(during.standings, before.standings, "{removals:?}");
+        assert_eq!(during.resources, before.resources, "{removals:?}");
+        assert_eq!(during.choices.len(), before.choices.len(), "{removals:?}");
+        assert_eq!(options(&during, ""), options(&before, ""), "{removals:?}");
+        if removals.len() == 2 {
+            assert_eq!(control(&during, "santiago"), Some(M26));
+            assert_eq!(available(&during, Government, Troops), 5);
+            assert_eq!(available(&during, Government, Police), 9);
+        }
+        drop(late);
+        assert_eq!(Session::open(&path, None).unwrap().observe(), during);
+    }
+}
+
+/// 26July's Rally with Infiltrate, which `a_rally_with_infiltrate_changes_what_the_free_rally_offers`
+/// works out, and Directorio's grant: 26July then has a Base in Santiago and in Sierra Maestra.
+const TWO_BASES: [&str; 11] = [
+    "rally",
+    "transfer",
+    "ask:3:2",
+    "authorize:2",
+    "paid-rally:santiago:base:2",
+    "paid-rally:sierra-maestra:place:3",
+    "infiltrate",
+    "infiltrate:santiago:replace",
+    "paid-rally:finish",
+    "event:unshaded",
+    "rally:beneficiary:26july",
+];
+
+/// After 26July's Rally with Infiltrate it has two Base spaces (see
+/// `a_rally_with_infiltrate_changes_what_the_free_rally_offers`), so Directorio can act
+/// between them. Its removal leaves the spaces 26July has still to resolve as they were, and
+/// its choices end when 26July resolves the last one.
+#[test]
+fn the_executor_acts_between_the_free_rallys_spaces_and_not_after_it() {
+    let (_dir, path, mut session) = played(&TWO_BASES);
+    assert_both_may_act(&session.observe(), Directorio);
+    act(&mut session, "rally:sierra-maestra:place:1");
+    let between = session.observe();
+    assert_both_may_act(&between, Directorio);
+    play(
+        &mut session,
+        &["executor:remove", "remove:havana:underground:1"],
+    );
+    play(&mut session, &["done-removal", "executor:transfer"]);
+    play(&mut session, &["give:0:5"]);
+    let acted = session.observe();
+    assert_both_may_act(&acted, Directorio);
+    assert_eq!(options(&acted, "rally:"), options(&between, "rally:"));
+    assert_eq!(acted.resources, [11, 0, 0, 13]);
+    assert_eq!(available(&acted, Directorio, Guerrilla), 13);
+
+    act(&mut session, "rally:santiago:place:0");
+    let ended = session.observe();
+    assert_eq!(ended.also_executing, None);
+    assert_eq!(options(&ended, "executor:"), set([]));
+    assert_eq!(options(&ended, "transfer"), set([]));
+    let late = format!("{}:executor:transfer", ended.revision);
+    refused(&mut session, &path, Directorio, ended.revision, &late);
+    // 26July's Rally and Directorio's Event make both Ineligible (R 2.3.7).
+    advance_to_pact(&mut session, &path, &[Government, Syndicate]);
+}
+
+/// 26July may remove its only Base while it Rallies, which ends the Rally and the Event at
+/// Done (R 3.3.1, 5.1.3). Directorio's choices end with them.
+#[test]
+fn the_executors_choices_end_when_26july_gives_up_its_base() {
+    let (_dir, _, mut session) = played(&DIRECTORIO_GRANTS);
+    play(&mut session, &["remove", "remove:sierra-maestra:base:1"]);
+    act(&mut session, "done-removal");
+    let ended = session.observe();
+    assert_eq!(ended.owner, Government);
+    assert_eq!([ended.executing, ended.also_executing], [None, None]);
+    assert_eq!(options(&ended, "executor:"), set([]));
+}
+
+/// Where 26July executes the Event and Rallies itself one faction executes, so it is offered
+/// each side choice once.
+#[test]
+fn nothing_is_offered_twice_when_26july_rallies_in_its_own_event() {
+    let (_dir, _, session) = played(&["event:unshaded", "rally:beneficiary:26july"]);
+    let own = session.observe();
+    assert_eq!([own.executing, own.also_executing], [Some(M26), None]);
+    let sides = own.choices.iter().map(|c| c.action());
+    let sides: Vec<&str> = sides.filter(|a| !a.starts_with("rally:")).collect();
+    assert_eq!(sides, ["transfer", "remove"]);
+    assert!(own.choices.iter().all(|c| c.owner == M26));
+}
+
+/// A reopened save names who decides. The two factions' open decisions look alike but for
+/// the faction that opened them, so each is reopened as it opens, and a transfer again once
+/// its request is set aside.
+#[test]
+fn an_open_side_decision_of_either_faction_reopens_as_its_own() {
+    for (executor, grant, _) in GRANTS {
+        for (open, owner) in [
+            ("remove", M26),
+            ("executor:remove", executor),
+            ("transfer", M26),
+            ("executor:transfer", executor),
+        ] {
+            let (_dir, path, mut session) = played(grant);
+            act(&mut session, open);
+            let opened = session.observe();
+            assert_eq!(opened.owner, owner, "{executor:?} {open}");
+            assert!(opened.choices.iter().all(|c| c.owner == owner));
+            drop(session);
+            let mut session = Session::open(&path, None).unwrap();
+            assert_eq!(session.observe(), opened, "{executor:?} {open}");
+            if open.ends_with("transfer") {
+                let giver = if owner == Syndicate {
+                    Government
+                } else {
+                    Syndicate
+                };
+                play(&mut session, &[&format!("ask:{}:1", giver.index()), "wait"]);
+                let waiting = session.observe();
+                assert_eq!(waiting.owner, giver);
+                drop(session);
+                session = Session::open(&path, None).unwrap();
+                assert_eq!(session.observe(), waiting, "{executor:?} {open}");
+                play(&mut session, &["reopen", "decline"]);
+            } else {
+                act(&mut session, "done-removal");
+            }
+            assert_both_may_act(&session.observe(), executor);
+        }
+    }
 }

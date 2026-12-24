@@ -863,14 +863,15 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         let choice = listed(view, option)?;
         let label = match option {
             "resolve-shaded" => "EVENT EFFECT",
-            crate::game::actions::TRANSFER => "GIVER'S DECISION",
-            crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL
-                if view.executing == Some(Faction::Syndicate) =>
+            _ if crate::game::actions::opens_transfer(option) => "GIVER'S DECISION",
+            _ if crate::game::actions::opens_removal(option)
+                || option == crate::game::actions::DONE_REMOVAL =>
             {
-                "PIECE MANAGEMENT"
-            }
-            crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => {
-                "VOLUNTARY REMOVAL"
+                if choice.owner == Faction::Syndicate {
+                    "PIECE MANAGEMENT"
+                } else {
+                    "VOLUNTARY REMOVAL"
+                }
             }
             _ if matches!(
                 view.event,

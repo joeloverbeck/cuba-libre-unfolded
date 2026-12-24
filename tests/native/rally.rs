@@ -202,7 +202,10 @@ fn native_shaded_execution_preserves_directorios_side_decisions() {
     app.capture("directorio-execution");
 
     choose_rally_option(&mut app, "transfer");
-    assert_eq!(app.table()["observation"]["transfer"], "Selecting");
+    assert_eq!(
+        app.table()["observation"]["transfer"],
+        json!({"Selecting":{"faction":"Directorio"}})
+    );
     app.choose("ask:3:2");
     let asked = app.table();
     assert_eq!(
@@ -336,7 +339,33 @@ fn native_beneficiary_and_rally_preserve_side_decision_owners() {
     assert_eq!(rally["owner"], "M26");
     assert_eq!(rally["executing"], "M26");
     assert_eq!(rally["event_executor"], "Directorio");
+    assert_eq!(rally["also_executing"], "Directorio");
     app.capture("26july-rally");
+
+    // Directorio still executes the Event (#737): the panel lists its two side choices below
+    // 26July's, and while one is open the map and the modal are Directorio's.
+    choose_rally_option(&mut app, "executor:transfer");
+    let composing = app.table()["observation"].clone();
+    assert_eq!(composing["owner"], "Directorio");
+    assert_eq!(composing["also_executing"], "M26");
+    app.capture("directorio-transfer-during-the-rally");
+    app.choose("back");
+    choose_rally_option(&mut app, "executor:remove");
+    app.capture("directorio-removal-during-the-rally");
+    let at = app.table()["observation"]["revision"].as_u64().unwrap();
+    let guerrillas = "piece:havana Directorio Guerrilla Underground";
+    app.point(guerrillas);
+    app.activate(guerrillas, at);
+    app.capture("directorio-return-popover");
+    app.activate("popover:commit", at);
+    let returned = app.table()["observation"].clone();
+    assert_eq!(returned["owner"], "Directorio");
+    assert_eq!(returned["revision"].as_u64().unwrap(), at + 1);
+    assert!(!has_action(&returned, "remove:santiago:active:1"));
+    choose_rally_option(&mut app, "done-removal");
+    let rally = app.table()["observation"].clone();
+    assert_eq!(rally["owner"], "M26");
+    assert!(has_action(&rally, "rally:sierra-maestra:place:3"));
     choose_rally_option(&mut app, "transfer");
     app.choose("ask:2:1");
     let pending = app.table()["observation"].clone();

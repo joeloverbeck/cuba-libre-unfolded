@@ -825,8 +825,10 @@ fn removal_admission_refuses_foreign_changes_wrong_supply_and_impossible_obligat
     altered["payload"]["position"]["available"][3]["count"] = 14.into();
     cases.push(altered); // exact totals, but owed Terror lost its last Underground
     let mut altered = source.clone();
-    altered["payload"]["position"]["removal"] = "Selecting".into();
-    altered["payload"]["position"]["transfer"] = "Selecting".into();
+    altered["payload"]["position"]["removal"] =
+        serde_json::json!({"Selecting": {"faction": Faction::M26}});
+    altered["payload"]["position"]["transfer"] =
+        serde_json::json!({"Selecting": {"faction": Faction::M26}});
     cases.push(altered); // mutually exclusive local decisions
     let mut altered = source;
     altered["payload"]["position"]["spaces"][8]["pieces"][0]["state"] = "Active".into();
@@ -976,7 +978,7 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "49", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "50", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(saved["payload"]["seed"], 5);
     assert_eq!(
@@ -1019,7 +1021,7 @@ fn save_format_matches_the_serialized_payload_and_game_fields() {
     };
 
     assert_eq!(
-        saved["identity"]["format"], "49",
+        saved["identity"]["format"], "50",
         "Bump FORMAT in src/save.rs and update the expected field lists below together (ADR 0003)."
     );
     let format = saved["identity"]["format"]
@@ -1466,7 +1468,7 @@ fn save_format_matches_all_persisted_type_shapes() {
     let _session = Session::create_seeded(&path, 5).unwrap();
     let saved = record(&path);
     assert_eq!(
-        saved["identity"]["format"], "49",
+        saved["identity"]["format"], "50",
         "Bump FORMAT in src/save.rs and update the expected persisted type shapes below together (ADR 0003)."
     );
 
@@ -1487,12 +1489,12 @@ fn save_format_matches_all_persisted_type_shapes() {
         "src/game.rs::Group #[serde(deny_unknown_fields)] { count: u8, faction: Faction, kind: Kind, state: State }",
         "src/game.rs::Kidnap #[serde(deny_unknown_fields)] { die: u8, government_before: u8, m26_before: u8, proceeds: u8, random_before: u64, revision: u64 }",
         "src/game.rs::Kind = Base | Casino | Guerrilla | Police | Troops",
-        "src/game.rs::Removal #[serde(deny_unknown_fields)] = Selecting",
+        "src/game.rs::Removal #[serde(deny_unknown_fields)] = Selecting { faction: Faction }",
         "src/game.rs::Space #[serde(deny_unknown_fields)] { cash: Vec < CashHolder >, economy: u8, id: String, name: String, pieces: Vec < Group >, population: u8, sabotage: bool, support: i8, terrain: Terrain, terror: u8 }",
         "src/game.rs::StandingChange #[serde(deny_unknown_fields)] { faction: Faction, margin_from: i16, margin_to: i16, score_from: i16, score_to: i16 }",
         "src/game.rs::State = Active | Closed | Open | Ordinary | Underground",
         "src/game.rs::Terrain = City | EconomicCenter | Forest | Grassland | Mountain",
-        "src/game.rs::Transfer #[serde(deny_unknown_fields)] = Authorizing { amount: u8, giver: Faction, recipient: Faction, waited: bool } | Selecting",
+        "src/game.rs::Transfer #[serde(deny_unknown_fields)] = Authorizing { amount: u8, giver: Faction, recipient: Faction, waited: bool } | Selecting { faction: Faction }",
         "src/game.rs::UsAlliance = Embargoed | Firm | Reluctant",
         "src/game/air_strike.rs::AirStrike #[serde(deny_unknown_fields)] = Selecting | Used(AirStrikeOutcome)",
         "src/game/air_strike.rs::AirStrikeOutcome #[serde(deny_unknown_fields)] { faction: Faction, space: String, target: AirStrikeTarget }",

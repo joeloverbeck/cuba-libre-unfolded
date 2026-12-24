@@ -436,10 +436,12 @@ fn admission_refuses_an_impossible_opened_kidnap() {
     altered["payload"]["position"]["action"] = "Open".into();
     cases.push(altered); // open before Terror is chosen
     let mut altered = record.clone();
-    altered["payload"]["position"]["transfer"] = "Selecting".into();
+    altered["payload"]["position"]["transfer"] =
+        serde_json::json!({"Selecting": {"faction": Faction::M26}});
     cases.push(altered); // open beside a transfer
     let mut altered = record.clone();
-    altered["payload"]["position"]["removal"] = "Selecting".into();
+    altered["payload"]["position"]["removal"] =
+        serde_json::json!({"Selecting": {"faction": Faction::M26}});
     cases.push(altered); // open beside a removal
     let mut altered = record;
     altered["payload"]["position"]["m26_action_ended"] = true.into();
