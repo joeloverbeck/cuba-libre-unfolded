@@ -395,12 +395,12 @@ run_timed() {
   fi
 }
 
-# This suite and poker-unfolded's window tests together need more graphics memory than the
-# card has (#738). A complete run therefore holds, while its tests run, the lock that those
+# Two or more apps of this suite do not fit on the graphics card beside poker-unfolded's large
+# windows (#738). A complete run therefore holds, while its tests run, the lock that those
 # tests hold: whoever comes second waits. Poker-unfolded names the same file, and
 # docs/agents/native-runs.md ("Taking turns on the graphics card") describes both sides. The
-# listing above has built everything, so nobody waits for a build. The lock is on FD 8, which
-# `run_timed` closes for what it starts, so that a program left running cannot keep it.
+# lock is on FD 8, which `run_timed` closes for what it starts, so that a program left running
+# cannot keep it.
 turn_file=${XDG_RUNTIME_DIR-/tmp}/poker-window-native.lock
 waited=0
 take_turn() {
@@ -421,14 +421,18 @@ take_turn() {
   if ((status)); then
     printf 'scripts/native: cannot lock %s, the turn on the graphics card (flock exit %s), so no test runs\n' \
       "$turn_file" "$status" >&2
-    exit 1
+    exit "$status"
   fi
   read -r taken _ < /proc/uptime
   waited=$(LC_ALL=C awk -v from="$asked" -v to="$taken" 'BEGIN { printf "%.2f", to - from }')
   printf 'scripts/native: took the turn on the graphics card after %s s (%s)\n' "${waited%.*}" "$turn_file" >&2
 }
 
-if "$whole"; then take_turn; fi
+if "$whole"; then
+  # Build before the turn, so that nobody waits for a build. A shard has: its listing builds.
+  if [[ -z $shard ]]; then "${cargo_test[@]}" --test native --lib --no-run; fi
+  take_turn
+fi
 app_ran=true
 if [[ -n $since ]] && ((${#names[@]} == 0)); then
   app_ran=false

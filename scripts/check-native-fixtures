@@ -13,8 +13,8 @@ err_trap() {
 }
 trap 'err_trap $? $LINENO "${FUNCNAME[0]:-main}" "$BASH_COMMAND"' ERR
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-# A complete native run takes the turn that every native run on the machine shares (#738).
-# These runs open no app, so they take turns in a folder of their own.
+# A complete native run takes turns on the graphics card with poker-unfolded's window tests
+# (#738). The runs below open no app, so their turns have a folder of their own.
 XDG_RUNTIME_DIR=$(mktemp -d)
 export XDG_RUNTIME_DIR
 trap 'rm -rf -- "${XDG_RUNTIME_DIR:?}"' EXIT
@@ -154,6 +154,7 @@ while (($#)); do
   case $1 in
     --lib) tests=(gamma) ;;
     --list) list=true ;;
+    --no-run) exit ;;
     --logfile) log=$2; shift ;;
     --exact) exact=true ;;
     alpha|beta|gamma) selected+=("$1") ;;
@@ -287,7 +288,7 @@ BASH
 # one file that poker-unfolded's window tests hold too. Cargo is a stand-in that reports, at
 # each step, whether somebody holds that lock.
 check_native_turn() (
-  local scratch fixture lock events held run asked ended waited wall status
+  local scratch fixture lock events held run asked ended waited wall status stopped
   scratch=$(mktemp -d)
   events=$scratch/events
   end_check() {
@@ -311,6 +312,7 @@ while (($#)); do
   case $1 in
     --lib) tests=(gamma) step=library ;;
     --list) step=list ;;
+    --no-run) step=build ;;
     --logfile) log=$2; shift ;;
   esac
   shift
@@ -319,6 +321,7 @@ turn=held
 if flock -n "$XDG_RUNTIME_DIR/poker-window-native.lock" true; then turn=free; fi
 printf '%s %s\n' "$step" "$turn" >> "$CUBA_FIXTURE_EVENTS"
 if [[ $step == list ]]; then printf '%s: test\n' "${tests[@]}"; exit; fi
+if [[ $step == build ]]; then exit; fi
 if [[ $step == app ]]; then
   # A program that outlives the run, as a compiler server that Cargo starts does.
   sleep 60 < /dev/null > /dev/null 2>&1 &
@@ -357,6 +360,11 @@ CARGO
     return 1
   fi
 
+  # An unfiltered run is a complete run too. It lists nothing, so it builds before its turn.
+  : > "$events"
+  "$fixture/scripts/native" > "$scratch/output" 2>&1
+  expect_events 'build free' 'app held' 'library held'
+
   # Somebody else has the turn. The run says so, opens no app, and starts when they leave.
   exec {held}>>"$lock"
   flock "$held"
@@ -382,21 +390,28 @@ CARGO
   fi
 
   # Stopped while it waits, as `scripts/heavy --stop` stops everything in the scope: no app
-  # opens, and nothing it leaves takes the turn once that is free.
-  flock "$held"
-  : > "$events"
-  setsid "$fixture/scripts/native" --shard 1/1 > "$scratch/output" 2>&1 {held}>&- &
-  run=$!
-  expect_waiting
-  kill -TERM -- "-$run"
-  status=0
-  wait "$run" || status=$?
-  expect_events 'list held' 'list held'
-  flock -u "$held"
-  if ((status != 143)) || ! flock -n "$lock" true; then
-    printf 'native turn check: expected exit 143 and a free turn after a stop, got exit %s\n' "$status" >&2
-    return 1
-  fi
+  # opens, and nothing it leaves takes the turn once that is free. The signal can reach
+  # `flock` before the runner, and the exit is the same.
+  for stopped in everything flock; do
+    flock "$held"
+    : > "$events"
+    setsid "$fixture/scripts/native" --shard 1/1 > "$scratch/output" 2>&1 {held}>&- &
+    run=$!
+    expect_waiting
+    case $stopped in
+      everything) kill -TERM -- "-$run" ;;
+      flock) for _ in {1..50}; do pkill -TERM -P "$run" -x flock && break; sleep 0.1; done ;;
+    esac
+    status=0
+    wait "$run" || status=$?
+    expect_events 'list held' 'list held'
+    flock -u "$held"
+    if ((status != 143)) || ! flock -n "$lock" true; then
+      printf 'native turn check: expected exit 143 and a free turn after a stop of %s, got exit %s\n' \
+        "$stopped" "$status" >&2
+      return 1
+    fi
+  done
 
   # A focused run takes no turn, so it does not wait for one either.
   flock "$held"
