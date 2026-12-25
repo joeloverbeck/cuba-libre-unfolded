@@ -475,16 +475,7 @@ impl Game {
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             for faction in Faction::ALL {
                 for kind in KINDS {
-                    if kind == Kind::Guerrilla
-                        && (march.is_some_and(|march| march.faction() == faction)
-                            || reprisal::resolves(action))
-                    {
-                        continue;
-                    }
-                    if faction == Faction::Government
-                        && (kind == Kind::Troops && transport::resolves(action)
-                            || action == muscle::COMMIT)
-                    {
+                    if self.moves(action, faction, kind) {
                         continue;
                     }
                     let count = |space: &super::Space, state: Option<State>| -> u8 {

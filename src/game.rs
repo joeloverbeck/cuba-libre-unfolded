@@ -3277,6 +3277,30 @@ impl Game {
         }
         Some(self.consequences(&after, action, before_scores))
     }
+    /// Whether committing `action` moves `faction`'s pieces of `kind` from space to space, as
+    /// these seven commits do (R 3.2.2, 3.2.3, 3.3.2, 4.2.1, 4.2.3, 4.5.3). A moved piece stays
+    /// on the map: the commit's own items name its move, and the preview lists it as neither
+    /// returned, flipped nor placed. Piece counts alone cannot tell a move: two groups that March
+    /// both ways between two spaces change no count and read as two flips.
+    fn moves(&self, action: &str, faction: Faction, kind: Kind) -> bool {
+        let government = faction == Faction::Government;
+        match action {
+            march::FINISH | march::RESOLVE_PLAN => {
+                kind == Kind::Guerrilla
+                    && self
+                        .march
+                        .as_ref()
+                        .is_some_and(|march| march.faction() == faction)
+            }
+            garrison::COMMIT_MOVES | muscle::COMMIT => {
+                government && matches!(kind, Kind::Troops | Kind::Police)
+            }
+            sweep::COMMIT => government && kind == Kind::Troops,
+            _ if transport::resolves(action) => government && kind == Kind::Troops,
+            // Reprisal changes no Guerrilla but the one it relocates, of any faction.
+            _ => reprisal::resolves(action) && kind == Kind::Guerrilla,
+        }
+    }
     fn consequences(
         &self,
         after: &Game,
@@ -3294,24 +3318,12 @@ impl Game {
                 });
             }
         }
-        let marching = if action == march::FINISH {
-            self.march.as_ref().map(March::faction)
-        } else {
-            None
-        };
-        let garrison_moving = action == garrison::COMMIT_MOVES;
-        let sweep_moving = action == sweep::COMMIT;
-        let transporting = transport::resolves(action);
-        let muscling = action == muscle::COMMIT;
         // One Guerrilla removed and one flipped would read here as two removed, so Bribe's
         // own selection states its returns and flips.
         let bribing = action == bribe::COMMIT;
         if bribing {
             (preview.removed, preview.flips) = self.bribe_changes();
         }
-        // Reprisal changes no piece but the 1 Guerrilla it relocates, which its own item
-        // names as a move: it is neither a return nor a placement (R 4.2.3).
-        let relocating = reprisal::resolves(action);
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             if before == now {
@@ -3328,21 +3340,7 @@ impl Game {
                         Kind::Base,
                         Kind::Casino,
                     ] {
-                        // March and Garrison move groups between spaces. The plan describes that
-                        // movement directly; local count differences are neither returns nor flips.
-                        if (Some(f) == marching || relocating) && kind == Kind::Guerrilla {
-                            continue;
-                        }
-                        if (garrison_moving || muscling)
-                            && f == Faction::Government
-                            && matches!(kind, Kind::Troops | Kind::Police)
-                        {
-                            continue;
-                        }
-                        if (sweep_moving || transporting)
-                            && f == Faction::Government
-                            && kind == Kind::Troops
-                        {
+                        if self.moves(action, f, kind) {
                             continue;
                         }
                         let count = |space: &Space, state: Option<State>| -> u8 {
