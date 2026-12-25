@@ -5,8 +5,9 @@
 //! (R 3.2.2, 3.2.3, 3.3.2, 4.2.1, 4.2.3, 4.5.3), so their lists name each move and call no moved
 //! piece placed, returned or flipped. What a commit really does is read from the board after it.
 //!
-//! March's groups that go both ways between two spaces are in `src/game/march.rs`: no play
-//! found reaches them on card 17, so that test prepares a board.
+//! March's groups that go both ways between two spaces are in `src/game/march.rs`, on a prepared
+//! board: none of the 55,205 March previews that #754 compared, from explored states and random
+//! matches, holds such a plan.
 use super::card_17_muscle::{offered, on_commit};
 use super::explore::{Explored, all_explored, parallel_chunks};
 use super::random_play::Match;
@@ -144,7 +145,7 @@ const MARCH_TO_A_CENTER: [&str; 4] = [
     "march:group:1:0",
 ];
 
-const ROWS: [Row; 8] = [
+const ROWS: [Row; 9] = [
     Row {
         route: &MARCH_TO_A_CENTER,
         commit: "march:finish",
@@ -181,6 +182,27 @@ const ROWS: [Row; 8] = [
             "Camagüey Province: Directorio Control → none",
             "Oriente: 26July Control → none",
             "Directorio 1 → 0 (margin -8 → -9)",
+        ],
+    },
+    // The Guerrilla turns Active as it arrives: with the 3 cubes of Camagüey City, which has
+    // Support, its group exceeds 3 (R 3.3.2).
+    Row {
+        route: &[
+            "pass",
+            "directorio:march",
+            "march:origin:camaguey-province",
+            "march:destination:camaguey-city",
+            "march:group:1:0",
+        ],
+        commit: "march:finish",
+        moves: &[(Directorio, Kind::Guerrilla)],
+        list: &[
+            "Directorio Resources 5 → 4",
+            "Camagüey Province → Camagüey City · 1 Active",
+            "Camagüey Province: Directorio Control → none",
+            "Directorio 1 → 0 (margin -8 → -9)",
+            "Records Operation Only (R 2.3.4)",
+            "Directorio becomes Ineligible for card 18",
         ],
     },
     Row {
@@ -296,12 +318,13 @@ fn a_commit_that_moves_pieces_lists_each_move_and_nothing_of_available_forces() 
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The pieces that every offered commit lists as returned, less those it lists as placed, are
-/// what Available Forces gain. It reads each explored state that offers one of the commits
-/// named here, and every tenth of the others. These five are all the commits that move pieces
-/// in the states it reads; the explored graph reaches neither Transport's nor Reprisal's.
+/// The pieces that a commit's preview lists as returned, less those it lists as placed, are
+/// what Available Forces gain. It reads every preview in each explored state that offers one of
+/// the commits named here, and in every tenth of the other states. A commit offered without a
+/// preview is not read. These five are all the previewed commits that move pieces in the states
+/// it reads; the explored graph reaches neither Transport's nor Reprisal's.
 #[test]
-fn every_offered_commit_lists_what_available_forces_give_and_take() {
+fn every_preview_read_lists_what_available_forces_give_and_take() {
     const MOVING: [&str; 5] = [
         "garrison:commit-moves",
         "march:finish",

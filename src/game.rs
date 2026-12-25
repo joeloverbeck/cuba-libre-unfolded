@@ -3277,11 +3277,11 @@ impl Game {
         }
         Some(self.consequences(&after, action, before_scores))
     }
-    /// Whether committing `action` moves `faction`'s pieces of `kind` from space to space, as
+    /// Whether committing `action` can move `faction`'s pieces of `kind` from space to space, as
     /// these seven commits do (R 3.2.2, 3.2.3, 3.3.2, 4.2.1, 4.2.3, 4.5.3). A moved piece stays
     /// on the map: the commit's own items name its move, and the preview lists it as neither
-    /// returned, flipped nor placed. Piece counts alone cannot tell a move: two groups that March
-    /// both ways between two spaces change no count and read as two flips.
+    /// returned, flipped nor placed. Piece counts alone cannot tell a move: an Underground and an
+    /// Active Guerrilla that March past each other change no count and read as two flips.
     fn moves(&self, action: &str, faction: Faction, kind: Kind) -> bool {
         let government = faction == Faction::Government;
         match action {
