@@ -2880,23 +2880,15 @@ pub(super) fn panel_subtitle(
                 format!("Choose a {} piece to remove.", faction.name())
             };
         }
-        let detail = if view.current_card == 17 && faction == Faction::M26 {
-            if view.special_activity.as_deref() == Some("Infiltrate") {
-                "Infiltrate used"
-            } else {
-                "1 Resource per Rally space"
-            }
-        } else if faction == Faction::Syndicate
-            && (view.profit.is_some() || view.muscle.is_some() || view.bribe.is_some())
+        let detail = if let Some(activity) = &view.special_activity {
+            format!("{activity} used")
+        } else if (view.current_card == 17 && faction == Faction::M26)
+            || (faction == Faction::Syndicate
+                && (view.profit.is_some() || view.muscle.is_some() || view.bribe.is_some()))
         {
-            match view.special_activity.as_deref() {
-                Some("Profit") => "Profit used",
-                Some("Muscle") => "Muscle used",
-                Some("Bribe") => "Bribe used",
-                _ => "1 Resource per Rally space",
-            }
+            "1 Resource per Rally space".into()
         } else {
-            "Without a Special Activity"
+            "Without a Special Activity".into()
         };
         return format!(
             "{detail} · {} left",
@@ -7252,6 +7244,76 @@ mod tests {
         assert!(!subtitle.contains("stops"), "{subtitle}");
         let turn = commit(&view, &Interface::default());
         assert_ne!(turn.label, "This build stops here");
+    }
+
+    /// #753: the Rally panel names the Special Activity its own Rally has used. After
+    /// 26July's Terror with Kidnap, Directorio's Limited Rally still takes none (R 2.3.5).
+    #[test]
+    fn a_rally_panel_names_only_the_special_activity_its_rally_used() {
+        let funded = ["rally", "transfer", "ask:3:1", "authorize:1"];
+        let after_kidnap = ["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        let syndicate = ["pass", "directorio:pass", "government:pass"];
+        let profit = [
+            "syndicate:rally",
+            "paid-rally:havana:place:1",
+            "profit",
+            "profit:place:havana:syndicate:underground",
+            "profit:commit",
+        ];
+        for (route, faction, detail) in [
+            (funded.to_vec(), Faction::M26, "1 Resource per Rally space"),
+            (
+                [&funded[..], &["infiltrate", "infiltrate:santiago:replace"]].concat(),
+                Faction::M26,
+                "Infiltrate used",
+            ),
+            (
+                vec!["pass", "directorio:rally"],
+                Faction::Directorio,
+                "Without a Special Activity",
+            ),
+            (
+                vec![
+                    "pass",
+                    "directorio:rally",
+                    "subvert",
+                    "subvert:camaguey-province",
+                ],
+                Faction::Directorio,
+                "Subvert used",
+            ),
+            (
+                [
+                    &after_kidnap[..],
+                    &["end-terror", "directorio:limited-operation"],
+                ]
+                .concat(),
+                Faction::Directorio,
+                "Without a Special Activity",
+            ),
+            (
+                [&syndicate[..], &profit[..1]].concat(),
+                Faction::Syndicate,
+                "1 Resource per Rally space",
+            ),
+            (
+                [&syndicate[..], &profit].concat(),
+                Faction::Syndicate,
+                "Profit used",
+            ),
+        ] {
+            let mut game = Game::opening_with_seed(5);
+            for action in &route {
+                decide(&mut game, action);
+            }
+            let view = game.observe();
+            let left = resources(view.resources[faction.index()]);
+            assert_eq!(
+                panel_subtitle(&view, faction, false, false),
+                format!("{detail} · {left} left"),
+                "{route:?}"
+            );
+        }
     }
 
     /// #360, #359's Exception 1: on card 18 Syndicate decides after Government's Pass.

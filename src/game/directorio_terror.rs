@@ -575,6 +575,33 @@ pub(crate) mod tests {
         assert_eq!(game.resources[FACTION.index()], 3);
     }
 
+    /// #756: Assassinate is named from its commit until Directorio's Terror finishes, and the
+    /// record names it afterwards. The other Special Activities are held by `open_operation`
+    /// in the integration tests; no known route from the opening commits this one.
+    #[test]
+    fn assassinate_is_named_from_its_commit_until_terror_finishes() {
+        let mut game = cash_and_casinos();
+        let named = |game: &Game| game.observe().special_activity;
+        assert_eq!(named(&game), None);
+        // Assassinate is open: Directorio executes, so nobody is next (#753).
+        let open = game.observe();
+        assert_eq!((open.executing, open.next), (Some(FACTION), None));
+        for action in [
+            "directorio:assassinate:target:syndicate:open-casino",
+            "directorio:terror:havana",
+        ] {
+            game.apply(action).unwrap();
+            assert_eq!(named(&game).as_deref(), Some("Assassinate"), "{action}");
+        }
+        game.apply(FINISH).unwrap();
+        assert_eq!(named(&game), None);
+        let recorded = game.sequence.actions().last().unwrap();
+        assert_eq!(
+            (recorded.faction, recorded.kind.special_activity()),
+            (FACTION, Some(crate::SpecialActivity::Assassinate))
+        );
+    }
+
     #[test]
     fn cash_owner_can_transfer_or_remove_cash_for_directorio_to_commandeer() {
         for commandeer in [false, true] {

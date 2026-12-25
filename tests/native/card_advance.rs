@@ -7535,7 +7535,7 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
     let before = finished["observation"].clone();
     assert_card_advance_is_the_only_choice(&before);
     assert_eq!(before["cash_available"], 3);
-    assert_eq!(before["special_activity"], "Profit");
+    super::syndicate_card_20::assert_profit_is_recorded(&before);
 
     let government = app.seat_agent("F1", "government");
     let directorio = app.seat_agent("F3", "directorio");
