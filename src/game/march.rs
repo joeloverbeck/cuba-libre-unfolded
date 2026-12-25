@@ -649,3 +649,92 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two groups that go both ways between two spaces, one Guerrilla each: no count changes
+    /// and two faces do, which piece counts alone read as two flips. None of the 55,205 March
+    /// previews that #754 compared, from explored states and matches, holds such a plan, so the
+    /// board is prepared: an Active Directorio Guerrilla stands in Oriente, next to the
+    /// Underground one in Camagüey Province.
+    #[test]
+    fn groups_that_march_both_ways_read_as_two_moves_and_no_flip() {
+        let mut game = Game::opening();
+        for action in ["pass", "directorio:march"] {
+            game.apply(action).unwrap();
+        }
+        let guerrilla = |state| Group {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state,
+            count: 1,
+        };
+        game.available
+            .iter_mut()
+            .find(|group| (group.faction, group.kind) == (Faction::Directorio, Kind::Guerrilla))
+            .unwrap()
+            .count -= 1;
+        game.spaces
+            .iter_mut()
+            .find(|space| space.id == "oriente")
+            .unwrap()
+            .pieces
+            .push(guerrilla(State::Active));
+        for action in [
+            "march:origin:camaguey-province",
+            "march:destination:oriente",
+            "march:group:1:0",
+            "march:origin:oriente",
+            "march:destination:camaguey-province",
+            "march:group:0:1",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let moves = [
+            "Directorio Resources 5 → 3",
+            "Camagüey Province → Oriente · 1 Underground",
+            "Oriente → Camagüey Province · 1 Active",
+        ];
+        let records = [
+            "Records Operation Only (R 2.3.4)",
+            "Directorio becomes Ineligible for card 18",
+        ];
+        for (commit, expected) in [
+            (RESOLVE_PLAN, moves.to_vec()),
+            (FINISH, [&moves[..], &records].concat()),
+        ] {
+            let offered = game
+                .observe()
+                .choices
+                .into_iter()
+                .find(|choice| choice.action() == commit)
+                .unwrap();
+            let preview = offered.preview.unwrap();
+            let items: Vec<&str> = preview.on_commit.iter().map(|i| i.text.as_str()).collect();
+            assert_eq!(items, expected, "{commit}");
+            assert_eq!(
+                (preview.removed, preview.flips),
+                (vec![], vec![]),
+                "{commit}"
+            );
+
+            let mut after = game.clone();
+            after.apply(commit).unwrap();
+            for (space, arrived) in [
+                ("oriente", State::Underground),
+                ("camaguey-province", State::Active),
+            ] {
+                assert!(
+                    after
+                        .march_space(space)
+                        .pieces
+                        .contains(&guerrilla(arrived)),
+                    "{commit}: {space}"
+                );
+            }
+            assert_eq!(after.available, game.available, "{commit}");
+        }
+    }
+}
