@@ -656,8 +656,9 @@ mod tests {
 
     /// Two groups that go both ways between two spaces, one Guerrilla each: no count changes
     /// and two faces do, which piece counts alone read as two flips. None of the 55,205 March
-    /// previews that #754 compared holds such a plan, so the board is prepared: an Active
-    /// Directorio Guerrilla stands in Oriente, next to the Underground one in Camagüey Province.
+    /// previews that #754 compared, from explored states and matches, holds such a plan, so the
+    /// board is prepared: an Active Directorio Guerrilla stands in Oriente, next to the
+    /// Underground one in Camagüey Province.
     #[test]
     fn groups_that_march_both_ways_read_as_two_moves_and_no_flip() {
         let mut game = Game::opening();

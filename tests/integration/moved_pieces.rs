@@ -6,8 +6,8 @@
 //! piece placed, returned or flipped. What a commit really does is read from the board after it.
 //!
 //! March's groups that go both ways between two spaces are in `src/game/march.rs`, on a prepared
-//! board: none of the 55,205 March previews that #754 compared, from explored states and random
-//! matches, holds such a plan.
+//! board: none of the 55,205 March previews that #754 compared holds such a plan. They come from
+//! explored states and from random matches, most of them steered to Operations that move pieces.
 use super::card_17_muscle::{offered, on_commit};
 use super::explore::{Explored, all_explored, parallel_chunks};
 use super::random_play::Match;
