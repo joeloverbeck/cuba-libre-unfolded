@@ -180,7 +180,8 @@ simple_commands() {
 }
 
 # WORD...: the shape of one simple command, after its assignments and wrappers: "cd", "inplace"
-# for an in-place perl or sed, "replace FILE" for scripts/replace with the file it edits,
+# for an in-place perl or sed, "replace" and each FILE, after unit separators, for
+# scripts/replace and replace-once, which edit those files alone,
 # "here" for scripts/breakage, which edits only the checkout it runs in, "edit" for another
 # command that may rewrite files (a perl program file, cargo fmt without --check, patch, or
 # git that may rewrite the working tree), or nothing. The opening `f(){`, `f() {` or `{` is
@@ -188,7 +189,7 @@ simple_commands() {
 # CUBA_EDIT_DURING_RUN=1 among the assignments makes it nothing.
 command_shape() {
   local -a word=("${@#$'\x02'}") marked=("$@")
-  local i=0 name
+  local i=0 name files=
   while ((i < ${#word[@]})); do
     case ${word[i]} in
       CUBA_EDIT_DURING_RUN=1) return ;;
@@ -203,7 +204,21 @@ command_shape() {
   local -a rest=("${word[@]:i+1}")
   case $name in
     scripts/replace | */scripts/replace)
-      [[ $# -le $((i + 1)) ]] || printf 'replace %s\n' "${marked[i+1]}"
+      [[ $# -le $((i + 1)) ]] || printf 'replace\x1f%s\n' "${marked[i+1]}"
+      return
+      ;;
+    replace-once | */replace-once)
+      # FILE OLD NEW groups, up to a redirection. A count that leaves a group short writes
+      # nothing, unless a dynamic word holds more words or was split wrongly.
+      for ((i++; i < $#; i += 3)); do
+        [[ ! ${word[i]} =~ ^[0-9]*[\<\>] ]] || break
+        if ((i + 2 < $#)); then
+          files+=$'\x1f'${marked[i]}
+        elif [[ ${marked[*]} == *$'\x02'* ]]; then
+          files+=$'\x1f\x02'
+        fi
+      done
+      [[ -z $files ]] || printf 'replace%s\n' "$files"
       return
       ;;
     scripts/breakage | */scripts/breakage)
@@ -323,20 +338,23 @@ edits_only_allowed_paths() {
 
 # CHECKOUT SHARD_ONLY: the first simple command of this Bash call shaped like an edit that
 # reaches CHECKOUT. A cd adds its directory and keeps the earlier ones, since it may fail
-# or run apart; an absolute FILE of scripts/replace is the same file from each of them.
+# or run apart; an absolute FILE of scripts/replace or replace-once is the same file from each.
 first_edit() {
-  local checkout=$1 shard_only=$2 dirs=$cwd edit_dirs shape to line dir
+  local checkout=$1 shard_only=$2 dirs=$cwd edit_dirs shape to line dir file
   local -a word operand
   while IFS= read -r line; do
     IFS=$'\x1f' read -ra word <<<"$line"
     shape=$(command_shape "${word[@]}")
     operand=("${word[@]}")
     edit_dirs=$dirs
-    # scripts/replace writes its FILE alone, whatever paths or expansions OLD and NEW hold.
-    if [[ $shape == 'replace '* ]]; then
-      operand=("${shape#replace }")
+    # These two write each FILE alone, whatever paths or expansions OLD and NEW hold.
+    if [[ $shape == replace$'\x1f'* ]]; then
+      IFS=$'\x1f' read -ra operand <<<"${shape#*$'\x1f'}"
       shape=inplace
-      [[ ${operand[0]} != /* ]] || edit_dirs=$cwd
+      edit_dirs=$cwd
+      for file in "${operand[@]}"; do
+        [[ $file == /* ]] || edit_dirs=$dirs
+      done
     elif [[ $shape == here ]]; then
       operand=()
     fi

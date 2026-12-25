@@ -8,9 +8,14 @@
 # A change to the checkout's files or a commit there voids the run (#392; in the #507
 # retrospective an edit voided a complete native suite and a baseline). .githooks/pre-commit
 # and .claude/hooks/checkout-in-use.sh refuse while this prints anything.
-# Usage: scripts/checkout-runs [CHECKOUT]   (default: this checkout)
-#        scripts/checkout-runs --unit CHECKOUT   (prints the heavy scope prefix)
+# Usage: scripts/checkout-runs [PATH]   (default: this checkout)
+#        scripts/checkout-runs --unit PATH   (prints the heavy scope prefix)
+# PATH is a checkout or any folder in it. Another path is an error, since an empty list means
+# that no run reads the checkout.
 set -euo pipefail
+
+# The checkout that holds PATH, by the absolute path under which its runs are found.
+checkout_of() { git -C "$1" rev-parse --show-toplevel; }
 
 # The scope prefix of a checkout's heavy commands; scripts/heavy names its scopes with it.
 unit_prefix() {
@@ -18,10 +23,11 @@ unit_prefix() {
 }
 
 if [[ ${1:-} == --unit ]]; then
-  unit_prefix "${2:?usage: scripts/checkout-runs --unit CHECKOUT}"
+  checkout=$(checkout_of "${2:?usage: scripts/checkout-runs --unit PATH}")
+  unit_prefix "$checkout"
   exit 0
 fi
-checkout=${1:-$(git rev-parse --show-toplevel)}
+checkout=$(checkout_of "${1:-.}")
 command -v systemctl > /dev/null || exit 0
 main=$(dirname -- "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
 

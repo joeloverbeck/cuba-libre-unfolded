@@ -442,6 +442,59 @@ CARGO
 # including `relative = true`) starts outside `scripts/heavy`'s systemd scope without
 # inheriting FD 9 (`local/heavy.lock`), refreshes outside the scope if it expired during
 # a lock wait, and stays off when `RUSTC_WRAPPER=` disables the wrapper.
+# A relative, linked or inner path finds the runs that the absolute path of the checkout finds.
+# `.` once printed nothing, which reads as "no run" (#754 retro).
+check_checkout_runs() (
+  local scratch fixture runs unit want got from path
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "${scratch:?}"' EXIT
+  scratch=$(cd -- "$scratch" && pwd -P)
+  runs=$PWD/scripts/checkout-runs fixture=$scratch/checkout
+  git init --quiet --template= "$fixture"
+  git init --quiet --template= "$scratch/idle"
+  ln -s checkout "$scratch/link"
+  mkdir -p -- "$fixture/docs" "$fixture/local/verification/check.aaaaaa" "$scratch/bin"
+  printf 'checkout: %s\n' "$fixture" > "$fixture/local/verification/check.aaaaaa/start"
+  unit=run-cuba-heavy-$(printf '%s\n' "$fixture" | sha256sum | cut -c1-12)
+  cat > "$scratch/bin/systemctl" <<'BASH'
+#!/usr/bin/env bash
+case ${*: -1} in
+  "$CUBA_FIXTURE_UNIT-*") echo "$CUBA_FIXTURE_UNIT-7.scope loaded active running" ;;
+  'cuba-check.*') echo 'cuba-check.aaaaaa.service loaded active running' ;;
+  'native-shards.*') echo 'native-shards.bbbbbb.service loaded active running' ;;
+  native-shards.bbbbbb.service) printf '%s\n' "$CUBA_FIXTURE_CHECKOUT" ;;
+esac
+BASH
+  chmod +x -- "$scratch/bin/systemctl"
+  export PATH="$scratch/bin:$PATH" CUBA_FIXTURE_UNIT=$unit CUBA_FIXTURE_CHECKOUT=$fixture
+
+  want=$(printf '%s\n' "$unit-7.scope" cuba-check.aaaaaa.service native-shards.bbbbbb.service)
+  [[ $(cd -- "$fixture" && "$runs" | cut -f1) == "$want" ]]
+  while IFS='|' read -r from path; do
+    got=$(cd -- "$scratch/$from" && "$runs" "$path" | cut -f1)
+    if [[ $got != "$want" ]]; then
+      printf 'checkout-runs: %s from %s listed: %s\n' "$path" "$from" "${got:-nothing}" >&2
+      return 1
+    fi
+    [[ $(cd -- "$scratch/$from" && "$runs" --unit "$path") == "$unit" ]]
+  done <<PATHS
+idle|$fixture
+idle|$fixture/
+idle|$fixture/docs
+idle|$scratch/link
+idle|../checkout
+checkout|.
+checkout|docs
+checkout/docs|..
+PATHS
+  [[ -z $(cd -- "$fixture" && "$runs" ../idle) ]]
+  # A path outside any checkout, or to a file, is an error. An empty list would read as "no run".
+  for path in "$scratch" "$scratch/missing" "$fixture/local/verification/check.aaaaaa/start"; do
+    if got=$("$runs" "$path" 2> /dev/null) || [[ -n $got ]]; then return 1; fi
+    if got=$("$runs" --unit "$path" 2> /dev/null) || [[ -n $got ]]; then return 1; fi
+  done
+)
+
 check_heavy_sccache() (
   local scratch fixture uds spawns pid fd target caller_target
   scratch=$(mktemp -d)
@@ -3032,6 +3085,7 @@ fixtures=(
   'check_native_inputs|native inputs: check and observer edits preserve the hash, real inputs invalidate it'
   'check_native_scope|native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
   'check_native_turn|native turn: a complete run holds the graphics card'\''s turn while its apps run, waits for it, and leaves it free'
+  'check_checkout_runs|checkout runs: a relative, linked or inner path finds the checkout'\''s runs, and a path outside a checkout is an error'
   'check_heavy_sccache|heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
   'check_heavy_clean|heavy clean: an unstamped target loses only the packages its checkout has'
   'check_heavy_competing_truncation|heavy competing build: long rustc command lines are capped in scope diagnostics'

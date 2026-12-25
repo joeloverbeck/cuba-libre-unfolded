@@ -76,6 +76,8 @@ Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-
 
 #560 searched for "Cash" and "transfer", and review then found passages of `seat.md` and `CHOICE.md` it had made untrue, and a wrong hint whose words an unselected native regression asserts. Searched afterwards on that base, the altered ids, fields and sentence reach six of seven such passages. The seventh, a list of what stays the human's, names none of them, so also reread each list the change adds a case to.
 
+**What the change claims.** Before that commit, reread each comment, test name and document sentence it adds, and its message. For each count, and each "every", "all", "none", "only" or "no test does this", run the search or read the code that settles it, and narrow the sentence to what that shows. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md). All five hard Standards findings on #754, and all five on #753, were such sentences, and the fix of one on #754 brought in another, which cost a further commit, check and confirmation. This step is on trial: for the next three tickets, record in the handoff how many review findings were inaccurate sentences, and drop the step if they do not fall.
+
 **Deferred issues the change wakes.** Before that commit, print the condition of every deferred issue and read each one, since most name a situation and not a file:
 
 ```bash

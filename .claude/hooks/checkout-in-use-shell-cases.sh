@@ -264,6 +264,24 @@ before "the override in a here-document that bash reads" "$wt" '' $'bash <<\'RUN
 before "scripts/replace with the override in a function" "$wt" '' 'r(){ CUBA_EDIT_DURING_RUN=1 OLD="$1" NEW="$2" scripts/replace "$3" 1; }'
 before "scripts/replace without a file" "$wt" '' 'scripts/replace'
 before "scripts/replace read, not run" "$wt" '' 'sed -n 1,9p scripts/replace'
+# `replace-once FILE OLD NEW [FILE OLD NEW]...` edits each FILE; its texts are no paths.
+before "replace-once on a tracked file" "$wt" '' 'replace-once a.txt a b' refused
+before "replace-once by absolute path" "$repo" '' "'$tmp/bin/replace-once' '$wt/a.txt' a b" refused
+before "replace-once with an empty NEW" "$wt" '' "replace-once a.txt a ''" refused
+before "replace-once with multi-line texts in a here-document" "$wt" '' $'bash -euo pipefail <<\'RUN\'\nreplace-once a.txt \'a\nb\' "$new"\nRUN' refused
+before "replace-once on a dynamic file" "$repo" '' 'replace-once "$f" a b' refused
+before "replace-once with its words in a variable" "$repo" '' 'replace-once "${edits[@]}"' refused
+before "replace-once with its last words in a variable" "$wt" "$ignored" 'replace-once ignored/x a b "${more[@]}"' refused
+before "replace-once with a text that the split cuts in two" "$wt" "$ignored" 'replace-once ignored/x "$(printf %s "a b")" c a.txt a b' refused
+before "replace-once on an ignored file, then a tracked one" "$wt" "$ignored" 'replace-once ignored/x a b a.txt a b' refused
+before "replace-once on a relative file, after a cd into the busy checkout" "$repo" '' "cd '$wt' && replace-once a.txt a b" refused
+before "replace-once on an absolute file elsewhere and a relative one, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && replace-once '$tmp/other.md' a b a.txt a b" refused
+before "replace-once on ignored files, with dynamic texts" "$wt" "$ignored" 'replace-once ignored/x "$old" "$new" ignored/y a.txt b'
+before "replace-once on an ignored file, with its output sent to a dynamic log" "$wt" "$ignored" 'replace-once ignored/x a b > "$log" 2>&1'
+before "replace-once on an absolute file elsewhere, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && replace-once '$tmp/other.md' a b >/dev/null 2>&1"
+before "replace-once with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 replace-once a.txt a b'
+before "replace-once without a whole edit" "$wt" '' 'replace-once a.txt a'
+before "replace-once read, not run" "$wt" '' 'command -v replace-once'
 before "another replace program" "$wt" '' 'replace a.txt 1'
 before "perl reading a .pl file" "$wt" '' "perl -ne 'print' data.pl"
 before "cargo run -- fmt" "$wt" '' 'cargo run -- fmt'
