@@ -37,7 +37,7 @@ For Cuba Libre source citations, link to the full reviewed commit on GitHub. Fro
 
 ## Header
 
-Repo name, date, and a compact legend: solid box = module, dashed line = seam, red arrow = leakage, thick dark box = deep module. No introduction paragraph. Straight into the candidates.
+Repo name, date, and a compact legend: solid box = module, dashed line = seam, red arrow = leakage, thick dark box = deep module. No introduction paragraph. Straight into any fault you confirmed by play, then the candidates.
 
 ## Candidate card
 
