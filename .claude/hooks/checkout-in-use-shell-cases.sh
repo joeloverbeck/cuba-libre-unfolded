@@ -215,7 +215,7 @@ before "in-place perl on a tracked file" "$wt" '' "perl -0pi -e 's/a/b/;' a.txt"
 before "sed --in-place" "$wt" '' 'sed --in-place s/a/b/ a.txt' refused
 before "sed -i naming the busy checkout" "$repo" '' "sed -i s/a/b/ '$wt/a.txt'" refused
 before "git options naming the busy checkout" "$repo" '' "git --git-dir='$repo/.git' --work-tree='$wt' checkout -q -- a.txt" refused
-before "a dynamic end after the busy checkout's name" "$repo" '' "sed -i s/a/b/ '$wt'\"\$x\"/a.txt" refused
+before "a git option that goes on after the busy checkout's name" "$repo" '' "git --git-dir='$wt/.git' checkout -q -- a.txt" refused
 before "sed -i on a sibling-relative path" "$wt2" '' 'sed -i s/a/b/ ../busy/a.txt' refused
 before "cd into the busy checkout, then edit" "$repo" '' "cd '$wt' && sed -i s/a/b/ a.txt" refused
 before "an allowed edit, then cargo fmt" "$wt" "$ignored" 'sed -i s/a/b/ ignored/x && cargo fmt --all' refused
