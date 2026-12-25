@@ -610,15 +610,17 @@ impl Game {
                         resources(cost)
                     )
                 };
-                let mut commit = self.offer(
-                    COMMIT_MOVES,
-                    commit_label,
-                    funded,
-                    if limited { "R 2.3.5, 3.2.2" } else { RULE },
-                    commit_explanation,
-                );
+                let mut commit = self
+                    .offer(
+                        COMMIT_MOVES,
+                        commit_label,
+                        funded,
+                        if limited { "R 2.3.5, 3.2.2" } else { RULE },
+                        commit_explanation,
+                    )
+                    .refused_as(Refusal::Rules);
                 if !funded && fundable {
-                    commit.remedies.push(TRANSFER_REMEDY.to_owned());
+                    commit.needs_transfer();
                 }
                 choices.push(commit);
 
@@ -891,9 +893,10 @@ impl Game {
                     .cites()
                     .then("Garrison uses the remaining forces.")
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if unpaid_short && fundable {
-            remove.remedies.push(TRANSFER_REMEDY.to_owned());
+            remove.needs_transfer();
         }
         choices.push(remove);
 

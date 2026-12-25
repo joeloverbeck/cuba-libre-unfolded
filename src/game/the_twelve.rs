@@ -406,6 +406,7 @@ impl Game {
         .into_iter()
         .map(|(id, label, rule, what)| {
             self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
+                .refused_as(Refusal::NotBuilt)
         })
         .collect()
     }

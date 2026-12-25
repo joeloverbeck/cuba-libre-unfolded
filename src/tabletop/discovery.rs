@@ -236,9 +236,9 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   retrospective);
 /// - a decision panel with no option rows (`choice::panel_rows`) never labels its
 ///   unpinned commit "Click an option …" (#545 retrospective);
-/// - every non-multiline option row and supported commit button fits on one line
-///   without overlapping its status pill (`choice::check_panel_row_and_commit_fit`,
-///   #550 retrospective);
+/// - every non-multiline option row, offered or refused, fits on one line without
+///   overlapping its status pill, and so does the commit button that pinning it shows
+///   (`choice::check_panel_row_and_commit_fit`, #550 retrospective, #755);
 /// - sibling choices in the same space (or both panel choices) never share an identical
 ///   `(label, explanation)` pair (#550 retrospective);
 /// - active Operations keep their space popovers, transfer activity header, and briefings
@@ -1082,5 +1082,1060 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
             .unwrap()
             .label,
         "Limited Operation"
+    );
+}
+
+/// How the rules word a choice that this build does not play, in every place they do.
+const NOT_PLAYED: [&str; 5] = [
+    "This build offers inspection only.",
+    "not in this task, so it cannot be chosen here",
+    "outside this continuation",
+    "not executable in this build",
+    "This build offers voluntary Cash transfers for inspection only",
+];
+
+/// The pill and the button that `CHOICE.md` ("Refused rows") gives the refused row of a
+/// choice that this build plays, or of Syndicate's March or Terror on card 17, which the
+/// rules refuse besides (#557); `None` for a choice it does not list. It reads what the rules
+/// publish in words, and never the reason they publish beside them.
+fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'static str, String)> {
+    let remedy = || row.remedies.first().cloned().unwrap_or_default();
+    let transfer = remedy() == "Request a Resource transfer";
+    let unavailable = |name: &str| ("UNAVAILABLE", format!("{name} is unavailable"));
+    let of_limited = row.explanation.contains("A Limited Operation takes no");
+    Some(match row.action() {
+        "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct" => {
+            ("PAY FIRST", "Pay for one space first".into())
+        }
+        _ if transfer => ("NEED FUNDS", remedy()),
+        "attack:finish" if remedy().starts_with("Remove the ") => ("NOT YET", remedy()),
+        "directorio:terror:finish" => ("NOT YET", "Resolve Terror in one space".into()),
+        "march:finish" if row.explanation.starts_with("Choose a moving group") => {
+            ("NOT YET", "Plan a March group".into())
+        }
+        "march:finish" | "march:resolve-plan" if remedy() == "Remove a planned move" => {
+            ("NOT YET", remedy())
+        }
+        "government:transport"
+        | "government:air-strike"
+        | "government:reprisal"
+        | "syndicate:profit"
+        | "syndicate:muscle"
+        | "syndicate:bribe" => ("NOT YET", "Choose an Operation first".into()),
+        "directorio:subvert" => ("NOT YET", "Choose Rally or March".into()),
+        "directorio:ambush" => ("WITH ATTACK", "Choose Attack and pay for Havana".into()),
+        "directorio:assassinate" if remedy() == "Choose Terror" => ("NOT YET", remedy()),
+        "directorio:assassinate" => unavailable("Assassinate"),
+        "air-strike" | "reprisal" if row.explanation.contains("does not accompany Train") => {
+            let back = "Go back and choose Garrison, Sweep or Assault";
+            // A Limited Train or a paid one has no way back to name.
+            match remedy() {
+                named if named == back => ("UNAVAILABLE", named),
+                _ if row.action() == "reprisal" => unavailable("Reprisal"),
+                _ => unavailable("Air Strike"),
+            }
+        }
+        "transport" if of_limited => unavailable("Transport"),
+        "air-strike" => unavailable("Air Strike"),
+        "reprisal" => unavailable("Reprisal"),
+        "subvert" if of_limited => unavailable("Subvert"),
+        "muscle" => unavailable("Muscle"),
+        "bribe" => unavailable("Bribe"),
+        "profit" => ("UNAVAILABLE", "Profit is unavailable now".into()),
+        "train:followup:civic-action" => unavailable("Conduct Civic Action"),
+        "train:civic:step" => unavailable("Civic Action step"),
+        "train:followup:base" => unavailable("Replace 2 cubes for Base"),
+        "syndicate:march" | "syndicate:terror" => ("UNAVAILABLE", "No Guerrilla on the map".into()),
+        side if side.starts_with("profit:side:") => {
+            let current = view.profit.as_ref()?.side?;
+            if side == current.action() {
+                ("CHOSEN", "Profit is on this side".into())
+            } else if side == crate::ProfitSide::Place.action() {
+                unavailable("Place Cash")
+            } else {
+                unavailable("Close")
+            }
+        }
+        // The exact words that stood before #755.
+        "rally:infiltrate" => ("DURING RALLY", "Choose Rally first".into()),
+        "march:infiltrate" => ("DURING MARCH", "Choose March first".into()),
+        "attack:ambush" => ("DURING ATTACK", "Select an Attack space first".into()),
+        "terror:kidnap" => (
+            "OFFERED ONCE TERROR IS CHOSEN",
+            "Kidnap is offered once Terror is chosen".into(),
+        ),
+        "sweep:commit" if view.sweep.as_ref()?.destinations.is_empty() => {
+            ("SELECT", "Select a space first".into())
+        }
+        "muscle:commit" => (
+            "CHOOSE FIRST",
+            match view.muscle.as_ref()?.from.is_empty() {
+                true => "Choose cubes on the map first".into(),
+                false => "Choose other cubes first".into(),
+            },
+        ),
+        "bribe:commit" => ("CHOOSE FIRST", "Choose a second piece first".into()),
+        "profit:commit" => (
+            "CHOOSE FIRST",
+            match view.profit.as_ref()?.side? {
+                crate::ProfitSide::Close => "Choose a +3 tag on the map first".into(),
+                crate::ProfitSide::Place => "Choose a holder on the map first".into(),
+            },
+        ),
+        "fangio:shaded:commit" => {
+            let fangio = view.fangio_shaded.as_ref()?;
+            match (fangio.obsolete.is_empty(), fangio.max_effects) {
+                (false, _) => (
+                    "UPDATE FIRST",
+                    "Replace or remove obsolete selection".into(),
+                ),
+                (true, 1) => ("CHOOSE FIRST", "Choose a Casino space first".into()),
+                (true, _) => ("CHOOSE FIRST", "Choose 2 Casino spaces first".into()),
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The refused rows met so far: the card, the choice, whether this build plays it, and its
+/// words as drawn, each with what is wrong with it, if anything.
+type RefusedRows = std::collections::BTreeMap<(u8, String, bool, String), Option<String>>;
+
+/// Adds the refused rows of `view`'s decision panel to `rows`.
+fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
+    if !execution::decision_panel(view) {
+        return;
+    }
+    let mut ui = Interface::default();
+    for (row, _) in choice::panel_rows(view, &Interface::default()) {
+        let stated = (row.supported, row.refusal);
+        assert!(
+            row.supported == row.refusal.is_none(),
+            "{}: {stated:?}",
+            row.id
+        );
+        if row.supported {
+            continue;
+        }
+        ui.choice.pinned = Some(row.action().to_owned());
+        let (_, pill) = choice::row_presentation(view, row);
+        let button = choice::commit_label(view, &ui);
+        let played = !NOT_PLAYED
+            .iter()
+            .any(|words| row.explanation.contains(words));
+        let drawn = format!("{pill:?} {button:?}");
+        let right = if played {
+            words_of_a_played_refusal(view, row)
+                .is_some_and(|(right, words)| pill == Some(right) && button == words)
+        } else {
+            // Cards 20 and 21 mark a Special Activity's row by the Operation it goes with.
+            let conditional = matches!(view.current_card, 20 | 21) && row.accompanies.is_some();
+            let right = if conditional {
+                "CONDITIONAL"
+            } else {
+                "INSPECT"
+            };
+            pill == Some(right) && button == "Inspection only"
+        };
+        let key = (view.current_card, row.action().to_owned(), played, drawn);
+        let wrong = (!right).then(|| format!("{} {:?}", row.explanation, row.remedies));
+        let known = rows.entry(key).or_default();
+        if known.is_none() {
+            *known = wrong;
+        }
+    }
+}
+
+/// Reads every state of `explore::all_explored()`; and on cards 18 to 22, where that graph
+/// stops, the states along the named routes and up to two offered choices off them. Returns
+/// what each reader found.
+fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> Vec<T> {
+    let mut found: Vec<T> = explore::all_explored()
+        .flat_map(|explored| {
+            explore::parallel_chunks(&explored.nodes, T::default, |found, _, node| {
+                read(found, &node.game);
+            })
+        })
+        .collect();
+    let mut later = T::default();
+    // The fewest steps off a route at which each state was met: one met nearer a later point
+    // of a route is followed again from there.
+    let mut met = std::collections::HashMap::new();
+    for route in routes::ROUTES {
+        let mut game = Game::opening_with_seed(route.seed);
+        for action in route.decisions {
+            game.apply(action).unwrap();
+            if game.observe().current_card == 17 {
+                continue;
+            }
+            let mut reached = vec![game.clone()];
+            for steps_off in 0..=2 {
+                reached.retain(|game| {
+                    let fewest = met.entry(explore::key(game)).or_insert(usize::MAX);
+                    let nearer = steps_off < *fewest;
+                    *fewest = steps_off.min(*fewest);
+                    nearer
+                });
+                let mut next = vec![];
+                for game in &reached {
+                    read(&mut later, game);
+                    if steps_off == 2 {
+                        continue;
+                    }
+                    let view = game.observe();
+                    for choice in view.choices.iter().filter(|c| c.supported) {
+                        let mut after = game.clone();
+                        after
+                            .submit(choice.owner, view.revision, &choice.id)
+                            .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
+                        next.push(after);
+                    }
+                }
+                reached = next;
+            }
+        }
+    }
+    found.push(later);
+    found
+}
+
+/// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT,
+/// CONDITIONAL and "Inspection only" exactly where this build does not play the choice,
+/// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
+/// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
+/// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
+/// cards 18 to 22 each row and button also keeps to one line, as
+/// `choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states` checks in
+/// the explored states.
+#[test]
+fn a_refused_row_says_why_in_every_explored_decision_panel() {
+    let mut rows = RefusedRows::new();
+    for found in read_every_state(|rows: &mut RefusedRows, game| {
+        let view = game.observe();
+        read_refused_rows(rows, &view);
+        if view.current_card != 17 {
+            let unfit = choice::check_panel_row_and_commit_fit(&view);
+            assert!(unfit.is_empty(), "card {}: {unfit:?}", view.current_card);
+        }
+    }) {
+        for (key, wrong) in found {
+            let known = rows.entry(key).or_default();
+            if known.is_none() {
+                *known = wrong;
+            }
+        }
+    }
+
+    let wrong: Vec<String> = rows
+        .iter()
+        .filter_map(|((card, action, played, drawn), wrong)| {
+            let wrong = wrong.as_ref()?;
+            let played = if *played { "played" } else { "not played" };
+            Some(format!(
+                "card {card} `{action}` ({played}) reads {drawn}: {wrong}"
+            ))
+        })
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} refused rows read wrongly:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+
+    // The refused rows, of those `words_of_a_played_refusal` lists, that the walk must meet, by
+    // their buttons.
+    let reads = |card: u8, action: &str, words: &str| {
+        rows.keys().any(|(c, a, played, drawn)| {
+            *c == card && a == action && *played && drawn.ends_with(&format!("{words:?}"))
+        })
+    };
+    for (card, met) in [
+        (
+            17,
+            &[
+                ("air-strike", "Request a Resource transfer"),
+                ("air-strike", "Air Strike is unavailable"),
+                (
+                    "air-strike",
+                    "Go back and choose Garrison, Sweep or Assault",
+                ),
+                ("attack:ambush", "Select an Attack space first"),
+                ("attack:finish", "Remove the remaining Government cubes"),
+                ("bribe", "Bribe is unavailable"),
+                ("bribe:commit", "Choose a second piece first"),
+                ("directorio:ambush", "Choose Attack and pay for Havana"),
+                ("directorio:assassinate", "Assassinate is unavailable"),
+                ("directorio:subvert", "Choose Rally or March"),
+                ("directorio:terror:finish", "Resolve Terror in one space"),
+                ("end-assault", "Pay for one space first"),
+                ("end-construct", "Pay for one space first"),
+                ("garrison:commit-moves", "Request a Resource transfer"),
+                ("government:air-strike", "Choose an Operation first"),
+                ("government:reprisal", "Choose an Operation first"),
+                ("government:transport", "Choose an Operation first"),
+                ("infiltrate", "Request a Resource transfer"),
+                ("march:finish", "Request a Resource transfer"),
+                ("march:finish", "Plan a March group"),
+                ("march:infiltrate", "Choose March first"),
+                ("muscle", "Muscle is unavailable"),
+                ("muscle:commit", "Choose cubes on the map first"),
+                ("paid-rally:finish", "Pay for one space first"),
+                ("profit", "Profit is unavailable now"),
+                ("profit:commit", "Choose a holder on the map first"),
+                ("profit:side:place", "Profit is on this side"),
+                ("rally:infiltrate", "Choose Rally first"),
+                ("remove", "Request a Resource transfer"),
+                ("reprisal", "Request a Resource transfer"),
+                ("reprisal", "Go back and choose Garrison, Sweep or Assault"),
+                ("reprisal", "Reprisal is unavailable"),
+                ("subvert", "Subvert is unavailable"),
+                ("sweep:commit", "Request a Resource transfer"),
+                ("sweep:commit", "Select a space first"),
+                ("syndicate:bribe", "Choose an Operation first"),
+                ("syndicate:march", "No Guerrilla on the map"),
+                ("syndicate:muscle", "Choose an Operation first"),
+                ("syndicate:profit", "Choose an Operation first"),
+                ("syndicate:terror", "No Guerrilla on the map"),
+                ("terror:kidnap", "Kidnap is offered once Terror is chosen"),
+                ("train:finish", "Pay for one space first"),
+                (
+                    "train:followup:civic-action",
+                    "Conduct Civic Action is unavailable",
+                ),
+                ("transport", "Request a Resource transfer"),
+                ("transport", "Transport is unavailable"),
+            ][..],
+        ),
+        (
+            18,
+            &[
+                ("end-assault", "Pay for one space first"),
+                ("end-construct", "Pay for one space first"),
+                ("remove", "Request a Resource transfer"),
+            ],
+        ),
+        (
+            19,
+            &[
+                ("paid-rally:finish", "Pay for one space first"),
+                ("remove", "Request a Resource transfer"),
+            ],
+        ),
+        (
+            20,
+            &[
+                ("end-construct", "Pay for one space first"),
+                ("profit:commit", "Choose a holder on the map first"),
+                ("profit:side:place", "Profit is on this side"),
+            ],
+        ),
+        (
+            21,
+            &[
+                ("fangio:shaded:commit", "Choose 2 Casino spaces first"),
+                ("paid-rally:finish", "Pay for one space first"),
+            ],
+        ),
+        (
+            22,
+            &[
+                ("end-construct", "Pay for one space first"),
+                ("paid-rally:finish", "Pay for one space first"),
+                ("remove", "Request a Resource transfer"),
+            ],
+        ),
+    ] {
+        for (action, words) in met {
+            assert!(
+                reads(card, action, words),
+                "card {card}: no refused `{action}` reads {words:?}"
+            );
+        }
+    }
+}
+
+/// The refused rows that this build plays, each with its pill and with whether a Resource
+/// transfer would pay for it, and a state's revision and card.
+type Payable = std::collections::BTreeMap<(String, Option<&'static str>, bool), (u64, u8)>;
+
+/// Adds the refused rows of `game`'s decision panel. Whether a transfer would pay is found
+/// by paying: the deciding faction gets the most that each giver may be asked for, and the
+/// same choice is then offered or not.
+fn read_what_a_transfer_pays(rows: &mut Payable, game: &Game) {
+    let view = game.observe();
+    if !execution::decision_panel(&view) {
+        return;
+    }
+    let refused: Vec<&Choice> = choice::panel_rows(&view, &Interface::default())
+        .map(|(row, _)| row)
+        .filter(|row| !row.supported)
+        .filter(|row| !NOT_PLAYED.iter().any(|w| row.explanation.contains(w)))
+        .collect();
+    if refused.is_empty() {
+        return;
+    }
+    let mut asking = game.clone();
+    let after = asking.apply("transfer").is_ok().then(|| {
+        let mut most = [0; 4];
+        for choice in &asking.observe().choices {
+            if let Some(crate::TransferChoice::Ask { giver, amount }) = choice.transfer() {
+                most[giver.index()] = amount.max(most[giver.index()]);
+            }
+        }
+        let mut funded = game.clone();
+        for (held, given) in funded.resources.iter_mut().zip(most) {
+            *held -= given;
+        }
+        let given: u16 = most.into_iter().map(u16::from).sum();
+        let own = &mut funded.resources[view.owner.index()];
+        *own = u8::try_from((u16::from(*own) + given).min(49)).unwrap();
+        funded.observe()
+    });
+    for row in refused {
+        let pays = after.as_ref().is_some_and(|after| {
+            after
+                .choices
+                .iter()
+                .any(|c| c.supported && c.action() == row.action())
+        });
+        let pill = choice::row_presentation(&view, row).1;
+        rows.entry((row.action().to_owned(), pill, pays))
+            .or_insert((view.revision, view.current_card));
+    }
+}
+
+/// #755: NEED FUNDS stands on a refused row exactly where a Resource transfer would pay for
+/// the choice. Read in the states of `read_every_state`.
+#[test]
+fn need_funds_stands_exactly_where_a_transfer_would_pay() {
+    let mut rows = Payable::new();
+    read_every_state(read_what_a_transfer_pays)
+        .into_iter()
+        .for_each(|found| rows.extend(found));
+    let wrong: Vec<_> = rows
+        .iter()
+        .filter(|((_, pill, pays), _)| (*pill == Some("NEED FUNDS")) != *pays)
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    for action in [
+        "air-strike",
+        "garrison:commit-moves",
+        "infiltrate",
+        "march:finish",
+        "remove",
+        "reprisal",
+        "sweep:commit",
+        "transport",
+    ] {
+        let paid = (action.to_owned(), Some("NEED FUNDS"), true);
+        assert!(
+            rows.contains_key(&paid),
+            "{action} never waits for a transfer"
+        );
+    }
+}
+
+/// Returns the pieces in `space` that `matching` picks to Available Forces, for a prepared
+/// position.
+fn return_pieces(game: &mut Game, space: &str, matching: impl Fn(&crate::Group) -> bool) {
+    let held = &mut game
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space)
+        .unwrap()
+        .pieces;
+    let (returned, kept) = std::mem::take(held).into_iter().partition(matching);
+    *held = kept;
+    let returned: Vec<crate::Group> = returned;
+    for group in returned {
+        let pile = game
+            .available
+            .iter_mut()
+            .find(|pile| (pile.faction, pile.kind) == (group.faction, group.kind))
+            .unwrap();
+        pile.count += group.count;
+    }
+}
+
+/// Moves one `faction` Guerrilla from Available Forces to `space`, for a prepared position.
+fn place_guerrilla(game: &mut Game, space: &str, faction: Faction, state: crate::State) {
+    let pile = game
+        .available
+        .iter_mut()
+        .find(|pile| (pile.faction, pile.kind) == (faction, crate::Kind::Guerrilla))
+        .unwrap();
+    pile.count -= 1;
+    let held = &mut game
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space)
+        .unwrap()
+        .pieces;
+    held.push(crate::Group {
+        faction,
+        kind: crate::Kind::Guerrilla,
+        state,
+        count: 1,
+    });
+}
+
+/// #755: refused rows that `a_refused_row_says_why_in_every_explored_decision_panel` does not
+/// meet with these words, and some it does, beside them. Most positions are played and then
+/// given the Resources or pieces that refuse the row; the rest are played alone.
+#[test]
+fn a_refused_row_says_why_where_no_walk_goes() {
+    use crate::{Kind, State};
+    const TRANSFER: (&str, &str) = ("NEED FUNDS", "Request a Resource transfer");
+    let played = |actions: &[&str]| {
+        let mut game = Game::opening_with_seed(5);
+        for action in actions {
+            game.apply(action)
+                .unwrap_or_else(|e| panic!("{action}: {e}"));
+        }
+        game
+    };
+    // `faction` has `own` Resources, and each other faction `others`.
+    let funds = |game: &mut Game, faction: Faction, own: u8, others: u8| {
+        game.resources = [others; 4];
+        game.resources[faction.index()] = own;
+    };
+    let reads = |game: &Game, at: &str, rows: &[(&str, (&str, &str))]| {
+        let view = game.observe();
+        assert_eq!(
+            choice::check_panel_row_and_commit_fit(&view),
+            [""; 0],
+            "{at}"
+        );
+        for &(action, words) in rows {
+            let (row, _) = choice::panel_rows(&view, &Interface::default())
+                .find(|(row, _)| row.action() == action)
+                .unwrap_or_else(|| panic!("{at}: no row for {action}"));
+            assert!(!row.supported, "{at}: {action} is offered");
+            let mut ui = Interface::default();
+            ui.choice.pinned = Some(action.to_owned());
+            let pill = choice::row_presentation(&view, row).1.unwrap_or_default();
+            let button = choice::commit_label(&view, &ui);
+            assert_eq!((pill, button.as_str()), words, "{at}: {action}");
+        }
+    };
+
+    // Without a Guerrilla: 26July at the opening, and Directorio.
+    let no_guerrilla = ("UNAVAILABLE", "No Guerrilla on the map");
+    let without_guerrillas = |actions: &[&str], faction: Faction| {
+        let mut game = played(actions);
+        let spaces: Vec<String> = game.spaces.iter().map(|space| space.id.clone()).collect();
+        for space in &spaces {
+            return_pieces(&mut game, space, |p| {
+                (p.faction, p.kind) == (faction, Kind::Guerrilla)
+            });
+        }
+        game
+    };
+    reads(
+        &without_guerrillas(&[], Faction::M26),
+        "26July has no Guerrilla on the map",
+        &[("march", no_guerrilla)],
+    );
+    reads(
+        &without_guerrillas(&["pass"], Faction::Directorio),
+        "Directorio has no Guerrilla on the map",
+        &[
+            ("directorio:march", no_guerrilla),
+            (
+                "directorio:terror",
+                ("UNAVAILABLE", "Terror is unavailable"),
+            ),
+        ],
+    );
+
+    // March: a plan that costs too much, by who could pay for it.
+    let march = &["pass", "directorio:march"];
+    let one = &[
+        "march:origin:camaguey-province",
+        "march:destination:oriente",
+        "march:group:1:0",
+    ];
+    let two = &[
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:2:0",
+    ];
+    let remove_move = ("NOT YET", "Remove a planned move");
+    let no_march = ("UNAVAILABLE", "Finish March is unavailable");
+    let mut game = played(&[&march[..], one, two].concat());
+    funds(&mut game, Faction::Directorio, 0, 1);
+    reads(
+        &game,
+        "a March of 2 that three givers can pay for",
+        &[("march:finish", TRANSFER), ("march:resolve-plan", TRANSFER)],
+    );
+    funds(&mut game, Faction::Directorio, 0, 0);
+    game.resources[Faction::Syndicate.index()] = 1;
+    reads(
+        &game,
+        "a March of 2 with 1 Resource to be had",
+        &[
+            ("march:finish", remove_move),
+            ("march:resolve-plan", remove_move),
+        ],
+    );
+    game.apply("march:undo:0").unwrap();
+    reads(
+        &game,
+        "the March of 1 that is left",
+        &[("march:finish", TRANSFER), ("march:resolve-plan", TRANSFER)],
+    );
+    let mut game = played(&[&march[..], one].concat());
+    funds(&mut game, Faction::Directorio, 0, 0);
+    reads(
+        &game,
+        "a March of 1 that a free move could replace",
+        &[
+            ("march:finish", remove_move),
+            ("march:resolve-plan", remove_move),
+        ],
+    );
+    for action in [
+        "march:undo:0",
+        "march:origin:camaguey-province",
+        "march:destination:ec-las-villas-camaguey",
+        "march:group:1:0",
+        "march:finish",
+    ] {
+        game.apply(action).unwrap();
+    }
+    let mut game = played(&[&march[..], one, &["march:resolve-plan"], two].concat());
+    funds(&mut game, Faction::Directorio, 0, 0);
+    reads(
+        &game,
+        "a second March of 1, after a first has moved",
+        &[
+            ("march:finish", remove_move),
+            (
+                "march:resolve-plan",
+                ("UNAVAILABLE", "Move groups before Subvert is unavailable"),
+            ),
+        ],
+    );
+    game.apply("march:undo:0").unwrap();
+    game.apply("march:finish").unwrap();
+
+    // Directorio's Guerrillas stand in Havana alone, whose only neighbor is a Province.
+    let mut game = played(march);
+    return_pieces(&mut game, "camaguey-province", |p| {
+        p.faction == Faction::Directorio
+    });
+    funds(&mut game, Faction::Directorio, 0, 1);
+    reads(
+        &game,
+        "no March planned, and none affordable without a transfer",
+        &[
+            ("march:finish", ("NOT YET", "Plan a March group")),
+            ("remove", TRANSFER),
+        ],
+    );
+    funds(&mut game, Faction::Directorio, 0, 0);
+    let no_remove = ("UNAVAILABLE", "Remove own pieces is unavailable");
+    reads(
+        &game,
+        "no March planned, and none affordable",
+        &[("march:finish", no_march), ("remove", no_remove)],
+    );
+    for action in two {
+        game.apply(action).unwrap();
+    }
+    reads(
+        &game,
+        "the only March there is, and nobody to pay for it",
+        &[("march:finish", no_march)],
+    );
+
+    // Directorio's Ambush, whose Attack nobody can pay for.
+    let mut game = played(&["pass"]);
+    funds(&mut game, Faction::Directorio, 0, 0);
+    reads(
+        &game,
+        "nobody can pay for an Attack",
+        &[(
+            "directorio:ambush",
+            ("UNAVAILABLE", "Ambush is unavailable"),
+        )],
+    );
+
+    // Directorio's Terror and Assassinate: a Guerrilla of 26July's gives it a target in
+    // Camagüey Province, where no Police stand.
+    let mut game = played(&["pass"]);
+    let assassinate = "directorio:assassinate";
+    let refused = ("UNAVAILABLE", "Assassinate is unavailable");
+    reads(
+        &game,
+        "no Terror could take Assassinate",
+        &[(assassinate, refused)],
+    );
+    place_guerrilla(&mut game, "camaguey-province", Faction::M26, State::Active);
+    reads(
+        &game,
+        "Terror as an Operation would offer Assassinate",
+        &[(assassinate, ("NOT YET", "Choose Terror"))],
+    );
+    game.apply("directorio:terror").unwrap();
+    game.clone().apply(assassinate).unwrap();
+    funds(&mut game, Faction::Directorio, 0, 1);
+    reads(
+        &game,
+        "Assassinate's Terror waits for a Resource",
+        &[
+            (assassinate, TRANSFER),
+            (
+                "directorio:terror:finish",
+                ("NOT YET", "Resolve Terror in one space"),
+            ),
+        ],
+    );
+    funds(&mut game, Faction::Directorio, 0, 0);
+    reads(
+        &game,
+        "nobody can pay for Directorio's Terror",
+        &[
+            (assassinate, refused),
+            (
+                "directorio:terror:finish",
+                ("UNAVAILABLE", "Finish Terror is unavailable"),
+            ),
+            ("remove", no_remove),
+        ],
+    );
+
+    // Government's Train: its follow-ups after a paid space.
+    let mut game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:santiago",
+        "train:place:troops:add",
+        "train:place:troops:add",
+        "train:place:police:add",
+        "train:place:police:add",
+        "train:place:confirm",
+    ]);
+    let civic = "train:followup:civic-action";
+    funds(&mut game, Faction::Government, 3, 1);
+    reads(
+        &game,
+        "Civic Action waits for 1 Resource",
+        &[(civic, TRANSFER)],
+    );
+    let mut nobody = game.clone();
+    funds(&mut nobody, Faction::Government, 3, 0);
+    reads(
+        &nobody,
+        "nobody can pay for Civic Action",
+        &[(
+            civic,
+            ("UNAVAILABLE", "Conduct Civic Action is unavailable"),
+        )],
+    );
+    funds(&mut game, Faction::Government, 4, 2);
+    game.apply(civic).unwrap();
+    game.apply("train:civic:space:santiago").unwrap();
+    reads(
+        &game,
+        "another Civic Action step waits for a transfer",
+        &[("train:civic:step", TRANSFER)],
+    );
+    funds(&mut game, Faction::Government, 0, 0);
+    reads(
+        &game,
+        "nobody can pay for another Civic Action step",
+        &[(
+            "train:civic:step",
+            ("UNAVAILABLE", "Civic Action step is unavailable"),
+        )],
+    );
+    let mut game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:camaguey-city",
+        "train:place:confirm",
+    ]);
+    let bases =
+        |group: &crate::Group| (group.faction, group.kind) == (Faction::Government, Kind::Base);
+    let left = game.available.iter_mut().find(|g| bases(g)).unwrap();
+    let mut base = left.clone();
+    left.count = 0;
+    base.count = 2;
+    let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    havana.pieces.push(base);
+    reads(
+        &game,
+        "no Government Base is Available",
+        &[(
+            "train:followup:base",
+            ("UNAVAILABLE", "Replace 2 cubes for Base is unavailable"),
+        )],
+    );
+
+    // Garrison and Sweep, which nobody can pay for.
+    let short = ("UNAVAILABLE", "Not enough Resources");
+    for (operation, commit, words) in [
+        ("government:garrison", "garrison:commit-moves", short),
+        (
+            "government:sweep",
+            "sweep:commit",
+            ("SELECT", "Select a space first"),
+        ),
+    ] {
+        let mut game = played(&["pass", "directorio:pass", operation]);
+        funds(&mut game, Faction::Government, 0, 0);
+        reads(&game, operation, &[(commit, words), ("remove", short)]);
+    }
+    let mut game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:sweep",
+        "sweep:dest:add:havana",
+        "sweep:dest:add:santiago",
+    ]);
+    funds(&mut game, Faction::Government, 2, 0);
+    reads(
+        &game,
+        "a Sweep of two spaces with Resources for one",
+        &[("sweep:commit", ("NOT YET", "Remove a Sweep destination"))],
+    );
+
+    // Syndicate's Construct before its first payment: each Special Activity waits for it.
+    let mut game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct",
+    ]);
+    funds(&mut game, Faction::Syndicate, 0, 5);
+    reads(
+        &game,
+        "Construct waits for its cost",
+        &[("muscle", TRANSFER), ("bribe", TRANSFER)],
+    );
+    // Profit waits for it only where closing brings in less: here one open Casino, for 3.
+    let open_casino = |p: &crate::Group| (p.kind, p.state) == (Kind::Casino, State::Open);
+    let open: Vec<String> = game
+        .spaces
+        .iter()
+        .filter(|space| space.pieces.iter().any(open_casino))
+        .map(|space| space.id.clone())
+        .collect();
+    for space in &open {
+        return_pieces(&mut game, space, open_casino);
+    }
+    let pile = game.available.iter_mut().find(|p| p.kind == Kind::Casino);
+    let pile = pile.unwrap();
+    pile.count -= 1;
+    let mut casino = pile.clone();
+    (casino.state, casino.count) = (State::Open, 1);
+    let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    havana.pieces.push(casino);
+    reads(
+        &game,
+        "Profit cannot raise the cost of Construct",
+        &[("profit", TRANSFER)],
+    );
+    funds(&mut game, Faction::Syndicate, 0, 0);
+    reads(
+        &game,
+        "nobody can pay for Construct",
+        &[
+            ("profit", ("UNAVAILABLE", "Profit is unavailable now")),
+            ("muscle", ("UNAVAILABLE", "Muscle is unavailable")),
+            ("bribe", ("UNAVAILABLE", "Bribe is unavailable")),
+        ],
+    );
+
+    // In Profit mode no transfer can be asked for, so the cost of Construct refuses the Place
+    // side outright.
+    let mut game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct",
+    ]);
+    funds(&mut game, Faction::Syndicate, 4, 5);
+    game.apply("profit").unwrap();
+    assert!(game.clone().apply("transfer").is_err());
+    reads(
+        &game,
+        "Profit before a payment that only closing Casinos can bring in",
+        &[
+            (
+                "profit:side:place",
+                ("UNAVAILABLE", "Place Cash is unavailable"),
+            ),
+            ("profit:side:close", ("CHOSEN", "Profit is on this side")),
+            (
+                "profit:commit",
+                ("CHOOSE FIRST", "Choose a +3 tag on the map first"),
+            ),
+        ],
+    );
+
+    // Muscle before Construct's first payment. Syndicate Controls La Habana, and nobody any
+    // other space: one Troop breaks that Control, and a second takes it (R 3.3.5).
+    let mut game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct",
+    ]);
+    let spaces: Vec<String> = game.spaces.iter().map(|space| space.id.clone()).collect();
+    for space in spaces.iter().filter(|id| *id != "la-habana") {
+        return_pieces(&mut game, space, |p| {
+            space != "las-villas" || p.kind != Kind::Troops
+        });
+    }
+    let las_villas = game.spaces.iter().find(|s| s.id == "las-villas").unwrap();
+    let troops: u8 = las_villas.pieces.iter().map(|p| p.count).sum();
+    for _ in 0..troops {
+        place_guerrilla(&mut game, "las-villas", Faction::M26, State::Active);
+    }
+    for action in ["muscle", "muscle:to:la-habana", "muscle:take:las-villas:1"] {
+        game.apply(action).unwrap();
+    }
+    reads(
+        &game,
+        "a relocation that leaves Construct no space to pay for",
+        &[(
+            "muscle:commit",
+            ("CHOOSE FIRST", "Choose other cubes first"),
+        )],
+    );
+
+    // Cash under a Guerrilla with no other Guerrilla or cube beside it (R 4.5.2).
+    let game = played(&[
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "paid-rally:la-habana:place:1",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:place:la-habana:syndicate:underground",
+        "profit:commit",
+    ]);
+    reads(
+        &game,
+        "Cash that nobody beside it can receive",
+        &[(
+            "cash-transfer:la-habana:syndicate:underground:1",
+            ("UNAVAILABLE", "Cash transfer is unavailable"),
+        )],
+    );
+
+    // Card 18: Government's Assault without the Resources for its space.
+    let route = routes::CARD_18_ASSAULT;
+    let mut game = Game::opening_with_seed(route.seed);
+    for action in route.before("assault:havana:syndicate") {
+        game.apply(action).unwrap();
+    }
+    funds(&mut game, Faction::Government, 0, 5);
+    let pay_first = ("PAY FIRST", "Pay for one space first");
+    reads(
+        &game,
+        "card 18's Assault waits for its cost",
+        &[("remove", TRANSFER), ("end-assault", pay_first)],
+    );
+    funds(&mut game, Faction::Government, 0, 0);
+    reads(
+        &game,
+        "nobody can pay for card 18's Assault",
+        &[("remove", no_remove), ("end-assault", pay_first)],
+    );
+
+    // Card 20: Profit on its Close side, with no Guerrilla or cube to hold Cash.
+    let route = routes::CARDS_17_TO_22;
+    let mut game = Game::opening_with_seed(route.seed);
+    for action in route.before("syndicate:construct") {
+        game.apply(action).unwrap();
+    }
+    game.apply("syndicate:construct-profit").unwrap();
+    let casinos: Vec<String> = game
+        .spaces
+        .iter()
+        .filter(|space| space.pieces.iter().any(open_casino))
+        .map(|space| space.id.clone())
+        .collect();
+    for space in &casinos {
+        return_pieces(&mut game, space, |p| {
+            matches!(p.kind, Kind::Guerrilla | Kind::Troops | Kind::Police)
+        });
+    }
+    game.apply("profit").unwrap();
+    reads(
+        &game,
+        "card 20's Profit with no holder for Cash",
+        &[
+            (
+                "profit:side:place",
+                ("UNAVAILABLE", "Place Cash is unavailable"),
+            ),
+            ("profit:side:close", ("CHOSEN", "Profit is on this side")),
+        ],
+    );
+
+    // Card 21: shaded Fangio with one Casino space, and with a selection that a removal has
+    // made obsolete.
+    let mut game = Game::opening_with_seed(route.seed);
+    let to_card_21 = route.before("fangio:shift:havana");
+    let (unshaded, to_card_21) = to_card_21.split_last().unwrap();
+    assert_eq!(*unshaded, "event:unshaded");
+    for action in to_card_21 {
+        game.apply(action).unwrap();
+    }
+    game.apply("event:shaded").unwrap();
+    let mut one = game.clone();
+    let casinos: Vec<String> = one
+        .spaces
+        .iter()
+        .filter(|space| space.pieces.iter().any(|p| p.kind == Kind::Casino))
+        .map(|space| space.id.clone())
+        .collect();
+    for space in &casinos[1..] {
+        return_pieces(&mut one, space, |p| p.kind == Kind::Casino);
+    }
+    let commit = "fangio:shaded:commit";
+    reads(
+        &one,
+        "one Casino space for shaded Fangio",
+        &[(commit, ("CHOOSE FIRST", "Choose a Casino space first"))],
+    );
+    // Government's one Troop in Havana is to hold the Cash, and then is returned.
+    let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    let troops = havana.pieces.iter_mut().find(|p| p.kind == Kind::Troops);
+    let troops = troops.unwrap();
+    let returned = std::mem::replace(&mut troops.count, 1) - 1;
+    let pile = game.available.iter_mut().find(|p| p.kind == Kind::Troops);
+    pile.unwrap().count += returned;
+    for start in [
+        "fangio:shaded:cash:havana:government:troops",
+        "remove",
+        "remove:havana:troops:1",
+        "done-removal",
+    ] {
+        let view = game.observe();
+        let offered = view
+            .choices
+            .iter()
+            .find(|c| c.supported && c.action().starts_with(start));
+        let choice = offered.unwrap_or_else(|| panic!("no {start}"));
+        game.apply(choice.action()).unwrap();
+    }
+    reads(
+        &game,
+        "an obsolete selection of shaded Fangio",
+        &[(
+            commit,
+            ("UPDATE FIRST", "Replace or remove obsolete selection"),
+        )],
     );
 }

@@ -689,7 +689,9 @@ impl Game {
             format!("Fangio · {}", parts.join(", "))
         };
         if let Some(refusal) = refusal {
-            return self.offer(COMMIT, label, false, COMMIT_RULE, refusal);
+            return self
+                .offer(COMMIT, label, false, COMMIT_RULE, refusal)
+                .refused_as(Refusal::EarlierStep);
         }
         let sentences = self.fangio_shaded_sentences(selections);
         let mut notes = vec![];

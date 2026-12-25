@@ -340,7 +340,8 @@ impl Game {
                 Self::pass_rule(false),
                 Said::stop("Directorio would stay Eligible and gain 1 Resource.")
                     .line("Executing Pass is outside this continuation."),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
             self.offer(
                 paid_rally::START,
                 "Rally · Operation",
@@ -355,7 +356,8 @@ impl Game {
                 "R 2.3.4",
                 Said::stop("An Operation may include a Special Activity.")
                     .line("These alternatives are outside this continuation."),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
         ]
     }
 

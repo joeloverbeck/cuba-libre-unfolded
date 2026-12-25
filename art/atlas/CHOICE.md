@@ -4,13 +4,40 @@ The owner selected **AC-B, Briefing tag** in #68 ([selection on #58](https://git
 
 ## What it shows
 
-- **The panel at the action choice:** the 26July emblem and "Choose 26July's action", then every option in the game's order. Pass, both Event texts, Rally (#522) and Terror are playable rows on a paper plate. The others carry a "NOT IN THIS TASK" pill, and Kidnap carries "OFFERED ONCE TERROR IS CHOSEN".
+- **The panel at the action choice:** the 26July emblem and "Choose 26July's action", then every option in the game's order. Pass, both Event texts, Rally (#522), March, Attack and Terror are playable rows on a paper plate. The Special Activities under them each carry a pill that says when it is offered, such as "DURING RALLY" ([Refused rows](#refused-rows)).
 - **The briefing tag:** it opens on the accepted 26July tag plate, 8 px left of the panel and top-aligned with it. Hover (after the shared 400 ms dwell) or keyboard focus shows an option's briefing. A click pins it, and the pushpin shows that it is pinned. The active row is outlined, with the red marker.
 - **The title and its rule reference (#355):** the reference keeps its right-aligned place on the title's first line. The title's column ends 8 reference px (21.6 frame units, as the layout's title box ends before the reference) before the reference's drawn width, measured in Lato at its size as values are (#356). A title wider than that column wraps to further lines, keeping two words on its last line where they fit together, and the tag grows by a title line for each; on card 21, "Fangio · Open 1 Casino, Place 1 Cash" draws as "Fangio · Open 1 Casino," over "Place 1 Cash" beside "R 1.4.4, 4.5.2, 5.1.3" (`the_fangio_commit_title_wraps_beside_its_rule`). The reference is the rule the choice carries (#508). The rule holds for every briefing tag, the execution panel's included.
-- **The commit:** the full-width action at the panel's foot. It commits only the pinned option ("Pass · +1 Resource", "Choose Rally", "Choose Terror"). During 26July's Rally on card 17 the panel lists its procedure rows by their labels, as on Raúl. For an option not in this task it is disabled and gives the reason. Hovering a row never changes it, so moving the pointer to the button cannot change what it commits. When the result lists push the rows down so that the last row would come within 16 reference px of what is drawn beneath them (the commit's authored place, or while an agent decides the inert strip's hint, which stands 54 reference px higher), the panel grows: its paper extends downward and the commit, or the strip with its hint, sits 16 reference px below the last row (the owner's ruling on the #363 playtest, 2026-12-01; Profit mode's Close side with three Casinos reaches it). A panel whose rows fit keeps the authored size.
+- **The commit:** the full-width action at the panel's foot. It commits only the pinned option ("Pass · +1 Resource", "Choose Rally", "Choose Terror"). During 26July's Rally on card 17 the panel lists its procedure rows by their labels, as on Raúl. For a refused option it is disabled and says what stands in the way ([Refused rows](#refused-rows)). Hovering a row never changes it, so moving the pointer to the button cannot change what it commits. When the result lists push the rows down so that the last row would come within 16 reference px of what is drawn beneath them (the commit's authored place, or while an agent decides the inert strip's hint, which stands 54 reference px higher), the panel grows: its paper extends downward and the commit, or the strip with its hint, sits 16 reference px below the last row (the owner's ruling on the #363 playtest, 2026-12-01; Profit mode's Close side with three Casinos reaches it). A panel whose rows fit keeps the authored size.
 - **During Terror:** the BRIEFING ribbon hangs from the panel's top edge. Clicking it opens the tag with Kidnap and Terror tabs, and clicking it again closes the tag. A space popover on the map wins over the tag while it is open (the owner's clash rule). The tag reopens from the ribbon.
 - **While an agent's faction decides** the panel is inert (#206): the same rows without plates, and a strip in the commit's place ([SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides)).
 - **Keyboard:** Tab and Shift+Tab move focus through the options and the commit, or the ribbon and its tabs. Enter or Space activates the focused control as a click would, and Escape unpins the briefing or closes the ribbon's tag.
+
+## Refused rows
+
+Every row that the rules refuse carries a pill, and pinning it disables the commit, whose words say what stands in the way. The rules authority states why it refuses the choice (`Refusal`, `src/game/refusal.rs`; #755), and the panel takes the pill and the words from that reason. It never works a reason out from a remedy, a choice's id or the card. Knowing the reason, it may pick a more exact word by choice or card.
+
+| Reason | Pill | Commit |
+|---|---|---|
+| `NotBuilt`: this build does not play it | INSPECT, or CONDITIONAL on cards 20 and 21 for a Special Activity listed with the Operation it accompanies | "Inspection only" |
+| `NeedsTransfer`: a Resource transfer would pay for it | NEED FUNDS | "Request a Resource transfer" |
+| `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first" |
+| `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |
+| `OtherOperation`: it goes with another Operation, and going back is still possible | UNAVAILABLE | the first remedy, "Go back and choose Garrison, Sweep or Assault" |
+| `Rules`: the rules refuse it here | UNAVAILABLE | "… is unavailable", from the label before its " · ", or the words below |
+| `NoGuerrilla`: a March, or Syndicate's Terror, of a faction with no Guerrilla on the map | UNAVAILABLE | "No Guerrilla on the map" |
+| `Chosen`: the side that Profit is on | CHOSEN | "Profit is on this side" |
+
+- **`EarlierStep`, more exactly:**
+  - 26July's Special Activities at its card-17 opening: DURING RALLY, DURING MARCH and DURING ATTACK, and "OFFERED ONCE TERROR IS CHOSEN" on the wide plate. The commit reads "Choose Rally first", "Choose March first", "Select an Attack space first" or "Kidnap is offered once Terror is chosen".
+  - Directorio's Ambush at its card-17 action choice: WITH ATTACK.
+  - Government's and Syndicate's Special Activities at their card-17 action choice: "Choose an Operation first".
+  - Sweep with no space selected: SELECT and "Select a space first".
+  - The commits of Profit, Muscle, Bribe and shaded *Fangio*: CHOOSE FIRST, and what to choose. With an obsolete selection, *Fangio*'s reads UPDATE FIRST and "Replace or remove obsolete selection".
+- **`Rules`, more exactly:** a Special Activity inside Government's or Syndicate's Operation goes by its name ("Muscle is unavailable"), Profit reads "Profit is unavailable now", and Cash with nobody beside it to receive it reads "Cash transfer is unavailable" (the owner's words, 2026-12-25). Garrison's and Sweep's commit and removal read "Not enough Resources". In Profit mode no transfer can be asked for, so a side that only the cost refuses reads UNAVAILABLE and "Place Cash is unavailable", not NEED FUNDS.
+- Syndicate's March and Terror on card 17 give the rules' reason, though this build plays neither (#557).
+- **Checks** (`src/tabletop/discovery.rs`): `a_refused_row_says_why_in_every_explored_decision_panel`, `a_refused_row_says_why_where_no_walk_goes` and `need_funds_stands_exactly_where_a_transfer_would_pay`.
+
+26July's Terror panel words its own rows ([EXECUTION.md](EXECUTION.md)), and a refused place gives its reason in its popover.
 
 ## Briefing content
 

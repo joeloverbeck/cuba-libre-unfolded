@@ -345,9 +345,10 @@ impl Game {
                 },
                 |(refusal, _)| Said::from(refusal.clone()),
             ),
-        );
+        )
+        .refused_as(Refusal::Rules);
         if refusal.is_some_and(|(_, transfer_helps)| transfer_helps) {
-            choice.remedies.push(TRANSFER_REMEDY.to_owned());
+            choice.needs_transfer();
         }
         Some(choice)
     }
@@ -361,6 +362,7 @@ impl Game {
             "R 2.3.5, 4.1, 4.5.3",
             NO_LIMITED_ACTIVITY,
         )
+        .refused_as(Refusal::Rules)
     }
 
     /// Muscle mode's choices: the destinations, or the origins with their quantities, the
@@ -579,9 +581,9 @@ impl Game {
             choice
         };
         if relocation.from.is_empty() {
-            choice.remedies.push(TAKE_REMEDY.to_owned());
+            choice = choice.after_step(TAKE_REMEDY);
         } else if !choice.supported {
-            choice.remedies.push(OTHER_CUBES_REMEDY.to_owned());
+            choice = choice.after_step(OTHER_CUBES_REMEDY);
         }
         choice
     }

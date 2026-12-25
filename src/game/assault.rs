@@ -805,7 +805,7 @@ impl Game {
                         .at(&space.id, plan.effect())
                         .stopped_by_cost(!funded && !transfer_helps);
                     if transfer_helps {
-                        choice.remedies.push(TRANSFER_REMEDY.to_owned());
+                        choice.needs_transfer();
                     }
                     choice
                 })
@@ -857,17 +857,19 @@ impl Game {
             ),
             None => format!("Finish to record {record}; the card then settles ({rule}, 2.3.7)."),
         };
-        let mut finish = self.offer(
-            FINISH,
-            "Finish Assault",
-            !owed,
-            if owed && !limited {
-                NEEDS_A_SPACE_RULE
-            } else {
-                rule
-            },
-            format!("{result} {handoff}"),
-        );
+        let mut finish = self
+            .offer(
+                FINISH,
+                "Finish Assault",
+                !owed,
+                if owed && !limited {
+                    NEEDS_A_SPACE_RULE
+                } else {
+                    rule
+                },
+                format!("{result} {handoff}"),
+            )
+            .refused_as(Refusal::PayFirst);
         let cost = self.coin_cost();
         let fundable = self.balance_after_transfers(Faction::Government) >= cost;
         if owed && (balance >= cost || fundable) {
@@ -898,9 +900,10 @@ impl Game {
                     .cites()
                     .then("Assault uses the remaining cubes.")
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if unpaid && fundable {
-            remove.remedies.push(TRANSFER_REMEDY.to_owned());
+            remove.needs_transfer();
         }
         let mut steps = vec![finish];
         if let Some(transport) = self.transport_offer(limited, !owed) {

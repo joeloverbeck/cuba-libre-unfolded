@@ -644,25 +644,27 @@ impl Game {
                         dest_names = dest_names.join(", "),
                     )
                 };
-                let mut commit = self.offer(
-                    COMMIT,
-                    commit_label,
-                    funded,
-                    if limited { "R 2.3.5, 3.2.3" } else { RULE },
-                    commit_explanation,
-                );
+                let mut commit = self
+                    .offer(
+                        COMMIT,
+                        commit_label,
+                        funded,
+                        if limited { "R 2.3.5, 3.2.3" } else { RULE },
+                        commit_explanation,
+                    )
+                    .refused_as(if has_dest {
+                        Refusal::Rules
+                    } else {
+                        Refusal::EarlierStep
+                    });
                 if !has_dest && (balance >= cost || fundable_one) {
-                    commit
-                        .remedies
-                        .push("Select a Sweep destination".to_owned());
+                    commit = commit.after_step("Select a Sweep destination");
                 } else if has_dest && !funded {
                     if self.balance_after_transfers(FACTION) >= total_cost {
-                        commit.remedies.push(TRANSFER_REMEDY.to_owned());
+                        commit.needs_transfer();
                     }
                     if dest_count > 1 && balance >= cost {
-                        commit
-                            .remedies
-                            .push("Remove a Sweep destination".to_owned());
+                        commit = commit.after_step("Remove a Sweep destination");
                     }
                 }
                 choices.push(commit);
@@ -844,31 +846,35 @@ impl Game {
 
         // Remove own pieces (R 1.4.1)
         let unpaid_short = sweep.paid.is_none() && balance < cost;
-        let mut remove = self.offer(
-            "remove",
-            "Remove own pieces",
-            !unpaid_short,
-            "R 1.4.1",
-            if unpaid_short {
-                Said::words(if limited {
-                    format!(
-                        "Limited Sweep needs {} before Government removes pieces ({policy}).",
-                        resources(cost)
-                    )
+        let mut remove = self
+            .offer(
+                "remove",
+                "Remove own pieces",
+                !unpaid_short,
+                "R 1.4.1",
+                if unpaid_short {
+                    Said::words(if limited {
+                        format!(
+                            "Limited Sweep needs {} before Government removes pieces ({policy}).",
+                            resources(cost)
+                        )
+                    } else {
+                        format!(
+                            "Sweep needs {} before Government removes pieces ({policy}).",
+                            resources(cost)
+                        )
+                    })
                 } else {
-                    format!(
-                        "Sweep needs {} before Government removes pieces ({policy}).",
-                        resources(cost)
+                    Said::words(
+                        "Choose Government pieces on the map to return to Available Forces.",
                     )
-                })
-            } else {
-                Said::words("Choose Government pieces on the map to return to Available Forces.")
                     .cites()
                     .then("Sweep uses the remaining forces.")
-            },
-        );
+                },
+            )
+            .refused_as(Refusal::Rules);
         if unpaid_short && fundable_one {
-            remove.remedies.push(TRANSFER_REMEDY.to_owned());
+            remove.needs_transfer();
         }
         choices.push(remove);
 

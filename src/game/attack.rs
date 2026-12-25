@@ -235,7 +235,7 @@ impl Game {
                     )
                     .at(site.id(), true);
                 if !funded && self.balance_after_transfers(faction) > 0 {
-                    pay.remedies.push("Request a Resource transfer".into());
+                    pay.needs_transfer();
                 }
                 choices.push(pay);
             }
@@ -340,13 +340,11 @@ impl Game {
                     },
                 );
                 if remaining > 0 {
-                    finish
-                        .remedies
-                        .push(if site == AttackSite::CamagueyProvince {
-                            "Remove the 26July Guerrilla".into()
-                        } else {
-                            "Remove the remaining Government cubes".into()
-                        });
+                    finish = finish.after_step(if site == AttackSite::CamagueyProvince {
+                        "Remove the 26July Guerrilla"
+                    } else {
+                        "Remove the remaining Government cubes"
+                    });
                 }
                 choices.push(finish);
             }

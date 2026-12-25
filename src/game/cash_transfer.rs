@@ -220,7 +220,9 @@ impl Game {
                     space.name
                 );
                 let mut offer = |id: &str, label: String, supported, said: Said| {
-                    let mut choice = self.offer(id, label, supported, RULE, said);
+                    let mut choice = self
+                        .offer(id, label, supported, RULE, said)
+                        .refused_as(Refusal::Rules);
                     choice.owner = held.at.faction;
                     choices.push(choice);
                 };

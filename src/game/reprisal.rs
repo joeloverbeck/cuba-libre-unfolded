@@ -361,10 +361,11 @@ impl Game {
         }
         if let Some((rule, why)) = self.reprisal_refusal() {
             let mut choice = self.offer(OPEN, "Reprisal", false, rule, why);
-            if self.reprisal_after_back() {
-                choice.remedies.push(BACK_REMEDY.into());
+            if !self.reprisal_after_back() {
+                return Some(choice.refused_as(Refusal::Rules));
             }
-            return Some(choice);
+            choice.remedies.push(BACK_REMEDY.into());
+            return Some(choice.refused_as(Refusal::OtherOperation));
         }
         let cost = self.coin_cost();
         let balance = self.resources[FACTION.index()];
@@ -383,9 +384,10 @@ impl Game {
                     resources(cost)
                 )
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if !possible && self.balance_after_transfers(FACTION) >= cost {
-            choice.remedies.push(TRANSFER_REMEDY.into());
+            choice.needs_transfer();
         }
         Some(choice)
     }

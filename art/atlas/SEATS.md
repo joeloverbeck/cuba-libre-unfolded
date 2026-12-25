@@ -52,7 +52,7 @@ The panel stays where it is, with the same heading, sections, rows and places as
 
 ## Differences from the round's sheets
 
-- **The panel's rows and header** keep AC-B's accepted places and type sizes. A2's sheets redrew them up to 21 units away, at rounded sizes; followed, the rows would move each time a decision passed between the human and an agent. The strip and the line above it are where A2 draws them. The words in the pills stay the panel's ("NOT IN THIS TASK", "INSPECT").
+- **The panel's rows and header** keep AC-B's accepted places and type sizes. A2's sheets redrew them up to 21 units away, at rounded sizes; followed, the rows would move each time a decision passed between the human and an agent. The strip and the line above it are where A2 draws them. The words in the pills stay the panel's ([Refused rows](CHOICE.md#refused-rows)).
 - **The cards' soft shadow** drew nothing on the round's sheets (its plate is 0.4% opaque), so none is built.
 - **Not drawn in the round,** built in the same form: the panel during Terror, Kidnap, removal, the Event and Assault, the ended panel, and a Transfer request that an agent answers.
 

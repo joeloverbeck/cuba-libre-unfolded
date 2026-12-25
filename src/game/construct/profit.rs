@@ -819,7 +819,7 @@ impl Game {
         } else {
             None
         };
-        Some(self.offer(
+        let mut choice = self.offer(
             USE,
             "Use Profit",
             refusal.is_none(),
@@ -834,7 +834,22 @@ impl Game {
                 .cites()
                 .then("Leaving Profit mode does nothing.")
             }, Said::from),
-        ))
+        )
+        .refused_as(Refusal::Rules);
+        // Before the Operation's first payment a side can wait for that cost alone (local
+        // policy), which a Resource transfer may cover.
+        if !choice.supported && self.transfer.is_none() && self.activity_before_payment() {
+            let mut funded = self.clone();
+            funded.resources[Faction::Syndicate.index()] =
+                self.balance_after_transfers(Faction::Syndicate);
+            if ProfitSide::ALL
+                .into_iter()
+                .any(|side| funded.side_refusal(side).is_none())
+            {
+                choice.needs_transfer();
+            }
+        }
+        Some(choice)
     }
 
     /// Profit's row in a Limited Operation, which takes no Special Activity (R 2.3.5).
@@ -846,6 +861,7 @@ impl Game {
             "R 2.3.5, 4.1, 4.5.1",
             NO_LIMITED_ACTIVITY,
         )
+        .refused_as(Refusal::Rules)
     }
 
     /// The side Profit mode opens on: Place Cash where it can, else Close.
@@ -900,6 +916,11 @@ impl Game {
                         "Switch Profit to this side. The other side's selection is cleared: Profit takes one side or the other, not both (R 4.5.1).".into()
                     }),
                 )
+                .refused_as(if side == current {
+                    Refusal::Chosen
+                } else {
+                    Refusal::Rules
+                })
             })
             .collect()
     }
@@ -1059,7 +1080,9 @@ impl Game {
             choice.rule_notes = notes;
             return choice;
         };
-        let mut choice = self.offer(COMMIT, label, false, PROFIT_RULE, refusal);
+        let mut choice = self
+            .offer(COMMIT, label, false, PROFIT_RULE, refusal)
+            .refused_as(Refusal::EarlierStep);
         match selection {
             Selection::Place(p) if p.is_empty() => choice.remedies.push(PLACE_REMEDY.to_owned()),
             Selection::Place(_) => {}

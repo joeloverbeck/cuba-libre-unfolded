@@ -92,9 +92,10 @@ impl Game {
             } else {
                 "Keep an affordable accompanying Operation space before committing Infiltrate."
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if !accompanying_space_possible && self.balance_after_transfers(Faction::M26) > 0 {
-            choice.remedies.push(TRANSFER_REMEDY.into());
+            choice.needs_transfer();
         }
         Some(choice)
     }
