@@ -372,7 +372,7 @@ run_timed() {
     exec {stderr_fd}>&2
   else
     # The library's Bevy renderer logs directly to stderr.
-    exec {stderr_fd}> >(tee -- "$timing/library.stderr" >&2)
+    exec {stderr_fd}> >(exec 8>&-; tee -- "$timing/library.stderr" >&2)
     stderr_pid=$!
   fi
   if ((caller_log_count == 0)); then
@@ -386,7 +386,7 @@ run_timed() {
   fi
   # Duplicate logfile options are left for libtest to diagnose.
   "${runner[@]}" "${target[@]}" -- "${unstable[@]}" "${report_time[@]}" \
-    "${options[@]}" "$@" 2>&"$stderr_fd" || status=$?
+    "${options[@]}" "$@" 2>&"$stderr_fd" 8>&- || status=$?
   exec {stderr_fd}>&-
   if [[ -v stderr_pid ]]; then wait "$stderr_pid" || stderr_status=$?; fi
   if ((status || stderr_status)); then
@@ -395,6 +395,40 @@ run_timed() {
   fi
 }
 
+# This suite and poker-unfolded's window tests together need more graphics memory than the
+# card has (#738). A complete run therefore holds, while its tests run, the lock that those
+# tests hold: whoever comes second waits. Poker-unfolded names the same file, and
+# docs/agents/native-runs.md ("Taking turns on the graphics card") describes both sides. The
+# listing above has built everything, so nobody waits for a build. The lock is on FD 8, which
+# `run_timed` closes for what it starts, so that a program left running cannot keep it.
+turn_file=${XDG_RUNTIME_DIR-/tmp}/poker-window-native.lock
+waited=0
+take_turn() {
+  local asked taken busy=75 status=0
+  if ! exec 8>>"$turn_file"; then
+    printf 'scripts/native: cannot open %s, the turn on the graphics card, so no test runs\n' \
+      "$turn_file" >&2
+    exit 1
+  fi
+  read -r asked _ < /proc/uptime
+  flock -n -E "$busy" 8 || status=$?
+  if ((status == busy)); then
+    printf 'scripts/native: waiting for the native run that holds the graphics card (%s)\n' \
+      "$turn_file" >&2
+    status=0
+    flock 8 || status=$?
+  fi
+  if ((status)); then
+    printf 'scripts/native: cannot lock %s, the turn on the graphics card (flock exit %s), so no test runs\n' \
+      "$turn_file" "$status" >&2
+    exit 1
+  fi
+  read -r taken _ < /proc/uptime
+  waited=$(LC_ALL=C awk -v from="$asked" -v to="$taken" 'BEGIN { printf "%.2f", to - from }')
+  printf 'scripts/native: took the turn on the graphics card after %s s (%s)\n' "${waited%.*}" "$turn_file" >&2
+}
+
+if "$whole"; then take_turn; fi
 app_ran=true
 if [[ -n $since ]] && ((${#names[@]} == 0)); then
   app_ran=false
@@ -421,6 +455,7 @@ elif ((part == 1)); then
   echo "== library (in-process)"
   run_timed library
 fi
+exec 8>&-
 
 checked=${shard:+shard $shard}${since:+changed since $since}
 check_selectors() {
@@ -462,7 +497,9 @@ read -r ended _ < /proc/uptime
   fi
   echo "observed app adapter: ${app_adapters:-unreported}"
   echo "observed library adapter: ${library_adapters:-unreported}"
-  LC_ALL=C awk -v start="$started" -v end="$ended" 'BEGIN { printf "runner wall time: %.2fs\n", end-start }'
+  # The wait for the turn is somebody else's run, not this one's time.
+  LC_ALL=C awk -v start="$started" -v end="$ended" -v waited="$waited" \
+    'BEGIN { printf "runner wall time: %.2fs\n", end-start-waited }'
   if ((${#failed[@]})); then
     printf 'failed in: %s\n' "${failed[*]}"
     if ((${#statuses[@]})); then printf 'exit statuses (%s)\n' "${statuses[@]}"; fi

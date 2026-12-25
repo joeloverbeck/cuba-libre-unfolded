@@ -180,6 +180,13 @@ if [[ ${1:-} == --run && $# == 8 && $5 =~ ^[1-4]$ && $6 =~ ^(true|false)$ && $8 
       scripts/native "--test-threads=$apps" --shard "$shard/3" > "$log" 2>&1 &
     status=0
     wait "$!" || status=$?
+    # Each shard waits, after its build, for its turn on the graphics card (#738).
+    waited=$(sed -n 's/^scripts\/native: took the turn on the graphics card after \([0-9]*\) s (.*)$/\1/p; T; q' "$log")
+    if [[ -n $waited ]]; then
+      printf 'native shards: shard %s/3 waited %s s for its turn on the graphics card\n' "$shard" "$waited"
+    else
+      printf 'native shards: shard %s/3 did not take its turn on the graphics card\n' "$shard"
+    fi
     # A shard that --check-scope lowered to two workers must record two; any other shard,
     # the count requested (#657).
     ran=$apps

@@ -13,6 +13,11 @@ err_trap() {
 }
 trap 'err_trap $? $LINENO "${FUNCNAME[0]:-main}" "$BASH_COMMAND"' ERR
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# A complete native run takes the turn that every native run on the machine shares (#738).
+# These runs open no app, so they take turns in a folder of their own.
+XDG_RUNTIME_DIR=$(mktemp -d)
+export XDG_RUNTIME_DIR
+trap 'rm -rf -- "${XDG_RUNTIME_DIR:?}"' EXIT
 
 check_native_inputs() (
   local scratch fixture hash asset_hash launcher_hash manifest_hash launcher record
@@ -175,7 +180,10 @@ CARGO
   check_coverage() {
     local expected=$1
     shift
-    "$fixture/scripts/native" "$@" > "$scratch/output" || return
+    if ! "$fixture/scripts/native" "$@" > "$scratch/output" 2> "$scratch/stderr"; then
+      cat "$scratch/output" "$scratch/stderr" >&2
+      return 1
+    fi
     local summary
     summary=$(sed -n 's/^timings: //p' "$scratch/output")/summary.txt
     [[ $(tail -1 "$scratch/output") == "native regressions: $expected" &&
@@ -272,6 +280,146 @@ BASH
       return 1
     fi
   done
+)
+
+
+# A complete run holds the turn on the graphics card while its apps run (#738): the lock on
+# one file that poker-unfolded's window tests hold too. Cargo is a stand-in that reports, at
+# each step, whether somebody holds that lock.
+check_native_turn() (
+  local scratch fixture lock events held run asked ended waited wall status
+  scratch=$(mktemp -d)
+  events=$scratch/events
+  end_check() {
+    xargs -r kill 2> /dev/null < "$events.left" || true
+    rm -rf -- "$scratch"
+  }
+  trap end_check EXIT
+  fixture=$scratch/checkout
+  export XDG_RUNTIME_DIR=$scratch/runtime
+  lock=$XDG_RUNTIME_DIR/poker-window-native.lock
+  git init --quiet --template= "$fixture"
+  mkdir -- "$fixture/scripts" "$scratch/bin" "$XDG_RUNTIME_DIR"
+  cp -- scripts/native "$fixture/scripts/native"
+  git -C "$fixture" add -- scripts
+  git -C "$fixture" -c user.name=Checks -c user.email=checks@example.invalid \
+    -c core.hooksPath=/dev/null commit --quiet --no-gpg-sign -m 'Runner'
+  cat > "$scratch/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+tests=(alpha beta) step=app log=
+while (($#)); do
+  case $1 in
+    --lib) tests=(gamma) step=library ;;
+    --list) step=list ;;
+    --logfile) log=$2; shift ;;
+  esac
+  shift
+done
+turn=held
+if flock -n "$XDG_RUNTIME_DIR/poker-window-native.lock" true; then turn=free; fi
+printf '%s %s\n' "$step" "$turn" >> "$CUBA_FIXTURE_EVENTS"
+if [[ $step == list ]]; then printf '%s: test\n' "${tests[@]}"; exit; fi
+if [[ $step == app ]]; then
+  # A program that outlives the run, as a compiler server that Cargo starts does.
+  sleep 60 < /dev/null > /dev/null 2>&1 &
+  printf '%s\n' "$!" >> "$CUBA_FIXTURE_EVENTS.left"
+fi
+printf 'ok %s <0.001s>\n' "${tests[@]}" > "$log"
+CARGO
+  chmod +x -- "$scratch/bin/cargo"
+  export PATH="$scratch/bin:$PATH" CUBA_TEST_CARDS="$scratch/cards" \
+    CUBA_NATIVE_EVIDENCE="$scratch/runs" CUBA_FIXTURE_EVENTS="$events" CUBA_HEAVY_SCOPE=1
+  expect_events() {
+    if ! diff -u --label expected --label events <(printf '%s\n' "$@") "$events" >&2; then
+      cat "$scratch/output" >&2
+      return 1
+    fi
+  }
+  expect_waiting() {
+    local try
+    for try in {1..100}; do
+      if grep -Fxq "scripts/native: waiting for the native run that holds the graphics card ($lock)" \
+        "$scratch/output"; then
+        return
+      fi
+      sleep 0.1
+    done
+    cat "$scratch/output" >&2
+    echo 'native turn check: the run did not say that it waits' >&2
+    return 1
+  }
+
+  "$fixture/scripts/native" --shard 1/1 > "$scratch/output" 2>&1
+  expect_events 'list free' 'list free' 'app held' 'library held'
+  kill -0 "$(<"$events.left")"
+  if ! flock -n "$lock" true; then
+    echo 'native turn check: a program left running keeps the turn' >&2
+    return 1
+  fi
+
+  # Somebody else has the turn. The run says so, opens no app, and starts when they leave.
+  exec {held}>>"$lock"
+  flock "$held"
+  : > "$events"
+  read -r asked _ < /proc/uptime
+  "$fixture/scripts/native" --shard 1/1 > "$scratch/output" 2>&1 {held}>&- &
+  run=$!
+  expect_waiting
+  sleep 2
+  expect_events 'list held' 'list held'
+  flock -u "$held"
+  wait "$run"
+  read -r ended _ < /proc/uptime
+  expect_events 'list held' 'list held' 'app held' 'library held'
+  waited=$(sed -n "s|^scripts/native: took the turn on the graphics card after \([0-9]*\) s ($lock)\$|\1|p" "$scratch/output")
+  wall=$(sed -n 's/^runner wall time: \([0-9.]*\)s$/\1/p' "$scratch/output")
+  if ((${waited:-0} < 2)) || ! LC_ALL=C awk -v all="$ended" -v from="$asked" -v waited="$waited" \
+    -v wall="$wall" 'BEGIN { exit !(wall != "" && wall <= all - from - waited + 0.02) }'; then
+    cat "$scratch/output" >&2
+    printf 'native turn check: expected a wait of 2 s or more outside the wall time, got %s and %s s\n' \
+      "${waited:-none}" "${wall:-none}" >&2
+    return 1
+  fi
+
+  # Stopped while it waits, as `scripts/heavy --stop` stops everything in the scope: no app
+  # opens, and nothing it leaves takes the turn once that is free.
+  flock "$held"
+  : > "$events"
+  setsid "$fixture/scripts/native" --shard 1/1 > "$scratch/output" 2>&1 {held}>&- &
+  run=$!
+  expect_waiting
+  kill -TERM -- "-$run"
+  status=0
+  wait "$run" || status=$?
+  expect_events 'list held' 'list held'
+  flock -u "$held"
+  if ((status != 143)) || ! flock -n "$lock" true; then
+    printf 'native turn check: expected exit 143 and a free turn after a stop, got exit %s\n' "$status" >&2
+    return 1
+  fi
+
+  # A focused run takes no turn, so it does not wait for one either.
+  flock "$held"
+  : > "$events"
+  timeout 20 "$fixture/scripts/native" --exact gamma > "$scratch/output" 2>&1 {held}>&-
+  if grep -Fq 'the graphics card' "$scratch/output"; then
+    cat "$scratch/output" >&2
+    echo 'native turn check: a focused run asked for the turn' >&2
+    return 1
+  fi
+  exec {held}>&-
+
+  # Without a file to lock, no app opens, and the run names the file.
+  : > "$events"
+  status=0
+  XDG_RUNTIME_DIR=$scratch/missing "$fixture/scripts/native" --shard 1/1 > "$scratch/output" 2>&1 || status=$?
+  if ((status != 1)) || grep -Eq '^(app|library) ' "$events" ||
+    ! grep -Fxq "scripts/native: cannot open $scratch/missing/poker-window-native.lock, the turn on the graphics card, so no test runs" \
+      "$scratch/output"; then
+    cat "$scratch/output" "$events" >&2
+    printf 'native turn check: expected exit 1 before any test without a lock file, got %s\n' "$status" >&2
+    return 1
+  fi
 )
 
 
@@ -751,7 +899,7 @@ reject_false_pass() {
 
 check_native_shards() (
   local fixture case_name expected actual run threads admission_gate diagnostic base next_base
-  local args members keep_mode prune_log
+  local args members keep_mode prune_log waits
   fixture=$(mktemp -d)
   trap 'rm -rf -- "$fixture"' EXIT
   git init --quiet --template= "$fixture"
@@ -851,6 +999,13 @@ if [[ -n ${CUBA_NATIVE_EVIDENCE:-} ]]; then
   printf '{"settled":true,"table":{"popover":null}}\n' > "$CUBA_NATIVE_EVIDENCE/sample-test-Ab12Cd/001-response.jsonl"
   printf 'fake-png-bytes\n' > "$CUBA_NATIVE_EVIDENCE/sample-test-Ab12Cd/frame.png"
 fi
+# Shard 2 waits for its turn on the graphics card, and in one mode is stopped there (#738).
+turn='(/run/fixture/poker-window-native.lock)'
+if [[ $3 == 2/3 ]]; then echo "scripts/native: waiting for the native run that holds the graphics card $turn" >&2; fi
+if [[ $3 == 2/3 && $CUBA_SHARD_FIXTURE_MODE == stopped-waiting ]]; then exit 143; fi
+waited=0
+if [[ $3 == 2/3 ]]; then waited=74; fi
+echo "scripts/native: took the turn on the graphics card after $waited s $turn" >&2
 if [[ $3 == 2/3 ]]; then
   case $CUBA_SHARD_FIXTURE_MODE in
     failed|dropped-failed) exit 7 ;;
@@ -986,7 +1141,7 @@ BASH
 
   for case_name in serial parallel three four failed changed changed-inputs incomplete wrong-workers interrupted interrupted-admission invalid-cards \
     delivery stale-at-admission stale-after-wait stale-between-shards unavailable-base changed-while-queued \
-    dropped all-dropped dropped-wrong dropped-failed; do
+    dropped all-dropped dropped-wrong dropped-failed stopped-waiting; do
     git --git-dir="$fixture/origin.git" update-ref refs/heads/main "$base"
     git -C "$fixture" remote set-url origin "$fixture/origin.git"
     threads=2
@@ -998,7 +1153,7 @@ BASH
       serial|parallel|three|four|dropped|all-dropped) expected=0 ;;
       failed|dropped-failed) expected=7 ;;
       changed|changed-inputs|incomplete|wrong-workers|dropped-wrong) expected=1 ;;
-      interrupted|interrupted-admission) expected=143 ;;
+      interrupted|interrupted-admission|stopped-waiting) expected=143 ;;
       invalid-cards) expected=8 ;;
       delivery) args+=(--check-live-base); expected=0 ;;
       stale-at-admission|stale-after-wait|stale-between-shards|changed-while-queued)
@@ -1099,6 +1254,18 @@ BASH
         ;;
       *)
         [[ $(<"$run/shard-1/exit") == 0 && $(<"$run/shard-2/exit") == "$expected" && -f $run/shard-2/run.log ]]
+        # The top-level log says how long each shard waited for its turn on the graphics card.
+        waits=('1/3 waited 0 s for its turn on the graphics card' '2/3 waited 74 s for its turn on the graphics card')
+        case $case_name in
+          interrupted) unset 'waits[1]' ;;
+          stopped-waiting) waits[1]='2/3 did not take its turn on the graphics card' ;;
+        esac
+        if ((expected == 0)); then waits+=('3/3 waited 0 s for its turn on the graphics card'); fi
+        if ! diff -u --label expected --label run.log <(printf 'native shards: shard %s\n' "${waits[@]}") \
+          <(grep 'the graphics card' "$run/run.log") >&2; then
+          printf 'native shards (%s): the waits for the graphics card differ\n' "$case_name" >&2
+          return 1
+        fi
         if ((expected == 0)); then
           [[ $(<"$run/shard-3/exit") == 0 ]]
           grep -Fxq 'All three native shards passed.' "$run/run.log"
@@ -2849,6 +3016,7 @@ RS
 fixtures=(
   'check_native_inputs|native inputs: check and observer edits preserve the hash, real inputs invalidate it'
   'check_native_scope|native scope: outside scripts/heavy the runner reruns itself there before Cargo starts'
+  'check_native_turn|native turn: a complete run holds the graphics card'\''s turn while its apps run, waits for it, and leaves it free'
   'check_heavy_sccache|heavy sccache: Cargo-configured server starts without holding local/heavy.lock and the caller target stamp is preserved'
   'check_heavy_clean|heavy clean: an unstamped target loses only the packages its checkout has'
   'check_heavy_competing_truncation|heavy competing build: long rustc command lines are capped in scope diagnostics'
