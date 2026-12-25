@@ -1476,8 +1476,8 @@ pub struct Observation {
     /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pact_plays_on: bool,
-    /// The Special Activity the executing faction has committed in its open Operation (R 4.1),
-    /// until that Operation finishes. `eligibility.card_actions` names a finished one's.
+    /// The Special Activity the executing faction has committed in its Operation (R 4.1), from
+    /// the commit until `eligibility.card_actions` records that Operation and names it there.
     pub special_activity: Option<String>,
     pub owed_terror: Option<String>,
     pub transfer: Option<Transfer>,
@@ -3933,7 +3933,8 @@ impl Game {
     }
 
     /// The Operation now open and the faction that executes it, or `None` while none is open.
-    /// Who executes and who is next both read it (`CODING_STANDARDS.md`, "One authority").
+    /// Who executes, who is next and which Special Activity is committed all read it
+    /// (`CODING_STANDARDS.md`, "One authority").
     fn open_operation(&self) -> Option<(ActiveOperation, Faction)> {
         let operation = self.active_operation()?;
         let faction = match operation {
@@ -7561,9 +7562,10 @@ impl Game {
         None
     }
 
-    /// The Special Activity the executing faction has committed in its open Operation (R 4.1):
-    /// from its commit until the Operation finishes. The match has an arm for each Operation,
-    /// so a new one must say which Special Activities it can take (#756).
+    /// The Special Activity the executing faction has committed in its Operation (R 4.1): from
+    /// its commit until the Operation is recorded, so also while Syndicate's Finish asks about
+    /// Cash. The match has an arm for each Operation, so a new one must say which Special
+    /// Activities it can take (#756).
     fn committed_special_activity(&self) -> Option<SpecialActivity> {
         let Some((operation, faction)) = self.open_operation() else {
             // Syndicate's Finish asks about Cash before it records the Operation.

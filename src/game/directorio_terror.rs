@@ -584,6 +584,9 @@ pub(crate) mod tests {
         let mut game = cash_and_casinos();
         let named = |game: &Game| game.observe().special_activity;
         assert_eq!(named(&game), None);
+        // Assassinate is open: Directorio executes, so nobody is next (#753).
+        let open = game.observe();
+        assert_eq!((open.executing, open.next), (Some(FACTION), None));
         for action in [
             "directorio:assassinate:target:syndicate:open-casino",
             "directorio:terror:havana",

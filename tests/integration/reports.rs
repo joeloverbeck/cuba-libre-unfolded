@@ -751,7 +751,7 @@ fn going_back_to_the_action_choice() {
     );
 }
 
-/// Going back on card 17 leaves the decision with the same faction in the same role, and the
+/// Directorio or Syndicate going back on card 17 keeps the decision in the same role, and the
 /// report of the return says so (R 2.3.2–2.3.4; #753). Each request is answered first: going
 /// back from March or Directorio's Terror with one pending is not offered.
 #[test]
@@ -787,6 +787,18 @@ fn going_back_on_card_17_says_who_decides_next() {
         (
             after_terror,
             "directorio:terror",
+            "ask:3:1",
+            "Next: Directorio, 2nd Eligible.",
+        ),
+        (
+            after_terror,
+            "directorio:attack",
+            "ask:3:1",
+            "Next: Directorio, 2nd Eligible.",
+        ),
+        (
+            after_terror,
+            "directorio:march",
             "ask:3:1",
             "Next: Directorio, 2nd Eligible.",
         ),

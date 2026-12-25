@@ -533,6 +533,17 @@ fn native_syndicate_constructs_or_passes_on_card_20_and_the_seats_follow() {
     app.quit();
 }
 
+/// Card 20's Construct with Profit has finished: its record, the card's second, names Profit,
+/// and no committed Special Activity is published any more (#756).
+pub(super) fn assert_profit_is_recorded(observation: &Value) {
+    assert!(observation["special_activity"].is_null());
+    assert_eq!(
+        observation["eligibility"]["card_actions"][1]["kind"],
+        json!({"OperationWithSpecialActivity":
+            {"operation": "Construct", "special_activity": "Profit"}})
+    );
+}
+
 pub(super) fn popover_rows(view: &Value) -> Vec<(String, String, bool)> {
     view["table"]["popover"]["card"]["rows"]
         .as_array()
@@ -1216,13 +1227,7 @@ fn native_construct_with_profit_places_cash_in_havana() {
     let after = &ended["observation"];
     assert_eq!(after["eligible"], json!([true, false, true, false]));
     super::card_advance::assert_card_advance_is_the_only_choice(after);
-    // The finished Construct's record names Profit; no Operation is open (#756).
-    assert!(after["special_activity"].is_null());
-    assert_eq!(
-        after["eligibility"]["card_actions"][1]["kind"],
-        json!({"OperationWithSpecialActivity":
-            {"operation": "Construct", "special_activity": "Profit"}})
-    );
+    assert_profit_is_recorded(after);
     let track = &ended["table"]["eligibility"]["track"];
     let actions = track["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 2, "{actions:?}");
@@ -1465,13 +1470,7 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         json!([true, false, true, false])
     );
     super::card_advance::assert_card_advance_is_the_only_choice(&ended["observation"]);
-    // The finished Construct's record names Profit; no Operation is open (#756).
-    assert!(ended["observation"]["special_activity"].is_null());
-    assert_eq!(
-        ended["observation"]["eligibility"]["card_actions"][1]["kind"],
-        json!({"OperationWithSpecialActivity":
-            {"operation": "Construct", "special_activity": "Profit"}})
-    );
+    assert_profit_is_recorded(&ended["observation"]);
     let track = &ended["table"]["eligibility"]["track"];
     let actions = track["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 2, "{actions:?}");

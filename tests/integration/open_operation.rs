@@ -5,7 +5,7 @@ use crate::longest::HANDOFF;
 use crate::random_play::{Match, walk};
 use cuba_libre_unfolded::{
     Faction::{self, Directorio, Government, M26, Syndicate},
-    Observation,
+    Observation, SpecialActivity,
     faction_seats::{Player, View},
 };
 use std::collections::BTreeMap;
@@ -25,24 +25,28 @@ fn wrong(view: &Observation) -> Vec<String> {
             next.role
         ));
     }
-    if let Some(activity) = &view.special_activity
-        && !view
-            .executing
-            .is_some_and(|by| activities(by).contains(&activity.as_str()))
+    if let Some(named) = &view.special_activity
+        && !ALL
+            .iter()
+            .filter(|activity| activity.name() == named)
+            .any(|activity| {
+                view.executing
+                    .is_some_and(|by| takers(*activity).contains(&by))
+            })
     {
-        told.push(format!("{executes}, Special Activity: {activity}"));
+        told.push(format!("{executes}, Special Activity: {named}"));
     }
     told
 }
 
 /// Counts of what is wrong, and of each faction that executes on each card.
 #[derive(Default)]
-struct Told {
+struct Tally {
     wrong: BTreeMap<String, usize>,
     executing: BTreeMap<(u8, &'static str), usize>,
 }
 
-impl Told {
+impl Tally {
     fn read(&mut self, view: &Observation) {
         for told in wrong(view) {
             *self.wrong.entry(told).or_default() += 1;
@@ -77,12 +81,12 @@ impl Told {
 fn an_explored_state_speaks_only_of_the_faction_that_executes() {
     let parts = all_explored()
         .flat_map(|Explored { nodes, .. }| {
-            parallel_chunks(nodes, Told::default, |told: &mut Told, _, node| {
-                told.read(&node.game.observe());
+            parallel_chunks(nodes, Tally::default, |tally: &mut Tally, _, node| {
+                tally.read(&node.game.observe());
             })
         })
         .collect();
-    Told::check(parts, &Faction::ALL.map(|faction| (17, faction)));
+    Tally::check(parts, &Faction::ALL.map(|faction| (17, faction)));
 }
 
 /// [`wrong`] in matches played at random, which go on to card 22.
@@ -90,11 +94,11 @@ fn an_explored_state_speaks_only_of_the_faction_that_executes() {
 fn a_random_match_speaks_only_of_the_faction_that_executes() {
     let seeds: Vec<u64> = (0..800).collect();
     let parts = parallel(&seeds, |_, &seed| {
-        let mut told = Told::default();
-        walk(seed, 120, |played, _| told.read(played.now()));
-        told
+        let mut tally = Tally::default();
+        walk(seed, 120, |played, _| tally.read(played.now()));
+        tally
     });
-    Told::check(
+    Tally::check(
         parts,
         &[
             (18, Government),
@@ -111,21 +115,38 @@ fn a_random_match_speaks_only_of_the_faction_that_executes() {
     );
 }
 
-/// The Special Activities each faction may take (R 4.2–4.5).
-fn activities(faction: Faction) -> [&'static str; 3] {
-    match faction {
-        Government => ["Transport", "Air Strike", "Reprisal"],
-        M26 => ["Infiltrate", "Ambush", "Kidnap"],
-        Directorio => ["Subvert", "Ambush", "Assassinate"],
-        Syndicate => ["Profit", "Muscle", "Bribe"],
+/// The factions that may take a Special Activity (R 4.2–4.5). A new one belongs in [`ALL`]
+/// too, which asks for its route.
+fn takers(activity: SpecialActivity) -> &'static [Faction] {
+    use SpecialActivity::*;
+    match activity {
+        Transport | AirStrike | Reprisal => &[Government],
+        Infiltrate | Kidnap => &[M26],
+        Ambush => &[M26, Directorio],
+        Subvert | Assassinate => &[Directorio],
+        Profit | Muscle | Bribe => &[Syndicate],
     }
 }
+
+const ALL: [SpecialActivity; 11] = [
+    SpecialActivity::Transport,
+    SpecialActivity::AirStrike,
+    SpecialActivity::Reprisal,
+    SpecialActivity::Infiltrate,
+    SpecialActivity::Kidnap,
+    SpecialActivity::Ambush,
+    SpecialActivity::Subvert,
+    SpecialActivity::Assassinate,
+    SpecialActivity::Profit,
+    SpecialActivity::Muscle,
+    SpecialActivity::Bribe,
+];
 
 /// One Special Activity in an Operation: the decisions before its commit, the commit, and
 /// those after it. The last records the Operation.
 struct Route {
     faction: Faction,
-    activity: &'static str,
+    activity: SpecialActivity,
     before: Vec<&'static str>,
     commit: &'static str,
     after: Vec<&'static str>,
@@ -148,7 +169,7 @@ fn routes() -> [Route; 11] {
     [
         route(
             M26,
-            "Infiltrate",
+            SpecialActivity::Infiltrate,
             &["rally"],
             &[&funded[..], &["infiltrate"]].concat(),
             "infiltrate:santiago:replace",
@@ -156,7 +177,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             M26,
-            "Ambush",
+            SpecialActivity::Ambush,
             &["attack"],
             &[&funded[..], &["attack:santiago"]].concat(),
             "attack:ambush",
@@ -164,7 +185,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             M26,
-            "Kidnap",
+            SpecialActivity::Kidnap,
             &["terror"],
             &["kidnap"],
             "kidnap:roll",
@@ -172,7 +193,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Directorio,
-            "Subvert",
+            SpecialActivity::Subvert,
             &["pass"],
             &["directorio:rally", "subvert"],
             "subvert:camaguey-province",
@@ -180,7 +201,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Directorio,
-            "Ambush",
+            SpecialActivity::Ambush,
             &["pass"],
             &["directorio:attack", "attack:havana"],
             "attack:ambush",
@@ -188,7 +209,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Government,
-            "Transport",
+            SpecialActivity::Transport,
             &government,
             &["government:assault", "transport", "transport:origin:havana"],
             "transport:move:sierra-maestra:2",
@@ -196,7 +217,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Government,
-            "Air Strike",
+            SpecialActivity::AirStrike,
             &government,
             &["government:garrison", "air-strike"],
             "air-strike:strike:pinar-del-rio:syndicate:casino",
@@ -204,7 +225,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Government,
-            "Reprisal",
+            SpecialActivity::Reprisal,
             &government,
             &[
                 "government:sweep",
@@ -223,7 +244,7 @@ fn routes() -> [Route; 11] {
         // Its Finish asks Government about the Cash before it records the Construct.
         route(
             Syndicate,
-            "Profit",
+            SpecialActivity::Profit,
             &syndicate,
             &[
                 "syndicate:construct",
@@ -236,7 +257,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Syndicate,
-            "Muscle",
+            SpecialActivity::Muscle,
             &syndicate,
             &[
                 "syndicate:construct",
@@ -250,7 +271,7 @@ fn routes() -> [Route; 11] {
         ),
         route(
             Syndicate,
-            "Bribe",
+            SpecialActivity::Bribe,
             &syndicate,
             &[
                 "syndicate:construct",
@@ -264,8 +285,8 @@ fn routes() -> [Route; 11] {
     ]
 }
 
-/// The activity the table and an agent player's seat are both told of.
-fn told(played: &Match) -> Option<String> {
+/// The Special Activity published to the table and to an agent player's seat.
+fn published(played: &Match) -> Option<String> {
     let seen: &Observation = played.now();
     let seat = View::of(
         seen,
@@ -278,15 +299,15 @@ fn told(played: &Match) -> Option<String> {
     seen.special_activity.clone()
 }
 
-/// A Special Activity is told of from its commit until its Operation finishes (R 4.1), and
-/// its finished Operation's record names it from then on.
+/// A Special Activity is published from its commit until its Operation is recorded (R 4.1),
+/// and the record names it.
 #[test]
-fn a_special_activity_is_named_from_its_commit_until_its_operation_finishes() {
+fn a_special_activity_is_named_from_its_commit_until_its_operation_is_recorded() {
     let mut played: Vec<_> = routes().map(|r| (r.faction, r.activity)).into();
-    played.push((Directorio, "Assassinate"));
-    for faction in Faction::ALL {
-        for activity in activities(faction) {
-            let what = (faction, activity);
+    played.push((Directorio, SpecialActivity::Assassinate));
+    for activity in ALL {
+        for faction in takers(activity) {
+            let what = (*faction, activity);
             assert!(played.contains(&what), "{what:?} has no route");
         }
     }
@@ -298,31 +319,32 @@ fn a_special_activity_is_named_from_its_commit_until_its_operation_finishes() {
         after,
     } in routes()
     {
-        let what = format!("{}'s {activity}", faction.name());
+        let name = Some(activity.name());
+        let what = format!("{}'s {}", faction.name(), activity.name());
         let mut played = Match::opening(5);
         for action in before {
             played.play(&[action]);
-            assert_eq!(told(&played), None, "{what}, not committed after {action}");
+            assert_eq!(
+                published(&played),
+                None,
+                "{what}, not committed after {action}"
+            );
         }
         played.play(&[commit]);
-        assert_eq!(told(&played).as_deref(), Some(activity), "{what}, {commit}");
+        assert_eq!(published(&played).as_deref(), name, "{what}, {commit}");
         let [open @ .., finish] = &after[..] else {
-            panic!("{what} never finishes")
+            panic!("{what} is never recorded")
         };
         for action in open {
             played.play(&[action]);
-            assert_eq!(told(&played).as_deref(), Some(activity), "{what}, {action}");
+            assert_eq!(published(&played).as_deref(), name, "{what}, {action}");
         }
         played.play(&[finish]);
-        assert_eq!(told(&played), None, "{what}, finished by {finish}");
+        assert_eq!(published(&played), None, "{what}, recorded by {finish}");
         let record = &played.now().eligibility.card_actions;
         let recorded = record.iter().find(|action| action.faction == faction);
         let recorded = recorded.and_then(|action| action.kind.special_activity());
-        assert_eq!(
-            recorded.map(|activity| activity.name()),
-            Some(activity),
-            "{what}: {record:?}"
-        );
+        assert_eq!(recorded, Some(activity), "{what}: {record:?}");
     }
 }
 
@@ -331,10 +353,10 @@ fn a_special_activity_is_named_from_its_commit_until_its_operation_finishes() {
 #[test]
 fn a_free_rally_names_no_special_activity_of_the_terror_before_it() {
     let mut played = Match::played(5, &HANDOFF);
-    assert_eq!(told(&played), None);
+    assert_eq!(published(&played), None);
     for action in ["event:unshaded", "rally:beneficiary:26july"] {
         played.play(&[action]);
-        assert_eq!(told(&played), None, "{action}");
+        assert_eq!(published(&played), None, "{action}");
     }
     assert_eq!(played.now().executing, Some(M26));
 }
