@@ -684,6 +684,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let place = view.spaces.iter().find(|s| s.id == space)?;
     let infiltrate = view.infiltrate_open;
     let subvert = view.subvert_open;
+    let assassinate =
+        view.directorio_terror_phase == Some(crate::game::TerrorPhase::AssassinateSpace);
     let transport = view
         .transport
         .as_ref()
@@ -735,6 +737,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let muscle = muscle_mode(view);
     let bribe = bribe_mode(view);
     let construct = construct(view) && !view.syndicate_activity_mode();
+    let m26_terror = view.active_operation() == Some(crate::ActiveOperation::Terror26July);
+    let directorio_terror =
+        view.active_operation() == Some(crate::ActiveOperation::DirectorioTerror);
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
     // Profit's holder rows, as the authority lists them (B+, from A).
     let holder = |choice: &Choice| {
@@ -756,6 +761,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "Infiltrate".into())
         } else if subvert {
             (choice.label.clone(), "Subvert".into())
+        } else if assassinate {
+            (choice.label.clone(), "Assassinate".into())
         } else if transport {
             (choice.label.clone(), "Transport".into())
         } else if air_strike {
@@ -806,8 +813,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ("Attack".into(), "Operation".into())
         } else if choice.action() == "kidnap" {
             ("Kidnap · from Government".into(), "Special Activity".into())
-        } else {
+        } else if m26_terror || directorio_terror {
             ("Terror".into(), "Operation".into())
+        } else {
+            (choice.label.clone(), String::new())
         }
     };
     // What the one button that pays reads (#169): the cost per space, and the space
@@ -953,18 +962,20 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         Some((_, cost)) => format!("March here · {cost}"),
                         None => "March here".into(),
                     }
-                } else if infiltrate || subvert || view.march.is_some() {
+                } else if infiltrate || subvert || assassinate || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.action() == "kidnap" {
                     "Open Kidnap · nothing rolled yet".into()
-                } else {
+                } else if m26_terror || directorio_terror {
                     format!(
                         "Terror in {} · pay {}",
                         place.name,
                         crate::resources(crate::TERROR_COST)
                     )
+                } else {
+                    choice.label.clone()
                 }
             }),
             ..Row::of(choice)
@@ -1072,6 +1083,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         format!("{terrain} · Infiltrate · 0 Resources")
     } else if subvert {
         format!("{terrain} · Subvert · gains Resources")
+    } else if assassinate {
+        format!("{terrain} · Assassinate · 0 Resources")
     } else if transport {
         format!("{terrain} · Transport · 0 Resources")
     } else if air_strike {
@@ -1162,11 +1175,21 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · {name} {operation} · {}",
             plural(view.resources[faction.index()], "Resource")
         )
-    } else {
+    } else if directorio_terror {
+        let faction = Faction::Directorio;
+        let operation = super::choice::operation_heading(view, faction, "Terror");
+        format!(
+            "{terrain} · {} {operation} · {}",
+            faction.name(),
+            plural(view.resources[faction.index()], "Resource")
+        )
+    } else if m26_terror {
         format!(
             "{terrain} · 26July executing Terror · 26July has {}",
             plural(m26, "Resource")
         )
+    } else {
+        terrain.to_owned()
     };
     if view.owed_terror.as_deref() == Some(space) {
         subtitle.push_str(&format!(" · {} Terror is owed", place.name));
@@ -3260,6 +3283,115 @@ mod tests {
                 "{row:?}"
             );
         }
+    }
+
+    /// #753: in Directorio's Terror each space's popover names Directorio, whether its
+    /// Operation is Limited, and its own balance, on a refused row's card too. 26July's
+    /// Terror keeps its words.
+    #[test]
+    fn a_terror_popover_names_the_faction_that_executes_it() {
+        let limited: &[&str] = &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+            "directorio:terror",
+        ];
+        for (played, space, subtitle, kind) in [
+            (
+                &["pass", "directorio:terror"][..],
+                "havana",
+                "City · Directorio Terror · 5 Resources",
+                "Operation",
+            ),
+            (
+                &["pass", "directorio:terror"],
+                "sierra-maestra",
+                "Province · Mountain · Directorio Terror · 5 Resources",
+                "unavailable",
+            ),
+            (
+                limited,
+                "havana",
+                "City · Directorio Limited Terror · 5 Resources",
+                "Operation",
+            ),
+            (
+                &["terror"],
+                "santiago",
+                "City · 26July executing Terror · 26July has 0 Resources",
+                "not yet",
+            ),
+        ] {
+            let mut game = Game::opening_with_seed(5);
+            for action in played {
+                choose(&mut game, action);
+            }
+            let card = content(&game.observe(), space, None).unwrap();
+            assert_eq!(card.subtitle, subtitle, "{played:?}");
+            let row = card.rows.iter().find(|row| row.head == "Terror").unwrap();
+            assert_eq!(row.kind, kind, "{played:?}, {space}");
+            let button =
+                (kind == "Operation").then(|| format!("Terror in {} · pay 1 Resource", card.title));
+            assert_eq!(row.button, button, "{played:?}, {space}");
+            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
+        }
+    }
+
+    /// #753: while Directorio chooses Assassinate's space, the popover speaks of Assassinate,
+    /// which costs nothing (R 4.4.3), as Infiltrate's and Subvert's do of theirs, and not of
+    /// Terror and its cost. Where it is refused the row says so under the same name.
+    #[test]
+    fn assassinate_s_popover_names_assassinate_and_no_cost() {
+        let mut game = Game::opening();
+        crate::game::prepare_cash_and_casinos(&mut game);
+        for action in [
+            "pass",
+            "directorio:terror",
+            "directorio:terror:camaguey-province",
+            "directorio:assassinate",
+        ] {
+            choose(&mut game, action);
+        }
+        let view = game.observe();
+        let card = content(&view, "camaguey-province", None).unwrap();
+        assert_eq!(
+            card.subtitle,
+            "Province · Forest · Assassinate · 0 Resources"
+        );
+        let [row] = &card.rows[..] else {
+            panic!("{:?}", card.rows)
+        };
+        let label = "Assassinate · Camagüey Province";
+        assert_eq!(
+            (row.head.as_str(), row.kind.as_str(), row.button.as_deref()),
+            (label, "Assassinate", Some(label))
+        );
+        assert_eq!(check_card_fit(&card), Vec::<String>::new());
+
+        let refused = content(&view, "havana", None).unwrap();
+        assert_eq!(refused.subtitle, "City · Assassinate · 0 Resources");
+        let [row] = &refused.rows[..] else {
+            panic!("{:?}", refused.rows)
+        };
+        assert_eq!(
+            (row.head.as_str(), row.kind.as_str(), row.button.as_deref()),
+            ("Assassinate · Havana", "unavailable", None)
+        );
+        assert_eq!(check_card_fit(&refused), Vec::<String>::new());
+
+        // Its space chosen and its piece removed, the same popover is Terror's again.
+        choose(&mut game, "directorio:assassinate:space:camaguey-province");
+        choose(
+            &mut game,
+            "directorio:assassinate:target:syndicate:open-casino",
+        );
+        let after = content(&game.observe(), "camaguey-province", None).unwrap();
+        assert_eq!(
+            after.subtitle,
+            "Province · Forest · Directorio Terror · 4 Resources"
+        );
     }
 
     /// The plates' slices and outsets are the layout record's, read from the FigCraft

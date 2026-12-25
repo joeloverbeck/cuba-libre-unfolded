@@ -751,6 +751,78 @@ fn going_back_to_the_action_choice() {
     );
 }
 
+/// Going back on card 17 leaves the decision with the same faction in the same role, and the
+/// report of the return says so (R 2.3.2–2.3.4; #753). Each request is answered first: going
+/// back from March or Directorio's Terror with one pending is not offered.
+#[test]
+fn going_back_on_card_17_says_who_decides_next() {
+    let after_terror = &HANDOFF[..];
+    let after_passes = &["pass", "directorio:pass", "government:pass"][..];
+    let after_two_passes = &[&HANDOFF[..], &["directorio:pass", "government:pass"]].concat()[..];
+    for (before, open, ask, next) in [
+        (
+            &["pass"][..],
+            "directorio:terror",
+            "ask:3:1",
+            "Next: Directorio, 1st Eligible.",
+        ),
+        (
+            &["pass"],
+            "directorio:attack",
+            "ask:3:1",
+            "Next: Directorio, 1st Eligible.",
+        ),
+        (
+            &["pass"],
+            "directorio:march",
+            "ask:3:1",
+            "Next: Directorio, 1st Eligible.",
+        ),
+        (
+            &["pass"],
+            "directorio:rally",
+            "ask:3:1",
+            "Next: Directorio, 1st Eligible.",
+        ),
+        (
+            after_terror,
+            "directorio:terror",
+            "ask:3:1",
+            "Next: Directorio, 2nd Eligible.",
+        ),
+        (
+            after_terror,
+            "directorio:limited-operation",
+            "ask:3:1",
+            "Next: Directorio, 2nd Eligible.",
+        ),
+        (
+            after_passes,
+            "syndicate:rally",
+            "ask:0:1",
+            "Next: Syndicate, 1st Eligible.",
+        ),
+        (
+            after_two_passes,
+            "syndicate:limited-rally",
+            "ask:0:1",
+            "Next: Syndicate, 2nd Eligible.",
+        ),
+    ] {
+        let mut played = Match::played(5, before);
+        played.play(&[open, "transfer", ask, "authorize:1"]);
+        let given = played.revision();
+        played.play(&["back-to-choice"]);
+        let back = played.last_since(given);
+        assert!(
+            text(&back).contains(next),
+            "{open}, {next}\n{}",
+            text(&back)
+        );
+        reader::check(&played, &back).unwrap_or_else(|error| panic!("{open}: {error}"));
+    }
+}
+
 /// Transfers between two factions are told together, whatever their number: 26July asks
 /// Syndicate three times and gets 2, nothing and 1, and gives Government 1 twice.
 #[test]
@@ -4968,19 +5040,11 @@ mod reader {
             {
                 say("Next: Directorio, 2nd Eligible.");
             }
-            // Back from Construct (Limited or, since #563, ordinary) to Syndicate's choice.
-            (false, Faction::Syndicate, _)
-                if before.executing == Some(Faction::Syndicate) && after.executing.is_none() =>
+            // Back from an open Operation to the faction's own choice (#524, #563, #753).
+            (false, Faction::Directorio | Faction::Syndicate | Faction::Government, _)
+                if before.executing == Some(executor) && after.executing.is_none() =>
             {
-                if let Some(line) = back_next(Faction::Syndicate) {
-                    say(&line);
-                }
-            }
-            // #524, #563: back from an Assault to Government's choice.
-            (false, Faction::Government, _)
-                if before.executing == Some(Faction::Government) && after.executing.is_none() =>
-            {
-                if let Some(line) = back_next(Faction::Government) {
+                if let Some(line) = back_next(executor) {
                     say(&line);
                 }
             }

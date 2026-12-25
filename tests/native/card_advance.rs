@@ -7535,7 +7535,13 @@ fn native_fangio_opens_from_card_20_construct_with_raul_preview() {
     let before = finished["observation"].clone();
     assert_card_advance_is_the_only_choice(&before);
     assert_eq!(before["cash_available"], 3);
-    assert_eq!(before["special_activity"], "Profit");
+    // The finished Construct's record names Profit; no Operation is open (#756).
+    assert!(before["special_activity"].is_null());
+    assert_eq!(
+        before["eligibility"]["card_actions"][1]["kind"],
+        json!({"OperationWithSpecialActivity":
+            {"operation": "Construct", "special_activity": "Profit"}})
+    );
 
     let government = app.seat_agent("F1", "government");
     let directorio = app.seat_agent("F3", "directorio");

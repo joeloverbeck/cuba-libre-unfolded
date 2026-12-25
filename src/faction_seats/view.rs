@@ -128,6 +128,7 @@ pub struct State {
     pub next: Option<Next>,
     /// Whether the open action has had a real effect (local policy, #58).
     pub effected: bool,
+    /// [`Observation::special_activity`]: the executing faction's, in its open Operation.
     pub special_activity: Option<String>,
     /// The space where a rolled Kidnap still owes Terror.
     pub owed_terror: Option<String>,

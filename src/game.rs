@@ -1445,7 +1445,7 @@ pub struct Observation {
     pub finished: bool,
     pub choices: Vec<Choice>,
     /// The next faction to act, its role, and its options after a recorded action
-    /// (R 2.3.3–2.3.4).
+    /// (R 2.3.3–2.3.4). `None` while a faction executes.
     pub next: Option<Next>,
     pub operation: String,
     /// What Government paid in each space it Assaulted on this card and what was
@@ -1476,6 +1476,8 @@ pub struct Observation {
     /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pact_plays_on: bool,
+    /// The Special Activity the executing faction has committed in its open Operation (R 4.1),
+    /// until that Operation finishes. `eligibility.card_actions` names a finished one's.
     pub special_activity: Option<String>,
     pub owed_terror: Option<String>,
     pub transfer: Option<Transfer>,
@@ -2785,21 +2787,9 @@ impl Game {
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_launder_pending: self.construct_launder_pending(),
             pact_plays_on: self.pact_plays_on(),
-            special_activity: if self.infiltrated() {
-                Some("Infiltrate".into())
-            } else if self.assassinate_used() {
-                Some("Assassinate".into())
-            } else if self.subverted() {
-                Some("Subvert".into())
-            } else if self.transported() {
-                Some("Transport".into())
-            } else if self.air_struck() {
-                Some("Air Strike".into())
-            } else if let Some(activity) = self.syndicate_activity_committed() {
-                Some(activity.name().into())
-            } else {
-                kidnap.as_ref().map(|_| "Kidnap".into())
-            },
+            special_activity: self
+                .committed_special_activity()
+                .map(|activity| activity.name().into()),
             profit: self.profit_view(),
             muscle: self.muscle_view(),
             bribe: self.bribe_view(),
@@ -3051,18 +3041,9 @@ impl Game {
     /// response, because the 1st Eligible faction's recorded box remains on the
     /// Sequence of Play track.
     fn operation_only_handoff(&self) -> Option<Next> {
-        if (self.current_card == 18 && self.syndicate_responded())
-            || (self.current_card == 17
-                && (self.event.is_some()
-                    || self.card_17_settled()
-                    || self.attack.is_some()
-                    || self.march.is_some()
-                    || self.directorio_terror.is_some()
-                    || self.train_open()
-                    || self.garrison_open()
-                    || self.sweep_open()
-                    || self.assault_open()
-                    || self.construct_is_open()))
+        if self.executing().is_some()
+            || (self.current_card == 18 && self.syndicate_responded())
+            || (self.current_card == 17 && (self.event.is_some() || self.card_17_settled()))
             || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
         {
             return None;
@@ -3070,8 +3051,11 @@ impl Game {
         self.eligibility().operation_only_handoff("Pass")
     }
     /// The next faction's role and options after the acting faction records a
-    /// decision (R 2.3.3–2.3.4).
+    /// decision (R 2.3.3–2.3.4). While a faction executes, nobody is next.
     fn next(&self) -> Option<Next> {
+        if self.executing().is_some() {
+            return None;
+        }
         if let Some(handoff) = self.operation_only_handoff() {
             return Some(handoff);
         }
@@ -3147,15 +3131,7 @@ impl Game {
                 options: Self::first_eligible_options(),
             });
         }
-        if self.event.as_ref().is_some_and(EventProgress::pending)
-            || self.card_17_settled()
-            || self.sequence.actions().is_empty()
-            || self.train_open()
-            || self.garrison_open()
-            || self.sweep_open()
-            || self.assault_open()
-            || self.construct_is_open()
-        {
+        if self.card_17_settled() || self.sequence.actions().is_empty() {
             return None;
         }
         let e = self.eligibility();
@@ -3956,87 +3932,57 @@ impl Game {
         })
     }
 
-    /// The faction executing now. During card 17's free Rally that is the one making it, or
-    /// the Event's executor while its own removal or transfer is open (#737).
+    /// The Operation now open and the faction that executes it, or `None` while none is open.
+    /// Who executes and who is next both read it (`CODING_STANDARDS.md`, "One authority").
+    fn open_operation(&self) -> Option<(ActiveOperation, Faction)> {
+        let operation = self.active_operation()?;
+        let faction = match operation {
+            ActiveOperation::Terror26July => Faction::M26,
+            ActiveOperation::DirectorioTerror => Faction::Directorio,
+            ActiveOperation::Attack => self.attack?.faction(),
+            ActiveOperation::March => self.march.as_ref()?.faction,
+            ActiveOperation::PaidRally => self.paid_rally.as_ref()?.faction,
+            ActiveOperation::GovernmentTrain
+            | ActiveOperation::GovernmentGarrison
+            | ActiveOperation::GovernmentSweep
+            | ActiveOperation::GovernmentAssault => Faction::Government,
+            ActiveOperation::SyndicateConstruct => Faction::Syndicate,
+        };
+        Some((operation, faction))
+    }
+
+    /// The faction executing now: an open Operation's or an open Event's. Syndicate still
+    /// executes while its Finish asks about Cash, though its Operation is no longer open.
     pub(crate) fn executing(&self) -> Option<Faction> {
-        if self.current_card == 22 {
-            if self.construct_is_open() {
-                return (!self.construct_launder_pending()).then_some(Faction::Syndicate);
-            }
-            return self
-                .paid_rally
-                .as_ref()
-                .filter(|rally| rally.payment_open())
-                .map(|rally| rally.faction);
+        if let Some((_, faction)) = self.open_operation() {
+            return Some(faction);
         }
-        if self.current_card == 21 {
-            if let Some(rally) = &self.paid_rally {
-                return rally.payment_open().then_some(rally.faction);
-            }
-            return (self.fangio_shaded_open() || self.fangio_open()).then_some(fangio::EXECUTOR);
-        }
-        if self.current_card == 20 {
-            if self.construct_is_open() {
-                return Some(Faction::Syndicate);
-            }
-            return self.the_twelve_open().then_some(the_twelve::EXECUTOR);
-        }
-        if self.current_card == 19 {
-            if let Some(rally) = &self.paid_rally {
-                return rally.payment_open().then_some(rally.faction);
-            }
-            return self
-                .manifesto
-                .as_ref()
-                .and_then(Manifesto::pending)
-                .map(|_| manifesto::EXECUTOR);
-        }
-        if self.current_card == 18 {
-            if self.construct_is_open() {
-                return Some(Faction::Syndicate);
-            }
-            return self
-                .assault
-                .as_ref()
-                .is_some_and(|op| !op.finished)
-                .then_some(Faction::Government);
-        }
-        if self.construct_is_open() {
+        if self.cash_ask.is_some() {
             return Some(Faction::Syndicate);
         }
-        if self.train_open() {
-            return Some(Faction::Government);
-        }
-        if self.garrison_open() {
-            return Some(Faction::Government);
-        }
-        if self.sweep_open() {
-            return Some(Faction::Government);
-        }
-        if self.assault_open() {
-            return Some(Faction::Government);
-        }
-        if let Some(attack) = self.attack {
-            return Some(attack.faction());
-        }
-        if let Some(march) = &self.march {
-            return Some(march.faction);
-        }
-        if self.directorio_terror.is_some() {
-            return Some(Faction::Directorio);
-        }
-        if let Some(rally) = self.paid_rally.as_ref().filter(|rally| !rally.finished) {
-            return rally.payment_open().then_some(rally.faction);
-        }
-        match &self.event {
-            Some(EventProgress::ExecuteShaded | EventProgress::ChooseRallyBeneficiary) => {
-                self.event_executor
+        self.executing_event()
+    }
+
+    /// The faction executing the open Event. During card 17's free Rally that is the one
+    /// making it, or the Event's executor while its own removal or transfer is open (#737).
+    fn executing_event(&self) -> Option<Faction> {
+        match self.current_card {
+            17 => match self.event.as_ref()? {
+                EventProgress::ExecuteShaded | EventProgress::ChooseRallyBeneficiary => {
+                    self.event_executor
+                }
+                EventProgress::Rally(rally) => {
+                    Some(self.side_decision().unwrap_or(rally.beneficiary))
+                }
+                EventProgress::Complete(_) => None,
+            },
+            19 => {
+                self.manifesto.as_ref()?.pending()?;
+                Some(manifesto::EXECUTOR)
             }
-            Some(EventProgress::Rally(rally)) => {
-                Some(self.side_decision().unwrap_or(rally.beneficiary))
-            }
-            _ => (self.action == ActionChoice::Terror && !self.m26_action_ended)
-                .then_some(Faction::M26),
+            20 => self.the_twelve_open().then_some(the_twelve::EXECUTOR),
+            21 => (self.fangio_shaded_open() || self.fangio_open()).then_some(fangio::EXECUTOR),
+            _ => None,
         }
     }
     /// The order the current card prints (R 2.3.2).
@@ -7613,6 +7559,40 @@ impl Game {
             return Some(ActiveOperation::Terror26July);
         }
         None
+    }
+
+    /// The Special Activity the executing faction has committed in its open Operation (R 4.1):
+    /// from its commit until the Operation finishes. The match has an arm for each Operation,
+    /// so a new one must say which Special Activities it can take (#756).
+    fn committed_special_activity(&self) -> Option<SpecialActivity> {
+        let Some((operation, faction)) = self.open_operation() else {
+            // Syndicate's Finish asks about Cash before it records the Operation.
+            self.cash_ask.as_ref()?;
+            return self.syndicate_activity_committed();
+        };
+        let used = |used: bool, activity| used.then_some(activity);
+        match operation {
+            ActiveOperation::Terror26July => used(self.kidnap.is_some(), SpecialActivity::Kidnap),
+            ActiveOperation::DirectorioTerror => {
+                used(self.assassinate_used(), SpecialActivity::Assassinate)
+            }
+            // Only Ambush resolves an Attack without a die.
+            ActiveOperation::Attack => used(
+                matches!(self.attack, Some(Attack::Resolved { face: None, .. })),
+                SpecialActivity::Ambush,
+            ),
+            ActiveOperation::March | ActiveOperation::PaidRally => match faction {
+                Faction::M26 => used(self.infiltrated(), SpecialActivity::Infiltrate),
+                Faction::Directorio => used(self.subverted(), SpecialActivity::Subvert),
+                Faction::Syndicate => self.syndicate_activity_committed(),
+                Faction::Government => None,
+            },
+            ActiveOperation::GovernmentTrain
+            | ActiveOperation::GovernmentGarrison
+            | ActiveOperation::GovernmentSweep
+            | ActiveOperation::GovernmentAssault => self.government_special_activity(),
+            ActiveOperation::SyndicateConstruct => self.syndicate_activity_committed(),
+        }
     }
 
     /// Whether the executing faction may still go back to its action choice from the

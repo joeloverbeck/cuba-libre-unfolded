@@ -1216,7 +1216,13 @@ fn native_construct_with_profit_places_cash_in_havana() {
     let after = &ended["observation"];
     assert_eq!(after["eligible"], json!([true, false, true, false]));
     super::card_advance::assert_card_advance_is_the_only_choice(after);
-    assert_eq!(after["special_activity"], "Profit");
+    // The finished Construct's record names Profit; no Operation is open (#756).
+    assert!(after["special_activity"].is_null());
+    assert_eq!(
+        after["eligibility"]["card_actions"][1]["kind"],
+        json!({"OperationWithSpecialActivity":
+            {"operation": "Construct", "special_activity": "Profit"}})
+    );
     let track = &ended["table"]["eligibility"]["track"];
     let actions = track["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 2, "{actions:?}");
@@ -1459,7 +1465,13 @@ fn native_construct_with_profit_closes_la_habana_for_resources() {
         json!([true, false, true, false])
     );
     super::card_advance::assert_card_advance_is_the_only_choice(&ended["observation"]);
-    assert_eq!(ended["observation"]["special_activity"], "Profit");
+    // The finished Construct's record names Profit; no Operation is open (#756).
+    assert!(ended["observation"]["special_activity"].is_null());
+    assert_eq!(
+        ended["observation"]["eligibility"]["card_actions"][1]["kind"],
+        json!({"OperationWithSpecialActivity":
+            {"operation": "Construct", "special_activity": "Profit"}})
+    );
     let track = &ended["table"]["eligibility"]["track"];
     let actions = track["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 2, "{actions:?}");

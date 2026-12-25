@@ -20,7 +20,7 @@ use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::{
     EventKind, EventStatement, EventStatus, EventText, Faction, LastingEffect, Observation, Role,
-    SequenceBox,
+    SequenceBox, SpecialActivity,
     save::{Session, Submit},
 };
 use serde_json::json;
@@ -40,6 +40,18 @@ fn reopen_completed_card(session: Session, path: &Path, before: &Observation) ->
     let reopened = Session::open(path, None).unwrap();
     assert_eq!(&reopened.observe(), before);
     reopened
+}
+
+/// Card 20's Construct with Profit has finished: its record names Profit, and no Special
+/// Activity is of an open Operation any more (#756).
+fn assert_profit_is_recorded(view: &Observation) {
+    assert_eq!(view.special_activity, None);
+    let construct = view.eligibility.card_actions.last().unwrap();
+    assert_eq!(construct.faction, Syndicate);
+    assert_eq!(
+        construct.kind.special_activity(),
+        Some(SpecialActivity::Profit)
+    );
 }
 
 fn assert_card_21_invariants(before: &Observation, after: &Observation) {
@@ -332,7 +344,7 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
 
     let before = session.observe();
     assert_eq!(before.cash_available, 3);
-    assert_eq!(before.special_activity.as_deref(), Some("Profit"));
+    assert_profit_is_recorded(&before);
     assert_eq!(before.choices.len(), 1);
     assert_eq!(before.choices[0].action(), "advance-card");
 
@@ -383,7 +395,7 @@ fn construct_with_profit_close_advances_to_fangio_and_reopens() {
     act(&mut session, "end-construct");
 
     let before = session.observe();
-    assert_eq!(before.special_activity.as_deref(), Some("Profit"));
+    assert_profit_is_recorded(&before);
     assert_eq!(before.choices.len(), 1);
     assert_eq!(before.choices[0].action(), "advance-card");
 
