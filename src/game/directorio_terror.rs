@@ -576,9 +576,8 @@ pub(crate) mod tests {
     }
 
     /// #756: Assassinate is named from its commit until Directorio's Terror finishes, and the
-    /// record names it afterwards. The other eleven Special Activities are held by
-    /// `open_operation` in the integration tests; no known route from the opening commits
-    /// this one.
+    /// record names it afterwards. The other Special Activities are held by `open_operation`
+    /// in the integration tests; no known route from the opening commits this one.
     #[test]
     fn assassinate_is_named_from_its_commit_until_terror_finishes() {
         let mut game = cash_and_casinos();
