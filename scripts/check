@@ -684,7 +684,11 @@ check_native_caller_log() (
   printf 'previous native result\n' > "$scratch/expected.log"
   cp -- "$scratch/expected.log" "$scratch/caller.log"
 
-  output=$(CUBA_TEST_CARDS="$scratch/unused-cards" CUBA_NATIVE_EVIDENCE="$scratch/evidence" \
+  # A run without a filter takes a turn on the graphics card (#738): here, one of its own. The
+  # user's systemd is out of reach from that folder, so the runner runs in place instead of
+  # starting itself again through scripts/heavy.
+  output=$(XDG_RUNTIME_DIR="$scratch" CUBA_HEAVY_SCOPE="${CUBA_HEAVY_SCOPE:-1}" \
+    CUBA_TEST_CARDS="$scratch/unused-cards" CUBA_NATIVE_EVIDENCE="$scratch/evidence" \
     "$@" --logfile "$scratch/caller.log" 2>&1) || status=$?
   if [[ $status != "$expected_status" || $output != *"$diagnostic"* ]]; then
     printf 'native caller log (%s): expected exit %s and %s, got exit %s\n%s\n' \
