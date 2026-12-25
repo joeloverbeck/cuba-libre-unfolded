@@ -684,8 +684,9 @@ check_native_caller_log() (
   printf 'previous native result\n' > "$scratch/expected.log"
   cp -- "$scratch/expected.log" "$scratch/caller.log"
 
-  output=$(CUBA_TEST_CARDS="$scratch/unused-cards" CUBA_NATIVE_EVIDENCE="$scratch/evidence" \
-    "$@" --logfile "$scratch/caller.log" 2>&1) || status=$?
+  # A run without a filter takes a turn on the graphics card (#738): here, one of its own.
+  output=$(XDG_RUNTIME_DIR="$scratch" CUBA_TEST_CARDS="$scratch/unused-cards" \
+    CUBA_NATIVE_EVIDENCE="$scratch/evidence" "$@" --logfile "$scratch/caller.log" 2>&1) || status=$?
   if [[ $status != "$expected_status" || $output != *"$diagnostic"* ]]; then
     printf 'native caller log (%s): expected exit %s and %s, got exit %s\n%s\n' \
       "$label" "$expected_status" "$diagnostic" "$status" "$output" >&2

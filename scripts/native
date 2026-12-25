@@ -430,7 +430,8 @@ take_turn() {
 
 if "$whole"; then
   # Build before the turn, so that nobody waits for a build. A shard has: its listing builds.
-  if [[ -z $shard ]]; then "${cargo_test[@]}" --test native --lib --no-run; fi
+  # The runs below meet a build that fails again, and the summary reports it.
+  if [[ -z $shard ]]; then "${cargo_test[@]}" --test native --lib --no-run || true; fi
   take_turn
 fi
 app_ran=true
