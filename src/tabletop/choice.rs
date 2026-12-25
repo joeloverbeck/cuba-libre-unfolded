@@ -3410,8 +3410,8 @@ pub(super) fn row_presentation<'a>(
     (label, refusal_pill(view, choice))
 }
 
-/// Why the rules refuse `choice`, a refused one. The panel lists none without its reason
-/// (`discovery` reads each row); should one come, it says no more than that it is refused.
+/// Why the rules refuse `choice`, a refused one. `discovery` fails on a panel row that states
+/// no reason; should one be drawn, it reads as one that the rules refuse.
 fn refusal(choice: &Choice) -> Refusal {
     choice.refusal.unwrap_or(Refusal::Rules)
 }

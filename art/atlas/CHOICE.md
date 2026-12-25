@@ -33,9 +33,9 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
   - Government's and Syndicate's Special Activities at their card-17 action choice: "Choose an Operation first".
   - Sweep with no space selected: SELECT and "Select a space first".
   - The commits of Profit, Muscle, Bribe and shaded *Fangio*: CHOOSE FIRST, and what to choose. With an obsolete selection, *Fangio*'s reads UPDATE FIRST and "Replace or remove obsolete selection".
-- **`Rules`, more exactly:** a Special Activity inside Government's or Syndicate's Operation goes by its name ("Muscle is unavailable"), Profit reads "Profit is unavailable now", and Cash with nobody beside it to receive it reads "Cash transfer is unavailable" (the owner's words, 2026-12-25). Garrison's and Sweep's commit and removal read "Not enough Resources".
+- **`Rules`, more exactly:** a Special Activity inside Government's or Syndicate's Operation goes by its name ("Muscle is unavailable"), Profit reads "Profit is unavailable now", and Cash with nobody beside it to receive it reads "Cash transfer is unavailable" (the owner's words, 2026-12-25). Garrison's and Sweep's commit and removal read "Not enough Resources". In Profit mode no transfer can be asked for, so a side that only the cost refuses reads UNAVAILABLE and "Place Cash is unavailable", not NEED FUNDS.
 - Syndicate's March and Terror on card 17 give the rules' reason, though this build plays neither (#557).
-- **Checks** (`src/tabletop/discovery.rs`): `a_refused_row_says_why_in_every_explored_decision_panel` and `a_refused_row_says_why_where_no_walk_goes` read the pill and the commit, and that both the row and the commit fit on one line. `need_funds_stands_exactly_where_a_transfer_would_pay` finds NEED FUNDS by paying.
+- **Checks** (`src/tabletop/discovery.rs`): `a_refused_row_says_why_in_every_explored_decision_panel`, `a_refused_row_says_why_where_no_walk_goes` and `need_funds_stands_exactly_where_a_transfer_would_pay`.
 
 26July's Terror panel words its own rows ([EXECUTION.md](EXECUTION.md)), and a refused place gives its reason in its popover.
 

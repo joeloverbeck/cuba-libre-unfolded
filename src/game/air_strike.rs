@@ -332,14 +332,12 @@ impl Game {
             return None;
         }
         if let Some((rule, why)) = self.air_strike_refusal() {
-            let mut choice = self
-                .offer(OPEN, "Air Strike", false, rule, why)
-                .refused_as(Refusal::Rules);
-            if self.air_strike_after_back() {
-                choice.remedies.push(BACK_REMEDY.into());
-                choice.refusal = Some(Refusal::OtherOperation);
+            let mut choice = self.offer(OPEN, "Air Strike", false, rule, why);
+            if !self.air_strike_after_back() {
+                return Some(choice.refused_as(Refusal::Rules));
             }
-            return Some(choice);
+            choice.remedies.push(BACK_REMEDY.into());
+            return Some(choice.refused_as(Refusal::OtherOperation));
         }
         let cost = self.coin_cost();
         let balance = self.resources[FACTION.index()];

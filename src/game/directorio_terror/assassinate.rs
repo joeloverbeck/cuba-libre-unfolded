@@ -168,7 +168,7 @@ impl Game {
             })
             .refused_as(Refusal::Rules);
         // With the Resources that a transfer could bring, some space would qualify: in the
-        // open Terror, or once Directorio chooses a full one (R 4.4.3).
+        // open Terror, or once Directorio chooses Terror as an Operation (R 4.4.3).
         let reach = self.balance_after_transfers(FACTION);
         let opened = DirectorioTerror::default();
         if !available

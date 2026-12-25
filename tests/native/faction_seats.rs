@@ -1488,7 +1488,7 @@ fn native_card_17_shaded_routes_sockets_casino_management_and_panel3_at_4k() {
 /// Exercises (with zero headless lead-up):
 /// 1. Part A (26July opening unshaded -> grant to 26July -> place 4 in Sierra Maestra):
 ///    Pins `option:event:unshaded` at the untouched opening to verify its live briefing
-///    (`Alberto Bayo · unshaded`, `R 5.2`, no `NOT IN THIS TASK` pill), grants Rally to
+///    (`Alberto Bayo · unshaded`, `R 5.2`, no pill on the row), grants Rally to
 ///    26July, places 4 Underground Guerrillas in Sierra Maestra (cost 0, Available 12 -> 8,
 ///    Base stays, Active Opposition `-2` unchanged), and verifies Directorio receives 2nd
 ///    Eligible with Pass + Operations/SAs and NO second Event.
@@ -1521,7 +1521,7 @@ fn native_card_17_unshaded_routes_sockets_delegation_reopen_and_settlement_at_4k
             .unwrap()
             .iter()
             .all(|p| p["part"] != "pill:event:unshaded"),
-        "opening event:unshaded must not carry NOT IN THIS TASK pill"
+        "opening event:unshaded must not carry a pill"
     );
     app_a.capture("m26-opening-unshaded-briefing-4k");
 

@@ -40,8 +40,8 @@ One bullet per ignored native regression (checked by `scripts/check`). See [nati
   exercises unshaded *Alberto Bayo* (card 17) through the development seat and
   real `cuba-player` faction sockets at 3840×2160 with zero headless lead-up.
   On the untouched opening (`26July unshaded -> grant to 26July -> place 4`),
-  it verifies 26July's live `Alberto Bayo · unshaded` briefing (no `NOT IN THIS
-  TASK` pill), 0 cost, Available Guerrillas 12 → 8, unchanged Active Opposition
+  it verifies 26July's live `Alberto Bayo · unshaded` briefing (no pill on the
+  Event's row), 0 cost, Available Guerrillas 12 → 8, unchanged Active Opposition
   in Sierra Maestra, and Directorio's 2nd Eligible decision without a second
   Event. On `26July Pass -> Directorio unshaded -> grant to 26July -> 26July
   asks Government -> Government authorizes -> 26July places 4 -> Government

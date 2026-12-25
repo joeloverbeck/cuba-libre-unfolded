@@ -282,8 +282,8 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             }
             Vec::new()
         }
-        // 26July's Kidnap waits for its Terror, Directorio's Assassinate for a full one, which
-        // may need a transfer for the space it accompanies.
+        // 26July's Kidnap waits for its Terror, and Directorio's Assassinate for its own, not a
+        // Limited one, which may need a transfer for the space that Assassinate accompanies.
         "Choose Terror" => {
             let open = ["terror", "directorio:terror"]
                 .into_iter()
