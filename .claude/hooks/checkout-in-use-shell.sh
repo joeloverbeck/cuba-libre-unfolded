@@ -182,7 +182,8 @@ simple_commands() {
 # WORD...: the shape of one simple command, after its assignments and wrappers: "cd", "inplace"
 # for an in-place perl or sed, "replace" and each FILE, after unit separators, for
 # scripts/replace and replace-once, which edit those files alone,
-# "here" for scripts/breakage, which edits only the checkout it runs in, "edit" for another
+# "here" for scripts/breakage, which edits only the checkout it runs in, "stop" for a systemctl
+# with a word stop or kill, "edit" for another
 # command that may rewrite files (a perl program file, cargo fmt without --check, patch, or
 # git that may rewrite the working tree), or nothing. The opening `f(){`, `f() {` or `{` is
 # skipped, so the first command of a function on that line counts.
@@ -347,7 +348,7 @@ first_edit() {
     shape=$(command_shape "${word[@]}")
     operand=("${word[@]}")
     edit_dirs=$dirs
-    # These two write each FILE alone, whatever paths or expansions OLD and NEW hold.
+    # These two write their FILEs alone, so only the words that stand in a FILE's place count.
     if [[ $shape == replace$'\x1f'* ]]; then
       IFS=$'\x1f' read -ra operand <<<"${shape#*$'\x1f'}"
       shape=inplace

@@ -10,8 +10,8 @@
 # and .claude/hooks/checkout-in-use.sh refuse while this prints anything.
 # Usage: scripts/checkout-runs [PATH]   (default: this checkout)
 #        scripts/checkout-runs --unit PATH   (prints the heavy scope prefix)
-# PATH is a checkout or any folder in it. Another path is an error, since an empty list means
-# that no run reads the checkout.
+# PATH is a checkout or a folder in it. Another path is an error, not an empty list, which the
+# callers take for "no run".
 set -euo pipefail
 
 # The checkout that holds PATH, by the absolute path under which its runs are found.

@@ -438,12 +438,8 @@ CARGO
 )
 
 
-# An sccache daemon configured in Cargo (`build.rustc-wrapper` + `[env]` `SCCACHE_*`,
-# including `relative = true`) starts outside `scripts/heavy`'s systemd scope without
-# inheriting FD 9 (`local/heavy.lock`), refreshes outside the scope if it expired during
-# a lock wait, and stays off when `RUSTC_WRAPPER=` disables the wrapper.
 # A relative, linked or inner path finds the runs that the absolute path of the checkout finds.
-# `.` once printed nothing, which reads as "no run" (#754 retro).
+# `.` once gave an empty list, which reads as "no run" (#754 retro).
 check_checkout_runs() (
   local scratch fixture runs unit want got from path
   scratch=$(mktemp -d)
@@ -487,7 +483,8 @@ checkout|.
 checkout|docs
 checkout/docs|..
 PATHS
-  [[ -z $(cd -- "$fixture" && "$runs" ../idle) ]]
+  got=$(cd -- "$fixture" && "$runs" ../idle)
+  [[ -z $got ]]
   # A path outside any checkout, or to a file, is an error. An empty list would read as "no run".
   for path in "$scratch" "$scratch/missing" "$fixture/local/verification/check.aaaaaa/start"; do
     if got=$("$runs" "$path" 2> /dev/null) || [[ -n $got ]]; then return 1; fi
@@ -495,6 +492,10 @@ PATHS
   done
 )
 
+# An sccache daemon configured in Cargo (`build.rustc-wrapper` + `[env]` `SCCACHE_*`,
+# including `relative = true`) starts outside `scripts/heavy`'s systemd scope without
+# inheriting FD 9 (`local/heavy.lock`), refreshes outside the scope if it expired during
+# a lock wait, and stays off when `RUSTC_WRAPPER=` disables the wrapper.
 check_heavy_sccache() (
   local scratch fixture uds spawns pid fd target caller_target
   scratch=$(mktemp -d)

@@ -277,11 +277,11 @@ before "replace-once on an ignored file, then a tracked one" "$wt" "$ignored" 'r
 before "replace-once on a relative file, after a cd into the busy checkout" "$repo" '' "cd '$wt' && replace-once a.txt a b" refused
 before "replace-once on an absolute file elsewhere and a relative one, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && replace-once '$tmp/other.md' a b a.txt a b" refused
 before "replace-once on ignored files, with dynamic texts" "$wt" "$ignored" 'replace-once ignored/x "$old" "$new" ignored/y a.txt b'
-before "replace-once on an ignored file, with its output sent to a dynamic log" "$wt" "$ignored" 'replace-once ignored/x a b > "$log" 2>&1'
-before "replace-once on an absolute file elsewhere, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && replace-once '$tmp/other.md' a b >/dev/null 2>&1"
+before "replace-once on an ignored file, with its output sent to a dynamic log" "$wt" "$ignored" 'replace-once ignored/x a b >"$log" 2>&1'
+before "replace-once on an absolute file elsewhere, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && replace-once '$tmp/other.md' a b"
 before "replace-once with the override" "$wt" '' 'CUBA_EDIT_DURING_RUN=1 replace-once a.txt a b'
 before "replace-once without a whole edit" "$wt" '' 'replace-once a.txt a'
-before "replace-once read, not run" "$wt" '' 'command -v replace-once'
+before "replace-once searched for, not run" "$wt" '' 'grep -n replace-once a.txt b.txt README.md'
 before "another replace program" "$wt" '' 'replace a.txt 1'
 before "perl reading a .pl file" "$wt" '' "perl -ne 'print' data.pl"
 before "cargo run -- fmt" "$wt" '' 'cargo run -- fmt'
