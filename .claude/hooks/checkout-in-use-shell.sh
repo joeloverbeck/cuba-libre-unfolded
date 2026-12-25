@@ -406,7 +406,7 @@ before() {
   done < <(busy)
   if [[ -n $reason ]]; then
     reason+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
-    reason+=" Wait for the run, or stop it first with \`scripts/heavy --stop\` from that checkout; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with the override written in front of that edit itself, as in \`CUBA_EDIT_DURING_RUN=1 OLD=… NEW=… scripts/replace FILE COUNT\`; exported or in front of \`bash\`, it does not count (docs/agents/parallel-work.md, \"Detached local checks\")."
+    reason+=" Wait for the run, or stop it first with \`scripts/heavy --stop\` from that checkout; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with the override written in front of that edit itself, as in \`CUBA_EDIT_DURING_RUN=1 OLD=… NEW=… scripts/replace FILE COUNT\`; exported or in front of \`bash\`, it does not count, and use the Write tool for text in a here-document (docs/agents/parallel-work.md, \"Detached local checks\")."
   fi
   [[ -z $stops ]] ||
     reason+="${reason:+ }$stops See docs/agents/parallel-work.md, \"Detached local checks\"."

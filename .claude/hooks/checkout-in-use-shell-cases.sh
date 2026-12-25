@@ -199,6 +199,7 @@ before() {
       .permissionDecisionReason | contains("native-shards.cases.service reads \($wt), and") and
         contains("docs/agents/parallel-work.md") and
         contains("`CUBA_EDIT_DURING_RUN=1 OLD=… NEW=… scripts/replace FILE COUNT`") and
+        contains("use the Write tool for text in a here-document") and
         contains("`scripts/heavy --stop` from that checkout")' \
       <<<"$out" > /dev/null 2>&1; then
       pass=$((pass + 1))
@@ -254,7 +255,7 @@ before "scripts/replace on a file elsewhere" "$wt" 'printf x > "$tmp/other.md"' 
 before "scripts/replace on an absolute file elsewhere, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && OLD=a NEW=b scripts/replace '$tmp/other.md' 1"
 before "scripts/replace on an absolute ignored file, after a cd" "$repo" "$ignored" "cd '$wt' && OLD=a NEW=b scripts/replace '$wt/ignored/x' 1"
 before "scripts/replace on an absolute tracked file, after a cd" "$wt" '' "cd '$tmp' && OLD=a NEW=b scripts/replace '$wt/a.txt' 1" refused
-before "scripts/replace on a relative file, after a cd" "$wt" 'printf x > "$tmp/other.md"' "cd '$tmp' && OLD=a NEW=b scripts/replace other.md 1" refused
+before "scripts/replace on a relative file, after a cd into the busy checkout" "$repo" '' "cd '$wt' && OLD=a NEW=b scripts/replace a.txt 1" refused
 before "scripts/replace on a dynamic absolute file, after a cd" "$repo" '' "cd '$wt' && OLD=a NEW=b scripts/replace \"$tmp/\$f\" 1" refused
 before "sed -i on an absolute file elsewhere, after a cd" "$wt" 'printf x > "$tmp/other.md"' "cd '$tmp' && sed -i s/a/b/ '$tmp/other.md'" refused
 before "the override exported" "$wt" '' 'export CUBA_EDIT_DURING_RUN=1; OLD=a NEW=b scripts/replace "$f" 1' refused

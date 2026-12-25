@@ -43,7 +43,7 @@ Call the Skill tool with "tdd" where possible, at pre-agreed seams. For a behavi
 
 Write the **inventory** before implementing a promise over an entire input space or all callers, including *every*, *never*, and *wherever*. Start the rows from each case the ticket names, quoted, then add the branches the code adds: #535's inventory, taken from the code, missed the ticket's "fully assigned exchange (check payment before committing)" until review.
 
-A case that the change covers beyond the ticket's words gets a row, a test and a caller search of its own: #738 also let an unfiltered native run take the turn that its brief gave to shards, marked it "the same code path", and searched for callers of `--shard` alone. Such a run built while it held the turn, and `scripts/check` started one on the machine's real lock.
+A case that the change covers beyond the ticket's words gets a row, a test and a caller search of its own: #738 also let an unfiltered native run take the turn that its brief gave to shards, and marked it "the same code path". Such a run built while it held the turn, and `scripts/check` started one on the machine's real lock.
 
 For inputs, list each dimension and its cases, such as item kinds crossed with added, changed, deleted, moved and binary file states, and for path walks, symlinks (file and directory: valid, broken, and cross-worktree/outside-root) and relative vs. absolute targets. For a cut, cap or limit, give each side of the boundary a row: #670 tested a cut that split a UTF-8 character but not one ending on a whole character, and both reviewers found that whole one dropped. Where a requirement names pass and fail outcomes for a case, row and test both sides (#685).
 
