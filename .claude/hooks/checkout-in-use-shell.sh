@@ -288,7 +288,9 @@ reaches() {
     [[ $dir == "$checkout" || $dir == "$checkout"/* ]] && return 0
   done <<<"$dirs"
   for word in "$@"; do
-    [[ $word == $'\x02'* || $word == *"$checkout"* ]] && return 0
+    # busy2 and busy-probe are not in busy, so its name must end where it stands in the word.
+    [[ $word == $'\x02'* || $word == *"$checkout" ||
+      $word == *"$checkout"[!A-Za-z0-9._-]* ]] && return 0
     [[ $word == -* || $word == *=* ]] && continue
     while IFS= read -r dir; do
       while IFS= read -r path; do

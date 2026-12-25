@@ -214,6 +214,8 @@ before "quoted perl script, then another command" "$wt" '' "perl '../edit.pl'; p
 before "in-place perl on a tracked file" "$wt" '' "perl -0pi -e 's/a/b/;' a.txt" refused
 before "sed --in-place" "$wt" '' 'sed --in-place s/a/b/ a.txt' refused
 before "sed -i naming the busy checkout" "$repo" '' "sed -i s/a/b/ '$wt/a.txt'" refused
+before "git options naming the busy checkout" "$repo" '' "git --git-dir='$repo/.git' --work-tree='$wt' checkout -q -- a.txt" refused
+before "a dynamic end after the busy checkout's name" "$repo" '' "sed -i s/a/b/ '$wt'\"\$x\"/a.txt" refused
 before "sed -i on a sibling-relative path" "$wt2" '' 'sed -i s/a/b/ ../busy/a.txt' refused
 before "cd into the busy checkout, then edit" "$repo" '' "cd '$wt' && sed -i s/a/b/ a.txt" refused
 before "an allowed edit, then cargo fmt" "$wt" "$ignored" 'sed -i s/a/b/ ignored/x && cargo fmt --all' refused
@@ -260,6 +262,7 @@ before "in-place perl on an ignored file" "$wt" "$ignored" "perl -0pi -e 's/a/b/
 before "sed -i on an ignored glob" "$wt" "$ignored" 'sed -i s/a/b/ ignored/*'
 before "sed -i on a script elsewhere" "$wt" 'printf x > "$tmp/other.sh"' "sed -i s/a/b/ '$tmp/other.sh'"
 before "sed -i in another checkout" "$wt2" '' 'sed -i s/a/b/ a.txt'
+before "git -C on a checkout whose name starts with the busy one's" "$repo" '' "git -C '$wt2' checkout -q -- a.txt"
 before "read-only sed" "$wt" '' 'sed -n 1p a.txt'
 before "cargo fmt --check" "$wt" '' 'cargo fmt --all --check'
 before "edit words printed" "$wt" '' "printf '%s\n' 'cargo fmt --all'"
