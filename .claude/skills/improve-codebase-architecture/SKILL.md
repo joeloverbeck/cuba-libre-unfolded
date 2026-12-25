@@ -28,6 +28,8 @@ Before ranking duplicated arithmetic, search by its inputs and operations as wel
 
 When a candidate claims that player guidance is misleading, read the originating requirement and the complete entry the player receives. Compare it with the choices the rules offer that player in one reachable position. For a table display, use an existing played route with [`cuba-tools replay-save`](../../../docs/agents/seat.md#native-owner-handoff), then [open that save in the development seat](../../../docs/agents/seat.md#launch-and-connect) and compare the drawn entry with the offered choices. Base the recommendation on the discrepancy you observe. If you cannot reach the position, report the claim as unverified.
 
+When a candidate says what a player can do, read both sides in one such position: the rules offer the choices in `.observation.choices` of the seat's `settle` reply, and the table draws the controls in `.table.controls`. Either can lack what the other holds. In #757 the rules offered a withdrawal that the table never drew, and the report had read only the rules.
+
 Before using a duplication scan to estimate prevalence, pick a known duplicated pair in production code. Verify that the scan includes both sites and detects the pair. Inspect the files and regions its filters excluded. If coverage is uncertain, report the verified examples and withhold the estimate.
 
 Then spawn a sub-agent with a fresh context window to walk the codebase. Don't follow rigid heuristics; explore organically and note where you experience friction:
@@ -41,6 +43,8 @@ Then spawn a sub-agent with a fresh context window to walk the codebase. Don't f
 Apply the [deletion test](../codebase-design/SKILL.md#principles) to the module under discussion. In the report, name the module you are imagining removing and answer “Which rule would which callers have to implement again?”
 
 ### 2. Present candidates as an HTML report
+
+**Play the doubts before you rank.** A doubt is a fault you read in code and have not played. Play each one that could stop a match, such as a faction left with no choice, along one directed route, and rank its candidate by the result. In #757 such a doubt was a footnote to the lowest-ranked candidate, and one route showed a dead end.
 
 Write a self-contained HTML file to the OS temp directory so nothing lands in the repo. Resolve the temp dir from `$TMPDIR`, falling back to `/tmp` (or `%TEMP%` on Windows), and write to `<tmpdir>/architecture-review-<timestamp>.html` so each run gets a fresh file. Open it for the user (`xdg-open <path>` on Linux, `open <path>` on macOS, `start <path>` on Windows) and tell them the absolute path. On Linux inside a terminal sandbox without desktop access, `xdg-open` can exit `0` without opening a window, so run `xdg-open` on the host when sandboxed.
 
