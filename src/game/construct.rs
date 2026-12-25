@@ -642,7 +642,7 @@ impl Game {
                     .at(&space.id, true)
                     .stopped_by_cost(refusal.is_some() && !transfer_helps);
                 if refusal.is_some() && transfer_helps {
-                    choice.remedies.push(TRANSFER_REMEDY.to_owned());
+                    choice.needs_transfer();
                 }
                 choices.push(choice);
             }
@@ -714,23 +714,25 @@ impl Game {
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
         });
-        let mut finish = self.offer(
-            FINISH,
-            "Finish Construct",
-            !owes,
-            // Finish then opens Launder's decision (2.3.6), or ends the Construct a
-            // Limited Operation (2.3.5) or an Operation (2.3.4) is.
-            if limited && launder_opportunity && !paid.is_empty() {
-                "R 2.3.6, 3.3.5"
-            } else if owes && !limited && activity.is_none() {
-                NEEDS_A_SPACE_RULE
-            } else if limited {
-                "R 2.3.5, 3.3.5"
-            } else {
-                "R 2.3.4, 3.3.5"
-            },
-            explanation,
-        );
+        let mut finish = self
+            .offer(
+                FINISH,
+                "Finish Construct",
+                !owes,
+                // Finish then opens Launder's decision (2.3.6), or ends the Construct a
+                // Limited Operation (2.3.5) or an Operation (2.3.4) is.
+                if limited && launder_opportunity && !paid.is_empty() {
+                    "R 2.3.6, 3.3.5"
+                } else if owes && !limited && activity.is_none() {
+                    NEEDS_A_SPACE_RULE
+                } else if limited {
+                    "R 2.3.5, 3.3.5"
+                } else {
+                    "R 2.3.4, 3.3.5"
+                },
+                explanation,
+            )
+            .refused_as(Refusal::PayFirst);
         if owes && payable {
             finish.remedies.push("Pay for one space".to_owned());
         }

@@ -1034,7 +1034,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     assert!(!parts.iter().any(|part| part["part"] == "section:event"));
     assert_eq!(
         choice_part(&paid, "pill:directorio:assassinate-label")["text"],
-        "INSPECT"
+        "UNAVAILABLE"
     );
     let row_top = rect_of(&choice_part(&paid, "option:directorio:assassinate")["bounds"])[1];
     for name in [
@@ -1061,7 +1061,7 @@ fn native_directorio_previews_the_inherited_kidnap_handoff() {
     let pinned = app.settled_table();
     assert_eq!(
         choice_part(&pinned, "choice-commit-label")["text"],
-        "Inspection only"
+        "Assassinate is unavailable"
     );
     assert_eq!(pinned["observation"], paid["observation"]);
     app.quit();

@@ -1,5 +1,5 @@
 //! Launder after closing a supported paid Operation (R 2.3.6, 4.5.2).
-use super::{CASH_MARKERS, Choice, Faction, Game, Said, results};
+use super::{CASH_MARKERS, Choice, Faction, Game, Refusal, Said, results};
 
 /// The rules a Launder inspection falls under: Launder after an Operation without a
 /// Special Activity (2.3.6), with a Cash marker (4.5.2).
@@ -66,7 +66,8 @@ impl Game {
                 Said::colon(format!(
                     "{name} holds {own_count} Cash in {places} and paid Resources for {operation} without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
                 )),
-            ));
+            )
+            .refused_as(Refusal::NotBuilt));
         }
         let others: Vec<(Faction, u8, Vec<&str>)> = Faction::ALL
             .into_iter()
@@ -100,7 +101,8 @@ impl Game {
                 Said::colon(format!(
                     "{summary}. Another faction may remove 1 of its own Cash markers to enable {name} to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Authorizing another faction's Cash and taking Launder are not executable in this build."
                 )),
-            ));
+            )
+            .refused_as(Refusal::NotBuilt));
         }
         choices.extend(self.voluntary_cash_transfer_choice());
         choices

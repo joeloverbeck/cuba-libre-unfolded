@@ -462,6 +462,7 @@ impl Game {
                 "R 1.5.1, 4.5.2",
                 format!("A Cash owner may transfer its Cash to another Guerrilla or cube in the same space at any time (R 4.5.2); R 1.5.1 limits the timing of Resource transfers only. {VOLUNTARY_POLICY}"),
             )
+            .refused_as(Refusal::NotBuilt)
         })
     }
 }

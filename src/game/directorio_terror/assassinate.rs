@@ -108,6 +108,17 @@ impl Game {
         terror: &DirectorioTerror,
         space: &Space,
     ) -> Option<&'static str> {
+        self.assassination_block_with(terror, space, self.resources[FACTION.index()])
+    }
+
+    /// Why Assassinate cannot be used in `space` with `balance` Resources to pay for the
+    /// Terror it accompanies there, or `None` where it can.
+    fn assassination_block_with(
+        &self,
+        terror: &DirectorioTerror,
+        space: &Space,
+        balance: u8,
+    ) -> Option<&'static str> {
         if total(&space.pieces, FACTION, Kind::Guerrilla)
             <= total(&space.pieces, Faction::Government, Kind::Police)
         {
@@ -118,7 +129,7 @@ impl Game {
             None
         } else if underground(space) == 0 {
             Some("No Underground Guerrilla")
-        } else if cost(space) > self.resources[FACTION.index()] {
+        } else if cost(space) > balance {
             Some("Accompanying Terror needs funding")
         } else {
             None
@@ -143,7 +154,7 @@ impl Game {
                     .iter()
                     .any(|space| self.assassination_block(t, space).is_none())
             });
-        self.offer(OPEN, "Assassinate · Special Activity", available, RULE,
+        let mut choice = self.offer(OPEN, "Assassinate · Special Activity", available, RULE,
             if limited {
                 "A Limited Operation takes no Special Activity (R 2.3.5)."
             } else if terror.is_some_and(|t| t.assassinate.used()) {
@@ -155,6 +166,26 @@ impl Game {
             } else {
                 "No qualifying Terror space with a removable enemy piece or an open Casino."
             })
+            .refused_as(Refusal::Rules);
+        // With the Resources that a transfer could bring, some space would qualify: in the
+        // open Terror, or once Directorio chooses a full one (R 4.4.3).
+        let reach = self.balance_after_transfers(FACTION);
+        let opened = DirectorioTerror::default();
+        if !available
+            && !limited
+            && terror.is_none_or(|t| !t.assassinate.used())
+            && self.spaces.iter().any(|space| {
+                self.assassination_block_with(terror.unwrap_or(&opened), space, reach)
+                    .is_none()
+            })
+        {
+            if terror.is_some() {
+                choice.needs_transfer();
+            } else {
+                choice = choice.after_step("Choose Terror");
+            }
+        }
+        choice
     }
 
     pub(in crate::game) fn assassination_owner(&self) -> Option<Faction> {

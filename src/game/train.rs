@@ -1042,7 +1042,7 @@ impl Game {
                     .at(&space.id, effective)
                     .stopped_by_cost(!funded && !transfer_helps);
                 if !funded && transfer_helps {
-                    choice.remedies.push(TRANSFER_REMEDY.to_owned());
+                    choice.needs_transfer();
                 }
                 choice
             })
@@ -1115,18 +1115,21 @@ impl Game {
         }
         let mix = cube_mix_words(troops, police);
         let short_mix = short_cube_mix_words(troops, police);
-        choices.push(self.offer(
-            PLACE_CONFIRM,
-            format!("Pay {cost} · Place {short_mix}"),
-            balance >= cost,
-            "R 3.1, 3.2.1, 6.3.1",
-            format!(
-                "Pay {} ({balance} → {}) and place {mix} in {}.",
-                resources(cost),
-                balance.saturating_sub(cost),
-                space.name
-            ),
-        ));
+        choices.push(
+            self.offer(
+                PLACE_CONFIRM,
+                format!("Pay {cost} · Place {short_mix}"),
+                balance >= cost,
+                "R 3.1, 3.2.1, 6.3.1",
+                format!(
+                    "Pay {} ({balance} → {}) and place {mix} in {}.",
+                    resources(cost),
+                    balance.saturating_sub(cost),
+                    space.name
+                ),
+            )
+            .refused_as(Refusal::Rules),
+        );
         choices.push(self.offer(
             PLACE_CANCEL,
             "Cancel space selection",
@@ -1324,7 +1327,7 @@ impl Game {
                         .at(&space.id, true)
                         .stopped_by_cost(!funded && !transfer_helps);
                     if !funded && transfer_helps {
-                        choice.remedies.push(TRANSFER_REMEDY.to_owned());
+                        choice.needs_transfer();
                     }
                     choice
                 })
@@ -1348,13 +1351,16 @@ impl Game {
         let balance = self.resources[FACTION.index()];
         let mut choices = vec![];
         if let Some(block) = civic_action_block(space) {
-            choices.push(self.offer(
-                CIVIC_STEP,
-                "Civic Action step · Pay 4",
-                false,
-                "R 3.2.1, 6.3.2",
-                block,
-            ));
+            choices.push(
+                self.offer(
+                    CIVIC_STEP,
+                    "Civic Action step · Pay 4",
+                    false,
+                    "R 3.2.1, 6.3.2",
+                    block,
+                )
+                .refused_as(Refusal::Rules),
+            );
         } else {
             let funded = balance >= CIVIC_COST;
             let transfer_helps = !funded && self.balance_after_transfers(FACTION) >= CIVIC_COST;
@@ -1385,9 +1391,10 @@ impl Game {
                         space.name
                     )
                 },
-            );
+            )
+            .refused_as(Refusal::Rules);
             if !funded && transfer_helps {
-                step.remedies.push(TRANSFER_REMEDY.to_owned());
+                step.needs_transfer();
             }
             choices.push(step);
         }
@@ -1430,13 +1437,16 @@ impl Game {
                     .unwrap_or(
                         "No selected Train space qualifies for a Government Base (R 3.2.1).",
                     );
-                steps.push(self.offer(
-                    FOLLOWUP_BASE,
-                    "Replace 2 cubes for Base",
-                    false,
-                    "R 1.4.1, 1.4.2, 3.2.1",
-                    reason,
-                ));
+                steps.push(
+                    self.offer(
+                        FOLLOWUP_BASE,
+                        "Replace 2 cubes for Base",
+                        false,
+                        "R 1.4.1, 1.4.2, 3.2.1",
+                        reason,
+                    )
+                    .refused_as(Refusal::Rules),
+                );
             }
 
             let eligible_civic_spaces: Vec<&Space> = train
@@ -1463,9 +1473,10 @@ impl Game {
                             resources(balance)
                         )
                     },
-                );
+                )
+                .refused_as(Refusal::Rules);
                 if civic_fundable {
-                    civic.remedies.push(TRANSFER_REMEDY.to_owned());
+                    civic.needs_transfer();
                 }
                 steps.push(civic);
             } else {
@@ -1474,13 +1485,16 @@ impl Game {
                     .iter()
                     .find_map(|p| civic_action_block(self.space_named(&p.space)))
                     .unwrap_or("No selected Train space qualifies for Civic Action (R 6.3.2).");
-                steps.push(self.offer(
-                    FOLLOWUP_CIVIC,
-                    "Conduct Civic Action",
-                    false,
-                    "R 3.2.1, 6.3.2",
-                    reason,
-                ));
+                steps.push(
+                    self.offer(
+                        FOLLOWUP_CIVIC,
+                        "Conduct Civic Action",
+                        false,
+                        "R 3.2.1, 6.3.2",
+                        reason,
+                    )
+                    .refused_as(Refusal::Rules),
+                );
             }
         }
 
@@ -1533,17 +1547,19 @@ impl Game {
                 resources(balance)
             )
         };
-        let mut finish = self.offer(
-            FINISH,
-            "Finish Train",
-            !owed,
-            if owed && !limited {
-                NEEDS_A_SPACE_RULE
-            } else {
-                rule
-            },
-            format!("{result} {handoff}"),
-        );
+        let mut finish = self
+            .offer(
+                FINISH,
+                "Finish Train",
+                !owed,
+                if owed && !limited {
+                    NEEDS_A_SPACE_RULE
+                } else {
+                    rule
+                },
+                format!("{result} {handoff}"),
+            )
+            .refused_as(Refusal::PayFirst);
         if owed && (balance >= cost || fundable) {
             finish.remedies.push("Pay for one space".to_owned());
         }
@@ -1589,9 +1605,10 @@ impl Game {
                     .cites()
                     .then("Train uses the remaining forces and Available pieces.")
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if unpaid && fundable {
-            remove.remedies.push(TRANSFER_REMEDY.to_owned());
+            remove.needs_transfer();
         }
         steps.push(remove);
 

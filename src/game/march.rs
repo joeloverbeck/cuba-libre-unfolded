@@ -242,6 +242,7 @@ impl Game {
                 "Move Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province, or 0 for an EC. Resources can be requested while executing."
             },)
         )
+        .refused_as(Refusal::NoGuerrilla)
     }
 
     fn march_cost(&self, march: &March) -> u8 {
@@ -251,6 +252,47 @@ impl Game {
                 !march.moved_to(id) && self.march_space(id).terrain != Terrain::EconomicCenter
             })
             .count() as u8
+    }
+
+    /// `choice`, refused because the planned moves of `march` cost more than its faction
+    /// has, with what helps: a Resource transfer where the givers can reach `cost`, else
+    /// removing a planned move where a cheaper plan within their reach still moves a group.
+    fn with_march_cost_remedy(&self, choice: Choice, march: &March, cost: u8) -> Choice {
+        let mut choice = choice.refused_as(Refusal::Rules);
+        let reach = self.balance_after_transfers(march.faction);
+        // Once groups have moved, Finish settles them with nothing more planned.
+        let settles = march.has_moved() && choice.action() == FINISH;
+        if cost <= reach {
+            choice.needs_transfer();
+        } else if settles
+            || self
+                .cheapest_march_plan(march)
+                .is_some_and(|cheapest| cheapest <= reach)
+        {
+            choice = choice.after_step("Remove a planned move");
+        }
+        choice
+    }
+
+    /// The cost of the cheapest plan that `march` could hold with its planned groups
+    /// removed: one group, free where it goes to an economic center or where this March
+    /// has already paid.
+    fn cheapest_march_plan(&self, march: &March) -> Option<u8> {
+        let bare = &March {
+            groups: vec![],
+            ..march.clone()
+        };
+        let limited = self.march_limited();
+        self.spaces
+            .iter()
+            .filter(|origin| bare.remaining(origin, 0) + bare.remaining(origin, 1) > 0)
+            .flat_map(|origin| {
+                self.spaces
+                    .iter()
+                    .filter(move |to| bare.destination_allowed(origin, to, limited))
+            })
+            .map(|to| u8::from(to.terrain != Terrain::EconomicCenter && !bare.moved_to(&to.id)))
+            .min()
     }
 
     /// The cheapest move still available, ignoring any uncommitted plan.
@@ -362,23 +404,26 @@ impl Game {
                         resources(cost)
                     )
                 };
-                let mut finish = self.offer(
-                    FINISH,
-                    format!("Finish March · {}", resources(cost)),
-                    (!march.groups.is_empty() || march.has_moved()) && funded,
-                    RULE,
-                    caption,
-                );
-                if march.groups.is_empty()
-                    && !march.has_moved()
-                    && self
-                        .march_minimum_cost(march.faction(), None)
-                        .is_some_and(|minimum| minimum <= self.resources[march.faction().index()])
-                {
-                    finish.remedies.push("Plan a March group".into());
+                let mut finish = self
+                    .offer(
+                        FINISH,
+                        format!("Finish March · {}", resources(cost)),
+                        (!march.groups.is_empty() || march.has_moved()) && funded,
+                        RULE,
+                        caption,
+                    )
+                    .refused_as(Refusal::Rules);
+                let minimum = self.march_minimum_cost(march.faction, None);
+                if march.groups.is_empty() && !march.has_moved() {
+                    if minimum.is_some_and(|minimum| {
+                        minimum <= self.balance_after_transfers(march.faction)
+                    }) {
+                        finish = finish.after_step("Plan a March group");
+                    }
+                } else if !funded {
+                    finish = self.with_march_cost_remedy(finish, march, cost);
                 }
                 choices.push(finish);
-                let minimum = self.march_minimum_cost(march.faction, None);
                 let balance = self.resources[march.faction.index()];
                 let can_move = |gain: u8| {
                     march.has_moved()
@@ -398,7 +443,7 @@ impl Game {
                 if let Some(activity) = before
                     && !march.groups.is_empty()
                 {
-                    choices.push(self.offer(
+                    let resolve = self.offer(
                         RESOLVE_PLAN,
                         format!("Move groups before {activity} · {}", resources(cost)),
                         funded,
@@ -406,7 +451,12 @@ impl Game {
                         format!(
                             "Commit these moves and keep March open. {activity} targets are checked on the new board."
                         ),
-                    ));
+                    );
+                    choices.push(if funded {
+                        resolve
+                    } else {
+                        self.with_march_cost_remedy(resolve, march, cost)
+                    });
                 }
                 for (index, group) in march.groups.iter().enumerate() {
                     choices.push(self.offer(

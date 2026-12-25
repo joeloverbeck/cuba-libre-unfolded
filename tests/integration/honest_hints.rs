@@ -282,7 +282,23 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             }
             Vec::new()
         }
-        "Choose Terror" => vec![vec!["terror".into()]],
+        // 26July's Kidnap waits for its Terror, Directorio's Assassinate for a full one, which
+        // may need a transfer for the space it accompanies.
+        "Choose Terror" => {
+            let open = ["terror", "directorio:terror"]
+                .into_iter()
+                .find(|open| choice_offered(game, open))
+                .expect("a Terror to choose");
+            let mut opened = game.clone();
+            choose_supported(&mut opened, open);
+            std::iter::once(vec![])
+                .chain(performances(&opened, "Request a Resource transfer"))
+                .map(|mut funding| {
+                    funding.insert(0, open.to_owned());
+                    funding
+                })
+                .collect()
+        }
         "Choose March" => vec![vec!["march".into()]],
         "Select a Sweep destination" => {
             let add = |g: &Game| {
@@ -309,6 +325,23 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             } else {
                 Vec::new()
             }
+        }
+        // Fewer planned groups, down to none; or, from none, a cheaper group than those planned.
+        "Remove a planned move" => {
+            let mut bare = game.clone();
+            let mut undone = vec![];
+            let mut sequences = vec![];
+            while try_choose(&mut bare, "march:undo:0") {
+                undone.push("march:undo:0".to_owned());
+                sequences.push(undone.clone());
+            }
+            let replaced = performances(&bare, "Plan a March group");
+            sequences.extend(
+                replaced
+                    .into_iter()
+                    .map(|plan| [undone.clone(), plan].concat()),
+            );
+            sequences
         }
         "Remove a Sweep destination" => {
             let mut trimmed = game.clone();

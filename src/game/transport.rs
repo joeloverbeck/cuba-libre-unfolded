@@ -161,13 +161,16 @@ impl Game {
             return None;
         }
         if limited {
-            return Some(self.offer(
-                OPEN,
-                "Transport",
-                false,
-                LIMITED_RULE,
-                "A Limited Operation takes no Special Activity.",
-            ));
+            return Some(
+                self.offer(
+                    OPEN,
+                    "Transport",
+                    false,
+                    LIMITED_RULE,
+                    "A Limited Operation takes no Special Activity.",
+                )
+                .refused_as(Refusal::Rules),
+            );
         }
         let has_origin = self
             .spaces
@@ -195,9 +198,10 @@ impl Game {
                     resources(cost)
                 )
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if !possible && self.balance_after_transfers(FACTION) >= cost {
-            choice.remedies.push(TRANSFER_REMEDY.into());
+            choice.needs_transfer();
         }
         Some(choice)
     }

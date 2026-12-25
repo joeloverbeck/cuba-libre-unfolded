@@ -1,6 +1,6 @@
 use super::{
     ActionChoice, Choice, EventStatement, EventText, Faction, Game, M26FirstAction, M26FirstRow,
-    RESOURCE_CAP, Said, resources,
+    RESOURCE_CAP, Refusal, Said, resources,
 };
 
 impl Game {
@@ -47,7 +47,7 @@ impl Game {
             if matches!(action, M26FirstAction::Rally) {
                 return M26FirstRow {
                     label: label.to_owned(),
-                    supported: true,
+                    refusal: None,
                     rule: "R 3.1, 3.3.1",
                     said: "Pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal forces (R 3.3.1).".into(),
                     remedies: vec![],
@@ -66,7 +66,7 @@ impl Game {
             };
             M26FirstRow {
             label: label.to_owned(),
-            supported: false,
+            refusal: Some(Refusal::NotBuilt),
             rule,
             said: Said::words(what).cites().then("This build offers inspection only."),
             remedies: vec![],
@@ -94,7 +94,8 @@ impl Game {
                 Said::colon(format!(
                     "Directorio would gain 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stay Eligible. Raúl would then end and adjust Eligibility for card 23 (R 2.3.7). {INSPECT}"
                 )),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
             self.offer(
                 "directorio:limited-operation",
                 "Limited Operation",
@@ -103,7 +104,8 @@ impl Game {
                 Said::colon(format!(
                     "after 26July's Operation Only and Syndicate's Pass, Directorio is 2nd Eligible and may execute a Limited Operation (Rally, March, Attack or Terror) in 1 space with no Special Activity. {INSPECT}"
                 )),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
         ];
         choices.extend(self.voluntary_cash_transfer_choice());
         choices
@@ -123,6 +125,7 @@ impl Game {
                 "R 2.3.4, 5.2",
                 format!("{} This build offers inspection only.", statement.statement),
             )
+            .refused_as(Refusal::NotBuilt)
         })
     }
 }

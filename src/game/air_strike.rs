@@ -332,9 +332,12 @@ impl Game {
             return None;
         }
         if let Some((rule, why)) = self.air_strike_refusal() {
-            let mut choice = self.offer(OPEN, "Air Strike", false, rule, why);
+            let mut choice = self
+                .offer(OPEN, "Air Strike", false, rule, why)
+                .refused_as(Refusal::Rules);
             if self.air_strike_after_back() {
                 choice.remedies.push(BACK_REMEDY.into());
+                choice.refusal = Some(Refusal::OtherOperation);
             }
             return Some(choice);
         }
@@ -355,9 +358,10 @@ impl Game {
                     resources(cost)
                 )
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if !possible && self.balance_after_transfers(FACTION) >= cost {
-            choice.remedies.push(TRANSFER_REMEDY.into());
+            choice.needs_transfer();
         }
         Some(choice)
     }

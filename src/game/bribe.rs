@@ -629,9 +629,10 @@ impl Game {
                 },
                 |(refusal, _)| Said::from(refusal.clone()),
             ),
-        );
+        )
+        .refused_as(Refusal::Rules);
         if refusal.is_some_and(|(_, transfer_helps)| transfer_helps) {
-            choice.remedies.push(TRANSFER_REMEDY.to_owned());
+            choice.needs_transfer();
         }
         Some(choice)
     }
@@ -645,6 +646,7 @@ impl Game {
             "R 2.3.5, 4.1, 4.5.4",
             NO_LIMITED_ACTIVITY,
         )
+        .refused_as(Refusal::Rules)
     }
 
     /// Bribe mode's choices: every piece it could affect on the map, the selection, the
@@ -737,11 +739,11 @@ impl Game {
             self.space_named(&bribe.space).name
         );
         if let Some(refusal) = self.bribe_commit_refusal(bribe) {
-            let mut choice = self.offer(COMMIT, label, false, RULE, refusal);
             // A piece joins the selection only where some Bribe with it can commit, so a
             // selection that cannot commit has one piece and a second that serves.
-            choice.remedies.push(SECOND_REMEDY.to_owned());
-            return choice;
+            return self
+                .offer(COMMIT, label, false, RULE, refusal)
+                .after_step(SECOND_REMEDY);
         }
         let owed = self
             .activity_before_payment()

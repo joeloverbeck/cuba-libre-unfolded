@@ -23,7 +23,7 @@ use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::game::manifesto::ManifestoOutcome;
-use crate::{ActionChoice, Choice, EventProgress, Observation, Transfer, resources};
+use crate::{ActionChoice, Choice, EventProgress, Observation, Refusal, Transfer, resources};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-action-choice.figcraft`.
@@ -309,27 +309,6 @@ pub(super) struct Shown {
     pub tabs: Vec<String>,
 }
 
-/// How the panel lists one option: its label, and its value or status pill.
-fn listing(action: &str) -> (&'static str, Option<&'static str>) {
-    match action {
-        "pass" => ("Pass", None),
-        "event:unshaded" => ("Event · unshaded", None),
-        "event:shaded" => ("Event · shaded", None),
-        "rally" => ("Rally · Operation", None),
-        "rally:infiltrate" => ("Infiltrate · with Rally", Some("DURING RALLY")),
-        "march" => ("March · Operation", None),
-        "march:infiltrate" => ("Infiltrate · with March", Some("DURING MARCH")),
-        "attack" => ("Attack · Operation", None),
-        "attack:ambush" => ("Ambush · with Attack", Some("DURING ATTACK")),
-        "terror" => ("Terror · Operation", None),
-        "terror:kidnap" => (
-            "Kidnap · with Terror",
-            Some("OFFERED ONCE TERROR IS CHOSEN"),
-        ),
-        _ => ("", None),
-    }
-}
-
 /// Restyles a drawn text: Lato Bold, letter spacing, line height or alignment.
 pub(super) fn style(
     commands: &mut Commands,
@@ -430,107 +409,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             }
         }
         Some(c) => {
-            let label = if c.part(crate::Gist::NoGuerrilla).is_some() {
-                "No Guerrilla on the map".into()
-            } else if c.action() == "end-construct" && view.construct_paid.is_empty() {
-                "Pay for one space first".into()
-            } else if c.action() == "profit:commit" {
-                match view.profit.as_ref().and_then(|profit| profit.side) {
-                    Some(crate::ProfitSide::Close) => "Choose a +3 tag on the map first".into(),
-                    _ => "Choose a holder on the map first".into(),
-                }
-            } else if c.action() == crate::game::muscle::COMMIT {
-                match &view.muscle {
-                    Some(muscle) if muscle.from.is_empty() => {
-                        "Choose cubes on the map first".into()
-                    }
-                    _ => "Choose other cubes first".into(),
-                }
-            } else if c.action() == crate::game::bribe::COMMIT {
-                "Choose a second piece first".into()
-            } else if c.action() == crate::game::fangio_shaded::COMMIT {
-                if view
-                    .fangio_shaded
-                    .as_ref()
-                    .is_some_and(|f| !f.obsolete.is_empty())
-                {
-                    "Replace or remove obsolete selection".into()
-                } else {
-                    match view.fangio_shaded.as_ref().map(|f| f.max_effects) {
-                        Some(1) => "Choose a Casino space first".into(),
-                        _ => "Choose 2 Casino spaces first".into(),
-                    }
-                }
-            } else if c.action() == "profit" {
-                "Profit is unavailable now".into()
-            } else if let Some(activity) = crate::game::special_activities::SPECIAL_ACTIVITIES
-                .iter()
-                .find(|a| a.open == Some(c.action()))
-            {
-                c.remedies
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| format!("{} is unavailable", activity.name))
-            } else if crate::game::special_activities::SPECIAL_ACTIVITIES
-                .iter()
-                .any(|a| a.open.is_some() && a.menu == c.action())
-                && !c.remedies.is_empty()
-            {
-                "Choose an Operation first".into()
-            } else if view.march.is_some() {
-                c.remedies.first().cloned().unwrap_or_else(|| c.label.clone())
-            } else if view.garrison.is_some() {
-                if matches!(
-                    c.action(),
-                    crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE
-                ) {
-                    c.remedies
-                        .first()
-                        .cloned()
-                        .unwrap_or_else(|| "Not enough Resources".into())
-                } else {
-                    "Inspection only".into()
-                }
-            } else if view.sweep.is_some() {
-                if c.action() == crate::game::sweep::COMMIT {
-                    if view.sweep.as_ref().is_some_and(|s| s.destinations.is_empty()) {
-                        "Select a space first".into()
-                    } else {
-                        c.remedies
-                            .first()
-                            .cloned()
-                            .unwrap_or_else(|| "Not enough Resources".into())
-                    }
-                } else if c.action() == crate::game::actions::REMOVE {
-                    c.remedies
-                        .first()
-                        .cloned()
-                        .unwrap_or_else(|| "Not enough Resources".into())
-                } else {
-                    "Inspection only".into()
-                }
-            } else if view.current_card >= 18
-                || view.directorio_terror.is_some()
-                || view.train.is_some()
-                || (view.current_card == 17
-                    && !view.eligibility.directorio_handoff()
-                    && view.owner != Faction::M26)
-            {
-                "Inspection only".into()
-            } else if view.eligibility.directorio_handoff() {
-                format!("{} is outside this task", c.label)
-            } else if c.action() == "attack:ambush" {
-                "Select an Attack space first".into()
-            } else if c.action() == "rally:infiltrate" {
-                "Choose Rally first".into()
-            } else if c.action() == "march:infiltrate" {
-                "Choose March first".into()
-            } else if c.action() == "terror:kidnap" {
-                "Kidnap is offered once Terror is chosen".into()
-            } else {
-                let (name, _) = listing(c.action());
-                format!("{} is not in this task", name.split(" · ").next().unwrap_or(name))
-            };
+            let label = refusal_words(view, c);
             Commit {
                 label,
                 action: Action::Unsupported(c.explanation.clone()),
@@ -1506,9 +1385,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     }
                 } else if view.choices.iter().any(|c| {
                     c.action() == crate::game::garrison::COMMIT_MOVES
-                        && c.remedies
-                            .iter()
-                            .any(|r| r == "Request a Resource transfer")
+                        && c.refusal == Some(Refusal::NeedsTransfer)
                 }) {
                     "Request a Resource transfer to pay for Garrison, or go back.".into()
                 } else {
@@ -1622,9 +1499,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     }
                 } else if view.choices.iter().any(|c| {
                     c.action() == crate::game::sweep::COMMIT
-                        && c.remedies
-                            .iter()
-                            .any(|r| r == "Request a Resource transfer")
+                        && c.refusal == Some(Refusal::NeedsTransfer)
                 }) {
                     match (multi_dest, back_open) {
                         (true, true) => {
@@ -1748,9 +1623,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     )
                 } else if view.choices.iter().any(|c| {
                     c.action() == "train:civic:step"
-                        && c.remedies
-                            .iter()
-                            .any(|r| r == "Request a Resource transfer")
+                        && c.refusal == Some(Refusal::NeedsTransfer)
                 }) {
                     format!(
                         "Request a Resource transfer for another Civic Action step in {where_phrase}, or Finish Train."
@@ -1783,10 +1656,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             }
             TrainPhaseView::SelectingSpace
                 if view.choices.iter().any(|c| {
-                    c.space().is_some()
-                        && c.remedies
-                            .iter()
-                            .any(|remedy| remedy == "Request a Resource transfer")
+                    c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)
                 }) =>
             {
                 "Request a Resource transfer to fund Train.".into()
@@ -1837,12 +1707,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             {
                 "Finish Terror to record Directorio's action."
             }
-            _ if view.choices.iter().any(|c| {
-                c.space().is_some()
-                    && c.remedies
-                        .iter()
-                        .any(|remedy| remedy == "Request a Resource transfer")
-            }) =>
+            _ if view
+                .choices
+                .iter()
+                .any(|c| c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)) =>
             {
                 "Request a Resource transfer to fund Terror."
             }
@@ -2434,27 +2302,6 @@ pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(S
         items.extend(syndicate_activity_done(view));
     }
     items
-}
-
-/// The status pill of one of Profit's refused rows, or `None` for another row.
-fn profit_pill(view: &Observation, act: &str) -> Option<&'static str> {
-    match act {
-        PROFIT_COMMIT => Some("CHOOSE FIRST"),
-        "profit" => Some("UNAVAILABLE"),
-        _ => {
-            crate::ProfitSide::ALL
-                .iter()
-                .find(|side| side.action() == act)?;
-            let current = view.profit.as_ref().and_then(|p| p.side);
-            Some(
-                if current.map(crate::ProfitSide::action).as_deref() == Some(act) {
-                    "CHOSEN"
-                } else {
-                    "UNAVAILABLE"
-                },
-            )
-        }
-    }
 }
 
 /// The rows follow the column of D's lists after [`fig::ROWS_GAP`] (16 reference px,
@@ -3548,158 +3395,151 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
 /// The displayed row label and optional status pill (`INSPECT`, `PAY FIRST`, etc.)
 /// for one option row in [`panel`]. Shared with [`check_panel_row_and_commit_fit`] so
 /// automated width checks measure the exact text and pill bounds drawn on screen (#550 retro).
-fn row_presentation<'a>(view: &Observation, choice: &'a Choice) -> (&'a str, Option<&'static str>) {
-    let act = choice.action();
-    let card_18 = view.current_card == 18;
-    let directorio = view.eligibility.directorio_handoff();
-    let event_pending = view.event.as_ref().is_some_and(EventProgress::pending);
-    if crate::game::cash_transfer::commits(act) {
-        (
-            choice.label.as_str(),
-            (!choice.supported).then_some("INSPECT"),
-        )
-    } else if act == "government:pass" {
-        // Card 20 offers Government's Pass for inspection only (#344).
-        ("Pass", (!choice.supported).then_some("INSPECT"))
-    } else if card_18 {
-        let pill = if act == "end-construct" {
-            "PAY FIRST"
-        } else {
-            "INSPECT"
-        };
-        (choice.label.as_str(), (!choice.supported).then_some(pill))
-    } else if view.current_card == 22 {
-        let label = if act == "pass" { "Pass" } else { &choice.label };
-        let pill = if act == "end-construct" && view.construct_paid.is_empty() {
-            "PAY FIRST"
-        } else {
-            "INSPECT"
-        };
-        (label, (!choice.supported).then_some(pill))
-    } else if view.current_card == 21 {
-        let status = if act == crate::game::fangio_shaded::COMMIT {
-            if view
-                .fangio_shaded
-                .as_ref()
-                .is_some_and(|f| !f.obsolete.is_empty())
-            {
-                "UPDATE FIRST"
-            } else {
-                "CHOOSE FIRST"
-            }
-        } else if choice.accompanies.is_some() {
-            "CONDITIONAL"
-        } else {
-            "INSPECT"
-        };
-        (choice.label.as_str(), (!choice.supported).then_some(status))
-    } else if view.current_card == 20 {
-        let status = match act {
-            "end-construct" => "PAY FIRST",
-            _ if let Some(pill) = profit_pill(view, act) => pill,
-            _ if choice.accompanies.is_some() => "CONDITIONAL",
-            _ => "INSPECT",
-        };
-        (choice.label.as_str(), (!choice.supported).then_some(status))
-    } else if view.current_card == 19 {
-        let (label, _) = listing(act);
-        let label = if label.is_empty() {
-            &choice.label
-        } else {
-            label
-        };
-        (label, (!choice.supported).then_some("INSPECT"))
-    } else if view.march.is_some() {
-        (choice.label.as_str(), None)
-    } else if view.garrison.is_some() {
-        let status = match act {
-            crate::game::garrison::COMMIT_MOVES | crate::game::actions::REMOVE => {
-                (!choice.supported).then_some("NEED FUNDS")
-            }
-            crate::game::transport::OPEN
-            | crate::game::air_strike::OPEN
-            | crate::game::reprisal::OPEN => special_activity_disabled_pill(choice),
-            _ => (!choice.supported).then_some("INSPECT"),
-        };
-        (choice.label.as_str(), status)
-    } else if view.sweep.is_some() {
-        let status = match act {
-            crate::game::sweep::COMMIT => {
-                if choice.supported {
-                    None
-                } else if view
-                    .sweep
-                    .as_ref()
-                    .is_some_and(|s| s.destinations.is_empty())
-                {
-                    Some("SELECT")
-                } else {
-                    Some("NEED FUNDS")
-                }
-            }
-            crate::game::actions::REMOVE => (!choice.supported).then_some("NEED FUNDS"),
-            crate::game::transport::OPEN
-            | crate::game::air_strike::OPEN
-            | crate::game::reprisal::OPEN => special_activity_disabled_pill(choice),
-            _ => (!choice.supported).then_some("INSPECT"),
-        };
-        (choice.label.as_str(), status)
-    } else if (directorio || event_pending) && view.directorio_terror.is_none() {
-        let label = if act == "directorio:pass" {
-            "Pass"
-        } else {
-            choice.label.as_str()
-        };
-        let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
-            Some("WITH ATTACK")
-        } else {
-            (!choice.supported).then_some("NOT IN THIS TASK")
-        };
-        (label, status)
-    } else if view.current_card == 17 && view.owner != Faction::M26 {
-        let label = if Faction::from_pass_action(act).is_some() {
-            "Pass"
-        } else {
-            choice.label.as_str()
-        };
-        let status = if act == "directorio:ambush" && choice.accompanies.is_some() {
-            Some("WITH ATTACK")
-        } else if act == crate::game::transport::OPEN
-            || act == crate::game::air_strike::OPEN
-            || act == crate::game::reprisal::OPEN
-            || act == crate::game::muscle::USE
-            || act == crate::game::bribe::USE
+pub(super) fn row_presentation<'a>(
+    view: &Observation,
+    choice: &'a Choice,
+) -> (&'a str, Option<&'static str>) {
+    let label = match choice.action() {
+        // The commit gives the gain.
+        act if Faction::from_pass_action(act).is_some() => "Pass",
+        // Beside the Operation it accompanies, the pill says when it is offered.
+        "attack:ambush" if choice.accompanies.is_some() => "Ambush · with Attack",
+        "terror:kidnap" if choice.accompanies.is_some() => "Kidnap · with Terror",
+        _ => &choice.label,
+    };
+    (label, refusal_pill(view, choice))
+}
+
+/// Why the rules refuse `choice`, a refused one. The panel lists none without its reason
+/// (`discovery` reads each row); should one come, it says no more than that it is refused.
+fn refusal(choice: &Choice) -> Refusal {
+    choice.refusal.unwrap_or(Refusal::Rules)
+}
+
+/// The pill of a refused row, or `None` for a choice the rules offer (CHOICE.md, "Refused
+/// rows").
+fn refusal_pill(view: &Observation, choice: &Choice) -> Option<&'static str> {
+    (!choice.supported).then(|| match refusal(choice) {
+        // The Twelve and Fangio mark a Special Activity by the Operation it goes with.
+        Refusal::NotBuilt
+            if matches!(view.current_card, 20 | 21) && choice.accompanies.is_some() =>
         {
-            special_activity_disabled_pill(choice)
-        } else if matches!(
-            act,
-            crate::game::muscle::COMMIT | crate::game::bribe::COMMIT
-        ) {
-            (!choice.supported).then_some("CHOOSE FIRST")
-        } else {
-            (!choice.supported).then(|| profit_pill(view, act).unwrap_or("INSPECT"))
-        };
-        (label, status)
-    } else if view.current_card == 17 && (view.attack.is_some() || shown_rally(view).is_some()) {
-        // 26July's paid Rally lists its procedure rows by their own labels, as on
-        // Raúl (#522).
-        (
-            choice.label.as_str(),
-            (!choice.supported).then_some("INSPECT"),
-        )
-    } else {
-        listing(act)
+            "CONDITIONAL"
+        }
+        Refusal::NotBuilt => "INSPECT",
+        Refusal::NeedsTransfer => "NEED FUNDS",
+        Refusal::PayFirst => "PAY FIRST",
+        Refusal::EarlierStep => earlier_step(view, choice).0,
+        Refusal::OtherOperation | Refusal::Rules | Refusal::NoGuerrilla => "UNAVAILABLE",
+        Refusal::Chosen => "CHOSEN",
+    })
+}
+
+/// What the commit reads for a pinned choice that the rules refuse (CHOICE.md, "Refused
+/// rows").
+fn refusal_words(view: &Observation, choice: &Choice) -> String {
+    let first_remedy = || {
+        choice
+            .remedies
+            .first()
+            .cloned()
+            .unwrap_or_else(|| unavailable(view, choice))
+    };
+    match refusal(choice) {
+        Refusal::NotBuilt => "Inspection only".into(),
+        Refusal::PayFirst => "Pay for one space first".into(),
+        Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
+        // Only Profit has a side in use.
+        Refusal::Chosen => "Profit is on this side".into(),
+        Refusal::NeedsTransfer | Refusal::OtherOperation => first_remedy(),
+        Refusal::EarlierStep => earlier_step(view, choice)
+            .1
+            .map_or_else(first_remedy, str::to_owned),
+        Refusal::Rules => unavailable(view, choice),
     }
 }
 
-/// Status pill for a disabled `transport`, `air-strike` or `reprisal` row inside an open
-/// Government Operation, or `muscle` or `bribe` inside Syndicate's.
-fn special_activity_disabled_pill(choice: &Choice) -> Option<&'static str> {
-    (!choice.supported).then_some(if choice.remedies.is_empty() {
-        "UNAVAILABLE"
-    } else {
-        "NEED FUNDS"
-    })
+/// The pill of a row that waits for an earlier step, and what the commit reads where that is
+/// more exact than its first remedy.
+fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'static str>) {
+    use crate::game::{bribe, fangio_shaded, muscle, special_activities, sweep};
+    match choice.action() {
+        "rally:infiltrate" => ("DURING RALLY", Some("Choose Rally first")),
+        "march:infiltrate" => ("DURING MARCH", Some("Choose March first")),
+        "attack:ambush" => ("DURING ATTACK", Some("Select an Attack space first")),
+        "terror:kidnap" => (
+            "OFFERED ONCE TERROR IS CHOSEN",
+            Some("Kidnap is offered once Terror is chosen"),
+        ),
+        "directorio:ambush" => ("WITH ATTACK", None),
+        act if special_activities::SPECIAL_ACTIVITIES
+            .iter()
+            .any(|activity| activity.menu == act) =>
+        {
+            ("NOT YET", Some("Choose an Operation first"))
+        }
+        sweep::COMMIT
+            if view
+                .sweep
+                .as_ref()
+                .is_some_and(|sweep| sweep.destinations.is_empty()) =>
+        {
+            ("SELECT", Some("Select a space first"))
+        }
+        PROFIT_COMMIT => (
+            "CHOOSE FIRST",
+            Some(match view.profit.as_ref().and_then(|profit| profit.side) {
+                Some(crate::ProfitSide::Close) => "Choose a +3 tag on the map first",
+                _ => "Choose a holder on the map first",
+            }),
+        ),
+        muscle::COMMIT => (
+            "CHOOSE FIRST",
+            Some(match &view.muscle {
+                Some(muscle) if muscle.from.is_empty() => "Choose cubes on the map first",
+                _ => "Choose other cubes first",
+            }),
+        ),
+        bribe::COMMIT => ("CHOOSE FIRST", Some("Choose a second piece first")),
+        fangio_shaded::COMMIT => match &view.fangio_shaded {
+            Some(event) if !event.obsolete.is_empty() => {
+                ("UPDATE FIRST", Some("Replace or remove obsolete selection"))
+            }
+            Some(event) if event.max_effects == 1 => {
+                ("CHOOSE FIRST", Some("Choose a Casino space first"))
+            }
+            _ => ("CHOOSE FIRST", Some("Choose 2 Casino spaces first")),
+        },
+        _ => ("NOT YET", None),
+    }
+}
+
+/// What the commit reads for a choice that nothing in this decision makes available, naming
+/// it by its label before the " · ", or as the panel names the Special Activity it opens.
+fn unavailable(view: &Observation, choice: &Choice) -> String {
+    use crate::game::{actions, garrison, special_activities, sweep};
+    let act = choice.action();
+    if act == "profit" {
+        return "Profit is unavailable now".into();
+    }
+    // The label names the owner and the space, too long for the button.
+    if crate::game::cash_transfer::is_transfer(act) {
+        return "Cash transfer is unavailable".into();
+    }
+    // Only their cost refuses these, with no giver who could cover it.
+    if matches!(act, garrison::COMMIT_MOVES | sweep::COMMIT)
+        || (act == actions::REMOVE && (view.garrison.is_some() || view.sweep.is_some()))
+    {
+        return "Not enough Resources".into();
+    }
+    let name = special_activities::SPECIAL_ACTIVITIES
+        .iter()
+        .find(|activity| activity.open == Some(act))
+        .map_or_else(
+            || choice.label.split(" · ").next().unwrap_or(&choice.label),
+            |activity| activity.name,
+        );
+    format!("{name} is unavailable")
 }
 
 /// The options for which the panel has no row left, with every faction the human's.
@@ -3713,7 +3553,8 @@ pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
 
 /// Checks that every non-multiline option row on `view`'s decision panel fits on one
 /// line inside its row (leaving clear margin before any status pill) and that every
-/// supported option's pinned commit button fits on one line at `COMMIT_SIZE` (#550 retro).
+/// option's pinned commit button, offered or refused, fits on one line at `COMMIT_SIZE`
+/// (#550 retro, #755).
 #[cfg(test)]
 pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> {
     let mut violations = vec![];
@@ -3762,21 +3603,19 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
                 row_col.width, choice.supported
             ));
         }
-        if offered {
-            ui.choice.pinned = Some(act.to_owned());
-            let button = commit(view, &ui);
-            let commit_col = Column {
-                size: fig::COMMIT_SIZE,
-                width: commit_max,
-                naming: Naming::Names,
-            };
-            let commit_w = commit_col.width_in(lettering::Face::Bold, &button.label, &seen);
-            if commit_w > commit_max {
-                violations.push(format!(
-                    "commit `{act}` ({:?}) measures {commit_w:.1} > {commit_max:.1}",
-                    button.label
-                ));
-            }
+        ui.choice.pinned = Some(act.to_owned());
+        let button = commit(view, &ui);
+        let commit_col = Column {
+            size: fig::COMMIT_SIZE,
+            width: commit_max,
+            naming: Naming::Names,
+        };
+        let commit_w = commit_col.width_in(lettering::Face::Bold, &button.label, &seen);
+        if commit_w > commit_max {
+            violations.push(format!(
+                "commit `{act}` ({:?}) measures {commit_w:.1} > {commit_max:.1}",
+                button.label
+            ));
         }
     }
     violations
@@ -5656,14 +5495,14 @@ mod tests {
         let view = Game::opening().observe();
         assert_eq!(view.choices.len(), fig::ROWS.len());
         for choice in &view.choices {
-            let (label, pill) = listing(choice.action());
+            let (label, pill) = row_presentation(&view, choice);
             assert!(!label.is_empty(), "{}", choice.id);
             assert_eq!(pill.is_none(), choice.supported, "{}", choice.id);
         }
     }
 
     /// The commit follows the pinned option: Pass and Terror commit their choice;
-    /// an option not in this task is refused with the game's own explanation.
+    /// a refused option is refused with the game's own explanation.
     #[test]
     fn the_commit_reads_the_pinned_option() {
         let view = Game::opening().observe();
@@ -8530,19 +8369,20 @@ mod tests {
         assert!(!unpaid_button.enabled);
         assert_eq!(unpaid_button.label, "Pay for one space first");
 
-        // 3. Once a space is paid, an unsupported `end-construct` falls through to
-        // "Inspection only" rather than claiming no space was paid.
+        // 3. Once a space is paid, an `end-construct` that the rules refused would say so
+        // rather than claim that no space was paid.
         game.apply("construct:havana:place").unwrap();
         let mut paid_blocked = game.observe();
-        paid_blocked
+        let blocked = paid_blocked
             .choices
             .iter_mut()
             .find(|c| c.action() == "end-construct")
-            .unwrap()
-            .supported = false;
+            .unwrap();
+        blocked.supported = false;
+        blocked.refusal = Some(Refusal::Rules);
         let blocked_button = commit(&paid_blocked, &ui);
         assert!(!blocked_button.enabled);
-        assert_eq!(blocked_button.label, "Inspection only");
+        assert_eq!(blocked_button.label, "Finish Construct is unavailable");
 
         // 4. Pending Construct Launder inspection options use "Inspection only".
         game.apply("end-construct").unwrap();
@@ -9163,11 +9003,11 @@ mod tests {
     }
 
     /// #550 playtest: every Train panel row label must fit on one line inside its row
-    /// (leaving clear margin before the `INSPECT` pill when unsupported) and inside the
+    /// (leaving clear margin before a refused row's pill) and inside the
     /// primary commit button at `COMMIT_SIZE`, even for the longest space names and
     /// multi-Cash Base exchanges.
     #[test]
-    fn train_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
+    fn train_panel_rows_and_commit_buttons_never_wrap_or_overlap_a_pill() {
         let check_view = |stage: &str, view: &Observation| {
             let violations = check_panel_row_and_commit_fit(view);
             assert!(violations.is_empty(), "{stage}: {}", violations.join("; "));
@@ -9201,7 +9041,7 @@ mod tests {
         game.apply("train:place:confirm").unwrap();
         check_view("SelectingSpace(after Santiago)", &game.observe());
 
-        // Spend 4 on Civic Action in Santiago (4 -> 0 Resources -> unfunded step with INSPECT pill).
+        // Spend 4 on Civic Action in Santiago (4 -> 0 Resources -> unfunded step).
         game.apply("train:followup:civic-action").unwrap();
         game.apply("train:civic:space:santiago").unwrap();
         let civic_view = game.observe();
@@ -9411,7 +9251,7 @@ mod tests {
         assert_ne!(active_choice.label, under_first.label);
         assert_ne!(active_choice.explanation, under_first.explanation);
 
-        // 3. Unsupported FOLLOWUP_BASE (no Available Bases left -> INSPECT pill).
+        // 3. Unsupported FOLLOWUP_BASE (no Available Bases left).
         let mut no_base = Game::opening_with_seed(5);
         for action in [
             "pass",
@@ -9444,7 +9284,7 @@ mod tests {
     }
 
     #[test]
-    fn garrison_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
+    fn garrison_panel_rows_and_commit_buttons_never_wrap_or_overlap_a_pill() {
         let check_view = |label: &str, view: &Observation| {
             let violations = check_panel_row_and_commit_fit(view);
             assert!(
@@ -9509,7 +9349,7 @@ mod tests {
     }
 
     #[test]
-    fn sweep_panel_rows_and_commit_buttons_never_wrap_or_overlap_inspect() {
+    fn sweep_panel_rows_and_commit_buttons_never_wrap_or_overlap_a_pill() {
         let check_view = |label: &str, view: &Observation| {
             let violations = check_panel_row_and_commit_fit(view);
             assert!(

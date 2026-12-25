@@ -125,6 +125,7 @@ impl Game {
                 "Choose spaces with an Underground Directorio Guerrilla. Pay 1 Resource per City or Province, or 0 per economic center."
             },
         )
+        .refused_as(Refusal::Rules)
     }
 
     fn directorio_terror_limited(&self) -> bool {
@@ -177,26 +178,28 @@ impl Game {
             );
             let stopped_by_cost = reason == Some("Terror needs 1 Resource");
             if stopped_by_cost && self.balance_after_transfers(FACTION) >= price {
-                choice.remedies.push(TRANSFER_REMEDY.into());
+                choice.needs_transfer();
             }
             let unpayable = stopped_by_cost && choice.remedies.is_empty();
             choices.push(choice.at(&space.id, true).stopped_by_cost(unpayable));
         }
         let owed = self.directorio_terror_reserve(terror);
         let finished = !terror.resolved.is_empty() && owed.is_none();
-        let mut finish = self.offer(
-            FINISH,
-            "Finish Terror",
-            finished,
-            "R 2.3.4–5, 3.3.4, 4.4.3",
-            if owed.is_some() {
-                "Resolve Terror in the space selected for Assassinate before finishing."
-            } else if finished {
-                "Record Directorio's Terror and proceed."
-            } else {
-                "Resolve Terror in a space before finishing."
-            },
-        );
+        let mut finish = self
+            .offer(
+                FINISH,
+                "Finish Terror",
+                finished,
+                "R 2.3.4–5, 3.3.4, 4.4.3",
+                if owed.is_some() {
+                    "Resolve Terror in the space selected for Assassinate before finishing."
+                } else if finished {
+                    "Record Directorio's Terror and proceed."
+                } else {
+                    "Resolve Terror in a space before finishing."
+                },
+            )
+            .refused_as(Refusal::Rules);
         if !finished
             && choices.iter().any(|choice| {
                 choice.action().starts_with(PREFIX)
@@ -206,7 +209,7 @@ impl Game {
                     && (choice.supported || !choice.remedies.is_empty())
             })
         {
-            finish.remedies.push(TERROR_SPACE_REMEDY.into());
+            finish = finish.after_step(TERROR_SPACE_REMEDY);
         }
         choices.push(finish);
         choices

@@ -37,6 +37,7 @@ mod pile_facts;
 mod played;
 mod rally;
 mod raul;
+mod refusal;
 mod results;
 mod said;
 mod sequence;
@@ -115,6 +116,7 @@ pub use pile_facts::{
 };
 pub use played::{Played, PlayedOn};
 pub use rally::{Rally, RallyAction, RallyResolution};
+pub use refusal::Refusal;
 pub use results::{
     CARD_17_CONSTRUCT_BOX, CARD_17_RALLY_BOX, CARD_17_SYNDICATE_RALLY_BOX, CARD_20_CONSTRUCT_BOX,
     ResultItem, next_card_item,
@@ -856,7 +858,7 @@ fn remedy_line(remedies: &[String]) -> String {
     .into()
 }
 /// How a Syndicate row that this build has not built closes.
-const INSPECTION_ONLY: (Gist, &str) = (Gist::Plain, "This build offers inspection only.");
+const INSPECTION_ONLY: (Refusal, &str) = (Refusal::NotBuilt, "This build offers inspection only.");
 /// The choice that makes the next card current.
 pub(crate) const ADVANCE_CARD: &str = "advance-card";
 /// The prepared position's Resources, indexed like `Faction::ALL`.
@@ -1727,6 +1729,11 @@ pub struct Choice {
     /// For an unsupported choice, the actions possible in this task that would make
     /// it supported, such as "Kidnap here first"; empty when nothing here can.
     pub remedies: Vec<String>,
+    /// Why an unsupported choice is refused, for the decision panel (#755). Each refused one
+    /// that panel lists states its refusal; one that only the map or 26July's Terror panel
+    /// lists may state none.
+    #[serde(skip)]
+    pub refusal: Option<Refusal>,
     /// Where on the map the choice acts and whether it changes anything there, for a
     /// choice that acts on one space. The map and the space popover read this
     /// statement, and never a label, an id or an explanation (#169).
@@ -4461,6 +4468,7 @@ impl Game {
             owner: self.owner(),
             accompanies: None,
             remedies: vec![],
+            refusal: None,
             site: None,
             preview: None,
             rule_notes: vec![],
@@ -4485,7 +4493,8 @@ enum M26FirstAction {
 /// Card-specific presentation and availability for one of 26July's eight shared rows.
 struct M26FirstRow {
     label: String,
-    supported: bool,
+    /// Why the row is refused, or `None` where it is offered.
+    refusal: Option<Refusal>,
     rule: &'static str,
     said: Said,
     remedies: Vec<String>,
@@ -4562,9 +4571,11 @@ impl Game {
     ) -> [Choice; 8] {
         M26_FIRST_ACTIONS.map(|(action, id, base_label, accompanies)| {
             let entry = row(action, base_label);
-            let mut choice = self.offer(id, entry.label, entry.supported, entry.rule, entry.said);
+            let offered = entry.refusal.is_none();
+            let mut choice = self.offer(id, entry.label, offered, entry.rule, entry.said);
             choice.accompanies = accompanies.map(|op| format!("{}:{op}", self.revision));
             choice.remedies = entry.remedies;
+            choice.refusal = entry.refusal;
             choice
         })
     }
@@ -4605,7 +4616,7 @@ impl Game {
             match action {
                 M26FirstAction::Rally => M26FirstRow {
                     label: label.to_owned(),
-                    supported: true,
+                    refusal: None,
                     rule: opening_row_rule("rally"),
                     said: Said::colon(
                         "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Choose Infiltrate during Rally if its conditions are met. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
@@ -4614,7 +4625,7 @@ impl Game {
                 },
                 M26FirstAction::RallyInfiltrate => M26FirstRow {
                     label: label.to_owned(),
-                    supported: false,
+                    refusal: Some(Refusal::EarlierStep),
                     rule: opening_row_rule("rally:infiltrate"),
                     said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
                     remedies: vec!["Choose Rally and fund its first space".into()],
@@ -4623,7 +4634,7 @@ impl Game {
                     let offer = self.march_offer(Faction::M26, false);
                     M26FirstRow {
                         label: offer.label,
-                        supported: offer.supported,
+                        refusal: offer.refusal,
                         rule: offer.rule,
                         said: offer.said,
                         remedies: offer.remedies,
@@ -4631,28 +4642,28 @@ impl Game {
                 }
                 M26FirstAction::MarchInfiltrate => M26FirstRow {
                     label: label.to_owned(),
-                    supported: false,
+                    refusal: Some(Refusal::EarlierStep),
                     rule: opening_row_rule("march:infiltrate"),
                     said: Said::stop("Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."),
                     remedies: vec!["Choose March".into()],
                 },
                 M26FirstAction::Attack => M26FirstRow {
                     label: label.to_owned(),
-                    supported: true,
+                    refusal: None,
                     rule: opening_row_rule("attack"),
                     said: Said::stop("Pay 1 Resource per selected space. Roll for Attack or choose Ambush. On success, remove or close two targeted enemy pieces if possible. Funding is available during execution."),
                     remedies: vec![],
                 },
                 M26FirstAction::AttackAmbush => M26FirstRow {
                     label: format!("{label} · offered once chosen"),
-                    supported: false,
+                    refusal: Some(Refusal::EarlierStep),
                     rule: opening_row_rule("attack:ambush"),
                     said: Said::stop("Choose Attack and select a space with an Underground 26July Guerrilla to use Ambush there before resolution."),
                     remedies: vec!["Choose Attack and pay for Santiago".into()],
                 },
                 M26FirstAction::Terror => M26FirstRow {
                     label: label.to_owned(),
-                    supported: true,
+                    refusal: None,
                     rule: opening_row_rule("terror"),
                     said: Said::colon(format!(
                         "in each selected space pay 1 Resource, {TERROR_EFFECTS}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy)."
@@ -4661,7 +4672,7 @@ impl Game {
                 },
                 M26FirstAction::TerrorKidnap => M26FirstRow {
                     label: format!("{label} · offered once chosen"),
-                    supported: false,
+                    refusal: Some(Refusal::EarlierStep),
                     rule: opening_row_rule("terror:kidnap"),
                     said: Said::colon("Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered."),
                     remedies: vec!["Choose Terror".to_owned()],
@@ -4690,7 +4701,8 @@ impl Game {
                 )
                 .cites()
                 .then("Pass is outside this continuation."),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
             self.offer(
                 MANIFESTO_EVENT,
                 "Event",
@@ -4732,7 +4744,7 @@ impl Game {
             };
             M26FirstRow {
                 label: label.to_owned(),
-                supported: false,
+                refusal: Some(Refusal::NotBuilt),
                 rule,
                 said,
                 remedies: vec![],
@@ -4888,6 +4900,7 @@ impl Game {
         const INSPECT: &str = "This build offers inspection only.";
         let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
             self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
+                .refused_as(Refusal::NotBuilt)
         };
         let [march, attack, terror] = self.directorio_other_operations(false);
         [
@@ -4932,30 +4945,29 @@ impl Game {
     /// row's explanation and remedy name both Operations (R 4.1, 4.4.1). It sets no
     /// `accompanies` link, which names a single Operation.
     fn directorio_subvert_preview(&self) -> Choice {
-        let mut choice = self.offer(
+        self.offer(
             "directorio:subvert",
             "Subvert · Special Activity",
             false,
             "R 4.1, 4.4.1",
             Said::colon("choose Rally or March, then Subvert before, during or after it in 1 Directorio-Controlled Province, adding its Population to Directorio Resources and setting it to Neutral."),
-        );
-        choice.remedies.push("Choose Rally or March".into());
-        choice
+        )
+        .after_step("Choose Rally or March")
     }
 
     fn directorio_ambush_preview(&self) -> Choice {
-        let mut choice = self.offer(
+        let mut choice = self
+            .offer(
             "directorio:ambush",
             "Ambush · Special Activity",
             false,
             "R 4.1, 4.3.2, 4.4.2",
             "Choose Ambush in a paid, unresolved Attack space with an Underground Directorio Guerrilla. Activate just one, succeed without a roll and place an Available Underground Guerrilla after removals.",
-        );
+        )
+        .refused_as(Refusal::Rules);
         choice.accompanies = Some(format!("{}:{}", self.revision, attack::DIRECTORIO_ATTACK));
         if self.balance_after_transfers(Faction::Directorio) > 0 {
-            choice
-                .remedies
-                .push("Choose Attack and pay for Havana".into());
+            choice = choice.after_step("Choose Attack and pay for Havana");
         }
         choice
     }
@@ -4980,6 +4992,7 @@ impl Game {
                     .then(restriction)
                     .then("This build offers inspection only."),
             )
+            .refused_as(Refusal::NotBuilt)
         };
         [
             if self.current_card == 17 {
@@ -5193,14 +5206,16 @@ impl Game {
                 Self::pass_rule(false),
                 Said::colon("26July gains 1 Resource, up to the limit, and stays Eligible.")
                     .then(INSPECT),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
             self.offer(
                 "event:unshaded",
                 "Event · unshaded",
                 false,
                 "R 2.3.4, 5.2",
                 format!("{THE_TWELVE_UNSHADED} {INSPECT}"),
-            ),
+            )
+            .refused_as(Refusal::NotBuilt),
             self.the_twelve_selection(THE_TWELVE_SHADED),
         ];
         choices.extend(self.m26_first_operations_and_activities(|action, label| {
@@ -5264,7 +5279,7 @@ impl Game {
             };
             M26FirstRow {
                 label: label.to_owned(),
-                supported: false,
+                refusal: Some(Refusal::NotBuilt),
                 rule,
                 said: Said::colon(what).then(format!("{status}{INSPECT}")),
                 remedies: vec![],
@@ -5571,11 +5586,10 @@ impl Game {
         };
         let executor = self.executing().unwrap();
         let remove_choice = if self.march.is_some() {
+            let minimum = self.march_minimum_cost(executor, None);
             let can_pay = self.march.as_ref().is_some_and(March::has_moved)
-                || self
-                    .march_minimum_cost(executor, None)
-                    .is_some_and(|cost| cost <= self.resources[executor.index()]);
-            self.offer(
+                || minimum.is_some_and(|cost| cost <= self.resources[executor.index()]);
+            let mut choice = self.offer(
                 "remove", "Remove own pieces", can_pay, "R 1.4.1; local policy",
                 if can_pay {
                     "Returning a piece commits March and clears the planned groups. Moves can be planned again after Done."
@@ -5583,13 +5597,21 @@ impl Game {
                     "A removal commits March. Keep at least one affordable move before returning a piece."
                 },
             )
+            .refused_as(Refusal::Rules);
+            if minimum
+                .is_some_and(|cost| !can_pay && cost <= self.balance_after_transfers(executor))
+            {
+                choice.needs_transfer();
+            }
+            choice
         } else if let Some(Attack::Selecting { faction, .. }) = self.attack
             && self.resources[executor.index()] == 0
         {
             let mut choice = self.offer("remove", "Remove own pieces", false, "R 1.4.1, 3.3.3; local policy, #543",
-                format!("Under local policy, a voluntary removal commits Attack. Obtain 1 Resource first so {} can be paid.", self.attack_sites(faction).next().filter(|_| self.attack_sites(faction).count() == 1).map_or("an eligible space", AttackSite::name)));
+                format!("Under local policy, a voluntary removal commits Attack. Obtain 1 Resource first so {} can be paid.", self.attack_sites(faction).next().filter(|_| self.attack_sites(faction).count() == 1).map_or("an eligible space", AttackSite::name)))
+            .refused_as(Refusal::Rules);
             if self.balance_after_transfers(executor) > 0 {
-                choice.remedies.push("Request a Resource transfer".into());
+                choice.needs_transfer();
             }
             choice
         } else if self
@@ -5606,12 +5628,13 @@ impl Game {
                 false,
                 NEEDS_A_SPACE_RULE,
                 "A removal commits Terror. Keep an affordable Terror space before removing pieces.",
-            );
+            )
+            .refused_as(Refusal::Rules);
             if self
                 .directorio_terror_minimum(None)
                 .is_some_and(|cost| cost <= self.balance_after_transfers(executor))
             {
-                choice.remedies.push(TRANSFER_REMEDY.into());
+                choice.needs_transfer();
             }
             choice
         } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
@@ -5624,9 +5647,10 @@ impl Game {
                     "Terror needs {} for a space before 26July removes pieces ({ORDINARY_POLICY}).",
                     resources(TERROR_COST)
                 ),
-            );
+            )
+            .refused_as(Refusal::Rules);
             if self.balance_after_transfers(Faction::M26) >= TERROR_COST {
-                choice.remedies.push(TRANSFER_REMEDY.to_owned());
+                choice.needs_transfer();
             }
             choice
         } else if executor == Faction::Syndicate {
@@ -5731,6 +5755,7 @@ impl Game {
             rule,
             said.into().then("This build offers inspection only."),
         )
+        .refused_as(Refusal::NotBuilt)
     }
 
     fn government_operation_inspection(
@@ -5884,7 +5909,7 @@ impl Game {
     /// Transport at Government's card-17 action choice: chosen from within Train,
     /// Garrison, Sweep or Assault (R 4.1, 4.2.1).
     fn government_transport_preview(&self) -> Choice {
-        let mut choice = self.offer(
+        self.offer(
             "government:transport",
             "Transport · Special Activity",
             false,
@@ -5892,17 +5917,14 @@ impl Game {
             Said::colon(
                 "choose Train, Garrison, Sweep or Assault, then Transport before, during or after it to move 1 to 3 Troops from 1 City or Government Base to any 1 other space.",
             ),
-        );
-        choice
-            .remedies
-            .push("Choose Train, Garrison, Sweep or Assault".into());
-        choice
+        )
+        .after_step("Choose Train, Garrison, Sweep or Assault")
     }
 
     /// Air Strike at Government's card-17 action choice: chosen from within Garrison,
     /// Sweep or Assault (R 4.1, 4.2.2).
     fn government_air_strike_preview(&self) -> Choice {
-        let mut choice = self.offer(
+        self.offer(
             "government:air-strike",
             "Air Strike · Special Activity",
             false,
@@ -5910,17 +5932,14 @@ impl Game {
             Said::colon(
                 "choose Garrison, Sweep or Assault, then Air Strike before, during or after it to remove 1 Active Guerrilla, or an exposed Base or open Casino, in 1 Province or economic center.",
             ),
-        );
-        choice
-            .remedies
-            .push("Choose Garrison, Sweep or Assault".into());
-        choice
+        )
+        .after_step("Choose Garrison, Sweep or Assault")
     }
 
     /// Reprisal at Government's card-17 action choice: chosen from within Garrison, Sweep
     /// or Assault (R 4.1, 4.2.3).
     fn government_reprisal_preview(&self) -> Choice {
-        let mut choice = self.offer(
+        self.offer(
             "government:reprisal",
             "Reprisal · Special Activity",
             false,
@@ -5928,11 +5947,8 @@ impl Game {
             Said::colon(
                 "choose Garrison, Sweep or Assault, then Reprisal before, during or after it to place a Terror marker in 1 Government-controlled space, shift its Opposition 1 level toward Neutral and relocate 1 Guerrilla from there to an adjacent space.",
             ),
-        );
-        choice
-            .remedies
-            .push("Choose Garrison, Sweep or Assault".into());
-        choice
+        )
+        .after_step("Choose Garrison, Sweep or Assault")
     }
 
     /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
@@ -6108,7 +6124,7 @@ impl Game {
         rule: &'static str,
         what: impl Into<Said>,
         limited: bool,
-        (gist, why): (Gist, &str),
+        (refusal, why): (Refusal, &str),
     ) -> Choice {
         let (label, restriction) = if limited && id != "pass" {
             (
@@ -6123,8 +6139,9 @@ impl Game {
             label,
             false,
             rule,
-            what.into().then(restriction).then(why).gist(gist),
+            what.into().then(restriction).then(why),
         )
+        .refused_as(refusal)
     }
 
     /// A Special Activity at Syndicate's card-17 action choice: chosen from within Rally or
@@ -6136,15 +6153,14 @@ impl Game {
         rule: &'static str,
         what: &'static str,
     ) -> Choice {
-        let mut choice = self.offer(
+        self.offer(
             &format!("syndicate:{id}"),
             label,
             false,
             rule,
             Said::colon(what),
-        );
-        choice.remedies.push("Choose Rally or Construct".into());
-        choice
+        )
+        .after_step("Choose Rally or Construct")
     }
 
     fn syndicate_construct_inspection(&self) -> Choice {
@@ -6198,7 +6214,7 @@ impl Game {
                     (march, "Syndicate has no Guerrilla on the map to move."),
                     (terror, NO_TERROR_SPACE),
                 ]
-                .map(|(what, why)| (what, (Gist::NoGuerrilla, why)))
+                .map(|(what, why)| (what, (Refusal::NoGuerrilla, why)))
             } else {
                 let no_space = if has_guerrilla(Some(State::Underground)) {
                     ""
@@ -6636,7 +6652,7 @@ impl Game {
                 .iter()
                 .any(|f| self.resources[f.index()] > 0)
         {
-            kidnap.remedies.push(TRANSFER_REMEDY.to_owned());
+            kidnap.needs_transfer();
         }
         kidnap
     }
@@ -6656,7 +6672,6 @@ impl Game {
             "Cost: {} per space (26July has {m26}).",
             resources(TERROR_COST)
         );
-        let mut remedies = vec![];
         let reason = if space.terror > 0 {
             Some(
                 "Terror already resolved here: each space at most once per Operation (R 3.1)."
@@ -6674,22 +6689,6 @@ impl Game {
         } else {
             None
         };
-        if reason.is_some() && space.terror == 0 && underground {
-            // Kidnap funds Santiago only when it would take at least 1 Resource.
-            if id == "santiago"
-                && kidnap.is_some_and(|k| k.supported)
-                && self.resources[Faction::Government.index()] > 0
-            {
-                remedies.push(KIDNAP_REMEDY.to_owned());
-            }
-            if self.executing().is_some()
-                && [Faction::Government, Faction::Directorio, Faction::Syndicate]
-                    .iter()
-                    .any(|f| self.resources[f.index()] > 0)
-            {
-                remedies.push(TRANSFER_REMEDY.to_owned());
-            }
-        }
         let mut choice = self.offer(
             &format!("terror:{id}"),
             format!("Terror · {}", space.name),
@@ -6708,8 +6707,23 @@ impl Game {
         );
         // Not resolved and with a Guerrilla to flip, a refused Terror lacks only its cost.
         let for_cost = !choice.supported && space.terror == 0 && underground;
-        let unpayable = for_cost && remedies.is_empty();
-        choice.remedies = remedies;
+        if for_cost {
+            // Kidnap funds Santiago only when it would take at least 1 Resource.
+            if id == "santiago"
+                && kidnap.is_some_and(|k| k.supported)
+                && self.resources[Faction::Government.index()] > 0
+            {
+                choice.remedies.push(KIDNAP_REMEDY.to_owned());
+            }
+            if self.executing().is_some()
+                && [Faction::Government, Faction::Directorio, Faction::Syndicate]
+                    .iter()
+                    .any(|f| self.resources[f.index()] > 0)
+            {
+                choice.needs_transfer();
+            }
+        }
+        let unpayable = for_cost && choice.remedies.is_empty();
         choice.at(id, true).stopped_by_cost(unpayable)
     }
     /// Whether the owed-Terror protection holds this group's last piece: the last

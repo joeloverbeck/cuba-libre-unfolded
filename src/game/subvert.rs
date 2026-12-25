@@ -76,13 +76,16 @@ impl Game {
             return None;
         }
         if limited {
-            return Some(self.offer(
-                OPEN,
-                "Subvert",
-                false,
-                "R 2.3.5, 4.1, 4.4.1",
-                "A Limited Operation takes no Special Activity.",
-            ));
+            return Some(
+                self.offer(
+                    OPEN,
+                    "Subvert",
+                    false,
+                    "R 2.3.5, 4.1, 4.4.1",
+                    "A Limited Operation takes no Special Activity.",
+                )
+                .refused_as(Refusal::Rules),
+            );
         }
         // As Infiltrate does, Subvert is offered once a target exists: Control is read
         // when it executes, so a Rally space or March move can create one (R 1.7).
@@ -107,9 +110,10 @@ impl Game {
             } else {
                 "Keep an affordable accompanying Operation space before committing Subvert."
             },
-        );
+        )
+        .refused_as(Refusal::Rules);
         if !possible && self.balance_after_transfers(Faction::Directorio) > 0 {
-            choice.remedies.push(TRANSFER_REMEDY.into());
+            choice.needs_transfer();
         }
         Some(choice)
     }

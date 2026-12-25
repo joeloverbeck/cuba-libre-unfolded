@@ -1140,7 +1140,7 @@ impl Game {
         // cards 19, 21 and 22 name it too.
         if !can_pay && self.balance_after_transfers(faction) >= COST {
             for payment in &mut choices {
-                payment.remedies.push(TRANSFER_REMEDY.to_owned());
+                payment.needs_transfer();
                 // A named remedy: no longer stopped by its cost alone (`Site::unpayable`).
                 if let Some(site) = &mut payment.site {
                     site.unpayable = false;
@@ -1187,7 +1187,8 @@ impl Game {
                     ))
                     .cites()
                 },
-            ),
+            )
+            .refused_as(Refusal::Rules),
         );
         // As for the payments above: a transfer can fund the space the removal waits
         // for.
@@ -1195,7 +1196,7 @@ impl Game {
             && self.balance_after_transfers(faction) >= COST
             && let Some(remove) = choices.last_mut()
         {
-            remove.remedies.push(TRANSFER_REMEDY.to_owned());
+            remove.needs_transfer();
         }
         if !rally.committed() {
             let explanation = if self.rally_is_limited(rally) {
@@ -1288,7 +1289,9 @@ impl Game {
         } else {
             finish_rule
         };
-        let mut finish = self.offer(FINISH, "Finish Rally", !owes, finish_rule, explanation);
+        let mut finish = self
+            .offer(FINISH, "Finish Rally", !owes, finish_rule, explanation)
+            .refused_as(Refusal::PayFirst);
         if owes && Self::rally_payment_offered(&choices) {
             finish.remedies.push(LIMITED_REMEDY.to_owned());
         }
@@ -1345,13 +1348,15 @@ impl Game {
                 ),
             ),
         };
-        let mut finish = self.offer(
-            FINISH,
-            "Finish Rally",
-            supported,
-            "R 2.3.5, 2.3.7, 3.3.1",
-            explanation,
-        );
+        let mut finish = self
+            .offer(
+                FINISH,
+                "Finish Rally",
+                supported,
+                "R 2.3.5, 2.3.7, 3.3.1",
+                explanation,
+            )
+            .refused_as(Refusal::PayFirst);
         if !supported && Self::rally_payment_offered(offered) {
             finish.remedies.push(LIMITED_REMEDY.to_owned());
         }
