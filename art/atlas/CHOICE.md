@@ -24,7 +24,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 | `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |
 | `OtherOperation`: it goes with another Operation, and going back is still possible | UNAVAILABLE | the first remedy, "Go back and choose Garrison, Sweep or Assault" |
 | `Rules`: the rules refuse it here | UNAVAILABLE | "… is unavailable", from the label before its " · ", or the words below |
-| `NoGuerrilla`: the faction has no Guerrilla on the map | UNAVAILABLE | "No Guerrilla on the map" |
+| `NoGuerrilla`: a March, or Syndicate's Terror, of a faction with no Guerrilla on the map | UNAVAILABLE | "No Guerrilla on the map" |
 | `Chosen`: the side that Profit is on | CHOSEN | "Profit is on this side" |
 
 - **`EarlierStep`, more exactly:**

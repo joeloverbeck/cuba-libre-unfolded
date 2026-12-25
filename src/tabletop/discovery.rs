@@ -236,8 +236,8 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   retrospective);
 /// - a decision panel with no option rows (`choice::panel_rows`) never labels its
 ///   unpinned commit "Click an option …" (#545 retrospective);
-/// - every non-multiline option row and every commit button, offered or refused, fits on
-///   one line, the row without overlapping its status pill
+/// - every non-multiline option row, offered or refused, fits on one line without
+///   overlapping its status pill, and so does the commit button that pinning it shows
 ///   (`choice::check_panel_row_and_commit_fit`, #550 retrospective, #755);
 /// - sibling choices in the same space (or both panel choices) never share an identical
 ///   `(label, explanation)` pair (#550 retrospective);
@@ -1343,7 +1343,8 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
         wrong.join("\n")
     );
 
-    // The refused rows of choices this build plays that the walk must meet, by their buttons.
+    // The refused rows, of those `words_of_a_played_refusal` lists, that the walk must meet, by
+    // their buttons.
     let reads = |card: u8, action: &str, words: &str| {
         rows.keys().any(|(c, a, played, drawn)| {
             *c == card && a == action && *played && drawn.ends_with(&format!("{words:?}"))

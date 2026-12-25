@@ -3551,10 +3551,10 @@ pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     options.map(Choice::action).collect()
 }
 
-/// Checks that every non-multiline option row on `view`'s decision panel fits on one
-/// line inside its row (leaving clear margin before any status pill) and that every
-/// option's pinned commit button, offered or refused, fits on one line at `COMMIT_SIZE`
-/// (#550 retro, #755).
+/// Checks that every non-multiline option row on `view`'s decision panel, offered or
+/// refused, fits on one line inside its row (leaving clear margin before any status pill)
+/// and that the commit button that pinning it shows fits on one line at `COMMIT_SIZE`
+/// (#550 retro, #755). It measures neither for a row that wraps.
 #[cfg(test)]
 pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> {
     let mut violations = vec![];
