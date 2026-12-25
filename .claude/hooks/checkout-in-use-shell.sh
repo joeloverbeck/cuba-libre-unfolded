@@ -323,18 +323,20 @@ edits_only_allowed_paths() {
 
 # CHECKOUT SHARD_ONLY: the first simple command of this Bash call shaped like an edit that
 # reaches CHECKOUT. A cd adds its directory and keeps the earlier ones, since it may fail
-# or run apart.
+# or run apart; an absolute FILE of scripts/replace is the same file from each of them.
 first_edit() {
-  local checkout=$1 shard_only=$2 dirs=$cwd shape to line dir
+  local checkout=$1 shard_only=$2 dirs=$cwd edit_dirs shape to line dir
   local -a word operand
   while IFS= read -r line; do
     IFS=$'\x1f' read -ra word <<<"$line"
     shape=$(command_shape "${word[@]}")
     operand=("${word[@]}")
+    edit_dirs=$dirs
     # scripts/replace writes its FILE alone, whatever paths or expansions OLD and NEW hold.
     if [[ $shape == 'replace '* ]]; then
       operand=("${shape#replace }")
       shape=inplace
+      [[ ${operand[0]} != /* ]] || edit_dirs=$cwd
     elif [[ $shape == here ]]; then
       operand=()
     fi
@@ -349,8 +351,8 @@ first_edit() {
         ;;
       *)
         reaches "$checkout" "$dirs" "${operand[@]}" || continue
-        if [[ $shape == inplace && $dirs != *$'\n'* ]] &&
-          edits_only_allowed_paths "$checkout" "$dirs" "$shard_only" "${operand[@]}"; then
+        if [[ $shape == inplace && $edit_dirs != *$'\n'* ]] &&
+          edits_only_allowed_paths "$checkout" "$edit_dirs" "$shard_only" "${operand[@]}"; then
           continue
         fi
         printf '%s\n' "${word[*]//$'\x02'/}"
@@ -404,7 +406,7 @@ before() {
   done < <(busy)
   if [[ -n $reason ]]; then
     reason+=" A detached check or native shard run that finds its checkout changed at its next check ends without evidence."
-    reason+=" Wait for the run, or stop it first with \`scripts/heavy --stop\` from that checkout; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with CUBA_EDIT_DURING_RUN=1 assigned before it (docs/agents/parallel-work.md, \"Detached local checks\")."
+    reason+=" Wait for the run, or stop it first with \`scripts/heavy --stop\` from that checkout; a command that writes only outside the checkout, or puts a change back before the run's next check, may run with the override written in front of that edit itself, as in \`CUBA_EDIT_DURING_RUN=1 OLD=… NEW=… scripts/replace FILE COUNT\`; exported or in front of \`bash\`, it does not count (docs/agents/parallel-work.md, \"Detached local checks\")."
   fi
   [[ -z $stops ]] ||
     reason+="${reason:+ }$stops See docs/agents/parallel-work.md, \"Detached local checks\"."

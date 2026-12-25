@@ -197,7 +197,8 @@ before() {
     if ((rc == 0)) && jq -e --arg wt "$wt" '
       .hookSpecificOutput | select(.hookEventName == "PreToolUse" and .permissionDecision == "deny") |
       .permissionDecisionReason | contains("native-shards.cases.service reads \($wt), and") and
-        contains("docs/agents/parallel-work.md") and contains("CUBA_EDIT_DURING_RUN=1") and
+        contains("docs/agents/parallel-work.md") and
+        contains("`CUBA_EDIT_DURING_RUN=1 OLD=… NEW=… scripts/replace FILE COUNT`") and
         contains("`scripts/heavy --stop` from that checkout")' \
       <<<"$out" > /dev/null 2>&1; then
       pass=$((pass + 1))
@@ -250,6 +251,15 @@ before "scripts/breakage in an idle checkout, with a dynamic receipt" "$repo" ''
 before "an edit named on a quoted line" "$wt" '' $'printf %s \'x\ncargo fmt --all\''
 before "scripts/replace on an ignored file, with dynamic texts" "$wt" "$ignored" 'OLD="$old" NEW="$new" scripts/replace ignored/x 1 2>&1'
 before "scripts/replace on a file elsewhere" "$wt" 'printf x > "$tmp/other.md"' "OLD=a.txt NEW=b scripts/replace '$tmp/other.md' 1"
+before "scripts/replace on an absolute file elsewhere, after a cd" "$repo" 'printf x > "$tmp/other.md"' "cd '$wt' && OLD=a NEW=b scripts/replace '$tmp/other.md' 1"
+before "scripts/replace on an absolute ignored file, after a cd" "$repo" "$ignored" "cd '$wt' && OLD=a NEW=b scripts/replace '$wt/ignored/x' 1"
+before "scripts/replace on an absolute tracked file, after a cd" "$wt" '' "cd '$tmp' && OLD=a NEW=b scripts/replace '$wt/a.txt' 1" refused
+before "scripts/replace on a relative file, after a cd" "$wt" 'printf x > "$tmp/other.md"' "cd '$tmp' && OLD=a NEW=b scripts/replace other.md 1" refused
+before "scripts/replace on a dynamic absolute file, after a cd" "$repo" '' "cd '$wt' && OLD=a NEW=b scripts/replace \"$tmp/\$f\" 1" refused
+before "sed -i on an absolute file elsewhere, after a cd" "$wt" 'printf x > "$tmp/other.md"' "cd '$tmp' && sed -i s/a/b/ '$tmp/other.md'" refused
+before "the override exported" "$wt" '' 'export CUBA_EDIT_DURING_RUN=1; OLD=a NEW=b scripts/replace "$f" 1' refused
+before "the override before bash" "$wt" '' $'CUBA_EDIT_DURING_RUN=1 bash <<\'RUN\'\nOLD=a NEW=b scripts/replace "$f" 1\nRUN' refused
+before "the override in a here-document that bash reads" "$wt" '' $'bash <<\'RUN\'\nCUBA_EDIT_DURING_RUN=1 OLD=a NEW=b scripts/replace "$f" 1\nRUN'
 before "scripts/replace with the override in a function" "$wt" '' 'r(){ CUBA_EDIT_DURING_RUN=1 OLD="$1" NEW="$2" scripts/replace "$3" 1; }'
 before "scripts/replace without a file" "$wt" '' 'scripts/replace'
 before "scripts/replace read, not run" "$wt" '' 'sed -n 1,9p scripts/replace'
