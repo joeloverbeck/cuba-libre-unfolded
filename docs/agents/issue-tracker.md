@@ -52,6 +52,10 @@ jq -e --rawfile expected "$body_file" '.body == $expected' "$tmp_json"
 ## Operations
 
 - Create: `gh issue create --title "..." --body-file <file>`.
+- File a defect found outside the ticket without asking first, and tell the owner in your next report (the owner's decision of 2026-12-26; [#769](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/769) and [#775](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/775) had each waited for an answer):
+  - **When:** you have reproduced it in this repository's game or tools, and neither an open issue nor a closed one labelled `wontfix` covers it. A defect that comes back after its issue was closed as fixed gets a new issue that links the old one.
+  - **How:** create the issue in this repository, also for a cause in shared code, with `--label bug --label needs-triage`. One issue holds one cause: the steps that show the defect, its cause where you know it, and which cases you opened and which you only read in the code. Filing starts no work: the issue waits for triage.
+  - **Instead of an issue:** name a flaw too small for an issue in the pull request. Correct a defect within the ticket when the ticket's own fix reaches it. If that changes what the ticket promises, ask the owner first, as [#769](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/769#issuecomment-8094810727) did.
 - Read: `gh issue view <number> --json number,title,body,labels,milestone` (add `comments` only when checking recorded decisions; on multi-comment issues or PTY/host-executed runs, use the file-redirection pattern above to avoid ~10 KB inline truncation). Prefer `--json` over human-formatted `--comments` output.
 - List: `gh issue list --state open --json number,title,body,labels`.
 - Comment: `gh issue comment <number> --body-file <file>`. To correct one already posted, name it by the number after `issuecomment-` in its URL: `gh api -X PATCH repos/joeloverbeck/cuba-libre-unfolded/issues/comments/<comment-id> -F body=@<file> --silent`. Every session posts from the same account, so `--edit-last` can reach a comment that is not yours.

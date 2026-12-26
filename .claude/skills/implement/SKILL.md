@@ -81,7 +81,7 @@ Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-
 
 Also reread each list the change adds a case to: such a list can name none of the altered words (#560).
 
-**What the change claims.** Before that commit, list the sentences and function names it adds that hold "every", "only", "no" or a like word, with `base` as the branch the work starts from, `origin/main` or an integration branch:
+**What the change claims.** When the change edits Markdown, run `scripts/markdown-lines` first: splitting a line that the commit hook would refuse can change this list (#769). Before that commit, list the sentences and function names it adds that hold "every", "only", "no" or a like word, with `base` as the branch the work starts from, `origin/main` or an integration branch:
 
 ```bash
 scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
