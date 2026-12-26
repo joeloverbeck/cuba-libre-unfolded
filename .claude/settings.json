@@ -1,4 +1,5 @@
 {
+  "claudeMdExcludes": ["**/local/worktrees/**/CLAUDE.md"],
   "hooks": {
     "PreToolUse": [
       {
