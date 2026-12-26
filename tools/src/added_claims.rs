@@ -4,9 +4,9 @@
 //!
 //! It reads the working tree against the merge base of BASE and `HEAD`: Markdown, comments in
 //! Rust and WGSL and the names of their functions, and whole-line `#` comments in shell, TOML
-//! and YAML, and in a file without a suffix that opens with `#`. A FILE, such as a draft pull request body, is read whole, as Markdown. It skips
-//! fenced code and block comments. It goes by lines and parses no code, so Rust that a string
-//! quotes reads as Rust.
+//! and YAML, and in a file without a suffix that opens with `#`. A FILE, such as a draft pull
+//! request body, is read whole, as Markdown. It skips fenced code and block comments. It goes by
+//! lines and parses no code, so Rust that a string quotes reads as Rust.
 //!
 //! A sentence that already stood in one of the changed files is left out, also when it moved
 //! between them or its lines wrap elsewhere. So a list holds what the change says anew, and not
@@ -269,7 +269,9 @@ fn added(dir: &Path, base: &str, files: &[String]) -> Result<Vec<Sentence>> {
 }
 
 /// The entries of a list this command wrote, each with what its reader filled in, whose further
-/// lines are indented. Any other line may be an answer that would be lost, so it is an error.
+/// lines are indented. Another line may be an answer that would be lost, so it is an error. An
+/// entry that stands twice, and text added to the introduction's line, are not noticed: the later
+/// entry counts, and the text goes.
 fn entries(list: &str) -> Result<Vec<(Sentence, String)>> {
     let claim = |line: &str| {
         let (place, text) = line.strip_prefix("- ")?.split_once(" — ")?;
