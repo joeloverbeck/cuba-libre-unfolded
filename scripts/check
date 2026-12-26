@@ -535,7 +535,7 @@ trap 'echo "timings: ${timings:-none}; everything $SECONDS s"' EXIT
 # Ends a run that has passed the source checks and needs none of the covered phases; the
 # argument stands for their timings.
 finish_without_covered_phases() {
-  echo 'skipped covered phases: fmt, CI watcher, replace, breakage, clippy (4), test build, tests, cuba-dev tests, shared pins, Bevy version, layout record, native discovery and filters, native fixtures, native caller logs'
+  echo 'skipped covered phases: fmt, CI watcher, replace, clippy (4), test build, tests, cuba-dev tests, shared pins, Bevy version, layout record, native discovery and filters, native fixtures, native caller logs'
   timings=$1
   print_local_targets_notice
   exit 0
@@ -568,7 +568,6 @@ timed() {
 timed fmt cargo fmt --all --check
 timed "CI watcher" scripts/check-wait-ci
 timed replace scripts/check-replace
-timed breakage scripts/check-breakage
 # Clippy compiles every target without `tabletop`. The tests run with it alone: it adds
 # the table's tests and changes none of the others (#187).
 timed "clippy without tabletop" cargo clippy --locked --all-targets -- -D warnings

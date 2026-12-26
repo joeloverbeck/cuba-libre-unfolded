@@ -182,8 +182,7 @@ simple_commands() {
 # WORD...: the shape of one simple command, after its assignments and wrappers: "cd", "inplace"
 # for an in-place perl or sed, "replace" and each FILE, after unit separators, for
 # scripts/replace and replace-once, which edit those files alone,
-# "here" for scripts/breakage, which edits only the checkout it runs in, "stop" for a systemctl
-# with a word stop or kill, "edit" for another
+# "stop" for a systemctl with a word stop or kill, "edit" for another
 # command that may rewrite files (a perl program file, cargo fmt without --check, patch, or
 # git that may rewrite the working tree), or nothing. The opening `f(){`, `f() {` or `{` is
 # skipped, so the first command of a function on that line counts.
@@ -220,10 +219,6 @@ command_shape() {
         fi
       done
       [[ -z $files ]] || printf 'replace%s\n' "$files"
-      return
-      ;;
-    scripts/breakage | */scripts/breakage)
-      echo here
       return
       ;;
   esac
@@ -356,8 +351,6 @@ first_edit() {
       for file in "${operand[@]}"; do
         [[ $file == /* ]] || edit_dirs=$dirs
       done
-    elif [[ $shape == here ]]; then
-      operand=()
     fi
     case $shape in
       '' | stop) ;;

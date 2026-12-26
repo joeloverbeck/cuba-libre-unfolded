@@ -13,7 +13,7 @@ mod surface_diff;
 
 use anyhow::{Context, Result, bail};
 use std::path::Path;
-use unfolded_dev_tools::{bevy_version, planted_fault, shared_pins};
+use unfolded_dev_tools::{bevy_version, shared_pins};
 
 fn usage() -> String {
     format!(
@@ -25,7 +25,6 @@ fn usage() -> String {
        {}
        cuba-dev shared-pins MANIFEST ...
        cuba-dev bevy-version LOCKFILE
-       cuba-dev plant-fault [OPTION ...] -- COMMAND [ARG ...]
        cuba-dev -h | --help
 
 native-changes: for scripts/native --changed-since (docs/agents/native-tests.md, \"Evidence for exact review\"). Reads the repository paths that differ from REVISION and the runner's app and library listings, one name per line in each file. Prints affected regressions, including tests quoting an optional CHOICE, and what it cannot tell. Writes a TARGET<TAB>NAME line to NAMES_OUT for each listed one. Run from the checkout root.
@@ -42,9 +41,7 @@ show-panels: opens each position of LIST on a table of its own with the cuba-lib
 
 shared-pins: unfolded-tabletop's shared check (unfolded_dev_tools::shared_pins) that every MANIFEST pins that repository, its wgpu-hal patch included, at one full revision; scripts/check runs it on Cargo.toml and tools/Cargo.toml. Prints a summary, or a report naming each problem; pins that disagree are listed by revision, with the lines that declare them. Exits 0 when it passes, 1 when it refuses, 2 when a MANIFEST cannot be read or none is given.
 
-bevy-version: unfolded-tabletop's shared check (unfolded_dev_tools::bevy_version) that LOCKFILE holds one Bevy version and one wgpu version, with unfolded-tabletop's wgpu-hal patch; scripts/check runs it on Cargo.lock. Prints a summary, or a report naming each problem. Exits 0 when it passes, 1 when it refuses, 2 when LOCKFILE cannot be read.
-
-plant-fault: unfolded-tabletop's shared probe (unfolded_dev_tools::planted_fault), which plants a fault in source files, runs COMMAND and restores the files; scripts/breakage runs it and keeps this repository's own rules for it (docs/agents/parallel-work.md, \"Breakage checks\"). `cuba-dev plant-fault --help` gives its options, its refusals and its receipt. Exits 0 when COMMAND fails on the fault, 1 when it passes, 2 with no verdict, 130 when interrupted.",
+bevy-version: unfolded-tabletop's shared check (unfolded_dev_tools::bevy_version) that LOCKFILE holds one Bevy version and one wgpu version, with unfolded-tabletop's wgpu-hal patch; scripts/check runs it on Cargo.lock. Prints a summary, or a report naming each problem. Exits 0 when it passes, 1 when it refuses, 2 when LOCKFILE cannot be read.",
         surface_diff::USAGE_LINE,
         native_table_diff::USAGE_LINE,
         prune_verification::USAGE_LINE,
@@ -117,12 +114,6 @@ where
 }
 
 fn main() {
-    // The shared probe reads its own command line: an edit's text need not be UTF-8.
-    let mut raw = std::env::args_os().skip(1);
-    if raw.next().is_some_and(|command| command == "plant-fault") {
-        let args = std::iter::once("cuba-dev plant-fault".into()).chain(raw);
-        std::process::exit(planted_fault::run_from(args).into());
-    }
     match run_with(std::env::args().skip(1), &mut std::io::stdout()) {
         Ok(status) => std::process::exit(status.into()),
         Err(e) => {

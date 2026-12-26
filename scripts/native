@@ -56,8 +56,8 @@ revision=$(git rev-parse --verify HEAD)
 # in each summary. Prints nothing while a suite input differs from HEAD.
 among=(. ':(exclude)*.md' ':(exclude)docs' ':(exclude)LICENSE' ':(exclude).agents'
   ':(exclude).claude' ':(exclude).codex' ':(exclude).github' ':(exclude).githooks'
-  ':(exclude).mcp.json' ':(exclude)scripts/breakage' ':(exclude)scripts/check'
-  ':(exclude)scripts/check-breakage' ':(exclude)scripts/check-glossary'
+  ':(exclude).mcp.json' ':(exclude)scripts/check'
+  ':(exclude)scripts/check-glossary'
   ':(exclude)scripts/check-markdown-links' ':(exclude)scripts/check-native-fixtures'
   ':(exclude)scripts/check-replace' ':(exclude)scripts/check-rule-policies'
   ':(exclude)scripts/check-wait-ci' ':(exclude)scripts/detached-wait'

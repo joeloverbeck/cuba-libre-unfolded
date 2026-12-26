@@ -105,7 +105,7 @@ check_native_inputs() (
   # (#694). The scripts a runner, a test or game code refers to, the names beside an excluded
   # one, and any new script count.
   local name hashed_hash changed_hash
-  for name in breakage check-breakage check-glossary check-markdown-links check-replace \
+  for name in check-glossary check-markdown-links check-replace \
     check-rule-policies check-wait-ci markdown-lines markdown-lines-cases.sh \
     package-review-binaries rehearse-review replace rules-text smoke-play usage usage-cases.sh; do
     printf '# Initial script\n' > "$fixture/scripts/$name"
@@ -2170,7 +2170,7 @@ SH
     return 1
   fi
   for s in scripts/check-rule-policies scripts/check-markdown-links scripts/check-glossary scripts/check-replace \
-    scripts/check-breakage "${hook_suites[@]}"; do
+    "${hook_suites[@]}"; do
     mkdir -p -- "$(dirname -- "$fixture/$s")"
     printf '#!/usr/bin/env bash\necho "%s: ok"\n' "$s" > "$fixture/$s"
     chmod +x -- "$fixture/$s"
