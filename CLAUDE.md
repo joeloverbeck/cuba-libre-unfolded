@@ -1,7 +1,7 @@
-<!-- BEGIN PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-28.1 -->
+<!-- BEGIN PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-12-21.1 -->
 ## Repository constitution
 
-This repository adopts `docs/principles/principles-for-repos.md`, revision **2026-11-28.1**, and the modules below as binding. `CLAUDE.md` is the real root instruction file; `AGENTS.md` is its symlink.
+This repository adopts `docs/principles/principles-for-repos.md`, revision **2026-12-21.1**, and the modules below as binding. `CLAUDE.md` is the real root instruction file; `AGENTS.md` is its symlink.
 
 Adopted modules: `fidelity.md`, `agency-simulation.md`, `integration.md`.
 
@@ -24,6 +24,7 @@ An exact quotation of a current-revision rule in a brief naming that revision sa
 - Before interpreting meaning for a consequential decision: read `SEM-1`, `SEM-2`, `AUTH-3`.
 - Before a representation, specification or structured prerequisite constrains work: read `REP-1`, `REP-2`, `REP-3`.
 - Before adding or changing a capability or repository boundary: read `BOUND-1`, `BOUND-2`, `BOUND-3`, `BOUND-4`.
+- Before adding or substantially revising logic in maintained tools, scripts or tests: read `BOUND-3`.
 - Before dividing or mounting private content: read `BOUND-5`.
 - Before composing or designing skills or semantic capabilities, or coordinating work across repositories: read `AGENT-1`, `AGENT-2`.
 - Before a handoff, human wait or unattended continuation: read `AGENT-3`, `AGENT-4`, `WORK-3`, `WORK-5`, `OPS-4`, `OPS-7`.
@@ -42,7 +43,7 @@ Human intent → constrained proposal → checks → inspectable consequences �
 Stop discretionary expansion and read the controlling rules when inputs, oracles, lifecycle evidence or no-match outcomes are missing; an essential consumer handoff remains untested; claims outrun evidence or burden exceeds appetite; presentation, scores, replay or compliance substitute for a different claim, hide failed requirements or obscure causal credit; capability, boundary, fan-out, non-convergence or terminal-decision limits arise; or authority conflicts or a human request would transfer technical investigation to the human. Use the routes above and applicable modules.
 
 If required text cannot be located or read, substantive work is unauthorized. Preserve potentially applicable safeguards while investigating. `AGENT-5` reserves only the human remainder; ordinary implementation uncertainty permits governed investigation and reversible work.
-<!-- END PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-28.1 -->
+<!-- END PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-12-21.1 -->
 
 ## Cuba Libre Unfolded
 
@@ -56,7 +57,7 @@ Read `README.md` and `docs/foundation/01-mission-and-scope.md` before project wo
 - Driving the development seat, looking up its component or choice ids, or reading native evidence: `docs/agents/seat.md` (search by section, component id, or choice id). Writing or running a native regression: `docs/agents/native-tests.md`; looking one up: `docs/agents/native-catalogue.md`.
 - Documenting a change: README stays the clean-clone front door, with no per-feature behaviour. Each fact has one home: operating the build in `docs/playing.md`, visuals in the selected design's `art/atlas/` spec, seat ids in `docs/agents/seat.md`, save mechanics in `docs/agents/saves.md`, rule interpretations in `docs/local-rule-policies.md`.
 
-All project-owned executable code is Rust; bash, such as `scripts/check`, and GPU code are allowed (foundation 3). The initial tactical application is an isolated integration candidate; read README for its supported paths, checks, external inputs and recovery. Bind build and launch claims to executed evidence. GitHub Issues and PRs in `joeloverbeck/cuba-libre-unfolded` own active work after founding; local docs are not a ticket queue. All specs and tickets must cite the applicable principles and foundations and preserve their constraints.
+Project-owned executable code is Rust first: use bash only where Rust cannot do the job at least as well, so a tie goes to Rust. GPU code is allowed, and other languages are not (foundation 3, "Rust before bash"). The initial tactical application is an isolated integration candidate; read README for its supported paths, checks, external inputs and recovery. Bind build and launch claims to executed evidence. GitHub Issues and PRs in `joeloverbeck/cuba-libre-unfolded` own active work after founding; local docs are not a ticket queue. All specs and tickets must cite the applicable principles and foundations and preserve their constraints.
 
 The Pictures resource collection is external reference material. Do not commit it, execute its Workshop scripts, or treat its art as current rules authority. Original editable art belongs in `art/`; credentials, saves, imports and temporary probes stay out of Git. Source-only checks do not establish native play, agent competence, or owner acceptance.
 

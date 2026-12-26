@@ -2,6 +2,14 @@
 
 This foundation specializes `EVID-6`, `BOUND`, `INT`, `AGENT-1`, and `OPS-7`. All project-owned executable code is Rust, including tools, prototypes, asset preparation and test harnesses. Data/configuration files are not executable application code. The owner clarified on 2026-11-16 that this rule was not about bash or GPU code: it forbids other languages, such as TypeScript and Python. The bash `scripts/check` therefore runs the repository's checks. Existing external editors remain external tools. No alternative-language game, asset generator, or test oracle is introduced as a shortcut.
 
+## Rust before bash
+
+On 2026-12-26 the owner set the order between the two: "Rust first, and only use Bash when Rust can't do it at least as well." For `BOUND-3`, Rust with `cargo test` is therefore the usual language and test tool here, although much of the existing tooling is bash.
+
+- **Rust:** whatever decides what a file, a reply or a run's result means, with the fixtures and assertions that test it. An `awk`, `jq` or `perl` expression inside a script counts. Development commands go in `cuba-dev` ([ADR 0005](../adr/0005-development-commands-live-in-their-own-crate.md)), which a script can call.
+- **Bash:** starting programs in order and passing on their status, and a hook that must answer before anything is built (`.claude/hooks`, `.githooks`). Where bash decides more than that, the issue or pull request says why Rust would do it less well.
+- **Existing scripts** stay as they are until their logic is substantially revised. A small edit does not call for rewriting the rest, and this section opens no conversion work.
+
 ## Before every feature
 
 Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong`, `netrunner-unfolded` and `poker-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features). It fetches every sibling, caps public matches, and routes each private sibling's output only to `local/handoffs/`. As a tripwire, it also warns about an unlisted checkout beside this one whose committed Cargo manifests name `unfolded-tabletop` other than in a one-line inline `wgpu-hal` entry (the form `unfolded_dev_tools::shared_pins` requires), and does not search it. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
