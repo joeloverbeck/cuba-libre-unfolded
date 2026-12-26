@@ -40,7 +40,7 @@ List each reviewer's job, model and effort for that pass and quote the owner's e
 
 Record the delivery destination in the activation comment. For grouped delivery, read the integration branch from the parent issue's activation or resumption record and confirm its current tip before creating the ticket worktree. For an authorized standalone delivery, name `main`. If its parent spec plans a grouped delivery, name in the batch the sibling tickets that assume it, and record on the parent which of them still have a grouped delivery to verify after this standalone one. For work authorized only for local handoff, record that handoff and who decides the delivery destination.
 
-Before a worktree's first heavy command, choose its [Cargo target](../../../docs/agents/parallel-work.md#builds) and prepare the warm target if one is available. A ticket without native work needs this too: its [native classification](#candidate-verification) builds the native tests (#724: over 8 minutes from an empty target), unless the change is to Markdown alone.
+Before a worktree's first heavy command, choose its [Cargo target](../../../docs/agents/parallel-work.md#builds) and prepare the warm target if one is available. A ticket without native work needs this too: unless it changes Markdown alone, its [native classification](#candidate-verification) builds the native tests (#724: over 8 minutes from an empty target).
 
 ## Implementation
 
@@ -90,7 +90,7 @@ scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
 
 After each `Settled by:` in that file, name the search or the line of code that settles the sentence, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test.
 
-The step is done when the command, run again on the text you commit, exits 0. Do the step once more on the final pull request text, before you publish it, with that file as a last argument. The list then also holds what later commits added. An answer stays while its sentence does, so check again each answer that a later commit touched. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
+The step is done when the command, run again on the text you commit, exits 0. Do the step once more on the final pull request text, before you publish it, with that file as a last argument. The list then also holds what later commits added. An answer stays while its sentence does, so check again each answer that a later commit touched. If that changes a committed sentence, the new commit is reviewed as code-review's "Fixes" says. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
 
 **Deferred issues the change wakes.** Before that commit, print the condition of every deferred issue and read each one, since most name a situation and not a file:
 
@@ -113,7 +113,7 @@ scripts/detached --wait "$check_run" &&
   scripts/detached scripts/native --changed-since "$base" --list
 ```
 
-When the change is to Markdown alone, get the same verdict without building the native tests (#771: 12 seconds from an empty target, where the command above took almost six minutes):
+When the change is to Markdown alone, get the same verdict without building the native tests (on #771's change, from an empty target: 19 seconds, where the command above took almost six minutes):
 
 ```bash
 test -z "$(git diff --name-only --no-renames "$base" -- ':(exclude)*.md')" &&
