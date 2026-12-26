@@ -769,22 +769,54 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
 }
 
-/// Active Attack, March or Directorio Terror, Event execution, card 18+, and card 17
-/// decisions after 26July's opening use rows without section headings. Directorio's
-/// Kidnap handoff keeps the menu sections until it starts an action.
-/// During Assault the rows follow the map line and the record of paid spaces (#169).
+/// Whether card 17's rows stand close together. The menu's headings stand there only while no
+/// faction executes, and 26July chooses its opening action or Directorio its own in the
+/// handoff. The faction that decides does not tell: while a request for Resources waits, it is
+/// the giver and not the one that executes (#775). During Assault the rows follow the map line
+/// and the record of paid spaces (#169).
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
-        && (view.cash_ask.is_some()
-            || view.attack.is_some()
-            || view.march.is_some()
-            || view.directorio_terror.is_some()
-            || view.train.is_some()
-            || view.garrison.is_some()
-            || view.sweep.is_some()
-            || (!view.eligibility.directorio_handoff()
-                && (view.owner != Faction::M26
-                    || view.event.as_ref().is_some_and(EventProgress::pending))))
+        && (view.executing.is_some()
+            || (!view.eligibility.directorio_handoff() && view.owner != Faction::M26))
+}
+
+/// Whether the panel's rows stand close together with no headings, instead of under the action
+/// menu's Event and Operations.
+fn compact_rows(view: &Observation) -> bool {
+    view.current_card == 18
+        || view.manifesto.is_some()
+        || view.the_twelve.is_some()
+        || view.fangio_shaded.is_some()
+        || view.fangio.is_some()
+        || (view.current_card == 22 && view.paid_rally.is_some())
+        || (view.current_card == 17 && shown_rally(view).is_some())
+        || view.event.as_ref().is_some_and(EventProgress::pending)
+        || card_17_compact_rows(view)
+}
+
+/// The headings that the panel draws among its rows, each with its part's name, its top
+/// (frame units) and its words.
+pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
+    if compact_rows(view) {
+        return vec![];
+    }
+    fig::SECTIONS
+        .into_iter()
+        .map(|(name, top, words)| {
+            let words = match name {
+                "section:event" => format!(
+                    "{words} · CARD {}, {}",
+                    view.current_card,
+                    view.cards.current.title.to_uppercase(),
+                ),
+                "section:operations" if view.eligibility.directorio_handoff() => {
+                    "OPERATIONS".into()
+                }
+                _ => words.into(),
+            };
+            (name, top, words)
+        })
+        .collect()
 }
 
 /// Whether hovering or focusing a panel option reads [`briefing::content`]
@@ -824,16 +856,7 @@ pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
-    let tops = if view.current_card == 18
-        || view.manifesto.is_some()
-        || view.the_twelve.is_some()
-        || view.fangio_shaded.is_some()
-        || view.fangio.is_some()
-        || (view.current_card == 22 && view.paid_rally.is_some())
-        || (view.current_card == 17 && shown_rally(view).is_some())
-        || view.event.as_ref().is_some_and(EventProgress::pending)
-        || card_17_compact_rows(view)
-    {
+    let tops = if compact_rows(view) {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
         let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
         std::array::from_fn(|i| first + i as f32 * within_section_pitch)
@@ -3784,8 +3807,6 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     let directorio = view.eligibility.directorio_handoff();
-    let event_pending = view.event.as_ref().is_some_and(EventProgress::pending);
-    let card_18 = view.current_card == 18;
     let executor = view.cash_ask.or(view.executing).unwrap_or(view.owner);
     let emblem_faction = if view.manifesto.is_some() && view.paid_rally.is_none() {
         view.owner
@@ -3878,26 +3899,7 @@ pub(super) fn panel(
         Some(rs(fig::SUBTITLE_LINE) * s),
     );
     part(commands, subtitle, "choice-subtitle");
-    for (name, top, words) in fig::SECTIONS.into_iter().filter(|_| {
-        !event_pending
-            && !card_18
-            && !card_17_compact_rows(view)
-            && !(view.current_card == 22 && view.paid_rally.is_some())
-            && !(view.current_card == 17 && shown_rally(view).is_some())
-            && view.manifesto.is_none()
-            && view.the_twelve.is_none()
-            && view.fangio_shaded.is_none()
-            && view.fangio.is_none()
-    }) {
-        let words = match name {
-            "section:event" => format!(
-                "{words} · CARD {}, {}",
-                view.current_card,
-                view.cards.current.title.to_uppercase(),
-            ),
-            "section:operations" if directorio => "OPERATIONS".into(),
-            _ => words.into(),
-        };
+    for (name, top, words) in sections(view) {
         let label = text(
             commands,
             art,
