@@ -380,6 +380,7 @@ run_hook_suites() (
     .claude/skills/to-tickets/scripts/check-source-links-cases.sh
     .claude/skills/code-review/scripts/launch-review-cases.sh
     scripts/markdown-lines-cases.sh
+    scripts/find-words-cases.sh
     scripts/usage-cases.sh
   )
   local -a pids=()
