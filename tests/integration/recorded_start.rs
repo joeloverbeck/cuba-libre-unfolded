@@ -176,8 +176,8 @@ fn holder(faction: &str, kind: &str, state: &str, cash: u8) -> Value {
     json!({"faction": faction, "kind": kind, "state": state, "cash": cash})
 }
 
-/// Each start breaks one rule on inventory, stacking or Cash. The refusal comes before
-/// replay, says what is wrong and where, and leaves the save and its `.previous` alone.
+/// Each start breaks a rule on the pieces, stacking, Cash, the tracks, the markers or the
+/// cards, or is one this build cannot play. The refusal comes before replay, says what is wrong and where, and leaves the save and its `.previous` alone.
 #[test]
 fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched() {
     let dir = tempfile::tempdir().unwrap();
@@ -189,7 +189,7 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
     let previous = fs::read(previous_path(&path)).unwrap();
 
     type Edit = fn(&mut Value);
-    let cases: [(&str, Edit); 29] = [
+    let cases: [(&str, Edit); 30] = [
         // R 1.4.1 and the chart: 15 Troops. Havana's 6, Camagüey City's 1 and 11 here.
         (
             "18 Government Troops are on the map, and the game has 15 (R 1.4.1).",
@@ -228,12 +228,20 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
         ),
         // And Casinos whether open or closed.
         (
-            "Havana holds 3 Casinos, and a City or Province holds at most 2 of each (R 1.4.2).",
+            "Las Villas holds 3 Casinos, and a City or Province holds at most 2 of each (R 1.4.2).",
             |start| {
-                start["spaces"][HAVANA]["pieces"] = json!([
+                start["spaces"][LAS_VILLAS]["pieces"] = json!([
                     pieces("Syndicate", "Casino", "Open", 2),
                     pieces("Syndicate", "Casino", "Closed", 1),
                 ]);
+            },
+        ),
+        // The Sinatra Event is the one exception, for a third Casino in Havana.
+        (
+            "Havana holds 3 Casinos, which only the Sinatra Event allows (R 1.4.2), and this build does not play from there yet.",
+            |start| {
+                start["spaces"][HAVANA]["pieces"] =
+                    json!([pieces("Syndicate", "Casino", "Open", 3)]);
             },
         ),
         (
@@ -374,12 +382,12 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
         ),
         // Every fault is named at once, so that one correction can mend them all.
         (
-            "Havana holds 3 Casinos, and a City or Province holds at most 2 of each (R 1.4.2). \
+            "Havana holds 4 Casinos, and a City or Province holds at most 2 of each (R 1.4.2). \
              5 Cash markers are on the map, and the game has 4 (R 4.5.2).",
             |start| {
                 start["spaces"][HAVANA]["pieces"] = json!([
                     pieces("Government", "Troops", "Ordinary", 1),
-                    pieces("Syndicate", "Casino", "Open", 3),
+                    pieces("Syndicate", "Casino", "Open", 4),
                 ]);
                 start["spaces"][HAVANA]["cash"] =
                     json!([holder("Government", "Troops", "Ordinary", 3)]);
@@ -584,4 +592,192 @@ fn texts_name_the_faction_that_follows_26july_from_this_start() {
             "{text}"
         );
     }
+}
+
+/// The choice `action` as `played` offers it now.
+fn offered<'a>(played: &'a Match, action: &str) -> &'a Choice {
+    let mut choices = played.now().choices.iter();
+    let found = choices.find(|choice| choice.action() == action);
+    found.unwrap_or_else(|| panic!("{action} is not listed"))
+}
+
+/// 26July's Guerrillas in Santiago beside one Police cube, each group's Cash markers held by
+/// one Guerrilla of it.
+fn santiago_holding(groups: &[(State, u8, u8)]) -> Start {
+    let mut start = Start::prepared(5);
+    start.resources[1] = 3;
+    let santiago = &mut start.spaces[SANTIAGO];
+    santiago.pieces.clear();
+    let police = group(Faction::Government, Kind::Police, State::Ordinary, 1);
+    santiago.pieces.push(police);
+    for &(state, count, cash) in groups {
+        let guerrillas = group(Faction::M26, Kind::Guerrilla, state, count);
+        santiago.pieces.push(guerrillas);
+        if cash > 0 {
+            santiago.cash.push(CashHolder {
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state,
+                cash,
+            });
+        }
+    }
+    start
+}
+
+/// A Terror marker says nothing about this Operation: a space that has one from an earlier card
+/// can be selected and takes another (R 3.1, 3.3.4), and Kidnap still owes the Terror of the
+/// space it takes place in (R 4.3.3).
+#[test]
+fn terror_counts_the_spaces_of_this_operation_and_not_the_markers_on_the_map() {
+    let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
+    let oriente = start.spaces.iter().position(|s| s.id == "oriente").unwrap();
+    start.spaces[SANTIAGO].terror = 1;
+    start.spaces[oriente].terror = 1;
+    let mut terror = played(&start, &["terror", "kidnap", "kidnap:roll"]);
+    assert!(!offered(&terror, "end-terror").supported);
+    terror.play(&["terror:santiago", "terror:oriente"]);
+    let markers = |at: usize| terror.now().spaces[at].terror;
+    assert_eq!((markers(SANTIAGO), markers(oriente)), (2, 2));
+    assert!(!offered(&terror, "terror:santiago").supported);
+    terror.play(&["end-terror"]);
+}
+
+/// Nor does a marker pay for Kidnap: without an Underground Guerrilla in Santiago its Terror
+/// cannot follow (R 3.3.4, 4.3.3).
+#[test]
+fn a_marker_from_an_earlier_card_does_not_open_kidnap() {
+    let mut start = santiago_holding(&[(State::Active, 2, 0)]);
+    start.spaces[SANTIAGO].terror = 1;
+    let terror = played(&start, &["terror"]);
+    assert!(!offered(&terror, "kidnap").supported);
+}
+
+/// "Do not place a Terror/Sabotage marker if all are already on the map" (R 3.3.4): the
+/// Guerrilla still turns and Santiago still shifts one level, and nothing says that a marker
+/// was placed.
+#[test]
+fn terror_places_the_last_marker_and_then_none() {
+    let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
+    let oriente = start.spaces.iter().position(|s| s.id == "oriente").unwrap();
+    start.spaces[HAVANA].terror = 19;
+    let mut terror = played(&start, &["terror"]);
+    assert!(
+        offered(&terror, "terror:oriente")
+            .explanation
+            .contains("place a Terror marker")
+    );
+    terror.play(&["terror:oriente"]);
+    let without = offered(&terror, "terror:santiago").explanation.clone();
+    assert!(!without.contains("place a Terror marker"), "{without}");
+    terror.play(&["terror:santiago"]);
+    let now = terror.now();
+    let (santiago, oriente) = (&now.spaces[SANTIAGO], &now.spaces[oriente]);
+    assert_eq!((oriente.terror, santiago.terror), (1, 0));
+    // Santiago opens Neutral.
+    assert_eq!(santiago.support, -1);
+    assert_eq!(now.marker_supply.available, 0);
+    let done = |at: usize, space| now.resolved[at].done(space).text;
+    assert!(done(0, oriente).contains("Terror marker placed"));
+    assert!(!done(1, santiago).contains("marker placed"));
+}
+
+/// Attack Activates all of 26July's Guerrillas there (R 3.3.3), and Ambush one of them
+/// (R 4.3.1). Cash stays with its Guerrilla (R 4.5.2), and one without Cash turns first.
+#[test]
+fn guerrillas_that_attack_keep_their_cash() {
+    let start = santiago_holding(&[(State::Underground, 3, 1)]);
+    let held = |played: &Match| {
+        let cash = played.now().spaces[SANTIAGO].cash.iter();
+        cash.map(|held| (held.state, held.cash)).collect::<Vec<_>>()
+    };
+    let attack = played(&start, &["attack", "attack:santiago", "attack:roll"]);
+    assert_eq!(held(&attack), [(State::Active, 1)]);
+    let ambush = played(&start, &["attack", "attack:santiago", "attack:ambush"]);
+    assert_eq!(held(&ambush), [(State::Underground, 1)]);
+}
+
+/// What this build cannot yet do with Cash is refused where it is offered, with that reason,
+/// and leaves the faction another way on (#785, story 54). Assault would seize the Cash and
+/// March would carry it (R 4.5.2), and Kidnap would take Government's marker instead of
+/// rolling (R 4.3.3, Cash Ransom).
+#[test]
+fn an_action_that_cash_blocks_is_refused_with_that_reason() {
+    let refused = |played: &Match, action: &str| {
+        let choice = offered(played, action);
+        assert!(!choice.supported, "{action}");
+        assert!(
+            choice.explanation.contains("Cash") && choice.explanation.contains("4.5.2"),
+            "{action}: {}",
+            choice.explanation
+        );
+    };
+
+    let mut start = santiago_holding(&[(State::Active, 1, 1)]);
+    start.eligible = [true, false, false, true];
+    let mut assault = played(&start, &["government:assault"]);
+    refused(&assault, "assault:santiago:26july");
+    assault.play(&["back-to-choice", "government:pass"]);
+
+    let start = santiago_holding(&[(State::Underground, 1, 1)]);
+    let to_the_sierra = [
+        "march",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0",
+    ];
+    let mut march = played(&start, &to_the_sierra);
+    refused(&march, "march:resolve-plan");
+    march.play(&["back-to-choice", "pass"]);
+
+    let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
+    start.spaces[SANTIAGO].cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    let mut kidnap = played(&start, &["terror"]);
+    refused(&kidnap, "kidnap");
+    kidnap.play(&["terror:santiago", "end-terror"]);
+}
+
+/// A Guerrilla holding Cash may be removed at any time in its faction's Operation (R 1.4.1),
+/// March included, and its Cash goes where the removal says (R 4.5.2).
+#[test]
+fn a_cash_holder_can_be_removed_during_march() {
+    let start = santiago_holding(&[(State::Underground, 2, 1)]);
+    let mut march = played(&start, &["march", "remove"]);
+    march.play(&["remove:santiago:underground:1:holder:1:cash:26july:underground"]);
+    let santiago = &march.now().spaces[SANTIAGO];
+    let left = group(Faction::M26, Kind::Guerrilla, State::Underground, 1);
+    assert!(santiago.pieces.contains(&left), "{:?}", santiago.pieces);
+    assert_eq!(santiago.cash.len(), 1);
+}
+
+/// Aid is part of the position (R 1.8).
+#[test]
+fn aid_starts_where_the_start_records_it() {
+    let mut start = rare();
+    start.aid = 31;
+    assert_eq!(played(&start, &[]).now().aid, 31);
+    start.aid = 50;
+    assert_eq!(
+        start.game().err().unwrap(),
+        "Aid is at 50, and it is at most 49 (R 1.8)."
+    );
+}
+
+/// A deck need not hold every card: the short game sets 8 Events aside (R 2.1). What the deck
+/// tag says of Propaganda is then counted from the deck, and how soon the next one comes is not
+/// worked out from the piles of a whole deck.
+#[test]
+fn an_incomplete_deck_makes_no_claim_from_a_whole_one() {
+    // One Propaganda card, 50, is played, and one, 52, is among the deck's ten.
+    let start = played(&rare(), &[]);
+    let deck = &start.now().deck;
+    assert_eq!(deck.propaganda_left, 1);
+    assert_eq!(deck.words.propaganda_left, "1 of 4");
+    assert_eq!(deck.next_propaganda, None);
+    assert_eq!(deck.words.next_propaganda, "not known");
 }

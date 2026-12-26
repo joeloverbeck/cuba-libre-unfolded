@@ -1,7 +1,7 @@
 //! Briefings for 26July's options as 1st Eligible on card 17, as the selected AC-B
 //! briefing tag shows them (`art/atlas/CHOICE.md`). Each says, in general terms, what
 //! the option does in eligible spaces and why a faction takes it, its cost against
-//! current Resources, what Directorio may do next, and the rules. They state facts
+//! current Resources, what the next Eligible faction may do, and the rules. They state facts
 //! and never recommend a move (#58 story 7).
 //!
 //! The owner narrowed the briefings for #69 (#58, issuecomment-6940684089): they name
@@ -269,14 +269,15 @@ fn either(options: &[String]) -> String {
 const NEXT_RULE: &str = "R 2.3.4";
 
 /// What follows 26July on card 17 where it is Eligible alone.
-const NOBODY_FOLLOWS: &str = "No Eligible faction follows, so card 17 ends (R 2.3.7).";
+const CARD_ENDS_AFTER_26JULY: &str = "No Eligible faction follows, so card 17 ends (R 2.3.7).";
 
 /// What the faction that follows 26July on card 17 may do, `offer` naming it, or that
 /// nobody follows (R 2.3.2, 2.3.7).
 fn next_on_card_17(view: &Observation, offer: impl FnOnce(&str) -> String) -> String {
-    view.eligibility
-        .second
-        .map_or_else(|| NOBODY_FOLLOWS.to_owned(), |second| offer(second.name()))
+    view.eligibility.second.map_or_else(
+        || CARD_ENDS_AFTER_26JULY.to_owned(),
+        |second| offer(second.name()),
+    )
 }
 
 /// What the 2nd Eligible faction may do once 26July's action is recorded (R 2.3.4).
@@ -324,7 +325,7 @@ fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
             either(&next.options)
         ));
     } else if view.eligibility.second.is_none() {
-        notes.push(NOBODY_FOLLOWS.to_owned());
+        notes.push(CARD_ENDS_AFTER_26JULY.to_owned());
     }
     notes.push(format!("Rules: {rule}, {NEXT_RULE}."));
     let rules = notes.join(" ");

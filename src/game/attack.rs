@@ -382,20 +382,18 @@ impl Game {
                 let strength = total(&space.pieces, faction, Kind::Guerrilla);
                 let underground = space
                     .pieces
-                    .iter_mut()
-                    .find(|g| g.piece() == (faction, Kind::Guerrilla, State::Underground));
-                if let Some(group) = underground {
-                    let activated = if face.is_some() { group.count } else { 1 };
-                    group.count -= activated;
-                    rally::adjust(
-                        &mut space.pieces,
-                        faction,
-                        Kind::Guerrilla,
-                        State::Active,
-                        i16::from(activated),
-                    )?;
+                    .iter()
+                    .find(|g| g.piece() == (faction, Kind::Guerrilla, State::Underground))
+                    .map_or(0, |group| group.count);
+                // Attack Activates every Guerrilla there (R 3.3.3) and Ambush one (R 4.3.1).
+                let activated = if face.is_some() {
+                    underground
+                } else {
+                    underground.min(1)
+                };
+                for _ in 0..activated {
+                    space.activate_one(faction)?;
                 }
-                space.pieces.retain(|p| p.count > 0);
                 let remaining = if face.is_none_or(|die| die <= strength) {
                     site.targets()
                         .iter()

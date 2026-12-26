@@ -221,7 +221,7 @@ The position and deck that a match began from, written in its save as the table 
 _Avoid_: Snapshot, checkpoint, scenario
 
 **Played route**:
-A sequence of decisions submitted through the rules from a seeded opening position, by which a test reaches a position through legal play. A rule fixture differs: it edits a position in memory for a case no played route sets up.
+A sequence of decisions submitted through the rules from the app's opening position or a recorded start, by which a test reaches a position through legal play. A rule fixture differs: it edits a position in memory for a case no played route sets up.
 _Avoid_: Script, golden path
 
 **Layout**:

@@ -4,10 +4,12 @@
 //! for an Operation, Event or question in progress, so a save cannot claim to start inside
 //! one: play reaches those by decisions. What follows from the rest is not recorded either,
 //! such as the Available Forces, which are the chart's pieces less those on the map.
-use super::{cash::cash_breaches, results::pieces, *};
-
-/// The game's cards: 48 Events and 4 Propaganda cards.
-const CARDS: u8 = 52;
+use super::{
+    cards::DECK_CARDS,
+    cash::cash_breaches,
+    results::{piece_name, pieces},
+    *,
+};
 
 /// The prepared position's Resources, indexed like `Faction::ALL`.
 const PREPARED_RESOURCES: [u8; 4] = [6, 0, 5, 15];
@@ -28,6 +30,8 @@ pub struct Start {
     /// Indexed like `Faction::ALL`.
     pub resources: [u8; 4],
     pub alliance: UsAlliance,
+    /// On the track from 0 to 49 (R 1.8).
+    pub aid: u8,
     /// The map's 13 spaces, in the map's order, as each stands.
     pub spaces: Vec<Space>,
 }
@@ -193,12 +197,13 @@ impl Start {
             eligible: [true; 4],
             resources: PREPARED_RESOURCES,
             alliance: UsAlliance::Firm,
+            aid: 15,
             spaces,
         }
     }
 
-    /// The game at this start, at revision 0, or what the rules do not allow in it, every
-    /// fault in one text.
+    /// The game at this start, at revision 0, or a text of what the rules do not allow in it
+    /// (`breaches`).
     pub fn game(&self) -> Result<Game, String> {
         let breaches = self.breaches();
         if !breaches.is_empty() {
@@ -253,23 +258,31 @@ impl Start {
             fangio: None,
             terror_resolved: Vec::new(),
             alliance: self.alliance,
+            aid: self.aid,
             available,
         })
     }
 
     /// What the rules do not allow in this start, each as a sentence, and what this build
-    /// cannot play yet. A wrong map is named alone, since the others name its spaces.
+    /// cannot play yet. The first wrong space of a map is named alone, since the other faults name
+    /// the map's spaces.
     fn breaches(&self) -> Vec<String> {
         if let Some(breach) = self.map_breach() {
             return vec![breach];
         }
         let mut breaches: Vec<String> = self.spaces.iter().flat_map(group_breaches).collect();
-        breaches.extend(self.inventory_breaches());
+        breaches.extend(self.chart_breaches());
         breaches.extend(self.spaces.iter().filter_map(stacking_breach));
         breaches.extend(cash_breaches(&self.spaces));
         breaches.extend(self.spaces.iter().flat_map(mark_breaches));
         breaches.extend(self.marker_breach());
         breaches.extend(self.resource_breaches());
+        if self.aid > RESOURCE_CAP {
+            breaches.push(format!(
+                "Aid is at {}, and it is at most {RESOURCE_CAP} (R 1.8).",
+                self.aid
+            ));
+        }
         breaches.extend(self.card_breaches());
         if !self.eligible.contains(&true) {
             breaches
@@ -331,19 +344,20 @@ impl Start {
             })
     }
 
-    /// Every card is one of the game's, and lies in one place.
+    /// Every card listed is one of the game's, and is listed once. Cards may be missing: the
+    /// short game sets some aside (R 2.1).
     fn card_breaches(&self) -> Vec<String> {
         let mut cards: Vec<u8> = self.played.clone();
         cards.push(self.current_card);
         cards.extend(&self.draw_deck);
         cards.sort_unstable();
-        let unknown = |card: u8| !(1..=CARDS).contains(&card);
+        let unknown = |card: u8| !(1..=DECK_CARDS).contains(&card);
         let mut breaches = vec![];
         for alike in cards.chunk_by(|a, b| a == b) {
             let card = alike[0];
             if unknown(card) {
                 breaches.push(format!(
-                    "Card {card} is not one of the game's {CARDS} cards."
+                    "Card {card} is not one of the game's {DECK_CARDS} cards."
                 ));
             } else if alike.len() > 1 {
                 let times = match alike.len() {
@@ -359,7 +373,7 @@ impl Start {
     }
 
     /// More pieces on the map than the Available Forces chart holds (R 1.4.1).
-    fn inventory_breaches(&self) -> Vec<String> {
+    fn chart_breaches(&self) -> Vec<String> {
         let mut on_map: Vec<(Faction, Kind, u32)> = vec![];
         for group in self.spaces.iter().flat_map(|space| &space.pieces) {
             let count = u32::from(group.count);
@@ -394,11 +408,7 @@ impl Start {
 /// up: a Guerrilla is Underground or Active and a Casino open or closed (R 1.4.3, 1.4.4).
 fn group_breaches(space: &Space) -> Vec<String> {
     let name = &space.name;
-    // "Active Directorio Guerrillas": the group's words without a count.
-    let words = |group: &Group, state| {
-        let words = pieces(group.faction, group.kind, state, 0);
-        words.trim_start_matches("0 ").to_owned()
-    };
+    let words = |group: &Group, state| piece_name(group.faction, group.kind, state, false);
     let mut breaches = vec![];
     for (at, group) in space.pieces.iter().enumerate() {
         let fits = match group.kind {
@@ -459,7 +469,8 @@ fn mark_breaches(space: &Space) -> Vec<String> {
 }
 
 /// More than 2 Bases or 2 Casinos in a City or Province, or any in an economic center
-/// (R 1.4.2). The Bases of Government, 26July and Directorio count together.
+/// (R 1.4.2). The Bases of Government, 26July and Directorio count together. The Sinatra
+/// Event may put a third Casino in Havana, which this build does not play.
 fn stacking_breach(space: &Space) -> Option<String> {
     let of = |kind| -> u32 {
         let groups = space.pieces.iter().filter(|group| group.kind == kind);
@@ -471,6 +482,9 @@ fn stacking_breach(space: &Space) -> Option<String> {
         return (bases + casinos > 0).then(|| {
             format!("{name} holds a Base or Casino, and an economic center holds none (R 1.4.2).")
         });
+    }
+    if space.id == "havana" && bases <= 2 && casinos == 3 {
+        return Some("Havana holds 3 Casinos, which only the Sinatra Event allows (R 1.4.2), and this build does not play from there yet.".into());
     }
     let held = match (bases > 2, casinos > 2) {
         (false, false) => return None,

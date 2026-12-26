@@ -7,7 +7,7 @@
 //! Terror's targets are map spaces, so they are no steps (#171): the first section
 //! sends the player to the map and lists each resolved Terror with what it paid.
 //! After Pass or Operation Only, the panel states what was recorded and what
-//! Directorio may do next. Kidnap hands the panel back to the action choices.
+//! the next Eligible faction may do. Kidnap hands the panel back to the action choices.
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-execution.figcraft` owns the
 //! structure, placement and sizes. The constants in [`fig`] are that file's 16:9
@@ -1382,6 +1382,41 @@ fn card_17_boundary_note(view: &Observation, e: &crate::Eligibility) -> (String,
     )
 }
 
+/// The subtitle of every panel that ends card 17.
+const CARD_17_COMPLETE: &str =
+    "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview";
+
+/// The Resources that recording `faction`'s own action moved, as DONE items. Another faction's
+/// are a record of an earlier action (#359, Exception 1).
+fn recorded_resources(
+    view: &Observation,
+    faction: Faction,
+) -> impl Iterator<Item = (String, String)> + '_ {
+    let own = move |recorded: &&crate::ResourceChange| recorded.faction == faction;
+    view.recorded_resources.iter().filter(own).map(|recorded| {
+        (
+            format!("resources-record:{}", recorded.faction.slug()),
+            recorded.item().text,
+        )
+    })
+}
+
+/// Why `faction`'s Pass gained nothing, where it did not.
+fn pass_at_the_cap(view: &Observation, faction: Faction) -> Option<(String, String)> {
+    let mut recorded = view.recorded_resources.iter();
+    recorded
+        .any(|recorded| recorded.faction == faction && recorded.from == recorded.to)
+        .then(|| {
+            note(
+                "resource-cap",
+                format!(
+                    "{} is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
+                    faction.name()
+                ),
+            )
+        })
+}
+
 /// The panel of a card 17 that `last` settled, where no panel of [`ending`] is that
 /// action's own: a Pass, a faction Eligible alone, or a 2nd Eligible Terror.
 fn card_17_ended(
@@ -1391,9 +1426,9 @@ fn card_17_ended(
 ) -> Ended {
     let e = &view.eligibility;
     let card = view.preview_card;
-    let subtitle = "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview";
     let first = e.card_actions.iter().find(|action| !action.kind.is_pass());
     let mut notes = vec![];
+    notes.extend(pass_at_the_cap(view, last.faction));
     if first.is_some_and(|first| first.faction != last.faction) {
         notes.push(note("earlier-action", card_17_first_action_words(view)));
     }
@@ -1404,7 +1439,7 @@ fn card_17_ended(
         && last.kind.operation() == Some(crate::Operation::Rally)
     {
         let record = Some(last.kind.sequence_box());
-        return paid_rally_ended(view, rally, card, results, record, subtitle, notes);
+        return paid_rally_ended(view, rally, card, results, record, CARD_17_COMPLETE, notes);
     }
     let m26_terror =
         last.faction == Faction::M26 && last.kind.operation() == Some(crate::Operation::Terror);
@@ -1413,16 +1448,6 @@ fn card_17_ended(
     } else {
         vec![]
     };
-    let gains = view
-        .recorded_resources
-        .iter()
-        .filter(|recorded| recorded.faction == last.faction)
-        .map(|recorded| {
-            (
-                format!("resources-record:{}", recorded.faction.slug()),
-                recorded.item().text,
-            )
-        });
     let record = (
         "box-record".to_owned(),
         last.kind.sequence_box().recorded().text,
@@ -1433,11 +1458,11 @@ fn card_17_ended(
             Some(operation) => format!("{name} · {operation} ended"),
             None => format!("{name} · passed"),
         },
-        subtitle,
+        CARD_17_COMPLETE,
         last.faction,
         spaces
             .into_iter()
-            .chain(gains)
+            .chain(recorded_resources(view, last.faction))
             .chain([record])
             .chain(super::eligibility::done(card, results)),
         notes,
@@ -1459,29 +1484,11 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             view.cards.preview.title
         );
         if let Some(record) = e.directorio_box {
-            let done = view
-                .recorded_resources
-                .iter()
-                .filter(|r| r.faction == Faction::Directorio)
-                .map(|r| {
-                    (
-                        format!("resources-record:{}", r.faction.slug()),
-                        r.item().text,
-                    )
-                })
+            let done = recorded_resources(view, Faction::Directorio)
                 .chain([("box-record".to_owned(), record.recorded().text)])
                 .chain(super::eligibility::done(card, e.next_card?));
             let mut notes = vec![];
-            if view
-                .recorded_resources
-                .iter()
-                .any(|r| r.faction == Faction::Directorio && r.from == r.to)
-            {
-                notes.push(note(
-                    "resource-cap",
-                    "Directorio is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
-                ));
-            }
+            notes.extend(pass_at_the_cap(view, Faction::Directorio));
             // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
             notes.extend(choice::fangio_context_notes(view));
             return Some(Ended::new(
@@ -1566,16 +1573,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         }
         // Syndicate's own Pass income; Government's earlier Pass on card 18 is a
         // record of another action (#359's Exception 1).
-        let done = view
-            .recorded_resources
-            .iter()
-            .filter(|r| r.faction == Faction::Syndicate)
-            .map(|r| {
-                (
-                    format!("resources-record:{}", r.faction.slug()),
-                    r.item().text,
-                )
-            })
+        let done = recorded_resources(view, Faction::Syndicate)
             // The standing the Pass changed through its Resources, as its ON COMMIT
             // list said (the final review's W4).
             .chain(
@@ -1598,16 +1596,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         if view.current_card == 18 {
             notes.push(note("pact", "Pact Capability inactive."));
         } else if view.current_card == 22 {
-            if view
-                .recorded_resources
-                .iter()
-                .any(|r| r.faction == Faction::Syndicate && r.from == r.to)
-            {
-                notes.push(note(
-                    "resource-cap",
-                    "Syndicate is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
-                ));
-            }
+            notes.extend(pass_at_the_cap(view, Faction::Syndicate));
             notes.push(note(
                 "raul-rally-record",
                 "26July executed Rally and recorded Operation Only (R 2.3.4).",
@@ -1669,7 +1658,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 "Government · {} ended",
                 choice::operation_heading(view, Faction::Government, op_name)
             ),
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             Faction::Government,
             done,
             notes,
@@ -1712,7 +1701,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 "Government · {} ended",
                 choice::operation_heading(view, Faction::Government, "Assault")
             ),
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             Faction::Government,
             done,
             notes,
@@ -1749,7 +1738,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         notes.push(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!("Syndicate · {}", e.construct_name()),
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             Faction::Syndicate,
             done,
             notes,
@@ -1761,16 +1750,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     {
         // Syndicate's own Pass income and standing change; earlier Passes on card 17
         // are records of earlier actions (#359 Exception 1).
-        let done = view
-            .recorded_resources
-            .iter()
-            .filter(|r| r.faction == Faction::Syndicate)
-            .map(|r| {
-                (
-                    format!("resources-record:{}", r.faction.slug()),
-                    r.item().text,
-                )
-            })
+        let done = recorded_resources(view, Faction::Syndicate)
             .chain(
                 view.recorded_standings
                     .iter()
@@ -1788,16 +1768,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             )
             .chain(super::eligibility::done(card, results));
         let mut notes = vec![];
-        if view
-            .recorded_resources
-            .iter()
-            .any(|r| r.faction == Faction::Syndicate && r.from == r.to)
-        {
-            notes.push(note(
-                "resource-cap",
-                "Syndicate is at the 49-Resource cap, so Pass adds 0 Resources (R 1.8).",
-            ));
-        }
+        notes.extend(pass_at_the_cap(view, Faction::Syndicate));
         let passed = e.card_actions.iter().filter(|a| a.kind.is_pass()).count();
         let passes = [
             "no Pass",
@@ -1845,7 +1816,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         notes.push(card_17_boundary_note(view, e));
         return Some(Ended::new(
             "Syndicate · passed",
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             Faction::Syndicate,
             done,
             notes,
@@ -1864,7 +1835,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         .chain(super::eligibility::done(card, results));
         return Some(Ended::new(
             format!("{} · {operation} ended", last.faction.name()),
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             last.faction,
             done,
             vec![
@@ -1904,7 +1875,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         .chain(eligibility);
         return Some(Ended::new(
             format!("Directorio · {operation} ended"),
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             Faction::Directorio,
             done,
             vec![
@@ -1935,7 +1906,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             card,
             results,
             e.directorio_box,
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             notes,
         ));
     }
@@ -1960,7 +1931,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             card,
             results,
             e.syndicate_box,
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             notes,
         ));
     }
@@ -2037,7 +2008,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         }
         return Some(Ended::new(
             format!("{} · Event complete", executor.name()),
-            "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview",
+            CARD_17_COMPLETE,
             executor,
             effects
                 .into_iter()
@@ -4159,6 +4130,7 @@ mod tests {
         view.resolved = vec![crate::Resolved {
             space: "santiago".into(),
             paid: 2,
+            marker: true,
         }];
         assert!(item(&view, "terror-record:oriente").is_none());
         assert!(
@@ -4226,7 +4198,8 @@ mod tests {
             view.resolved,
             [crate::Resolved {
                 space: "santiago".into(),
-                paid: 1
+                paid: 1,
+                marker: true,
             }]
         );
         let record = |view: &Observation| {
@@ -4272,6 +4245,7 @@ mod tests {
             crate::Resolved {
                 space: "oriente".into(),
                 paid: 1,
+                marker: true,
             },
         );
         let spaces: Vec<String> = record(&view)

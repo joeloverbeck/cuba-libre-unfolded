@@ -322,7 +322,8 @@ impl Game {
 
     pub(super) fn clear_march_plan_after_removal(&mut self, selection: &str) {
         if let Some(march) = &mut self.march {
-            let (space, piece, quantity) = piece_selection(selection).expect("accepted removal");
+            let (space, piece, quantity) =
+                piece_selection(construct::plain_return(selection)).expect("accepted removal");
             if let Some((Kind::Guerrilla, state)) = removal_piece(piece) {
                 let face = usize::from(state == State::Active);
                 let mut left = quantity;

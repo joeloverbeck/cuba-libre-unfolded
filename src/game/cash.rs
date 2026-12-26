@@ -3,7 +3,38 @@
 //! are recorded in each space's `cash`, so a save records them with the position.
 use super::{results::pieces, *};
 
+const LEFT_BEHIND: &str = "This would move, turn or remove a piece that holds Cash without its Cash, and this build does not play that with this action yet (R 4.5.2).";
+
 impl Game {
+    /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
+    /// (#785, story 54). Not every action carries, hands over or seizes Cash yet; one that
+    /// would leave a marker behind, or that is refused once taken, is found by taking it on a
+    /// copy. A choice that rolls is left alone, since what it would do is not to be known
+    /// before the roll: Attack keeps Cash with its Guerrillas, and Kidnap refuses for itself.
+    /// Turning the card is left alone too: it moves no piece, and it reads a face-down card.
+    pub(in crate::game) fn refuse_what_cash_blocks(&self, choices: &mut [Choice]) {
+        if self.spaces.iter().all(|space| space.cash.is_empty()) {
+            return;
+        }
+        let tried = |choice: &&mut Choice| choice.supported && choice.action() != ADVANCE_CARD;
+        for choice in choices.iter_mut().filter(tried) {
+            let mut after = self.clone();
+            let taken = after.apply_decision(choice.action(), self.revision + 1);
+            if after.random != self.random {
+                continue;
+            }
+            let reason = match taken {
+                Err(reason) => reason,
+                Ok(()) if after.cash_violation().is_some() => LEFT_BEHIND.to_owned(),
+                Ok(()) => continue,
+            };
+            choice.supported = false;
+            choice.said = Said::words(reason);
+            choice.explanation = choice.said.compose(choice.rule);
+            choice.refusal = Some(Refusal::NotBuilt);
+        }
+    }
+
     /// The Cash markers no piece holds.
     pub fn cash_available(&self) -> u8 {
         CASH_MARKERS - self.spaces.iter().map(Space::held_cash).sum::<u8>()

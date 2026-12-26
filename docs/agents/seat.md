@@ -588,7 +588,7 @@ Every top-level field of `observation` (`src/game.rs`, `Observation`). No check 
 | `observation.effected` | Whether the first real effect has occurred in the open Operation. A Resource transfer is not one (#530, #531). |
 | `observation.recorded_resources` | Each committed Pass on the current card, in play order, with the balances before and after it (capped at 49, R 1.8), as `eligibility.card_actions` records them. Raúl's Pass preview shows the balance before confirmation. |
 | `observation.recorded_standings` | Standings changed by the Resource changes in `recorded_resources` (omitted when empty). |
-| `observation.resolved` | Spaces where Terror resolved on the current card and Resources paid. |
+| `observation.resolved` | Spaces where Terror resolved on the current card, the Resources paid and whether a `marker` was left to place (R 3.3.4). |
 | `observation.kidnap_stakes` | Current Kidnap roll stakes before rolling, or null. |
 | `observation.space_reasons` | Per-space `{space, reason}` lines for the open decision's hover tags. |
 | `observation.muscle` | Card 17 Muscle state, destination and origins, or null. |

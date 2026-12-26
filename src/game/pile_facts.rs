@@ -3,8 +3,8 @@
 //! how soon the next Propaganda card can come.
 //!
 //! Everything here is derived from public facts alone: the played cards, the two
-//! counts, the Propaganda cards played and the preview, which lies face up. Nothing
-//! here is given the order of the cards under the preview.
+//! counts, how many Propaganda cards the deck was given and the preview, which lies face
+//! up. Nothing here is given the order of the cards under the preview.
 use super::cards::{DECK_CARDS, PROPAGANDA_CARDS, is_propaganda};
 use super::titles::title;
 use serde::Serialize;
@@ -68,7 +68,8 @@ pub struct DeckWords {
 pub struct DeckFacts {
     pub face_down: u8,
     pub propaganda_left: u8,
-    /// None once all four Propaganda cards are played.
+    /// None once all four Propaganda cards are played, or where the game started without
+    /// some of the cards (`deck_facts`).
     pub next_propaganda: Option<NextPropaganda>,
     pub words: DeckWords,
 }
@@ -128,6 +129,14 @@ const PREPARATION: &str =
 const ASSUMPTION: &str =
     "Local policy: the figure assumes the deck was prepared with exactly equal piles of 12";
 
+/// The figure and its note where the cards played and left are not those of equal piles.
+fn unknown_words() -> (String, String) {
+    (
+        "not known".into(),
+        format!("{PREPARATION} These counts do not fit a deck of equal piles."),
+    )
+}
+
 /// The deck tag's figure and its note, for the same facts as [`next_propaganda`].
 pub fn next_propaganda_words(played: u8, propaganda: u8, preview: bool) -> (String, String) {
     let Some(next) = next_propaganda(played, propaganda, preview) else {
@@ -137,10 +146,7 @@ pub fn next_propaganda_words(played: u8, propaganda: u8, preview: bool) -> (Stri
                 format!("{PREPARATION} All four Propaganda cards have been played."),
             )
         } else {
-            (
-                "not known".into(),
-                format!("{PREPARATION} These counts do not fit a deck of equal piles."),
-            )
+            unknown_words()
         };
     };
     if preview {
@@ -225,18 +231,35 @@ pub(crate) fn played_pile(played_before: &[u8], current: u8) -> PlayedPile {
 }
 
 /// The draw deck's facts from the played pile, the number of cards in the deck (the
-/// preview among them) and the preview, the only one of them face up.
-pub(crate) fn deck_facts(played: &PlayedPile, deck: u8, preview: u8) -> DeckFacts {
+/// preview among them), how many of those are Propaganda cards, and the preview, the only
+/// one of them face up.
+///
+/// A game may start without some of the cards. Its deck is then no deck of equal piles, so
+/// how soon the next Propaganda card can come is not worked out.
+pub(crate) fn deck_facts(
+    played: &PlayedPile,
+    deck: u8,
+    propaganda_left: u8,
+    preview: u8,
+) -> DeckFacts {
     let count = played.cards.len() as u8;
     let propaganda = played.cards.iter().filter(|c| c.propaganda).count() as u8;
     let preview = is_propaganda(preview);
-    let (figure, note) = next_propaganda_words(count, propaganda, preview);
+    let whole = count + deck == DECK_CARDS;
+    let next = next_propaganda(count, propaganda, preview).filter(|_| whole);
+    let (figure, note) = if whole || preview {
+        next_propaganda_words(count, propaganda, preview)
+    } else if propaganda_left == 0 {
+        let none = "No Propaganda card is in the deck.";
+        ("none in the deck".into(), none.into())
+    } else {
+        unknown_words()
+    };
     let face_down = deck.saturating_sub(1);
-    let propaganda_left = PROPAGANDA_CARDS - propaganda;
     DeckFacts {
         face_down,
         propaganda_left,
-        next_propaganda: next_propaganda(count, propaganda, preview),
+        next_propaganda: next,
         words: DeckWords {
             cards: format!("{deck} · counts the preview"),
             face_down: face_down.to_string(),

@@ -266,7 +266,10 @@ fn words(error: save::Error, action: Action) -> anyhow::Error {
             }
         }
         // Before a write: this build's own candidate failed its check.
-        save::Error::Invalid(detail) => match detail.strip_prefix(REPLAY) {
+        save::Error::Invalid(detail) => match detail
+            .strip_prefix(REPLAY)
+            .or_else(|| detail.strip_prefix(START))
+        {
             Some(detail) => anyhow!(detail.to_owned()),
             None => anyhow::Error::msg(detail).context("Malformed save; original file preserved"),
         },

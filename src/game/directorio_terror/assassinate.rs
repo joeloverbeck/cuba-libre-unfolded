@@ -125,7 +125,7 @@ impl Game {
             Some("Guerrillas must outnumber Police")
         } else if !space.pieces.iter().any(enemy_piece) {
             Some("No removable enemy piece")
-        } else if terror.resolved.contains(&space.id) {
+        } else if terror.used(&space.id) {
             None
         } else if underground(space) == 0 {
             Some("No Underground Guerrilla")

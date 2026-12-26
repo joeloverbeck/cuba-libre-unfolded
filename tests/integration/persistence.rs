@@ -1261,7 +1261,7 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     let mut altered = valid.clone();
     altered["payload"]["start"]["assault"] = 0.into();
     cases.push(("unknown field `assault`".to_owned(), altered));
-    assert_eq!(cases.len(), position.as_object().unwrap().len() + 21);
+    assert_eq!(cases.len(), position.as_object().unwrap().len() + 22);
     for (expected, altered) in cases {
         let bytes = reseal(&altered);
         std::fs::write(&path, &bytes).unwrap();
