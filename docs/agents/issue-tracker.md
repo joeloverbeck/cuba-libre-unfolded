@@ -149,7 +149,7 @@ With `git config core.hooksPath .githooks` enabled, the commit-message hook chec
 
 Reference issues from commits and PRs with `For #N` or `Part of #N`. Merging never closes an issue: the owner turned off **Auto-close issues with merged linked pull requests** (Settings → General → Issues) on 2026-11-16, and the API does not expose that setting. After the merge, close an issue as **Close** above describes, and only when every one of its acceptance criteria is met and no owner acceptance is still outstanding, such as a requested playtest. Then prune its native captures ([native-runs.md](native-runs.md#native-runs), "Keeping native evidence").
 
-**What the owner played.** Before a pull request, closing comment or handoff says which routes the owner played, read the decisions in each playtest save with `jq -c .payload.decisions SAVE` and compare them with those the route started from. Write what they show, beside the owner's own words of acceptance. #737's pull request said that both routes were played, and the second route's save held only the Pass it started from.
+**What the owner played.** Before a closing comment says that the owner accepted a build or which routes they played, check their saves as [PLAYTEST.md](../../.claude/skills/implement/PLAYTEST.md#when-the-owner-answers), "When the owner answers", describes.
 
 Publication authority never stands in for gameplay or visual acceptance; an issue awaiting it stays open. When the owner asks, a ticket whose criteria are met and reviewed on an integration branch closes before that branch's pull request merges, and its closing comment says that `main` gets the code with that pull request ([#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7182142721), 2026-11-26).
 

@@ -13,7 +13,7 @@ If the user passes a ticket reference, fetch it from the [issue tracker](../../.
 Read each of these whole when it applies:
 
 - **[NATIVE.md](NATIVE.md):** a native ticket, from activation on; and any ticket whose [classification](#candidate-verification) reads other than "not native-changing".
-- **[PLAYTEST.md](PLAYTEST.md):** a candidate for the owner to play, as soon as it has the playtest row's checks in the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries), and before you ask them.
+- **[PLAYTEST.md](PLAYTEST.md):** a candidate for the owner to play, as soon as it has the playtest row's checks in the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries), and before you ask them. Its last section is for when they answer.
 - **[DECISION-ONLY.md](DECISION-ONLY.md):** a ticket that produces no commits or pull request (`EVID-4`), such as a measurement or audit.
 - **[ANTIGRAVITY.md](ANTIGRAVITY.md):** an Antigravity session, before you ask about reviewers.
 
@@ -74,16 +74,25 @@ When implementation adds a Cargo dependency or a general mechanism beyond activa
 
 Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-issues) in the commit that starts candidate verification. Before committing a candidate or review-fix delta that edits Rust code (`src/`, `tests/`, or `tools/src/`), run `scripts/heavy cargo clippy --locked --all-targets -- -D warnings` (plus `--features tabletop`, `--features occupancy-review`, or `-p cuba-dev` matching the touched targets, as `scripts/check` does) so lint failures are caught before freezing commits or delta patches.
 
-**What the change made untrue.** Before that commit, list each choice id, observation field and on-screen sentence whose behaviour, meaning or words the change alters or removes. Then search for each, not for the ticket's topic:
+**What the change made untrue.** Before that commit, list each choice id, observation field and on-screen sentence whose behaviour, meaning or words the change alters or removes. When it adds a second way to do something, also list the words that state the first (**Lifted limits** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md)). Then search for each, not for the ticket's topic:
 
 - **In the documents:** `scripts/find-words "$term" docs art GLOSSARY.md`, which also finds words that a line break splits; a field by its own name in backticks. Read every hit, and the documentation at each field's definition, and correct what is no longer true.
 - **In the native tests:** `scripts/find-words "$words" tests/native tests/native.rs`, with a run of each sentence's words that holds no variable, and `git grep -nF -e '["name"]' -e '"name":' -- tests/native tests/native.rs` for each field. Read every hit, correct what is no longer true, and add each regression that asserts one to the wider focused selectors. A test can assert a field's kind alone, as `["removal"].is_string()` does (#737).
 
 Also reread each list the change adds a case to: such a list can name none of the altered words (#560).
 
-**What the change claims.** Before that commit, reread each comment, test name and document sentence it adds, and its message. For each count, and each "every", "all", "none", "only" or "no test does this", name in the handoff the search or the line of code that settles it, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
+**What the change claims.** Before that commit, list the sentences and function names it adds that hold "every", "only", "no" or a like word, with `base` as the branch the work starts from, `origin/main` or an integration branch:
 
-That step is on trial: for the three tickets after #754, record in the handoff how many review findings were inaccurate claims, and drop it if they do not fall. Of five hard Standards findings each, #753 and #754 had five and #755, the first of the three, had four.
+```bash
+scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
+  added-claims "<main checkout>/local/handoffs/issue-<N>/claims.md" "$base"
+```
+
+After each `Settled by:` in that file, name the search or the line of code that settles the sentence, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test.
+
+The step is done when the command, run again on the text you commit, exits 0. Run it so before each later commit too. From the first draft of the pull request body on, give that file as a last argument in every run: a run without it takes the body's sentences, and what you filled in for them, out of the list. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
+
+That step is on trial: for the three tickets after #754, record in the handoff how many review findings were inaccurate claims, and drop it if they do not fall. Of five hard Standards findings each, #753 and #754 had five and #755, the first of the three, had four. #757, the second, had nine of ten, and part of the tenth. The third is the first with this list.
 
 **Deferred issues the change wakes.** Before that commit, print the condition of every deferred issue and read each one, since most name a situation and not a file:
 

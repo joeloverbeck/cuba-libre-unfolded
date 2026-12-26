@@ -37,14 +37,22 @@ printf '%s\n' "$revision" > "$1/revision"
 # Write a playtest launcher that pins this checkout's resolved art/atlas directory and
 # defaults --cards so running from inside the package directory never hits missing art
 # (#552 retrospective). Later arguments in "$@" override earlier flags in cuba-libre.
+# Once this checkout is gone, as a worktree is after its merge, the launcher uses the main
+# checkout's art (#757 retro). Git lists the main checkout first.
 art_dir=$(realpath -e -- "$(git rev-parse --show-toplevel)/art/atlas")
+main_art=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/art/atlas
 cat > "$1/play.sh" <<SH
 #!/usr/bin/env bash
 # Packaged playtest launcher for revision $revision.
 set -euo pipefail
 dir=\$(dirname -- "\$(realpath -- "\${BASH_SOURCE[0]}")")
+art=$(printf '%q' "$art_dir")
+if [[ ! -d \$art ]]; then
+  art=$(printf '%q' "$main_art")
+  echo "play.sh: the packaged checkout is gone; --art defaults to \$art, which may differ from ${revision:0:7}'s" >&2
+fi
 exec "\$dir/cuba-libre" \\
-  --art $(printf '%q' "$art_dir") \\
+  --art "\$art" \\
   --cards "\${CUBA_TEST_CARDS:-\${XDG_DATA_HOME:-\$HOME/.local/share}/cuba-libre-unfolded/cards}" \\
   "\$@"
 SH
