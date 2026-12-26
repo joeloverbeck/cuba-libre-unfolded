@@ -6,6 +6,7 @@ It is distinct from a faction player's connection (foundation 5). It has no auth
 
 Sections:
 - [Launch and connect](#launch-and-connect) — start a detached seat, send commands and clean up its socket.
+- [Showing panels](#showing-panels) — print the whole panel of each position in a list, with its capture.
 - [Native owner handoff](#native-owner-handoff) — pre-review 4K captures, playtest packaging and rehearsal rules.
 - [The owner's display](#the-owners-display) — 3840×2160 scale, Xwayland notes and legibility checks.
 - [Requests and replies](#requests-and-replies) — socket ops, brief replies and `advance`/`settle` rules.
@@ -53,6 +54,37 @@ Once the launcher reports `ready`, connect to the seat.
 - **Second launch.** A launch on a socket where a seat still answers is refused and leaves that seat untouched: send it `quit` or choose another path.
 - **Memory.** A seat launched directly is in no managed scope. The native suite runs four apps at once in that scope ([native-runs.md](native-runs.md#native-runs), "Native suite").
 - **Size.** Add `--seat-size 1920x1080` or `--seat-size 2520x1080` to exercise wider surfaces through the same renderer. The default is 1920×1280, and sizes run from 640×480 to 4096×2160. `--seat-size 3840x2160` is [the owner's display](#the-owners-display).
+
+## Showing panels
+
+To see what the table shows in positions that you name, give them to `cuba-dev show-panels` rather than write a script (#778). It opens each one, prints the words of its whole panel, and names each position that it could not show as you asked. Run it from the root of the checkout whose art the game should draw.
+
+```sh
+mkdir -p local/verification &&
+run=$(mktemp -d local/verification/panels.XXXXXX) &&
+scripts/heavy scripts/package-review-binaries "$run/bin" >"$run/build.log" 2>&1 &&
+cat >"$run/positions.jsonl" <<'EOF' &&
+# Syndicate, played by an agent, is asked for 1 Resource
+{"name": "asked", "seed": 5, "decisions": ["pass", "directorio:pass", "government:assault", "transfer", "ask:3:1"], "hand_over": "syndicate"}
+{"name": "santiago", "seed": 5, "decisions": ["pass", "directorio:pass", "government:assault"], "presses": ["space:santiago"]}
+EOF
+scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
+  show-panels "$run/bin" "$run/positions.jsonl" "$run/panels"
+```
+
+- **Arguments.** First the folder that holds `cuba-libre` and `cuba-tools`: a package, as above, or a Cargo target's `debug`. The output names both programs, when each last changed and the package's revision, so check that they are the build you mean. Then the list, and a new or empty folder for the evidence. `--seat-size WIDTHxHEIGHT`, before them, sets the size, which is otherwise 3840×2160. The cards come from `CUBA_TEST_CARDS`, or else from the private card directory.
+- **The list.** One JSON object on each line; blank lines and lines that open with `#` are left out.
+  - `name` names the position in the output and its folder, so two positions cannot share one.
+  - `seed` and `decisions` are what `cuba-tools replay-save` takes. A choice that you want submitted goes here.
+  - `hand_over`, if given, is a faction to hand to an agent who never answers: `government`, `26july`, `directorio` or `syndicate`.
+  - `presses`, if given, are [components](#components) to activate after that, in order. A press that submits a choice makes the position fail.
+- **What it prints.** The drawn parts of the panel with their words, from the top, and in one line the parts without words, such as boxes and the BRIEFING ribbon, which is a picture. A die on the panel counts as part of it. `⏎` stands for a line break that the table draws. Then come the parts of an open briefing tag, with a tab's label in lower case, and an open popover. The popover's lines are the fields of its card in the reply, so they hold values that the table does not draw, such as `selectable`. When a press opens neither, neither is printed, and the position still counts as shown. The transfer modal, the hover tags and the rest of the table are only in the evidence.
+- **What a popover lacks.** The reply holds no words for some captions of a popover. Paid Rally's has several, such as "No legal exchange here." Read these in the capture.
+- **The evidence.** The folder of a position that was shown holds `save.json`, the settled `reply.json` and the capture `table.png`, beside the requests, the replies and both programs' messages. One that failed holds what was written until then. A capture can show the private cards, so keep the folder under `local/`.
+- **Failures.** The last lines give how many positions were asked for and shown, then each one that failed with its reason. The others still run. The command exits 0 when all were shown, 1 when one was not, 2 when it refuses the list or an argument before it opens a table, and 130 when interrupted.
+- **The tables.** At most four run at once, each for at most 180 seconds. They share the graphics card with other sessions, so look first whether a native run holds it ([Taking turns on the graphics card](native-runs.md#taking-turns-on-the-graphics-card)). A table that finds the card full fails, and its `table.log` says `Out of Memory`; the reason that the command prints may not. They have no seat socket, and each has a player socket of its own beside its evidence, which the owner's game does not use. An evidence path too long for a socket stops none of them. They end with the command, also when it is killed.
+
+It shows what the table draws in these positions and judges none of it. `scripts/seat-steps` ([Native owner handoff](#native-owner-handoff)) is for a route that submits choices at the table.
 
 ## Native owner handoff
 

@@ -8,6 +8,7 @@ mod check_inputs;
 mod native_changes;
 mod native_table_diff;
 mod prune_verification;
+mod show_panels;
 mod surface_diff;
 
 use anyhow::{Context, Result, bail};
@@ -17,6 +18,7 @@ use unfolded_dev_tools::{bevy_version, planted_fault, shared_pins};
 fn usage() -> String {
     format!(
         "Usage: cuba-dev native-changes REVISION CHANGED_PATHS APP_LIST LIBRARY_LIST NAMES_OUT [CHOICE ...]
+       {}
        {}
        {}
        {}
@@ -36,6 +38,8 @@ prune-verification: dry-run by default; with --apply removes superseded passing 
 
 added-claims: writes to LIST the sentences that the checkout adds to BASE, and those of each FILE, that hold \"every\", \"only\", \"no\" or a like word, each with a place to name what settles it (.claude/skills/implement/SKILL.md, \"What the change claims\"; the words and what it reads are in the added_claims module). Run again, it keeps what was filled in, prints it for a sentence that is gone, and refuses a LIST with a line it cannot place. Exits 0 when every claim is settled, 1 when one is not, 2 on any error.
 
+show-panels: opens each position of LIST on a table of its own with the cuba-libre and cuba-tools of the folder PROGRAMS, prints the words of its whole panel, and keeps its save, settled reply and capture in the new folder EVIDENCE (docs/agents/seat.md, \"Showing panels\"). LIST holds one JSON object on each line. Run from the checkout root. Exits 0 when every position was shown, 1 when one was not, 2 when it refuses to start, 130 when interrupted.
+
 shared-pins: unfolded-tabletop's shared check (unfolded_dev_tools::shared_pins) that every MANIFEST pins that repository, its wgpu-hal patch included, at one full revision; scripts/check runs it on Cargo.toml and tools/Cargo.toml. Prints a summary, or a report naming each problem; pins that disagree are listed by revision, with the lines that declare them. Exits 0 when it passes, 1 when it refuses, 2 when a MANIFEST cannot be read or none is given.
 
 bevy-version: unfolded-tabletop's shared check (unfolded_dev_tools::bevy_version) that LOCKFILE holds one Bevy version and one wgpu version, with unfolded-tabletop's wgpu-hal patch; scripts/check runs it on Cargo.lock. Prints a summary, or a report naming each problem. Exits 0 when it passes, 1 when it refuses, 2 when LOCKFILE cannot be read.
@@ -45,6 +49,7 @@ plant-fault: unfolded-tabletop's shared probe (unfolded_dev_tools::planted_fault
         native_table_diff::USAGE_LINE,
         prune_verification::USAGE_LINE,
         added_claims::USAGE_LINE,
+        show_panels::USAGE_LINE,
     )
 }
 
@@ -98,6 +103,8 @@ where
         "prune-verification" => Ok(prune_verification::run(&args)),
         // Exits 1 while a claim is open and 2 on error.
         "added-claims" => Ok(added_claims::run(&args)),
+        // Exits 1 when a position was not shown, 2 on error and 130 when interrupted.
+        "show-panels" => Ok(show_panels::run(&args)),
         // Each shared check prints its summary or its report and chooses the status.
         "shared-pins" => Ok(shared_pins::run(shared_pins::Args {
             manifests: args.iter().map(Into::into).collect(),
@@ -137,6 +144,7 @@ mod tests {
             ("native-table-diff", native_table_diff::USAGE_LINE),
             ("prune-verification", prune_verification::USAGE_LINE),
             ("added-claims", added_claims::USAGE_LINE),
+            ("show-panels", show_panels::USAGE_LINE),
         ] {
             assert!(
                 rendered
