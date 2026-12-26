@@ -49,7 +49,7 @@ dir=\$(dirname -- "\$(realpath -- "\${BASH_SOURCE[0]}")")
 art=$(printf '%q' "$art_dir")
 if [[ ! -d \$art ]]; then
   art=$(printf '%q' "$main_art")
-  echo "play.sh: the packaged checkout is gone; using \$art, which may differ from ${revision:0:7}'s" >&2
+  echo "play.sh: the packaged checkout is gone; --art defaults to \$art, which may differ from ${revision:0:7}'s" >&2
 fi
 exec "\$dir/cuba-libre" \\
   --art "\$art" \\

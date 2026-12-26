@@ -20,11 +20,14 @@ fn a_markdown_sentence_keeps_its_line_and_loses_its_marks() {
 # A heading
 
 One runs
-over lines. Two (in brackets.) **Three.** `code` opens four! See R 4.5.2, e.g. This one.
+over lines. Two (in brackets.) **Three.** `code` opens four! (**`code`** five.) See R 4.5.2, e.g. This one.
 - An item
-  that wraps. Its second.
-2. > A quoted item?
+  that wraps. Its second
+2. > A quoted item
 | A row | of a table |
+- ```bash
+  # Every line fenced under an item.
+  ```
 
 ```text
 Every fenced line.
@@ -38,12 +41,13 @@ After the fence";
             (4, "Two (in brackets.)"),
             (4, "**Three.**"),
             (4, "`code` opens four!"),
+            (4, "(**`code`** five.)"),
             (4, "See R 4.5.2, e.g. This one."),
             (5, "An item that wraps."),
-            (6, "Its second."),
-            (7, "A quoted item?"),
+            (6, "Its second"),
+            (7, "A quoted item"),
             (8, "A row | of a table |"),
-            (13, "After the fence"),
+            (16, "After the fence"),
         ])
     );
 }
@@ -60,7 +64,6 @@ fn after_an_open_fence() {
     let url = \"https://every.example\"; // a trailing comment
     // One comment
     // over two lines.
-    let turn = define_fn (every);
 }
 pub(crate) const fn holds_everywhere<T>() {}";
     assert_eq!(
@@ -71,7 +74,7 @@ pub(crate) const fn holds_everywhere<T>() {}";
             (6, "`after_an_open_fence`"),
             (7, "a trailing comment"),
             (8, "One comment over two lines."),
-            (12, "`holds_everywhere`"),
+            (11, "`holds_everywhere`"),
         ])
     );
 }
@@ -102,6 +105,7 @@ fn the_path_or_first_line_says_what_a_file_holds() {
         ("Cargo.toml", "", Some("#")),
         (".github/a.yml", "", Some("#")),
         ("scripts/check", "#!/usr/bin/env bash\n", Some("#")),
+        ("scripts/steps", "# shellcheck shell=bash\n", Some("#")),
         ("LICENSE", "All rights", None),
         ("a.png", "#!", None),
     ] {
@@ -116,10 +120,12 @@ fn a_claim_holds_one_of_the_words_whole() {
         "it reads NOTHING.",
         "`fits_for_each_giver`",
         "no-op",
+        "Everything else",
+        "Neither does.",
     ] {
         assert!(is_claim(text), "{text}");
     }
-    for text in ["Everyone", "a note", "It reads the rows.", ""] {
+    for text in ["Anyway", "a note", "It reads the rows.", ""] {
         assert!(!is_claim(text), "{text}");
     }
 }
@@ -230,7 +236,10 @@ fn it_lists_what_the_change_says_anew() {
 #[test]
 fn it_keeps_what_was_filled_in_until_the_sentence_changes() {
     let checkout = checkout();
-    checkout.write("new.md", "Every first. Every second. Every third.\n");
+    checkout.write(
+        "new.md",
+        "Every first. Every second. Every third. Every fourth.\n",
+    );
     assert_eq!(checkout.run(&RUN).0, 1);
     let path = checkout.0.path().join("local/claims.md");
     let filled = fs::read_to_string(&path)
@@ -284,6 +293,33 @@ local/claims.md: 3 claims, 2 not settled
         checkout.run(&RUN),
         (0, "local/claims.md: 3 claims, 0 not settled\n".into())
     );
+}
+
+/// A line that is neither an entry nor an indented part of one could be an answer, so it is
+/// neither dropped nor taken for the answer to the entry above it.
+#[test]
+fn a_list_with_a_line_that_has_no_place_is_refused_as_it_stands() {
+    let checkout = checkout();
+    checkout.write("new.md", "Every first. Every second.\n");
+    assert_eq!(checkout.run(&RUN).0, 1);
+    let path = checkout.0.path().join("local/claims.md");
+    let blank = fs::read_to_string(&path).expect("the list");
+    for (old, new) in [
+        ("\n  Settled by:\n", "\n  **Settled by:** a search\n"),
+        ("\n  Settled by:\n", "\nSettled by: a search\n"),
+        ("\n  Settled by:\n", "\n"),
+        ("\n  Settled by:\n", "\n  Settled by:\n## A second group\n"),
+        ("\n\n- ", "\n\nAn answer up here.\n\n- "),
+        ("\n\n- ", "\n\n  An indented one.\n\n- "),
+    ] {
+        let edited = blank.replacen(old, new, 1);
+        assert_ne!(edited, blank, "{new}");
+        fs::write(&path, &edited).expect("the list");
+        let args = RUN.map(String::from);
+        let refused = execute(checkout.0.path(), &args, &mut Vec::new());
+        assert!(refused.is_err(), "{new}");
+        assert_eq!(fs::read_to_string(&path).expect("the list"), edited);
+    }
 }
 
 #[test]

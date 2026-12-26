@@ -81,16 +81,18 @@ Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-
 
 Also reread each list the change adds a case to: such a list can name none of the altered words (#560).
 
-**What the change claims.** Before that commit, list the sentences and test names it adds that hold "every", "only", "no" or a like word, with `base` as the branch the work starts from, `origin/main` or an integration branch:
+**What the change claims.** Before that commit, list the sentences and function names it adds that hold "every", "only", "no" or a like word, with `base` as the branch the work starts from, `origin/main` or an integration branch:
 
 ```bash
 scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
   added-claims "<main checkout>/local/handoffs/issue-<N>/claims.md" "$base"
 ```
 
-After each **Settled by:** in that file, name the search or the line of code that settles the sentence, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test. The step is done when the command, run again on the text you commit, exits 0. Run it so before each later commit too, and before exact review with the draft pull request body as a last argument. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
+After each `Settled by:` in that file, name the search or the line of code that settles the sentence, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test.
 
-That step is on trial: for the three tickets after #754, record in the handoff how many review findings were inaccurate claims, and drop it if they do not fall. Of five hard Standards findings each, #753 and #754 had five and #755, the first of the three, had four. #757, the second, had nine of ten. The third is the first with this list.
+The step is done when the command, run again on the text you commit, exits 0. Run it so before each later commit too. From the first draft of the pull request body on, give that file as a last argument in every run: a run without it takes the body's sentences, and what you filled in for them, out of the list. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
+
+That step is on trial: for the three tickets after #754, record in the handoff how many review findings were inaccurate claims, and drop it if they do not fall. Of five hard Standards findings each, #753 and #754 had five and #755, the first of the three, had four. #757, the second, had nine of ten, and part of the tenth. The third is the first with this list.
 
 **Deferred issues the change wakes.** Before that commit, print the condition of every deferred issue and read each one, since most name a situation and not a file:
 

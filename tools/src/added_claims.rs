@@ -4,7 +4,7 @@
 //!
 //! It reads the working tree against the merge base of BASE and `HEAD`: Markdown, comments in
 //! Rust and WGSL and the names of their functions, and whole-line `#` comments in shell, TOML
-//! and YAML. A FILE, such as a draft pull request body, is read whole, as Markdown. It skips
+//! and YAML, and in a file without a suffix that opens with `#`. A FILE, such as a draft pull request body, is read whole, as Markdown. It skips
 //! fenced code and block comments. It goes by lines and parses no code, so Rust that a string
 //! quotes reads as Rust.
 //!
@@ -24,14 +24,39 @@ use std::{
 pub const USAGE_LINE: &str = "cuba-dev added-claims LIST BASE [FILE ...]";
 
 /// The words that make a sentence a claim here. On the first commits of #753, #754, #755 and
-/// #757 they pick 173 of the 446 sentences added, and 32 of the 55 reworded or removed before
-/// the merge. With "one", "same", "first" and "last" they would pick 57 more, 5 of them such.
-const CLAIM_WORDS: [&str; 17] = [
-    "all", "alone", "always", "any", "both", "each", "every", "exactly", "never", "no", "nobody",
-    "none", "nothing", "nowhere", "only", "whenever", "wherever",
+/// #757 they pick 176 of the 446 sentences added, and 32 of the 55 reworded or removed before
+/// the merge. With "one", "same", "first" and "last" they would pick 56 more, 5 of them such.
+const CLAIM_WORDS: [&str; 26] = [
+    "all",
+    "alone",
+    "always",
+    "any",
+    "anybody",
+    "anyone",
+    "anything",
+    "anywhere",
+    "both",
+    "each",
+    "every",
+    "everybody",
+    "everyone",
+    "everything",
+    "everywhere",
+    "exactly",
+    "neither",
+    "never",
+    "no",
+    "nobody",
+    "none",
+    "nothing",
+    "nowhere",
+    "only",
+    "whenever",
+    "wherever",
 ];
 
 const HEADING: &str = "# What settles each added claim";
+const INTRODUCTION: &str = "`cuba-dev added-claims` lists here";
 const SETTLED: &str = "  Settled by:";
 
 #[derive(Clone, Copy)]
@@ -56,7 +81,7 @@ fn prose_of(path: &str, text: &str) -> Option<Prose> {
         Some("md") => Some(Prose::Markdown),
         Some("rs" | "wgsl") => Some(Prose::Slashes),
         Some("sh" | "toml" | "yml" | "yaml") => Some(Prose::Hash),
-        None if text.starts_with("#!") => Some(Prose::Hash),
+        None if text.starts_with('#') => Some(Prose::Hash),
         _ => None,
     }
 }
@@ -78,11 +103,8 @@ fn unmarked(mut words: &str) -> &str {
 
 /// The name in a line of code that declares a function.
 fn function_name(code: &str) -> Option<&str> {
-    let (before, after) = code.split_once("fn ")?;
+    let (_, after) = code.split_once("fn ")?;
     let named = |c: char| c.is_alphanumeric() || c == '_';
-    if before.ends_with(named) {
-        return None;
-    }
     let name = &after[..after.find(|c| !named(c)).unwrap_or(after.len())];
     (!name.is_empty()).then_some(name)
 }
@@ -103,10 +125,9 @@ fn sentence_ends(text: &str) -> Vec<usize> {
         let rest = &text[at + 1..];
         let closed = rest.trim_start_matches(['"', '\'', '”', '’', ')', ']', '*', '_', '`']);
         let next = closed.trim_start();
-        let opens = next.starts_with('`')
-            || next
-                .trim_start_matches(['"', '\'', '“', '‘', '(', '[', '*', '_', '#'])
-                .starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit());
+        let opens = next
+            .trim_start_matches(['"', '\'', '“', '‘', '(', '[', '*', '_', '#'])
+            .starts_with(|c: char| c == '`' || c.is_uppercase() || c.is_ascii_digit());
         if next.len() < closed.len() && opens {
             ends.push(text.len() - closed.len());
         }
@@ -159,15 +180,15 @@ fn read(place: &str, prose: Prose, text: &str) -> Vec<Sentence> {
                 .filter(|c| !c.starts_with('!'))
                 .map(str::trim),
         };
-        let fence = words.is_some_and(|w| w.starts_with("```") || w.starts_with("~~~"));
+        let opened = words.map(unmarked);
+        let fence = opened.is_some_and(|w| w.starts_with("```") || w.starts_with("~~~"));
         fenced = words.is_some() && fenced != fence;
-        let kept = words.filter(|w| !fence && !fenced && !w.is_empty());
-        let opened = kept.map(unmarked);
+        let kept = opened.filter(|w| !fence && !fenced && !w.is_empty());
         // A mark, a blank line, a fence and a line of code each end the passage before them.
-        if kept != opened || kept.is_none() {
+        if opened != words || kept.is_none() {
             found.extend(sentences(place, &std::mem::take(&mut passage)));
         }
-        if let Some(words) = opened {
+        if let Some(words) = kept {
             passage.push((number, words));
         } else if words.is_none() && matches!(prose, Prose::Slashes) {
             if let Some(name) = function_name(line) {
@@ -247,9 +268,9 @@ fn added(dir: &Path, base: &str, files: &[String]) -> Result<Vec<Sentence>> {
     Ok(claims)
 }
 
-/// The entries of a list this command wrote, each with what its reader filled in, which runs on
-/// to the next entry.
-fn entries(list: &str) -> Vec<(Sentence, String)> {
+/// The entries of a list this command wrote, each with what its reader filled in, whose further
+/// lines are indented. Any other line may be an answer that would be lost, so it is an error.
+fn entries(list: &str) -> Result<Vec<(Sentence, String)>> {
     let claim = |line: &str| {
         let (place, text) = line.strip_prefix("- ")?.split_once(" — ")?;
         let (place, line) = place.rsplit_once(':')?;
@@ -260,21 +281,28 @@ fn entries(list: &str) -> Vec<(Sentence, String)> {
         })
     };
     let mut entries: Vec<(Sentence, String)> = Vec::new();
-    let mut lines = list.lines().peekable();
-    while let Some(line) = lines.next() {
-        let settled = lines.peek().and_then(|next| next.strip_prefix(SETTLED));
-        if let (Some(claim), Some(settled)) = (claim(line), settled) {
+    let mut lines = (1..).zip(list.lines());
+    while let Some((number, line)) = lines.next() {
+        if let Some(claim) = claim(line) {
+            let settled = lines
+                .next()
+                .and_then(|(_, next)| next.strip_prefix(SETTLED));
+            let settled = settled
+                .with_context(|| format!("line {} should open with {SETTLED:?}", number + 1))?;
             entries.push((claim, settled.to_owned()));
-            lines.next();
-        } else if let Some((_, settled)) = entries.last_mut() {
+        } else if let Some((_, settled)) = entries.last_mut()
+            && (line.is_empty() || line.starts_with(' '))
+        {
             settled.push('\n');
             settled.push_str(line);
+        } else if !(line.is_empty() || line == HEADING || line.starts_with(INTRODUCTION)) {
+            bail!("line {number} is no part of an entry; indent it, or take it out: {line}");
         }
     }
     for (_, settled) in &mut entries {
         *settled = settled.trim().to_owned();
     }
-    entries
+    Ok(entries)
 }
 
 fn execute(dir: &Path, args: &[String], out: &mut impl Write) -> Result<u8> {
@@ -292,16 +320,16 @@ fn execute(dir: &Path, args: &[String], out: &mut impl Write) -> Result<u8> {
     let base = base.trim();
     let claims = added(dir, base, files)?;
 
-    let old = entries(&old);
+    let old = entries(&old).with_context(|| format!("reading {list}"))?;
     let mut settled: HashMap<_, _> = old
         .iter()
         .map(|(claim, settled)| ((&claim.place, &claim.text), settled.as_str()))
         .collect();
     let mut text = format!(
-        "{HEADING}\n\n`cuba-dev added-claims` lists here what the checkout adds to {base}. After \
-         each \"Settled by:\", name the search, line of code, test or run that settles the \
-         sentence, or narrow the sentence and run the command again. It keeps what is filled in, \
-         by sentence, and no other edit to this file.\n"
+        "{HEADING}\n\n{INTRODUCTION} what the checkout adds to {base}. After each \"Settled \
+         by:\", name the search, line of code, test or run that settles the sentence, indenting \
+         any further line, or narrow the sentence. Then run the command again: it keeps what is \
+         filled in while the sentence stands, and prints it once the sentence is gone.\n"
     );
     let mut open = 0;
     for claim in &claims {
