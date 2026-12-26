@@ -1741,6 +1741,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         let site = attack.site();
         let space = site.map_or("", crate::AttackSite::name);
         let instruction = match attack {
+            // The stage's step cannot be taken while a request waits (#769).
+            _ if let Some(Transfer::Authorizing { giver, .. }) = view.transfer => {
+                giver_decides(giver)
+            }
             crate::Attack::Selecting { .. } => {
                 "Choose an Attack space on the map. Pay 1 Resource per space.".into()
             }
@@ -2514,6 +2518,11 @@ fn syndicate_passed(view: &Observation) -> Option<&crate::ResourceChange> {
     )?
 }
 
+/// Who answers a waiting Resource request.
+fn giver_decides(giver: Faction) -> String {
+    format!("{} decides the Resource transfer", giver.name())
+}
+
 /// The subtitle's rule note: a previous faction's recorded action, shown while the
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
@@ -2713,7 +2722,7 @@ pub(super) fn panel_subtitle(
             );
         }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
-            return format!("{} decides the Resource transfer", giver.name());
+            return giver_decides(giver);
         }
         if view.removal.is_some() {
             return if faction == Faction::Syndicate {
@@ -2894,10 +2903,12 @@ pub(super) fn panel_subtitle(
                 .m26_special_activity()
                 .map_or("Special Activity", |s| s.name())
         ),
-        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+        // While a request waits, the owner is its giver, and the role and the balance are
+        // still the executing faction's (#769).
+        _ if view.current_card == 17 && executor != Faction::M26 => {
             // While Government's Assault is open no handoff is pending (#524): the
             // role is the one it holds on the track.
-            let held = if view.eligibility.first == view.owner {
+            let held = if view.eligibility.first == executor {
                 "1st Eligible"
             } else {
                 "2nd Eligible"
@@ -2905,8 +2916,8 @@ pub(super) fn panel_subtitle(
             let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
             format!(
                 "{role} on card 17 · {} has {}",
-                view.owner.name(),
-                resources(view.resources[view.owner.index()])
+                executor.name(),
+                resources(view.resources[executor.index()])
             )
         }
         _ => format!(
@@ -2921,9 +2932,7 @@ pub(super) fn panel_subtitle(
     // note into the first row.
     let noted = subtitle_note(view).is_some();
     let transfer = match &view.transfer {
-        Some(Transfer::Authorizing { giver, .. }) => {
-            Some(format!("{} decides the Resource transfer", giver.name()))
-        }
+        Some(Transfer::Authorizing { giver, .. }) => Some(giver_decides(*giver)),
         Some(Transfer::Selecting { .. }) => Some(format!(
             "{} composes the Resource transfer",
             executor.name()
