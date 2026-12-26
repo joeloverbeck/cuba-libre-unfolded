@@ -33,6 +33,9 @@ printf '    /// NOT IN THIS\n    /// TASK\n' > src/outer.rs
 printf '//! NOT IN\n//! THIS TASK\n' > src/inner.rs
 printf 'let s = "NOT IN THIS \\\n    TASK";\n' > src/string.rs
 printf '# NOT IN THIS\n# TASK\n' > src/script.sh
+printf 'assert!(text == "NOT IN THIS\\nTASK");\n' > src/escaped.rs
+printf 'NOT IN THIS\r\nTASK\r\n' > docs/crlf.md
+printf 'NOT IN THIS\nTASK ends' > docs/unended.md
 printf 'NOTIN THIS TASK\nNOT/IN THIS TASK\nNOT, IN THIS TASK\n' > src/near.txt
 git add .
 
@@ -49,6 +52,11 @@ find_case 'inner doc comment' 0 'src/inner.rs:1://! NOT IN⏎//! THIS TASK' \
 find_case 'continued string' 0 'src/string.rs:1:let s = "NOT IN THIS \⏎    TASK";' \
   'NOT IN THIS TASK' src/string.rs
 find_case 'shell comment' 0 'src/script.sh:1:# NOT IN THIS⏎# TASK' 'NOT IN THIS TASK' src/script.sh
+find_case 'escaped line break' 0 'src/escaped.rs:1:assert!(text == "NOT IN THIS\nTASK");' \
+  'NOT IN THIS TASK' src/escaped.rs
+find_case 'carriage return' 0 $'docs/crlf.md:1:NOT IN THIS⏎TASK\r' 'NOT IN THIS TASK' docs/crlf.md
+find_case 'last line without a break' 0 'docs/unended.md:1:NOT IN THIS⏎TASK ends' \
+  'NOT IN THIS TASK' docs/unended.md
 find_case 'words that only stand near' 1 '' 'NOT IN THIS TASK' src/near.txt
 find_case 'spaces in WORDS' 0 'docs/line.md:2:no `NOT IN THIS TASK` pill' $' NOT IN\n THIS TASK ' docs/line.md
 
@@ -60,10 +68,12 @@ find_case 'case matters' 1 '' 'en camagüey' docs/literal.md
 find_case 'any case' 0 'docs/literal.md:3:EN CAMAGÜEY PROVINCE' -i 'en camagüey' docs/literal.md
 
 # A long line shows 100 characters on each side of the words.
-long=$(printf 'x%.0s' {1..150})
-printf '%s here it is %s\n' "$long" "$long" > docs/long.md
+long=$(printf 'x%.0s' {1..100})
+printf '%s here it is %s\n' "${long:0:100}" "${long:0:100}" > docs/long.md
 git add docs/long.md
 find_case 'long line' 0 "docs/long.md:1:…${long:0:99} here it is ${long:0:99}…" 'here it is' docs/long.md
+printf '%s here it is %s\n' "${long:0:99}" "${long:0:99}" > docs/full.md
+find_case '100 characters' 0 "docs/full.md:1:${long:0:99} here it is ${long:0:99}" 'here it is' docs/full.md
 
 # Each match is one line, two on one line included.
 printf 'go on, go on\ngo\non\n' > docs/twice.md
@@ -88,11 +98,22 @@ find_case 'two paths that overlap' 0 $'here.md:1:where words are\n../new.md:1:wh
 find_case 'a pathspec' 0 'here.md:1:where words are' 'where words are' '*.md'
 cd ..
 
+printf 'words of Raúl\n' > 'docs/Raúl.md'
+printf -- '-x marks it\n' > docs/dash.md
+find_case 'name beyond ASCII' 0 'docs/Raúl.md:1:words of Raúl' 'words of Raúl'
+find_case 'words that look like an option' 0 'docs/dash.md:1:-x marks it' -- '-x marks' docs/dash.md
+
 # A mistake is an error, never "no match".
 find_case 'missing path' 2 '' 'where words are' new.md docs/absent.md
 find_case 'no words' 2 ''
 find_case 'empty words' 2 '' ' '
-find_case 'unknown option' 2 '' -x 'where words are'
+find_case 'unknown option' 2 '' -x new.md
+find_case 'only links' 2 '' 'where words are' new.md link.md
+if ((EUID != 0)); then
+  printf 'where words are\n' > docs/locked.md
+  chmod 000 docs/locked.md
+  find_case 'unreadable file' 2 'new.md:1:where words are' 'where words are' docs/locked.md new.md
+fi
 cd -- "$scratch"
 find_case 'outside a repository' 2 '' 'where words are'
 

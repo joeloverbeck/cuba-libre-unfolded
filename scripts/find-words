@@ -3,16 +3,18 @@
 #
 #   scripts/find-words [-i] 'WORDS' [PATH...]
 #
-# Between two of the WORDS it accepts any whitespace, with the marks that start a comment or
-# quote line (`/`, `!`, `#`, `>`, `*`), a string's `\` at a line's end, and Markdown's `*`,
-# `_` and backtick. The words themselves are literal text. -i ignores case.
+# Between two of the WORDS it accepts any whitespace or a written `\n`, with the marks that
+# start a comment or quote line (`/`, `!`, `#`, `>`, `*`), a string's `\` at a line's end, and
+# Markdown's `*`, `_` and backtick. The words themselves are literal text. -i ignores case. It
+# misses words that a hyphen, other text or a closed and reopened string splits.
 #
 # PATH is a Git pathspec, from the current folder; without one, that folder is searched. It
 # reads tracked files and new ones that Git does not ignore, and skips binary files and links.
 #
 # Each match prints as `PATH:LINE:TEXT`: the line where it starts, and its text with up to
 # 100 characters on each side, `⏎` for a line break inside it and `…` for a cut.
-# Exit 0 with a match, 1 with none, 2 on a mistake, such as a PATH that names no file.
+# Exit 0 with a match, 1 with none, 2 on a mistake: a PATH that names no file, or only links;
+# or a file that cannot be read, after the matches in the others.
 #
 # #591 and #755: `git grep` missed a phrase in a document that wrapped it.
 set -euo pipefail
@@ -38,19 +40,22 @@ shift
 scratch=$(mktemp -d)
 trap 'rm -rf -- "${scratch:?}"' EXIT
 for path in "${@:-.}"; do
-  git ls-files -z --cached --others --exclude-standard --deduplicate -- "$path" > "$scratch/one" ||
+  git ls-files -z --cached --others --exclude-standard -- "$path" > "$scratch/one" || exit 2
+  found=
+  while [[ -z $found ]] && IFS= read -r -d '' file; do
+    [[ -f $file && ! -L $file ]] && found=1
+  done < "$scratch/one"
+  [[ -n $found ]] || {
+    printf '%s: no file here, links aside: %s\n' "${0##*/}" "$path" >&2
     exit 2
-  if [[ ! -s $scratch/one ]]; then
-    printf '%s: no file here: %s\n' "${0##*/}" "$path" >&2
-    exit 2
-  fi
+  }
   cat -- "$scratch/one" >> "$scratch/files"
 done
 
 FOLD=$fold WORDS=$words perl -MEncode -0 -ne '
   BEGIN {
-    my $gap = "[\\s/!#>*_`\\\\]*";
-    my $words = join("$gap\\s$gap", map { quotemeta } split(" ", decode("UTF-8", $ENV{WORDS})));
+    my $gap = "(?:\\\\n|[\\s/!#>*_`\\\\])*";
+    my $words = join("$gap(?:\\s|\\\\n)$gap", map { quotemeta } split(" ", decode("UTF-8", $ENV{WORDS})));
     $pattern = $ENV{FOLD} ? qr/$words/i : qr/$words/;
     binmode(STDOUT, ":encoding(UTF-8)");
   }
@@ -65,7 +70,6 @@ FOLD=$fold WORDS=$words perl -MEncode -0 -ne '
     my ($from, $to) = ($-[0], $+[0]);
     my $line = 1 + (substr($text, 0, $from) =~ tr/\n//);
     my $start = rindex($text, "\n", $from - 1) + 1;
-    $start = 0 if $from == 0;
     my $end = index($text, "\n", $to);
     $end = length($text) if $end < 0;
     my $before = substr($text, $start, $from - $start);

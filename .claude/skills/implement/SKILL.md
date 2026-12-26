@@ -6,14 +6,14 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
-When this session already holds other work, the ticket's own triage included, say so before you read anything, and ask whether to start over after `/clear`. #755 began in its triage's session with 216,000 tokens in context, was compacted within seven minutes, and read much of the code again.
+When the ticket or spec stands outside this session and the session already holds other work, the ticket's own triage included, say so before you read anything, and ask whether to start over after `/clear` (#755).
 
 If the user passes a ticket reference, fetch it from the [issue tracker](../../../docs/agents/issue-tracker.md) and state its title before starting. If the reference is ambiguous, ask.
 
 Read each of these whole when it applies:
 
 - **[NATIVE.md](NATIVE.md):** a native ticket, from activation on; and any ticket whose [classification](#candidate-verification) reads other than "not native-changing".
-- **[PLAYTEST.md](PLAYTEST.md):** before the owner is asked to play a candidate.
+- **[PLAYTEST.md](PLAYTEST.md):** a candidate for the owner to play, as soon as it has the playtest row's checks in the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries), and before you ask them.
 - **[DECISION-ONLY.md](DECISION-ONLY.md):** a ticket that produces no commits or pull request (`EVID-4`), such as a measurement or audit.
 - **[ANTIGRAVITY.md](ANTIGRAVITY.md):** an Antigravity session, before you ask about reviewers.
 
@@ -81,7 +81,7 @@ Put the [current issue reference](../../../docs/agents/issue-tracker.md#closing-
 
 Also reread each list the change adds a case to: such a list can name none of the altered words (#560).
 
-**What the change claims.** Before that commit, reread each comment, test name and document sentence it adds, and its message. For each count, and each "every", "all", "none", "only" or "no test does this", name in the handoff the search or the line of code that settles it, or narrow the sentence until you can. A sentence about what a test, walk or helper reads or catches stands only beside it, and a run settles it: have the test count what it read, and compare that with a count made another way. In #755 a walk's rustdoc promised every state up to two choices off a route, 1,843 of them, and its test passed on 887. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
+**What the change claims.** Before that commit, reread each comment, test name and document sentence it adds, and its message. For each count, and each "every", "all", "none", "only" or "no test does this", name in the handoff the search or the line of code that settles it, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
 
 That step is on trial: for the three tickets after #754, record in the handoff how many review findings were inaccurate claims, and drop it if they do not fall. Of five hard Standards findings each, #753 and #754 had five and #755, the first of the three, had four.
 
@@ -114,7 +114,7 @@ Require recorded exit 0 with the matching clean candidate and the required selec
 
 Before exact review, record the candidate revision, selectors, elapsed time and result in the ticket handoff. Give reviewers the revision and handoff together. Mark a [qualifying small follow-up](../implement-spec/SKILL.md#small-follow-up) in the handoff for single-reviewer treatment.
 
-**Departures.** List each difference from the ticket's words once, the owner's answers during the work included: in the draft of the pull request body, `local/handoffs/issue-<N>/pr-body.md`. Write that list before exact review, give reviewers the draft with the handoff, and have the handoff link to it. #755 kept a list in each: four corrections were made in both, and two departures stood in neither.
+**Departures.** List each difference from the ticket's words once, the owner's answers during the work included: in the draft of the pull request body, `local/handoffs/issue-<N>/pr-body.md`. Write that list before exact review, give reviewers the draft with the handoff, and have the handoff link to it (#755). Work without a pull request keeps the list in the handoff.
 
 When a finding names one member of a family, such as one path alias, encoding or boundary value, fix the family with a closed rule and test its representative members (#571).
 

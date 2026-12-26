@@ -23,6 +23,8 @@ suite_input_exclusions=(
   'scripts/check-rule-policies'
   'scripts/check-wait-ci'
   'scripts/detached-wait'
+  'scripts/find-words'
+  'scripts/find-words-cases.sh'
   'scripts/markdown-lines'
   'scripts/markdown-lines-cases.sh'
   'scripts/native-compare'

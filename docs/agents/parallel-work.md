@@ -8,7 +8,7 @@ The main checkout stays on `main`. Commit, switch branches and edit tracked file
 
 For a claim about a commit, read the file at that revision with `git show <sha>:<path>` (for example, `git show bbc49c1:README.md`). For a claim about working files, set the command’s working directory to the assigned worktree, including for reads before or after a check. Enter a worktree with a relative `cd local/worktrees/<branch> && scripts/heavy ...` prefix rather than an absolute checkout path so prefix-matched command approvals do not pause unattended runs. If the sandbox blocks `.git` writes (`git worktree`, `git commit`, `git branch`, `git pull`), request host execution for that command and reuse host execution for later `.git` writes in that session.
 
-Claude Code loads the main checkout's `CLAUDE.md`, and by `claudeMdExcludes` in `.claude/settings.json` not a worktree's copy beside it. On a branch that changes `CLAUDE.md`, read the worktree's own.
+`.claude/settings.json` asks Claude Code to load the main checkout's `CLAUDE.md` alone, without a worktree's copy beside it (`claudeMdExcludes`). On a branch that changes `CLAUDE.md`, read the worktree's own.
 
 After the production merge, pull `main` from the main checkout. Apply the "Disk" checks before cleanup. Use `git worktree remove local/worktrees/<branch>` for a worktree in scope. Use `git branch -d <branch>` for a local branch in scope after removing its worktree. A shell still inside the removed worktree loses its working directory and refuses the next command.
 
