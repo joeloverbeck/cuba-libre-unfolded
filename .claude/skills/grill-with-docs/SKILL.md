@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 Name the measurement behind each cost or saving a recommendation rests on, or call it unmeasured.
 
+Before asking the owner to approve wording, work each case it must decide through every sentence of it and the text around it.
+
 ## Existing workflow
 
 1. Check the documented procedure, the live interface, and the required inputs. Reproduce the reported failure when feasible. Before recommending a path as a default, trace its origin and check who maintains the files and whether they survive a fresh checkout.

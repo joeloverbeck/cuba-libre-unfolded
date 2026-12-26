@@ -40,7 +40,7 @@ List each reviewer's job, model and effort for that pass and quote the owner's e
 
 Record the delivery destination in the activation comment. For grouped delivery, read the integration branch from the parent issue's activation or resumption record and confirm its current tip before creating the ticket worktree. For an authorized standalone delivery, name `main`. If its parent spec plans a grouped delivery, name in the batch the sibling tickets that assume it, and record on the parent which of them still have a grouped delivery to verify after this standalone one. For work authorized only for local handoff, record that handoff and who decides the delivery destination.
 
-Before a worktree's first heavy command, choose its [Cargo target](../../../docs/agents/parallel-work.md#builds) and prepare the warm target if one is available. A ticket without native work needs this too, because its [native classification](#candidate-verification) builds the native tests (#724: over 8 minutes from an empty target).
+Before a worktree's first heavy command, choose its [Cargo target](../../../docs/agents/parallel-work.md#builds) and prepare the warm target if one is available. A ticket without native work needs this too: unless it changes Markdown alone, its [native classification](#candidate-verification) builds the native tests (#724: over 8 minutes from an empty target).
 
 ## Implementation
 
@@ -90,9 +90,7 @@ scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
 
 After each `Settled by:` in that file, name the search or the line of code that settles the sentence, or narrow the sentence until you can. A run settles a sentence about what a test, walk or helper reads or catches: have it count what it read, and compare that with a count made another way (#755: 887 states read of 1,843 promised, and the test passed). Elsewhere, name the test.
 
-The step is done when the command, run again on the text you commit, exits 0. Run it so before each later commit too. From the first draft of the pull request body on, give that file as a last argument in every run: a run without it takes the body's sentences, and what you filled in for them, out of the list. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
-
-That step is on trial: for the three tickets after #754, record in the handoff how many review findings were inaccurate claims, and drop it if they do not fall. Of five hard Standards findings each, #753 and #754 had five and #755, the first of the three, had four. #757, the second, had nine of ten, and part of the tenth. The third is the first with this list.
+The step is done when the command, run again on the text you commit, exits 0. Do the step once more on the final pull request text, before you publish it, with that file as a last argument. The list then also holds what later commits added. An answer stays while its sentence does, so check again each answer that a later commit touched. If that changes a committed sentence, the new commit is reviewed as code-review's "Fixes" says. The list leaves out sentences without such a word, such as a bare count: reread those that the change adds, and its message, yourself. The standard is **Accurate claims** in [`CODING_STANDARDS.md`](../../../CODING_STANDARDS.md).
 
 **Deferred issues the change wakes.** Before that commit, print the condition of every deferred issue and read each one, since most name a situation and not a file:
 
@@ -115,6 +113,16 @@ scripts/detached --wait "$check_run" &&
   scripts/detached scripts/native --changed-since "$base" --list
 ```
 
+When the change is to Markdown alone, get the same verdict without building the native tests (on #771's change, from an empty target: 19 seconds, where the command above took almost six minutes):
+
+```bash
+test -z "$(git diff --name-only --no-renames "$base" -- ':(exclude)*.md')" &&
+  scripts/detached cargo run --locked --quiet -p cuba-dev -- \
+    native-changes "$base" /dev/null /dev/null /dev/null /dev/null
+```
+
+If another file changed, this stops at its first line and prints nothing. Use the command above.
+
 Once the check has passed, request review while the classification runs, with its verdict marked pending in the handoff. Record the verdict there before delivery. If it reads other than "not native-changing", deliver as [NATIVE.md](NATIVE.md#delivery) says.
 
 Require recorded exit 0 with the matching clean candidate and the required selectors. If a repair changes the candidate, rerun those required checks on the replacement commit before requesting follow-up review.
@@ -131,7 +139,7 @@ Keep one current status at the top of the existing handoff. Replace it in place 
 
 ## Delivery
 
-After review clears, use the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) to classify the handoff. Read native-changing from the verdict that `scripts/native --changed-since` prints, run from the work's base on the reviewed head, unless the guide's **New exclusions** applies; the activation comment records no classification. For a child going to a spec's integration branch, record its focused results in the ticket handoff. For a standalone delivery, [check the live base](../../../docs/agents/issue-tracker.md#final-base-check), merge it in if needed, and ensure `scripts/check` has passed on the reviewed delivery head (rerun through `scripts/heavy` or `scripts/detached` if a merge or fix changed the head).
+After review clears, use the [native delivery guide](../../../docs/agents/native-tests.md#tickets-and-deliveries) to classify the handoff. Read native-changing from the verdict that `scripts/native --changed-since`, or the command for [Markdown alone](#candidate-verification), prints, run from the work's base on the reviewed head, unless the guide's **New exclusions** applies; the activation comment records no classification. For a child going to a spec's integration branch, record its focused results in the ticket handoff. For a standalone delivery, [check the live base](../../../docs/agents/issue-tracker.md#final-base-check), merge it in if needed, and ensure `scripts/check` has passed on the reviewed delivery head (rerun through `scripts/heavy` or `scripts/detached` if a merge or fix changed the head).
 
 A commit made after review, a merge that changes reviewed files or a fix for a failed suite is reviewed as code-review's "Fixes" describes.
 
