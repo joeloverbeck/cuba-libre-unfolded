@@ -107,7 +107,6 @@ fn assert_waits(asking: &Asking, before: &Observation, asked: &Observation) {
     );
     assert_eq!(asked.owner, asking.giver, "{what}");
     assert_eq!(asked.resources, before.resources, "{what}");
-    // The position is the one it is named for: before an effect, or after one.
     assert_eq!(asked.executing, Some(asking.asker), "{what}");
 }
 
@@ -218,7 +217,7 @@ fn assert_withdraws(asking: &Asking) {
     assert!(!actions(&withdrawn).contains(WITHDRAW), "{what}");
     played.reopen();
 
-    // A second request, set aside by its giver, can be withdrawn too, and a third answered.
+    // A second request, set aside by its giver, can be withdrawn too.
     played.request(asking, 1);
     let aside = played.act("wait");
     assert_eq!(ways_on(&aside, asking.asker).len(), 1, "{what}");
@@ -247,6 +246,67 @@ fn after_a_committed_effect_the_asker_withdraws_and_the_operation_continues() {
     for asking in waiting_requests::AFTER_AN_EFFECT {
         assert_withdraws(&asking);
     }
+}
+
+/// `asking` as a Limited Operation: 26July opens with Terror alone where it passed, so the
+/// Operation after it is 2nd Eligible's (R 2.3.4). `None` for 26July's own, as 1st Eligible.
+fn limited(asking: &Asking) -> Option<Asking> {
+    const TERROR_ALONE: &[&str] = &[
+        "terror",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente",
+        "end-terror",
+    ];
+    let ["pass", then @ ..] = asking.then else {
+        return None;
+    };
+    let then: Vec<_> = then
+        .iter()
+        .map(|decision| match *decision {
+            "directorio:rally" => "directorio:limited-operation",
+            "syndicate:construct" => "syndicate:limited-operation",
+            "syndicate:rally" => "syndicate:limited-rally",
+            other => other,
+        })
+        .collect();
+    let chosen = |d: &&str| !d.ends_with(":pass");
+    let operation = then.iter().position(chosen).unwrap();
+    let menu = Played::new(
+        asking.seed,
+        TERROR_ALONE.iter().chain(&then[..operation]).copied(),
+    );
+    let menu = menu.session.observe();
+    let mut offered = menu.choices.iter();
+    let option = offered.find(|c| c.action() == then[operation]).unwrap();
+    assert!(
+        option.label.ends_with("· Limited Operation"),
+        "{}: {}",
+        asking.what,
+        option.label
+    );
+    Some(Asking {
+        route: TERROR_ALONE,
+        then: then.leak(),
+        ..*asking
+    })
+}
+
+/// The four Operations of Directorio, Government's four and Syndicate's two, each Limited.
+#[test]
+fn a_limited_operation_is_withdrawn_from_as_an_ordinary_one_is() {
+    let before: Vec<_> = waiting_requests::BEFORE_AN_EFFECT
+        .iter()
+        .filter_map(limited)
+        .collect();
+    let after: Vec<_> = waiting_requests::AFTER_AN_EFFECT
+        .iter()
+        .filter_map(limited)
+        .collect();
+    assert_eq!((before.len(), after.len()), (10, 10));
+    before.iter().for_each(assert_goes_back);
+    after.iter().for_each(assert_withdraws);
 }
 
 #[test]

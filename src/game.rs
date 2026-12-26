@@ -65,8 +65,8 @@ pub(crate) mod actions {
     /// Card 17's Event executor, while another faction makes the free Rally (#737).
     pub(crate) const EXECUTOR_TRANSFER: &str = "executor:transfer";
     pub(crate) const EXECUTOR_REMOVE: &str = "executor:remove";
-    /// Closes the asker's own pending Transfer request, and nothing else, where Back is no
-    /// longer offered (#757).
+    /// Closes the asker's own pending Transfer request, and nothing else, where Back is not
+    /// offered (#757).
     pub(crate) const WITHDRAW: &str = "withdraw-request";
 
     /// Whether `action`, offered while a Transfer request waits, is the withdrawal that the
@@ -850,10 +850,10 @@ const NEEDS_A_SPACE_SOURCE: &str = "developer clarification, #563";
 /// effect, as a Limited Operation may, so that one that cannot pay for a space is never
 /// stranded (R 2.3.3; local policy, #563).
 const ORDINARY_BACK_RULE: &str = "R 2.3.3 · local policy";
-/// The rule a withdrawn Transfer request, and Back from a Rally that is not Limited, fall
-/// under: a request binds no one, a transfer is not an effect, and those made stay (R 1.5.1;
-/// local policy, #284, #757). A Limited Rally's Back, with or without a pending request,
-/// cites `LIMITED_BACK_RULE`, as Limited Assault's and Limited Construct's do.
+/// The rule that `actions::WITHDRAW`, and Back from a Rally that is not Limited, fall under: a
+/// request binds no one, a transfer is not an effect, and those made stay (R 1.5.1; local
+/// policy, #284, #757). Every other Back keeps its own rule while a request waits, as a
+/// Limited Rally's keeps `LIMITED_BACK_RULE`.
 const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 /// The local policies that keep an ordinary Operation from being stranded: Back before
 /// its first effect, and a removal that waits until the faction can pay for a space.

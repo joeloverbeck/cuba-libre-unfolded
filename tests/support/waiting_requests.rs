@@ -303,8 +303,8 @@ pub const AFTER_AN_EFFECT: [Asking; 14] = [
 /// The decisions before card 20's 1st Eligible faction chooses.
 const TO_CARD_20: &[&str] = &routes::HAVANA_TIE_DECISIONS;
 
-/// Each Event during which this build lets a faction ask for Resources: every case of who
-/// executes and what is open.
+/// Each Event during which this build lets a faction ask for Resources: each case of what is
+/// open and which side asks.
 pub fn during_an_event() -> [Asking; 9] {
     let later = |what, asker, route, then| Asking {
         seed: routes::KIDNAP_ROLLS_1,

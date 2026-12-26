@@ -318,7 +318,7 @@ Card 19 follows the same reading: 26July, which executes the Manifesto, keeps it
 
 The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body, and the owner extended it in #757. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
 
-#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
+#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. Except for the withdrawal, which the owner extended on #757, no separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
 ### Going back from Terror
 
@@ -348,7 +348,7 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 - **During an Event** the request closes and the Event continues. For the faction making the free Rally that *Alberto Bayo* grants, the Rally continues.
 - **Ending Terror** also withdraws 26July's request. End Terror stays refused until Terror has resolved a space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)) and while Santiago's Terror is owed ([Owed Terror after an early Kidnap](#owed-terror-after-an-early-kidnap)).
 
-**Decided:** #61 specified it for 26July's Terror, and [#284](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) for Directorio's paid Rally before and after a committed effect. On 2026-12-26 the owner extended the withdrawal after a committed effect to every Operation, and withdrawal to requests made during an Event ([#757](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/757)).
+**Decided:** #61 specified it for 26July's Terror, and [#284](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) for Directorio's paid Rally before and after a committed effect. In the other Operations the withdrawal before the first effect is their Back, which a pending request does not close, since the owner decided that a transfer is not an effect ([#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530), [#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)). On 2026-12-26 the owner extended the withdrawal after a committed effect to every Operation, and withdrawal to requests made during an Event ([#757](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/757)).
 
 ### Leaving 26July’s paid Rally on Alberto Bayo and Raúl
 

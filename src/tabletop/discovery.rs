@@ -2332,7 +2332,8 @@ impl Presented {
         }
         for (seating, ui) in seatings {
             for choice in view.choices.iter().filter(|c| ui.can_confirm(c)) {
-                // The giver's own answers stand in its modal, which is not shown here.
+                // The giver's answers stand in its modal, which is not shown here, and the
+                // choice that opens it again on the pending tab. This test reads neither.
                 if Some(choice.owner) == giver {
                     continue;
                 }
@@ -2353,8 +2354,8 @@ impl Presented {
 
 /// #757: in every state of `read_every_state` and with each named request waiting, answered
 /// by nobody or set aside, the table presents every supported choice of each faction that the
-/// human plays. While a request waits an agent plays its giver, or the human who does has set
-/// it aside. It fails when a case of [`waiting_cases`] was not met.
+/// human plays, but for the giver's own. While a request waits an agent plays its giver, or the
+/// human who does has set it aside. It fails when a case of [`waiting_cases`] was not met.
 #[test]
 fn every_supported_choice_of_the_humans_factions_has_a_surface() {
     let mut all = Presented::default();
@@ -2397,7 +2398,6 @@ fn every_supported_choice_of_the_humans_factions_has_a_surface() {
 /// step's row instead, clear of its note.
 #[test]
 fn the_table_draws_each_withdrawal_once() {
-    const WINDOW_HEIGHT: f32 = 1280.;
     for asking in asking_positions() {
         let what = asking.what;
         let mut game = asked(&asking);
@@ -2457,7 +2457,10 @@ fn the_table_draws_each_withdrawal_once() {
             assert!(words <= first + 0.01, "{what}: {subtitle:?} {note:?}");
             let extents = choice::panel_extents(view, &ui);
             assert!(extents.last_row.unwrap() < extents.beneath, "{what}");
-            assert!(extents.bottom <= WINDOW_HEIGHT, "{what}: {extents:?}");
+            assert!(
+                extents.bottom <= super::results::WINDOW_HEIGHT,
+                "{what}: {extents:?}"
+            );
         }
         // Under the human giver's own modal the panel draws none.
         if shown.active_operation() != Some(ActiveOperation::Terror26July) {

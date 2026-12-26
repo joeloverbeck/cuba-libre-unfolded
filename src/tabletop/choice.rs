@@ -8259,7 +8259,6 @@ mod tests {
     /// of what stands beneath, inside the reference window.
     #[test]
     fn the_free_rally_s_longest_list_keeps_a_row_for_every_option() {
-        const WINDOW_HEIGHT: f32 = 1280.;
         let mut game = Game::opening_with_seed(5);
         for action in [
             "march",
@@ -8294,7 +8293,10 @@ mod tests {
         for ui in [Interface::default(), seated(&[Faction::M26])] {
             let extents = panel_extents(&view, &ui);
             assert!(extents.last_row.unwrap() < extents.beneath, "{extents:?}");
-            assert!(extents.bottom <= WINDOW_HEIGHT, "{extents:?}");
+            assert!(
+                extents.bottom <= crate::tabletop::results::WINDOW_HEIGHT,
+                "{extents:?}"
+            );
         }
     }
 

@@ -1214,16 +1214,31 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
     );
 }
 
+/// The steps that withdraw 26July's pending request now, to be pinned. The authority always
+/// offers the asker one withdrawal (#757). End Terror is another once it is supported; until
+/// then its own row and tag say what it waits for.
+fn withdrawing_steps(view: &Observation) -> String {
+    let back = StepId::BackToChoice;
+    let mut steps = vec![match back.listed_action(view) {
+        WITHDRAW => "Withdraw request",
+        _ => back.label(),
+    }];
+    let end = StepId::EndTerror;
+    if listed(view, end.action()).is_some_and(|c| c.supported) {
+        steps.push(end.label());
+    }
+    steps.join(" or ")
+}
+
 /// The line above the strip during Terror: 26July's withdrawal while another giver
 /// answers is the human's own, if they play 26July.
 fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> String {
     if view.owner != Faction::M26 && ui.plays(Faction::M26) {
-        let pin = if StepId::BackToChoice.listed_action(view) == WITHDRAW {
-            "Pin Withdraw request to continue."
-        } else {
-            "Pin End Terror or Back to withdraw."
-        };
-        format!("Only {}'s seat can answer. {pin}", faction.name())
+        format!(
+            "Only {}'s seat can answer. Pin {}.",
+            faction.name(),
+            withdrawing_steps(view)
+        )
     } else {
         super::seat_cards::hint(faction)
     }
@@ -2280,21 +2295,9 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
                     ..
                 }) => {
                     let g = giver.name();
-                    // The authority always offers the asker one withdrawal (#757). End
-                    // Terror is another once it is supported; until then its own row and
-                    // tag say what it waits for.
-                    let back = StepId::BackToChoice;
-                    let mut steps = vec![match back.listed_action(view) {
-                        WITHDRAW => "Withdraw request",
-                        _ => back.label(),
-                    }];
-                    let end = StepId::EndTerror;
-                    if listed(view, end.action()).is_some_and(|c| c.supported) {
-                        steps.push(end.label());
-                    }
                     let withdraw = format!(
                         "26July may withdraw the request, which has moved nothing: pin {}.",
-                        steps.join(" or ")
+                        withdrawing_steps(view)
                     );
                     let open = if ui.plays(*giver) {
                         "; Open in the top band shows its decision"
@@ -2860,6 +2863,11 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
+        // The line above the seat strip names the same steps as the tag, and no refused one.
+        assert_eq!(
+            strip_hint(&view, &Interface::default(), Faction::Syndicate),
+            "Only Syndicate's seat can answer. Pin Back to the action choice."
+        );
         // After Oriente's Terror, End Terror withdraws the request too: an item under ON
         // COMMIT, and what does not move a rule note (spec #353).
         let mut game = crate::terror_chosen(Game::opening());
@@ -2906,6 +2914,10 @@ mod tests {
         assert_eq!(withdraw.name, format!("{}:withdraw-request", view.revision));
         assert_eq!(withdraw.label, row.label);
         assert_eq!(tag_of(&game, "withdraw-request").title, row.label);
+        assert_eq!(
+            strip_hint(&view, &Interface::default(), Faction::Syndicate),
+            "Only Syndicate's seat can answer. Pin Withdraw request or End Terror."
+        );
         let pending = words(&tag_of(&game, "transfer"));
         assert!(
             pending.contains("pin Withdraw request or End Terror."),
@@ -3389,8 +3401,8 @@ mod tests {
     /// waits on its giver. End Terror would withdraw the request, but the authority
     /// refuses it until Santiago is resolved, so the row, its tag and the commit all
     /// say not yet, with the authority's reason and remedy, and the commit is disabled.
-    /// The remedy cannot be taken until the giver decides, so every surface states
-    /// that timing, from the authority's remedy, for each faction that can be asked.
+    /// Those three keep the authority's timing, once the giver has decided, for each faction
+    /// that can be asked. The request's tag names the withdrawal instead (#757).
     #[test]
     fn a_pending_request_does_not_offer_an_end_terror_the_authority_refuses() {
         for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
@@ -3443,6 +3455,10 @@ mod tests {
                 let pending = words(&tag_of(&game, "transfer"));
                 assert!(pending.contains("pin Withdraw request."), "{pending}");
                 assert!(!pending.contains("End Terror"), "{pending}");
+                assert_eq!(
+                    strip_hint(&view, &Interface::default(), giver),
+                    format!("Only {g}'s seat can answer. Pin Withdraw request.")
+                );
             }
         }
     }

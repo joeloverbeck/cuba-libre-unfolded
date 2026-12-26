@@ -32,7 +32,7 @@ The owner selected **EX-A, Pinned step tag** in #83's round ([selection on #58](
 - **Open steps:** a decision can open a step that then holds the panel. Its row is outlined, and the steps that wait are dimmed to 40 %.
   - **Kidnap opened:** the stakes stay pinned. Cancel (HF-A's outlined secondary) sits above Roll at the foot.
   - **Removal mode:** Done is at the foot. The tag does not open by itself, because the pieces it removes are on the map's east, which the tag covers. The row's tag explains the mode.
-  - **The transfer:** TM-B's modal decides. After Wait, the pending request holds the Resource transfer step, and the commit opens it in the giver's colour (TM-B's primary plate). End Terror and Back each withdraw the request when pinned. After Terror's first effect Back's row carries **Withdraw request · continue Terror** instead, on the paper plate with the note "withdraws the request", until the request closes; no row is added (#757).
+  - **The transfer:** TM-B's modal decides. After Wait, the pending request holds the Resource transfer step, and the commit opens it in the giver's colour (TM-B's primary plate). End Terror, while it is not refused, and Back, before the first effect, each withdraw the request when committed. After Terror's first effect Back's row carries **Withdraw request · continue Terror** instead, on the paper plate with the note "withdraws the request", until the request closes; no row is added (#757).
 - **The die-presented frame** (#74) is unchanged: the tray takes the panel while the die is shown, and Continue Terror returns to the steps, where the roll is now a DONE item.
 - **After the Operation:** Operation Only and Pass keep the [ended panel](#ended-panels). With Kidnap, the panel shows Directorio's options using [AC-B](CHOICE.md).
 - **After a card ends** (Alberto Bayo's Event on card 17, Syndicate's action on card 18 or 20, Directorio's Rally on card 19, Directorio's Pass or Rally on card 21), the [ended panel](#ended-panels) states what the action did and the card's Eligibility.
@@ -43,7 +43,7 @@ The owner selected **EX-A, Pinned step tag** in #83's round ([selection on #58](
 
 | Control or part | Seat name |
 |---|---|
-| A step row (activating it pins or unpins its tag) | `step:kidnap`, `step:transfer`, `step:remove`, `step:end-terror`, `step:back-to-choice` |
+| A step row (activating it pins or unpins its tag) | `step:kidnap`, `step:transfer`, `step:remove`, `step:end-terror`, `step:back-to-choice`, and `step:withdraw-request` in its row while a request waits after the first effect |
 | The commit, enabled | the choice it commits, `<revision>:<action>` |
 | The commit, disabled | `execution-commit` (activating it shows the reason) |
 | The commit opening a pending request | `execution-commit` (TM-B's pending tab already carries the choice `<revision>:reopen`) |

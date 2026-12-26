@@ -167,6 +167,12 @@ pub(super) fn observe(world: &mut World) -> serde_json::Value {
     )
 }
 
+/// The least height of a window in reference px: a reference pixel is the smaller of
+/// the window's width over 1920 and its height over 1280, so no window is less than
+/// 1280 reference px high (`nothing_is_letterboxed`; ADR 0002).
+#[cfg(test)]
+pub(super) const WINDOW_HEIGHT: f32 = 1280.;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,10 +199,6 @@ mod tests {
         assert_eq!(LineKind::DoneResult.dash(Faction::Syndicate), None);
     }
 
-    /// The least height of a window in reference px: a reference pixel is the smaller of
-    /// the window's width over 1920 and its height over 1280, so no window is less than
-    /// 1280 reference px high (`nothing_is_letterboxed`; ADR 0002).
-    const WINDOW_HEIGHT: f32 = 1280.;
     /// The least space between the decision panel's last row and what stands beneath
     /// it, in reference px (the owner's ruling on the #363 playtest, 2026-12-01).
     const ROWS_CLEARANCE: f32 = 16.;
