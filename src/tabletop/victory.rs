@@ -407,8 +407,7 @@ mod tests {
             assert!(!reported.to_string().contains("Available"), "{reported}");
             // Closed up: the height the tag had before #161, with its one-line footer
             // (246, then 28 per row, 27 per condition and 23 per footer line), less
-            // the footer's line and the 26 gap above it. The native victory
-            // regression checks the drawn plate's foot against its last condition.
+            // the footer's line and the 26 gap above it.
             let before =
                 246. + shown.rows.len() as f32 * 28. + shown.conditions.len() as f32 * 27. + 23.;
             assert_eq!(height(&shown), before - 49.);

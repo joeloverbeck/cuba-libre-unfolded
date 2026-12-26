@@ -1,20 +1,4 @@
-//! #170: a space's hover tag says why the space is in its state for the open
-//! decision, in one line of the tag's text style, in the rules authority's words. One
-//! space of each state is hovered during Terror and during Assault, at the owner's
-//! display, and each tag is captured.
-//!
-//! Expected lines are worked from the rules on the accepted tactical handoff's position
-//! (`docs/research/tactical-slice-handoff.md`), not read from the implementation:
-//! - **Terror** (R 3.3.4: 1 Resource and an Underground Guerrilla a space; R 4.3.3:
-//!   Kidnap in a space selected for Terror). 26July starts with 0, so Oriente waits
-//!   for a transfer; Santiago may open Kidnap (2 Guerrillas outnumber 1 Police) and is
-//!   selectable. Only Santiago and Oriente hold Underground 26July Guerrillas. Seed 2's
-//!   Kidnap roll is 5, which owes Santiago's Terror; it then pays 1.
-//! - **Assault** (R 3.2.4, 6.3.1: 2 Resources a space at Firm). Government has 1
-//!   Resource after the roll: Havana (6 Troops, 4 Police; Syndicate's open Casino) is
-//!   blocked until a transfer. Matanzas holds no piece. Sierra Maestra, Mountain, holds
-//!   no Troops. After a 3-Resource transfer Government has 4 and Havana is selectable;
-//!   Santiago (2 Troops, 1 Police; 2 Active 26July Guerrillas) is then paid for.
+//! #170: a space's hover tag says why the space is in its state for the open decision.
 use super::*;
 
 /// Rests the pointer on `space`, reads its tag and its drawn line, and keeps a 1:1
@@ -45,7 +29,6 @@ pub(super) fn hover(app: &mut Native, space: &str, state: &str, reason: Option<&
     assert_status_geometry(&status);
     let tag = rect_of(&status["bounds"]);
     if reason.is_some() {
-        // `Native::received` already checked single-line `reason_bounds` fit on settle.
         let row = rect_of(&status["reason_bounds"]);
         // The row is the tag's last, and the tag still keeps off every area.
         assert!((row[3] - tag[3]).abs() <= 1., "{space}: {row:?} {tag:?}");

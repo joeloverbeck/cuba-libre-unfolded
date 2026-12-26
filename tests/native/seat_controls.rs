@@ -1,7 +1,5 @@
-//! #206: the seat controls in the window, through the development seat: the cards, the
-//! line sheet and the strip against their layout record, each state a seat shows, and
-//! handing over and taking back by pointer and keyboard at any time. The sessions are the
-//! real client's and run no model (`faction_seats`).
+//! #206: the seat controls in the window. The sessions are the real client's and run no model
+//! (`faction_seats`).
 use super::{available_forces::start, faction_seats::seat, *};
 
 const FACTIONS: [(&str, &str); 4] = [

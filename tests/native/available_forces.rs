@@ -1,6 +1,4 @@
-//! #159: the Available Forces ledger at rest, against its layout record, and its
-//! counts after a voluntary removal. The Rally case is in `rally.rs`, beside the
-//! Rally it plays. #160: each row's tag, on hover and on focus, at three windows.
+//! Launches an app with its evidence folder, and reads the Available Forces ledger's counts.
 use super::*;
 
 /// The drawn count beside a piece, as the seat reads its text.

@@ -8,8 +8,8 @@
 //! structure, placement and sizes. Its reference-size masters are FigCraft auto layout
 //! at the 1920×1280 reference; [`fig`] copies their padding, gaps and sizes, and the
 //! runtime rebuilds the same auto layout with Bevy's flexbox, so hugging text keeps
-//! the authored spacing. `atlas-transfer.layout.json` records the 16:9 frame's nodes
-//! for the native comparison. Every plate is an admitted export (`transfer.sha256`).
+//! the authored spacing. `atlas-transfer.layout.json` records the 16:9 frame's nodes.
+//! Every plate is an admitted export (`transfer.sha256`).
 //!
 //! The game owns every fact: which transfers exist, their limits and why an amount is
 //! refused ([`crate::TransferTerms`]). The counterpart, direction and typed amount are
@@ -2417,6 +2417,23 @@ mod tests {
         let mut game = crate::terror_chosen(Game::opening());
         game.submit(Faction::M26, 1, "1:transfer").unwrap();
         game
+    }
+
+    /// The giver's modal once came back by itself when a put-off request was reopened from
+    /// its save.
+    #[test]
+    fn a_request_put_off_keeps_its_modal_closed_until_it_is_reopened() {
+        let mut game = opened();
+        let ui = Interface::default();
+        for (action, open) in [("ask:0:1", true), ("wait", false), ("reopen", true)] {
+            game.apply(action).unwrap();
+            let view = game.observe();
+            assert_eq!(
+                shown(view.transfer.as_ref(), view.owner, &ui),
+                open,
+                "{action}"
+            );
+        }
     }
 
     /// The header note once the executing faction opens its transfer after `played`.

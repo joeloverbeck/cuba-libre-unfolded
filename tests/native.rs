@@ -6,7 +6,7 @@ use std::{
     process::Command,
 };
 
-/// The longest actions' seed: its Kidnap die is a 3.
+/// A seed whose Kidnap die is a 3.
 const SEED: u64 = 5;
 
 #[path = "native/available_forces.rs"]
@@ -520,6 +520,10 @@ impl Drop for Native {
             let _ = Command::new(env!("CARGO_BIN_EXE_cuba-tools"))
                 .args(["seat", self.socket.to_str().unwrap(), "{\"op\":\"quit\"}"])
                 .output();
+            assert!(
+                std::thread::panicking(),
+                "the test ended without `quit`, which reads the app's log"
+            );
         }
         // The app's own log can explain a failed request, and it goes with the socket's folder.
         if std::thread::panicking() {
@@ -1212,7 +1216,7 @@ fn assert_popover_placed(view: &Value) {
 
 /// The owner's clash rule (#58, carried to #69 and #72): while a space popover is
 /// open it wins over the AC-B briefing tag; opening the popover closes the tag, which
-/// reopens from the BRIEFING ribbon (checked in the AC-B test above). Neither changes
+/// reopens from the BRIEFING ribbon. Neither changes
 /// the match. Pan the map at 3840×2160 so the tag covers Oriente's target and leaves
 /// Santiago's target exposed. Both are blocked at 0 Resources.
 #[test]

@@ -12,7 +12,7 @@ On 2026-12-26 the owner set the order between the two: "Rust first, and only use
 
 ## Before every feature
 
-Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong`, `netrunner-unfolded` and `poker-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features). It fetches every sibling, caps public matches, and routes each private sibling's output only to `local/handoffs/`. As a tripwire, it also warns about an unlisted checkout beside this one whose committed Cargo manifests name `unfolded-tabletop` other than in a one-line inline `wgpu-hal` entry (the form `unfolded_dev_tools::shared_pins` requires), and does not search it. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
+Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong`, `netrunner-unfolded` and `poker-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
 
 - Already shared: consume the existing mechanism at an immutable revision.
 - Implemented in a sibling: extract the common mechanism into `unfolded-tabletop` and migrate every involved existing implementation.
@@ -43,7 +43,7 @@ Before requesting a human playtest, perform the feasible agent-seat checks, insp
 
 On 2026-12-26 the owner found that a ticket had come to cost at least half an hour of testing, and asked for "virtually all native testing" to be removed "unless it was created after a fault identified (one I brought up or one an agent identified)". This replaces the policy selected from [#308](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/308), under which each delivery that changed the game ran the complete native suite.
 
-Under `EVID-3` and `EVID-8`, a claim is therefore checked through the least expensive interface that exposes the failure, which is a library or integration test for almost everything. A delivery needs `scripts/check` and a look at what it changed on the table. No delivery needs the native suite. [The guide](../agents/native-tests.md) says when a native test may be added.
+Under `EVID-3` and `EVID-8`, a claim is therefore checked through the least expensive interface that exposes the failure, which is a library or integration test for almost everything. A delivery needs `scripts/check` and a look at what it changed on the table, through the development seat. The native captures that foundation 4 compares with a selected layout are the ones taken in that look. No delivery needs the native suite. [The guide](../agents/native-tests.md) says when a native test may be added.
 
 ## Accepted EVID-6 waiver
 

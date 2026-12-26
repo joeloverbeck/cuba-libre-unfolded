@@ -4,7 +4,7 @@
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-newspaper.figcraft` owns the
 //! structure, places and sizes; [`fig`] copies its frames' numbers, which
-//! `atlas-newspaper.layout.json` records for the native comparison (NEWSPAPER.md). The
+//! `atlas-newspaper.layout.json` records (NEWSPAPER.md). The
 //! masthead, the dice and the pile are VectorCraft exports and the plates FigCraft's
 //! (`newspaper.sha256`).
 //!

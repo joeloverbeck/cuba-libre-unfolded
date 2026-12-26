@@ -1,6 +1,6 @@
 # Native tests
 
-A native test opens the real table and drives it as a player would. It needs the private card faces and the graphics card, and it takes seconds where a library test takes milliseconds. So these tests are few, and each guards a fault that somebody saw in the running game.
+A native test opens the real table and drives it, mostly as a player would. It needs the private card faces and the graphics card, and it takes seconds where a library test takes milliseconds. So these tests are few, and each guards a fault that somebody saw in the running game.
 
 On 2026-12-26 the owner had the rest removed: [foundation 3, "Native tests"](../foundation/03-engineering-and-reuse.md#native-tests) records the decision.
 
@@ -9,7 +9,7 @@ On 2026-12-26 the owner had the rest removed: [foundation 3, "Native tests"](../
 Add a native test only when both hold:
 
 - The owner or an agent saw the fault in the running game. A new feature, a review's wish for more evidence or a fault that could happen is not enough.
-- A library or integration test cannot catch it, because it lies in what is drawn, picked with the pointer or timed by the real window. The rules, the words on a panel, what is offered to whom, and whether a text fits its row are all tested without the app: `src/tabletop/discovery.rs` walks the game's positions and checks the fit of their panels.
+- A library or integration test cannot catch it, because it lies in what is drawn, picked with the pointer or timed by the real window. The rules, the words on a panel, what is offered to whom, and whether a text fits its row are tested without the app: `src/tabletop/discovery.rs` walks the game's positions and checks the fit of their panels.
 
 Open one table, go straight to the fault from a prepared save, assert what was wrong, and name the issue in a comment. Remove the test when the thing it guards goes.
 

@@ -83,6 +83,10 @@ Use the five default triage labels; read `docs/agents/triage-labels.md` before t
 
 Single-context layout: root `GLOSSARY.md` and `docs/adr/`; read `docs/agents/domain.md` before domain exploration.
 
+### Subagent standing choices
+
+Ask the owner for models and efforts once per spec, as a table of roles. A repair then runs on its implementer's settings and a re-review on its reviewer's, without another question (2026-11-23, [#137](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7101635096)). When the owner has accepted a follow-up pass, so does a reviewer's confirmation of a later fix to comments or documents (2026-12-01, [#366](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/366#issuecomment-7313883109)).
+
 ### Antigravity standing choices
 
 Owner's standing choice for `/code-review` in Antigravity (2026-12-15, [#604](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/604)): both the Standards reviewer and the Spec reviewer run as read-only `self` subagents with `Model: "inherit"`, and follow-up confirmation passes by those same reviewers on findings they raised reuse `inherit` without an extra pre-batch confirmation turn.

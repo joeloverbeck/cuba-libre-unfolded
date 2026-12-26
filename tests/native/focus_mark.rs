@@ -159,7 +159,7 @@ fn escape(app: &mut Native) {
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer; inspect retained screenshots separately"]
 fn native_focus_mark_is_on_what_enter_presses() {
-    let mut run = rally::event_app("focus-mark-", "issue-179");
+    let mut run = available_forces::unlaunched("focus-mark-", "issue-179");
     let app = &mut *run;
     app.launch_size("3840x2160");
     app.point("area:propaganda");

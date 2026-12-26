@@ -33,8 +33,8 @@ fi
 mapfile -t rules < <(grep -oE '`[A-Z]+-[0-9]+`' CLAUDE.md | tr -d '`' | sort -u)
 rule "${rules[@]}" >/dev/null
 
-# A change to documents alone builds nothing (the owner's decision of 2026-12-24, #747), except
-# to a document that a test reads. A push to main runs everything.
+# A change to documents or agent settings alone builds nothing, except to a document that a test
+# reads (#747, where the owner decided it for documents on 2026-12-24). A push to main runs everything.
 case ${GITHUB_EVENT_NAME:-local} in
   push) base= ;;
   pull_request) base=$(git rev-parse HEAD^1) ;;

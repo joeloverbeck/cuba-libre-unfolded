@@ -16,8 +16,8 @@
 //! page "Popover masters (1920x1280 reference units)", frames A-P1, A-P3 to A-P7. Its
 //! frames' sizes, padding, gaps and `Popover/*` text styles are implemented here in
 //! reference pixels (foundation 4, "Layout authority": the first consumer implements
-//! against the layout), and `atlas-popover.layout.json` records A-P1's parts for the
-//! native comparison. The chrome is drawn from the source's production plates (card
+//! against the layout), and `atlas-popover.layout.json` records A-P1's parts.
+//! The chrome is drawn from the source's production plates (card
 //! with its shadow, rules, divider, chosen row, buttons, chips and stepper), exported
 //! at 3x and admitted by `popover.sha256`; no fill, stroke or shadow is drawn in code
 //! (foundation 4, "Authoring boundary"). The anchor dot and leader are the accepted

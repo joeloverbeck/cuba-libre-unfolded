@@ -1,8 +1,4 @@
-//! #168: the keyboard reaches the spaces the open decision offers. Tab goes from the
-//! panel's controls to the selectable spaces, then the blocked ones; a focused space
-//! shows its tag; Enter or Space opens and closes its popover as a click does; the
-//! popover's rows and button take the keyboard; Escape closes it and returns focus to
-//! the space. Played at the owner's display, through the development seat's own keys.
+//! The development seat's own keys, for the tests that play by keyboard (#168).
 use super::*;
 
 /// Presses Tab at `revision` and returns the table once settled. The settle reply is the

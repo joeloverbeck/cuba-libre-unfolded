@@ -151,6 +151,11 @@ fn native_dispatch_yields_until_the_presented_kidnap_die_is_closed() {
     let save = directory.path().join("table.json");
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
     claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), 0);
+    settled(&mut seat, &mut app);
+    // While nothing has focus the window has it, or the desktop's accessibility tree lacks
+    // the Dispatch button until the first Tab.
+    let focus = app.world().resource::<bevy::input_focus::InputFocus>();
+    assert!(focus.get().is_none());
     roll_kidnap(&mut app, &mut seat);
     let landed = settled(&mut seat, &mut app);
     assert_eq!(landed["table"]["die"]["landed"], true);

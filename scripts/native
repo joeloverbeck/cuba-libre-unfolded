@@ -12,7 +12,8 @@ export CUBA_NATIVE_EVIDENCE=${CUBA_NATIVE_EVIDENCE:-$PWD/local/verification/nati
 suite=(cargo test --locked --features tabletop)
 
 # A misspelled name would otherwise run nothing and pass.
-if [[ $("${suite[@]}" --test native --lib -- --ignored --list "$@") != *': test'* ]]; then
+found=$("${suite[@]}" --test native --lib -- --ignored --list "$@")
+if [[ $found != *': test'* ]]; then
   echo "scripts/native: no native regression matches: $*" >&2
   exit 1
 fi

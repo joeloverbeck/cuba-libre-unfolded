@@ -61,7 +61,7 @@ The rules allow independent occupancy dimensions subject to the caps and attachm
 
 ### Played checkpoint
 
-Write the card 19 save through the ordinary action and placement flow with `cuba-tools replay-save`, and open it with `scripts/play --save /absolute/path/to/copy.save.json`. The Manifesto routes in `tests/support/routes.rs` give the decisions.
+Write the card 19 save through the ordinary action and placement flow with `cuba-tools replay-save`, and open it with `scripts/play --save /absolute/path/to/copy.save.json`. The decisions are those of `HAVANA_TIE` in `tests/support/routes.rs` up to `m26:event`, with its seed, then `manifesto:decline`, `manifesto:place:havana:base-base`, `manifesto:place:havana:guerrilla-guerrilla` and `manifesto:place:havana:troops-police`.
 
 The six-group result has 7 Government Troops, 5 Government Police, 2 Underground Directorio Guerrillas, 1 Open Syndicate Casino, 2 Directorio Bases and 2 Underground Syndicate Guerrillas. Directorio's next decision is still open. Press **Home** for the full island and its panels. Havana lies above La Habana on the island's west side. Pan toward it with **W** and **A**, then zoom in with the **wheel** over the map. Use a **right-drag** to orbit. **Home** returns to the original camera. Las Villas is sparse and Matanzas is empty in the same save.
 

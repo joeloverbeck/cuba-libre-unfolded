@@ -30,7 +30,7 @@ impl Route {
     }
 }
 
-/// The routes that `card_scoped_state` plays whole.
+/// The routes that tests play whole.
 pub const ROUTES: [Route; 3] = [HAVANA_TIE, CARDS_17_TO_22, CARD_18_ASSAULT];
 
 /// The played Havana tie (#300) to card 20's 1st Eligible: Directorio's Manifesto Base and

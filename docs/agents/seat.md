@@ -58,7 +58,7 @@ Once the launcher reports `ready`, connect to the seat.
 
 First play the route yourself through the seat, in the order that you will give, and look at a 3840×2160 capture of each surface that changed. Read them as a player would: a cut or overlapping text, a word alone on a line, or a preview that does not say what the choice does is a fault to repair first.
 
-Then give one command to run from the checkout, with a new save name, and the visible choices that lead to the change:
+Then give one command to run from the checkout, with a new save name, and the visible choices that lead to the change. In the target's name, each `/` of the branch is a `-`:
 
 ```sh
 CARGO_TARGET_DIR=<main checkout>/local/target-<branch> scripts/play --save ~/.local/share/cuba-libre-unfolded/saves/<name>.json

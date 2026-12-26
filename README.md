@@ -39,7 +39,7 @@ To have a Claude Code or Codex session play a faction, run `cargo build --locked
 scripts/check
 ```
 
-It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. It checks the constitution rule identifiers named in `CLAUDE.md` with the shared `rule` reader, installed once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`. CI runs the same command on every pull request, and `main` requires it to pass. A pull request that changes only documents builds nothing. A commit hook refuses unformatted Rust; enable it once per clone with `git config core.hooksPath .githooks`.
+It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. It checks the constitution rule identifiers named in `CLAUDE.md` with the shared `rule` reader, installed once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`. CI runs the same command on every pull request, and `main` requires it to pass. A pull request that changes only documents that no test reads builds nothing. A commit hook refuses unformatted Rust; enable it once per clone with `git config core.hooksPath .githooks`.
 
 The tests need no private inputs or GPU. A few more, the [native tests](docs/agents/native-tests.md), open the real table to guard faults seen in the running game. They need the card directory and a working renderer, and `scripts/native` runs them. An agent runs builds and tests through [`scripts/heavy`](docs/agents/parallel-work.md#builds).
 

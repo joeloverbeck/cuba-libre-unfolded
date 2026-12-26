@@ -1,8 +1,5 @@
-//! Syndicate's 2nd Eligible action on card 20 (#344): Construct without a Special
-//! Activity ends the card, and Pass hands the 2nd Eligible role to Government. The
-//! decision is reached through checked decisions of the played Havana tie (one
-//! Directorio and one Syndicate Guerrilla returned); every later step is played at the
-//! 4K table or by a held Syndicate client.
+//! The score's tag at Syndicate's 2nd Eligible action on card 20 (#344), reached through
+//! checked decisions of the played Havana tie.
 use super::construct::choose_row;
 use super::*;
 use cuba_libre_unfolded::save::Session;

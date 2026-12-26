@@ -7,7 +7,7 @@
 //! Layout authority (foundation 4): `art/atlas/atlas-action-choice.figcraft` owns the
 //! structure, placement and sizes. The constants in [`fig`] are that file's 16:9 frame
 //! coordinates (6144×3456, the 1920×1280 reference ×2.7), copied from its nodes, and
-//! `atlas-action-choice.layout.json` records the same nodes for the native comparison.
+//! `atlas-action-choice.layout.json` records the same nodes.
 //! Every drawn plate is an admitted FigCraft or VectorCraft export (`choice.sha256`);
 //! the runtime only places them and the text.
 //!

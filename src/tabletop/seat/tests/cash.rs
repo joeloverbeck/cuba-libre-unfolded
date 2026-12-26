@@ -1,8 +1,7 @@
 //! Cash wads on the rendered table (#345). Each case is a rule fixture: the played
 //! Havana tie at card 20 with holders prepared in memory by
-//! `Session::prepare_rule_fixture`, never saved. (`tests/native/cash_transfer.rs` has
-//! wads that checked decisions move.) A prepared position is first shown as a reopened
-//! one is, with every wad at rest. The arrival and departure are the presentation of a
+//! `Session::prepare_rule_fixture`, never saved. A prepared position is first shown as a
+//! reopened one is, with every wad at rest. The arrival and departure are the presentation of a
 //! committed change, given to the table here as `submit` gives it.
 use super::the_twelve::{act, prepared};
 use super::*;

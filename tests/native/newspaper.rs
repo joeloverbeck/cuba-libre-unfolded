@@ -1,7 +1,5 @@
-//! #208: the newspaper in the window, through the development seat: the page against its
-//! layout record and against the report it prints, when an edition opens and for whom,
-//! what it holds, every way of putting it away, reopening, and the longest one. The
-//! sessions are the real client's and run no model (`faction_seats`).
+//! #208: the newspaper in the window. The sessions are the real client's and run no model
+//! (`faction_seats`).
 use super::{
     available_forces::unlaunched,
     faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE},

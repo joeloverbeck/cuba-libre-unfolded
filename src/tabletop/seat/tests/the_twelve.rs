@@ -1,11 +1,6 @@
-//! The Twelve's rule fixtures on the rendered table (#301). Each starts from the
-//! played Havana tie at card 20 and prepares a position in memory only:
-//! `Session::prepare_rule_fixture` never writes it, so no save holds it and the
-//! played save stays as it was. The six-group list does not occur in play, since only
-//! 26July's Guerrillas turn Active in this build. No Guerrilla on the map does: the
-//! fixture is a quicker copy of a case `persistence::` plays at the selection and after
-//! 26July's own removals. Positions reached by play are the integration and
-//! `tests/native` regressions'.
+//! The table on the played Havana tie at card 20, with a position prepared in memory only:
+//! `Session::prepare_rule_fixture` never writes it, so no save holds it and the played save
+//! stays as it was.
 use super::*;
 use crate::Game;
 use crate::game::the_twelve::HAVANA_TIE_ACTIONS;

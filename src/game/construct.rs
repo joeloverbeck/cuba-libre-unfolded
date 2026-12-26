@@ -1195,7 +1195,7 @@ mod tests {
     /// #357: each committed payment is one DONE item in the authority's words, in the
     /// order paid. Construct costs 5 per space (R 3.3.5) and places a closed Casino
     /// where it builds. Card 20 is the played Havana tie (#349's photographs), card 18
-    /// Syndicate's Operation Only after Government's Pass (`tests/native/construct.rs`).
+    /// Syndicate's Operation Only after Government's Pass.
     #[test]
     fn each_committed_payment_is_one_done_item() {
         let done = |game: &Game| -> Vec<ResultItem> {

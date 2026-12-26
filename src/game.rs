@@ -9141,8 +9141,8 @@ mod operation_only_handoff_tests {
 /// and does not hold: the allowlist also previews steps that list what they leave
 /// unavailable, such as Terror's spaces and removals.
 ///
-/// The walk must reach each faction's Pass, a paid Rally step, an Assault space, a
-/// Train step, Finish Construct and the Event.
+/// The walk must reach each faction's Pass, a paid Rally step, an Assault space,
+/// Finish Construct and the Event.
 #[cfg(test)]
 mod action_lists_tests {
     use super::*;
