@@ -64,7 +64,7 @@ Then give one command to run from the checkout, with a new save name, and the vi
 CARGO_TARGET_DIR=<main checkout>/local/target-<branch> scripts/play --save ~/.local/share/cuba-libre-unfolded/saves/<name>.json
 ```
 
-To start the owner further on, write the save with `cuba-tools replay-save OUTPUT [--seed N] [DECISION ...]`.
+To start the owner further on, write the save with `cuba-tools replay-save OUTPUT [--seed N | --start FILE] [DECISION ...]`. `--start` begins the match at the position and deck that FILE describes: take `payload.start` from any save and edit it ([Saves](saves.md#the-record)).
 
 ## The owner's display
 

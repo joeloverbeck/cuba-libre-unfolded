@@ -1,11 +1,12 @@
-//! The save session without a GPU: a save holds the match's seed, its decisions in
+//! The save session without a GPU: a save holds the match's start, its decisions in
 //! order and their position, and opens only by exact replay (ADR 0003). Each test
 //! opens a save, submits decisions, drops the session, reopens the file and compares
-//! what a player or the seat observes. Every match starts at the opening position.
+//! what a player or the seat observes. Every match here starts at the app's opening
+//! position; `recorded_start` holds the others.
 use super::session::{Submitted, act};
 use crate::routes::HAVANA_TIE_DECISIONS;
 use cuba_libre_unfolded::{
-    ActionChoice, Faction, Game, Kind, Observation, State, Transfer, save::Session,
+    ActionChoice, Faction, Game, Kind, Observation, Start, State, Transfer, save::Session,
 };
 use std::path::Path;
 use unfolded_record_replacement::{previous_path, save};
@@ -950,18 +951,21 @@ fn new_sessions_seed_once_from_entropy_while_resume_preserves_the_exact_seed() {
             .random_state(),
         first.game().random_state()
     );
-    // The save holds the seed it drew, beside an empty decision list.
+    // The save's start holds the seed it drew, beside an empty decision list.
     let saved = record(&first_path);
-    assert_eq!(saved["payload"]["seed"], first.game().random_state());
+    assert_eq!(
+        saved["payload"]["start"]["random"],
+        first.game().random_state()
+    );
     assert_eq!(decisions(&first_path), Vec::<String>::new());
 }
 
-/// A save holds the seed the match opened with, every decision in order as its
+/// A save holds the start the match opened from, every decision in order as its
 /// choice's action without the match revision, and the position, under an identity
 /// of only the format and the accepted rules source. A restart keeps the consumed
 /// randomness, and the match revision equals the number of decisions.
 #[test]
-fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
+fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("seeded.json");
     // Seed 5 rolls 3 (kidnap.rs's shared RNG cases).
@@ -978,9 +982,12 @@ fn a_save_holds_its_seed_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "50", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "51", "source": cuba_libre_unfolded::assets::SOURCE})
     );
-    assert_eq!(saved["payload"]["seed"], 5);
+    assert_eq!(
+        saved["payload"]["start"],
+        serde_json::to_value(Start::prepared(5)).unwrap()
+    );
     assert_eq!(
         decisions(&path),
         ["terror", "kidnap", "kidnap:roll", "terror:santiago"]
@@ -1070,6 +1077,13 @@ fn saves_this_build_cannot_continue_are_refused_with_every_file_unchanged() {
         space.as_object_mut().unwrap().remove("sabotage");
     }
     cases.push(("another build", reseal(&format_37)));
+    // Format 50 recorded the seed of the one opening, and no start.
+    let mut format_50 = valid.clone();
+    format_50["identity"]["format"] = "50".into();
+    let payload = format_50["payload"].as_object_mut().unwrap();
+    let start = payload.remove("start").unwrap();
+    payload.insert("seed".into(), start["random"].clone());
+    cases.push(("another build", reseal(&format_50)));
     // The position does not follow from its decisions.
     let mut moved = valid.clone();
     moved["payload"]["position"]["resources"][1] = 9.into();
@@ -1081,7 +1095,7 @@ fn saves_this_build_cannot_continue_are_refused_with_every_file_unchanged() {
         .pop();
     cases.push(("another build", reseal(&dropped)));
     let mut reseeded = valid.clone();
-    reseeded["payload"]["seed"] = 19.into();
+    reseeded["payload"]["start"]["random"] = 19.into();
     cases.push(("another build", reseal(&reseeded)));
     // A decision the rules do not offer at that point.
     let mut unoffered = valid.clone();
@@ -1227,15 +1241,27 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     altered["payload"]
         .as_object_mut()
         .unwrap()
-        .insert("start".into(), position.clone());
-    cases.push(("unknown field `start`".to_owned(), altered));
+        .insert("seed".into(), 5.into());
+    cases.push(("unknown field `seed`".to_owned(), altered));
     let mut altered = valid.clone();
     altered["payload"]
         .as_object_mut()
         .unwrap()
         .remove("decisions");
     cases.push(("missing field `decisions`".to_owned(), altered));
-    assert_eq!(cases.len(), position.as_object().unwrap().len() + 12);
+    // The recorded start is held to its shape as the position is.
+    for field in valid["payload"]["start"].as_object().unwrap().keys() {
+        let mut altered = valid.clone();
+        altered["payload"]["start"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        cases.push((format!("missing field `{field}`"), altered));
+    }
+    let mut altered = valid.clone();
+    altered["payload"]["start"]["assault"] = 0.into();
+    cases.push(("unknown field `assault`".to_owned(), altered));
+    assert_eq!(cases.len(), position.as_object().unwrap().len() + 21);
     for (expected, altered) in cases {
         let bytes = reseal(&altered);
         std::fs::write(&path, &bytes).unwrap();

@@ -1,7 +1,7 @@
 //! Cash markers (R 1.4, 4.5.2): four in the game, each Available or held by one
 //! individual Troop, Police or Guerrilla on the map, whose faction owns it. The holders
 //! are recorded in each space's `cash`, so a save records them with the position.
-use super::*;
+use super::{results::pieces, *};
 
 impl Game {
     /// The Cash markers no piece holds.
@@ -9,48 +9,63 @@ impl Game {
         CASH_MARKERS - self.spaces.iter().map(Space::held_cash).sum::<u8>()
     }
 
-    /// Why the recorded holders are not a position the rules allow, if they are not:
-    /// more than four Cash, a holder holding none, a Base or Casino holding, or more
-    /// holders of a group than it has pieces. `Game::submit` asserts it in debug builds.
+    /// The first of [`cash_breaches`] in this position. `Game::submit` asserts in debug
+    /// builds that there is none.
     pub(crate) fn cash_violation(&self) -> Option<String> {
-        let held: u16 = self
-            .spaces
-            .iter()
-            .flat_map(|space| &space.cash)
-            .map(|held| u16::from(held.cash))
-            .sum();
-        if held > u16::from(CASH_MARKERS) {
-            return Some(format!("{held} Cash held, of {CASH_MARKERS}"));
+        cash_breaches(&self.spaces).into_iter().next()
+    }
+}
+
+/// Why the recorded holders are not a position the rules allow, each as a sentence: more
+/// than four Cash, a holder holding none, a Base or Casino holding, or more holders of a
+/// group than it has pieces (R 4.5.2).
+pub(in crate::game) fn cash_breaches(spaces: &[Space]) -> Vec<String> {
+    let mut breaches = vec![];
+    let markers = spaces.iter().flat_map(|space| &space.cash);
+    let markers: u32 = markers.map(|held| u32::from(held.cash)).sum();
+    if markers > u32::from(CASH_MARKERS) {
+        breaches.push(format!(
+            "{markers} Cash markers are on the map, and the game has {CASH_MARKERS} (R 4.5.2)."
+        ));
+    }
+    for space in spaces {
+        let name = &space.name;
+        if space.cash.iter().any(|held| held.cash == 0) {
+            breaches.push(format!("{name} lists a holder with no Cash (R 4.5.2)."));
         }
-        for space in &self.spaces {
-            for held in &space.cash {
-                if held.cash == 0 {
-                    return Some(format!("a holder in {} holds no Cash", space.id));
-                }
-                if !matches!(held.kind, Kind::Troops | Kind::Police | Kind::Guerrilla) {
-                    return Some(format!("a {:?} holds Cash in {}", held.kind, space.id));
-                }
-                let holders = space
-                    .cash
-                    .iter()
-                    .filter(|other| other.piece() == held.piece())
-                    .count();
-                let pieces = space
-                    .pieces
-                    .iter()
-                    .filter(|group| held.of(group))
-                    .map(|group| usize::from(group.count))
-                    .sum::<usize>();
-                if holders > pieces {
-                    return Some(format!(
-                        "{holders} {:?} {:?} {:?} holders in {} of {pieces} pieces",
-                        held.faction, held.kind, held.state, space.id
-                    ));
-                }
+        for (i, held) in space.cash.iter().enumerate() {
+            let alike = |other: &&CashHolder| other.piece() == held.piece();
+            if space.cash[..i].iter().any(|other| alike(&other)) {
+                continue;
+            }
+            let holders = space.cash.iter().filter(alike).count();
+            let words = pieces(
+                held.faction,
+                held.kind,
+                held.state,
+                u8::try_from(holders).unwrap_or(u8::MAX),
+            );
+            if matches!(held.kind, Kind::Base | Kind::Casino) {
+                breaches.push(format!(
+                    "{name} has Cash with {words}, and only a Guerrilla or cube holds Cash (R 4.5.2)."
+                ));
+                continue;
+            }
+            let group = space.pieces.iter().filter(|group| held.of(group));
+            let there = group.map(|group| usize::from(group.count)).sum::<usize>();
+            if holders > there {
+                let there = match there {
+                    0 => "none is".to_owned(),
+                    1 => "1 is".to_owned(),
+                    n => format!("{n} are"),
+                };
+                breaches.push(format!(
+                    "{name} has Cash with {words}, and {there} there (R 4.5.2)."
+                ));
             }
         }
-        None
     }
+    breaches
 }
 
 impl Space {
@@ -163,19 +178,19 @@ mod tests {
             cash,
         };
         assert_eq!(with(holder(TROOPS, 4)), None);
-        assert!(with(holder(TROOPS, 5)).unwrap().contains("5 Cash held"));
-        assert!(with(holder(TROOPS, 0)).unwrap().contains("holds no Cash"));
+        assert!(with(holder(TROOPS, 5)).unwrap().contains("5 Cash markers"));
+        assert!(with(holder(TROOPS, 0)).unwrap().contains("no Cash"));
         // Havana has no Syndicate Guerrilla at the opening.
         assert!(
             with(holder(SYNDICATE_U, 1))
                 .unwrap()
-                .contains("of 0 pieces")
+                .contains("none is there")
         );
         let casino = (Faction::Syndicate, Kind::Casino, State::Open);
         assert!(
             with(holder(casino, 1))
                 .unwrap()
-                .contains("Casino holds Cash")
+                .contains("1 open Syndicate Casino, and only a Guerrilla or cube holds Cash")
         );
         // Two Underground Directorio Guerrillas can hold; a third holder cannot.
         let directorio = (Faction::Directorio, Kind::Guerrilla, State::Underground);
@@ -188,7 +203,11 @@ mod tests {
             .unwrap()
             .cash
             .push(holder(directorio, 1));
-        assert!(game.cash_violation().unwrap().contains("3 Directorio"));
+        assert!(
+            game.cash_violation()
+                .unwrap()
+                .contains("3 Underground Directorio Guerrillas")
+        );
         assert_eq!(havana(&base).cash.len(), 0);
     }
 

@@ -20,7 +20,7 @@ use std::{
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
-struct Room(Session);
+pub(super) struct Room(pub(super) Session);
 
 impl Table for Room {
     fn game(&self) -> &Game {
@@ -54,9 +54,9 @@ impl Table for Room {
     }
 }
 
-struct Seats {
+pub(super) struct Seats {
     host: Host<u32>,
-    room: Room,
+    pub(super) room: Room,
     now: Instant,
     next_id: u32,
     answers: BTreeMap<u32, Value>,
@@ -65,9 +65,14 @@ struct Seats {
 
 impl Seats {
     fn new(dir: &std::path::Path) -> Self {
+        Self::at(Session::create_seeded(&dir.join("seats.json"), 5).unwrap())
+    }
+
+    /// Four joined seats at the table of `session`.
+    pub(super) fn at(session: Session) -> Self {
         let mut seats = Self {
             host: Host::new(),
-            room: Room(Session::create_seeded(&dir.join("seats.json"), 5).unwrap()),
+            room: Room(session),
             now: Instant::now(),
             next_id: 0,
             answers: BTreeMap::new(),
@@ -97,13 +102,13 @@ impl Seats {
         self.next_id
     }
 
-    fn wait(&mut self, faction: Faction) -> u32 {
+    pub(super) fn wait(&mut self, faction: Faction) -> u32 {
         let player = self.players[&faction].clone();
         self.send(json!({"op":"wait","player":player}))
     }
 
     /// The seat that owns `action` submits it; the host applies it.
-    fn choose(&mut self, faction: Faction, action: &str) {
+    pub(super) fn choose(&mut self, faction: Faction, action: &str) {
         let revision = self.room.0.game().observe().revision;
         let player = self.players[&faction].clone();
         let id = format!("{revision}:{action}");
@@ -113,7 +118,7 @@ impl Seats {
     }
 
     /// The answer to a `wait` sent earlier, which must have arrived: the seat woke.
-    fn woke(&mut self, req: u32, faction: Faction) -> Value {
+    pub(super) fn woke(&mut self, req: u32, faction: Faction) -> Value {
         let answer = self
             .answers
             .remove(&req)

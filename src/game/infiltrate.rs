@@ -187,7 +187,6 @@ impl Game {
             )?;
         }
         space.pieces.retain(|group| group.count > 0);
-        self.available.retain(|group| group.count > 0);
         self.infiltrate = Some(Infiltrate::Used);
         if let Some(rally) = &mut self.paid_rally {
             rally.committed_side_effect = true;

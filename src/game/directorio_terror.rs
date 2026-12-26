@@ -296,43 +296,7 @@ impl Game {
             .find(|space| space.id == id)
             .ok_or("Unknown Terror space.")?;
         self.resources[FACTION.index()] -= cost(space);
-        let active = (FACTION, Kind::Guerrilla, State::Active);
-        let concealed = (FACTION, Kind::Guerrilla, State::Underground);
-        let group = space
-            .pieces
-            .iter_mut()
-            .find(|group| group.piece() == concealed)
-            .ok_or("No Underground Directorio Guerrilla.")?;
-        group.count -= 1;
-        let holders = space
-            .cash
-            .iter()
-            .filter(|holder| holder.piece() == concealed)
-            .count();
-        if usize::from(group.count) < holders
-            && let Some(holder) = space
-                .cash
-                .iter_mut()
-                .rev()
-                .find(|holder| holder.piece() == concealed)
-        {
-            holder.state = State::Active;
-        }
-        space.pieces.retain(|group| group.count > 0);
-        if let Some(group) = space
-            .pieces
-            .iter_mut()
-            .find(|group| group.piece() == active)
-        {
-            group.count += 1;
-        } else {
-            space.pieces.push(Group {
-                faction: FACTION,
-                kind: Kind::Guerrilla,
-                state: State::Active,
-                count: 1,
-            });
-        }
+        space.activate_one(FACTION)?;
         if space.terrain == Terrain::EconomicCenter {
             space.sabotage |= marker_available;
         } else {

@@ -669,10 +669,16 @@ impl Game {
                 executed: Faction::M26,
                 second,
             },
-            _ => EventStatus::AwaitingOperation {
-                executing: Faction::M26,
-                second: second.expect("Directorio is 2nd Eligible"),
-                special_activity: self.kidnap.is_some(),
+            _ => match second {
+                Some(second) => EventStatus::AwaitingOperation {
+                    executing: Faction::M26,
+                    second,
+                    special_activity: self.kidnap.is_some(),
+                },
+                None => EventStatus::Closed {
+                    executed: Faction::M26,
+                    second,
+                },
             },
         }
     }

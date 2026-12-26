@@ -8,14 +8,15 @@
 //! over its size limit included. Busy and file-system failures keep the shared
 //! module's words.
 //!
-//! A save holds the seed the match opened with, every decision in order, the
-//! position they produce, public proclamations and the human's read state. Admission requires exact
-//! decision replay ([ADR 0003](../docs/adr/0003-a-save-opens-by-exact-replay.md))
-//! and a valid publication record.
+//! A save holds where the match started, deck included, every decision in order, the
+//! position they produce, public proclamations and the human's read state. Admission
+//! requires a start that the rules allow, exact decision replay from it
+//! ([ADR 0003](../docs/adr/0003-a-save-opens-by-exact-replay.md)) and a valid
+//! publication record.
 //! The shared record runs that check on load, on each candidate before it is
 //! written and on the kept `.previous` before it is rotated.
 use crate::{
-    Choice, Faction, Game, Observation, assets,
+    Choice, Faction, Game, Observation, Start, assets,
     faction_seats::Stands,
     reports::{Report, Reports},
 };
@@ -34,7 +35,9 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "50";
+const FORMAT: &str = "51";
+/// Marks a refusal of the recorded start, before replay.
+const START: &str = "cuba-start:";
 /// Marks a refusal from exact-replay admission.
 const REPLAY: &str = "cuba-replay:";
 
@@ -101,8 +104,8 @@ impl Proclamation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Payload {
-    /// The random state the match opened with.
-    seed: u64,
+    /// Where the match started, deck and random state included.
+    start: Start,
     /// Every accepted decision in order, each as its choice's action without the
     /// match revision: `terror:santiago` for the choice `3:terror:santiago`.
     decisions: Vec<String>,
@@ -114,21 +117,20 @@ struct Payload {
     read_proclamations: BTreeSet<usize>,
 }
 impl Payload {
-    fn opening(seed: u64) -> Self {
-        Self {
-            seed,
+    /// A match at `start`, or why the rules do not allow that start.
+    fn at(start: Start) -> Result<Self, String> {
+        Ok(Self {
+            position: start.game()?,
+            start,
             decisions: vec![],
-            position: Game::opening_with_seed(seed),
             proclamations: vec![],
             read_proclamations: BTreeSet::new(),
-        }
+        })
     }
-    /// Exact replay: each decision, submitted at the then-current match revision
-    /// as the owner of the offered choice, must be accepted, and the result must
-    /// equal the saved position.
-    fn replay(&self) -> Result<(), String> {
-        let mut game = Game::opening_with_seed(self.seed);
-        let opening_card = game.current_card();
+    /// Exact replay from `game`, the match at its recorded start: each decision,
+    /// submitted at the then-current match revision as the owner of the offered choice,
+    /// must be accepted, and the result must equal the saved position.
+    fn replay(&self, mut game: Game) -> Result<(), String> {
         for (index, decision) in self.decisions.iter().enumerate() {
             game.apply(decision).map_err(|refusal| {
                 format!(
@@ -144,10 +146,12 @@ impl Payload {
                 count => format!("its {count} decisions do not reproduce its position"),
             });
         }
-        self.validate_proclamations(opening_card..=game.current_card())
+        self.validate_proclamations(&game.cards_since(&self.start))
     }
 
-    fn validate_proclamations(&self, played: std::ops::RangeInclusive<u8>) -> Result<(), String> {
+    /// `turned` is every card that has been current in this match, in play order, which is
+    /// the order its proclamations keep, whatever the cards' numbers.
+    fn validate_proclamations(&self, mut turned: &[u8]) -> Result<(), String> {
         if self
             .read_proclamations
             .last()
@@ -155,15 +159,15 @@ impl Payload {
         {
             return Err("The human's read record names an unpublished proclamation.".to_owned());
         }
-        let mut latest = *played.start();
         for (index, document) in self.proclamations.iter().enumerate() {
-            if !played.contains(&document.card) || document.card < latest {
+            let Some(on) = turned.iter().position(|&card| card == document.card) else {
                 return Err(format!(
                     "Proclamation {} names a card outside publication order: {}.",
                     index + 1,
                     document.card
                 ));
-            }
+            };
+            turned = &turned[on..];
             if Proclamation::spent(&self.proclamations[..index], document.card, document.author) {
                 return Err(Proclamation::already_published(
                     document.card,
@@ -171,7 +175,6 @@ impl Payload {
                 ));
             }
             Proclamation::check_length(&document.text)?;
-            latest = document.card;
         }
         Ok(())
     }
@@ -196,11 +199,15 @@ impl Format for Cuba {
     fn accepts(&self, identity: &Identity) -> bool {
         *identity == Self::accepted()
     }
-    // Marked, so a refusal can tell exact-replay admission from a payload that
-    // does not decode; `words` removes the mark.
+    // Marked, so a refusal can tell a start that the rules forbid and exact-replay
+    // admission from a payload that does not decode; `words` removes the mark.
     fn validate(&self, payload: &Payload) -> Result<(), String> {
+        let game = payload
+            .start
+            .game()
+            .map_err(|detail| format!("{START}{detail}"))?;
         payload
-            .replay()
+            .replay(game)
             .map_err(|detail| format!("{REPLAY}{detail}"))
     }
 }
@@ -216,6 +223,13 @@ enum Action {
 fn another_build(detail: &str) -> anyhow::Error {
     anyhow!(
         "Another build wrote this save ({detail}), and development builds promise no save compatibility. Every file was left unchanged. Start a match under an unused save name."
+    )
+}
+
+/// A save whose recorded start breaks the rules or lies past what this build plays.
+fn forbidden_start(reason: &str) -> anyhow::Error {
+    anyhow!(
+        "This save's starting position cannot be played. {reason} Every file was left unchanged. Write a new save from a corrected start, or start a match under an unused save name."
     )
 }
 
@@ -242,10 +256,15 @@ fn words(error: save::Error, action: Action) -> anyhow::Error {
         // missing, unknown or of another type; so another build wrote it. On load
         // it is the save; on a write it is the kept `.previous`, or a save another
         // session replaced, and these words do not tell which.
-        save::Error::Unreproducible(detail) => match detail.strip_prefix(REPLAY) {
-            Some(detail) => another_build(detail),
-            None => another_build(&format!("the save is not in this build's shape: {detail}")),
-        },
+        save::Error::Unreproducible(detail) => {
+            if let Some(reason) = detail.strip_prefix(START) {
+                forbidden_start(reason)
+            } else if let Some(detail) = detail.strip_prefix(REPLAY) {
+                another_build(detail)
+            } else {
+                another_build(&format!("the save is not in this build's shape: {detail}"))
+            }
+        }
         // Before a write: this build's own candidate failed its check.
         save::Error::Invalid(detail) => match detail.strip_prefix(REPLAY) {
             Some(detail) => anyhow!(detail.to_owned()),
@@ -367,18 +386,27 @@ impl Session {
     /// tests and verification runs that need a known die roll; the app's launch
     /// never calls it and always draws OS entropy.
     pub fn create_seeded(path: &Path, seed: u64) -> Result<Self> {
-        let payload = Payload::opening(seed);
+        Self::create_from(path, Start::prepared(seed))
+    }
+    /// Creates a new save at `path` whose match starts at `start`, which the save records.
+    /// A start that the rules do not allow is refused and nothing is written, as is a
+    /// path where a file or recovery history already is.
+    pub fn create_from(path: &Path, start: Start) -> Result<Self> {
+        let payload = Payload::at(start).map_err(|reason| anyhow!(reason))?;
         let mut baseline = Baseline::default();
         save::write(&Cuba, path, &mut baseline, &payload, Write::Create)
             .map_err(|error| words(error, Action::Continue))?;
         Ok(Self::new(path, baseline, payload))
     }
     fn new(path: &Path, baseline: Baseline, payload: Payload) -> Self {
-        let opening = Game::opening_with_seed(payload.seed);
+        let started = payload
+            .start
+            .game()
+            .expect("a session's start was admitted with its save");
         Self {
             path: path.to_path_buf(),
             baseline,
-            reports: Reports::replayed(opening, &payload.decisions),
+            reports: Reports::replayed(started, &payload.decisions),
             payload,
             #[cfg(test)]
             fixture: false,
@@ -532,5 +560,40 @@ impl Session {
         )
         .map_err(|error| words(error, Action::Continue))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Published proclamations keep the order in which their cards were turned up. Cards
+    /// 22, 5 and 17, turned in that order, are in order, and by number they are not. No game
+    /// of this build turns such an order yet, so the check is asked directly.
+    #[test]
+    fn proclamations_follow_play_order_and_not_card_numbers() {
+        let refusal = |cards: &[u8]| {
+            let mut payload = Payload::at(Start::prepared(5)).unwrap();
+            payload.proclamations = cards
+                .iter()
+                .map(|&card| Proclamation {
+                    card,
+                    author: Faction::M26,
+                    text: "Hear us.".into(),
+                })
+                .collect();
+            payload.validate_proclamations(&[22, 5, 17]).err()
+        };
+        assert_eq!(refusal(&[22, 5, 17]), None);
+        assert_eq!(refusal(&[22, 17]), None);
+        assert_eq!(
+            refusal(&[5, 22]).as_deref(),
+            Some("Proclamation 2 names a card outside publication order: 22.")
+        );
+        // A card that was played before the match began is not one of its cards.
+        assert_eq!(
+            refusal(&[22, 9]).as_deref(),
+            Some("Proclamation 2 names a card outside publication order: 9.")
+        );
     }
 }

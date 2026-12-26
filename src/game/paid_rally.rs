@@ -4009,7 +4009,7 @@ pub(crate) mod tests {
         // The fixture hands card 19's Rally to 26July, so 26July has not yet acted on this
         // card: each faction completes one action per card (R 2.3).
         let opening = game.sequence.opening();
-        game.sequence = super::Sequence::new();
+        game.sequence = super::Sequence::opened([true; 4]);
         game.sequence.set_opening(opening);
         game.resources[Faction::M26.index()] = 3;
         game.resources[Faction::Directorio.index()] = 0;
