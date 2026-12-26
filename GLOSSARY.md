@@ -89,8 +89,12 @@ The record that the 1st Eligible faction executed an Operation without a Special
 _Avoid_: Plain Operation
 
 **Operation + Special Activity**:
-The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. This build also records there a 2nd Eligible Operation that follows the 1st Eligible faction's Event, with or without a Special Activity, as a [local policy](docs/local-rule-policies.md#the-operation--special-activity-box-after-an-event): the rules text names no box for it.
+The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. A 2nd Eligible Operation that follows the 1st Eligible faction's Event has its own box, Operation after the Event.
 _Avoid_: Operation and Special Activity box, Operation with Special Activity (as the box's name)
+
+**Operation after the Event**:
+The Sequence of Play box, and the record in it, for a 2nd Eligible faction's Operation that follows the 1st Eligible faction's Event, with or without a Special Activity. It is the printed board's "2nd Faction Op, May add Special Activity" box.
+_Avoid_: Operation + Special Activity, Operation Only (for this case)
 
 **Eligible faction**:
 A faction that started the current card in the Eligible box. In the card's faction order the leftmost is the 1st Eligible and the next is the 2nd Eligible; when one Passes, the next Eligible faction takes its place.
@@ -151,6 +155,10 @@ _Avoid_: Resources, spendable balance, supply (for Cash Available)
 **Cash transfer**:
 The owner's voluntary move of its Cash to another Guerrilla or cube in the same space, of any faction, whose faction then owns it (R 4.5.2). It moves no Resources and no piece.
 _Avoid_: Resource transfer, giving Cash away, laundering
+
+**Launder**:
+Removing one Cash marker, during or right after an Operation that a 1st or 2nd Eligible faction pays Resources for, to give that faction one additional, free Limited Operation of any type except Construct (R 2.3.6). The marker is the acting faction's own or one that another faction agrees to spend. An Operation with a Special Activity allows none, a free Operation earns none, and a faction benefits from at most one on each card.
+_Avoid_: Cash transfer, Profit, free Operation (for the act of removing the Cash)
 
 **Cash holder**:
 The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order: "holder 1", "holder 2" in seat ids, while player-facing text names the first plainly and a later one by its ordinal ("the 2nd Guerrilla holding Cash", "the 2nd Underground holder's Cash"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2). Reprisal's relocation instead names a holder by the Cash it holds (`cash:<n>`), since holders of equal Cash moved away leave the same position.
