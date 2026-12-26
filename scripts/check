@@ -42,7 +42,7 @@ case ${GITHUB_EVENT_NAME:-local} in
 esac
 if [[ -n $base ]]; then
   changed=$(git diff --name-only --no-renames "$base" && git ls-files --others --exclude-standard)
-  read_by_tests='^(README|docs/player-instructions|docs/agents/(saves|seat))\.md$'
+  read_by_tests='^(README|docs/player-instructions)\.md$'
   if [[ -n $changed ]] && ! grep -qvE '\.md$|^\.claude/' <<<"$changed" &&
     ! grep -qE "$read_by_tests" <<<"$changed"; then
     echo 'scripts/check: only documents changed, so nothing is built'
