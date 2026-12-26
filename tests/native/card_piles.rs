@@ -435,8 +435,7 @@ fn launch(prefix: &str) -> Native {
         save: root.join("task.json"),
         root,
         step: 0,
-        session: Default::default(),
-        settled: None,
+        live: false,
     };
     eprintln!("Card piles evidence: {}", app.root.display());
     app.launch_size("3840x2160");

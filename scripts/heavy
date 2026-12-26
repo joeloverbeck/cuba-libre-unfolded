@@ -1,297 +1,49 @@
 #!/usr/bin/env bash
-# Runs one heavy command (a cargo build or test, scripts/check, scripts/native) alone:
-# under the shared heavy lock, in a fresh memory scope, and with a worktree's private
-# Cargo target (docs/agents/parallel-work.md). Run it from the checkout the command is
-# for: `scripts/heavy cargo test --locked --test integration -- seat_brief::`.
-# `scripts/heavy --stop` ends this checkout's commands, running or waiting for the lock,
-# and any app they left.
+# Runs one heavy command, such as a Cargo build or scripts/check: one at a time across this
+# repository's checkouts, under a memory limit, and with a worktree's own Cargo target,
+# local/target-<branch> in the main checkout (docs/agents/parallel-work.md).
+#
+#   scripts/heavy COMMAND [ARG ...]
+#   scripts/heavy --stop     ends this checkout's command, and any app it left
 set -euo pipefail
-# The braces make bash read the whole script first: an edit to this script while it waits
-# for the lock cannot change the run.
 {
-
-if (($# == 0)); then
-  echo "usage: scripts/heavy COMMAND [ARG ...] | scripts/heavy --stop | scripts/heavy --help" >&2
-  exit 2
-fi
-if [[ $1 == -h || $1 == --help ]]; then
-  awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"
-  exit 0
+if (($# == 0)) || [[ $1 == -h || $1 == --help ]]; then
+  sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "${BASH_SOURCE[0]}"
+  exit
 fi
 checkout=$(git rev-parse --show-toplevel)
 main=$(dirname -- "$(git rev-parse --path-format=absolute --git-common-dir)")
-scripts_dir=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
-unlocked=$scripts_dir/rustc-unlocked
-# One scope name per checkout, so --stop reaches only this checkout's commands. Sibling
-# repositories' guards find heavy scopes by systemd's own `run-` prefix.
-unit=$("$scripts_dir/checkout-runs" --unit "$checkout")
+# Sibling repositories' guards find heavy scopes by the `run-` prefix.
+unit=run-cuba-heavy-$(sha256sum <<<"$checkout" | cut -c1-12)
+if [[ $1 == --stop ]]; then exec systemctl --user stop "$unit-*.scope"; fi
+# Already inside a heavy command, which has the lock and the limit.
+if [[ -n ${CUBA_HEAVY_SCOPE:-} ]]; then exec "$@"; fi
 
-if [[ $1 == --stop ]]; then
-  listing=$(systemctl --user list-units --type=scope --plain --no-legend "$unit-*")
-  mapfile -t units < <(awk 'NF { print $1 }' <<<"$listing")
-  if ((${#units[@]} == 0)); then
-    echo "scripts/heavy: nothing is running or waiting for $checkout"
-    exit 0
-  fi
-  systemctl --user stop "${units[@]}"
-  echo "scripts/heavy: stopped ${units[*]}"
-  exit 0
-fi
-
-# Prevent accidental cold builds in the main checkout while ticket worktrees exist
-# (#552 retrospective). `route-diff` caches are excluded; set CUBA_ALLOW_MAIN_BUILD=1 (or
-# CARGO_TARGET_DIR) when intentionally building on main.
-if [[ $1 != --in-scope && $checkout == "$main" && -z ${CUBA_ALLOW_MAIN_BUILD:-} && -z ${CI:-} && -z ${CARGO_TARGET_DIR:-} ]]; then
-  mapfile -t active_worktrees < <(
-    git -C "$main" worktree list --porcelain 2>/dev/null |
-      sed -n 's/^worktree //p' |
-      while IFS= read -r wt; do
-        [[ $wt == "$main" ]] && continue
-        [[ $wt == "$main/local/worktrees/route-diff/"* ]] && continue
-        printf '%s\n' "$wt"
-      done
-  )
-  if ((${#active_worktrees[@]} > 0)); then
-    printf 'scripts/heavy: refusing to build in the main checkout (%s) while worktree(s) exist: %s\n' \
-      "$main" "${active_worktrees[*]}" >&2
-    echo 'scripts/heavy: cd into your worktree, or set CUBA_ALLOW_MAIN_BUILD=1 to build on main intentionally.' >&2
-    exit 2
-  fi
-fi
-
-cargo_config_json() {
-  command -v cargo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
-  (cd -- "$checkout" 2>/dev/null && (cargo config get --format json 2>/dev/null ||
-    RUSTC_BOOTSTRAP=1 cargo -Z unstable-options config get --format json 2>/dev/null ||
-    true))
-}
-
-# A rustc wrapper such as sccache starts a compiler server when none is listening, and a
-# server spawned directly under Cargo would inherit FD 9 (local/heavy.lock). Resolve the
-# wrapper Cargo would use: RUSTC_WRAPPER (unwrapping scripts/rustc-unlocked), then
-# CARGO_BUILD_RUSTC_WRAPPER (set but empty turns it off), then Cargo's merged
-# build.rustc-wrapper config (falling back to walking `.cargo/config[.toml]` up to / and
-# CARGO_HOME when cargo or jq is absent). Accepts optional pre-fetched config JSON in $1.
-rustc_wrapper() {
-  local cfg=${1:-} dir file
-  if [[ -n ${RUSTC_WRAPPER+x} ]]; then
-    if [[ $RUSTC_WRAPPER == "$unlocked" ]]; then
-      printf '%s\n' "${CUBA_RUSTC_WRAPPER:-}"
-    else
-      printf '%s\n' "$RUSTC_WRAPPER"
-    fi
-    return 0
-  fi
-  if [[ -n ${CARGO_BUILD_RUSTC_WRAPPER+x} ]]; then
-    printf '%s\n' "$CARGO_BUILD_RUSTC_WRAPPER"
-    return 0
-  fi
-  [[ -n $cfg ]] || cfg=$(cargo_config_json)
-  if [[ -n $cfg ]]; then
-    jq -r '.build."rustc-wrapper" // empty | if type == "string" then . else empty end' <<<"$cfg" 2>/dev/null || true
-    return 0
-  fi
-  dir=$checkout
-  while :; do
-    for file in "$dir/.cargo/config.toml" "$dir/.cargo/config"; do
-      [[ -f $file ]] || continue
-      sed -n -E "s/^[[:space:]]*(build\.)?rustc-wrapper[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'].*/\2/p" \
-        "$file" | tail -n 1 | grep . && return 0
-    done
-    [[ $dir == / ]] && break
-    dir=$(dirname -- "$dir")
-  done
-  for file in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "${CARGO_HOME:-$HOME/.cargo}/config"; do
-    [[ -f $file ]] || continue
-    sed -n -E "s/^[[:space:]]*(build\.)?rustc-wrapper[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'].*/\2/p" \
-      "$file" | tail -n 1 | grep . && return 0
-  done
-  return 0
-}
-
-# Pre-starts Cargo's configured sccache server outside this checkout's heavy scope
-# so an auto-spawned daemon neither inherits FD 9 (local/heavy.lock) nor lingers in
-# run-cuba-heavy-*. Pass --service-only when already inside run-cuba-heavy-*.
-start_sccache() (
-  local service_only=0
-  if [[ ${1:-} == --service-only ]]; then
-    service_only=1
-  fi
-  cd -- "$checkout" 2>/dev/null || return 0
-  local cfg="" wrapper="" rustc_bin="${RUSTC:-rustc}"
-  local key force rel val origin base entry
-  local -a env_args=()
-  if [[ -z ${RUSTC_WRAPPER+x} && -z ${CARGO_BUILD_RUSTC_WRAPPER+x} ]]; then
-    cfg=$(cargo_config_json)
-  fi
-  wrapper=$(rustc_wrapper "$cfg")
-  [[ -n $wrapper && ${wrapper##*/} == sccache ]] || return 0
-  [[ -n $cfg ]] || cfg=$(cargo_config_json)
-  if [[ -z ${RUSTC+x} && -n $cfg ]]; then
-    rustc_bin=$(jq -r '.build.rustc // "rustc" | if type == "string" and length > 0 then . else "rustc" end' <<<"$cfg" 2>/dev/null || printf 'rustc')
-  fi
-  wrapper=$(command -v -- "$wrapper" 2>/dev/null) || return 0
-  rustc_bin=$(command -v -- "$rustc_bin" 2>/dev/null) || return 0
-  if [[ -n $cfg ]]; then
-    while IFS= read -r -d '' key && IFS= read -r -d '' force && IFS= read -r -d '' rel && IFS= read -r -d '' val; do
-      [[ $key =~ ^SCCACHE_[A-Za-z0-9_]*$ ]] || continue
-      if [[ $force != 1 && -n ${!key+x} ]]; then
-        continue
-      fi
-      if [[ $rel == 1 && $val != /* ]]; then
-        origin=$( (cargo config get --show-origin "env.$key" 2>/dev/null ||
-          RUSTC_BOOTSTRAP=1 cargo -Z unstable-options config get --show-origin "env.$key" 2>/dev/null ||
-          true) | sed -n '/\.value = /s/^.* # //p' | head -n 1)
-        [[ -n $origin ]] || continue
-        base=$(dirname -- "$(dirname -- "$origin")")
-        val="$base/$val"
-      fi
-      export "$key=$val"
-    done < <(jq -j '
-      (.env // {}) | if type == "object" then
-        to_entries[]
-        | select(.key | startswith("SCCACHE_"))
-        | (if (.value | type) == "string" then [.key, "0", "0", .value]
-           elif (.value | type) == "object" and (.value.value | type) == "string" then
-             [
-               .key,
-               (if .value.force == true then "1" else "0" end),
-               (if .value.relative == true then "1" else "0" end),
-               .value.value
-             ]
-           else empty end)
-        | .[] + "\u0000"
-      else empty end
-    ' <<<"$cfg" 2>/dev/null || true)
-  fi
-  if [[ -z ${SCCACHE_IDLE_TIMEOUT+x} ]]; then
-    export SCCACHE_IDLE_TIMEOUT=0
-  fi
-  while IFS= read -r -d '' entry; do
-    key=${entry%%=*}
-    case $key in
-      ''|_|CUBA_HEAVY_SCOPE|INVOCATION_ID|JOURNAL_STREAM|SYSTEMD_EXEC_PID) ;;
-      *) env_args+=(-E "$entry") ;;
-    esac
-  done < <(env -0)
-  if command -v systemd-run >/dev/null 2>&1; then
-    systemd-run --user -q --collect -p Type=forking "${env_args[@]}" -- \
-      "$wrapper" "$rustc_bin" -vV >/dev/null 2>&1 && return 0
-  fi
-  ((service_only)) && return 0
-  "$wrapper" "$rustc_bin" -vV >/dev/null 2>&1 || true
-)
-
-# Scope sizes, MemoryHigh and MemoryMax: every scope opens at the base size; the larger
-# one needs the owner's conditions (see raise_scope).
-base_high=6G base_max=7G big_high=10G big_max=12G
-base="$base_high/$base_max" big="$big_high/$big_max"
-
-# The scope opens before the wait, so it also holds a command that waits for the lock.
-if [[ $1 != --in-scope ]]; then
-  start_sccache
-  exec systemd-run --user --scope --collect -q --unit="$unit-$$" \
-    -p MemoryHigh="$base_high" -p MemoryMax="$base_max" -p MemorySwapMax=1G -- \
-    "$(realpath -- "${BASH_SOURCE[0]}")" --in-scope "$@"
-fi
-shift
-
-# The main checkout keeps Cargo's default target. A worktree builds into
-# local/target-<branch>, with a branch's slashes as dashes; a set CARGO_TARGET_DIR wins.
 if [[ $checkout != "$main" && -z ${CARGO_TARGET_DIR:-} ]]; then
   branch=$(git branch --show-current)
   if [[ -z $branch ]]; then
-    echo "scripts/heavy: a detached worktree has no branch to name its target; set CARGO_TARGET_DIR" >&2
+    echo 'scripts/heavy: a detached worktree has no branch to name its target; set CARGO_TARGET_DIR' >&2
     exit 2
   fi
-  export CARGO_TARGET_DIR="$main/local/target-${branch//\//-}"
+  export CARGO_TARGET_DIR=$main/local/target-${branch//\//-}
 fi
+
+# This script alone holds the lock. The command does not inherit it, so a server or an app
+# that the command leaves running cannot keep it.
 mkdir -p -- "$main/local"
-cd -- "$checkout"
-# The command and an app it starts inherit the lock.
-exec 9>"$main/local/heavy.lock"
-lock_busy=75
-lock_wait_seconds=0
-flock -n -E "$lock_busy" 9 || {
-  lock_status=$?
-  if ((lock_status != lock_busy)); then exit "$lock_status"; fi
-  wait_started=$SECONDS
-  printf 'scripts/heavy: waiting for the shared build lock in %s\n' "$checkout" >&2
-  flock 9
-  lock_wait_seconds=$((SECONDS - wait_started))
-}
-printf 'scripts/heavy: acquired the shared build lock after %s s in %s\n' \
-  "$lock_wait_seconds" "$checkout" >&2
+exec 9>>"$main/local/heavy.lock"
+flock -n 9 || { echo 'scripts/heavy: waiting for another build of this repository' >&2; flock 9; }
 
-# The owner's ruling of 2026-11-18 allows a heavy scope of 10G/12G while no other cargo
-# or rustc runs on the machine and at least 16 GB are available. The scope opens at the
-# base size before the wait; with the lock held, both conditions are checked and the
-# scope is raised when they hold. A build that starts elsewhere later does not lower it.
-# Sibling heavy commands waiting for the lock run a brief `cargo config get` first
-# (start_sccache), so a found cargo or rustc is looked for again for up to 3 seconds.
-raise_scope() {
-  local scope others avail tries=0 why='' refusal
-  scope=$(awk -F/ 'END { print $NF }' /proc/self/cgroup)
-  if [[ $scope != "$unit"-*.scope ]]; then
-    unset CUBA_HEAVY_MEMORY_SCOPE
-    echo "scripts/heavy: memory scope unchanged: not running in a heavy scope ($scope)" >&2
-    return 0
-  fi
-  while others=$({ pgrep -a -x cargo || true; pgrep -a -x rustc || true; } | head -3 |
-    awk '{ if (length($0) > 160) $0 = substr($0, 1, 160) "..."; print }') &&
-    [[ -n $others ]] && ((tries++ < 3)); do
-    sleep 1
-  done
-  avail=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
-  [[ -n $others ]] && why="another cargo or rustc runs on the machine: ${others//$'\n'/; }"
-  ((avail < 16)) && why="${why:+$why; }$avail GB available, $big needs 16"
-  if [[ -n $why ]]; then
-    export CUBA_HEAVY_MEMORY_SCOPE=$base
-    echo "scripts/heavy: memory scope $base: $why" >&2
-  elif refusal=$(systemctl --user set-property --runtime "$scope" \
-    MemoryHigh="$big_high" MemoryMax="$big_max" 2>&1); then
-    export CUBA_HEAVY_MEMORY_SCOPE=$big
-    echo "scripts/heavy: memory scope $big: $avail GB available and no other build" >&2
-  else
-    export CUBA_HEAVY_MEMORY_SCOPE=$base
-    echo "scripts/heavy: memory scope $base: systemd refused to raise $scope: $refusal" >&2
-  fi
-}
-raise_scope 9>&-
-if ((lock_wait_seconds > 0)); then
-  start_sccache --service-only 9>&-
+# The owner allows the larger limit while nothing else compiles and 16 GB are free (2026-11-18).
+high=6G max=7G
+if ! pgrep -x 'cargo|rustc' >/dev/null &&
+  (($(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo) >= 16)); then
+  high=10G max=12G
 fi
-
-# Cargo also runs any configured wrapper through scripts/rustc-unlocked, which closes
-# FD 9 first as a second safeguard when pre-start is skipped or fails (#507
-# retrospective). A wrapper passed only via `cargo --config` is not detected here.
-wrapper=$(rustc_wrapper 9>&-) || true
-if [[ -n $wrapper ]]; then
-  export CUBA_RUSTC_WRAPPER=$wrapper RUSTC_WRAPPER=$unlocked
-fi
-
-# Cargo trusts file times, so a target moved or copied from another checkout can serve
-# that checkout's binaries as fresh. A target last used from another checkout, or never
-# stamped, loses the builds of each package this checkout's workspace has: the game, and
-# `cuba-dev` where `tools/Cargo.toml` exists. A revision from before #575, such as
-# `scripts/route-diff`'s base, has no `cuba-dev`, and Cargo refuses to clean a package
-# the workspace lacks.
-target=${CARGO_TARGET_DIR:-$checkout/target}
-stamp=$target/.heavy-checkout
-if [[ -d $target ]] && [[ ! -f $stamp || $(<"$stamp") != "$checkout" ]]; then
-  echo "scripts/heavy: $target is not stamped for this checkout; discarding this workspace's builds" >&2
-  packages=(-p cuba-libre-unfolded)
-  if [[ -f $checkout/tools/Cargo.toml ]]; then packages+=(-p cuba-dev); fi
-  cargo clean --quiet --locked "${packages[@]}"
-fi
-if [[ ! -d $target ]]; then
-  mkdir -p -- "$target"
-  # Cargo writes this only into a directory it creates.
-  echo "Signature: 8a477f597d28d172789f06886806bc55" > "$target/CACHEDIR.TAG"
-fi
-printf '%s\n' "$checkout" > "$stamp"
-
-# The command and everything it starts run in this scope with the lock (`scripts/native`).
+echo "scripts/heavy: memory limit $max" >&2
 export CUBA_HEAVY_SCOPE=1
-exec "$@"
+rc=0
+systemd-run --user --scope --collect -q --unit="$unit-$$" \
+  -p MemoryHigh=$high -p MemoryMax=$max -p MemorySwapMax=1G -- "$@" 9>&- || rc=$?
+exit "$rc"
 }

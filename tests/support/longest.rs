@@ -1,5 +1,5 @@
 //! The longest actions this build was found to have, as the decisions that play them, for
-//! the report tests (`tests/integration/reports.rs`) and the newspaper's native test.
+//! the report tests (`tests/integration/reports.rs`) and the newspaper's library tests.
 //! The includer brings `Faction`, `Game` and `SEED` into scope.
 use super::{Faction, Game, SEED};
 

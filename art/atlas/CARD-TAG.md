@@ -19,7 +19,7 @@ The owner selected card tag **T1 · Face and ledger** on 2026-11-22 ([decision r
 - **Changes from T1:** the plate is the accepted hover tag plate (`atlas-top-tag.png`), whose ink stripe is slightly narrower than T1's drawn rectangle and has no drop shadow. A value's caption follows it by a constant 50 px, where T1 used 48 or 50. The face's corner radius is 35 px (see Limits); T1's placeholder drew none.
 - **Reused components:** the hover tag plate, the briefing rule (`atlas-victory-rule.png`), the victory emblems (`atlas-victory-icon-*.png`, the same files T1 placed) and Lato.
 - **New exports:** the two mark plates, FigCraft exports of the frames' `mark` rectangles at 3 px per reference pixel (`atlas-card-tag-current.png` 481×82 in `ink`, `atlas-card-tag-preview.png` 338×82 in `ink-secondary`). Their text is runtime Lato Bold.
-- **Layout record:** `atlas-card-tag.layout.json` records each part relative to its frame. The native regression `native_card_tag_matches_layout_and_reads_the_model` compares the running app with it at 3840×2160, within 2 px: images on all four edges, text on left, top and right. The ledger column flows, so a value that wraps moves the captions below it; the record holds the line counts of its example state, which the regression reproduces.
+- **Layout record:** `atlas-card-tag.layout.json` records each part relative to its frame. The ledger column flows, so a value that wraps moves the captions below it; the record holds the line counts of its example state.
 - **Manifest:** `card-tag.sha256` admits the two mark plates at launch. A missing or changed file refuses launch. For saves, see [launch admission](README.md#launch-admission).
 - **Palette:** `atlas-card-tag.variables.json` is the file's `Atlas` export.
 

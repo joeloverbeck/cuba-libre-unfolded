@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge of a pull request and both its parents: scripts/check compares the
-          # merge with its base to see whether the covered phases are needed (#747).
+          # merge with its base to see whether only documents changed (#747).
           fetch-depth: 2
           persist-credentials: false
       - name: Install pinned Rust toolchain

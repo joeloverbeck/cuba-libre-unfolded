@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
-    assets::{inspect, prepare_play_cards},
+    assets::prepare_play_cards,
     layout_record,
     player_folders::{CLIENT, Places},
     save::Session,
@@ -22,10 +22,8 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools seat-wait SOCKET [--timeout SECONDS]
        cuba-tools player-folders
        cuba-tools prepare-play DATA_DIRECTORY [CARD_SOURCE]
-       cuba-tools check-native-assets CARD_DIRECTORY
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
        cuba-tools replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]
-       cuba-tools session-costs FILE
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
 
 seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/missed/skipped/malformed or missing replies.
@@ -37,13 +35,9 @@ player-folders: writes the folders an agent player's sessions run in, one for Cl
 
 prepare-play: checks the installed private cards and installs missing verified copies from the configured source. Supplying CARD_SOURCE records that directory after successful preparation.
 
-check-native-assets: checks the selected cards and Atlas assets using the app's admission checks. Run from the checkout root.
-
 play-save: prints the default save path this build can use. With EXPLICIT_SAVE, checks that path and prints nothing on success. Creates no files.
 
 replay-save: creates a new save at OUTPUT from the opening position with --seed N (or OS entropy if omitted) and replays each DECISION (bare action without revision prefix) through the rules authority. With no DECISION arguments, writes the opening save at revision 0 without reading stdin; pass --stdin (or -) to read one action per line from stdin (ignoring blank lines and # comments). Refuses to overwrite an existing file or .previous history, removes partial files on a refused decision, removes the intermediate .previous on success, and prints a one-line JSON summary.
-
-session-costs: reports observed model calls against this session's limits from a JSON file (docs/agents/seat.md, Reporting a real session's call limits). Exits 0 for a pass, 1 for failure or invalid input, 3 for incomplete evidence.
 
 layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at or above the minimum version in src/layout_record.rs (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.";
 
@@ -148,60 +142,6 @@ fn player_folders() -> Result<u8> {
         places.codex().display()
     );
     Ok(0)
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CallCount {
-    observed: Option<u64>,
-    limit: u64,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SessionCosts {
-    idle: CallCount,
-    wait_per_event: CallCount,
-    approval: CallCount,
-    close: CallCount,
-}
-
-fn session_costs(file: &Path) -> Result<u8> {
-    let input = std::fs::read(file).with_context(|| format!("Reading {}", file.display()))?;
-    let counts: SessionCosts = serde_json::from_slice(&input).context("Invalid session costs")?;
-    let mut failed = false;
-    let mut incomplete = false;
-    println!("| Event | Observed | Allowed | Result |");
-    println!("| --- | ---: | ---: | --- |");
-    for (event, count) in [
-        ("Idle", counts.idle),
-        ("Waiting per event", counts.wait_per_event),
-        ("Approval", counts.approval),
-        ("Table close", counts.close),
-    ] {
-        let verdict = match count.observed {
-            None => {
-                incomplete = true;
-                "unmeasured"
-            }
-            Some(calls) if calls > count.limit => {
-                failed = true;
-                "failed"
-            }
-            Some(_) => "passed",
-        };
-        let observed = count
-            .observed
-            .map_or_else(|| "—".to_owned(), |n| n.to_string());
-        println!("| {event} | {observed} | {} | {verdict} |", count.limit);
-    }
-    Ok(if failed {
-        1
-    } else if incomplete {
-        3
-    } else {
-        0
-    })
 }
 
 fn layout_record(args: &[String]) -> Result<u8> {
@@ -437,10 +377,6 @@ fn run() -> Result<u8> {
             prepare_play_cards(Path::new(&args[0]), args.get(1).map(Path::new))?;
             Ok(0)
         }
-        "check-native-assets" if args.len() == 1 => {
-            inspect(Path::new("art/atlas"), Path::new(&args[0]))?;
-            Ok(0)
-        }
         "play-save" if (1..=2).contains(&args.len()) => {
             let directory = Path::new(&args[0]);
             let explicit = args.get(1).map(Path::new);
@@ -460,7 +396,6 @@ fn run() -> Result<u8> {
             Ok(0)
         }
         "replay-save" => replay_save(&args),
-        "session-costs" if args.len() == 1 => session_costs(Path::new(&args[0])),
         "layout-record" => layout_record(&args),
         _ => bail!("{USAGE}"),
     }

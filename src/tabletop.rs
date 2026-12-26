@@ -96,8 +96,6 @@ mod seat_cards;
 mod settled;
 mod status;
 mod supply;
-#[cfg(test)]
-mod surface_dump;
 mod top;
 mod transfer;
 mod victory;
@@ -2825,8 +2823,8 @@ mod tests {
         );
     }
     /// The map is the whole window: the wheel zooms wherever the pointer is, unless
-    /// the table blocks the camera. An area's own rectangle stops it natively (the
-    /// main view regression), through the interface node the shared camera finds.
+    /// the table blocks the camera. An area's own rectangle stops it in the
+    /// running table, through the interface node the shared camera finds.
     #[test]
     fn camera_takes_input_over_the_whole_window() {
         let dir = tempfile::tempdir().unwrap();

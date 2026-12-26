@@ -657,7 +657,7 @@ mod tests {
     use super::*;
     use crate::Game;
 
-    /// The played route of the native Casino regression (#219): seed 2's card 17
+    /// The played route of #219: seed 2's card 17
     /// with 4 Resources given to Government, the shaded Event, Government's Assault
     /// on Havana's Syndicate pieces, then Syndicate's Limited Construct opening
     /// Havana and removal mode on Pinar del Río.

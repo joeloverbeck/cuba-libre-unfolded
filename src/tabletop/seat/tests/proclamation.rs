@@ -151,6 +151,11 @@ fn native_dispatch_yields_until_the_presented_kidnap_die_is_closed() {
     let save = directory.path().join("table.json");
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
     claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), 0);
+    settled(&mut seat, &mut app);
+    // With no focus set, the window has it. Otherwise the desktop's accessibility tree
+    // lacked the Dispatch button until the first Tab.
+    let focus = app.world().resource::<bevy::input_focus::InputFocus>();
+    assert!(focus.get().is_none());
     roll_kidnap(&mut app, &mut seat);
     let landed = settled(&mut seat, &mut app);
     assert_eq!(landed["table"]["die"]["landed"], true);
@@ -206,107 +211,6 @@ fn native_dispatch_yields_until_the_presented_kidnap_die_is_closed() {
     assert_eq!(opened["status"], "activated", "{opened}");
     let open = ask(&mut seat, &mut app, json!({"op":"settle"}));
     assert_eq!(open["table"]["proclamation_composer"]["author"], "M26");
-}
-
-#[test]
-#[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer"]
-fn native_dispatch_medallion_and_tooltips_follow_picking_order() {
-    let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
-        .expect("Set CUBA_TEST_CARDS")
-        .into();
-    let directory = tempfile::tempdir().unwrap();
-    let save = directory.path().join("table.json");
-    let session = crate::save::Session::create_seeded(&save, 2).unwrap();
-    let revision = session.observe().revision;
-    drop(session);
-    let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
-    claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), revision);
-    settled(&mut seat, &mut app);
-    assert!(
-        app.world()
-            .resource::<bevy::input_focus::InputFocus>()
-            .get()
-            .is_none(),
-        "Use the window fallback before a control takes Bevy input focus"
-    );
-    for _ in 0..40 {
-        let pressed = ask(
-            &mut seat,
-            &mut app,
-            json!({"op":"key","revision":revision,"key":"Tab"}),
-        );
-        assert_eq!(pressed["status"], "pressed", "{pressed}");
-        let settled = ask(&mut seat, &mut app, json!({"op":"settle"}));
-        if settled["table"]["choice"]["focus"] == "proclamation:write" {
-            break;
-        }
-    }
-    let focused = settled(&mut seat, &mut app);
-    assert_eq!(focused["table"]["choice"]["focus"], "proclamation:write");
-    assert_eq!(
-        focused["table"]["focus_mark"][0]["control"],
-        "proclamation:write"
-    );
-    let world = app.world();
-    let focus = world
-        .resource::<bevy::input_focus::InputFocus>()
-        .get()
-        .unwrap();
-    assert_eq!(
-        world
-            .get::<Control>(focus)
-            .map(|control| control.name.as_str()),
-        Some("proclamation:write"),
-        "Bevy focus {focus:?} does not point at the marked button"
-    );
-    let accessible = world.get::<bevy::a11y::AccessibilityNode>(focus).unwrap();
-    assert_eq!(accessible.label(), Some("Write a proclamation"));
-    let click_at = |app: &mut App, seat: &mut shared::Seat<Table>, position| {
-        for action in [
-            PointerAction::Move { delta: Vec2::ZERO },
-            PointerAction::Press(PointerButton::Primary),
-            PointerAction::Release(PointerButton::Primary),
-        ] {
-            pointer(app, position, action);
-            ask(seat, app, json!({"op":"advance","steps":1}));
-        }
-        settled(seat, app)
-    };
-
-    let medallion = Vec2::new(226.875, 514.5);
-    let opened = click_at(&mut app, &mut seat, medallion);
-    assert_eq!(opened["table"]["proclamation_composer"]["author"], "M26");
-    ask(
-        &mut seat,
-        &mut app,
-        json!({"op":"key","revision":revision,"key":"Escape"}),
-    );
-    ask(&mut seat, &mut app, json!({"op":"settle"}));
-    let dispatch = {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &Control)>()
-            .iter(world)
-            .find(|(_, control)| control.name == "proclamation:write")
-            .unwrap()
-            .0
-    };
-    // The authored frames leave a gap. Force an intersection of their real live
-    // nodes to check that text in either tag takes precedence over a button there.
-    let overlap_top = 175.;
-    app.world_mut().get_mut::<Node>(dispatch).unwrap().top = px(overlap_top);
-    for (component, title) in [("aid", "Aid"), ("us-alliance", "US Alliance")] {
-        let pointed = ask(
-            &mut seat,
-            &mut app,
-            json!({"op":"point","revision":revision,"component":component}),
-        );
-        assert_eq!(pointed["status"], "pointed");
-        ask(&mut seat, &mut app, json!({"op":"settle"}));
-        let read = click_at(&mut app, &mut seat, Vec2::new(190., 195.));
-        assert_eq!(read["table"]["top"]["title"], title);
-        assert!(read["table"]["proclamation_composer"].is_null());
-    }
 }
 
 #[test]
@@ -492,41 +396,4 @@ fn native_proclamation_opening_consumes_the_giver_confirmation() {
         assert_eq!(restored["observation"], before["observation"]);
         assert_eq!(restored["table"]["transfer"], before["table"]["transfer"]);
     }
-}
-
-/// Covers non-ASCII typed text in the focused proclamation field directly, rather
-/// than through the shared seat, whose `TYPED_KEYS` holds only ASCII keys (#635).
-#[test]
-#[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer"]
-fn native_proclamation_field_keeps_non_ascii_typed_text() {
-    let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
-        .expect("Set CUBA_TEST_CARDS")
-        .into();
-    let directory = tempfile::tempdir().unwrap();
-    let save = directory.path().join("table.json");
-    let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
-    claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), 0);
-
-    let opened = open_composer(&mut seat, &mut app, 0);
-    assert_eq!(
-        opened["table"]["proclamation_composer"]["focus"],
-        "proclamation:field"
-    );
-
-    let world = app.world_mut();
-    let window = world
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(world)
-        .unwrap();
-    world.write_message(KeyboardInput {
-        key_code: KeyCode::KeyA,
-        logical_key: Key::Character("á".into()),
-        state: ButtonState::Pressed,
-        text: Some("á".into()),
-        repeat: false,
-        window,
-    });
-
-    let typed = ask(&mut seat, &mut app, json!({"op":"advance","steps":1}));
-    assert_eq!(typed["table"]["proclamation_composer"]["draft"], "á");
 }

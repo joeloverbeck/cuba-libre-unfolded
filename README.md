@@ -39,15 +39,9 @@ To have a Claude Code or Codex session play a faction, run `cargo build --locked
 scripts/check
 ```
 
-It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. It checks the constitution rule identifiers named in `CLAUDE.md` with the shared `rule` reader, installed once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`. CI runs the same command on every pull request, and `main` requires it to pass. A single focused command is only partial evidence. A commit hook runs the format check and the Markdown line-length check before each commit; enable it once per clone with `git config core.hooksPath .githooks`.
+It prints the checked revision and whether the working tree differs from it, then stops at the first failing check. It checks the constitution rule identifiers named in `CLAUDE.md` with the shared `rule` reader, installed once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`. CI runs the same command on every pull request, and `main` requires it to pass. A pull request that changes only documents that no test reads builds nothing. A commit hook refuses unformatted Rust; enable it once per clone with `git config core.hooksPath .githooks`.
 
-Core tests need no private inputs or GPU. The ignored native regressions need the card directory and a working renderer. `scripts/native` runs the default selection, with up to four app tests at once, and checks that each requested name filter selects a regression. [parallel-work.md](docs/agents/parallel-work.md#builds) describes the memory scope and build lock it runs in. See the [native regression guide](docs/agents/native-tests.md) and [catalogue](docs/agents/native-catalogue.md) for focused and opt-in runs.
-
-```sh
-CUBA_TEST_CARDS="${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/cards" scripts/native
-```
-
-Each native test keeps its saves, observations and screenshots under `local/verification/`. Inspect the images yourself: passing assertions do not prove readability or owner acceptance.
+The tests need no private inputs or GPU. A few more, the [native tests](docs/agents/native-tests.md), open the real table to guard faults seen in the running game. They need the card directory and a working renderer, and `scripts/native` runs them. An agent runs builds and tests through [`scripts/heavy`](docs/agents/parallel-work.md#builds).
 
 The development seat drives the same scene, UI and input path without opening a window. It is distinct from a faction player's connection. [docs/agents/seat.md](docs/agents/seat.md) has its launch commands, requests and every component and choice id.
 

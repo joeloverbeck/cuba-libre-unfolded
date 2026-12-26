@@ -1,15 +1,6 @@
 //! The named played routes (#513): each a seed and the decisions submitted from that seed's
 //! opening position, as bare actions without revision prefixes. The integration tests
-//! (`tests/integration/main.rs`), the library's unit tests (`src/lib.rs`) and the played-route
-//! dump (`tests/route_dump.rs`) share this one copy.
-//!
-//! The native regressions keep copies of their own: `tests/native/card_advance.rs`,
-//! `construct_transfers.rs`, `fangio_side.rs`, `fangio_rally.rs` and `fangio_shaded.rs` spell
-//! out the Havana tie. Moving them here would change the native suite's inputs for no change of
-//! behaviour, so a later native-changing ticket may move them.
-//!
-//! This file holds the routes and two ways to cut one, and names nothing from its includer,
-//! so `scripts/route-diff` can copy it onto a revision from before it existed.
+//! (`tests/integration/main.rs`) and the library's unit tests (`src/lib.rs`) share this copy.
 
 /// A played route: its name, its opening seed and its decisions in order.
 pub struct Route {
@@ -18,7 +9,6 @@ pub struct Route {
     pub decisions: &'static [&'static str],
 }
 
-// The dump plays whole routes; the integration tests also play a route's first decisions.
 #[allow(dead_code)]
 impl Route {
     /// The decisions up to and including the first `decision`, so a cut follows the route
@@ -40,7 +30,7 @@ impl Route {
     }
 }
 
-/// The routes the played-route dump replays.
+/// The routes that tests play whole.
 pub const ROUTES: [Route; 3] = [HAVANA_TIE, CARDS_17_TO_22, CARD_18_ASSAULT];
 
 /// The played Havana tie (#300) to card 20's 1st Eligible: Directorio's Manifesto Base and

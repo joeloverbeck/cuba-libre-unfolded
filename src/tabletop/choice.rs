@@ -7,7 +7,7 @@
 //! Layout authority (foundation 4): `art/atlas/atlas-action-choice.figcraft` owns the
 //! structure, placement and sizes. The constants in [`fig`] are that file's 16:9 frame
 //! coordinates (6144×3456, the 1920×1280 reference ×2.7), copied from its nodes, and
-//! `atlas-action-choice.layout.json` records the same nodes for the native comparison.
+//! `atlas-action-choice.layout.json` records the same nodes.
 //! Every drawn plate is an admitted FigCraft or VectorCraft export (`choice.sha256`);
 //! the runtime only places them and the text.
 //!
@@ -8138,6 +8138,21 @@ mod tests {
             decide(&mut game, action);
         }
         game
+    }
+
+    /// #122: the owner saw the free Rally's rows, placing 0 to 4 in Sierra Maestra, unevenly
+    /// spaced, because they stood where the opening's sections leave gaps.
+    #[test]
+    fn the_free_rally_lists_zero_to_four_at_one_pitch() {
+        let view = granted(&[]).observe();
+        let tops: Vec<f32> = panel_rows(&view, &Interface::default())
+            .filter(|(choice, _)| choice.action().contains(":place:"))
+            .map(|(_, top)| top)
+            .collect();
+        assert_eq!(tops.len(), 5);
+        for pair in tops.windows(2) {
+            assert!((pair[1] - pair[0] - 97.2).abs() < 0.01, "{tops:?}");
+        }
     }
 
     /// The panel's title and its subtitle's second line.

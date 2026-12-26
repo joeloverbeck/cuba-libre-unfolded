@@ -6,27 +6,27 @@ It is distinct from a faction player's connection (foundation 5). It has no auth
 
 Sections:
 - [Launch and connect](#launch-and-connect) — start a detached seat, send commands and clean up its socket.
-- [Showing panels](#showing-panels) — print the whole panel of each position in a list, with its capture.
-- [Native owner handoff](#native-owner-handoff) — pre-review 4K captures, playtest packaging and rehearsal rules.
+- [Handing a build to the owner](#handing-a-build-to-the-owner) — the command to give and what to look at first.
 - [The owner's display](#the-owners-display) — 3840×2160 scale, Xwayland notes and legibility checks.
 - [Requests and replies](#requests-and-replies) — socket ops, brief replies and `advance`/`settle` rules.
 - [Keys](#keys) — keyboard navigation order and proclamation composer keys.
 - [Components](#components) — clickable/focusable UI and map component IDs.
-- [Choices](#choices) — rules-authority choice ID families (checked by `seat_reference.rs`).
-- [Hosting a faction's session](#hosting-a-factions-session) — faction-seat lifecycle and call-limit reporting.
-- [What the table reports](#what-the-table-reports) — `table.*` fields, drawn part names and [Observation fields](#observation-fields) (checked by `seat_reference.rs`).
+- [Choices](#choices) — the rules authority's choice ID families.
+- [Hosting a faction's session](#hosting-a-factions-session) — the lifecycle of a faction seat.
+- [What the table reports](#what-the-table-reports) — `table.*` fields, drawn part names and [Observation fields](#observation-fields).
 
 ## Launch and connect
 
-From the checkout root, use `jq`, the private card directory from the [README](../../README.md#build-and-launch), and an isolated verification save. Package the three binaries in the [managed build scope](parallel-work.md#builds) first, then run them directly, outside that scope. The detached seat keeps serving after the launcher exits.
+From the checkout root, use `jq`, the private card directory from the [README](../../README.md#build-and-launch), and an isolated verification save. Build through [`scripts/heavy`](parallel-work.md#builds), and run the built programs without it, since the detached seat keeps serving after the launcher exits.
 
 ```sh
 mkdir -p local/verification &&
 run=$(mktemp -d local/verification/seat.XXXXXX) &&
 socket="$run/seat.sock" &&
 printf 'Launch logs in %s\n' "$run" &&
-scripts/heavy scripts/package-review-binaries "$run/bin" >"$run/build.log" 2>&1 &&
-"$run/bin/cuba-libre" \
+scripts/heavy cargo build --locked --features tabletop --bins >"$run/build.log" 2>&1 &&
+bin=$(scripts/heavy sh -c 'echo "${CARGO_TARGET_DIR:-target}"')/debug &&
+"$bin/cuba-libre" \
   --cards "${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/cards" --save "$run/task.json" \
   --agent-seat --socket "$socket" \
   >"$run/launch.jsonl" 2>"$run/launch.stderr" &&
@@ -36,100 +36,35 @@ scripts/heavy scripts/package-review-binaries "$run/bin" >"$run/build.log" 2>&1 
 Once the launcher reports `ready`, connect to the seat.
 
 ```sh
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"observe"}'
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"point","revision":0,"component":"standing:0"}' '{"op":"settle"}'
-"$run/bin/cuba-tools" seat --brief "$socket" "{\"op\":\"capture\",\"path\":\"$PWD/$run/standing.png\"}"
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":0,"component":"option:terror"}' '{"op":"settle"}'
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":0,"choice":"0:terror"}' '{"op":"settle"}'
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":1,"component":"step:end-terror"}' '{"op":"settle"}'
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":1,"choice":"1:end-terror"}' '{"op":"settle"}'
-"$run/bin/cuba-tools" seat --brief "$socket" '{"op":"quit"}'
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"observe"}'
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"point","revision":0,"component":"standing:0"}' '{"op":"settle"}'
+"$bin/cuba-tools" seat --brief "$socket" "{\"op\":\"capture\",\"path\":\"$PWD/$run/standing.png\"}"
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":0,"component":"option:terror"}' '{"op":"settle"}'
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":0,"choice":"0:terror"}' '{"op":"settle"}'
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":1,"component":"step:end-terror"}' '{"op":"settle"}'
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"activate","revision":1,"choice":"1:end-terror"}' '{"op":"settle"}'
+"$bin/cuba-tools" seat --brief "$socket" '{"op":"quit"}'
 ```
 
 - **Launch.** The launch command returns with status 0 when it admits the seat. The seat keeps serving in the background. The full `ready` response is in `launch.jsonl`.
 - **Packaged art.** When supplying `--art`, pass the Atlas directory itself. If the selected directory is behind a symlink, resolve it with `realpath` first. When logging through `tee`, enable `set -o pipefail` and check for the launcher's `ready` reply before sending seat requests.
 - **Logs.** The run directory keeps `build.log`, `launch.stderr`, and `seat.sock.log` for diagnosing a failed build or launch.
 - **Connections.** Each `cuba-tools seat` invocation is its own connection, and closing it does not end the session.
-- **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed. In a single shell script that both launches and drives a seat, register `trap '[ -S "$socket" ] && "$run/bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT` after launch so early failures do not orphan the seat; do not place an `EXIT` trap in a standalone launch command whose shell exits before the seat commands run.
+- **Session end.** The session ends at `quit`, at the table's own exit, or after 30 minutes without a request; then the socket is removed. In a single shell script that both launches and drives a seat, register `trap '[ -S "$socket" ] && "$bin/cuba-tools" seat --brief "$socket" '\''{"op":"quit"}'\'' >/dev/null 2>&1 || true' EXIT` after launch so early failures do not orphan the seat; do not place an `EXIT` trap in a standalone launch command whose shell exits before the seat commands run.
 - **Second launch.** A launch on a socket where a seat still answers is refused and leaves that seat untouched: send it `quit` or choose another path.
-- **Memory.** A seat launched directly is in no managed scope. The native suite runs four apps at once in that scope ([native-runs.md](native-runs.md#native-runs), "Native suite").
 - **Size.** Add `--seat-size 1920x1080` or `--seat-size 2520x1080` to exercise wider surfaces through the same renderer. The default is 1920×1280, and sizes run from 640×480 to 4096×2160. `--seat-size 3840x2160` is [the owner's display](#the-owners-display).
 
-## Showing panels
+## Handing a build to the owner
 
-To see what the table shows in positions that you name, give them to `cuba-dev show-panels` rather than write a script (#778). It opens each one, prints the words of its whole panel, and names each position that it could not show as you asked. Run it from the root of the checkout whose art the game should draw.
+First play the route yourself through the seat, in the order that you will give, and look at a 3840×2160 capture of each surface that changed. Read them as a player would: a cut or overlapping text, a word alone on a line, or a preview that does not say what the choice does is a fault to repair first.
+
+Then give one command to run from the checkout, with a new save name, and the visible choices that lead to the change. In the target's name, each `/` of the branch is a `-`:
 
 ```sh
-mkdir -p local/verification &&
-run=$(mktemp -d local/verification/panels.XXXXXX) &&
-scripts/heavy scripts/package-review-binaries "$run/bin" >"$run/build.log" 2>&1 &&
-cat >"$run/positions.jsonl" <<'EOF' &&
-# Syndicate, played by an agent, is asked for 1 Resource
-{"name": "asked", "seed": 5, "decisions": ["pass", "directorio:pass", "government:assault", "transfer", "ask:3:1"], "hand_over": "syndicate"}
-{"name": "santiago", "seed": 5, "decisions": ["pass", "directorio:pass", "government:assault"], "presses": ["space:santiago"]}
-EOF
-scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
-  show-panels "$run/bin" "$run/positions.jsonl" "$run/panels"
+CARGO_TARGET_DIR=<main checkout>/local/target-<branch> scripts/play --save ~/.local/share/cuba-libre-unfolded/saves/<name>.json
 ```
 
-- **Arguments.** First the folder that holds `cuba-libre` and `cuba-tools`: a package, as above, or a Cargo target's `debug`. The output names both programs, when each last changed and the package's revision, so check that they are the build you mean. Then the list, and a new or empty folder for the evidence. `--seat-size WIDTHxHEIGHT`, before them, sets the size, which is otherwise 3840×2160. The cards come from `CUBA_TEST_CARDS`, or else from the private card directory.
-- **The list.** One JSON object on each line; blank lines and lines that open with `#` are left out.
-  - `name` names the position in the output and its folder, so two positions cannot share one.
-  - `seed` and `decisions` are what `cuba-tools replay-save` takes. A choice that you want submitted goes here.
-  - `hand_over`, if given, is a faction to hand to an agent who never answers: `government`, `26july`, `directorio` or `syndicate`.
-  - `presses`, if given, are [components](#components) to activate after that, in order. A press that submits a choice makes the position fail.
-- **What it prints.** The drawn parts of the panel with their words, from the top, and in one line the parts without words, such as boxes and the BRIEFING ribbon, which is a picture. A die on the panel counts as part of it. `⏎` stands for a line break that the table draws. Then come the parts of an open briefing tag, with a tab's label in lower case, and an open popover. The popover's lines are the fields of its card in the reply, so they hold values that the table does not draw, such as `selectable`. When a press opens neither, neither is printed, and the position still counts as shown. The transfer modal, the hover tags and the rest of the table are only in the evidence.
-- **What a popover lacks.** The reply holds no words for some captions of a popover. Paid Rally's has several, such as "No legal exchange here." Read these in the capture.
-- **The evidence.** The folder of a position that was shown holds `save.json`, the settled `reply.json` and the capture `table.png`, beside the requests, the replies and both programs' messages. One that failed holds what was written until then. A capture can show the private cards, so keep the folder under `local/`.
-- **Failures.** The last lines give how many positions were asked for and shown, then each one that failed with its reason. The others still run. The command exits 0 when all were shown, 1 when one was not, 2 when it refuses the list or an argument before it opens a table, and 130 when interrupted.
-- **The tables.** At most four run at once, each for at most 180 seconds. They share the graphics card with other sessions, so look first whether a native run holds it ([Taking turns on the graphics card](native-runs.md#taking-turns-on-the-graphics-card)). A table that finds the card full fails, and its `table.log` says `Out of Memory`; the reason that the command prints may not. They have no seat socket, and each has a player socket of its own beside its evidence, which the owner's game does not use. An evidence path too long for a socket stops none of them. They end with the command, also when it is killed.
-
-It shows what the table draws in these positions and judges none of it. `scripts/seat-steps` ([Native owner handoff](#native-owner-handoff)) is for a route that submits choices at the table.
-
-## Native owner handoff
-
-For a worktree playtest handoff, give the owner `CARGO_TARGET_DIR=<main>/local/target-<branch> scripts/play --save ~/.local/share/cuba-libre-unfolded/saves/<name>.json` from the worktree root so `--bin cuba-libre`, `--cards`, and card admission stay wired automatically.
-
-Before exact review of changed table text, capture the affected surfaces at 3840×2160 and inspect them at 1:1. Exercise one reachable space per distinct new or changed Operation reason. `scripts/check` estimates each reason's width in every explored state and one step past each choice `explore::pruned_openers` returns (`src/tabletop/discovery.rs`). Hover the reasons of any selection it reaches neither way, such as one opened after another pruned choice (Infiltrate after a March move). Pay first to exercise an already-paid reason. For a fixed tag row, use the [native hover test](../../tests/native/space_reason.rs) to check the drawn bounds with the actual text and emblems; it writes a cropped `*-tag.png` beside the full 3840×2160 capture, so report their dimensions separately in the handoff. Include affected refusals and editions when their text changes. Put the passing run and captures in the ticket handoff.
-
-Build the executables from the reviewed checkout into the review package with `scripts/heavy scripts/package-review-binaries "$package"` (requires `jq`). Before building, it exits 1 when tracked files have uncommitted changes, or when the package holds a `REVIEW.md` that does not name the checkout's revision. Then it writes that revision to the package's `revision` and writes an executable `play.sh` wired to the packaged checkout's resolved `art/atlas` directory and default `--cards` (pass `--save …`, plus any override flags). Once that checkout is removed, `play.sh` uses the main checkout's art and says so.
-
-Write `REVIEW.md` before you package, since the script refuses one that does not name the revision—giving each independent fresh-save route its own numbered heading and distinct `--save` path rather than nesting two fresh-save routes under one heading—and rehearse the `REVIEW.md` launch command once with `play.sh --save <tmp> --agent-seat --socket <sock>` + `quit` from its named directory before handing over, launching it as [Launch and connect](#launch-and-connect) does.
-
-Include the executables in the package manifest. Have the replay script source the checkout's `scripts/seat-steps`, which launches the packaged game and pins, commits, pays, checks and captures through its seat; the header lists the steps:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-checkout=/path/to/the/worktree
-package=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")") # this script is in the package
-run=$(mktemp -d /tmp/rehearsal.XXXXXX)                     # a fresh save
-. "$checkout/scripts/seat-steps"
-seat_open "$package" "$run/rally.json" "$package/rehearsal"
-choose pass
-want "Directorio decides" .observation.owner '"Directorio"'
-choose directorio:pass
-choose government:pass
-choose syndicate:rally
-popover havana paid-rally:havana:place:1
-want "Resources after Havana" '.observation.resources[3]' 14
-shot after-havana
-offered paid-rally:finish true
-```
-
-Keep the input and recovery saves with their recorded hashes, and run each branch on a fresh copy. When preparing a playtest or verification seed save without launching a Vulkan seat, use `"$package/cuba-tools" replay-save OUTPUT [--seed N] [--stdin | - | DECISION ...]` (with no decisions it writes the opening save at revision 0 without reading stdin; pass `--stdin` or `-` to read one action per line from stdin; it refuses to overwrite existing files and removes its intermediate `.previous` file on success). When a focused run on the reviewed head produces the owner's checkpoint, package and rehearse it, then hand it over. The complete native shards gate the merge, and the handoff takes the playtest row's checks in [Tickets and deliveries](native-tests.md#tickets-and-deliveries).
-
-For a comparison package, make `review.sh --help` list every variant and position, their defaults, and which positions use a playable save or a read-only fixture. Put the recommended comparison commands and what to inspect in the package's `REVIEW.md`. Keep names stable when replacing a package to repair it. Before handoff, run help and the listed commands from a fresh terminal outside the checkout without touching the owner's saves.
-
-For map selection, pair a sparse ordinary **Home** view with close views of the tightest legal land arrangement and the fullest Economic Center. Use the same checkpoint or named fixture and physical piece scale across variants. Use each variant's ordinary Home framing and match the close-view camera poses. Record framing differences caused by the map scale. Record the smallest piece's projected dimensions, its quantity text size in pixels, the tightest fit and any pose-dependent overlap. Ask the owner to judge readability at their normal viewing distance before promoting the layout. Use the [packaged resize and zoom rehearsal](native-desktop-smoke.md#packaged-resize-and-zoom) when window sizing or zoomed text behavior changes.
-
-Begin the faction-player invitation with the runnable launcher commands. Give the actual package path so each command works from a fresh terminal. If the package provides `player.sh`, show the two alternatives (`player.sh codex` and `player.sh claude`) with their full paths. For a checkout install, use the commands from `cuba-tools player-folders`. Tell the owner to run one launcher per seat, then use **Hand over** and **Copy its line** and paste the line at that player's prompt. Label the proposed provider lineup as a suggestion unless the owner selected a particular lineup for the run.
-
-Follow the owner’s launch instructions in order at their display size. Capture the first decision frame before hover, focus, pin or click. Compare what each instruction promises with the frame visible at that step, including the choices and their spacing. If a briefing requires input, name that input in the instructions. Inspect the result after committing. Run the packaged replay from outside the build checkout using its packaged executables.
-
-Capture every briefing, tag and popover the steps open, and read each as a player would: a word alone on a line, a citation split across lines, and a preview that names pieces without saying which stay and why are findings, as illegible text is. #175 called every text legible; the owner then found a stranded word in a briefing it had not captured, and a preview that read as if it affected Guerrillas it could not.
-
-When the goal names an effect, give the visible choices that produce it. For example, click **Havana** on the map; in its popover the row targeting Syndicate previews the effect on its open Casino. Click **Pay 2 · Assault in Havana** to commit. The Casino stays in Havana, flips closed and reduces the Open Casinos count by one.
+To start the owner further on, write the save with `cuba-tools replay-save OUTPUT [--seed N] [DECISION ...]`.
 
 ## The owner's display
 
@@ -515,23 +450,6 @@ The table the seat drives hosts agent sessions' faction seats (#203, [foundation
 - **Clipboard.** The windowless table keeps the copied line itself, in `table.faction_seats.copied`; it never writes the desktop's clipboard.
 - **Save.** Who plays which faction is in no save. After a relaunch every faction is the human's.
 
-### Reporting a real session's call limits
-
-Report one seat and session at a time. Use the ticket's accepted limits for that run and count from its session and approval records. As soon as a bounded event is exercised, run `cuba-tools session-costs FILE` and put its four rows in the ticket's evidence. Keep the event times and trace references in the private handoff so another agent can reproduce each count.
-
-The JSON below uses the 25 November 2026 session with Claude Code 2.1.332, Opus 5.5 high and the owner’s auto mode. Its two table-close calls exceeded the original one-call limit. [#205 measurements](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/205#issuecomment-7176804956) · [#197 event limits](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197)
-
-```json
-{
-  "idle":           {"observed": 0, "limit": 0},
-  "wait_per_event": {"observed": 1, "limit": 1},
-  "approval":       {"observed": 0, "limit": 0},
-  "close":          {"observed": 2, "limit": 1}
-}
-```
-
-Count model calls during the ticket's required quiet interval, the most waiting calls for any one event covered by the ticket, approval-model calls for game commands, and model calls after the table closes. Count distinct provider responses, including a response that only reads the close result or writes notes. For a ceiling expressed per command, report the highest count for a single command. Use `null` for an observation without evidence, including an idle interval that ended early. Exit 0 means every row passed, 1 means a ceiling failed or the input was invalid, and 3 means observations are missing with no known failure. Surface a failed row before another live run that depends on it. Keep it with the limits under which the run took place when recording a later owner ruling.
-
 ## What the table reports
 
 The popover's `popover-commit-label` part reports its drawn glyph rectangle as `ink` in logical pixels `[left, top, right, bottom]` when the caption has glyphs. Compare it with the `popover-commit` part's `bounds` to check that the caption fits.
@@ -599,7 +517,7 @@ Drawn-part names:
 
 ### Observation fields
 
-Every top-level field of `observation` (`src/game.rs`, `Observation`). `tests/integration/seat_reference.rs` checks this table against every key serialized across explored states.
+Every top-level field of `observation` (`src/game.rs`, `Observation`). No check compares this table with the code: where they differ, the reply is right.
 
 | Field | Reports |
 |---|---|

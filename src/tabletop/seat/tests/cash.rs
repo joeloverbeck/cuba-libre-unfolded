@@ -1,8 +1,7 @@
 //! Cash wads on the rendered table (#345). Each case is a rule fixture: the played
 //! Havana tie at card 20 with holders prepared in memory by
-//! `Session::prepare_rule_fixture`, never saved. (`tests/native/cash_transfer.rs` has
-//! wads that checked decisions move.) A prepared position is first shown as a reopened
-//! one is, with every wad at rest. The arrival and departure are the presentation of a
+//! `Session::prepare_rule_fixture`, never saved. A prepared position is first shown as a
+//! reopened one is, with every wad at rest. The arrival and departure are the presentation of a
 //! committed change, given to the table here as `submit` gives it.
 use super::the_twelve::{act, prepared};
 use super::*;
@@ -332,67 +331,6 @@ fn native_raul_cash_holder_exchange_keeps_26july_controls() {
         .unwrap();
     assert_eq!(sierra["cash"][0]["faction"], "Government");
     assert_eq!(sierra["cash"][0]["cash"], 1);
-    assert_eq!(fs::read(root.join("played.json")).unwrap(), saved);
-}
-
-#[test]
-#[ignore = "requires CUBA_TEST_CARDS and Vulkan; 26July Cash holder rule fixture at 4K"]
-fn native_raul_own_cash_launder_is_inspection_only() {
-    use crate::faction_seats::{Player, View};
-    use crate::game::paid_rally::{LAUNDER_OWN, tests::raul_cash_holder_fixture};
-
-    let root = evidence("raul-own-cash-launder-");
-    let (fixture, _) = raul_cash_holder_fixture();
-    let (mut app, mut seat, saved) = prepared(&root, |game| {
-        *game = fixture;
-        game.apply("paid-rally:sierra-maestra:flip:1").unwrap();
-        game.apply("paid-rally:finish").unwrap();
-    });
-    let open = settled(&mut seat, &mut app);
-    let revision = open["observation"]["revision"].as_u64().unwrap();
-    let choices = open["table"]["choice_parts"].as_array().unwrap();
-    assert!(choices.iter().any(
-        |part| part["part"] == "pill:paid-rally:launder:own-label" && part["text"] == "INSPECT"
-    ));
-    assert!(
-        !choices
-            .iter()
-            .any(|part| part["part"] == "option:paid-rally:launder:other-label")
-    );
-
-    let view = app
-        .world()
-        .resource::<Play>()
-        .session
-        .as_ref()
-        .unwrap()
-        .observe();
-    let m26 = View::of(&view, vec![], &[], Faction::M26, [Player::Human; 4]);
-    let offer = m26
-        .choices
-        .iter()
-        .find(|offer| offer.id == format!("{revision}:{LAUNDER_OWN}"))
-        .unwrap();
-    assert!(!offer.supported);
-    assert!(
-        offer
-            .explanation
-            .contains("26July holds 2 Cash in Sierra Maestra")
-    );
-    let pin = act(
-        &mut seat,
-        &mut app,
-        json!({"op":"activate", "revision":revision, "component":format!("option:{LAUNDER_OWN}")}),
-    );
-    assert_eq!(pin["table"]["briefing"]["title"], "Launder · 26July Cash");
-    capture(&mut seat, &mut app, &root, "raul-own-cash-launder");
-    let refusal = act(
-        &mut seat,
-        &mut app,
-        json!({"op":"activate", "revision":revision, "component":"choice-commit"}),
-    );
-    assert_eq!(refusal["table"]["slip"]["kind"], "refusal");
-    assert_eq!(refusal["observation"], open["observation"]);
     assert_eq!(fs::read(root.join("played.json")).unwrap(), saved);
 }
 

@@ -22,7 +22,7 @@ When 26July's Kidnap roll commits, the die tumbles in its tray and lands on the 
   - while the die is presented, the tray, its result and Continue Terror take AC-B's execution content area. The tray keeps frame C's size and moves down 120 px, so that it starts 8 px below the ribbon (y 400 at the 1920×1280 reference). It keeps the panel's full width, because the landed face's 70 px floor needs it: at the content column's 452 px the face would fall to 63–67 px at 1920×1080;
   - the result text keeps its place under the tray;
   - Continue Terror takes AC-B's primary action (`choice-commit`, the accepted plate) at the panel's foot.
-- **Layout record:** `atlas-kidnap-tray.layout.json` holds that frame's bounds. The native regression compares the running app with it.
+- **Layout record:** `atlas-kidnap-tray.layout.json` holds that frame's bounds.
 - **Admission:** `kidnap.sha256` lists both GLBs and the record, so a missing or changed die, tray or record refuses launch, like the Terror bell. It does not change what a save records.
 
 ## Runtime
@@ -45,7 +45,7 @@ When 26July's Kidnap roll commits, the die tumbles in its tray and lands on the 
 - **Faces:** each face's flat vertices lie in its atlas cell, and its art's up direction is where the texture's v decreases, as the record says.
 - **All six faces:** every clip, in both placements, presents every face upright within 45° of the tray camera's screen up. The same rotation on the parent fails (negative control).
 - **Interpenetration (art-tools)**, run in Blender 5.2.3 on the two production GLBs, on every key of every clip in both placements, against every tray part, with the die shrunk 0.05 mm per face for coplanar resting contact: none. **Negative control:** the floor raised 4 mm is flagged on 52–55 keys of every clip. **Seam:** n/a, since a tumble does not loop. The script and its log are kept out of Git under `local/verification/issue-74/blender/`.
-- **Native:** `native_kidnap_die_lands_on_each_face_and_restarts_landed` lands the die on each of the six faces and checks the layout, mid-tumble frames, the ledger, the piece counts' places, and a restart during the tumble and on the landed die ([native regressions](../../docs/agents/native-tests.md)).
+- **Native:** `native_kidnap_die_lands_on_each_face_and_restarts_landed` lands the die on each of the six faces and checks the layout, mid-tumble frames, the ledger, the piece counts' places, and a restart during the tumble and on the landed die ([native tests](../../docs/agents/native-tests.md)).
   - It also checks that the ribbon, the tray, the result text and Continue do not overlap, and measures the landed top face: the square root of the projected area of its 16 mm square through the tray camera (`table.die.top_face`), at least 139 px at 3840×2160, which is the 69.5 px floor at 1920×1080. The in-process skip test measures it at 1920×1080 itself.
   - `every_landed_face_keeps_the_70_px_floor_at_1920x1080` (`tests/integration/kidnap_die.rs`) measures every clip's landing in both placements through the runtime's framing at 1920×1080: 69.8–74.0 px.
   - The study states the floor as "about 70 px"; the checks make that approximation explicit as **69.5 px** at 1920×1080 (`die::FACE_FLOOR`, 139 px at 3840×2160), a decision taken at #58's final review. Tumble A with the half turn lands at 69.8 px, which meets it; the study measured 70–74 px for the four clips without the half turn.

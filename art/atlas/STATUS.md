@@ -31,7 +31,7 @@ Each row reuses the Control row's frame, typography and 28-point mark position, 
 
 An Economic Center's map label is only its gold value disc, which looks like a Directorio piece's count without the key, so each EC now has a tag. It has the terrain row alone: Control and Support/Opposition do not apply to ECs.
 
-Authored and exported with VectorCraft CLI 0.24.1 at 2 px per point. Native placement, legibility at 3840×2160 and the seat's `table.status.terrain` are checked by `native_hover_status_is_transient_without_region_inspection`; the owner's judgement at review remains separate.
+Authored and exported with VectorCraft CLI 0.24.1 at 2 px per point.
 
 ## The open decision's line (#170)
 
@@ -51,6 +51,6 @@ The rules authority owns the words in `Game::assault_reason`, `Game::terror_reas
 - Terror, unpayable while 26July's last Resource is kept for the owed Terror: "1 Resource is kept for Santiago" ([local rule policy](../../docs/local-rule-policies.md#owed-terror-after-an-early-kidnap)).
 - Construct, in a space without qualifying Control: "Needs Government or Syndicate Control (R 3.3.5)." The two faction names draw as emblems. An Economic Center reads "Choose a City or Province".
 
-For Terror and Assault, the longest reason measured 232 of the 248 pixels and the longest description of a selectable space measured 237 ("Can remove 2 Guerrillas, 1 Base", #180), in Lato Regular at 17 with each emblem 0.9 em wide. A longer Assault description gives the number alone, such as "Can affect 2 pieces". Native regressions check the drawn text bounds at 3840×2160, including the Construct Control and terrain reasons and the paid-space tag.
+For Terror and Assault, the longest reason measured 232 of the 248 pixels and the longest description of a selectable space measured 237 ("Can remove 2 Guerrillas, 1 Base", #180), in Lato Regular at 17 with each emblem 0.9 em wide. A longer Assault description gives the number alone, such as "Can affect 2 pieces".
 
 Authored with VectorCraft CLI 0.24.1 at 2 px per point: artboard 18 and its frame, a copy of the Uncontrolled row's frame (object 18). No other artboard changed.

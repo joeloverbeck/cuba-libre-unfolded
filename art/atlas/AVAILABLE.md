@@ -49,7 +49,7 @@ Rows lie 52.31 apart (31 reference pixels), from the Government's emblem at 2952
 
 ## Frame and alignment
 
-- **Frame:** the record uses the 3840×2160 frame of the main view, the pile tags and the study, so the native regression compares it with a capture at the owner's display directly. The top display's record keeps its 6144×3456 frame.
+- **Frame:** the record uses the 3840×2160 frame of the main view, the pile tags and the study, so it compares with a capture at the owner's display directly. The top display's record keeps its 6144×3456 frame.
 - **Alignment:** the study drew the plate at x 2930, 1.25 right of the decision panel's left edge. Production aligns them at 2928.75, which the spec's 2-unit allowance permits, and moves every part of the ledger with it. The plate is then just right of the popovers' clear region, whose right edge is the decision panel's left.
 - **Piece sizes:** each piece's rectangle is its export's size at 3× the reference, so the artboards have whole sizes. Each differs from the study's placement by at most 0.31.
 
@@ -65,4 +65,4 @@ The development seat names the ledger's area `area:available-forces` and each ro
   - Each checkout reached that commit minutes before its binary was built, has not moved since and is clean; the sources were authored the next day. This is reflog and timestamp evidence, not a recorded build. The FigCraft build [art-tools.md](../../docs/agents/art-tools.md) records, `559c952d`, is an earlier one.
 - **The Resources tag:** it opens directly left of the Resources ledger at its top ([TOP.md](TOP.md)), which is now this ledger's place, so while it is open it covers this ledger. #159 left it there; the owner judges it in #157's native review.
 - **What the tag covers:** only the map, in every window checked. At 3840×2160 every faction's tag lies over open sea between the standings and the decision panel, 13.5 left of this ledger and below the standings, and covers no space; at 1920×1280 (3:2) it lies just below the 26July, Directorio and Syndicate standings, and at 2520×1080 (21:9) over sea left of the ledger, again covering no space. A unit test checks the same against every area at six windows from 3:2 to 21:9.
-- **What this establishes:** placement and count evidence from the native regressions `native_available_forces_ledger_matches_layout_and_follows_a_removal`, `native_available_forces_tags_open_on_hover_and_focus_and_follow_a_removal` and `native_available_forces_follow_a_rally_and_not_its_preview`, with the main view's regressions for the area in other windows. It is not owner play acceptance: the owner judges the ledger's legibility on the display in #157's review.
+- **What this establishes:** the ledger's places and counts, as unit tests check them. It is not owner play acceptance: the owner judges the ledger's legibility on the display in #157's review.

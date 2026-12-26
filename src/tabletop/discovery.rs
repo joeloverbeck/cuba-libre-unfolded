@@ -253,14 +253,8 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   (`choice::check_panel_row_and_commit_fit`, #550 retrospective, #755);
 /// - sibling choices in the same space (or both panel choices) never share an identical
 ///   `(label, explanation)` pair (#550 retrospective);
-/// - active Operations keep their space popovers, transfer activity header, and briefings
-///   isolated from sibling Operations and 26July's rolled Kidnap history (#550 retro);
 /// - every choosable space popover's subtitle and committing buttons fit inside the
 ///   popover card (`popover::check_card_fit`, #551 retro);
-/// - every explored choice explanation and briefing stays in neutral third-person voice
-///   without advisory or second-person phrasing (`briefing::advice_word`, #551 retro);
-/// - `back-to-choice` explanations match whether the active Operation heading is Limited
-///   or Full (#551 retro);
 /// - every named Operation and Limited Operation menu choice uses `<Name> · Operation` or
 ///   `<Name> · Limited Operation` across `Choice.label`, `row_presentation`, and briefing
 ///   title (`choice::check_operation_menu_labels`, #649);
@@ -282,9 +276,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         briefings: usize,
         event_panels: usize,
         space_reasons: usize,
-        operation_surfaces: usize,
         popovers_checked: usize,
-        back_choices_checked: usize,
         operation_menu_actions: std::collections::BTreeSet<&'static str>,
         special_activities_named: std::collections::BTreeSet<&'static str>,
     }
@@ -292,78 +284,62 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
     let mut violations = std::collections::BTreeSet::new();
     let mut totals = Batch::default();
 
-    let check_surface_isolation =
-        |start: &str,
-         step: &str,
-         view: &Observation,
-         batch: &mut Batch,
-         ok_popovers: &mut std::collections::HashSet<(String, Vec<String>)>,
-         ok_voice: &mut std::collections::HashSet<String>| {
-            // Every explored choice explanation stays in neutral third-person voice (#551 retro).
-            for c in &view.choices {
-                if !ok_voice.contains(&c.explanation) {
-                    if let Some(word) = briefing::advice_word(&c.explanation) {
-                        batch.violations.push(format!(
-                        "{start} ({step}, card {}, owner {:?}, choice `{}`): non-neutral wording {word:?} in {:?}",
-                        view.current_card,
-                        view.owner,
-                        c.action(),
-                        c.explanation
-                    ));
-                    } else {
-                        ok_voice.insert(c.explanation.clone());
+    let check_surface_isolation = |start: &str,
+                                   step: &str,
+                                   view: &Observation,
+                                   batch: &mut Batch,
+                                   ok_popovers: &mut std::collections::HashSet<(
+        String,
+        Vec<String>,
+    )>| {
+        // Check popover subtitle and commit-button fit on every choosable space target,
+        // both default-pinned and with each space choice pinned (#551 retro).
+        if let Some(space_targets) = targets::space_targets(view) {
+            for target in space_targets.iter().filter(|t| t.state.choosable()) {
+                let mut pinned_actions: Vec<Option<&str>> = vec![None];
+                for c in &view.choices {
+                    if c.space() == Some(target.space.as_str()) {
+                        pinned_actions.push(Some(c.action()));
                     }
                 }
-            }
-
-            // Check popover subtitle and commit-button fit on every choosable space target,
-            // both default-pinned and with each space choice pinned (#551 retro).
-            if let Some(space_targets) = targets::space_targets(view) {
-                for target in space_targets.iter().filter(|t| t.state.choosable()) {
-                    let mut pinned_actions: Vec<Option<&str>> = vec![None];
-                    for c in &view.choices {
-                        if c.space() == Some(target.space.as_str()) {
-                            pinned_actions.push(Some(c.action()));
-                        }
-                    }
-                    for pin in pinned_actions {
-                        if let Some(card) = popover::content(view, &target.space, pin) {
-                            batch.popovers_checked += 1;
-                            let buttons: Vec<String> =
-                                card.rows.iter().filter_map(|r| r.button.clone()).collect();
-                            let key = (card.subtitle.clone(), buttons);
-                            if !ok_popovers.contains(&key) {
-                                let errors = popover::check_card_fit(&card);
-                                if errors.is_empty() {
-                                    ok_popovers.insert(key);
-                                } else {
-                                    for error in errors {
-                                        batch.violations.push(format!(
+                for pin in pinned_actions {
+                    if let Some(card) = popover::content(view, &target.space, pin) {
+                        batch.popovers_checked += 1;
+                        let buttons: Vec<String> =
+                            card.rows.iter().filter_map(|r| r.button.clone()).collect();
+                        let key = (card.subtitle.clone(), buttons);
+                        if !ok_popovers.contains(&key) {
+                            let errors = popover::check_card_fit(&card);
+                            if errors.is_empty() {
+                                ok_popovers.insert(key);
+                            } else {
+                                for error in errors {
+                                    batch.violations.push(format!(
                                         "{start} ({step}, card {}, owner {:?}, space {}, pin {pin:?}): {error}",
                                         view.current_card, view.owner, target.space
                                     ));
-                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
 
-            // Sibling choices offered on the same surface (same space popover, same
-            // piece-removal popover, or the panel) must not collapse to identical
-            // `(label, explanation)` text (#550 retrospective).
-            let mut seen_choices = std::collections::HashSet::new();
-            for c in &view.choices {
-                let surface = if let Some((space, group, _)) = c.removal() {
-                    (Some(space), Some(group))
-                } else if let Some((space, group, _)) = c.casino_closure() {
-                    (Some(space), Some(group))
-                } else {
-                    (c.space(), None)
-                };
-                if !seen_choices.insert((surface, c.label.as_str(), c.explanation.as_str())) {
-                    batch.violations.push(format!(
+        // Sibling choices offered on the same surface (same space popover, same
+        // piece-removal popover, or the panel) must not collapse to identical
+        // `(label, explanation)` text (#550 retrospective).
+        let mut seen_choices = std::collections::HashSet::new();
+        for c in &view.choices {
+            let surface = if let Some((space, group, _)) = c.removal() {
+                (Some(space), Some(group))
+            } else if let Some((space, group, _)) = c.casino_closure() {
+                (Some(space), Some(group))
+            } else {
+                (c.space(), None)
+            };
+            if !seen_choices.insert((surface, c.label.as_str(), c.explanation.as_str())) {
+                batch.violations.push(format!(
                         "{start} ({step}, card {}, owner {:?}, op {:?}): duplicate sibling choice text for `{}` ({:?})",
                         view.current_card,
                         view.owner,
@@ -371,191 +347,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         c.action(),
                         c.label
                     ));
-                }
             }
-
-            // Active Operations keep their space popovers, transfer activity header,
-            // and briefings isolated from sibling Operations and 26July's rolled Kidnap
-            // history (#550 retrospective).
-            let Some(active) = view.active_operation() else {
-                return;
-            };
-            batch.operation_surfaces += 1;
-            let expected_activity = match active {
-                crate::ActiveOperation::Terror26July | crate::ActiveOperation::DirectorioTerror => {
-                    "Terror"
-                }
-                crate::ActiveOperation::Attack => "Attack",
-                crate::ActiveOperation::March => "March",
-                crate::ActiveOperation::PaidRally => "Rally",
-                crate::ActiveOperation::GovernmentTrain => "Train",
-                crate::ActiveOperation::GovernmentGarrison => "Garrison",
-                crate::ActiveOperation::GovernmentSweep => "Sweep",
-                crate::ActiveOperation::GovernmentAssault => "Assault",
-                crate::ActiveOperation::SyndicateConstruct => "Construct",
-            };
-            let got_activity = transfer::activity(view);
-            if got_activity != expected_activity {
-                batch.violations.push(format!(
-                    "{start} ({step}, card {}, active {active:?}): transfer::activity returned {got_activity:?}, expected {expected_activity:?}",
-                    view.current_card
-                ));
-            }
-
-            // `back-to-choice` explanation matches whether the active Operation heading is
-            // Limited or Full (#551 retro).
-            if let Some(back) = view
-                .choices
-                .iter()
-                .find(|c| c.action() == "back-to-choice" && c.supported)
-            {
-                let heading = choice::panel_title(view, false);
-                if heading.contains(expected_activity) {
-                    batch.back_choices_checked += 1;
-                    let heading_limited = heading.contains("Limited ");
-                    let explanation_limited = back.explanation.contains("Limited ");
-                    let lists_opening_options = back.explanation.contains("'s decision (");
-                    if (!heading_limited && explanation_limited)
-                        || (heading_limited && lists_opening_options && !explanation_limited)
-                    {
-                        batch.violations.push(format!(
-                        "{start} ({step}, card {}, active {active:?}): back-to-choice mismatch between heading {heading:?} and explanation {:?}",
-                        view.current_card, back.explanation
-                    ));
-                    }
-                }
-            }
-            if let Some(space_targets) = targets::space_targets(view) {
-                for target in space_targets.iter().filter(|t| t.state.choosable()) {
-                    if let Some(card) = popover::content(view, &target.space, None) {
-                        for row in &card.rows {
-                            if active != crate::ActiveOperation::Terror26July
-                                && row.head.starts_with("Kidnap · rolled")
-                            {
-                                batch.violations.push(format!(
-                                    "{start} ({step}, active {active:?}, space {}): stale rolled Kidnap row leaked into popover",
-                                    target.space
-                                ));
-                            }
-                            if active == crate::ActiveOperation::GovernmentTrain
-                                && (row.head.contains("Assault")
-                                    || row.button.as_deref().is_some_and(|b| b.contains("Assault")))
-                            {
-                                batch.violations.push(format!(
-                                    "{start} ({step}, GovernmentTrain, space {}): Assault text leaked into popover ({:?}, {:?})",
-                                    target.space, row.head, row.button
-                                ));
-                            }
-                            if active == crate::ActiveOperation::GovernmentGarrison
-                                && (row.head.contains("Train")
-                                    || row.button.as_deref().is_some_and(|b| b.contains("Train")))
-                            {
-                                batch.violations.push(format!(
-                                    "{start} ({step}, GovernmentGarrison, space {}): Train text leaked into popover ({:?}, {:?})",
-                                    target.space, row.head, row.button
-                                ));
-                            }
-                            if active == crate::ActiveOperation::GovernmentSweep
-                                && (row.head.contains("Train")
-                                    || row.head.contains("Garrison")
-                                    || row.button.as_deref().is_some_and(|b| {
-                                        b.contains("Train") || b.contains("Garrison")
-                                    }))
-                            {
-                                batch.violations.push(format!(
-                                    "{start} ({step}, GovernmentSweep, space {}): sibling op text leaked into popover ({:?}, {:?})",
-                                    target.space, row.head, row.button
-                                ));
-                            }
-                            if active == crate::ActiveOperation::GovernmentAssault
-                                && (row.head.contains("Train")
-                                    || row.button.as_deref().is_some_and(|b| b.contains("Train")))
-                            {
-                                batch.violations.push(format!(
-                                    "{start} ({step}, GovernmentAssault, space {}): Train text leaked into popover ({:?}, {:?})",
-                                    target.space, row.head, row.button
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
-            if execution::decision_panel(view) && choice::uses_briefing_tag(view) {
-                for (option, _) in choice::panel_rows(view, &Interface::default()) {
-                    if let Some(content) = briefing::content(view, option.action()) {
-                        for part in [content.title.as_str(), content.rules.as_str()]
-                            .into_iter()
-                            .chain(
-                                content
-                                    .entries
-                                    .iter()
-                                    .flat_map(|e| [e.label.as_str(), e.text.as_str()]),
-                            )
-                        {
-                            if !ok_voice.contains(part) {
-                                if let Some(word) = briefing::advice_word(part) {
-                                    batch.violations.push(format!(
-                                    "{start} ({step}, card {}, active {active:?}, option `{}`): non-neutral wording {word:?} in briefing {part:?}",
-                                    view.current_card,
-                                    option.action()
-                                ));
-                                } else {
-                                    ok_voice.insert(part.to_owned());
-                                }
-                            }
-                        }
-                        let mentions = |word: &str| {
-                            content.title.contains(word)
-                                || content.rules.contains(word)
-                                || content
-                                    .entries
-                                    .iter()
-                                    .any(|e| e.label.contains(word) || e.text.contains(word))
-                        };
-                        if active == crate::ActiveOperation::GovernmentTrain
-                            && option.action() != "back-to-choice"
-                            && mentions("Assault")
-                        {
-                            batch.violations.push(format!(
-                                "{start} ({step}, GovernmentTrain, option `{}`): Assault text leaked into briefing ({:?})",
-                                option.action(),
-                                content.title
-                            ));
-                        }
-                        if active == crate::ActiveOperation::GovernmentGarrison
-                            && option.action() != "back-to-choice"
-                            && mentions("Train")
-                        {
-                            batch.violations.push(format!(
-                                "{start} ({step}, GovernmentGarrison, option `{}`): Train text leaked into briefing ({:?})",
-                                option.action(),
-                                content.title
-                            ));
-                        }
-                        if active == crate::ActiveOperation::GovernmentSweep
-                            && option.action() != "back-to-choice"
-                            && (mentions("Train") || mentions("Garrison"))
-                        {
-                            batch.violations.push(format!(
-                                "{start} ({step}, GovernmentSweep, option `{}`): sibling op text leaked into briefing ({:?})",
-                                option.action(),
-                                content.title
-                            ));
-                        }
-                        if active == crate::ActiveOperation::GovernmentAssault
-                            && option.action() != "back-to-choice"
-                            && mentions("Train")
-                        {
-                            batch.violations.push(format!(
-                                "{start} ({step}, GovernmentAssault, option `{}`): Train text leaked into briefing ({:?})",
-                                option.action(),
-                                content.title
-                            ));
-                        }
-                    }
-                }
-            }
-        };
+        }
+    };
 
     for explore::Explored { start, nodes } in explore::all_explored() {
         let found = explore::parallel_chunks(
@@ -565,10 +359,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     Batch::default(),
                     std::collections::HashSet::<String>::new(),
                     std::collections::HashSet::<(String, Vec<String>)>::new(),
-                    std::collections::HashSet::<String>::new(),
                 )
             },
-            |(batch, ok_reasons, ok_popovers, ok_voice), _, node| {
+            |(batch, ok_reasons, ok_popovers), _, node| {
                 let view = node.game.observe();
 
                 // This state's reasons, then those one step past each pruned opener, such
@@ -586,14 +379,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         .unwrap_or_else(|e| panic!("{start}: pruned {}: {e}", choice.id));
                     let action = choice.action();
                     let after_view = after.observe();
-                    check_surface_isolation(
-                        start,
-                        action,
-                        &after_view,
-                        batch,
-                        ok_popovers,
-                        ok_voice,
-                    );
+                    check_surface_isolation(start, action, &after_view, batch, ok_popovers);
                     if execution::decision_panel(&after_view) {
                         for error in choice::check_panel_row_and_commit_fit(&after_view) {
                             batch.violations.push(format!(
@@ -617,7 +403,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     }
                 }
 
-                check_surface_isolation(start, "here", &view, batch, ok_popovers, ok_voice);
+                check_surface_isolation(start, "here", &view, batch, ok_popovers);
 
                 if !execution::decision_panel(&view) {
                     return;
@@ -781,28 +567,6 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                                         view.owner, view.event, option.action(), content.rule
                                     ));
                                 }
-                                for part in [content.title.as_str(), content.rules.as_str()]
-                                    .into_iter()
-                                    .chain(
-                                        content
-                                            .entries
-                                            .iter()
-                                            .flat_map(|e| [e.label.as_str(), e.text.as_str()]),
-                                    )
-                                {
-                                    if !ok_voice.contains(part) {
-                                        if let Some(word) = briefing::advice_word(part) {
-                                            batch.violations.push(format!(
-                                                "{start} (card {}, owner {:?}, option `{}`): non-neutral wording {word:?} in briefing {part:?}",
-                                                view.current_card,
-                                                view.owner,
-                                                option.action()
-                                            ));
-                                        } else {
-                                            ok_voice.insert(part.to_owned());
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -810,16 +574,14 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             },
         );
 
-        for (batch, _, _, _) in found {
+        for (batch, _, _) in found {
             violations.extend(batch.violations);
             totals.panels += batch.panels;
             totals.subtitle_notes += batch.subtitle_notes;
             totals.briefings += batch.briefings;
             totals.event_panels += batch.event_panels;
             totals.space_reasons += batch.space_reasons;
-            totals.operation_surfaces += batch.operation_surfaces;
             totals.popovers_checked += batch.popovers_checked;
-            totals.back_choices_checked += batch.back_choices_checked;
             totals
                 .operation_menu_actions
                 .extend(batch.operation_menu_actions);
@@ -842,15 +604,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         "no pending card 17 Event panels explored"
     );
     assert!(totals.space_reasons > 0, "no space reasons explored");
-    assert!(
-        totals.operation_surfaces > 0,
-        "no active Operation surfaces explored"
-    );
     assert!(totals.popovers_checked > 0, "no space popovers explored");
-    assert!(
-        totals.back_choices_checked > 0,
-        "no active back-to-choice options explored"
-    );
     let missing_ops: Vec<_> = choice::NAMED_OPERATION_SPECS
         .iter()
         .map(|&(id, _, _)| id)

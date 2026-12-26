@@ -5,7 +5,7 @@
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-seats.figcraft` owns the structure,
 //! places and sizes; [`fig`] copies its frame's numbers, which `atlas-seats.layout.json`
-//! records for the native comparison (SEATS.md). The cards and the marks are VectorCraft
+//! records (SEATS.md). The cards and the marks are VectorCraft
 //! exports and the plates FigCraft's (`seats.sha256`).
 //!
 //! What a seat's state is, and who may be handed over, is `faction_seats`'s; this module

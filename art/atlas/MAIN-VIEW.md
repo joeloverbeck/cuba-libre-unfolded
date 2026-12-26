@@ -41,7 +41,7 @@ This layout is the authority for where every area of the main view sits ([founda
 - **Manifest:** `main-view.sha256` admits the layout record, the area frame the layout places (`atlas-layout-operation.png`) and the four exports above. #174 retired the session panel's frame, `atlas-layout-session.png`; `save-quit.sha256` admits Save · quit's two exports. A missing or changed file refuses launch before any save is created or replaced, like every other manifest. For saves, see [launch admission](README.md#launch-admission). It replaces `layout.sha256`.
 - **Palette:** `atlas-main-view.variables.json` is the file's `Atlas` export ([README.md, "Interface palette"](README.md#interface-palette)). Since #172 the collection holds `action/primary`, and the file has two text styles, `Supply/count` and `Supply/of`, for the marker supply's number and "of 20" ([TOP.md](TOP.md#the-marker-supply)).
 
-The application loads the record: the areas' rectangles and the island box come from it at launch. What each area draws inside its rectangle is implemented against its own layout, and the native regression holds both to this record. The card tray's rectangles are constants in `src/tabletop/piles.rs`, which a unit test holds equal to the record.
+The application loads the record: the areas' rectangles and the island box come from it at launch. What each area draws inside its rectangle is implemented against its own layout. The card tray's rectangles are constants in `src/tabletop/piles.rs`, which a unit test holds equal to the record.
 
 ## Areas
 
@@ -127,7 +127,7 @@ The owner selected button **S2 · Etiqueta** and its place in layout **A · Fran
 
 **Tools:** VectorCraft CLI 0.24.1 and FigCraft CLI 0.18.1, the builds installed on 2026-11-22 from clean checkouts of `storytold/vectorcraft@88f5ece1` and `storytold/figcraft@5c2a3784` ([TOP.md, "The marker supply"](TOP.md#the-marker-supply) gives the same reflog and timestamp evidence; it is not a recorded build).
 
-**What this establishes:** placement and behaviour evidence from the native regressions `native_save_quit_and_the_notice_slip_match_layout_and_resume_the_save` and `native_the_slip_and_save_quits_tag_clear_the_seat_cards`, and the main view's regressions. It is not owner play acceptance.
+**What this establishes:** placement, and that the slip and the tag clear the seat cards (`native_the_slip_and_save_quits_tag_clear_the_seat_cards`). It is not owner play acceptance.
 
 ## Other window sizes
 
@@ -149,4 +149,4 @@ Each area is a transparent interface rectangle beneath its own controls; `editio
 - **Retired:** `atlas-layout-background.png`, `atlas-layout-map-fill.png`, `atlas-layout-map-header.png` and `atlas-layout-map-footer.png` are deleted, and `layout.sha256` with them; #143 deleted `atlas-layout-card.png`, the card panel's frame. Their artboards remain in `atlas-layout.vectorcraft` ([LAYOUT.md](LAYOUT.md)).
 - **3D look:** the frame is a flat drawing. The island in it is a capture of the map at its Home pose. The piles in it are flat rectangles stepped down to each pile's foot; in production they are solid cards, and the record holds only their top cards, their feet and what lies over them.
 - **Stage:** [`art/stage/preview-stage.blend`](../stage/README.md) mirrors Home on the owner's display.
-- **What this establishes:** placement evidence and the native regressions `native_main_view_fills_the_window_and_matches_its_layout`, `native_main_view_keeps_areas_and_picks_in_other_windows` and `native_card_piles_match_layout_and_follow_the_match`. It is not owner play acceptance: the owner judges the main view on the display at spec #137's review.
+- **What this establishes:** placement, and that the card piles follow the match (`native_card_piles_match_layout_and_follow_the_match`). It is not owner play acceptance: the owner judges the main view on the display at spec #137's review.

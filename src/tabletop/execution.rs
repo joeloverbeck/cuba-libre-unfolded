@@ -12,7 +12,7 @@
 //! Layout authority (foundation 4): `art/atlas/atlas-execution.figcraft` owns the
 //! structure, placement and sizes. The constants in [`fig`] are that file's 16:9
 //! frame coordinates (the ended panels are translated to the 16:9 panel), and
-//! `atlas-execution.layout.json` records the same nodes for the native comparison.
+//! `atlas-execution.layout.json` records the same nodes.
 //! Every drawn plate is an admitted export: the pills in `execution.sha256`; AC-B's
 //! rows, pill, commit and tag plate in `choice.sha256` and `victory.sha256`; HF-A's
 //! Cancel and remedy chip in `popover.sha256`; TM-B's giver-coloured primary in

@@ -6,7 +6,7 @@ rust-version = "1.100.0"
 license = "MIT"
 publish = false
 
-# `tools` is `cuba-dev`, the development commands that the native harness never builds or runs
+# `tools` is `cuba-dev`, the development commands
 # (docs/adr/0005-development-commands-live-in-their-own-crate.md). Commands run in this
 # directory still build only this package unless they name `-p cuba-dev` or `--workspace`.
 [workspace]
@@ -44,14 +44,6 @@ bevy = { version = "=0.20.1", optional = true, default-features = false, feature
   "bevy_picking", "mesh_picking", "ui_picking", "default_font", "x11", "png", "jpeg", "bevy_gltf",
   "system_clipboard", "accesskit_unix",
 ] }
-
-[dev-dependencies]
-anstream = { version = "1", default-features = false }
-rustix = { version = "1", features = ["fs", "event"] }
-# The persistence tests read the save types' Rust sources.
-proc-macro2 = "1"
-quote = "1"
-syn = { version = "2", features = ["full"] }
 
 [[bin]]
 name = "cuba-libre"

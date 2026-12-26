@@ -6,13 +6,13 @@ This foundation specializes `EVID-6`, `BOUND`, `INT`, `AGENT-1`, and `OPS-7`. Pr
 
 On 2026-12-26 the owner set the order between the two: "Rust first, and only use Bash when Rust can't do it at least as well." For `BOUND-3`, Rust with `cargo test` is therefore the usual language and test tool here, although much of the existing tooling is bash.
 
-- **Rust:** whatever decides what a file, a reply or a run's result means, with the fixtures and assertions that test it. An `awk`, `jq` or `perl` expression inside a script counts. Development commands go in `cuba-dev` ([ADR 0005](../adr/0005-development-commands-live-in-their-own-crate.md)), which a script can call.
-- **Bash:** starting programs in order and passing on their status, and a hook that must answer before anything is built (`.claude/hooks`, `.agents/hooks`, `.githooks`), though not its tests. Where bash decides more than that, the issue or pull request says why Rust would do it less well.
+- **Rust:** whatever decides what a file, a reply or a run's result means, with the tests of it. An `awk`, `jq` or `perl` expression inside a script counts. Development commands go in `cuba-dev` ([ADR 0005](../adr/0005-development-commands-live-in-their-own-crate.md)), which a script can call.
+- **Bash:** starting programs in order and passing on their status. Where bash decides more than that, the issue or pull request says why Rust would do it less well.
 - **Existing logic** in scripts stays as it is until it is substantially revised; logic added to a script follows the two points above. A small edit does not call for rewriting the rest, and this section opens no conversion work.
 
 ## Before every feature
 
-Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong`, `netrunner-unfolded` and `poker-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Run `.claude/skills/implement/scripts/inspect-siblings` (adding `--rust` for Rust features). It fetches every sibling, caps public matches, and routes each private sibling's output only to `local/handoffs/`. As a tripwire, it also warns about an unlisted checkout beside this one whose committed Cargo manifests name `unfolded-tabletop` other than in a one-line inline `wgpu-hal` entry (the form `unfolded_dev_tools::shared_pins` requires), and does not search it. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
+Inspect the siblings for the behavior and tooling needed by the feature: `unfolded-tabletop` and the other games that use it, `arkham-unfolded`, `baseball-highlights-unfolded`, `between-tides-unfolded`, `campaign-unfolded`, `mudsong`, `netrunner-unfolded` and `poker-unfolded`. Search and cite each sibling at its `origin/main` after a fetch; a sibling's checkout may be on another branch. Record the inspected revisions, concrete source locations and disposition in its issue/PR:
 
 - Already shared: consume the existing mechanism at an immutable revision.
 - Implemented in a sibling: extract the common mechanism into `unfolded-tabletop` and migrate every involved existing implementation.
@@ -27,8 +27,6 @@ Never copy an existing mechanism here as a temporary substitute. Discovery is re
 
 Name producer, affected consumers, preserved behavior, verification and rollback in the Cuba Libre issue, with links to each repository's own work. Read each repository's instructions. Implement the shared mechanism and consumer adapters, run each affected repository's checks and the real path the extraction changes, then create the necessary PRs. Follow each repository's review and merge rules. Merge the producer and consumer changes in dependency order, pin the merged producer revision, and pull their respective `main` branches before continuing the dependent Cuba Libre implementation.
 
-[docs/agents/extraction.md](../agents/extraction.md) gives the agents' steps for one extraction, role by role.
-
 Do not imply that a producer unit test verifies a consumer migration. Do not broaden an extraction into a framework project. A rollback must account for consumer pins and any changed persisted data, rather than assuming reverting a dependency always repairs saves.
 
 The [source survey](../research/founding-evidence.md) finds shared seat/socket infrastructure already present. Arkham's live partners and table talk are distinct from that windowless seat. Its artwork ZIP installation remains another concrete candidate. These are source pointers to refresh when selected, not authorization to extract all candidates now.
@@ -41,9 +39,11 @@ Development agents must be able to launch the real application through its suppo
 
 Before requesting a human playtest, perform the feasible agent-seat checks, inspect the images, and report the specific remaining human judgment and why the seat cannot establish it. Do not transfer routine functional or visual verification to the owner because it is easier than using the seat. Human attention is reserved for actual taste, enjoyment, physical-input comfort, and evidence that genuinely requires the owner. Automated screenshots and interactions still do not claim that the owner accepted the experience. If the seat cannot reach a feature, address that verification-path gap within the selected work rather than treating the owner as the default test driver.
 
-## Native verification scope
+## Native tests
 
-The owner selected the verification policy from [#308](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/308) in the #309 retrospective. Under `EVID-3` and `EVID-8`, verify through the least expensive interface that exposes the failure. Internal ticket handoffs follow their affected paths. The reviewed native-changing delivery to main carries the complete hardware check. The [native delivery guide](../agents/native-tests.md#tickets-and-deliveries) defines both handoffs and the evidence each consumes.
+On 2026-12-26 the owner found that a ticket had come to cost at least half an hour of testing, and asked for "virtually all native testing" to be removed "unless it was created after a fault identified (one I brought up or one an agent identified)". This replaces the policy selected from [#308](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/308), under which each delivery that changed the game ran the complete native suite.
+
+Under `EVID-3` and `EVID-8`, a claim is therefore checked through the least expensive interface that exposes the failure, which is a library or integration test for almost everything. A delivery needs `scripts/check` and a look at what it changed on the table, through the development seat. The native captures that foundation 4 compares with a selected layout are the ones taken in that look. No delivery needs the native suite. [The guide](../agents/native-tests.md) says when a native test may be added.
 
 ## Accepted EVID-6 waiver
 
