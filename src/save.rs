@@ -360,8 +360,7 @@ impl Session {
             None => Self::create_seeded(path, unfolded_random::fresh_seed()?),
         }
     }
-    /// A seed whose first Kidnap roll is 1, which leaves 26July the fewest Resources: the
-    /// seed that most tests play.
+    /// A seed whose first Kidnap roll is 1, which leaves 26July the fewest Resources.
     pub const KIDNAP_ROLLS_1: u64 = 19;
     /// Creates a new save at `path` whose match opens with `seed`, at 26July's
     /// action choice. A file or recovery history already there is refused. For

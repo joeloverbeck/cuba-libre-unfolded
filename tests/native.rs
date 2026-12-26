@@ -37,8 +37,6 @@ mod newspaper;
 mod pile_tags;
 #[path = "native/proclamation_reader.rs"]
 mod proclamation_reader;
-#[path = "native/rally.rs"]
-mod rally;
 #[path = "native/seat_controls.rs"]
 mod seat_controls;
 #[path = "native/space_reason.rs"]

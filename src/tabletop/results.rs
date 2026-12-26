@@ -518,7 +518,7 @@ mod tests {
         }
         decide(&mut assault, "end-assault");
         out.push(("end-assault".to_owned(), assault));
-        // The route of the Casino's faults (#219): Havana's Syndicate pieces
+        // The played route of #219: Havana's Syndicate pieces
         // assaulted, then Syndicate's Limited Construct and removal mode, where the
         // Casino piece popover offers closing and returning.
         let pinar = crate::terror_chosen(Game::opening_with_seed(2));

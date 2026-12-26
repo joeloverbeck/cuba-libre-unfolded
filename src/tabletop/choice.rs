@@ -8140,6 +8140,21 @@ mod tests {
         game
     }
 
+    /// #122: the owner saw the free Rally's rows, placing 0 to 4 in Sierra Maestra, unevenly
+    /// spaced, because they stood where the opening's sections leave gaps.
+    #[test]
+    fn the_free_rally_lists_zero_to_four_at_one_pitch() {
+        let view = granted(&[]).observe();
+        let tops: Vec<f32> = panel_rows(&view, &Interface::default())
+            .filter(|(choice, _)| choice.action().contains(":place:"))
+            .map(|(_, top)| top)
+            .collect();
+        assert_eq!(tops.len(), 5);
+        for pair in tops.windows(2) {
+            assert!((pair[1] - pair[0] - 97.2).abs() < 0.01, "{tops:?}");
+        }
+    }
+
     /// The panel's title and its subtitle's second line.
     fn headed(view: &Observation, agent: bool) -> (String, String) {
         let executor = view.executing.unwrap();

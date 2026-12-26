@@ -85,7 +85,7 @@ Single-context layout: root `GLOSSARY.md` and `docs/adr/`; read `docs/agents/dom
 
 ### Subagent standing choices
 
-Ask the owner for models and efforts once per spec, as a table of roles. A repair then runs on its implementer's settings and a re-review on its reviewer's, without another question (2026-11-23, [#137](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7101635096)). When the owner has accepted a follow-up pass, so does a reviewer's confirmation of a later fix to comments or documents (2026-12-01, [#366](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/366#issuecomment-7313883109)).
+Ask the owner for models and efforts once per spec, as a table of roles. A repair then runs on its implementer's settings and a re-review on its reviewer's, without another question, and only a role that the table lacks is asked again (2026-11-23, [#137](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7101635096)). When the owner has accepted a follow-up pass, a reviewer's confirmation of a later fix to comments or documents needs no further question either (2026-12-01, [#366](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/366#issuecomment-7313883109)).
 
 ### Antigravity standing choices
 
