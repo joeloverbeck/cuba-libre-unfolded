@@ -473,11 +473,24 @@ impl Native {
         );
         advanced
     }
-    /// Ends the app, and fails if it logged a warning or an error.
+    /// Ends the app, waits until it has removed its sockets, and fails if it logged a warning
+    /// or an error.
     #[track_caller]
     fn quit(&mut self) {
         self.request(json!({"op":"quit"}), true);
         self.live = false;
+        let sockets = [
+            self.socket.clone(),
+            self.socket.with_file_name("players.sock"),
+        ];
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while sockets.iter().any(|socket| socket.exists()) {
+            assert!(
+                std::time::Instant::now() < end,
+                "the app did not close its sockets"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let log = std::fs::read_to_string(self.runtime_log()).unwrap();
         let problems: Vec<&str> = log.lines().filter(|line| is_problem(line)).collect();
         assert!(problems.is_empty(), "{}", problems.join("\n"));

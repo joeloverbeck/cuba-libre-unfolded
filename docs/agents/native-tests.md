@@ -20,6 +20,8 @@ scripts/native              # all of them
 scripts/native focus_mark   # those whose name contains this
 ```
 
+`native_terror_travel_renders_stacked_arrivals_and_returns` needs positions that no play reaches, so it is built only with `--features occupancy-review`, by `scripts/heavy cargo test`, and `scripts/native` leaves it out.
+
 Run the ones that guard what you change, while you work on it. No delivery needs the whole set. `scripts/native` finds the installed cards by itself (`CUBA_TEST_CARDS` names another folder), waits for the graphics card when `poker-unfolded` is using it, and keeps captures under `local/verification/native`.
 
 To see how a change looks, open the table yourself through the [development seat](seat.md) and look at a capture.

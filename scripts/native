@@ -20,8 +20,9 @@ fi
 # Both hold this lock while they run, so its name changes in both repositories or in neither.
 exec 8>>"${XDG_RUNTIME_DIR-/tmp}/poker-window-native.lock"
 flock -n 8 || { echo 'scripts/native: waiting for the graphics card' >&2; flock 8; }
-"${suite[@]}" --test native -- --ignored --test-threads=4 "$@" 8>&-
+rc=0
+"${suite[@]}" --test native -- --ignored --test-threads=4 "$@" 8>&- || rc=$?
 # The library's share one renderer in one process.
-"${suite[@]}" --lib -- --ignored --test-threads=1 "$@" 8>&-
-exit
+"${suite[@]}" --lib -- --ignored --test-threads=1 "$@" 8>&- || rc=$?
+exit "$rc"
 }

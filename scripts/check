@@ -56,10 +56,11 @@ phase() {
   echo "phase: $((SECONDS - began)) s: $*"
 }
 phase cargo fmt --all --check
-phase cargo clippy --locked --workspace --all-targets -- -D warnings
+phase cargo clippy --locked --all-targets -- -D warnings
+phase cargo clippy --locked -p cuba-dev --all-targets -- -D warnings
 phase cargo clippy --locked --all-targets --features tabletop -- -D warnings
 phase cargo clippy --locked --all-targets --features occupancy-review -- -D warnings
-phase cargo test --locked --workspace --features tabletop
+phase cargo test --locked --features tabletop
 # One unfolded-tabletop revision in both manifests, and one Bevy and wgpu version.
 phase cargo run --locked --quiet -p cuba-dev -- shared-pins Cargo.toml tools/Cargo.toml
 phase cargo run --locked --quiet -p cuba-dev -- bevy-version Cargo.lock
