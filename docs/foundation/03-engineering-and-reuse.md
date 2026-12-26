@@ -1,6 +1,14 @@
 # Rust and shared mechanisms
 
-This foundation specializes `EVID-6`, `BOUND`, `INT`, `AGENT-1`, and `OPS-7`. All project-owned executable code is Rust, including tools, prototypes, asset preparation and test harnesses. Data/configuration files are not executable application code. The owner clarified on 2026-11-16 that this rule was not about bash or GPU code: it forbids other languages, such as TypeScript and Python. The bash `scripts/check` therefore runs the repository's checks. Existing external editors remain external tools. No alternative-language game, asset generator, or test oracle is introduced as a shortcut.
+This foundation specializes `EVID-6`, `BOUND`, `INT`, `AGENT-1`, and `OPS-7`. Project-owned executable code is Rust first, including tools, prototypes, asset preparation and test harnesses. Data/configuration files are not executable application code. The owner clarified on 2026-11-16 that other languages, such as TypeScript and Python, are forbidden, while bash and GPU code are allowed, so `scripts/check` may be bash. Existing external editors remain external tools. No alternative-language game, asset generator, or test oracle is introduced as a shortcut.
+
+## Rust before bash
+
+On 2026-12-26 the owner set the order between the two: "Rust first, and only use Bash when Rust can't do it at least as well." For `BOUND-3`, Rust with `cargo test` is therefore the usual language and test tool here, although much of the existing tooling is bash.
+
+- **Rust:** whatever decides what a file, a reply or a run's result means, with the fixtures and assertions that test it. An `awk`, `jq` or `perl` expression inside a script counts. Development commands go in `cuba-dev` ([ADR 0005](../adr/0005-development-commands-live-in-their-own-crate.md)), which a script can call.
+- **Bash:** starting programs in order and passing on their status, and a hook that must answer before anything is built (`.claude/hooks`, `.agents/hooks`, `.githooks`), though not its tests. Where bash decides more than that, the issue or pull request says why Rust would do it less well.
+- **Existing logic** in scripts stays as it is until it is substantially revised; logic added to a script follows the two points above. A small edit does not call for rewriting the rest, and this section opens no conversion work.
 
 ## Before every feature
 

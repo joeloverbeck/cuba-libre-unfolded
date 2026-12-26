@@ -1,7 +1,7 @@
 # Principles for Repositories
 
-**Constitution revision:** 2026-11-28.1
-**Supersedes:** 2026-11-23.1.
+**Constitution revision:** 2026-12-21.1
+**Supersedes:** 2026-11-28.1.
 
 ## Purpose and requirements language
 
@@ -15,10 +15,10 @@ All text is normative unless labelled **Informative**. The identified rules own 
 
 Copy this block into root `CLAUDE.md` under `ADOPT-1`. Only the `Adopted modules:` line is an adopter parameter: list that repository's adopted module filenames, or `none`. Every other byte is invariant. The core and module files themselves are always copied byte for byte. Repository-specific instructions may surround the block.
 
-<!-- BEGIN PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-28.1 -->
+<!-- BEGIN PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-12-21.1 -->
 ## Repository constitution
 
-This repository adopts `docs/principles/principles-for-repos.md`, revision **2026-11-28.1**, and the modules below as binding. `CLAUDE.md` is the real root instruction file; `AGENTS.md` is its symlink.
+This repository adopts `docs/principles/principles-for-repos.md`, revision **2026-12-21.1**, and the modules below as binding. `CLAUDE.md` is the real root instruction file; `AGENTS.md` is its symlink.
 
 Adopted modules: `fidelity.md`, `agency-simulation.md`, `search-adaptation.md`, `evaluators-scores.md`, `integration.md`, `longitudinal.md`.
 
@@ -41,6 +41,7 @@ An exact quotation of a current-revision rule in a brief naming that revision sa
 - Before interpreting meaning for a consequential decision: read `SEM-1`, `SEM-2`, `AUTH-3`.
 - Before a representation, specification or structured prerequisite constrains work: read `REP-1`, `REP-2`, `REP-3`.
 - Before adding or changing a capability or repository boundary: read `BOUND-1`, `BOUND-2`, `BOUND-3`, `BOUND-4`.
+- Before adding or substantially revising logic in maintained tools, scripts or tests: read `BOUND-3`.
 - Before dividing or mounting private content: read `BOUND-5`.
 - Before composing or designing skills or semantic capabilities, or coordinating work across repositories: read `AGENT-1`, `AGENT-2`.
 - Before a handoff, human wait or unattended continuation: read `AGENT-3`, `AGENT-4`, `WORK-3`, `WORK-5`, `OPS-4`, `OPS-7`.
@@ -59,7 +60,7 @@ Human intent → constrained proposal → checks → inspectable consequences �
 Stop discretionary expansion and read the controlling rules when inputs, oracles, lifecycle evidence or no-match outcomes are missing; an essential consumer handoff remains untested; claims outrun evidence or burden exceeds appetite; presentation, scores, replay or compliance substitute for a different claim, hide failed requirements or obscure causal credit; capability, boundary, fan-out, non-convergence or terminal-decision limits arise; or authority conflicts or a human request would transfer technical investigation to the human. Use the routes above and applicable modules.
 
 If required text cannot be located or read, substantive work is unauthorized. Preserve potentially applicable safeguards while investigating. `AGENT-5` reserves only the human remainder; ordinary implementation uncertainty permits governed investigation and reversible work.
-<!-- END PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-11-28.1 -->
+<!-- END PRINCIPLES-FOR-REPOS BOOTSTRAP 2026-12-21.1 -->
 
 ## Normative definitions
 
@@ -492,9 +493,13 @@ If removing one capability disables unrelated work or requires a repository-wide
 
 ### BOUND-3 — Boundaries follow authority and lifecycle, not workflow stages
 
-**Trigger:** A capability, module, service, skill, or repository boundary is proposed.
+**Trigger:** A capability, module, service, skill, or repository boundary is proposed, or logic is added to or substantially revised in a maintained tool, script or test.
 
 **Rule:** A capability SHOULD hide a coherent authority, representation, policy, or decision that can change independently. Split when ownership, triggers, invalidation rules, retry behavior, side-effect classes, definitions of success, expertise, maintenance cadence, or lifecycles differ; keep work together when those are genuinely shared.
+
+For new or substantially revised logic in maintained tools, scripts and tests, authors SHOULD use the repository's usual language and test tools for comparable decisions whenever they serve at least as well. Where no comparable practice exists, the same preference applies to the project's general-purpose default if it has one. Compare setup, runtime constraints, debugging, repeated testing and future changes.
+
+A launcher can run commands and pass on their status. Permission to run a tool gives its language no priority for interpreting results. The preference applies even to one embedded expression that decides what a result means, and to code that builds fixtures or asserts expected behavior. A hook that must run without a build, a host language requirement or a need for an independent implementation can favor a different choice. Keep expectations independent (`EVID-4`).
 
 A chapter, guide section, workflow stage, repeated handoff, or artifact noun is not by itself a sound boundary. A coordinated task across existing repositories does not merge their authority or lifecycles. Conversely, those independent lifecycles do not require a fresh human prompt for every already authorized transfer; `AGENT-1` governs bounded coordination. Data or corpus stewardship, independently useful upstream decision support, downstream transformation or production, runtime execution, analytical feedback, and a release service with its own consumers or maintenance are presumptively separate lifecycles unless evidence demonstrates otherwise. Ordinary packaging and release of one coherent product remain technical layers of that product.
 
