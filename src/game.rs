@@ -65,6 +65,17 @@ pub(crate) mod actions {
     /// Card 17's Event executor, while another faction makes the free Rally (#737).
     pub(crate) const EXECUTOR_TRANSFER: &str = "executor:transfer";
     pub(crate) const EXECUTOR_REMOVE: &str = "executor:remove";
+    /// Closes the asker's own pending Transfer request, and nothing else, where Back is no
+    /// longer offered (#757).
+    pub(crate) const WITHDRAW: &str = "withdraw-request";
+
+    /// Whether `action`, offered while a Transfer request waits, is the withdrawal that the
+    /// authority gives the asker: the open Operation's Back, or [`WITHDRAW`]. End Terror also
+    /// withdraws a request, as part of what ending does.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn withdraws_request(action: &str) -> bool {
+        matches!(action, BACK_TO_CHOICE | WITHDRAW)
+    }
 
     /// Whether `action` opens a Resource transfer (R 1.5.1).
     pub(crate) fn opens_transfer(action: &str) -> bool {
@@ -106,7 +117,6 @@ use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
-pub(crate) use paid_rally::WITHDRAW as WITHDRAW_RALLY_REQUEST;
 #[cfg(feature = "tabletop")]
 pub(crate) use paid_rally::{DECLINE_LAUNDER, LAUNDER_OTHER, LAUNDER_OWN};
 pub use paid_rally::{PaidRally, PendingExchange, PendingHolderCash};
@@ -840,6 +850,11 @@ const NEEDS_A_SPACE_SOURCE: &str = "developer clarification, #563";
 /// effect, as a Limited Operation may, so that one that cannot pay for a space is never
 /// stranded (R 2.3.3; local policy, #563).
 const ORDINARY_BACK_RULE: &str = "R 2.3.3 · local policy";
+/// The rule a withdrawn Transfer request, and Back from a Rally that is not Limited, fall
+/// under: a request binds no one, a transfer is not an effect, and those made stay (R 1.5.1;
+/// local policy, #284, #757). A Limited Rally's Back, with or without a pending request,
+/// cites `LIMITED_BACK_RULE`, as Limited Assault's and Limited Construct's do.
+const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 /// The local policies that keep an ordinary Operation from being stranded: Back before
 /// its first effect, and a removal that waits until the faction can pay for a space.
 const ORDINARY_POLICY: &str = "local policy, #563";
@@ -1575,6 +1590,23 @@ pub(crate) enum ActiveOperation {
     SyndicateConstruct,
 }
 
+impl ActiveOperation {
+    /// The Operation of R 3 that it is, whichever faction executes it.
+    pub(crate) fn operation(self) -> Operation {
+        match self {
+            Self::Terror26July | Self::DirectorioTerror => Operation::Terror,
+            Self::Attack => Operation::Attack,
+            Self::March => Operation::March,
+            Self::PaidRally => Operation::Rally,
+            Self::GovernmentTrain => Operation::Train,
+            Self::GovernmentGarrison => Operation::Garrison,
+            Self::GovernmentSweep => Operation::Sweep,
+            Self::GovernmentAssault => Operation::Assault,
+            Self::SyndicateConstruct => Operation::Construct,
+        }
+    }
+}
+
 impl Observation {
     /// The other executing faction, while the authority offers it a removal or a transfer of
     /// its own beside the decision of `executing` (R 1.4.1, 1.5.1; #737).
@@ -1721,7 +1753,7 @@ pub struct Choice {
     #[serde(skip)]
     pub said: Said,
     /// The faction that may submit it. Usually the observation's owner; while a
-    /// Transfer request awaits its giver during Terror, 26July may still withdraw it.
+    /// Transfer request awaits its giver, the faction that asked may withdraw it.
     pub owner: Faction,
     /// For a Special Activity listed at the action choice, the id of the Operation
     /// it accompanies (R 4.1).
@@ -6368,10 +6400,10 @@ impl Game {
         end
     }
 
-    fn back_to_choice(&self, label: &str) -> Choice {
+    fn terror_back_choice(&self) -> Choice {
         let mut back = self.offer(
                 "back-to-choice",
-                label,
+                "Back to the action choice",
                 true,
                 "local policy",
                 format!("Local policy (#58), not a publisher ruling: until the first effect (a resolved Terror, a Kidnap roll or a removal), 26July may return to its action choice. A Resource transfer is not an effect (owner's decision of 2026-12-10, #531). A pending Transfer request is withdrawn. {TRANSFERS_STAND}"),
@@ -6505,80 +6537,76 @@ impl Game {
                         "The request stays pending, also across save and quit, until the giver decides it (R 1.5.1).",
                     )
                 });
-                // Local policy (#58, #530, #531, #550): an open Operation's pending
-                // transfer request never holds the Operation hostage; exhaustive match
-                // over `active_operation` keeps every Operation's withdrawal in one place.
-                match self.active_operation() {
-                    Some(ActiveOperation::Terror26July) if giver != Faction::M26 => {
-                        if self.may_go_back() {
-                            choices.push(
-                                self.back_to_choice("26July withdraws · back to action choice"),
-                            );
-                        }
-                        let mut end = self.end_terror_choice();
-                        end.label = format!("26July withdraws · {}", end.label);
-                        end.owner = Faction::M26;
-                        // Nothing else is offered until the giver decides, so a remedy
-                        // waits on that decision and says so (#58 story 53).
-                        for remedy in &mut end.remedies {
-                            *remedy = format!("{remedy} once {} has decided", giver.name());
-                        }
-                        choices.push(end);
+                choices.push(self.withdrawal_choice(recipient));
+                if self.active_operation() == Some(ActiveOperation::Terror26July) {
+                    let mut end = self.end_terror_choice();
+                    end.label = format!("26July withdraws · {}", end.label);
+                    end.owner = Faction::M26;
+                    // Until the giver decides, 26July is offered the withdrawal and nothing
+                    // that a remedy needs, so the remedy says it waits (#58 story 53).
+                    for remedy in &mut end.remedies {
+                        *remedy = format!("{remedy} once {} has decided", giver.name());
                     }
-                    Some(ActiveOperation::Attack) => {
-                        if let Some(attack @ Attack::Selecting { faction, .. }) = self.attack
-                            && !attack.committed()
-                            && giver != faction
-                        {
-                            choices.push(self.attack_back_choice(attack));
-                        }
-                    }
-                    Some(ActiveOperation::SyndicateConstruct) if self.construct_may_go_back() => {
-                        let mut back = self.construct_back_choice();
-                        back.label = "Syndicate withdraws · back to action choice".into();
-                        choices.push(back);
-                    }
-                    Some(ActiveOperation::GovernmentAssault) if self.assault_may_go_back() => {
-                        let mut back = self.assault_back_choice();
-                        back.label = "Government withdraws · back to action choice".into();
-                        choices.push(back);
-                    }
-                    Some(ActiveOperation::GovernmentTrain) if self.train_may_go_back() => {
-                        let mut back = self.train_back_choice();
-                        back.label = "Government withdraws · back to action choice".into();
-                        choices.push(back);
-                    }
-                    Some(ActiveOperation::GovernmentGarrison) if self.garrison_may_go_back() => {
-                        let mut back = self.garrison_back_choice();
-                        back.label = "Government withdraws · back to action choice".into();
-                        choices.push(back);
-                    }
-                    Some(ActiveOperation::GovernmentSweep) if self.sweep_may_go_back() => {
-                        let mut back = self.sweep_back_choice();
-                        back.label = "Government withdraws · back to action choice".into();
-                        choices.push(back);
-                    }
-                    Some(ActiveOperation::PaidRally) => {
-                        if let Some(rally) = self.paid_rally.as_ref().filter(|r| r.payment_open()) {
-                            choices.push(self.paid_rally_withdrawal(rally));
-                        }
-                    }
-                    Some(
-                        ActiveOperation::Terror26July
-                        | ActiveOperation::March
-                        | ActiveOperation::DirectorioTerror
-                        | ActiveOperation::SyndicateConstruct
-                        | ActiveOperation::GovernmentAssault
-                        | ActiveOperation::GovernmentTrain
-                        | ActiveOperation::GovernmentGarrison
-                        | ActiveOperation::GovernmentSweep,
-                    )
-                    | None => {}
+                    choices.push(end);
                 }
                 Some(choices)
             }
             None => None,
         }
+    }
+
+    /// How `asker` withdraws its own pending Transfer request (local policy, #757): the open
+    /// Operation's Back while it may still go back, and otherwise a choice that closes the
+    /// request and nothing else. A request binds no one (R 1.5.1), so no giver holds an
+    /// Operation or Event by leaving it unanswered.
+    fn withdrawal_choice(&self, asker: Faction) -> Choice {
+        let mut choice = if let Some(mut back) = self.operation_back_choice() {
+            back.label = format!("{} withdraws · back to action choice", asker.name());
+            back
+        } else {
+            let continues = self.execution_name(asker);
+            self.offer(
+                actions::WITHDRAW,
+                format!("Withdraw request · continue {continues}"),
+                true,
+                WITHDRAW_RULE,
+                format!("The request closes without moving Resources. Earlier {continues} effects stand (local policy, #757)."),
+            )
+        };
+        choice.owner = asker;
+        choice
+    }
+
+    /// What `faction` executes now: its open Operation, the free Rally it makes, or the Event.
+    fn execution_name(&self, faction: Faction) -> &'static str {
+        if let Some(operation) = self.active_operation() {
+            return operation.operation().name();
+        }
+        match &self.event {
+            Some(EventProgress::Rally(rally)) if rally.beneficiary == faction => {
+                Operation::Rally.name()
+            }
+            _ => "Event",
+        }
+    }
+
+    /// The open Operation's Back, or `None` once it may not go back.
+    fn operation_back_choice(&self) -> Option<Choice> {
+        if !self.operation_may_go_back() {
+            return None;
+        }
+        Some(match self.active_operation()? {
+            ActiveOperation::Terror26July => self.terror_back_choice(),
+            ActiveOperation::Attack => self.attack_back_choice(self.attack?),
+            ActiveOperation::March => self.march_back_choice(self.march.as_ref()?),
+            ActiveOperation::PaidRally => self.paid_rally_back_choice(self.paid_rally.as_ref()?),
+            ActiveOperation::DirectorioTerror => self.directorio_terror_back_choice(),
+            ActiveOperation::GovernmentTrain => self.train_back_choice(),
+            ActiveOperation::GovernmentGarrison => self.garrison_back_choice(),
+            ActiveOperation::GovernmentSweep => self.sweep_back_choice(),
+            ActiveOperation::GovernmentAssault => self.assault_back_choice(),
+            ActiveOperation::SyndicateConstruct => self.construct_back_choice(),
+        })
     }
 
     fn terror_choices(&self) -> Vec<Choice> {
@@ -6587,7 +6615,7 @@ impl Game {
         choices.extend(TERROR_SPACES.map(|id| self.terror_target(id, kidnap.as_ref())));
         choices.extend(kidnap);
         if self.may_go_back() {
-            choices.push(self.back_to_choice("Back to the action choice"));
+            choices.push(self.terror_back_choice());
         }
         choices
     }
@@ -7054,6 +7082,12 @@ impl Game {
             self.record_or_ask_cash_owner();
             return Ok(());
         }
+        // Withdrawing a request leaves the open Operation or Event as it is, so it comes
+        // before the Operations' own handlers (local policy, #757); nothing has moved.
+        if action == actions::WITHDRAW {
+            self.transfer = None;
+            return Ok(());
+        }
         match action {
             ADVANCE_CARD => {
                 let next = self.current_card + 1;
@@ -7282,7 +7316,6 @@ impl Game {
                 self.paid_rally = None;
                 self.transfer = None;
             }
-            WITHDRAW_RALLY_REQUEST => self.transfer = None,
             // Local policy (#58): withdraws a pending request; nothing has moved.
             "back-to-choice" => {
                 if !self

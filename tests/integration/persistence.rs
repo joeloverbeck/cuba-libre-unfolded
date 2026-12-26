@@ -3859,9 +3859,17 @@ fn manifesto_transfer_retains_giver_authority_and_resumes_the_placement() {
     assert_eq!(pending.resources, [8, 0, 5, 16]);
     assert_eq!(pending.transfer_terms.len(), 1);
     assert!(!pending.choices.is_empty());
-    assert!(pending.choices.iter().all(|choice| {
-        choice.owner == Government && !choice.action().starts_with("manifesto:")
-    }));
+    // Government answers, and 26July may withdraw its request (local policy, #757): no
+    // placement is offered.
+    let others = pending.choices.iter().filter(|c| c.owner != Government);
+    let others: Vec<_> = others.map(|c| (c.owner, c.action())).collect();
+    assert_eq!(others, [(M26, "withdraw-request")]);
+    assert!(
+        pending
+            .choices
+            .iter()
+            .all(|choice| !choice.action().starts_with("manifesto:"))
+    );
     let authorize = |revision| format!("{revision}:authorize:8");
     assert!(
         session
@@ -4482,7 +4490,7 @@ fn paid_rally_withdrawal_keeps_committed_transfers_and_removal_refreshes_the_pla
             .iter()
             .all(|c| c.action() != "back-to-choice")
     );
-    assert_eq!(act(&mut session, "paid-rally:withdraw").owner, Directorio);
+    assert_eq!(act(&mut session, "withdraw-request").owner, Directorio);
 
     let after = session.observe();
     assert!(after.transfer.is_none());

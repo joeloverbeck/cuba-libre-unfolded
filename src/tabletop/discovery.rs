@@ -5,28 +5,35 @@
 //! it (or states its refusal), a space's popover for a choice that names a space (a
 //! Terror target is chosen on the map only, #171), the panel's record line for a
 //! resolved Terror, the commit or Kidnap's Cancel at the panel's foot, the transfer
-//! modal, or a piece popover in removal mode.
+//! modal, or a piece popover in removal mode. In every other Operation and Event, every
+//! supported choice of a faction that the human plays must have one too (#757): there the
+//! decision panel stands in the step panel's place.
 #[path = "../../tests/support/explore.rs"]
 mod explore;
 use super::execution::{self, StepId};
 use super::{Action, Interface, briefing, choice, popover, status, transfer};
 use crate::routes;
+use crate::waiting_requests::{self, Asking};
 use crate::{
-    ActionChoice, Attack, Choice, EventProgress, Faction, Game, Observation, Operation,
-    TransferChoice, targets,
+    ActionChoice, ActiveOperation, Attack, Choice, EventProgress, Faction, Game, Observation,
+    Operation, Transfer, TransferChoice, targets,
 };
 
-/// Where `choice` is presented in `view`, or `None` when no surface offers it.
+/// Where `choice` is presented in `view`, or `None` when no surface offers it. The step
+/// panel is read only during 26July's Terror, which alone draws it: asked in another
+/// Operation, it answers for choices that nothing draws there (#757).
 fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
     let action = choice.action();
     let ui = Interface::default();
+    let steps = view.active_operation() == Some(ActiveOperation::Terror26July);
     let submits = |commit: &execution::Commit| match &commit.action {
         Action::Commit(..) => commit.name == choice.id,
         Action::Submit(_, _, id) => *id == choice.id,
         _ => false,
     };
     // A step row that pins it; its commit submits it, or states the refusal.
-    if let Some(id) = StepId::of(action)
+    if steps
+        && let Some(id) = StepId::of(action)
         && execution::steps(view)
             .iter()
             .any(|s| s.id == id && s.interactive)
@@ -43,11 +50,14 @@ fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
     }
     // A choice that names a space is presented by that space's popover, which a click
     // or Enter opens where the space is choosable (#168): the chosen row with the one
-    // button, or a refused row with its reason (#171, #180).
+    // button, or a refused row with its reason (#171, #180). The Twelve's popover selects a
+    // removal by its groups' quantities.
+    let quantities = popover::twelve_selected(view, choice);
     if let Some(space) = choice.space()
         && targets::space_targets(view)
             .is_some_and(|all| all.iter().any(|t| t.space == space && t.state.choosable()))
-        && let Some(card) = popover::content(view, space, Some(action))
+        && let Some(card) =
+            popover::content(view, space, Some(quantities.as_deref().unwrap_or(action)))
         && let Some(row) = card
             .rows
             .iter()
@@ -88,12 +98,13 @@ fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
             return Some("panel record");
         }
     }
-    if submits(&execution::commit(view, None, &ui)) {
+    if steps && submits(&execution::commit(view, None, &ui)) {
         return Some("panel commit");
     }
-    if execution::focusable(view, &ui)
-        .iter()
-        .any(|(name, _)| *name == choice.id)
+    if steps
+        && execution::focusable(view, &ui)
+            .iter()
+            .any(|(name, _)| *name == choice.id)
     {
         return Some("panel control");
     }
@@ -126,7 +137,8 @@ fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
             return Some("transfer modal amount");
         }
     }
-    if let Some((space, group, n)) = choice.removal()
+    // A piece returned to Available Forces, or a Casino that Syndicate closes in place.
+    if let Some((space, group, n)) = choice.removal().or_else(|| choice.casino_closure())
         && let Some(target) = targets::removal_targets(view).and_then(|r| {
             r.pieces
                 .into_iter()
@@ -2138,4 +2150,322 @@ fn a_refused_row_says_why_where_no_walk_goes() {
             ("UPDATE FIRST", "Replace or remove obsolete selection"),
         )],
     );
+
+    // Directorio's paid Rally there, with a Base exchange pending, no space paid and nothing
+    // to pay one (#757): a removal waits for the Resource, as without the exchange.
+    let mut broke = Game::opening_with_seed(routes::KIDNAP_ROLLS_1);
+    for action in routes::BROKE_WITH_AN_EXCHANGE_PENDING {
+        broke.apply(action).unwrap();
+    }
+    reads(
+        &broke,
+        "a Base exchange pending with 0 Resources",
+        &[("remove", TRANSFER)],
+    );
+    broke.apply("paid-rally:exchange:cancel").unwrap();
+    reads(
+        &broke,
+        "the same Rally without the exchange",
+        &[("remove", TRANSFER)],
+    );
+}
+
+/// Where the human whose seats are `ui`'s finds `choice`, which they may confirm, in `view`:
+/// a control of the decision or step panel that commits it, at once or once pinned, or a
+/// surface that [`surface`] reads.
+fn presented(view: &Observation, ui: &Interface, choice: &Choice) -> Option<&'static str> {
+    if !transfer::shown(view.transfer.as_ref(), view.owner, ui) {
+        let controls = choice::panel_focusable(view, ui);
+        let named = |name: &str| controls.iter().any(|(control, _)| control == name);
+        if named(&choice.id) {
+            return Some("panel control");
+        }
+        let action = choice.action();
+        if named(&format!("option:{action}")) || named(&format!("step:{action}")) {
+            let mut pinned = Interface {
+                seats: ui.seats,
+                ..Interface::default()
+            };
+            choice::activate(&mut pinned, &Action::Pin(action.to_owned()));
+            let controls = choice::panel_focusable(view, &pinned);
+            if controls.iter().any(|(control, _)| *control == choice.id) {
+                return Some("pinned panel row");
+            }
+        }
+    }
+    surface(view, choice)
+}
+
+/// The human at the table with an agent as `faction`, which has not answered.
+fn agent_plays(faction: Faction) -> Interface {
+    let mut ui = Interface::default();
+    ui.seats[faction.index()] = crate::faction_seats::SeatState::Thinking;
+    ui
+}
+
+/// What is open while a Transfer request waits, as [`waiting_cases`] names it.
+fn waits_during(game: &Game, view: &Observation) -> String {
+    if let Some(operation) = view.active_operation() {
+        let back = game.operation_may_go_back();
+        let when = if back { "before" } else { "after" };
+        return format!("{operation:?} {when} an effect");
+    }
+    let asker = view.transfer.as_ref().map(Transfer::opener);
+    match (view.current_card, &view.event) {
+        (17, Some(EventProgress::ExecuteShaded)) => "Alberto Bayo, shaded",
+        (17, Some(EventProgress::ChooseRallyBeneficiary)) => "Alberto Bayo, who Rallies",
+        (17, Some(EventProgress::Rally(rally))) if asker != Some(rally.beneficiary) => {
+            "the free Rally's other executor"
+        }
+        (17, Some(EventProgress::Rally(_))) if view.also_executing.is_some() => {
+            "the free Rally beside another executor"
+        }
+        (17, Some(EventProgress::Rally(_))) => "the free Rally alone",
+        (19, _) if view.manifesto.is_some() => "the Manifesto",
+        (20, _) if view.the_twelve.is_some() => "The Twelve, shaded",
+        (21, _) if view.fangio.is_some() => "Fangio, unshaded",
+        (21, _) if view.fangio_shaded.is_some() => "Fangio, shaded",
+        _ => "something this test does not name",
+    }
+    .to_owned()
+}
+
+/// Every case in which a Transfer request can wait: each Operation before and after an effect
+/// closes its Back, and each case of an Event that this build plays.
+fn waiting_cases() -> std::collections::BTreeSet<String> {
+    // Exhaustive, so that a new Operation asks for its place in the list below.
+    let place = |operation: ActiveOperation| match operation {
+        ActiveOperation::Terror26July => 0,
+        ActiveOperation::Attack => 1,
+        ActiveOperation::March => 2,
+        ActiveOperation::PaidRally => 3,
+        ActiveOperation::DirectorioTerror => 4,
+        ActiveOperation::GovernmentTrain => 5,
+        ActiveOperation::GovernmentGarrison => 6,
+        ActiveOperation::GovernmentSweep => 7,
+        ActiveOperation::GovernmentAssault => 8,
+        ActiveOperation::SyndicateConstruct => 9,
+    };
+    let operations = [
+        ActiveOperation::Terror26July,
+        ActiveOperation::Attack,
+        ActiveOperation::March,
+        ActiveOperation::PaidRally,
+        ActiveOperation::DirectorioTerror,
+        ActiveOperation::GovernmentTrain,
+        ActiveOperation::GovernmentGarrison,
+        ActiveOperation::GovernmentSweep,
+        ActiveOperation::GovernmentAssault,
+        ActiveOperation::SyndicateConstruct,
+    ];
+    assert!(operations.iter().enumerate().all(|(i, &op)| place(op) == i));
+    let events = [
+        "Alberto Bayo, shaded",
+        "Alberto Bayo, who Rallies",
+        "the free Rally alone",
+        "the free Rally beside another executor",
+        "the free Rally's other executor",
+        "the Manifesto",
+        "The Twelve, shaded",
+        "Fangio, unshaded",
+        "Fangio, shaded",
+    ];
+    operations
+        .iter()
+        .flat_map(|op| ["before", "after"].map(|when| format!("{op:?} {when} an effect")))
+        .chain(events.map(str::to_owned))
+        .collect()
+}
+
+/// The named positions from which a faction asks for Resources.
+fn asking_positions() -> impl Iterator<Item = Asking> {
+    waiting_requests::BEFORE_AN_EFFECT
+        .into_iter()
+        .chain(waiting_requests::AFTER_AN_EFFECT)
+        .chain(waiting_requests::during_an_event())
+}
+
+/// `asking`'s position with its request waiting.
+fn asked(asking: &Asking) -> Game {
+    let mut game = Game::opening_with_seed(asking.seed);
+    let route = asking.decisions().map(str::to_owned);
+    for action in route.chain(asking.request(1)) {
+        let view = game.observe();
+        let offered = view.choices.iter().find(|c| c.action() == action);
+        let choice = offered.unwrap_or_else(|| panic!("{}: no {action}", asking.what));
+        game.submit(choice.owner, view.revision, &choice.id)
+            .unwrap_or_else(|e| panic!("{}: {action}: {e}", asking.what));
+    }
+    game
+}
+
+/// What [`every_supported_choice_of_the_humans_factions_has_a_surface`] reads.
+#[derive(Default)]
+struct Presented {
+    /// Each supported choice that nothing presents: what is open, who plays the giver, the
+    /// choice, and the first revision it was met at.
+    missing: std::collections::BTreeMap<(String, &'static str, String), u64>,
+    waiting: std::collections::BTreeSet<String>,
+    surfaces: std::collections::BTreeSet<&'static str>,
+}
+
+impl Presented {
+    fn read(&mut self, game: &Game) {
+        let view = game.observe();
+        let mut seatings = vec![];
+        let mut giver = None;
+        if let Some(Transfer::Authorizing {
+            giver: asked,
+            waited,
+            ..
+        }) = view.transfer
+        {
+            self.waiting.insert(waits_during(game, &view));
+            giver = Some(asked);
+            seatings.push(("an agent plays the giver", agent_plays(asked)));
+            // The human who plays the giver has set the request aside.
+            if waited {
+                seatings.push(("the human plays all", Interface::default()));
+            }
+        } else {
+            seatings.push(("the human plays all", Interface::default()));
+        }
+        for (seating, ui) in seatings {
+            for choice in view.choices.iter().filter(|c| ui.can_confirm(c)) {
+                // The giver's own answers stand in its modal, which is not shown here.
+                if Some(choice.owner) == giver {
+                    continue;
+                }
+                if let Some(place) = presented(&view, &ui, choice) {
+                    self.surfaces.insert(place);
+                    continue;
+                }
+                let open = match (giver, view.active_operation()) {
+                    (Some(_), _) => waits_during(game, &view),
+                    (None, operation) => format!("card {} {operation:?}", view.current_card),
+                };
+                let key = (open, seating, choice.action().to_owned());
+                self.missing.entry(key).or_insert(view.revision);
+            }
+        }
+    }
+}
+
+/// #757: in every state of `read_every_state` and with each named request waiting, answered
+/// by nobody or set aside, the table presents every supported choice of each faction that the
+/// human plays. While a request waits an agent plays its giver, or the human who does has set
+/// it aside. It fails when a case of [`waiting_cases`] was not met.
+#[test]
+fn every_supported_choice_of_the_humans_factions_has_a_surface() {
+    let mut all = Presented::default();
+    for asking in asking_positions() {
+        let mut game = asked(&asking);
+        all.read(&game);
+        game.apply("wait").unwrap();
+        all.read(&game);
+    }
+    for found in read_every_state(Presented::read) {
+        all.waiting.extend(found.waiting);
+        all.surfaces.extend(found.surfaces);
+        for (key, revision) in found.missing {
+            all.missing.entry(key).or_insert(revision);
+        }
+    }
+    assert!(
+        all.missing.is_empty(),
+        "nothing presents:\n{:#?}",
+        all.missing
+    );
+    assert_eq!(all.waiting, waiting_cases());
+    // Each kind of surface was exercised, so none passes vacuously.
+    for place in [
+        "panel control",
+        "pinned panel row",
+        "space popover",
+        "transfer modal control",
+        "transfer modal amount",
+        "piece popover",
+    ] {
+        assert!(all.surfaces.contains(place), "{place} presented nothing");
+    }
+}
+
+/// #757: the table draws the withdrawal that the rules offer the asker once, in every
+/// Operation and Event, while the giver's modal is not shown: an agent plays the giver, or the
+/// human set the request aside. The decision panel's first row commits it, on one line, clear
+/// of the words above it and with the panel inside the window. 26July's Terror has it in its
+/// step's row instead, clear of its note.
+#[test]
+fn the_table_draws_each_withdrawal_once() {
+    const WINDOW_HEIGHT: f32 = 1280.;
+    for asking in asking_positions() {
+        let what = asking.what;
+        let mut game = asked(&asking);
+        let shown = game.observe();
+        game.apply("wait").unwrap();
+        let aside = game.observe();
+        for (view, ui) in [
+            (&shown, agent_plays(asking.giver)),
+            (&aside, agent_plays(asking.giver)),
+            (&aside, Interface::default()),
+        ] {
+            let withdraws = |c: &&Choice| crate::game::actions::withdraws_request(c.action());
+            let offered: Vec<_> = view.choices.iter().filter(withdraws).collect();
+            let [withdrawal] = offered.as_slice() else {
+                panic!("{what}: the rules offer {offered:?}")
+            };
+            assert_eq!(withdrawal.owner, asking.asker, "{what}");
+            assert!(withdrawal.supported, "{what}");
+            let action = withdrawal.action();
+            let label = match action {
+                "back-to-choice" => {
+                    format!("{} withdraws · back to action choice", asking.asker.name())
+                }
+                _ => format!("Withdraw request · continue {}", asking.continues),
+            };
+            assert_eq!(withdrawal.label, label, "{what}");
+            let controls = choice::panel_focusable(view, &ui);
+            let named: Vec<_> = controls
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .filter(|name| {
+                    *name == withdrawal.id
+                        || *name == format!("option:{action}")
+                        || *name == format!("step:{action}")
+                })
+                .collect();
+            if view.active_operation() == Some(ActiveOperation::Terror26July) {
+                assert_eq!(named, [format!("step:{action}")], "{what}");
+                let commit = execution::commit(view, Some(action), &ui);
+                assert_eq!(commit.name, withdrawal.id, "{what}");
+                assert!(commit.enabled, "{what}");
+                let gap = execution::label_to_note(view, action).unwrap();
+                assert!(gap >= choice::fig::LABEL[0], "{what}: {gap}");
+                continue;
+            }
+            assert_eq!(named, [withdrawal.id.as_str()], "{what}");
+            let [label, row] = choice::withdrawal_label_width(view, &ui).unwrap();
+            assert!(label <= row, "{what}: {label} > {row}");
+            let agent = !ui.plays(view.owner);
+            let executor = view.executing.unwrap();
+            let directorio = view.eligibility.directorio_handoff();
+            let subtitle = choice::panel_subtitle(view, executor, directorio, agent);
+            let note = choice::subtitle_note(view).unwrap_or_default();
+            let lines = subtitle.lines().count() + note.lines().count();
+            let words = choice::fig::SUBTITLE[1] + choice::fig::SUBTITLE_LINE * lines as f32;
+            let first = choice::first_row_top(view, &ui).unwrap();
+            assert!(words <= first + 0.01, "{what}: {subtitle:?} {note:?}");
+            let extents = choice::panel_extents(view, &ui);
+            assert!(extents.last_row.unwrap() < extents.beneath, "{what}");
+            assert!(extents.bottom <= WINDOW_HEIGHT, "{what}: {extents:?}");
+        }
+        // Under the human giver's own modal the panel draws none.
+        if shown.active_operation() != Some(ActiveOperation::Terror26July) {
+            let controls = choice::panel_focusable(&shown, &Interface::default());
+            let drawn = controls.iter().any(|(name, _)| {
+                name.ends_with(":back-to-choice") || name.ends_with(":withdraw-request")
+            });
+            assert!(!drawn, "{what}");
+        }
+    }
 }

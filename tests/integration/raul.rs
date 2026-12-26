@@ -1201,7 +1201,7 @@ fn paid_rally_seat_interruption_notes_and_absent_rally_refusals() {
     assert!(raul.observe().paid_rally.is_none());
 
     // Reopen on Raúl, pay one space, open a transfer request, and verify 26July's
-    // withdrawal choice (`paid-rally:withdraw`) and seat note after committed effect.
+    // withdrawal choice (`withdraw-request`) and seat note after committed effect.
     for action in [
         "rally",
         "paid-rally:sierra-maestra:place:4",
@@ -1217,7 +1217,7 @@ fn paid_rally_seat_interruption_notes_and_absent_rally_refusals() {
         raul_after
             .choices
             .iter()
-            .any(|c| c.action() == "paid-rally:withdraw" && c.owner == Faction::M26 && c.supported)
+            .any(|c| c.action() == "withdraw-request" && c.owner == Faction::M26 && c.supported)
     );
     let gov_view = View::of(
         &raul_after,

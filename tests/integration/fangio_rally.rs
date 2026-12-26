@@ -906,7 +906,7 @@ fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rall
         after_ask
             .choices
             .iter()
-            .all(|c| c.action() != "paid-rally:withdraw")
+            .all(|c| c.action() != "withdraw-request")
     );
     act(&mut zero, "decline");
     assert_eq!(zero.observe().resources[Directorio.index()], 0);
@@ -2350,7 +2350,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
 
 /// #441: Preserved open-decision precedence and card boundaries across paid Rally states:
 /// - Card 21 with held Cash: ordinary payment (single `cash-transfer`), open Resource transfer
-///   (no `cash-transfer`; Directorio owns `back-to-choice` before effect and `paid-rally:withdraw`
+///   (no `cash-transfer`; Directorio owns `back-to-choice` before effect and `withdraw-request`
 ///   after effect), voluntary removal (single `cash-transfer` plus holder Cash destinations),
 ///   pending Launder (`executing == None`, single `cash-transfer`, no `remove`/`transfer`), and
 ///   settled completion (only Advance offered, Raúl in preview).
@@ -2418,7 +2418,7 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
     act(&mut s, "back-to-choice");
     assert!(s.observe().paid_rally.is_none());
 
-    // 3. Reopen Rally, commit a paid space, then check transfer withdrawal (`paid-rally:withdraw`).
+    // 3. Reopen Rally, commit a paid space, then check transfer withdrawal (`withdraw-request`).
     act(&mut s, "directorio:rally");
     act(&mut s, "paid-rally:camaguey-province:place:2");
     act(&mut s, "transfer");
@@ -2444,9 +2444,9 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
         authorizing_after
             .choices
             .iter()
-            .any(|c| c.action() == "paid-rally:withdraw" && c.owner == Directorio && c.supported)
+            .any(|c| c.action() == "withdraw-request" && c.owner == Directorio && c.supported)
     );
-    act(&mut s, "paid-rally:withdraw");
+    act(&mut s, "withdraw-request");
 
     // 4. Voluntary removal open: single `cash-transfer` (from `removal_menu`, never duplicated)
     // and holder Cash destination choices preserved.

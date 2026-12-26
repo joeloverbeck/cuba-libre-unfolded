@@ -10,8 +10,8 @@
 //! words.
 //!
 //! **Who decides** is asked of the rules authority for each choice, never for the
-//! position as a whole: while a giver decides a Transfer request, 26July's withdrawal
-//! stays its own. A session's event is that its faction is the deciding one and has a
+//! position as a whole: while a giver decides a Transfer request, the withdrawal stays the
+//! asker's own (#757). A session's event is that its faction is the deciding one and has a
 //! choice this build plays. A faction that only owns a withdrawal sees it in its view and
 //! is not woken for it, nor is a giver whose session answered Wait, until a new decision
 //! comes. Turning the card is the human's and is no agent's choice.

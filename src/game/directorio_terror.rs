@@ -135,16 +135,22 @@ impl Game {
         )
     }
 
+    pub(super) fn directorio_terror_back_choice(&self) -> Choice {
+        let mut back = self.offer(
+            "back-to-choice",
+            "Back to the action choice",
+            true,
+            "local policy",
+            "Return before a Terror effect commits. A pending request is withdrawn and completed transfers stand.",
+        );
+        back.owner = FACTION;
+        back
+    }
+
     pub(super) fn directorio_terror_choices(&self, terror: &DirectorioTerror) -> Vec<Choice> {
         let mut choices = Vec::new();
         if !terror.committed() {
-            choices.push(self.offer(
-                "back-to-choice",
-                "Back to the action choice",
-                true,
-                "local policy",
-                "Return before a Terror effect commits. Resource transfers stay moved.",
-            ));
+            choices.push(self.directorio_terror_back_choice());
         }
         let limited = self.directorio_terror_limited();
         choices.push(self.assassinate_offer(Some(terror), limited));

@@ -993,7 +993,7 @@ const NAVIGATION: &[&str] = &[
     "remove",
     "done-removal",
     "back-to-choice",
-    "paid-rally:withdraw",
+    "withdraw-request",
     "infiltrate:cancel",
     "kidnap:cancel",
     "subvert:cancel",

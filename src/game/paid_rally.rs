@@ -21,17 +21,11 @@ pub(super) const FINISH: &str = "paid-rally:finish";
 pub(crate) const DECLINE_LAUNDER: &str = "paid-rally:decline-launder";
 pub(crate) const LAUNDER_OWN: &str = "paid-rally:launder:own";
 pub(crate) const LAUNDER_OTHER: &str = "paid-rally:launder:other";
-pub(crate) const WITHDRAW: &str = "paid-rally:withdraw";
 pub(super) const EXCHANGE_CASH: &str = "paid-rally:exchange:cash:";
 pub(crate) const EXCHANGE_COMMIT: &str = "paid-rally:exchange:commit";
 /// The rules every step of a pending Base exchange falls under: Rally's Base (3.3.1)
 /// and the returned holders' Cash (4.5.2).
 const EXCHANGE_RULE: &str = "R 3.3.1, 4.5.2";
-/// The rule a withdrawn transfer request, and Back from a Rally that is not Limited, fall
-/// under: a transfer is not an effect, and those made stay (R 1.5.1; local policy, #284).
-/// A Limited Rally's Back, with or without a pending request, cites `LIMITED_BACK_RULE`,
-/// as Limited Assault's and Limited Construct's do.
-const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 pub(crate) const EXCHANGE_RECHOOSE: &str = "paid-rally:exchange:rechoose";
 pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
 const PAYMENT: &str = "paid-rally:";
@@ -800,19 +794,55 @@ impl Game {
             TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
-        choices.push(
-            self.offer(
-                "remove",
-                "Remove own pieces",
-                true,
-                "R 1.4.1",
-                Said::words(format!(
-                    "{name} may return its own pieces to Available Forces during Rally."
-                ))
-                .cites(),
-            ),
-        );
+        choices.push(self.paid_rally_removal_choice(rally));
         choices
+    }
+
+    /// The faction's voluntary removal in its open Rally, as each menu of the Rally offers it
+    /// (R 1.4.1). Before Rally's first payment a removal commits the attempt, so it must leave
+    /// the Resource that payment needs (Limited Construct's policy; #563 for every Rally),
+    /// with a Base exchange pending too (#757).
+    fn paid_rally_removal_choice(&self, rally: &PaidRally) -> Choice {
+        let faction = rally.faction;
+        let name = faction.name();
+        let waits = self.rally_payment_owed() && self.resources[faction.index()] < COST;
+        let words = if waits {
+            let policy = self.rally_policy(rally);
+            Said::words(if self.rally_is_limited(rally) {
+                format!(
+                    "Limited Rally needs 1 {name} Resource for its one space before {name} removes pieces ({policy})."
+                )
+            } else {
+                format!(
+                    "Rally needs 1 {name} Resource for a space before {name} removes pieces ({policy})."
+                )
+            })
+        } else if faction == Faction::Syndicate {
+            Said::words("Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces.").cites()
+        } else {
+            Said::words(format!(
+                "{name} may return its own pieces to Available Forces during Rally."
+            ))
+            .cites()
+        };
+        let mut removal = self
+            .offer(
+                "remove",
+                if faction == Faction::Syndicate {
+                    "Manage own pieces"
+                } else {
+                    "Remove own pieces"
+                },
+                !waits,
+                Game::removal_rule(faction),
+                words,
+            )
+            .refused_as(Refusal::Rules);
+        // As for a space's payment: a transfer can fund the one the removal waits for.
+        if waits && self.balance_after_transfers(faction) >= COST {
+            removal.needs_transfer();
+        }
+        removal
     }
 
     /// Open choices for an unfinished paid Rally. Callers handle completion for their card.
@@ -1154,77 +1184,9 @@ impl Game {
             TRANSFER_RULE,
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
-        // Before Rally's first payment, a removal commits the attempt, so it must leave
-        // the Resource that payment needs (Limited Construct's policy; #563 for every
-        // Rally).
-        let removal_blocked = self.rally_payment_owed() && !can_pay;
-        choices.push(
-            self.offer(
-                "remove",
-                if faction == Faction::Syndicate {
-                    "Manage own pieces"
-                } else {
-                    "Remove own pieces"
-                },
-                !removal_blocked,
-                Game::removal_rule(faction),
-                if removal_blocked {
-                    let policy = self.rally_policy(rally);
-                    Said::words(if self.rally_is_limited(rally) {
-                        format!(
-                            "Limited Rally needs 1 {name} Resource for its one space before {name} removes pieces ({policy})."
-                        )
-                    } else {
-                        format!(
-                            "Rally needs 1 {name} Resource for a space before {name} removes pieces ({policy})."
-                        )
-                    })
-                } else if faction == Faction::Syndicate {
-                    Said::words("Choose a Syndicate group on the map. Close open Casinos in place or return pieces to Available Forces.").cites()
-                } else {
-                    Said::words(format!(
-                        "{name} may return its own pieces to Available Forces during Rally."
-                    ))
-                    .cites()
-                },
-            )
-            .refused_as(Refusal::Rules),
-        );
-        // As for the payments above: a transfer can fund the space the removal waits
-        // for.
-        if removal_blocked
-            && self.balance_after_transfers(faction) >= COST
-            && let Some(remove) = choices.last_mut()
-        {
-            remove.needs_transfer();
-        }
+        choices.push(self.paid_rally_removal_choice(rally));
         if !rally.committed() {
-            let explanation = if self.rally_is_limited(rally) {
-                format!(
-                    "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
-                )
-            } else {
-                let effects = if faction == Faction::Syndicate {
-                    "a paid space, a committed Profit, Muscle or Bribe, a removal or a closed Casino"
-                } else {
-                    "a paid space or a removal"
-                };
-                format!(
-                    "Reconsider the action before Rally's first effect, {effects}; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
-                )
-            };
-            let rule = if self.rally_is_limited(rally) {
-                LIMITED_BACK_RULE
-            } else {
-                WITHDRAW_RULE
-            };
-            choices.push(self.offer(
-                "back-to-choice",
-                "Back to the action choice",
-                true,
-                rule,
-                explanation,
-            ));
+            choices.push(self.paid_rally_back_choice(rally));
         }
         if self.rally_is_limited(rally) {
             let finish = self.limited_rally_finish(rally, &choices);
@@ -1507,34 +1469,47 @@ impl Game {
         )
     }
 
-    pub(super) fn paid_rally_withdrawal(&self, rally: &PaidRally) -> Choice {
+    /// Rally's Back, before its first effect; it withdraws a pending request.
+    pub(super) fn paid_rally_back_choice(&self, rally: &PaidRally) -> Choice {
         let faction = rally.faction;
-        let mut choice = if rally.committed() {
-            self.offer(
-                WITHDRAW,
-                "Withdraw request · continue Rally",
-                true,
-                WITHDRAW_RULE,
-                "The request closes without moving Resources. Earlier Rally effects stand (local policy, #284).",
+        let name = faction.name();
+        let limited = self.rally_is_limited(rally);
+        let explanation = if self.transfer.is_some() {
+            let policy = if limited {
+                LIMITED_POLICY
+            } else {
+                "local policy, #284"
+            };
+            format!(
+                "Withdraw the pending request and reconsider the action while Rally has no committed effects ({policy}). {TRANSFERS_STAND}"
+            )
+        } else if limited {
+            format!(
+                "Reconsider the action before Limited Rally's first Operation effect. {TRANSFERS_STAND} {name} may choose Pass or another option ({LIMITED_POLICY})."
             )
         } else {
-            let (rule, policy) = if self.rally_is_limited(rally) {
-                (LIMITED_BACK_RULE, LIMITED_POLICY)
+            let effects = if faction == Faction::Syndicate {
+                "a paid space, a committed Profit, Muscle or Bribe, a removal or a closed Casino"
             } else {
-                (WITHDRAW_RULE, "local policy, #284")
+                "a paid space or a removal"
             };
-            self.offer(
-                "back-to-choice",
-                format!("{} withdraws · back to action choice", faction.name()),
-                true,
-                rule,
-                format!(
-                    "Withdraw the request and reconsider the action while Rally has no committed effects ({policy}). {TRANSFERS_STAND}"
-                ),
+            format!(
+                "Reconsider the action before Rally's first effect, {effects}; a Resource transfer is not one (local policy, #284; owner's decision of 2026-12-10, #531). {TRANSFERS_STAND}"
             )
         };
-        choice.owner = faction;
-        choice
+        let mut back = self.offer(
+            "back-to-choice",
+            "Back to the action choice",
+            true,
+            if limited {
+                LIMITED_BACK_RULE
+            } else {
+                WITHDRAW_RULE
+            },
+            explanation,
+        );
+        back.owner = faction;
+        back
     }
 
     pub(super) fn paid_rally_space_reason(
@@ -4093,7 +4068,7 @@ pub(crate) mod tests {
             interrupted
                 .choices
                 .iter()
-                .any(|c| c.action() == WITHDRAW && c.owner == Faction::M26 && c.supported)
+                .any(|c| c.action() == actions::WITHDRAW && c.owner == Faction::M26 && c.supported)
         );
         let seat_view = View::of(
             &interrupted,

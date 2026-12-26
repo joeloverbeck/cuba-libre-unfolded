@@ -1145,19 +1145,7 @@ fn executor(view: &Observation) -> Faction {
 /// (R 1.5.1), as the header and the executing account name it.
 pub(super) fn activity(view: &Observation) -> &'static str {
     if let Some(op) = view.active_operation() {
-        return match op {
-            crate::ActiveOperation::Terror26July | crate::ActiveOperation::DirectorioTerror => {
-                "Terror"
-            }
-            crate::ActiveOperation::Attack => "Attack",
-            crate::ActiveOperation::March => "March",
-            crate::ActiveOperation::PaidRally => "Rally",
-            crate::ActiveOperation::GovernmentTrain => "Train",
-            crate::ActiveOperation::GovernmentGarrison => "Garrison",
-            crate::ActiveOperation::GovernmentSweep => "Sweep",
-            crate::ActiveOperation::GovernmentAssault => "Assault",
-            crate::ActiveOperation::SyndicateConstruct => "Construct",
-        };
+        return op.operation().name();
     }
     match (view.current_card, &view.event) {
         (21, _) => "Fangio",

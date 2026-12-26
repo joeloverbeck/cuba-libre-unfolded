@@ -2133,6 +2133,7 @@ mod reader {
         ("reopen", ""),
         ("reprisal", ""),
         ("reprisal", "cancel"),
+        ("reprisal", "change-space"),
         ("reprisal", "space"),
         ("subvert", ""),
         ("subvert", "cancel"),
@@ -2145,6 +2146,7 @@ mod reader {
         ("transfer", ""),
         ("transport", ""),
         ("transport", "cancel"),
+        ("transport", "change-origin"),
         ("transport", "origin"),
         ("wait", ""),
     ];
@@ -2380,7 +2382,7 @@ mod reader {
                             told.withdrawn += 1;
                         }
                     }
-                    ("paid-rally", _) if parts[1] == "withdraw" => {
+                    ("withdraw-request", _) => {
                         let told = done.between(request(seen).unwrap(), true);
                         told.pending = None;
                         told.withdrawn += 1;

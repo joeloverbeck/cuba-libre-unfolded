@@ -1728,6 +1728,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
     }
     match action {
         "decline" => format!("{} declined. No resources moved.", owner.name()),
+        crate::game::actions::WITHDRAW => format!(
+            "{} withdrew its request. No Resources moved. Saved.",
+            owner.name()
+        ),
         "wait" => format!(
             "Waiting for {}. The request stays pending. Saved.",
             owner.name()

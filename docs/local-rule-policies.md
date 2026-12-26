@@ -316,7 +316,7 @@ Card 19 follows the same reading: 26July, which executes the Manifesto, keeps it
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body, and the owner extended it in #757. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
 
 #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. No separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
@@ -338,9 +338,17 @@ The first three were specified in [#61](https://github.com/joeloverbeck/cuba-lib
 
 ### A pending Transfer request is withdrawn
 
-**Case:** 26July stops executing while a Transfer request it made is still unanswered.
+**Case:** A faction asks another for Resources during its Operation or an Event, and the giver has not answered.
 
-**Policy:** Going back or ending Terror withdraws a pending Transfer request. 26July may do either while the giver is still deciding, though End Terror stays refused until Terror has resolved a space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)) and while Santiago's Terror is owed ([Owed Terror after an early Kidnap](#owed-terror-after-an-early-kidnap)).
+**Rules:** R 1.5.1: "Players may make any mutual arrangements within the rules but may voluntarily transfer only Resources (1.8) or Cash (4.5.2)", and "The rules do not bind players to agreements." An unanswered request has moved nothing.
+
+**Policy:** Until the giver answers, the faction that asked may withdraw its request. The request closes, nothing moves, and completed transfers and earlier effects stand.
+- **In an Operation that may still go back,** before its first effect, the withdrawal is its **Back to the action choice**. This holds for every Operation, Limited Operations included.
+- **After the first effect** the request closes and the Operation continues, again for every Operation.
+- **During an Event** the request closes and the Event continues. For the faction making the free Rally that *Alberto Bayo* grants, the Rally continues.
+- **Ending Terror** also withdraws 26July's request. End Terror stays refused until Terror has resolved a space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)) and while Santiago's Terror is owed ([Owed Terror after an early Kidnap](#owed-terror-after-an-early-kidnap)).
+
+**Decided:** #61 specified it for 26July's Terror, and [#284](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/284) for Directorio's paid Rally before and after a committed effect. On 2026-12-26 the owner extended the withdrawal after a committed effect to every Operation, and withdrawal to requests made during an Event ([#757](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/757)).
 
 ### Leaving 26July’s paid Rally on Alberto Bayo and Raúl
 
