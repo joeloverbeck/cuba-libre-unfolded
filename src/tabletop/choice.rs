@@ -1741,6 +1741,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         let site = attack.site();
         let space = site.map_or("", crate::AttackSite::name);
         let instruction = match attack {
+            // The stage's step cannot be taken while a request waits (#769).
+            _ if let Some(Transfer::Authorizing { giver, .. }) = view.transfer => {
+                format!("{} decides the Resource transfer", giver.name())
+            }
             crate::Attack::Selecting { .. } => {
                 "Choose an Attack space on the map. Pay 1 Resource per space.".into()
             }
@@ -2894,10 +2898,12 @@ pub(super) fn panel_subtitle(
                 .m26_special_activity()
                 .map_or("Special Activity", |s| s.name())
         ),
-        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+        // While a request waits, the owner is its giver, and the role and the balance are
+        // still the executing faction's (#769).
+        _ if view.current_card == 17 && executor != Faction::M26 => {
             // While Government's Assault is open no handoff is pending (#524): the
             // role is the one it holds on the track.
-            let held = if view.eligibility.first == view.owner {
+            let held = if view.eligibility.first == executor {
                 "1st Eligible"
             } else {
                 "2nd Eligible"
@@ -2905,8 +2911,8 @@ pub(super) fn panel_subtitle(
             let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
             format!(
                 "{role} on card 17 · {} has {}",
-                view.owner.name(),
-                resources(view.resources[view.owner.index()])
+                executor.name(),
+                resources(view.resources[executor.index()])
             )
         }
         _ => format!(

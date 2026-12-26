@@ -2472,3 +2472,242 @@ fn the_table_draws_each_withdrawal_once() {
         }
     }
 }
+
+/// The game after `route` from `seed`'s opening, and then after its executing faction asks
+/// `giver` for 1 Resource.
+fn before_and_asking(seed: u64, route: &[&str], giver: Faction) -> [Game; 2] {
+    let mut game = Game::opening_with_seed(seed);
+    for action in route {
+        game.apply(action)
+            .unwrap_or_else(|e| panic!("{route:?}: {action}: {e}"));
+    }
+    let before = game.clone();
+    for action in ["transfer".into(), format!("ask:{}:1", giver.index())] {
+        game.apply(&action)
+            .unwrap_or_else(|e| panic!("{route:?}: {action}: {e}"));
+    }
+    [before, game]
+}
+
+/// #769: while a request waits on card 17, a role and a balance on the subtitle's first line
+/// are those of the faction that executes, and not of the one it asked. The six Operations are
+/// 26July's March and five Limited Operations after an Operation with a Special Activity, whose
+/// panels have no note of that action to take the line's place. The roles follow R 2.3.2: a
+/// faction that Passed is neither 1st nor 2nd Eligible (R 2.3.3).
+#[test]
+fn a_waiting_request_leaves_the_executing_faction_s_role_and_balance() {
+    use Faction::{Directorio, Government, M26, Syndicate};
+    // Directorio's Attack with Ambush, and Government's Assault with Transport.
+    const AMBUSH: [&str; 7] = [
+        "pass",
+        "directorio:attack",
+        "attack:havana",
+        "attack:ambush",
+        "attack:troop",
+        "attack:police",
+        "attack:finish",
+    ];
+    const TRANSPORT: [&str; 8] = [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "assault:santiago:none",
+        "transport",
+        "transport:origin:havana",
+        "transport:move:oriente:3",
+        "end-assault",
+    ];
+    const REMOVES_TROOPS: &[&str] = &["remove", "remove:las-villas:troops:1", "done-removal"];
+    let first = |role, faction: Faction, balance| {
+        format!(
+            "{role} on card 17 · {} has {balance} Resources",
+            faction.name()
+        )
+    };
+    type Decisions = &'static [&'static str];
+    let march = |effect: Decisions, balance| {
+        let line = first("1st Eligible", M26, balance);
+        (M26, &[][..], "march", effect, line)
+    };
+    let limited = |operation, effect: Decisions| {
+        let line = first("2nd Eligible", Government, 6);
+        (Government, &AMBUSH[..], operation, effect, line)
+    };
+    let construct = |effect: Decisions, balance| {
+        let line = first("2nd Eligible", Syndicate, balance);
+        let operation = "syndicate:limited-operation";
+        (Syndicate, &TRANSPORT[..], operation, effect, line)
+    };
+    // Who executes, the decisions before its Operation, the Operation, those after it, and the
+    // first line then.
+    let cases = [
+        march(&[], 0),
+        march(&["infiltrate", "infiltrate:santiago:replace"], 0),
+        march(&["transfer", "ask:3:2", "authorize:2"], 2),
+        limited("government:train", &[]),
+        limited("government:train", REMOVES_TROOPS),
+        limited("government:garrison", &[]),
+        limited("government:garrison", REMOVES_TROOPS),
+        limited("government:sweep", &[]),
+        limited("government:sweep", REMOVES_TROOPS),
+        limited("government:assault", &[]),
+        limited("government:assault", REMOVES_TROOPS),
+        construct(&[], 15),
+        construct(&["construct:havana:place"], 10),
+    ];
+    for (executor, lead, operation, effect, line) in cases {
+        let route = [lead, &[operation], effect].concat();
+        let subtitle = |game: &Game, agent| {
+            let view = game.observe();
+            assert_eq!(view.executing, Some(executor), "{route:?}");
+            let directorio = view.eligibility.directorio_handoff();
+            choice::panel_subtitle(&view, executor, directorio, agent)
+        };
+        for giver in [M26, Directorio, Government, Syndicate] {
+            if giver == executor {
+                continue;
+            }
+            let [before, mut game] = before_and_asking(5, &route, giver);
+            let waiting = format!("{line}\n{} decides the Resource transfer", giver.name());
+            for agent in [false, true] {
+                let own = subtitle(&before, agent);
+                assert_eq!(own.lines().next(), Some(line.as_str()), "{route:?}");
+                assert_eq!(subtitle(&game, agent), waiting, "{route:?}");
+            }
+            game.apply("wait").unwrap();
+            assert_eq!(subtitle(&game, false), waiting, "{route:?}, set aside");
+            game.apply("decline").unwrap();
+            assert_eq!(
+                subtitle(&game, false),
+                subtitle(&before, false),
+                "{route:?}"
+            );
+        }
+    }
+}
+
+/// #769: while a request waits in Attack, the instruction says who decides, in the place of
+/// the stage's own words, which nobody can follow while it waits. The stage's words stand before
+/// the request and again once it is declined.
+#[test]
+fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
+    use Faction::{Directorio, Government, M26, Syndicate};
+    // Each route's decisions up to a stage, and that stage's instruction.
+    type Stage = (&'static [&'static str], &'static str);
+    let choose = "Choose an Attack space on the map. Pay 1 Resource per space.";
+    let routes: [(u64, Faction, &[Faction], &[Stage]); 4] = [
+        // Seed 5's first roll is a 3, over 26July's 2 Guerrillas in Santiago.
+        (
+            5,
+            M26,
+            &[Directorio, Government, Syndicate],
+            &[
+                (&["attack"], choose),
+                (
+                    &["transfer", "ask:3:1", "authorize:1", "attack:santiago"],
+                    "Santiago is paid. Roll for Attack or choose Ambush.",
+                ),
+                (
+                    &["attack:roll"],
+                    "Attack rolled 3 and failed. Finish the Operation.",
+                ),
+            ],
+        ),
+        (
+            5,
+            M26,
+            &[Directorio, Government, Syndicate],
+            &[
+                (
+                    &[
+                        "attack",
+                        "transfer",
+                        "ask:3:1",
+                        "authorize:1",
+                        "attack:santiago",
+                        "attack:ambush",
+                    ],
+                    "Choose two Government cubes to remove in Santiago.",
+                ),
+                (
+                    &["attack:police"],
+                    "Remove the remaining Government cube in Santiago.",
+                ),
+                (&["attack:troop"], "Removals are complete. Finish Attack."),
+            ],
+        ),
+        // 26July's Pass gives it the 1 Resource that Directorio asks of it.
+        (
+            5,
+            Directorio,
+            &[M26, Government, Syndicate],
+            &[
+                (&["pass", "directorio:attack"], choose),
+                (
+                    &["attack:havana"],
+                    "Havana is paid. Roll for Attack or choose Ambush.",
+                ),
+                (
+                    &["attack:ambush"],
+                    "Choose two Government cubes to remove in Havana.",
+                ),
+                (
+                    &["attack:troop"],
+                    "Remove the remaining Government cube in Havana.",
+                ),
+                (&["attack:police"], "Removals are complete. Finish Attack."),
+            ],
+        ),
+        // A Limited Attack, which takes no Ambush. Seed 19's first roll is a 1.
+        (
+            19,
+            Directorio,
+            &[Government, Syndicate],
+            &[
+                (
+                    &[
+                        "rally",
+                        "transfer",
+                        "ask:3:1",
+                        "authorize:1",
+                        "paid-rally:camaguey-province:place:1",
+                        "paid-rally:finish",
+                        "directorio:attack",
+                        "attack:camaguey-province",
+                    ],
+                    "Camagüey Province is paid. Roll for Attack.",
+                ),
+                (
+                    &["attack:roll"],
+                    "Remove the 26July Guerrilla in Camagüey Province.",
+                ),
+            ],
+        ),
+    ];
+    for (seed, executor, givers, stages) in routes {
+        let mut route = vec![];
+        for (decisions, instruction) in stages {
+            route.extend_from_slice(decisions);
+            for &giver in givers {
+                let [before, mut game] = before_and_asking(seed, &route, giver);
+                let own = choice::panel_lines(&before.observe());
+                let [line] = own.lines.as_slice() else {
+                    panic!("{route:?}: {own:?}")
+                };
+                assert_eq!(line.words.replace('\n', " "), *instruction, "{route:?}");
+                let mut waiting = line.clone();
+                waiting.words = format!("{} decides the Resource transfer", giver.name());
+                let asked = game.observe();
+                game.apply("wait").unwrap();
+                for view in [asked, game.observe()] {
+                    assert_eq!(view.executing, Some(executor), "{route:?}");
+                    let text = choice::panel_lines(&view);
+                    assert_eq!(text.lines, [waiting.clone()], "{route:?}");
+                    assert!(text.lists.is_empty(), "{route:?}");
+                }
+                game.apply("decline").unwrap();
+                assert_eq!(choice::panel_lines(&game.observe()), own, "{route:?}");
+            }
+        }
+    }
+}
