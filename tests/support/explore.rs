@@ -1,7 +1,5 @@
 //! The task's reachable states through the authority's own offered decisions, included
-//! via `#[path]` from `tests/integration/main.rs`, `src/tabletop/discovery.rs`, and
-//! `src/tabletop/surface_dump.rs` (search both `src/` and `tests/` when inventorying
-//! callers). The includer brings `Choice`, `Faction`, `Game` and `TransferChoice` into
+//! via `#[path]` from `tests/integration/main.rs` and `src/tabletop/discovery.rs`. The includer brings `Choice`, `Faction`, `Game` and `TransferChoice` into
 //! scope.
 //!
 //! From each start, offered decisions are explored with at most one Resource

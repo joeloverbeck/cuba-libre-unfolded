@@ -15,7 +15,7 @@ FigCraft authors **layouts** and VectorCraft authors **graphics**; [the art foun
 
 - **Saving to a new path renames the document.** In #591, `save_file` with a path renamed `atlas-newspaper.figcraft`'s document from "Newspaper · #200" to the file's stem, `.mcp-probe-591-newspaper`. Run `file.rename` with the original name, then save again to the same path. Then compare `unzip -p <file> document.json` with the committed copy: expect only your edits and the metadata the current build writes (`fonts`, `overrides`). The archive's separate `thumbnail.png` changes too.
 
-- **A saved selected layout needs its palette refreshed.** A save can change the `.figcraft` file's hash, which `art/atlas/palette-sources.sha256` records; in #591 one did. Re-export that layout's `Atlas` variables and rewrite the hashes ([art/atlas/README.md, "Interface palette"](../../art/atlas/README.md#interface-palette)) before committing. The pre-commit hook refuses a staged `.figcraft` whose recorded hash no longer matches.
+- **A saved selected layout needs its palette refreshed.** A save can change the `.figcraft` file's hash, which `art/atlas/palette-sources.sha256` records; in #591 one did. Re-export that layout's `Atlas` variables and rewrite the hashes ([art/atlas/README.md, "Interface palette"](../../art/atlas/README.md#interface-palette)) before committing. The palette test fails on a `.figcraft` whose recorded hash no longer matches.
 
 - **Re-exports drift between builds.** In #591, a FigCraft 0.20.0 PNG export of the newspaper's Terror frame differed from its 0.18.1 export in 42,756 pixels, including areas the edit had not touched. Compare a re-export with the committed file before replacing it. If you keep the old export, record that in the design's spec.
 

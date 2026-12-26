@@ -1,6 +1,6 @@
 {
   "source": "atlas-popover.figcraft",
-  "note": "FigCraft bounds [x, y, width, height] in reference pixels (1920x1280 units) of the HF-A space popover master A-P1 (page 'Popover masters (1920x1280 reference units)'), relative to the card: Santiago at revision 1, Kidnap chosen and Terror not yet. Parts are named as the runtime names them. 'plates' are the production plates (frame 'Production plates'), drawn at reference size and exported at 3x: 'outset' is the export's margin around the plate's own box (the card's drop shadow), 'slice' the nine-slice border in reference pixels (none: stretched). The native regression native_space_popover_matches_layout compares the running popover with 'parts' at 3840x2160.",
+  "note": "FigCraft bounds [x, y, width, height] in reference pixels (1920x1280 units) of the HF-A space popover master A-P1 (page 'Popover masters (1920x1280 reference units)'), relative to the card: Santiago at revision 1, Kidnap chosen and Terror not yet. Parts are named as the runtime names them. 'plates' are the production plates (frame 'Production plates'), drawn at reference size and exported at 3x: 'outset' is the export's margin around the plate's own box (the card's drop shadow), 'slice' the nine-slice border in reference pixels (none: stretched).",
   "frame": "A-P1 Santiago popover: Kidnap selected, Terror not yet (rev 1)",
   "frame_node": 4893,
   "size": [

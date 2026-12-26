@@ -31,7 +31,7 @@ Each row reuses the Control row's frame, typography and 28-point mark position, 
 
 An Economic Center's map label is only its gold value disc, which looks like a Directorio piece's count without the key, so each EC now has a tag. It has the terrain row alone: Control and Support/Opposition do not apply to ECs.
 
-Authored and exported with VectorCraft CLI 0.24.1 at 2 px per point. Native placement, legibility at 3840×2160 and the seat's `table.status.terrain` are checked by `native_hover_status_is_transient_without_region_inspection`; the owner's judgement at review remains separate.
+Authored and exported with VectorCraft CLI 0.24.1 at 2 px per point.
 
 ## The open decision's line (#170)
 

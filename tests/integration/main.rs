@@ -6,18 +6,17 @@
 //! Run one module with a name filter, e.g.
 //! `cargo test --locked --test integration seat_brief::`.
 
-/// The task's reachable states, which `honest_hints` and `seat_reference` share. It
+/// The task's reachable states, which several tests share. It
 /// is loaded once here: Clippy refuses one file loaded as two modules of a binary.
 #[path = "../support/explore.rs"]
 mod explore;
 /// The opening's inspection-only option, which the native tests activate too.
 #[path = "../support/inspection_only.rs"]
 mod inspection_only;
-/// The longest actions, which the native tests play too.
+/// The longest actions, which the library's tests play too.
 #[path = "../support/longest.rs"]
 mod longest;
-/// The named played routes, which the played-route dump (`tests/route_dump.rs`) replays too.
-/// The dump reads every route's name; these tests play some routes and decisions.
+/// The named played routes, which the library's tests play too.
 #[allow(dead_code)]
 #[path = "../support/routes.rs"]
 mod routes;
@@ -111,9 +110,7 @@ mod reports;
 mod save_quit;
 mod seat_brief;
 mod seat_briefs;
-mod seat_reference;
 mod sequence_record;
-mod session_costs;
 mod syndicate_card_20;
 mod terror;
 mod terror_token;

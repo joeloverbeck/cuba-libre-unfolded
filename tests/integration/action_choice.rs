@@ -26,9 +26,9 @@ use crate::inspection_only::INSPECTION_ONLY;
 
 const INITIAL: [u8; 4] = [6, 0, 5, 15];
 
-/// The native regressions' refused option (`tests/support/inspection_only.rs`) is offered
-/// to 26July at the opening, and completing it requires choosing its Operation first. When a change makes it playable, this fails here, in `scripts/check`: change
-/// the constant, and `scripts/native --changed-since` selects the regressions that use it.
+/// The refused option that the tests share (`tests/support/inspection_only.rs`) is offered to
+/// 26July at the opening, and completing it requires choosing its Operation first. When a change
+/// makes it playable, this fails: change the constant, and run the native tests that use it.
 #[test]
 fn the_inspection_only_option_is_offered_and_refused_at_the_opening() {
     let mut game = Game::opening();

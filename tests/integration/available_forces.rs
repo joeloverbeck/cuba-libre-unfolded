@@ -105,7 +105,7 @@ fn assert_inventories_hold(game: &Game, at: &str) {
 }
 
 /// #160: the inventories hold in every position the explorer reaches from its starts
-/// and its Event starts (the positions `seat_reference` and `honest_hints` check), and
+/// and its Event starts (the positions `honest_hints` checks), and
 /// through a Havana Assault that closes a Casino, which stays on the map.
 #[test]
 fn every_reached_position_keeps_each_inventory() {

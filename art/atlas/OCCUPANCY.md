@@ -61,14 +61,7 @@ The rules allow independent occupancy dimensions subject to the caps and attachm
 
 ### Played checkpoint
 
-Generate the card 19 save through the ordinary action and placement flow, then reopen the named inspection copy in the same build.
-
-```bash
-CUBA_TEST_CARDS="${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/cards" \
-  scripts/heavy scripts/native --exact manifesto_havana::native_manifesto_havana_restarts_with_both_base_slots_filled
-```
-
-The run prints the evidence directory. Under its `manifesto-havana-*` run, copy `manifesto-havana-six-groups.save.json` to an unused path and open the copy with `scripts/play --save /absolute/path/to/copy.save.json`. The same directory contains `manifesto-havana-home.png`, `manifesto-havana-close.png`, the earlier Directorio decision save and the native seat replies.
+Write the card 19 save through the ordinary action and placement flow with `cuba-tools replay-save`, and open it with `scripts/play --save /absolute/path/to/copy.save.json`. The Manifesto routes in `tests/support/routes.rs` give the decisions.
 
 The six-group result has 7 Government Troops, 5 Government Police, 2 Underground Directorio Guerrillas, 1 Open Syndicate Casino, 2 Directorio Bases and 2 Underground Syndicate Guerrillas. Directorio's next decision is still open. Press **Home** for the full island and its panels. Havana lies above La Habana on the island's west side. Pan toward it with **W** and **A**, then zoom in with the **wheel** over the map. Use a **right-drag** to orbit. **Home** returns to the original camera. Las Villas is sparse and Matanzas is empty in the same save.
 
@@ -76,7 +69,7 @@ On the incumbent, both outer groups cross Havana's rim. In the authored `atlas-m
 
 ### Read-only comparisons
 
-Build the native executable with the non-default `occupancy-review` feature. In the commands below, `review_target` is an absolute Cargo target directory and `CUBA_TEST_CARDS` is the private admitted card directory used for native tests.
+Build the native executable with the non-default `occupancy-review` feature. In the commands below, `review_target` is an absolute Cargo target directory and `CUBA_TEST_CARDS` is the private card directory.
 
 ```bash
 CARGO_TARGET_DIR="$review_target" scripts/heavy cargo build --locked --features occupancy-review --bin cuba-libre

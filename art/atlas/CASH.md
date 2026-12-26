@@ -44,6 +44,6 @@ Sizes are map units, Bevy y-up (Blender's z is up; the glTF export converts).
   - **Seam:** EEVEE renders frame 120 pixel-identical to frame 0; frame 30 differs.
   - **Negative controls:** the bare pitch 0.045 is flagged between each pair of neighbouring bricks on all 121 frames; with the hover removed (brick centre 0.0225 above the holder) brick 1 is flagged against both holders on 67 frames.
   - The scripts and their log are kept out of Git under `local/verification/issue-345/blender/`.
-- **In the app:** `native_prepared_cash_wads_split_stack_loop_and_hover`, a rule fixture at 3840 × 2160. Its bullet in the [native catalogue](../../docs/agents/native-catalogue.md) lists what it checks.
+- **In the app:** `native_prepared_cash_wads_split_stack_loop_and_hover`, a rule fixture at 3840 × 2160.
 - **Not established:** the owner's judgement of the placement, and the wad's readability at about 22 px on the owner's display.
 - **Rust** (`tests/integration/cash_wad.rs`, reading the GLB independently of Bevy): one clip, only on the float, linear, 0 to 4.8 s with the wrap key equal to the first; mid-bob at the start, the bob's extremes at 0.6, 1.8, 3.0 and 4.2 s, the sway's ±6° at 1.2 and 3.6 s about the depth axis only; the six node names and one root; no space id among the names; the manifest lists the shipped bytes and is admitted.

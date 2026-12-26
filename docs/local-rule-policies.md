@@ -2,11 +2,11 @@
 
 This record lists each [local policy](../GLOSSARY.md) the app applies. The app labels each one as local policy where it explains a choice or refusal (foundation 2, `AUTH-3`).
 
-Each entry gives the rule or case it interprets, the **Policy**, and where it was decided. An entry that narrows what the rules allow also gives **Narrowing and scope**, naming in backticks the tests or runs that recheck it (`EVID-9`), and **Decided**, saying who decided: the owner, a ticket, or the agent that adopted it. An agent's own adoption always gives **Decided**.
+Each entry gives the rule or case it interprets, the **Policy**, and where it was decided. An entry that narrows what the rules allow also gives **Narrowing and scope**, naming in backticks the tests that recheck it (`EVID-9`), and **Decided**, saying who decided: the owner, a ticket, or the agent that adopted it. An agent's own adoption always gives **Decided**.
 
 From 2026-12-24, a narrowing that is added or changed also says how the build plays the same rule on its other cards ([rules-doubts.md](agents/rules-doubts.md)).
 
-`scripts/check-rule-policies` checks that every entry gives a **Policy**, that a narrowing names its recheck (and that every cited lowercase `mod::…::test_fn` resolves to a `<file_stem>::[submod::…]<test_fn>` `#[test]` in `src/` or `tests/`) and gives **Decided**, and that an agent's own adoption gives **Decided**. Review judges the rest of the form and whether the fields are accurate. Add a policy here when a change adopts one; README and the [play guide](playing.md) link here rather than restating them.
+Add a policy here when a change adopts one. Review judges each entry, since no check reads them. README and the [play guide](playing.md) link here rather than restating them.
 
 ## Accepted by the owner
 
@@ -191,33 +191,31 @@ during piece management, pending Launder inspection and **Finish without
 laundering**):
 
 - **Card 20 played routes:**
-  - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes`, `tests/integration/cash_transfer.rs` and native `cash_transfer::native_a_returned_holder_s_cash_moves_where_syndicate_chooses`, each finishing Construct or restarting after the Cash moves.
-  - The same on the two-Directorio mix, where both Syndicate Guerrillas stay: `holder_return::tests::syndicate_chooses_whether_the_holder_or_the_other_guerrilla_returns`, `cash_transfer::syndicate_returns_the_holder_while_its_other_guerrilla_stays` and native `cash_transfer::native_syndicate_returns_the_holder_while_its_other_guerrilla_stays`.
+  - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes` and `tests/integration/cash_transfer.rs`, each finishing Construct or restarting after the Cash moves.
+  - The same on the two-Directorio mix, where both Syndicate Guerrillas stay: `holder_return::tests::syndicate_chooses_whether_the_holder_or_the_other_guerrilla_returns` and `cash_transfer::syndicate_returns_the_holder_while_its_other_guerrilla_stays`.
   - Profit's Cash under Government's Troops or Directorio's Guerrilla: `profit::tests::cash_under_a_government_cube_or_directorio_guerrilla_is_theirs` (it selects Police too, but commits under Troops), where no Syndicate piece holds Cash and no return involves it.
 - **Card 21 played routes (rechecked for #398 / #402 and #432 / #435 / #436):**
   - *Cash carried from card 20 Profit into card 21:*
     - Syndicate-owned Cash in Havana carried onto *Fangio*: `fangio_side::evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21` checks inspection-only `cash-transfer` (`supported: false`, citing R 4.5.2, R 1.5.1 and this policy) for both Government (deciding) and Syndicate (Cash owner) at card 21 opening, during shaded *Fangio* execution, and in Government's removal mode (refused without mutation for both seats).
-    - Other card 21 carried-Cash routes: `fangio_advance::construct_with_profit_carries_cash_forward_onto_fangio` and native `card_advance::native_fangio_opens_from_card_20_construct_with_raul_preview` check `cash-transfer` at card 21 opening with carried Syndicate Cash; `fangio_unshaded::unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editions_and_reopen` checks `cash-transfer` in Government's choices during unshaded *Fangio* and at Directorio's handoff; `fangio_shaded::mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff` checks `cash-transfer` at Directorio's handoff.
-    - Government-owned Cash on Havana Troops carried from card 20 Profit: `fangio_side::shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_commit` exercises all three R 4.5.2 destination classes on the played route (Government Police, another faction's piece in Havana, and Cash Available) and refuses the obsolete shaded selection without partial Event effect; `fangio_shaded::tests::removing_selected_cash_holder_during_shaded_fangio_applies_r452_and_refuses_obsolete_commit` and native `fangio_side::native_fangio_side_decisions_and_cash_holder_removal` commit the Government Police transfer (with the native popover also inspecting the Available row) and refuse committing the obsolete shaded selection without partial Event effect.
-  - *Newly placed Cash by shaded Fangio held by another faction:* Cash placed with Directorio's Guerrilla (`fangio_shaded::native_fangio_shaded_edits_commits_and_hands_off_to_directorio` and `fangio_side::evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21`), with Government's Troops (`fangio_side::evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21`), and stacked to 2 Cash on Government's Police (`fangio_side::native_fangio_side_decisions_and_cash_holder_removal`), each committing atomically and handing off cleanly.
+    - Other card 21 carried-Cash routes: `fangio_advance::construct_with_profit_carries_cash_forward_onto_fangio` checks `cash-transfer` at card 21 opening with carried Syndicate Cash; `fangio_unshaded::unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editions_and_reopen` checks `cash-transfer` in Government's choices during unshaded *Fangio* and at Directorio's handoff; `fangio_shaded::mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff` checks `cash-transfer` at Directorio's handoff.
+    - Government-owned Cash on Havana Troops carried from card 20 Profit: `fangio_side::shaded_fangio_removes_selected_government_cash_holder_and_refuses_obsolete_commit` exercises all three R 4.5.2 destination classes on the played route (Government Police, another faction's piece in Havana, and Cash Available) and refuses the obsolete shaded selection without partial Event effect; `fangio_shaded::tests::removing_selected_cash_holder_during_shaded_fangio_applies_r452_and_refuses_obsolete_commit` commits the Government Police transfer and refuses committing the obsolete shaded selection without partial Event effect.
+  - *Newly placed Cash by shaded Fangio held by another faction:* Cash placed with Directorio's Guerrilla (`fangio_side::evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21`) and with Government's Troops (the same test), each committing atomically and handing off cleanly.
   - *Directorio's card 21 handoff:* `fangio_side::evid9_voluntary_cash_transfer_inspection_visible_to_affected_seats_on_card_21` checks Directorio (deciding, and on its Directorio-holder branch also Cash owner) and each Cash-owning faction (Syndicate, Government, and Directorio across its two branches) inspecting `cash-transfer` (`supported: false`, citing R 4.5.2, R 1.5.1 and this policy) alongside Directorio's handoff options; native `fangio_side::native_fangio_side_decisions_and_cash_holder_removal` checks Directorio (deciding) and Government (holding 2 stacked Cash) inspecting `cash-transfer` (`supported: false`, citing R 4.5.2, R 1.5.1 and this policy) at handoff.
   - *Directorio's card 21 paid Rally, pending Base-exchange Cash destination choices, and pending R 2.3.6 Launder decision (#435, #436):*
     - `fangio_rally::evid9_voluntary_cash_transfer_recheck_across_card_21_rally_occurrences` rechecks inspection-only `cash-transfer` (`supported: false`, refusal without mutation) for Directorio (deciding) and every affected Cash owner across unshaded open Rally, shaded open Rally, shaded Rally removal mode, shaded Rally after Cash transfers to Syndicate, pending R 2.3.6 Launder after a paid space, pending Base exchange awaiting Cash destination, pending Base exchange ready to commit, after Base exchange transfers Cash to Government Police, and the two-Casino no-Cash challenge position (absent when `cash_available == 4`).
-    - Voluntary removal of Directorio's Havana Cash holder in the accepted shaded *Fangio* position (transfer to Syndicate's Guerrilla, stacking on Government's Troop holder, return to Cash Available, and reopen): `fangio_rally::shaded_fangio_rally_voluntary_removal_moves_havana_cash_holder_and_reopens` and native `fangio_rally::native_directorio_rally_cash_removal_and_base_exchange_at_4k`.
-    - Played Havana Base exchange with a Cash holder (`PaidRally` → `HolderReturn` → `PaidRally` payment preview, Cancel, atomic commit, DONE items, and reopen): `fangio_rally::played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens` and native `fangio_rally::native_directorio_rally_cash_removal_and_base_exchange_at_4k`.
-    - Pending R 2.3.6 Launder decision (both own + other faction Cash and own-only Cash routes): `fangio_rally::launder_inspection_decline_reopen_seats_and_own_only_route` and native `fangio_rally::native_directorio_rally_launder_inspects_reopens_and_finishes_without_laundering`.
+    - Voluntary removal of Directorio's Havana Cash holder in the accepted shaded *Fangio* position (transfer to Syndicate's Guerrilla, stacking on Government's Troop holder, return to Cash Available, and reopen): `fangio_rally::shaded_fangio_rally_voluntary_removal_moves_havana_cash_holder_and_reopens`.
+    - Played Havana Base exchange with a Cash holder (`PaidRally` → `HolderReturn` → `PaidRally` payment preview, Cancel, atomic commit, DONE items, and reopen): `fangio_rally::played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens`.
+    - Pending R 2.3.6 Launder decision (both own + other faction Cash and own-only Cash routes): `fangio_rally::launder_inspection_decline_reopen_seats_and_own_only_route`.
 - **Card 21 rule fixtures (labelled separately from played routes):**
   - Stacked Cash (2 Cash on one Government Troop with a second Troop holder in Havana) removed mid-Event during shaded *Fangio*, transferring both Cash markers onto the remaining holder (2 + 1 = 3 Cash) or returning both to Cash Available (1 → 3) while marking the removed holder's pending selection obsolete even after slot shift: `fangio_shaded::tests::stacked_cash_government_holder_removal_preserves_accounting_and_invalidates_shifted_slot`.
   - Directorio Rally flip carrying stacked Cash (2 + 1 = 3 Cash) Underground while preserving ownership, and Base exchange with holder/non-holder mixes, two-holder stacked Cash exchange, Cancel, obsolete holder/destination (including slot shift), and Base/Casino/other-space refusals, each rechecking `cash-transfer` visibility on affected seats: `paid_rally::tests::flip_carries_all_cash_markers_underground_and_preserves_ownership` and `paid_rally::tests::base_exchange_distinguishes_holders_moves_cash_atomically_and_refuses_invalid`.
 
 - **Card 22 played route (#454).** `raul::raul_cash_rally_recruits_four_and_reopens_before_declining_launder`
-  and `card_advance::native_raul_cash_rally_reopens_launder_and_hands_off`
-  recheck payment, removal and pending Launder with Government and Directorio
-  Cash in Havana. They keep the same holders through the Syndicate handoff.
+  rechecks payment, removal and pending Launder with Government and Directorio
+  Cash in Havana. It keeps the same holders through the Syndicate handoff.
 - **Card 22 Syndicate Limited Construct and handoffs played routes (rechecked for #477 / #481).**
-  `raul::raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally`,
-  `raul::raul_evid9_voluntary_cash_transfer_and_holder_return_recheck` and native
-  `card_advance::native_raul_limited_construct_pays_reopens_and_settles_at_4k`
+  `raul::raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally` and
+  `raul::raul_evid9_voluntary_cash_transfer_and_holder_return_recheck`
   recheck inspection-only `cash-transfer` visibility and non-mutating refusal for
   the deciding seat and every Cash-owning seat across Syndicate's 2nd Eligible
   handoff, Directorio's 2nd Eligible handoff after Syndicate Passes, open Limited
@@ -233,8 +231,9 @@ laundering**):
   actual R 2.3.6 laundering is out of scope for #477), the restriction does not
   invalidate the player task.
 - **Card 22 rule fixtures (#454).** `cash::native_raul_cash_holder_exchange_keeps_26july_controls`
-  checks inspection during the pending exchange. `cash::native_raul_own_cash_launder_is_inspection_only`
-  checks own Cash after a paid flip. These 26July holders are prepared in memory.
+  checks inspection during the pending exchange. A second fixture checked own Cash after a paid
+  flip; it was a native test, removed on 2026-12-26, and nothing rechecks that case since. These
+  26July holders are prepared in memory.
 - **Not examined on card 22:** 26July's 1st Eligible opening on *Raúl*,
   Syndicate's 1st Eligible decision after 26July Passes, and Construct's
   funding/transfer modal (Resource transfer offers during Limited Construct; the

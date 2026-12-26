@@ -28,7 +28,7 @@ The rules authority decides everything: which transfers exist, each direction's 
   - **VectorCraft graphics (placed).**
 - **Graphics source:** `atlas-transfer.vectorcraft`, the proposal's shared and TM-B artboards, exported at 3×: `icon-balance`, `icon-cap`, `icon-reserve`, `icon-wait`, `b-flow-arrow` (`atlas-transfer-arrow.png`, flipped at runtime when the counterpart gives), `b-slider-thumb` (`atlas-transfer-thumb.png`) and `b-reserve-hatch` (`atlas-transfer-hatch.png`, tiled).
 - **Plates:** `atlas-transfer-*.png`. The colour variants are `ink` (the executing faction composing), `government`, `26july`, `directorio` and `syndicate` (the giver deciding). Plates are nine-sliced, so hugging buttons keep their corners.
-- **Layout record:** `atlas-transfer.layout.json` records the 16:9 frame's nodes. The native regression `native_transfer_modal_matches_layout` compares the running app with it at 3840×2160 (the frame ×0.625) within 4 px. Plates are compared on all four edges. Parts that hug text (buttons, quick values, the toggle) are compared on their top and bottom, and the amount field on its top, bottom and width, because Bevy's text metrics differ from FigCraft's. The deltas are 1.4–3.1 px.
+- **Layout record:** `atlas-transfer.layout.json` records the 16:9 frame's nodes.
 - **Manifest:** `transfer.sha256` admits the runtime exports at launch. A missing or changed file refuses launch.
 
 Accepted components are reused: the faction emblems (`atlas-victory-icon-*.png`) and Lato.

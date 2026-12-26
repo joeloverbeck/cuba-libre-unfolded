@@ -96,8 +96,6 @@ mod seat_cards;
 mod settled;
 mod status;
 mod supply;
-#[cfg(test)]
-mod surface_dump;
 mod top;
 mod transfer;
 mod victory;

@@ -1,6 +1,6 @@
 {
   "source": "atlas-transfer.figcraft",
-  "note": "FigCraft bounds [x, y, width, height] of the 16:9 frame 'TM-B Two accounts (selected in #68)' (node 3470), relative to the frame: the modal while 26July asks Syndicate for 2. The runtime names each part as here; the native regression native_transfer_modal_matches_layout compares them at 3840x2160 (the frame x 0.625).",
+  "note": "FigCraft bounds [x, y, width, height] of the 16:9 frame 'TM-B Two accounts (selected in #68)' (node 3470), relative to the frame: the modal while 26July asks Syndicate for 2. The runtime names each part as here.",
   "frame": [
     6144,
     3456

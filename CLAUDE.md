@@ -54,23 +54,20 @@ Read `README.md` and `docs/foundation/01-mission-and-scope.md` before project wo
 - Visual work (graphics, layouts, map, pieces, animation, imported assets): read `docs/foundation/04-art-and-assets.md` and `docs/agents/art-tools.md` first.
 - Agent seats, prompts or player communication: `docs/foundation/05-players-and-proclamations.md`. External Claude Code/Codex sessions play seats; there are no built-in bots. Faction proclamations are public written documents.
 - Development playtesting: foundation 3's required socket seat must ship with the first interactive slice. Reuse Arkham/mudsong/shared interaction and screenshot facilities. Perform feasible agent-operated functional and visual checks before asking the owner for a human playtest; faction players and the development seat are distinct capabilities within this game.
-- Driving the development seat, looking up its component or choice ids, or reading native evidence: `docs/agents/seat.md` (search by section, component id, or choice id). Writing or running a native regression: `docs/agents/native-tests.md`; looking one up: `docs/agents/native-catalogue.md`.
+- Driving the development seat, or looking up its component or choice ids: `docs/agents/seat.md` (search by section or id).
+- Tests: test through the library or an integration test. Read `docs/agents/native-tests.md` before adding or running a native test, one that opens the real table: they are only for faults seen in the running game that nothing cheaper can catch.
+- Keep the way of working small (the owner's decision of 2026-12-26). A snag in a session is no reason for a new script, hook, check, rule or issue. Propose one to the owner when it would save more than it costs in every later ticket.
 - Documenting a change: README stays the clean-clone front door, with no per-feature behaviour. Each fact has one home: operating the build in `docs/playing.md`, visuals in the selected design's `art/atlas/` spec, seat ids in `docs/agents/seat.md`, save mechanics in `docs/agents/saves.md`, rule interpretations in `docs/local-rule-policies.md`.
 
 Project-owned executable code is Rust first: use bash only where Rust cannot do the job at least as well, so a tie goes to Rust. GPU code is allowed, and other languages are not (foundation 3). The initial tactical application is an isolated integration candidate; read README for its supported paths, checks, external inputs and recovery. Bind build and launch claims to executed evidence. GitHub Issues and PRs in `joeloverbeck/cuba-libre-unfolded` own active work after founding; local docs are not a ticket queue. All specs and tickets must cite the applicable principles and foundations and preserve their constraints.
 
 The Pictures resource collection is external reference material. Do not commit it, execute its Workshop scripts, or treat its art as current rules authority. Original editable art belongs in `art/`; credentials, saves, imports and temporary probes stay out of Git. Source-only checks do not establish native play, agent competence, or owner acceptance.
 
-### Reading, output and waiting
+### Commands
 
-- Start discovery with matching paths, symbols and line numbers. Read the enclosing function or document section when a decision depends on it. Narrow a truncated read.
-- Constitution rules by identifier: `rule PURP-3 WORK-1` prints them (with revision and ID framing), to read or to quote into a brief. Run it bare, or redirect it to a file and read that: a pipe can cut rules off the end. Install it once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`.
-- Read each required rule in full, including its exceptions. Size batches so that one result shows them whole—at most 2 IDs per read when combining long rules (such as `EVID-3`, `EVID-8`, `INT-1`)—and rerun a clipped read with fewer IDs. For the opening work selection, use three separate reads: `rule PURP-3 WORK-1 WORK-2`, `rule WORK-3 WORK-5 EVID-5`, then `rule OPS-1 OPS-4 AGENT-5`. For the evidence rules, run `rule EVID-3 EVID-4` and `rule EVID-6 REP-2` in separate reads.
+- Constitution rules by identifier: `rule PURP-3 WORK-1` prints them, whole. Print two or three at a time, bare, since a pipe or a long result can cut rules off the end. Install it once per machine with `cargo install --locked --git https://github.com/joeloverbeck/principles-for-repos --rev 63c91dc8b1438f91fa545a5c77065de4561b94fb --bin rule`.
 - Game rules by section: `scripts/rules-text 4.5.2` prints the pinned Living Rules; quote rules from its output.
-- Keep what discovery and status commands print (searches, listings, logs) under 8,000 characters per batch, parallel calls included: filter, select the needed fields, such as a ticket's title and relevant comments, or give each command its share with `| head -c N` (`rule` output goes to a file instead). Outside this cap are only required documents and the function or section a decision depends on. Report each outcome, error and truncation; `head -c` cuts silently and hides a failed command. Keep verbose output under `local/verification/` and return the relevant lines and log path.
-- Wait for a subagent's or background command's completion notification; poll only state nothing will notify about, at the pace it changes.
 - Branching, committing, builds, test runs, Blender jobs or editor work: `docs/agents/parallel-work.md`.
-- Replacing literal or multi-line text in a file: `OLD=… NEW=… scripts/replace FILE COUNT`. It writes nothing unless OLD occurs exactly COUNT times, and prints the counts. Run dependent replacement batches in a new `bash -euo pipefail` so a refused replacement ends the batch.
 
 ## Agent skills
 

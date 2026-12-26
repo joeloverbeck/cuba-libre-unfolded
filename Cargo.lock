@@ -2353,11 +2353,6 @@ name = "cuba-dev"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "proc-macro2",
- "quote",
- "serde_json",
- "syn 2.0.119",
- "tempfile",
  "unfolded-dev-tools",
 ]
 
@@ -2365,18 +2360,13 @@ dependencies = [
 name = "cuba-libre-unfolded"
 version = "0.1.0"
 dependencies = [
- "anstream",
  "anyhow",
  "arboard",
  "bevy",
  "image",
- "proc-macro2",
- "quote",
- "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2",
- "syn 2.0.119",
  "tempfile",
  "unfolded-agent-players",
  "unfolded-assets",

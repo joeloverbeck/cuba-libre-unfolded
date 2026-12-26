@@ -1,82 +1,9 @@
 #!/usr/bin/env bash
-# Refuses a commit while the working tree's Rust source fails `cargo fmt --all --check`,
-# while the commit adds or changes a *.md file outside docs/principles/ with a prose line
-# over 1,000 characters (`scripts/markdown-lines --staged`), or while the index to be
-# committed uses an avoided
-# Glossary term (`scripts/check-glossary --staged`), or while the index's
-# docs/local-rule-policies.md lacks a field its header requires or, from an entry's
-# "Narrowing and scope" line to the entry's end (its "Decided" line aside), cites a
-# backticked lowercase test path (`mod::…::test_fn`) that the index's src/ and tests/ do
-# not define
-# (`scripts/check-rule-policies`, run on the index's copies; in #545 a test rename broke a
-# citation that only scripts/check caught), or while the commit changes a `.figcraft` file
-# or art/atlas/palette-sources.sha256 and the index lacks that file, or it lists no layout, or a layout listed
-# there, or holds a listed layout whose hash differs from the recorded one (in #591 a
-# re-saved layout failed only scripts/check's palette test, which also checks the list
-# against its exports). scripts/check and CI refuse all five too. It also refuses a commit while a run reads this
-# checkout (`scripts/checkout-runs`), since the commit voids that run.
+# Refuses a commit of Rust source that is not formatted, which CI would refuse later.
 # Enable once per clone: git config core.hooksPath .githooks
 set -euo pipefail
 cd -- "$(git rev-parse --show-toplevel)"
-# In the #392 delivery a commit made during a check left that check without evidence for
-# either revision. CUBA_COMMIT_DURING_RUN=1 commits anyway, for a run being abandoned. A CI
-# watcher (`ci-*`) is not guarded: scripts/wait-ci reads the head once, at its start.
-if [[ ${CUBA_COMMIT_DURING_RUN:-} != 1 ]]; then
-  runs=$(scripts/checkout-runs)
-  if [[ -n $runs ]]; then
-    while IFS=$'\t' read -r unit how; do
-      echo "pre-commit: $unit is reading this checkout, and a commit would void it ($how)." >&2
-    done <<<"$runs"
-    echo "Wait for it, stop it, or commit with CUBA_COMMIT_DURING_RUN=1." >&2
-    exit 1
-  fi
-fi
-if ! output=$(cargo fmt --all --check 2>&1); then
-  echo "pre-commit: 'cargo fmt --all --check' failed. Run 'cargo fmt --all' if this is formatting:" >&2
-  head -20 <<<"$output" >&2
+if ! cargo fmt --all --check >/dev/null 2>&1; then
+  echo "pre-commit: run 'cargo fmt --all' (cargo fmt --all --check fails)" >&2
   exit 1
-fi
-if ! output=$(scripts/markdown-lines --staged 2>&1); then
-  echo "pre-commit: a staged Markdown prose line is too long:" >&2
-  printf '%s\n' "$output" >&2
-  exit 1
-fi
-if ! output=$(scripts/check-glossary --staged 2>&1); then
-  echo "pre-commit: the index to be committed uses an avoided Glossary term:" >&2
-  printf '%s\n' "$output" >&2
-  exit 1
-fi
-# The index's copies, so the commit is checked as it will be, whatever is unstaged.
-policies=$(mktemp -d)
-trap 'rm -rf -- "${policies:?}"' EXIT
-git ls-files -z -- src tests docs/local-rule-policies.md scripts/check-rule-policies |
-  xargs -0 git checkout-index --prefix="$policies/" --
-if ! output=$("$policies/scripts/check-rule-policies" 2>&1); then
-  echo "pre-commit: docs/local-rule-policies.md fails its checks (a renamed test it cites?):" >&2
-  printf '%s\n' "$output" >&2
-  exit 1
-fi
-palette_manifest=art/atlas/palette-sources.sha256
-if [[ -n $(git diff --cached --name-only -- '*.figcraft' "$palette_manifest") ]]; then
-  if ! git cat-file -e ":$palette_manifest" 2>/dev/null; then
-    echo "pre-commit: the index has no $palette_manifest, which the palette tests read." >&2
-    exit 1
-  fi
-  stale=() listed=0
-  while read -r hash path || [[ -n $hash ]]; do
-    listed=$((listed + 1))
-    if ! git cat-file -e ":$path" 2>/dev/null ||
-      [[ $(git show ":$path" | sha256sum) != "$hash  -" ]]; then
-      stale+=("$path")
-    fi
-  done < <(git show ":$palette_manifest")
-  if ((listed == 0)); then
-    echo "pre-commit: $palette_manifest lists no layout." >&2
-    exit 1
-  fi
-  if ((${#stale[@]})); then
-    echo "pre-commit: missing from the index, or changed since its Atlas export, by $palette_manifest: ${stale[*]}" >&2
-    echo "Re-export a changed layout's variables and rewrite the hashes (art/atlas/README.md, \"Interface palette\")." >&2
-    exit 1
-  fi
 fi

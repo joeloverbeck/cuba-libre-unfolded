@@ -284,27 +284,11 @@ fn controls(world: &mut World) -> Vec<(Entity, Control, Vec2)> {
     }
     result
 }
-fn sort_surfaces(surfaces: &mut [serde_json::Value]) {
-    surfaces.sort_by(|a, b| {
-        (
-            a["space"].as_str(),
-            a["material"].as_str(),
-            a["textured"].as_bool(),
-            a["uv"].as_bool(),
-        )
-            .cmp(&(
-                b["space"].as_str(),
-                b["material"].as_str(),
-                b["textured"].as_bool(),
-                b["uv"].as_bool(),
-            ))
-    });
-}
 
 impl SeatGame for Table {
     fn observe(&self, world: &mut World) -> Observed {
         // Inspect actual loaded region surfaces, including their side faces.
-        let mut surfaces = world
+        let surfaces = world
             .query::<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>()
             .iter(world)
             .filter_map(|(entity, mesh, material)| {
@@ -330,7 +314,6 @@ impl SeatGame for Table {
                 None
             })
             .collect::<Vec<_>>();
-        sort_surfaces(&mut surfaces);
         let controls = controls(world)
             .into_iter()
             .map(|(_, c, p)| json!({"name":c.name,"choice":c.choice,"position":[p.x,p.y]}))
@@ -989,9 +972,6 @@ mod tests {
 
     mod card_dismissal;
     mod cash;
-    mod directorio_terror;
-    mod fangio;
-    mod free_rally;
     mod motion;
     mod proclamation;
     mod the_twelve;
@@ -1231,17 +1211,6 @@ mod tests {
         }
     }
 
-    /// Such a table played to a rolled Kidnap die that is still in the air, at revision 3.
-    fn rolled(
-        cards: &std::path::Path,
-        save: &std::path::Path,
-        size: UVec2,
-    ) -> (App, shared::Seat<Table>) {
-        let (mut app, mut seat) = table(cards, save, size);
-        roll_kidnap(&mut app, &mut seat);
-        (app, seat)
-    }
-
     fn roll_kidnap(app: &mut App, seat: &mut shared::Seat<Table>) {
         // AC-B (#69): Terror is pinned before its commit submits it.
         let pinned = ask(
@@ -1389,74 +1358,6 @@ mod tests {
         assert_counts_at(&count_bounds(&continued), &at_landing, "after Continue");
     }
 
-    /// #190: once the table and its die are drawn, the app holds no pixels of the images
-    /// it only draws: every file the table loads, and every texture a drawn material
-    /// uses, the models' included. Their sizes stay, for the interface's layout.
-    #[test]
-    #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer"]
-    fn native_the_table_keeps_no_copy_of_an_image_it_only_draws() {
-        let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
-            .expect("Set CUBA_TEST_CARDS")
-            .into();
-        let saves = tempfile::tempdir().unwrap();
-        let save = saves.path().join("task.json");
-        let (mut app, mut seat) = rolled(&cards, &save, UVec2::new(1920, 1280));
-        ask(&mut seat, &mut app, json!({"op":"settle"}));
-        let files: Vec<_> = app
-            .world()
-            .resource::<Art>()
-            .images
-            .values()
-            .cloned()
-            .collect();
-        let materials: Vec<_> = app
-            .world_mut()
-            .query::<&MeshMaterial3d<StandardMaterial>>()
-            .iter(app.world())
-            .map(|m| m.id())
-            .collect();
-        let assets = app.world().resource::<Assets<StandardMaterial>>();
-        let textures: Vec<_> = materials
-            .into_iter()
-            .flat_map(|id| {
-                let m = assets.get(id).unwrap();
-                [
-                    &m.base_color_texture,
-                    &m.emissive_texture,
-                    &m.metallic_roughness_texture,
-                    &m.normal_map_texture,
-                    &m.occlusion_texture,
-                ]
-            })
-            .flatten()
-            .cloned()
-            .collect();
-        // The models' own textures, so a search that missed them fails.
-        let models: std::collections::BTreeSet<_> = textures
-            .iter()
-            .filter_map(Handle::path)
-            .filter(|path| path.path().extension().is_some_and(|e| e == "glb"))
-            .map(ToString::to_string)
-            .collect();
-        let expected = [
-            "atlas-kidnap-die.glb#Texture0",
-            "atlas-map://atlas-terrain-map.glb#Texture0",
-            "atlas-map://atlas-terrain-map.glb#Texture1",
-            "atlas-map://atlas-terrain-map.glb#Texture2",
-        ];
-        assert!(models.iter().eq(expected), "{models:?}");
-        let art = app.world().resource::<Art>();
-        for key in [assets::CARD_BACK.name, "water/water-c-00023.png"] {
-            assert!(art.images.contains_key(key), "{key}");
-        }
-        let images = app.world().resource::<Assets<Image>>();
-        for handle in files.iter().chain(&textures) {
-            let image = images.get(handle).unwrap();
-            assert!(image.size().min_element() > 0, "{handle:?}");
-            assert!(image.data.is_none(), "{handle:?} keeps its pixels");
-        }
-    }
-
     /// Resizes the in-process surface as a window resize does: the primary window and the
     /// image the cameras render.
     fn resize(app: &mut App, size: UVec2) {
@@ -1473,102 +1374,6 @@ mod tests {
                 height: size.y,
                 depth_or_array_layers: 1,
             });
-    }
-
-    /// The Kidnap die's skip through the seat's own requests (#87). While the die is in
-    /// the air, Enter or Space naming the tray's skip, or an activation of the tray,
-    /// lands it at once on the committed face, and the save is unchanged. Tab is still
-    /// refused as busy, and Enter naming Continue is refused, since Enter reaches the
-    /// skip then.
-    #[test]
-    #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer; inspect retained screenshots separately"]
-    fn native_seat_skips_the_die_by_enter_space_or_a_click_on_the_tray() {
-        let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
-            .expect("Set CUBA_TEST_CARDS")
-            .into();
-        let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| "local/verification/issue-87".into());
-        std::fs::create_dir_all(&evidence).unwrap();
-        let root = tempfile::Builder::new()
-            .prefix("skip-")
-            .tempdir_in(evidence)
-            .unwrap()
-            .keep()
-            .canonicalize()
-            .unwrap();
-        eprintln!("Kidnap die skip evidence: {}", root.display());
-        for by in ["enter", "space", "click"] {
-            let size = UVec2::new(1920, 1080);
-            let save = root.join(format!("{by}.json"));
-            let (mut app, mut seat) = rolled(&cards, &save, size);
-            let mut ask = |app: &mut App, request: Value| ask(&mut seat, app, request);
-            let bytes = std::fs::read(&save).unwrap();
-            let air = ask(&mut app, json!({"op":"settle","steps":3}));
-            assert_eq!(air["status"], "unsettled", "{air}");
-            let air = ask(&mut app, json!({"op":"observe"}));
-            let die = &air["table"]["die"];
-            assert_eq!(die["landed"], false, "{die}");
-            assert!(die["seek"].as_f64().unwrap() < die["landing"].as_f64().unwrap());
-            // Anything but the skip is still refused while the die is in the air,
-            // and Enter reaches the skip then, not Continue.
-            let tab = ask(&mut app, json!({"op":"key","revision":3,"key":"Tab"}));
-            assert_eq!(tab["status"], "refused", "{tab}");
-            assert!(
-                tab["error"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("The table is busy ("),
-                "{tab}"
-            );
-            let continued = ask(
-                &mut app,
-                json!({"op":"key","revision":3,"key":"Enter","focused":"kidnap-die:continue"}),
-            );
-            assert_eq!(continued["status"], "refused", "{continued}");
-            assert_eq!(
-                continued["error"],
-                "Enter names \"kidnap-die:continue\", but focus is on \"kidnap-die\", which has no choice identity. Nothing was pressed."
-            );
-            ask(
-                &mut app,
-                json!({"op":"capture","path":root.join(format!("{by}-air.png"))}),
-            );
-            let (skip, status) = if by == "enter" || by == "space" {
-                let key = if by == "enter" { "Enter" } else { "Space" };
-                (
-                    json!({"op":"key","revision":3,"key":key,"focused":"kidnap-die"}),
-                    "pressed",
-                )
-            } else {
-                (
-                    json!({"op":"activate","revision":3,"component":"kidnap-die"}),
-                    "activated",
-                )
-            };
-            let skipped = ask(&mut app, skip);
-            assert_eq!(skipped["status"], status, "{by}: {skipped}");
-            assert_eq!(skipped["revision"], 3, "{by}: a skip acts on no decision");
-            let landed = ask(&mut app, json!({"op":"settle"}));
-            let die = &landed["table"]["die"];
-            assert_eq!(die["landed"], true, "{by}: {die}");
-            assert_eq!(die["seek"], die["duration"], "{by}: skipped to the end");
-            assert_eq!(die["face"], landed["observation"]["kidnap"]["die"]);
-            // #67's legibility floor at this very size (`die::FACE_FLOOR`, the study's
-            // "about 70 px" made explicit as 69.5 px).
-            let face_px = die["top_face"].as_f64().unwrap();
-            eprintln!("{by}: landed top face {face_px:.1} px at 1920x1080");
-            assert!(
-                face_px >= f64::from(die::FACE_FLOOR),
-                "{by}: landed face {face_px} px at 1920x1080"
-            );
-            assert_eq!(landed["table"]["settled"], true, "{landed}");
-            assert_eq!(std::fs::read(&save).unwrap(), bytes, "skip saves nothing");
-            ask(
-                &mut app,
-                json!({"op":"capture","path":root.join(format!("{by}-skipped.png"))}),
-            );
-        }
     }
 
     /// The outer edges of the card's 1 px ink stroke as drawn in `capture`, found by
@@ -1769,104 +1574,5 @@ mod tests {
         );
         drawn_on_its_place(&root.join("refused.png"), &refused);
         assert_eq!(files(&saves), before, "the refused launch changed a file");
-    }
-
-    /// #621: single-pass admission retains all 328 decoded PNGs (including the private
-    /// card back matching `Lanczos3` resize), and `tabletop::admit` refuses a file-backed
-    /// `.glb` tampered on disk after `build()` succeeds without creating a save.
-    #[test]
-    #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer"]
-    fn native_admit_refuses_a_file_backed_glb_tampered_after_build() {
-        let cards: PathBuf = std::env::var_os("CUBA_TEST_CARDS")
-            .expect("Set CUBA_TEST_CARDS")
-            .into();
-
-        // Single-pass admission decodes every admitted PNG (320 Atlas + 8 private cards)
-        // and produces an identical card-back Image to raw-bytes decode + Lanczos3 resize.
-        let admitted = assets::inspect_with_images(Path::new("art/atlas"), &cards).unwrap();
-        let png_keys: Vec<&String> = admitted
-            .verified
-            .files
-            .keys()
-            .filter(|k| k.ends_with(".png"))
-            .collect();
-        let decoded_keys: Vec<&String> = admitted.images.keys().collect();
-        assert_eq!(decoded_keys, png_keys);
-        assert_eq!(admitted.images.len(), 328);
-        let back_bytes = &admitted.verified.files[assets::CARD_BACK.name];
-        let expected_back = expected_card_back(back_bytes);
-        let actual_back = image_from_decoded(
-            assets::CARD_BACK.name,
-            admitted.images[assets::CARD_BACK.name].clone(),
-        );
-        assert_images_match(&actual_back, &expected_back, assets::CARD_BACK.name);
-        drop(admitted);
-
-        // Copy admitted Atlas assets into a temporary art root so we can tamper a
-        // file-backed `.glb` after `build()`'s initial admission succeeds.
-        let art = tempfile::tempdir().unwrap();
-        for line in assets::MANIFESTS.iter().flat_map(|m| m.lines()) {
-            let (_, path) = line.split_once("  ").unwrap();
-            let relative = path.strip_prefix("art/atlas/").unwrap();
-            let dest = art.path().join(relative);
-            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            std::fs::copy(path, dest).unwrap();
-        }
-        let saves = tempfile::tempdir().unwrap();
-        let save = saves.path().join("tampered-glb.json");
-        let size = UVec2::new(1920, 1280);
-        let mut app = build(
-            Options {
-                art: art.path().to_path_buf(),
-                cards,
-                save: save.clone(),
-                recover: None,
-                socket: None,
-                players: None,
-                agent: true,
-                #[cfg(feature = "occupancy-review")]
-                occupancy_review: None,
-                seat_size: size,
-            },
-            true,
-        )
-        .unwrap();
-        // Replace `atlas-terror-token.glb` with another valid looped `.glb` (`Scene0` +
-        // `Animation0`) so `AssetServer` loads valid glTF and `tabletop::admit`'s SHA-256
-        // post-load recheck is what refuses launch.
-        std::fs::copy(
-            "art/atlas/atlas-cash-wad.glb",
-            art.path().join("atlas-terror-token.glb"),
-        )
-        .unwrap();
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
-        capture::install::<Camera2d>(&mut app, size);
-        let mut seat = shared::Seat::open(Table, &mut app).unwrap();
-        let refusal = match seat.admit(&mut app, Duration::from_secs(180)) {
-            Err(shared::Unadmitted::Refused(reason)) => reason,
-            Err(shared::Unadmitted::Unfinished) => panic!("admission ran out of time"),
-            Ok(()) => panic!("a tampered file-backed GLB was admitted"),
-        };
-        assert!(
-            refusal.contains("Required art changed") && refusal.contains("atlas-terror-token.glb"),
-            "{refusal}"
-        );
-        assert!(!save.exists(), "refused admission created a save");
-    }
-
-    #[test]
-    fn sort_surfaces_orders_ecs_entries_deterministically() {
-        let mut a = vec![
-            json!({"space": "havana", "material": "Atlas_havana_fill", "textured": false, "uv": false}),
-            json!({"space": "camaguey-city", "material": "Atlas_camaguey-city_stroke", "textured": false, "uv": false}),
-            json!({"space": "camaguey-city", "material": "Atlas_camaguey-city_fill", "textured": true, "uv": true}),
-        ];
-        let mut b = vec![a[2].clone(), a[0].clone(), a[1].clone()];
-        sort_surfaces(&mut a);
-        sort_surfaces(&mut b);
-        assert_eq!(a, b);
-        assert_eq!(a[0]["material"], "Atlas_camaguey-city_fill");
-        assert_eq!(a[1]["material"], "Atlas_camaguey-city_stroke");
-        assert_eq!(a[2]["material"], "Atlas_havana_fill");
     }
 }

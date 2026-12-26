@@ -25,40 +25,12 @@ Describe **what** the system should do, not **how** to implement it. The agent w
 - **Good:** "When a user runs `/triage` with no arguments, they should see a summary of issues needing attention"
 - **Bad:** "Add a switch statement in the main handler function"
 
-When a behaviour follows a precedent ("as Transport's selection does"), read the precedent's choice rows in [seat.md](../../../docs/agents/seat.md) first and describe what it does. #555's brief had the origin's popover list the Guerrillas "as Transport's origin-then-destination selection does"; Transport chooses what moves in the destination's popover, and review had to settle which half held.
-
 ### Complete acceptance criteria
 
 The agent needs to know when it's done. Every agent brief must have concrete, testable acceptance criteria. Each criterion should be independently verifiable.
 
 - **Good:** "Running `gh issue list --label needs-triage` returns issues that have been through initial classification"
 - **Bad:** "Triage should work correctly"
-
-A criterion to correct named documents or comments gives the search term that found them, for the implementer to rerun over the repository. For a phrase of several words, give `scripts/find-words 'Operation with Special Activity'`, which also matches it over a line break and comment markers (in #591 a single-line `git grep` missed a doc comment that split the phrase). Where a document already gives the search for that kind of change, as [special-activities.md](../../../docs/agents/special-activities.md#reusing-an-existing-one) does for a second Special Activity, link to it in place of a search of your own: #558's brief wrote two narrower ones, and texts that named only Profit reached review.
-
-A criterion to document a behaviour names its one home, from `CLAUDE.md`'s "Documenting a change" or the agent document that owns the area; any other place points there. #670's brief asked for the waiter's output in its header comment and in `parallel-work.md`, and review flagged the copy.
-
-A criterion that nothing of a kind remains across the repository ("no doc calls X Y") names the kinds of document it covers and any it excludes. For deduplication, state the search for the underlying operation as well as the named helpers, the inline or gated copies it found, and the intentional distinct paths. Dated records, such as finished design rounds and research notes, are history: a correction annotates them rather than rewriting them.
-
-Over code, such a criterion searches the path's last key (`["parts"]`, beside `["transfer"]["parts"]`) and gives each hit's disposition, since a full-path search misses reads through a binding or a closure. When the brief corrects a count or scope that the issue's title states, retitle the issue too: commit subjects copy it.
-
-Make a preferred design an acceptance criterion, or name it the implementer's choice beside its minimum, so review judges the choice made rather than the preference.
-
-An exception to a general rule names only the property that departs. #567's brief listed holder rows as "`NotYet` with no remedies" while promising that no builder drops a remedy; "no remedies" described that day's row, and both reviewers flagged the clash.
-
-A figure, quotation or attribution the brief carries names where it was read: a log line, a command's output, or the file that defines it. One with no such source stays out. #671's brief repeated the issue body's unverified "2.1 GB", named an OOM kill as a cause that rustc's warning does not name, and credited **Private target** with paths that `scripts/heavy` chooses.
-
-Prefer stating the observable condition over prescribing a test mechanism. When a criterion names a test mechanism, state the purpose it serves and check the mechanism against the repository's hooks and shared execution guards or locks (such as `heavy-cargo.sh`, `checkout-in-use*`, and `local/heavy.lock`) before publishing the brief. Because the stated purpose governs, if an unforeseen constraint blocks the named mechanism, the implementer may substitute an equivalent mechanism that satisfies that purpose and disclose the substitution and what it does and does not prove in the PR, stopping only when no equivalent mechanism can satisfy the purpose. In #657, the brief required "a cargo build in another checkout" during shard 2; `heavy-cargo.sh` refuses bare `cargo` builds and `local/heavy.lock` serializes `scripts/heavy`, so the implementer substituted a FIFO-held `rustc -` and disclosed its limits in PR #669.
-
-A premise that nothing of a kind exists ("no Casino choice carries a remedy") names the search that found none and its scope. #567's premise rested on a list of the code that attaches remedies, read as if it covered every removal and Casino choice; integration tests assert a remedy on Assault's `remove` entry and on `construct:havana:open`.
-
-A criterion that refuses a kind of input names how many items of that kind a real input holds. #571's brief made "a directory with no responses" exit 2; each of #567's two complete native runs held 14 such directories among 207, capture-only tests, so the tool would have refused both.
-
-A criterion that the native suite's output stays the same names its evidence: "no seat table change in the native suite" for recorded values, and a region pixel comparison where pixels matter ([native-timing.md](../../../docs/agents/native-timing.md#comparing-complete-runs)).
-
-When a brief specifies concrete played map routes or opening positions, verify space adjacency against `src/game/march.rs` and opening piece placement against `Game::opening()` before finalizing the brief. In #553, a brief proposed a played card-17 Sweep route `"Las Villas → Camagüey City"`, which is illegal under R 1.3 because `camaguey-city` borders only `camaguey-province`.
-
-A brief that makes a Special Activity playable, or gives one to another faction or Operation, cites [special-activities.md](../../../docs/agents/special-activities.md): its numbered steps are the touchpoints #553 and #554 found one failing test family at a time.
 
 ### Explicit scope boundaries
 

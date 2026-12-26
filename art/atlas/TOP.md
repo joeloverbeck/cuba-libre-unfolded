@@ -28,7 +28,7 @@ The selection studies remain in [`../proposals/issue-46/`](../proposals/issue-46
 - **Layout source:** `atlas-top-display.figcraft`. It defines the `Atlas` colour variables (checked against the runtime as [README.md, "Interface palette"](README.md#interface-palette) describes) and the `HUD/*` text styles, and has two frames:
   - **16:9 frame (6144×3456):** the existing areas are locked context rectangles; the new parts are placed exports, each named as the runtime names it. Its full-size export is `atlas-top-display-layout.png`.
   - **`hover tag` frame:** the tag geometry the runtime implements: width 468, title, rule, rows from 76 in steps of 28, a value column at 230, notes after a 12 px gap at 23 px per line, and the placement rule. Its export is `atlas-top-display-tag.png`.
-- **Layout record:** `atlas-top-display.layout.json` records each part's FigCraft `absoluteBounds`. The native regression compares the running app with it: images on all four edges, text on left, top and right.
+- **Layout record:** `atlas-top-display.layout.json` records each part's FigCraft `absoluteBounds`.
 - **Manifest:** `top.sha256` admits the exports at launch. A missing or changed file refuses launch, like every other manifest.
 
 | Export | Artboard | PNG | Reference rect (anchor) |
@@ -72,7 +72,7 @@ The area is 964.69, 30.38, 291×108, at the outside-influence area's top and hei
 
 **Seat:** the development seat names the area `area:marker-supply` and reports the graphic as `table.marker_supply` ([seat reference](../../docs/agents/seat.md#what-the-table-reports)).
 
-**What this establishes:** placement and count evidence from the native regression `native_marker_supply_matches_layout_and_follows_each_terror` and the main view's regressions in other windows. It is not owner play acceptance: the owner judges its legibility on the display in #166's review.
+**What this establishes:** the supply's places and counts, as unit tests check them. It is not owner play acceptance: the owner judges its legibility on the display in #166's review.
 
 ### Its tag
 
@@ -88,7 +88,6 @@ The marker supply opens the accepted top-display tag, as the Available Forces le
   They state nothing the rules leave open: nothing about Terror's other effects with no marker left, and nothing about whether the cap binds Reprisal or Government Earnings.
 - **Place:** just below the marker supply's area, at the tags' 8-pixel gap, which is the line the Aid and US Alliance tags open on. It is centred under the graphic, but its right edge keeps the same gap left of the standings area. So it covers neither the US Alliance track nor the standings, and stays inside the window, at 3:2, 16:9 and 21:9 (unit test `the_tag_opens_below_the_graphic_clear_of_the_track_and_the_standings`). At 3:2, where the standings stand closest to the track, its left 40 reference pixels lie over the Sequence of Play track's right edge while it is open, as the Aid and US Alliance tags cover that track. At 16:9 it clears the track, and at 21:9 it is centred.
 - **Seat:** the development seat names the target `marker-supply` and reports the open tag as `table.top` ([seat reference](../../docs/agents/seat.md#what-the-table-reports)).
-- **What this establishes:** the native regression `native_marker_supply_tag_opens_on_hover_and_focus_and_follows_a_terror` opens it by hover and by Tab, reads its rows before and after a Terror, and checks its place in all three windows. It is not owner play acceptance.
 
 ## Drawing notes
 
@@ -111,4 +110,4 @@ The marker supply opens the accepted top-display tag, as the Available Forces le
 - **Always shown:** the card reader, whose frame once hid the top display, was removed in #139. The top display stays shown while a [card tag](CARD-TAG.md) is open.
 - **Title export:** `atlas-layout-title.png` was retired from `layout.sha256`, which `main-view.sha256` has since replaced ([MAIN-VIEW.md](MAIN-VIEW.md)).
 - **Native placement evidence:** at 3840×2160, the owner's display. The owner accepted the top display's legibility on that display in #46; [the seat reference](../../docs/agents/seat.md#the-owners-display) says how to judge it from a capture.
-- **What this establishes:** component and placement evidence, plus the native regression `native_top_display_matches_layout_and_follows_the_economy`. It is not owner play acceptance.
+- **What this establishes:** component and placement evidence. It is not owner play acceptance.
