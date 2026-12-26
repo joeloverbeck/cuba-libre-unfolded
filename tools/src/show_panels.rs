@@ -26,10 +26,9 @@ use unfolded_dev_tools::process::{Completion, OwnedChild, install_interrupt_hand
 pub const USAGE_LINE: &str =
     "cuba-dev show-panels [--seat-size WIDTHxHEIGHT] PROGRAMS LIST EVIDENCE";
 
-/// How many tables run at once, as many as the native suite's.
+/// How many tables run at once.
 const TABLES: usize = 4;
-/// How long a replay may take, and a table from its start to its end. The seat's own client
-/// waits as long for one reply.
+/// How long a replay may take, and a table from its start to its end.
 const LIMIT: Duration = Duration::from_secs(180);
 /// What a name in a folder holds at most, in bytes.
 const NAME_LIMIT: usize = 255;
@@ -444,7 +443,8 @@ fn execute(args: &[String], limit: Duration, out: &mut impl Write) -> Result<u8>
             .with_context(|| format!("finding {}", path.display()))?;
         anyhow::Ok((utf8(&path)?, build(&path)?))
     };
-    let (game, tools) = (program("cuba-libre")?, program("cuba-tools")?);
+    let (game, game_build) = program("cuba-libre")?;
+    let (tools, tools_build) = program("cuba-tools")?;
     let text = fs::read_to_string(list).with_context(|| format!("reading {list}"))?;
     let positions = positions(&text).with_context(|| format!("reading {list}"))?;
 
@@ -462,12 +462,12 @@ fn execute(args: &[String], limit: Duration, out: &mut impl Write) -> Result<u8>
         let folder = evidence.join(&position.name);
         fs::create_dir(&folder).with_context(|| format!("creating {}", folder.display()))?;
     }
-    writeln!(out, "game: {}\ntools: {}", game.1, tools.1)?;
+    writeln!(out, "game: {game_build}\ntools: {tools_build}")?;
     writeln!(out, "evidence: {}", evidence.display())?;
 
     let setup = Setup {
-        game: &game.0,
-        tools: &tools.0,
+        game: &game,
+        tools: &tools,
         evidence: &evidence,
         size,
         limit,

@@ -60,6 +60,7 @@ Once the launcher reports `ready`, connect to the seat.
 To see what the table shows in positions that you name, give them to `cuba-dev show-panels` rather than write a script (#778). It opens each one, prints the words of its whole panel, and names each position that it could not show as you asked. Run it from the root of the checkout whose art the game should draw.
 
 ```sh
+mkdir -p local/verification &&
 run=$(mktemp -d local/verification/panels.XXXXXX) &&
 scripts/heavy scripts/package-review-binaries "$run/bin" >"$run/build.log" 2>&1 &&
 cat >"$run/positions.jsonl" <<'EOF' &&
@@ -77,11 +78,11 @@ scripts/heavy cargo run --locked --quiet -p cuba-dev -- \
   - `seed` and `decisions` are what `cuba-tools replay-save` takes. A choice that you want submitted goes here.
   - `hand_over`, if given, is a faction to hand to an agent who never answers: `government`, `26july`, `directorio` or `syndicate`.
   - `presses`, if given, are [components](#components) to activate after that, in order. A press that submits a choice makes the position fail.
-- **What it prints.** The drawn parts of the panel with their words, from the top, and in one line the parts without words, such as boxes and the BRIEFING ribbon, which is a picture. `⏎` stands for a line break that the table draws. Then come the parts of an open briefing tag, and an open popover as its card describes it. The transfer modal, the hover tags and the rest of the table are only in the evidence.
+- **What it prints.** The drawn parts of the panel with their words, from the top, and in one line the parts without words, such as boxes and the BRIEFING ribbon, which is a picture. A die on the panel counts as part of it. `⏎` stands for a line break that the table draws. Then come the parts of an open briefing tag, with a tab's label in lower case, and an open popover. The popover's lines are the fields of its card in the reply, so they hold values that the table does not draw, such as `selectable`. When a press opens neither, neither is printed, and the position still counts as shown. The transfer modal, the hover tags and the rest of the table are only in the evidence.
 - **What a popover lacks.** The reply holds no words for some captions of a popover. Paid Rally's has several, such as "No legal exchange here." Read these in the capture.
-- **The evidence.** Each position's folder holds `save.json`, the settled `reply.json` and the capture `table.png`, beside the requests, the replies and both programs' messages. A capture can show the private cards, so keep the folder under `local/`.
+- **The evidence.** The folder of a position that was shown holds `save.json`, the settled `reply.json` and the capture `table.png`, beside the requests, the replies and both programs' messages. One that failed holds what was written until then. A capture can show the private cards, so keep the folder under `local/`.
 - **Failures.** The last lines give how many positions were asked for and shown, then each one that failed with its reason. The others still run. The command exits 0 when all were shown, 1 when one was not, 2 when it refuses the list or an argument before it opens a table, and 130 when interrupted.
-- **The tables.** At most four run at once, each for at most 180 seconds. They have no seat socket, and each has a player socket of its own beside its evidence, which the owner's game does not use. An evidence path too long for a socket stops none of them. They end with the command, also when it is killed.
+- **The tables.** At most four run at once, each for at most 180 seconds. They share the graphics card with other sessions, so look first whether a native run holds it ([Taking turns on the graphics card](native-runs.md#taking-turns-on-the-graphics-card)). A table that finds the card full ends with a rendering error, and its `table.log` says `Out of Memory`. They have no seat socket, and each has a player socket of its own beside its evidence, which the owner's game does not use. An evidence path too long for a socket stops none of them. They end with the command, also when it is killed.
 
 It shows what the table draws in these positions and judges none of it. `scripts/seat-steps` ([Native owner handoff](#native-owner-handoff)) is for a route that submits choices at the table.
 

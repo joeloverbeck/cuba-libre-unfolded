@@ -71,8 +71,8 @@ fn part(name: &str, text: Option<&str>, [left, top]: [f64; 2]) -> Value {
     json!({"part": name, "text": text, "bounds": [left, top, left + 10., top + 10.]})
 }
 
-/// The stand-in's table. Its parts, their words and places come from the real table's replies
-/// for #775's first position, for the popover of Santiago and for Finish Assault's briefing.
+/// The stand-in's table. Its replies have the shape and the part names of the real table's
+/// (#778). The words and places are examples, many of them cut short or made up.
 struct StandIn {
     decisions: Vec<String>,
     socket: String,
@@ -118,7 +118,7 @@ impl StandIn {
                     ],
                     "card": {
                         "kind": "space", "space": "santiago", "piece": null, "revision": 3,
-                        "cancel": false, "stepper": null,
+                        "cancel": true, "stepper": null,
                         "title": "Santiago de Cuba", "subtitle": "City", "footer": "Choose a row.",
                         "rows": [{
                             "button": "Pay 2 · Assault", "choice": "3:assault:santiago:none",
@@ -143,6 +143,9 @@ impl StandIn {
                     ),
                     part("briefing-title", Some("Finish Assault"), [2169., 505.]),
                     part("briefing-pin", None, [2868., 465.]),
+                    part("briefing-tab:kidnap", None, [2169., 470.]),
+                    part("briefing-chips:IN THIS TASK", None, [2169., 640.]),
+                    part("briefing-chip:Resolve one space", None, [2170., 640.]),
                 ];
             }
             "popover:commit" => self.revision += 1,
@@ -198,8 +201,16 @@ impl StandIn {
             seats.push(part("seat-strip-title", Some(&title), [3085., 1438.]));
             seats.push(part("seat-strip-mark", None, [2993., 1447.]));
         }
+        let die = if self.decisions.iter().any(|d| d == "kidnap:roll") {
+            json!({"face": 3, "text": [
+                part("kidnap-result title", Some("26July rolls 3"), [2975., 1350.]),
+                part("panel title", Some("26July · Kidnap"), [2975., 509.]),
+            ]})
+        } else {
+            Value::Null
+        };
         json!({
-            "choice_parts": choice_parts, "seat_cards": {"parts": seats},
+            "choice_parts": choice_parts, "seat_cards": {"parts": seats}, "die": die,
             "popover": self.popover, "notice": self.notice,
         })
     }
@@ -479,7 +490,24 @@ fn each_position_prints_its_whole_panel_from_the_top_and_keeps_its_evidence() {
     );
     for name in ["as-26", "the opening"] {
         let file = |file| evidence.join(name).join(file);
-        assert!(file("save.json").is_file());
+        let mut files: Vec<_> = fs::read_dir(evidence.join(name))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                "replay.json",
+                "replay.log",
+                "replies.jsonl",
+                "reply.json",
+                "requests.jsonl",
+                "save.json",
+                "table.log",
+                "table.png"
+            ]
+        );
         assert_eq!(fs::read(file("table.png")).unwrap(), png([1920, 1080]));
         let reply: Value = serde_json::from_slice(&fs::read(file("reply.json")).unwrap()).unwrap();
         assert_eq!(reply["status"], "settled");
@@ -520,24 +548,75 @@ panel:
   seat-strip-title               syndicate: Awaiting an agent
   (no words: choice-heading-emblem, seat-strip-mark, choice-commit)
 briefing tag:
-  briefing-title         Finish Assault
-  briefing-value:OPTION  Pay for a ⏎ space.
-  (no words: briefing-pin)
+  briefing-tab:kidnap              kidnap
+  briefing-title                   Finish Assault
+  briefing-value:OPTION            Pay for a ⏎ space.
+  briefing-chip:Resolve one space  Resolve one space
+  (no words: briefing-pin, briefing-chips:IN THIS TASK)
 popover of santiago (space):
   title                            Santiago de Cuba
   subtitle                         City
   rows[0].head                     Removes nothing
   rows[0].kind                     Assault
   rows[0].mark                     selectable
+  rows[0].chosen                   true
   rows[0].lines[0]                 on-commit-result · Government Resources 6 → 4
   rows[0].lines[1]                 rule-note · No pieces affected.
   rows[0].remedies                 Transfer Resources · Withdraw
   rows[0].button                   Pay 2 · Assault
   rally.preview.control            Control stays.
   rally.preview.resources          6 · 4
+  cancel                           true
   footer                           Choose a row.
   popover-results-label:on-commit  ON COMMIT
   (a caption that the reply lacks stands in table.png alone)
+
+1 position asked for, 1 shown
+"
+    );
+    let requests = fs::read_to_string(fixture.path("evidence/all/requests.jsonl")).unwrap();
+    let requests: Vec<Value> = requests
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let asked: Vec<&str> = requests
+        .iter()
+        .map(|request| {
+            let component = request["component"].as_str();
+            component.unwrap_or(request["op"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "seat:syndicate:hand-over",
+            "settle",
+            "option:end-assault",
+            "settle",
+            "space:santiago",
+            "settle",
+            "capture",
+            "quit"
+        ]
+    );
+}
+
+#[test]
+fn a_die_on_the_panel_prints_its_words_in_their_place() {
+    let fixture = Fixture::new();
+    let (status, out) = fixture.show(&[position("rolled", &["kidnap:roll"])]);
+    assert_eq!(status, 0, "{out}");
+    let (_, shown) = out.split_once("panel:\n").expect("the panel");
+    assert_eq!(
+        shown,
+        "  \
+  panel title                    26July · Kidnap
+  choice-heading                 Government · Assault
+  pill:withdraw-request          FREE
+  option:withdraw-request-label  Withdraw request
+  section:event                  EVENT · CARD 17, ALBERTO BAYO
+  kidnap-result title            26July rolls 3
+  (no words: choice-heading-emblem, choice-commit)
 
 1 position asked for, 1 shown
 "
