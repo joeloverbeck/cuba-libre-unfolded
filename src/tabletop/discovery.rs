@@ -2525,18 +2525,18 @@ fn a_waiting_request_leaves_the_executing_faction_s_role_and_balance() {
         )
     };
     type Decisions = &'static [&'static str];
-    let march = |effect: Decisions, balance| {
+    let march = |after: Decisions, balance| {
         let line = first("1st Eligible", M26, balance);
-        (M26, &[][..], "march", effect, line)
+        (M26, &[][..], "march", after, line)
     };
-    let limited = |operation, effect: Decisions| {
+    let limited = |operation, after: Decisions| {
         let line = first("2nd Eligible", Government, 6);
-        (Government, &AMBUSH[..], operation, effect, line)
+        (Government, &AMBUSH[..], operation, after, line)
     };
-    let construct = |effect: Decisions, balance| {
+    let construct = |after: Decisions, balance| {
         let line = first("2nd Eligible", Syndicate, balance);
         let operation = "syndicate:limited-operation";
-        (Syndicate, &TRANSPORT[..], operation, effect, line)
+        (Syndicate, &TRANSPORT[..], operation, after, line)
     };
     // Who executes, the decisions before its Operation, the Operation, those after it, and the
     // first line then.
@@ -2555,8 +2555,8 @@ fn a_waiting_request_leaves_the_executing_faction_s_role_and_balance() {
         construct(&[], 15),
         construct(&["construct:havana:place"], 10),
     ];
-    for (executor, lead, operation, effect, line) in cases {
-        let route = [lead, &[operation], effect].concat();
+    for (executor, lead, operation, after, line) in cases {
+        let route = [lead, &[operation], after].concat();
         let subtitle = |game: &Game, agent| {
             let view = game.observe();
             assert_eq!(view.executing, Some(executor), "{route:?}");

@@ -1743,7 +1743,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         let instruction = match attack {
             // The stage's step cannot be taken while a request waits (#769).
             _ if let Some(Transfer::Authorizing { giver, .. }) = view.transfer => {
-                format!("{} decides the Resource transfer", giver.name())
+                giver_decides(giver)
             }
             crate::Attack::Selecting { .. } => {
                 "Choose an Attack space on the map. Pay 1 Resource per space.".into()
@@ -2518,6 +2518,11 @@ fn syndicate_passed(view: &Observation) -> Option<&crate::ResourceChange> {
     )?
 }
 
+/// Who answers a waiting Resource request.
+fn giver_decides(giver: Faction) -> String {
+    format!("{} decides the Resource transfer", giver.name())
+}
+
 /// The subtitle's rule note: a previous faction's recorded action, shown while the
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
@@ -2717,7 +2722,7 @@ pub(super) fn panel_subtitle(
             );
         }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
-            return format!("{} decides the Resource transfer", giver.name());
+            return giver_decides(giver);
         }
         if view.removal.is_some() {
             return if faction == Faction::Syndicate {
@@ -2927,9 +2932,7 @@ pub(super) fn panel_subtitle(
     // note into the first row.
     let noted = subtitle_note(view).is_some();
     let transfer = match &view.transfer {
-        Some(Transfer::Authorizing { giver, .. }) => {
-            Some(format!("{} decides the Resource transfer", giver.name()))
-        }
+        Some(Transfer::Authorizing { giver, .. }) => Some(giver_decides(*giver)),
         Some(Transfer::Selecting { .. }) => Some(format!(
             "{} composes the Resource transfer",
             executor.name()
