@@ -672,7 +672,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             option,
             crate::game::VOLUNTARY_CASH_TRANSFER
                 | crate::game::actions::BACK_TO_CHOICE
-                | "paid-rally:withdraw"
+                | crate::game::actions::WITHDRAW
         ) {
             Some("OPTION")
         } else if option == crate::game::actions::TRANSFER || view.transfer.is_some() {

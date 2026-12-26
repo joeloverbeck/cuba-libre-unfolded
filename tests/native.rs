@@ -8281,11 +8281,11 @@ fn native_eligibility_indicator_matches_layout_in_every_state() {
 
 /// #58 review fix 3 and final sweep: an early Kidnap owes Santiago's Terror, then a
 /// Transfer request waits on Directorio. End Terror would withdraw the request, but
-/// the authority refuses it, so the row, its tag, the commit and the request's tag all
-/// say not yet with the authority's reason and its remedy, timed "once Directorio has
-/// decided", and pressing the commit submits nothing. Then the remedy is taken, and
-/// the Terror and End Terror notices, Directorio's handoff and the Pass notice state the
-/// authority's record.
+/// the authority refuses it, so the row, its tag and the commit all say not yet with the
+/// authority's reason and its remedy, timed "once Directorio has decided", and pressing the
+/// commit submits nothing. The request's tag names Withdraw request alone (#757). Then the
+/// remedy is taken, and the Terror and End Terror notices, Directorio's handoff and the
+/// Pass notice state the authority's record.
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect the retained captures"]
 fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
@@ -8368,11 +8368,8 @@ fn native_refused_end_terror_while_a_request_waits_and_the_ended_panels() {
     app.capture("refused-end-terror-pinned");
     app.activate("step:end-terror", revision);
     let request = app.tag("transfer", "pending-request-tag");
-    assert!(!request.contains("may withdraw"), "{request}");
-    assert!(
-        request.contains(&format!("In this task: {remedy}.")),
-        "{request}"
-    );
+    assert!(request.contains("pin Withdraw request."), "{request}");
+    assert!(!request.contains("End Terror"), "{request}");
     // The remedy: Directorio decides, then Santiago's Terror; End Terror then records
     // the Operation with its Special Activity.
     app.choose("reopen");

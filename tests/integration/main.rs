@@ -25,6 +25,9 @@ mod routes;
 mod session;
 #[path = "../support/terror_chosen.rs"]
 mod terror_chosen;
+/// The positions from which a faction asks for Resources, which the table's tests play too.
+#[path = "../support/waiting_requests.rs"]
+mod waiting_requests;
 // Not unused: `explore`, `longest` and `terror_chosen` take these from their includer,
 // through `super::`.
 use cuba_libre_unfolded::{Attack, Choice, Faction, Game, Observation, Operation, TransferChoice};
@@ -116,3 +119,4 @@ mod terror;
 mod terror_token;
 mod the_twelve_side;
 mod transfers;
+mod withdrawal;

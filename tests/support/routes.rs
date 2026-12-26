@@ -141,6 +141,32 @@ pub const LATER: [&str; 17] = [
 
 const CARDS_17_TO_22_DECISIONS: [&str; 37] = chain(&HAVANA_TIE_DECISIONS, &LATER);
 
+/// Directorio on *Fangio* (#757): after the Havana tie, Profit gives it the Cash that a Base
+/// exchange in Havana then has to move, and with that exchange pending it gives its last 4
+/// Resources away.
+// The dump does not play it.
+#[allow(dead_code)]
+pub const BROKE_WITH_AN_EXCHANGE_PENDING: [&str; 35] = chain(
+    &HAVANA_TIE_DECISIONS,
+    &[
+        "event:shaded",
+        "the-twelve:remove:havana:syndicate-underground-2",
+        "syndicate:construct-profit",
+        "construct:las-villas:place",
+        "profit",
+        "profit:place:havana:directorio:underground",
+        "profit:commit",
+        "end-construct",
+        "advance-card",
+        "event:unshaded",
+        "fangio:shift:havana",
+        "directorio:rally",
+        "paid-rally:havana:base:2:holders:underground:1",
+        "transfer",
+        "give:3:4",
+    ],
+);
+
 /// `first` followed by `then`, as one array of `N` decisions.
 pub const fn chain<const N: usize>(
     first: &[&'static str],

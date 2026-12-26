@@ -1204,7 +1204,7 @@ fn native_raul_paid_rally_without_cash_reopens_and_hands_off() {
     app.choose("ask:0:1");
     app.choose("wait");
     let at = app.revision();
-    let withdraw = format!("{at}:paid-rally:withdraw");
+    let withdraw = format!("{at}:withdraw-request");
     tab_to(&mut app, &withdraw);
     let continued = press(&mut app, "Enter", &withdraw);
     assert!(continued["observation"]["transfer"].is_null());
@@ -5894,7 +5894,7 @@ fn native_paid_rally_resumes_funding_and_refreshes_after_base_removal() {
     );
     let old_revision = app.revision();
     app.capture("rally-committed-pending-withdrawal");
-    app.choose("paid-rally:withdraw");
+    app.choose("withdraw-request");
     let after_withdrawal = app.table()["observation"].clone();
     assert_eq!(after_withdrawal["resources"], json!([7, 5, 1, 16]));
     assert_eq!(

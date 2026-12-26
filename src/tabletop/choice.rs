@@ -555,24 +555,19 @@ fn panel_options<'a>(
     })
 }
 
-/// Once the giver's modal is set aside, the human requester can use an offered withdrawal.
+/// The withdrawal that the authority offers the human who asked for Resources, in whatever
+/// Operation or Event is open (#757), while the giver's modal is not shown. The decision
+/// panel draws it as its first row; during 26July's Terror a step of the execution panel
+/// carries it instead (`execution::StepId::BackToChoice`).
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
-    let paid_rally = view
-        .paid_rally
-        .as_ref()
-        .is_some_and(|rally| rally.payment_open() && view.executing == Some(rally.faction));
     if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
-        || !(paid_rally
-            || matches!(
-                view.executing,
-                Some(Faction::Syndicate | Faction::Directorio)
-            ))
         || super::transfer::shown(view.transfer.as_ref(), view.owner, ui)
+        || !super::execution::decision_panel(view)
     {
         return None;
     }
     view.choices.iter().find(|choice| {
-        choice.owner != view.owner && Some(choice.owner) == view.executing && ui.can_confirm(choice)
+        crate::game::actions::withdraws_request(choice.action()) && ui.can_confirm(choice)
     })
 }
 
@@ -3551,6 +3546,21 @@ pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     options.map(Choice::action).collect()
 }
 
+/// How wide the pending withdrawal's label draws, and how wide its row is, when the decision
+/// panel draws one.
+#[cfg(test)]
+pub(super) fn withdrawal_label_width(view: &Observation, ui: &Interface) -> Option<[f32; 2]> {
+    let withdrawal = pending_withdrawal(view, ui)?;
+    let (label, _) = row_presentation(view, withdrawal);
+    let column = Column {
+        size: fig::LABEL_SIZE,
+        width: fig::ROW_W - 2. * fig::LABEL[0],
+        naming: Naming::Names,
+    };
+    let drawn = column.width_in(lettering::Face::Bold, label, &[false; 4]);
+    Some([drawn, column.width])
+}
+
 /// Checks that every non-multiline option row on `view`'s decision panel, offered or
 /// refused, fits on one line inside its row (leaving clear margin before any status pill)
 /// and that the commit button that pinning it shows fits on one line at `COMMIT_SIZE`
@@ -4395,7 +4405,7 @@ fn map_focusable(
 }
 
 /// The panel's controls Tab moves through.
-fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> {
+pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> {
     if let Some(advance) = view.choices.iter().find(|c| c.action() == "advance-card") {
         return vec![(
             advance.id.clone(),
@@ -8249,7 +8259,6 @@ mod tests {
     /// of what stands beneath, inside the reference window.
     #[test]
     fn the_free_rally_s_longest_list_keeps_a_row_for_every_option() {
-        const WINDOW_HEIGHT: f32 = 1280.;
         let mut game = Game::opening_with_seed(5);
         for action in [
             "march",
@@ -8284,7 +8293,10 @@ mod tests {
         for ui in [Interface::default(), seated(&[Faction::M26])] {
             let extents = panel_extents(&view, &ui);
             assert!(extents.last_row.unwrap() < extents.beneath, "{extents:?}");
-            assert!(extents.bottom <= WINDOW_HEIGHT, "{extents:?}");
+            assert!(
+                extents.bottom <= crate::tabletop::results::WINDOW_HEIGHT,
+                "{extents:?}"
+            );
         }
     }
 
@@ -8308,8 +8320,8 @@ mod tests {
         assert_eq!(choice.owner, Faction::M26);
         assert_eq!(choice.action(), "back-to-choice");
 
-        // 2. Absent paid Rally (card 17 Terror with set-aside transfer request):
-        // `pending_withdrawal` stays `None` for non-Rally 26July execution.
+        // 2. During 26July's Terror the execution panel's step carries the withdrawal, so the
+        // decision panel's row does not repeat it.
         let mut terror = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
         for action in ["terror", "transfer", "ask:0:1", "wait"] {
             terror.apply(action).unwrap();

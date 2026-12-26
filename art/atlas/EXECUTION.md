@@ -23,7 +23,7 @@ The owner selected **EX-A, Pinned step tag** in #83's round ([selection on #58](
 
   A step offered and possible now has the paper plate and a bold label. The others keep a quiet label. Each row's state sits at its right:
   - as a note, such as "opens the transfer" or "records Operation Only";
-  - or as a pill in one of four styles: OWED (red outline, also the open step), NOT YET (dashed red: an in-task remedy exists), DONE (ink), and the rule-outlined pill for a step not offered, such as NO LONGER OFFERED or AFTER ROLL OR CANCEL.
+  - or as a pill in one of four styles: OWED (red outline, also the open step), NOT YET (dashed red: an in-task remedy exists), DONE (ink), and the rule-outlined pill for a step not offered, such as AFTER ROLL OR CANCEL, or NO LONGER OFFERED on Back once Terror has an effect and no request waits.
 - **The step tag:** hovering a step (after the shared 400 ms dwell) or focusing it opens its preview on the accepted 26July tag plate, 8 px left of the panel and top-aligned (AC-B's briefing-tag placement). A click pins it, and the pushpin shows that it is pinned. The tag shows the rules authority's own preview of that choice:
   - **ON COMMIT** first: the preview's one list, worded by the rules authority (`Preview::on_commit`, the same list the space popovers draw), one effect per item, drawn as every briefing tag draws its list ([CHOICE.md](CHOICE.md#result-lists-d--ruled-headings), the frame "Briefing · Profit Close, ON COMMIT (#358)"). Its computed changes come first, such as "26July Resources 1 → 0" or "Oriente: 1 26July Guerrilla Underground → Active", then the box recorded ("Records Operation Only (R 2.3.4)"), then the step's own items: End Terror's "26July becomes Ineligible for card 18", worded as the ended panel's DONE item, and a pending request's withdrawal, or the roll's proceeds ("26July takes 1–6 Resources from Government by the die, at least 1") and Santiago's reserved Resource and Guerrilla.
   - The rule notes follow the list under their labels, their words in grey Lato Italic at the value's size (the 0577 review; CHOICE.md, "Result lists"): TARGET (and, before Kidnap opens, which commits nothing, POSSIBLE PROCEEDS), NEXT, THEN UNAVAILABLE, OWED, NO EVENT, EVENT FOR …, OWES SANTIAGO'S TERROR and PENDING REQUEST. Notes that cite a rule's procedure form the rules line. Card 17's Event briefings use the same preview.
@@ -32,7 +32,7 @@ The owner selected **EX-A, Pinned step tag** in #83's round ([selection on #58](
 - **Open steps:** a decision can open a step that then holds the panel. Its row is outlined, and the steps that wait are dimmed to 40 %.
   - **Kidnap opened:** the stakes stay pinned. Cancel (HF-A's outlined secondary) sits above Roll at the foot.
   - **Removal mode:** Done is at the foot. The tag does not open by itself, because the pieces it removes are on the map's east, which the tag covers. The row's tag explains the mode.
-  - **The transfer:** TM-B's modal decides. After Wait, the pending request holds the Resource transfer step, and the commit opens it in the giver's colour (TM-B's primary plate). End Terror and Back each withdraw the request when pinned.
+  - **The transfer:** TM-B's modal decides. After Wait, the pending request holds the Resource transfer step, and the commit opens it in the giver's colour (TM-B's primary plate). End Terror, while it is not refused, and Back, before the first effect, each withdraw the request when committed. After Terror's first effect Back's row carries **Withdraw request · continue Terror** instead, on the paper plate with the note "withdraws the request", until the request closes; no row is added (#757).
 - **The die-presented frame** (#74) is unchanged: the tray takes the panel while the die is shown, and Continue Terror returns to the steps, where the roll is now a DONE item.
 - **After the Operation:** Operation Only and Pass keep the [ended panel](#ended-panels). With Kidnap, the panel shows Directorio's options using [AC-B](CHOICE.md).
 - **After a card ends** (Alberto Bayo's Event on card 17, Syndicate's action on card 18 or 20, Directorio's Rally on card 19, Directorio's Pass or Rally on card 21), the [ended panel](#ended-panels) states what the action did and the card's Eligibility.
@@ -43,7 +43,7 @@ The owner selected **EX-A, Pinned step tag** in #83's round ([selection on #58](
 
 | Control or part | Seat name |
 |---|---|
-| A step row (activating it pins or unpins its tag) | `step:kidnap`, `step:transfer`, `step:remove`, `step:end-terror`, `step:back-to-choice` |
+| A step row (activating it pins or unpins its tag) | `step:kidnap`, `step:transfer`, `step:remove`, `step:end-terror`, `step:back-to-choice`, and `step:withdraw-request` in its row while a request waits after the first effect |
 | The commit, enabled | the choice it commits, `<revision>:<action>` |
 | The commit, disabled | `execution-commit` (activating it shows the reason) |
 | The commit opening a pending request | `execution-commit` (TM-B's pending tab already carries the choice `<revision>:reopen`) |

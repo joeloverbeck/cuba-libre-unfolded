@@ -136,7 +136,7 @@ impl Reports {
     /// Records the accepted decision when two choices can lead to the same position.
     pub fn record_decision(&mut self, seen: &Observation, action: &str) {
         let mut moment = Moment::of(seen);
-        moment.withdrawn_rally_request = action == crate::game::WITHDRAW_RALLY_REQUEST;
+        moment.withdrawn_request = action == crate::game::actions::WITHDRAW;
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
         });
@@ -230,7 +230,9 @@ struct Moment {
     markers_available: u8,
     standings: Vec<Standing>,
     transfer: Option<Transfer>,
-    withdrawn_rally_request: bool,
+    /// The decision withdrew a request and nothing else, which the position alone does not
+    /// tell from a decline.
+    withdrawn_request: bool,
     /// Where the Cash of a holder this decision returned went (R 4.5.2).
     returned_cash: Option<crate::ReturnedCash>,
     /// The Cash transfer this decision made on card 17 (R 4.5.2).
@@ -303,7 +305,7 @@ impl Moment {
             markers_available: seen.marker_supply.available,
             standings: seen.standings.clone(),
             transfer: seen.transfer.clone(),
-            withdrawn_rally_request: false,
+            withdrawn_request: false,
             returned_cash: None,
             cash_transfer: None,
             cash_ask: seen.cash_ask,
@@ -1449,7 +1451,7 @@ fn transferred(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
         (Some((giver, recipient, _)), None) => {
             let told = between(items, giver, recipient, true);
             told.pending = None;
-            if after.executing.is_none() || after.withdrawn_rally_request {
+            if after.executing.is_none() || after.withdrawn_request {
                 told.withdrawn += 1;
             } else if before.resources == after.resources {
                 told.unmet += 1;

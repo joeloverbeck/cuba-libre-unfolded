@@ -118,7 +118,7 @@ pub(super) fn deciding(view: &Observation, ui: &Interface) -> Option<(Faction, S
 }
 
 /// The same, while the strip is shown for it: a choice of the human's own that they
-/// pinned, such as 26July's withdrawal while another giver answers or a transfer of a
+/// pinned, such as 26July's withdrawal during Terror while another giver answers or a transfer of a
 /// Cash owner they play (#560), has its commit there instead.
 pub(super) fn strip(view: &Observation, ui: &Interface) -> Option<(Faction, SeatState)> {
     let own = ui.choice.pinned.as_deref().is_some_and(|pinned| {
@@ -745,6 +745,19 @@ pub(super) fn panel_strip(
             false,
         );
     }
+}
+
+/// How wide `line` is drawn above the strip, and the room it has, in the layout's px. A
+/// wider line breaks, and its second line runs into the strip.
+#[cfg(test)]
+pub(super) fn hint_width(line: &str) -> (f32, f32) {
+    let [_, _, width, size] = fig::HINT;
+    let column = super::lettering::Column {
+        size,
+        width,
+        naming: super::emblems::Naming::Names,
+    };
+    (column.width(line, &[false; 4]), width)
 }
 
 /// The line above the strip of a panel that lists options: how to read them, and who

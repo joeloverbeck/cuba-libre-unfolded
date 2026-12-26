@@ -29,6 +29,7 @@ use super::lettering::{Column, Italic};
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::results::{LineKind, OnCommit};
 use super::*;
+use crate::game::actions::WITHDRAW;
 use crate::{
     ActionChoice, Choice, NoteKind, Observation, Preview, SequenceBox, Transfer, resources,
 };
@@ -118,11 +119,24 @@ impl StepId {
         Self::EndTerror,
         Self::BackToChoice,
     ];
-    /// The step for the authority's action, such as `end-terror`.
+    /// The step for the authority's action, such as `end-terror`. Back's row also carries the
+    /// withdrawal of a waiting request ([`Self::listed_action`]).
     pub fn of(action: &str) -> Option<Self> {
+        if action == WITHDRAW {
+            return Some(Self::BackToChoice);
+        }
         Self::ALL.into_iter().find(|s| s.action() == action)
     }
-    /// The authority's action the step lists.
+    /// The authority's action the step lists in `view`: its own, but Back's row carries the
+    /// withdrawal while a request waits and Back is no longer offered (#757).
+    pub fn listed_action(self, view: &Observation) -> &'static str {
+        if self == Self::BackToChoice && listed(view, WITHDRAW).is_some() {
+            WITHDRAW
+        } else {
+            self.action()
+        }
+    }
+    /// The authority's action the step is named for.
     pub fn action(self) -> &'static str {
         match self {
             Self::Kidnap => "kidnap",
@@ -145,6 +159,12 @@ impl StepId {
             Self::EndTerror => "End Terror",
             Self::BackToChoice => "Back to the action choice",
         }
+    }
+    /// The name of the step that lists `action`: the withdrawal's is the authority's.
+    fn name(self, view: &Observation, action: &str) -> String {
+        listed(view, action)
+            .filter(|_| action == WITHDRAW)
+            .map_or_else(|| self.label().into(), |choice| choice.label.clone())
     }
 }
 
@@ -336,7 +356,7 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
     StepId::ALL
         .into_iter()
         .map(|id| {
-            let action = id.action();
+            let action = id.listed_action(view);
             let choice = listed(view, action);
             let is_held = open == Some(action);
             let note = |words: &str| Status::Note(words.into(), false);
@@ -401,7 +421,7 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
             Step {
                 id,
                 action,
-                label: id.label().into(),
+                label: id.name(view, action),
                 status,
                 bold,
                 interactive,
@@ -410,6 +430,28 @@ pub(super) fn steps(view: &Observation) -> Vec<Step> {
             }
         })
         .collect()
+}
+
+/// The space between an offered step's bold label and its note, in frame units, for the step
+/// that lists `action`; negative when they overlap.
+#[cfg(test)]
+pub(super) fn label_to_note(view: &Observation, action: &str) -> Option<f32> {
+    let step = steps(view).into_iter().find(|step| step.action == action)?;
+    let Status::Note(note, _) = &step.status else {
+        return None;
+    };
+    let width = |face, words: &str, size| {
+        let naming = Naming::Names;
+        let column = Column {
+            size,
+            width: acb::ROW_W,
+            naming,
+        };
+        column.width_in(face, words, &[false; 4])
+    };
+    let label = width(super::lettering::Face::Bold, &step.label, acb::LABEL_SIZE);
+    let note = width(super::lettering::Face::Regular, note, fig::NOTE_SIZE);
+    Some(fig::NOTE[0] - note - fig::LABEL[0] - label)
 }
 
 /// A step row's rectangle in frame units, for the tag's active outline.
@@ -495,12 +537,12 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
         Mode::Kidnap => fixed("kidnap:roll").unwrap_or_else(none),
         Mode::Removal => fixed("done-removal").unwrap_or_else(none),
         Mode::Transfer => {
-            // Withdrawing the request ends or leaves the Operation: only End Terror
-            // and Back are steps while it is pending.
+            // Only the steps that withdraw the request are steps while it is pending: End
+            // Terror, and Back or the withdrawal that takes its row.
             if let Some((id, c)) = pinned
                 .and_then(StepId::of)
                 .filter(|id| matches!(id, StepId::EndTerror | StepId::BackToChoice))
-                .and_then(|id| Some((id, listed(view, id.action())?)))
+                .and_then(|id| Some((id, listed(view, id.listed_action(view))?)))
             {
                 return if c.supported {
                     confirm(c, c.label.clone(), view, ui)
@@ -1172,13 +1214,30 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
     );
 }
 
+/// The steps that withdraw 26July's pending request now, to be pinned. The authority always
+/// offers the asker one withdrawal (#757). End Terror is another once it is supported; until
+/// then its own row and tag say what it waits for.
+fn withdrawing_steps(view: &Observation) -> String {
+    let back = StepId::BackToChoice;
+    let mut steps = vec![match back.listed_action(view) {
+        WITHDRAW => "Withdraw request",
+        _ => back.label(),
+    }];
+    let end = StepId::EndTerror;
+    if listed(view, end.action()).is_some_and(|c| c.supported) {
+        steps.push(end.label());
+    }
+    steps.join(" or ")
+}
+
 /// The line above the strip during Terror: 26July's withdrawal while another giver
 /// answers is the human's own, if they play 26July.
 fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> String {
     if view.owner != Faction::M26 && ui.plays(Faction::M26) {
         format!(
-            "Only {}'s seat can answer. Pin End Terror or Back to withdraw.",
-            faction.name()
+            "Only {} can answer. Pin {}.",
+            faction.name(),
+            withdrawing_steps(view)
         )
     } else {
         super::seat_cards::hint(faction)
@@ -2172,7 +2231,7 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
     let id = StepId::of(action)?;
     let mode = mode(view);
     let held = held(view) == Some(action);
-    let title = id.label().to_owned();
+    let title = id.name(view, action);
     // The tag cites the rule of its step's choice, or while the step is open, the
     // rule of the choices it holds (#508).
     let rule = listed(view, action)
@@ -2236,34 +2295,10 @@ pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Br
                     ..
                 }) => {
                     let g = giver.name();
-                    // Only a step the authority supports withdraws the request.
-                    let offered = |id: StepId| {
-                        listed(view, id.action())
-                            .filter(|c| c.supported)
-                            .map(|_| id.label())
-                    };
-                    let end = listed(view, StepId::EndTerror.action());
-                    let withdraw = match (offered(StepId::BackToChoice), offered(StepId::EndTerror))
-                    {
-                        (Some(back), Some(end)) => format!(
-                            "26July may withdraw the request: {back} or {end} withdraws it, and nothing has moved."
-                        ),
-                        (Some(one), None) | (None, Some(one)) => format!(
-                            "26July may withdraw the request: {one} withdraws it, and nothing has moved."
-                        ),
-                        (None, None) => match end.filter(|c| !c.supported) {
-                            // The authority's remedy carries its own timing.
-                            Some(c) if !c.remedies.is_empty() => format!(
-                                "End Terror would withdraw it, but not yet: {} In this task: {}.",
-                                reason(c),
-                                c.remedies.join(" · ")
-                            ),
-                            Some(c) => {
-                                format!("End Terror would withdraw it, but not now: {}", reason(c))
-                            }
-                            None => "26July cannot withdraw the request now.".into(),
-                        },
-                    };
+                    let withdraw = format!(
+                        "26July may withdraw the request, which has moved nothing: pin {}.",
+                        withdrawing_steps(view)
+                    );
                     let open = if ui.plays(*giver) {
                         "; Open in the top band shows its decision"
                     } else {
@@ -2790,6 +2825,32 @@ mod tests {
         }
     }
 
+    /// While an agent's faction answers 26July's request (#757), the line above the strip fits
+    /// on one line for every giver, before an effect and after one.
+    #[test]
+    fn the_line_above_the_strip_fits_for_every_giver() {
+        for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
+            let ask = format!("ask:{}:1", giver.index());
+            for (seed, before) in [
+                (5, vec![]),
+                (19, vec!["kidnap", "kidnap:roll"]),
+                (
+                    5,
+                    vec!["transfer", "ask:3:1", "authorize:1", "terror:oriente"],
+                ),
+            ] {
+                let mut game = crate::terror_chosen(Game::opening_with_seed(seed));
+                for action in before.into_iter().chain(["transfer", &ask]) {
+                    game.apply(action)
+                        .unwrap_or_else(|e| panic!("{action}: {e}"));
+                }
+                let line = strip_hint(&game.observe(), &Interface::default(), giver);
+                let (width, room) = super::super::seat_cards::hint_width(&line);
+                assert!(width <= room, "{width:.0} of {room}: {line}");
+            }
+        }
+    }
+
     /// A pending request after Wait (EX-A state 5): the transfer step holds it, End
     /// Terror and Back withdraw it, and the commit opens it in the giver's colour.
     #[test]
@@ -2828,6 +2889,11 @@ mod tests {
             words(&b)
         );
         assert!(b.rules.starts_with("Waiting for Syndicate"));
+        // The line above the seat strip names the same steps as the tag, and no refused one.
+        assert_eq!(
+            strip_hint(&view, &Interface::default(), Faction::Syndicate),
+            "Only Syndicate can answer. Pin Back to the action choice."
+        );
         // After Oriente's Terror, End Terror withdraws the request too: an item under ON
         // COMMIT, and what does not move a rule note (spec #353).
         let mut game = crate::terror_chosen(Game::opening());
@@ -2856,7 +2922,36 @@ mod tests {
             Status::Note("withdraws the request".into(), false)
         );
         assert!(step(&rows, "end-terror").interactive);
-        // Oriente's Terror was an effect, so Back is gone (R 2.3.3 · local policy).
+        // Oriente's Terror was an effect, so Back is gone (R 2.3.3 · local policy), and its
+        // row carries the withdrawal until the request closes (#757): no row is added.
+        assert_eq!(rows.len(), StepId::ALL.len());
+        let row = rows.last().unwrap();
+        assert_eq!(
+            (row.id, row.action),
+            (StepId::BackToChoice, "withdraw-request")
+        );
+        assert_eq!(row.label, "Withdraw request · continue Terror");
+        assert_eq!(
+            row.status,
+            Status::Note("withdraws the request".into(), false)
+        );
+        assert!(row.bold && row.interactive && !row.dim);
+        let withdraw = commit(&view, Some("withdraw-request"), &Interface::default());
+        assert_eq!(withdraw.name, format!("{}:withdraw-request", view.revision));
+        assert_eq!(withdraw.label, row.label);
+        assert_eq!(tag_of(&game, "withdraw-request").title, row.label);
+        assert_eq!(
+            strip_hint(&view, &Interface::default(), Faction::Syndicate),
+            "Only Syndicate can answer. Pin Withdraw request or End Terror."
+        );
+        let pending = words(&tag_of(&game, "transfer"));
+        assert!(
+            pending.contains("pin Withdraw request or End Terror."),
+            "{pending}"
+        );
+        let mut withdrawn = game.clone();
+        withdrawn.apply("withdraw-request").unwrap();
+        let rows = super::steps(&withdrawn.observe());
         assert_eq!(
             step(&rows, "back-to-choice").status,
             Status::Pill(Pill::Unavailable, "NO LONGER OFFERED".into())
@@ -3332,8 +3427,8 @@ mod tests {
     /// waits on its giver. End Terror would withdraw the request, but the authority
     /// refuses it until Santiago is resolved, so the row, its tag and the commit all
     /// say not yet, with the authority's reason and remedy, and the commit is disabled.
-    /// The remedy cannot be taken until the giver decides, so every surface states
-    /// that timing, from the authority's remedy, for each faction that can be asked.
+    /// Those three keep the authority's timing, once the giver has decided, for each faction
+    /// that can be asked. The request's tag names the withdrawal instead (#757).
     #[test]
     fn a_pending_request_does_not_offer_an_end_terror_the_authority_refuses() {
         for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
@@ -3380,17 +3475,16 @@ mod tests {
                     reason.contains(&format!("In this task: {remedy}.")),
                     "{reason}"
                 );
-                // The pending request's tag does not offer End Terror as a withdrawal,
-                // and words the same remedy with the same timing.
-                let pending = words(&tag_of(&game, "transfer"));
-                assert!(!pending.contains("may withdraw"), "{pending}");
-                assert!(pending.contains("but not yet"), "{pending}");
-                assert!(
-                    pending.contains(&format!("In this task: {remedy}.")),
-                    "{pending}"
-                );
-                // Back is no longer offered after the roll, so nothing else withdraws.
+                // Back is no longer offered after the roll. The pending request's tag names
+                // the withdrawal in its place (#757), and not End Terror.
                 assert!(listed(&view, "back-to-choice").is_none());
+                let pending = words(&tag_of(&game, "transfer"));
+                assert!(pending.contains("pin Withdraw request."), "{pending}");
+                assert!(!pending.contains("End Terror"), "{pending}");
+                assert_eq!(
+                    strip_hint(&view, &Interface::default(), giver),
+                    format!("Only {g} can answer. Pin Withdraw request.")
+                );
             }
         }
     }

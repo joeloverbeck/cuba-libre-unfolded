@@ -24,6 +24,10 @@ pub(crate) use terror_chosen::terror_chosen;
 #[allow(dead_code)]
 #[path = "../tests/support/routes.rs"]
 mod routes;
+// The positions from which a faction asks for Resources; the table draws each withdrawal.
+#[cfg(all(test, feature = "tabletop"))]
+#[path = "../tests/support/waiting_requests.rs"]
+mod waiting_requests;
 // The longest actions, whose editions the newspaper sets.
 #[cfg(all(test, feature = "tabletop"))]
 #[path = "../tests/support/longest.rs"]

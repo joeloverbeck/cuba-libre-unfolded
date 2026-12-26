@@ -621,7 +621,7 @@ fn syndicate_closes_a_casino_and_asks_for_resources_during_the_free_rally() {
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), asked);
     assert_eq!(asked.owner, Government);
-    assert!(asked.choices.iter().all(|c| c.owner == Government));
+    assert_only_the_giver_answers(&asked, Government, Syndicate);
 
     let answered = act(&mut session, "authorize:3");
     assert_eq!(answered.owner, Government);
@@ -673,6 +673,16 @@ fn refuses_every_other_faction(session: &mut Session, path: &Path) {
             refused(session, path, faction, view.revision, &choice.id);
         }
     }
+}
+
+/// While `giver` has not answered a request, every choice is its own but one: `asker`
+/// withdraws the request and goes on with the Event (R 1.5.1, "The rules do not bind players
+/// to agreements"; local policy, #757).
+#[track_caller]
+fn assert_only_the_giver_answers(asked: &Observation, giver: Faction, asker: Faction) {
+    let others = asked.choices.iter().filter(|c| c.owner != giver);
+    let others: Vec<_> = others.map(|c| (c.owner, c.action())).collect();
+    assert_eq!(others, [(asker, "withdraw-request")]);
 }
 
 /// Every choice that is not a Rally choice, by its owner.
@@ -759,7 +769,7 @@ fn both_executing_factions_open_a_resource_transfer_during_the_free_rally() {
             play(&mut session, &["executor:transfer", &ask]);
             let asked = session.observe();
             assert_eq!(asked.owner, giver);
-            assert!(asked.choices.iter().all(|c| c.owner == giver));
+            assert_only_the_giver_answers(&asked, giver, executor);
             refuses_every_other_faction(&mut session, &path);
             act(&mut session, &format!("authorize:{amount}"));
             assert_both_may_act(&session.observe(), executor);

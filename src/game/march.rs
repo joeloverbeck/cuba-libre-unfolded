@@ -553,15 +553,21 @@ impl Game {
             ));
         }
         if !march.committed() {
-            choices.push(self.offer(
-                "back-to-choice",
-                "Back to the action choice",
-                true,
-                "local policy",
-                "Drop the March plan and return to the action choice. Completed transfers stand.",
-            ));
+            choices.push(self.march_back_choice(march));
         }
         choices
+    }
+
+    pub(super) fn march_back_choice(&self, march: &March) -> Choice {
+        let mut back = self.offer(
+            "back-to-choice",
+            "Back to the action choice",
+            true,
+            "local policy",
+            "Drop the March plan and return to the action choice. A pending request is withdrawn and completed transfers stand.",
+        );
+        back.owner = march.faction;
+        back
     }
 
     pub(super) fn apply_march(&mut self, action: &str) -> Result<(), String> {

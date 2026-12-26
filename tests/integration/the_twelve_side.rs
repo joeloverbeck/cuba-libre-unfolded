@@ -440,9 +440,11 @@ fn transfers_open_only_while_the_event_executes_and_a_pending_request_survives_r
         })
     ));
     assert!(asked.choices.iter().all(|c| c.space().is_none()));
-    // Card 19's finished Rally offers no withdrawal here.
+    // Card 19's finished Rally offers no Back here, and the withdrawal is the Event's (#757).
     assert!(!actions(&asked).contains(&"back-to-choice"));
-    assert!(!actions(&asked).contains(&"paid-rally:withdraw"));
+    let withdrawal = asked.choices.iter().find(|c| c.owner == M26).unwrap();
+    assert_eq!(withdrawal.action(), "withdraw-request");
+    assert_eq!(withdrawal.label, "Withdraw request · continue Event");
     let authorize = format!("{}:authorize:2", asked.revision);
     assert_eq!(
         refused(&mut session, &path, M26, asked.revision, &authorize),
