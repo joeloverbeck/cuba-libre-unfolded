@@ -318,7 +318,7 @@ Card 19 follows the same reading: 26July, which executes the Manifesto, keeps it
 
 The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body, and the owner extended it in #757. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
 
-#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. Except for the withdrawal, which the owner extended on #757, no separate owner ruling comment on them as rules interpretations is recorded on the issues.
+#346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. Except where an entry's **Decided** names an owner's decision, no separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
 ### Going back from Terror
 
