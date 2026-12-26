@@ -777,12 +777,6 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
 fn card_17_compact_rows(view: &Observation) -> bool {
     view.current_card == 17
         && (view.executing.is_some()
-            || view.attack.is_some()
-            || view.march.is_some()
-            || view.directorio_terror.is_some()
-            || view.train.is_some()
-            || view.garrison.is_some()
-            || view.sweep.is_some()
             || (!view.eligibility.directorio_handoff() && view.owner != Faction::M26))
 }
 
