@@ -747,6 +747,19 @@ pub(super) fn panel_strip(
     }
 }
 
+/// How wide `line` is drawn above the strip, and the room it has, in the layout's px. A
+/// wider line breaks, and its second line runs into the strip.
+#[cfg(test)]
+pub(super) fn hint_width(line: &str) -> (f32, f32) {
+    let [_, _, width, size] = fig::HINT;
+    let column = super::lettering::Column {
+        size,
+        width,
+        naming: super::emblems::Naming::Names,
+    };
+    (column.width(line, &[false; 4]), width)
+}
+
 /// The line above the strip of a panel that lists options: how to read them, and who
 /// chooses.
 pub(super) fn hint(faction: Faction) -> String {

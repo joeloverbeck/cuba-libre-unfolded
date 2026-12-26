@@ -1235,7 +1235,7 @@ fn withdrawing_steps(view: &Observation) -> String {
 fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> String {
     if view.owner != Faction::M26 && ui.plays(Faction::M26) {
         format!(
-            "Only {}'s seat can answer. Pin {}.",
+            "Only {} can answer. Pin {}.",
             faction.name(),
             withdrawing_steps(view)
         )
@@ -2825,6 +2825,32 @@ mod tests {
         }
     }
 
+    /// While an agent's faction answers 26July's request (#757), the line above the strip fits
+    /// on one line for every giver, before an effect and after one.
+    #[test]
+    fn the_line_above_the_strip_fits_for_every_giver() {
+        for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
+            let ask = format!("ask:{}:1", giver.index());
+            for (seed, before) in [
+                (5, vec![]),
+                (19, vec!["kidnap", "kidnap:roll"]),
+                (
+                    5,
+                    vec!["transfer", "ask:3:1", "authorize:1", "terror:oriente"],
+                ),
+            ] {
+                let mut game = crate::terror_chosen(Game::opening_with_seed(seed));
+                for action in before.into_iter().chain(["transfer", &ask]) {
+                    game.apply(action)
+                        .unwrap_or_else(|e| panic!("{action}: {e}"));
+                }
+                let line = strip_hint(&game.observe(), &Interface::default(), giver);
+                let (width, room) = super::super::seat_cards::hint_width(&line);
+                assert!(width <= room, "{width:.0} of {room}: {line}");
+            }
+        }
+    }
+
     /// A pending request after Wait (EX-A state 5): the transfer step holds it, End
     /// Terror and Back withdraw it, and the commit opens it in the giver's colour.
     #[test]
@@ -2866,7 +2892,7 @@ mod tests {
         // The line above the seat strip names the same steps as the tag, and no refused one.
         assert_eq!(
             strip_hint(&view, &Interface::default(), Faction::Syndicate),
-            "Only Syndicate's seat can answer. Pin Back to the action choice."
+            "Only Syndicate can answer. Pin Back to the action choice."
         );
         // After Oriente's Terror, End Terror withdraws the request too: an item under ON
         // COMMIT, and what does not move a rule note (spec #353).
@@ -2916,7 +2942,7 @@ mod tests {
         assert_eq!(tag_of(&game, "withdraw-request").title, row.label);
         assert_eq!(
             strip_hint(&view, &Interface::default(), Faction::Syndicate),
-            "Only Syndicate's seat can answer. Pin Withdraw request or End Terror."
+            "Only Syndicate can answer. Pin Withdraw request or End Terror."
         );
         let pending = words(&tag_of(&game, "transfer"));
         assert!(
@@ -3457,7 +3483,7 @@ mod tests {
                 assert!(!pending.contains("End Terror"), "{pending}");
                 assert_eq!(
                     strip_hint(&view, &Interface::default(), giver),
-                    format!("Only {g}'s seat can answer. Pin Withdraw request.")
+                    format!("Only {g} can answer. Pin Withdraw request.")
                 );
             }
         }

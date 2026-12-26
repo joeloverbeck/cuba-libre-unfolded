@@ -914,7 +914,7 @@ fn native_a_seat_changes_hands_by_keyboard_and_at_any_time() {
     );
     assert_eq!(
         says(&view, "seat-strip-hint").unwrap(),
-        "Only Government's seat can answer. Pin Back to the action choice."
+        "Only Government can answer. Pin Back to the action choice."
     );
     app.offers_nothing();
     app.capture("an-agent-answers");
