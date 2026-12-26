@@ -67,8 +67,8 @@ pub(super) fn surfaces(table: &Value) -> Result<String> {
 /// A paid Rally's popover, for one, draws "No legal exchange here.", which no reply holds.
 const POPOVER_NOTE: &str = "  (a caption that the reply lacks stands in table.png alone)\n";
 
-/// The popover's card first, about as it is drawn: no part holds the words of its title or of a
-/// row that is not chosen. Then the parts whose words the card lacks.
+/// The popover's card first, about as it is drawn: the parts can lack the words of its title and
+/// of a row that is not chosen. Then the parts whose words the card lacks.
 fn popover(popover: &Value) -> Result<String> {
     let mut card = vec![];
     leaves(&popover["card"], "", &mut card);

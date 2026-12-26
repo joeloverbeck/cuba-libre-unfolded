@@ -71,8 +71,8 @@ fn part(name: &str, text: Option<&str>, [left, top]: [f64; 2]) -> Value {
     json!({"part": name, "text": text, "bounds": [left, top, left + 10., top + 10.]})
 }
 
-/// The stand-in's table. Its replies have the shape and the part names of the real table's
-/// (#778). The words and places are examples, many of them cut short or made up.
+/// The stand-in's table. Its replies have the shape of the real table's. Which parts they hold,
+/// with what words and where, is made up for the tests.
 struct StandIn {
     decisions: Vec<String>,
     socket: String,
