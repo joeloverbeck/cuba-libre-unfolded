@@ -538,6 +538,8 @@ Cards 19 and 21 differ. There Directorio's ordinary Rally as 2nd Eligible after 
 
 **Decided:** the agent implementing [#346](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/346) adopted it after spec #343's first review. The agent implementing [#443](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/443) extended it to card 17, which spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521)'s table states (its corrections item 7 flags it again for Directorio's Rally) and [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) and [#523](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/523) record. [#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556)'s Agent Brief states it for Syndicate's Rally. No separate owner ruling on it is recorded.
 
+**To be replaced:** the printed board does name a box for this case, "2nd Faction Op, May add Special Activity" ([research](research/launder-and-cash-ransom.md#the-box-after-an-event)). On 2026-12-26 the owner decided that every card records it there, as [Operation after the Event](../GLOSSARY.md). Until that is built, the app works as this entry says.
+
 ### An empty Profit Close
 
 **Rules:** R 4.5.1: "Alternatively, close any Casinos desired and remove any Syndicate-owned Cash desired and add +3 Resources … for each". Read literally, a Close of nothing is allowed; it changes nothing but uses Profit.

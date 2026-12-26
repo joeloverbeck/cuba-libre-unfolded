@@ -22,3 +22,9 @@ A save holds the match's seed, every decision in order and the position they pro
 - **Same-build guarantees stay:** a decision is saved before it is published, the previous valid record is kept, recovery writes only to an unused path, a stale writer is refused, and a restart never rerolls.
 - **Write cost grows with the match.** The shared record runs the check on the candidate before each write, and can run it on the kept previous record too, as well as on load. This is a known risk for the full game, and this decision does not address it.
 - **Reaching a position on a new build means replaying it** through the development seat, since a disposable save may not open.
+
+## Amendment of 2026-12-26: a save records where it starts
+
+The owner decided that a save may record its own starting position, and that the game will start from the printed standard set-up with a shuffled deck instead of one prepared position. Replay then starts from the recorded position, and the consequence above, "Replay starts from one opening position", ends when this is built. Everything else stands: the save still opens only by replaying its decisions and requiring an equal result, and nothing reads another format.
+
+This lets tests, the development seat and an owner playtest start from a rare position. The spec settles how a recorded start is checked against the rules, such as those on inventory, stacking and Cash, before replay begins: the trusted snapshot rejected above stays rejected.
