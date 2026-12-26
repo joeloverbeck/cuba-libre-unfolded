@@ -47,6 +47,8 @@ Under `EVID-3` and `EVID-8`, a claim is therefore checked through the least expe
 
 ## Accepted EVID-6 waiver
 
+Since 2026-12-26 the owner's one standing waiver in unfolded-tabletop's [`docs/governance.md`](https://github.com/joeloverbeck/unfolded-tabletop/blob/main/docs/governance.md) covers what this game shares, and an adoption needs no waiver or record of its own. It replaced the extension below, which stays as the record of what was accepted before.
+
 The existing mudsong/shared-library waiver ends when a consumer outside the three existing games arrives. It does not automatically cover Cuba Libre. On 2026-11-14 the owner explicitly accepted the following bounded extension under `ADOPT-2`:
 
 | Field | Accepted boundary |
@@ -64,8 +66,6 @@ Carry this accepted decision into each participating repository's own records be
 On 2026-11-22, during [#137](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7086673254), the owner read the Scope row as covering a mechanism whose Cuba Libre consumer is already ticketed in an active, owner-approved spec, so its extraction may merge before Cuba Libre uses it. The extraction's issue names that ticket and an end condition: what happens to the mechanism if the spec ends without the ticket using it. The owner gave the reading for card motion (consumer #145; it would have moved back to Arkham). The orchestrator then applied it to the card shape's corner-fraction variants (consumer #143; they would have been removed) and [reported that](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/137#issuecomment-7088435004) to the owner. Both consumers were built.
 
 On 2026-11-25, during [#197](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/197#issuecomment-7161227757), the owner accepted that this extension, as read on 2026-11-22, covers two mechanisms #197 does not name: `seat-wait`, which keeps a windowless table running while agents play (consumers #203, #205 and #209), and the notice that a waiting client has died (consumers #201, #203 and #206).
-
-This extension ends for each mechanism a fifth game uses; `unfolded-tabletop`'s [`docs/governance.md`](https://github.com/joeloverbeck/unfolded-tabletop/blob/main/docs/governance.md) records the later games' own owner-accepted `EVID-6` extensions and waivers and which boundary covers each shared mechanism.
 
 ## Minimal engineering start
 
