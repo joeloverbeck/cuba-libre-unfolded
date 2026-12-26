@@ -97,6 +97,7 @@ Read the log's `session id:` and retain it with the report. Wait for the exit fi
 - The full diff command and commit list.
 - The list of standards-source files and applicable review checks from step 3. For executable changes, also paste the smell baseline in full; omit it for source-only work.
 - When the diff adds a Cargo dependency or a general mechanism (text measurement, layout, input, persistence, or tooling that reads another repository's files, such as Cargo manifests or pins): the check that its issue or PR records foundation 3's inspection for it ("Before every feature"), with each sibling's inspected `origin/main` revision and one of the four dispositions.
+- When the handoff has a `claims.md` (implement, "What the change claims"): its path, and the check that what stands after each **Settled by:** settles that sentence.
 - The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + the rule); and (b) for executable changes, any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:

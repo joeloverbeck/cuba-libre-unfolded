@@ -2555,6 +2555,7 @@ check_fixture_runner() (
 # 2. `scripts/heavy` refuses builds in the main checkout while ticket worktrees exist (ignoring
 #    `local/worktrees/route-diff/*`, honoring `CUBA_ALLOW_MAIN_BUILD=1`).
 # 3. `scripts/package-review-binaries` writes an executable `play.sh` launcher wired to `art/atlas`.
+# 4. That launcher outlives the worktree it was packaged in (#757 retro).
 check_retro_552_guardrails() (
   local scratch fixture pkg art_dir status
   scratch=$(mktemp -d)
@@ -2680,6 +2681,28 @@ BASH
     ! grep -Fxq -- './demo.save' "$scratch/play-args"; then
     echo 'retro-552 guardrails: play.sh did not pass --art, --cards and forwarded --save' >&2
     cat "$scratch/play-args" >&2
+    return 1
+  fi
+
+  # 4. A package made in a worktree uses that worktree's art, without a word, and once the
+  #    worktree is gone the main checkout's, saying so (#757 retro).
+  local worktree=$fixture/local/worktrees/ticket-1 gone
+  mkdir -p -- "$worktree/art/atlas"
+  gone=$(realpath -e -- "$worktree/art/atlas")
+  pkg=$scratch/worktree-pkg
+  if ! (cd -- "$worktree" && PATH="$scratch/bin:$PATH" ./scripts/package-review-binaries "$pkg" > "$scratch/stdout" 2> "$scratch/stderr") ||
+    ! "$pkg/play.sh" > "$scratch/play-args" 2> "$scratch/stderr" ||
+    ! grep -Fxq -- "$gone" "$scratch/play-args" || [[ -s $scratch/stderr ]]; then
+    echo "retro-757 guardrails: a worktree's package should use that worktree's art in silence" >&2
+    cat "$scratch/play-args" "$scratch/stderr" >&2
+    return 1
+  fi
+  git -C "$fixture" worktree remove --force "$worktree"
+  if ! "$pkg/play.sh" > "$scratch/play-args" 2> "$scratch/stderr" ||
+    ! grep -Fxq -- "$art_dir" "$scratch/play-args" || grep -Fxq -- "$gone" "$scratch/play-args" ||
+    ! grep -Fq -- "$art_dir" "$scratch/stderr"; then
+    echo "retro-757 guardrails: play.sh should fall back to the main checkout's art and say so" >&2
+    cat "$scratch/play-args" "$scratch/stderr" >&2
     return 1
   fi
 )
