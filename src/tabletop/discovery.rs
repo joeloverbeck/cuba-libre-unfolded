@@ -2243,6 +2243,30 @@ fn before_and_asking(seed: u64, route: &[&str], giver: Faction) -> [Game; 2] {
     [before, game]
 }
 
+/// Directorio's Attack with Ambush on card 17, after which Government has a Limited Operation.
+const AMBUSH: [&str; 7] = [
+    "pass",
+    "directorio:attack",
+    "attack:havana",
+    "attack:ambush",
+    "attack:troop",
+    "attack:police",
+    "attack:finish",
+];
+
+/// Government's Assault with Transport on card 17, after which Syndicate has a Limited
+/// Operation.
+const TRANSPORT: [&str; 8] = [
+    "pass",
+    "directorio:pass",
+    "government:assault",
+    "assault:santiago:none",
+    "transport",
+    "transport:origin:havana",
+    "transport:move:oriente:3",
+    "end-assault",
+];
+
 /// #769: while a request waits on card 17, a role and a balance on the subtitle's first line
 /// are those of the faction that executes, and not of the one it asked. The six Operations are
 /// 26July's March and five Limited Operations after an Operation with a Special Activity, whose
@@ -2251,26 +2275,6 @@ fn before_and_asking(seed: u64, route: &[&str], giver: Faction) -> [Game; 2] {
 #[test]
 fn a_waiting_request_leaves_the_executing_faction_s_role_and_balance() {
     use Faction::{Directorio, Government, M26, Syndicate};
-    // Directorio's Attack with Ambush, and Government's Assault with Transport.
-    const AMBUSH: [&str; 7] = [
-        "pass",
-        "directorio:attack",
-        "attack:havana",
-        "attack:ambush",
-        "attack:troop",
-        "attack:police",
-        "attack:finish",
-    ];
-    const TRANSPORT: [&str; 8] = [
-        "pass",
-        "directorio:pass",
-        "government:assault",
-        "assault:santiago:none",
-        "transport",
-        "transport:origin:havana",
-        "transport:move:oriente:3",
-        "end-assault",
-    ];
     const REMOVES_TROOPS: &[&str] = &["remove", "remove:las-villas:troops:1", "done-removal"];
     let first = |role, faction: Faction, balance| {
         format!(
@@ -2463,5 +2467,143 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 assert_eq!(choice::panel_lines(&game.observe()), own, "{route:?}");
             }
         }
+    }
+}
+
+/// #775: Government's Assault and Syndicate's Construct on card 17, Limited or not, draw no
+/// heading of the action menu, whether or not a request waits and whichever faction it asks.
+/// Rows of Cash that stay on the panel meanwhile stand in the same places for each.
+#[test]
+fn assault_and_construct_draw_no_heading_while_a_request_waits() {
+    use Faction::{Directorio, Government, M26, Syndicate};
+    let assault = ["pass", "directorio:pass", "government:assault"];
+    let construct = [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:construct",
+    ];
+    let limited_assault = [&AMBUSH[..], &["government:assault"]].concat();
+    let limited_construct = [&TRANSPORT[..], &["syndicate:limited-operation"]].concat();
+    let pays = &["assault:santiago:none"][..];
+    let builds = &["construct:havana:place"][..];
+    let places_cash = &[
+        "construct:havana:place",
+        "profit",
+        "profit:place:havana:government:police",
+        "profit:commit",
+    ][..];
+    // Who executes, the decisions that choose its Operation and those after it, and how many
+    // rows of Cash the panel has once a request waits.
+    let cases = [
+        (Government, &assault[..], &[][..], 0),
+        (Government, &assault, pays, 0),
+        (Government, &limited_assault, &[], 0),
+        (Government, &limited_assault, pays, 0),
+        (Syndicate, &construct, &[], 0),
+        (Syndicate, &construct, builds, 0),
+        (Syndicate, &construct, places_cash, 2),
+        (Syndicate, &limited_construct, &[], 0),
+        (Syndicate, &limited_construct, builds, 0),
+    ];
+    let mut wrong = vec![];
+    for (executor, chosen, after, cash) in cases {
+        let route = [chosen, after].concat();
+        let mut placed = vec![];
+        for giver in [Directorio, Government, Syndicate, M26] {
+            if giver == executor {
+                continue;
+            }
+            let [before, mut asked] = before_and_asking(5, &route, giver);
+            // The human sets the request aside, so its window hides no row.
+            asked.apply("wait").unwrap();
+            for (game, waits) in [(&before, false), (&asked, true)] {
+                let view = game.observe();
+                assert_eq!(view.executing, Some(executor), "{route:?}");
+                assert_eq!(view.transfer.is_some(), waits, "{route:?}");
+                let headings = choice::sections(&view);
+                if !headings.is_empty() {
+                    wrong.push(format!("{route:?}, {giver:?} asked {waits}: {headings:?}"));
+                }
+            }
+            let view = asked.observe();
+            let rows: Vec<_> = choice::panel_rows(&view, &Interface::default())
+                .map(|(row, top)| (row.action().to_owned(), top))
+                .collect();
+            assert_eq!(rows.len(), cash, "{route:?}: {rows:?}");
+            placed.push(rows);
+        }
+        if placed.iter().any(|rows| *rows != placed[0]) {
+            wrong.push(format!("{route:?}: {placed:#?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What [`every_heading_in_the_panel_has_a_row_under_it`] reads.
+#[derive(Default)]
+struct Headed {
+    /// Each heading with no row between it and the next, or below the last: what is open,
+    /// who plays the deciding faction, the heading, and the first revision it was met at.
+    empty: std::collections::BTreeMap<(String, &'static str, &'static str), u64>,
+    /// The Operations met while a request to 26July waits.
+    asking_26july: std::collections::BTreeSet<String>,
+    /// How many states draw headings.
+    drawn: usize,
+}
+
+impl Headed {
+    fn read(&mut self, game: &Game) {
+        let view = game.observe();
+        if !execution::decision_panel(&view) {
+            return;
+        }
+        let waits = matches!(view.transfer, Some(Transfer::Authorizing { .. }));
+        if waits && view.owner == Faction::M26 {
+            self.asking_26july
+                .insert(format!("{:?}", view.active_operation()));
+        }
+        let headings = choice::sections(&view);
+        self.drawn += usize::from(!headings.is_empty());
+        for (seating, ui) in [
+            ("the human plays it", Interface::default()),
+            ("an agent plays it", agent_plays(view.owner)),
+        ] {
+            // The withdrawal of a waiting request is no row of the action menu, and
+            // `panel_rows` leaves it out.
+            let rows: Vec<f32> = choice::panel_rows(&view, &ui).map(|(_, top)| top).collect();
+            for (i, (name, top, _)) in headings.iter().enumerate() {
+                let next = headings.get(i + 1).map_or(f32::INFINITY, |next| next.1);
+                if !rows.iter().any(|row| (*top..next).contains(row)) {
+                    let open = format!("card {} {:?}", view.current_card, view.active_operation());
+                    self.empty
+                        .entry((open, seating, name))
+                        .or_insert(view.revision);
+                }
+            }
+        }
+    }
+}
+
+/// #775: in every state of `read_every_state`, each heading that the decision panel draws has
+/// a row under it.
+#[test]
+fn every_heading_in_the_panel_has_a_row_under_it() {
+    let mut all = Headed::default();
+    for found in read_every_state(Headed::read) {
+        all.drawn += found.drawn;
+        all.asking_26july.extend(found.asking_26july);
+        for (key, revision) in found.empty {
+            all.empty.entry(key).or_insert(revision);
+        }
+    }
+    assert!(all.empty.is_empty(), "{:#?}", all.empty);
+    assert!(all.drawn > 0, "no state draws headings");
+    for operation in ["GovernmentAssault", "SyndicateConstruct"] {
+        assert!(
+            all.asking_26july.contains(&format!("Some({operation})")),
+            "26July is never asked during {operation}: {:?}",
+            all.asking_26july
+        );
     }
 }
