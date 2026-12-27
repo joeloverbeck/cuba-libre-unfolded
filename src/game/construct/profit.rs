@@ -385,6 +385,7 @@ impl CloseItem {
     /// "Underground holder's" where both faces of Syndicate's Guerrillas there hold Cash,
     /// and "2nd Underground holder's" for a face's 2nd or later holder.
     fn whose(&self, space: &Space) -> Option<String> {
+        debug_assert_eq!(self.space, space.id, "an item is named by its own space");
         let CloseTarget::Cash { state, holder } = self.target else {
             return None;
         };
@@ -2474,14 +2475,17 @@ mod tests {
         }
     }
 
+    /// Adds `delta` of `faction`'s Guerrillas of `state` to `pieces`.
+    fn guerrillas(pieces: &mut Vec<Group>, faction: Faction, state: State, delta: i16) {
+        rally::adjust(pieces, faction, Kind::Guerrilla, state, delta).unwrap();
+    }
+
     /// Rule fixture: Profit's Close side on card 20 with Syndicate's Guerrillas in Havana
     /// holding this much Cash each, one entry per holder. One more of each face there
     /// holds none.
     fn close_side(underground: &[u8], active: &[u8]) -> Game {
         let mut game = decision("the-twelve:remove:havana:directorio-underground-2");
-        let guerrillas = |pieces: &mut Vec<Group>, state, delta| {
-            rally::adjust(pieces, Faction::Syndicate, Kind::Guerrilla, state, delta).unwrap();
-        };
+        let syndicate = Faction::Syndicate;
         let on_map = crate::game::garrison::count(
             space(&game, "havana"),
             Faction::Syndicate,
@@ -2490,11 +2494,16 @@ mod tests {
         ) as i16;
         let faces = [(State::Underground, underground), (State::Active, active)];
         let wanted: i16 = faces.iter().map(|(_, held)| held.len() as i16 + 1).sum();
-        guerrillas(&mut game.available, State::Underground, on_map - wanted);
+        guerrillas(
+            &mut game.available,
+            syndicate,
+            State::Underground,
+            on_map - wanted,
+        );
         let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
-        guerrillas(&mut havana.pieces, State::Underground, -on_map);
+        guerrillas(&mut havana.pieces, syndicate, State::Underground, -on_map);
         for (state, held) in faces {
-            guerrillas(&mut havana.pieces, state, held.len() as i16 + 1);
+            guerrillas(&mut havana.pieces, syndicate, state, held.len() as i16 + 1);
         }
         for (state, held) in faces {
             for cash in held {
@@ -2521,8 +2530,8 @@ mod tests {
     }
 
     /// #817: where Syndicate's Underground and Active Guerrillas in one space both hold
-    /// Cash, each row, its explanation and its tag say whose Cash goes, whatever is
-    /// selected, and the item takes the Cash of the holder it names (R 4.5.1, 4.5.2).
+    /// Cash, each row, its explanation and its tag say whose Cash goes, the row and tag
+    /// whichever one of them is selected, and the item takes the Cash of the holder it names (R 4.5.1, 4.5.2).
     #[test]
     fn both_faces_cash_in_one_space_is_named_by_its_holders_face() {
         // Each item, its words, and what the Underground and the Active holders keep.
@@ -2608,6 +2617,12 @@ mod tests {
                         format!("Havana · remove the {words} · +3{dropped}")
                     );
                 }
+                let words = |tags: &[CloseTag]| -> Vec<String> {
+                    let tags = tags.iter().filter(|tag| tag.item.space == "havana");
+                    tags.map(|tag| tag.item.tag_words(space(&game, "havana")))
+                        .collect()
+                };
+                assert_eq!(words(&chosen.observe().profit.unwrap().tags), words(&tags));
                 ok(&mut chosen, COMMIT);
                 assert_eq!(havana_cash(&chosen, State::Underground), *underground_left);
                 assert_eq!(havana_cash(&chosen, State::Active), *active_left);
@@ -2616,7 +2631,8 @@ mod tests {
     }
 
     /// #817: a space's only face holding Syndicate's Cash goes unnamed, whether the other
-    /// face stands beside it with none or holds Cash in another space.
+    /// face stands beside it with none, or holds Cash in another space, or holds another
+    /// faction's Cash there.
     #[test]
     fn one_faces_cash_in_a_space_is_named_plainly() {
         let mut game = close_side(&[], &[1]);
@@ -2632,26 +2648,16 @@ mod tests {
         };
         plain(&game, "havana", "Havana", "active");
 
-        let guerrilla = (Faction::Syndicate, Kind::Guerrilla, State::Underground);
-        rally::adjust(
-            &mut game.available,
-            guerrilla.0,
-            guerrilla.1,
-            guerrilla.2,
-            -1,
-        )
-        .unwrap();
-        let mut spaces = game.spaces.iter_mut();
-        let la_habana = spaces.find(|space| space.id == "la-habana").unwrap();
-        rally::adjust(
-            &mut la_habana.pieces,
-            guerrilla.0,
-            guerrilla.1,
-            guerrilla.2,
-            1,
-        )
-        .unwrap();
-        crate::game::cash::fixture::hold(&mut game, "la-habana", guerrilla, 1);
+        for (faction, id) in [
+            (Faction::Syndicate, "la-habana"),
+            (Faction::Directorio, "havana"),
+        ] {
+            guerrillas(&mut game.available, faction, State::Underground, -1);
+            let there = game.spaces.iter_mut().find(|s| s.id == id).unwrap();
+            guerrillas(&mut there.pieces, faction, State::Underground, 1);
+            let holder = (faction, Kind::Guerrilla, State::Underground);
+            crate::game::cash::fixture::hold(&mut game, id, holder, 1);
+        }
         plain(&game, "havana", "Havana", "active");
         plain(&game, "la-habana", "La Habana", "underground");
     }
