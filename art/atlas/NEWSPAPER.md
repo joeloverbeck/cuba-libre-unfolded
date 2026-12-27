@@ -49,7 +49,7 @@ The editions of the current card that were put away lie in a pile beside the Pro
 
 ## Limits
 
-- **Two pages at most,** in what was found: the unshaded Event with every side decision it can have fills 1886 of the first page and 604 of a second. The longest Terror is 1898 tall, the longest Assault, in 12 spaces, 1862 and the longest shaded Event 1576, on one page each. The search behind them is #207's and proves no maximum; a longer one would continue on a second page.
+- **Two pages at most,** in what was found: the unshaded Event with every side decision it can have fills 1886 of the first page and 604 of a second. The longest Terror is 1898 tall, the longest Assault, in 12 spaces, 1862 and the longest shaded Event 1576, on one page each. The search behind them is #207's and proves no maximum; a longer one would continue on a second page. These are card 17's reports and Assault's. In #792's random games a Rally, a March or the Manifesto with many removals and transfers was longer, up to 2471 characters and 20 articles; those were not laid out, and an edition has as many pages as its text needs.
 - **Type at the owner's display,** where a pixel is 0.18 mm: text 27 (4.9 mm), the table and the folio line 25 (4.5 mm), the foot line 22 (4 mm), the table's headings 20 (3.6 mm).
 - **A request's modal** lies beneath the edition that tells of it, and shows below a short one.
 - **Other shapes of window** keep the page's size and place by the scale; none was drawn (foundation 4).

@@ -442,9 +442,8 @@ fn a_pending_request_is_withdrawn_by_going_back_or_ending_terror() {
     assert_eq!(view.resources, [5, 0, 5, 15]);
 }
 
-/// The reserved state: a request another faction starts, which 26July answers. Nothing
-/// in this task creates one; the same pending state is admitted and decided by 26July,
-/// bounded by its reserve.
+/// A request that another faction starts and 26July answers, bounded by the reserve. The record
+/// places one by Directorio beside 26July's own Terror, where the reserve applies.
 #[test]
 fn the_reserved_state_is_decided_by_26july_within_its_reserve() {
     let mut game = crate::terror_chosen(Game::opening_with_seed(5)); // shared roll 3
