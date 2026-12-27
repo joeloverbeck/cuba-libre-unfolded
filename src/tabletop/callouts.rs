@@ -53,13 +53,12 @@ impl Style {
     /// top, for The Twelve; below the space's near edge, under its label, clear of the
     /// space and its neighbours' labels, for a Profit reason.
     pub(super) fn anchor(self, art: &Art, space: &crate::Space) -> Option<Vec3> {
-        let near = || {
-            let highlights = &art.verified.files["highlights.json"];
-            Some(highlights::edges(highlights, &space.id)?[1])
-        };
         let edge = match self {
             Self::Twelve => None,
-            Self::ProfitReason => near(),
+            Self::ProfitReason => {
+                let highlights = &art.verified.files["highlights.json"];
+                highlights::edges(highlights, &space.id).map(|[_, near]| near)
+            }
         };
         at_label(&art.labels, space, edge)
     }
@@ -228,7 +227,7 @@ pub(super) fn draw(
             continue;
         };
         let (lift, gap) = callout.style.lift();
-        let (node, border, fill) = ruled_box(s, END, callout.selected);
+        let (node, border, fill) = ruled_box(s, callout.selected);
         commands
             .spawn((
                 Callout(callout.clone()),
@@ -253,15 +252,15 @@ pub(super) fn draw(
     *previous = Some((shown, frame));
 }
 
-/// A callout's ruled box at scale `s`, with `end` points of
-/// padding after the words: its node, its rule and its fill, inked when `selected`.
-fn ruled_box(s: f32, end: f32, selected: bool) -> (Node, BorderColor, BackgroundColor) {
+/// A callout's ruled box at scale `s`: its node, its rule and its fill, inked when
+/// `selected`.
+fn ruled_box(s: f32, selected: bool) -> (Node, BorderColor, BackgroundColor) {
     let node = Node {
         height: px(HEIGHT * s),
         border: UiRect::all(px(RULE * s)),
         padding: UiRect {
             left: px((INSET - RULE) * s),
-            right: px((end - RULE) * s),
+            right: px((END - RULE) * s),
             top: px((DOWN - RULE) * s),
             bottom: px(0.),
         },

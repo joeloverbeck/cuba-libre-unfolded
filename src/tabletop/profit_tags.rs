@@ -8,17 +8,16 @@
 //! focused tag, submits the tag's toggle as the panel's commit does. The tags only show
 //! the authority's `ProfitView.tags`: the rules decide what each one takes.
 //!
-//! Each space's tray has one place by its label ([`home`]), and the places are apart
-//! enough that no board the rules allow makes two trays, or a tray and a panel, meet at
-//! the opening camera. The shared `LabelAnchor` keeps each by its space as the camera
+//! Each space's tray has one place ([`home`]): at the space's edge by its label, or by an
+//! Economic Center's board. The places are apart enough that no board the rules allow
+//! makes two trays, or a tray and a panel, meet at the opening camera. The shared `LabelAnchor` keeps each by its space as the camera
 //! moves.
 use super::callouts::at_label;
 use super::palette::{DESK, INK, PAPER, QUIET};
 use super::*;
 use crate::{CloseItem, CloseTag, CloseTarget, Observation, Space, State};
-use emblems::Naming;
 use highlights::Targeting;
-use lettering::Face;
+use lettering::{Face, wide};
 
 /// Sizes of the node `D · Tray of pieces` in `profit-tags.figcraft`, in the pixels of its
 /// 3840 × 2160 frame. Places are from the tray's top left corner.
@@ -60,7 +59,7 @@ mod fig {
 }
 
 /// The seat name of every tag's control starts so.
-const NAME: &str = "profit-tag:";
+const PREFIX: &str = "profit-tag:";
 
 /// A drawn tag: the toggle it submits, as the seat names it.
 #[derive(Component)]
@@ -81,13 +80,13 @@ pub(super) struct Words {
     tag: Entity,
 }
 
-/// A space's drawn tray.
+/// A space's drawn tray: its tags are its children.
 #[derive(Component)]
-pub(super) struct Drawn;
+pub(super) struct TrayRoot;
 
 /// The seat name of a tag's control.
 pub(super) fn name(tag: &CloseTag) -> String {
-    format!("{NAME}{}", tag.action)
+    format!("{PREFIX}{}", tag.action)
 }
 
 /// Where a space's tray stands.
@@ -158,15 +157,6 @@ fn words_place(space: &str, width: f32, button: [f32; 2], words: &str) -> [f32; 
         fig::HEIGHT + fig::WORDS_AWAY
     };
     [x, y, long, fig::WORDS_HEIGHT]
-}
-
-fn wide(face: Face, size: f32, words: &str) -> f32 {
-    lettering::Column {
-        size,
-        width: f32::INFINITY,
-        naming: Naming::Names,
-    }
-    .width_in(face, words, &[false; 4])
 }
 
 /// What a space's `count` items give, with `chosen` of them selected: "+3" for its only
@@ -274,7 +264,7 @@ pub(super) fn draw(
     art: Res<Art>,
     targeting: Res<Targeting>,
     window: Single<&Window, With<PrimaryWindow>>,
-    drawn: Query<Entity, With<Drawn>>,
+    drawn: Query<Entity, With<TrayRoot>>,
     mut previous: Local<Option<(Vec<CloseTag>, u64, f32)>>,
 ) {
     let Some(view) = &targeting.view else {
@@ -311,9 +301,8 @@ fn pixel(window: &Window) -> f32 {
 fn placed([left, top, width, height]: [f32; 4], u: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,
-        // A child's place is measured inside its parent's border.
-        left: px((left - fig::RULE) * u),
-        top: px((top - fig::RULE) * u),
+        left: px(left * u),
+        top: px(top * u),
         width: px(width * u),
         height: px(height * u),
         ..default()
@@ -328,8 +317,8 @@ fn picture(art: &Art, key: &str, place: [f32; 4], u: f32) -> impl Bundle {
     )
 }
 
-/// One line of words with its left and top at `at`.
-fn words(
+/// One line of `text`, at its left, its top and its type size.
+fn line(
     art: &Art,
     (face, colour): (Face, Color),
     [left, top, size]: [f32; 3],
@@ -351,8 +340,8 @@ fn words(
         TextColor(colour),
         Node {
             position_type: PositionType::Absolute,
-            left: px((left - fig::RULE) * u),
-            top: px((top - fig::RULE) * u),
+            left: px(left * u),
+            top: px(top * u),
             ..default()
         },
         Pickable::IGNORE,
@@ -373,7 +362,7 @@ fn spawn(
     let corner = offset(&space.id, tray.width) * u;
     let root = commands
         .spawn((
-            Drawn,
+            TrayRoot,
             InScene,
             LabelAnchor::point(at).left_edge().within_viewport(),
             Node {
@@ -385,18 +374,26 @@ fn spawn(
                     top: px(corner.y),
                     ..default()
                 },
-                border: UiRect::all(px(fig::RULE * u)),
-                border_radius: BorderRadius::all(px(fig::CORNER * u)),
                 ..default()
             },
-            BorderColor::all(INK),
-            BackgroundColor(PAPER),
             GlobalZIndex(-1),
             Pickable::IGNORE,
         ))
         .id();
+    // A child of the tray's own, so that every place in the tray is from its corner.
+    commands.spawn((
+        Node {
+            border: UiRect::all(px(fig::RULE * u)),
+            border_radius: BorderRadius::all(px(fig::CORNER * u)),
+            ..placed([0., 0., tray.width, fig::HEIGHT], u)
+        },
+        BorderColor::all(INK),
+        BackgroundColor(PAPER),
+        Pickable::IGNORE,
+        ChildOf(root),
+    ));
     let [top, size] = fig::NAME;
-    let name_words = words(
+    let name_words = line(
         art,
         (Face::Bold, INK),
         [fig::SIDE, top, size],
@@ -409,7 +406,7 @@ fn spawn(
     let left = tray.width - fig::SIDE - worth_width(tags.len(), chosen);
     let [top, size] = fig::WORTH;
     if chosen == 0 {
-        let gives = words(art, (Face::Regular, QUIET), [left, top, size], &gives, u);
+        let gives = line(art, (Face::Regular, QUIET), [left, top, size], &gives, u);
         commands.spawn((gives, ChildOf(root)));
     } else {
         let [plate_top, height, pad] = fig::PLATE;
@@ -420,7 +417,7 @@ fn spawn(
             Pickable::IGNORE,
             ChildOf(root),
         ));
-        let gives = words(art, (Face::Bold, PAPER), [left + pad, top, size], &gives, u);
+        let gives = line(art, (Face::Bold, PAPER), [left + pad, top, size], &gives, u);
         commands.spawn((gives, ChildOf(root)));
     }
     let [top, height] = fig::BUTTON;
@@ -472,13 +469,7 @@ fn spawn(
             ))
             .observe(click)
             .id();
-        // The button has no border, so its picture is placed from its corner.
-        let place = [
-            fig::RULE + (width - w) / 2.,
-            fig::RULE + (height - h) / 2.,
-            w,
-            h,
-        ];
+        let place = [(width - w) / 2., (height - h) / 2., w, h];
         commands.spawn((picture(art, file, place, u), ChildOf(button)));
     }
 }
@@ -491,7 +482,7 @@ pub(super) fn focused(ui: &Interface) -> Option<Target> {
 
 /// Whether a control's seat name is a tag's.
 pub(super) fn is_tag(name: &str) -> bool {
-    name.starts_with(NAME)
+    name.starts_with(PREFIX)
 }
 
 /// Keeps the words of the button that the pointer or the focus is on by its tray, as the
@@ -521,8 +512,7 @@ pub(super) fn say(
     };
     let u = pixel(&window);
     let [inset, down] = fig::WORDS_INSET;
-    // The plate has no border, so its words are placed from its corner.
-    let at = [fig::RULE + inset, fig::RULE + down, fig::WORDS];
+    let at = [inset, down, fig::WORDS];
     commands.spawn((
         Words { tag: entity },
         Node {
@@ -535,7 +525,7 @@ pub(super) fn say(
         ZIndex(1),
         Pickable::IGNORE,
         ChildOf(tray.parent()),
-        children![words(&art, (Face::Regular, PAPER), at, &tag.words, u)],
+        children![line(&art, (Face::Regular, PAPER), at, &tag.words, u)],
     ));
 }
 
@@ -587,7 +577,8 @@ mod tests {
     const HIGHLIGHTS: &[u8] = include_bytes!("../../art/atlas/highlights.json");
 
     /// The owner's display and its opening camera, as the seat reports `table.camera`
-    /// there, for the island box that the layout gives it.
+    /// there. The table fits that camera to the island box of its layout and to the map's
+    /// meshes: read it again when either changes.
     const DISPLAY: Vec2 = Vec2::new(3840., 2160.);
     const ISLAND: [f32; 4] = [620., 470., 2850., 1574.];
     fn opening() -> Framing {
@@ -596,9 +587,9 @@ mod tests {
 
     /// The three Economic Centers' boards on that display, as captured there.
     const BOARDS: [(&str, [f32; 4]); 3] = [
-        ("the Cigars board", [827., 375., 1006., 492.]),
-        ("the Factory board", [1467., 1172., 1667., 1336.]),
-        ("the Sugar Cane board", [2467., 643., 2650., 773.]),
+        ("ec-pinar-la-habana", [827., 375., 1006., 492.]),
+        ("ec-las-villas-camaguey", [1467., 1172., 1667., 1336.]),
+        ("ec-oriente-sierra", [2467., 643., 2650., 773.]),
     ];
 
     /// `casinos` open Casinos and the Cash of each holder of each face, as the rules
@@ -643,13 +634,13 @@ mod tests {
     }
 
     /// Every board that the rules allow in one space, with the Cash that it holds and its
-    /// tags: at most 2 Casinos, none in an Economic Center (R 1.4.2), and the 4 Cash of the
-    /// game (R 4.5.2).
+    /// tags: at most 2 Casinos, a third in Havana by the Sinatra Event, and none in an
+    /// Economic Center (R 1.4.2), and the 4 Cash of the game (R 4.5.2).
     fn boards(space: &Space) -> Vec<(u8, Space, Vec<CloseTag>)> {
-        let most = if space.terrain == Terrain::EconomicCenter {
-            0
-        } else {
-            2
+        let most = match space.terrain {
+            Terrain::EconomicCenter => 0,
+            _ if space.id == "havana" => 3,
+            _ => 2,
         };
         let shared = (0..=4).flat_map(|cash| (0..=cash).map(move |hidden| (cash, hidden)));
         let mut boards = vec![];
@@ -681,7 +672,9 @@ mod tests {
         boards
     }
 
-    fn display() -> (Window, areas::Layout) {
+    /// The panels over the map on that display. The decision panel grows
+    /// with its rows, so its area here reaches the window's foot.
+    fn panels() -> Vec<(String, Rect)> {
         let layout = areas::Layout::read(include_bytes!(
             "../../art/atlas/atlas-main-view.layout.json"
         ))
@@ -696,7 +689,13 @@ mod tests {
             ISLAND,
             "the island box moved: read the opening camera from the seat again"
         );
-        (window, layout)
+        let panels = layout.areas(&window).map(|(name, mut area)| {
+            if name == "decision" {
+                area.max.y = DISPLAY.y;
+            }
+            (name.to_owned(), area)
+        });
+        panels.collect()
     }
 
     /// The top left corner of `space`'s tray, `width` wide, at the opening camera.
@@ -709,7 +708,7 @@ mod tests {
     /// camera its words stand in the window, clear of every panel.
     #[test]
     fn every_button_says_what_it_takes_clear_of_the_panels() {
-        let (window, layout) = display();
+        let panels = panels();
         let labels = labels();
         for space in &Game::opening().spaces {
             for (_, space, tags) in boards(space) {
@@ -726,7 +725,7 @@ mod tests {
                         "{words} in {} leaves the window: {place:?}",
                         space.name
                     );
-                    for (name, area) in layout.areas(&window) {
+                    for (name, area) in &panels {
                         assert!(
                             area.intersect(place).is_empty(),
                             "{words} in {} covers the {name} area: {place:?}",
@@ -744,14 +743,17 @@ mod tests {
     /// each other. So every board's trays do.
     #[test]
     fn every_tray_stands_clear_at_the_opening_camera() {
-        let (window, layout) = display();
-        let mut fixed: Vec<(String, Rect)> = layout
-            .areas(&window)
-            .map(|(name, area)| (format!("the {name} area"), area))
-            .collect();
-        fixed.extend(
-            BOARDS.map(|(name, [x, y, right, foot])| (name.into(), Rect::new(x, y, right, foot))),
-        );
+        let mut fixed = panels();
+        for (id, [x, y, right, foot]) in BOARDS {
+            let [bx, bz] = offshore::board(id).unwrap();
+            let middle = areas::project(map::at(bx, bz, 0.), opening(), DISPLAY).unwrap();
+            let board = Rect::new(x, y, right, foot);
+            assert!(
+                board.center().distance(middle) < 15.,
+                "{id}'s board stands at {middle}: capture it again"
+            );
+            fixed.push((format!("{id}'s board"), board));
+        }
         let labels = labels();
         let game = Game::opening();
         let placed: Vec<(&Space, Vec<(u8, Rect)>)> = game
