@@ -16,7 +16,7 @@ A save holds the match's seed, every decision in order and the position they pro
 
 - **A save's identity is its format and the accepted rules source.** Art is not in it, because launch admits art before any save opens. Art work may change any manifest without affecting saves. The manifests themselves stay split as they are.
 - **Nothing reads another format.** The format number changes when the save's shape changes, and adopting this model changes it to 2. The rules state carries no default, alias or variant for a disposable save.
-- **Replay starts from one opening position,** the one a new save starts at. A position that only a disposable save could start from is no longer a starting state.
+- **Replay starts from one opening position,** the one a new save starts at. (Ended by [#787](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/787): see the amendment below.) A position that only a disposable save could start from is no longer a starting state.
 - **The match revision is the number of decisions.** Menu steps are decisions and are kept as they are. Compaction of the decision list goes, and so does the reservation of room for an exit. The size limit sits far above a full game, at about 4 MiB, and a save at the limit is refused plainly.
 - **A rules fix may or may not leave a disposable save opening.** It opens when replay still reproduces its position and is refused otherwise. Neither outcome is promised.
 - **Same-build guarantees stay:** a decision is saved before it is published, the previous valid record is kept, recovery writes only to an unused path, a stale writer is refused, and a restart never rerolls.
@@ -25,6 +25,6 @@ A save holds the match's seed, every decision in order and the position they pro
 
 ## Amendment of 2026-12-26: a save records where it starts
 
-The owner decided that a save may record its own starting position, and that the game will start from the printed standard set-up with a shuffled deck instead of one prepared position. Replay then starts from the recorded position, and the consequence above, "Replay starts from one opening position", ends when this is built. Everything else stands: the save still opens only by replaying its decisions and requiring an equal result, and nothing reads another format.
+The owner decided that a save may record its own starting position, and that the game will start from the printed standard set-up with a shuffled deck instead of one prepared position. Replay then starts from the recorded position, and the consequence above, "Replay starts from one opening position", ended when [#787](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/787) built this. Everything else stands: the save still opens only by replaying its decisions and requiring an equal result, and nothing reads another format.
 
-This lets tests, the development seat and an owner playtest start from a rare position. The spec settles how a recorded start is checked against the rules, such as those on inventory, stacking and Cash, before replay begins: the trusted snapshot rejected above stays rejected.
+This lets tests, the development seat and an owner playtest start from a rare position. A recorded start describes the table as a card opens, never inside an Operation, and it is checked against the rules, such as those on inventory, stacking and Cash, before replay begins ([how](../agents/saves.md#admission-and-refusal)). The trusted snapshot rejected above stays rejected.

@@ -25,12 +25,15 @@ pub(crate) enum TerrorPhase {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct DirectorioTerror {
-    resolved: Vec<String>,
+    resolved: Vec<Resolved>,
     pub(super) removal_committed: bool,
     assassinate: assassinate::Assassinate,
 }
 
 impl DirectorioTerror {
+    fn used(&self, id: &str) -> bool {
+        self.resolved.iter().any(|terror| terror.space == id)
+    }
     pub(super) fn committed(&self) -> bool {
         self.removal_committed || !self.resolved.is_empty() || self.assassinate.used()
     }
@@ -51,17 +54,7 @@ fn cost(space: &Space) -> u8 {
 
 impl Game {
     pub(super) fn directorio_terror_progress(&self) -> Option<Vec<Resolved>> {
-        Some(
-            self.directorio_terror
-                .as_ref()?
-                .resolved
-                .iter()
-                .map(|id| Resolved {
-                    space: id.clone(),
-                    paid: cost(self.space_named(id)),
-                })
-                .collect(),
-        )
+        Some(self.directorio_terror.as_ref()?.resolved.clone())
     }
 
     pub(super) fn directorio_terror_owed(&self) -> Option<String> {
@@ -160,7 +153,7 @@ impl Game {
                 .directorio_terror_reserve(terror)
                 .filter(|(id, _)| *id != space.id)
                 .map_or(0, |(_, price)| price);
-            let reason = if terror.resolved.contains(&space.id) {
+            let reason = if terror.used(&space.id) {
                 Some("Terror resolved")
             } else if limited && !terror.resolved.is_empty() {
                 Some("Limited Terror already resolved")
@@ -223,7 +216,7 @@ impl Game {
 
     fn directorio_terror_reserve<'a>(&self, terror: &'a DirectorioTerror) -> Option<(&'a str, u8)> {
         let id = terror.assassinate.used_space()?;
-        (!terror.resolved.iter().any(|space| space == id)).then(|| (id, cost(self.space_named(id))))
+        (!terror.used(id)).then(|| (id, cost(self.space_named(id))))
     }
 
     pub(super) fn directorio_terror_resource_reserve(&self) -> Option<u8> {
@@ -295,44 +288,10 @@ impl Game {
             .iter_mut()
             .find(|space| space.id == id)
             .ok_or("Unknown Terror space.")?;
-        self.resources[FACTION.index()] -= cost(space);
-        let active = (FACTION, Kind::Guerrilla, State::Active);
-        let concealed = (FACTION, Kind::Guerrilla, State::Underground);
-        let group = space
-            .pieces
-            .iter_mut()
-            .find(|group| group.piece() == concealed)
-            .ok_or("No Underground Directorio Guerrilla.")?;
-        group.count -= 1;
-        let holders = space
-            .cash
-            .iter()
-            .filter(|holder| holder.piece() == concealed)
-            .count();
-        if usize::from(group.count) < holders
-            && let Some(holder) = space
-                .cash
-                .iter_mut()
-                .rev()
-                .find(|holder| holder.piece() == concealed)
-        {
-            holder.state = State::Active;
-        }
-        space.pieces.retain(|group| group.count > 0);
-        if let Some(group) = space
-            .pieces
-            .iter_mut()
-            .find(|group| group.piece() == active)
-        {
-            group.count += 1;
-        } else {
-            space.pieces.push(Group {
-                faction: FACTION,
-                kind: Kind::Guerrilla,
-                state: State::Active,
-                count: 1,
-            });
-        }
+        let paid = cost(space);
+        self.resources[FACTION.index()] -= paid;
+        space.activate_one(FACTION)?;
+        let marker = marker_available && !space.sabotage;
         if space.terrain == Terrain::EconomicCenter {
             space.sabotage |= marker_available;
         } else {
@@ -343,7 +302,11 @@ impl Game {
             .as_mut()
             .expect("offered in Terror")
             .resolved
-            .push(id.into());
+            .push(Resolved {
+                space: id.into(),
+                paid,
+                marker,
+            });
         Ok(())
     }
 }

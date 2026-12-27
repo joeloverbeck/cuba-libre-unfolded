@@ -377,7 +377,11 @@ impl Game {
 /// `count` pieces of one faction, kind and face, as an item names them: "2 Active
 /// 26July Guerrillas", "1 Government Troop", "1 closed Syndicate Casino".
 pub(super) fn pieces(faction: Faction, kind: Kind, state: State, count: u8) -> String {
-    let one = count == 1;
+    format!("{count} {}", piece_name(faction, kind, state, count == 1))
+}
+
+/// What [`pieces`] calls them, without their number.
+pub(super) fn piece_name(faction: Faction, kind: Kind, state: State, one: bool) -> String {
     let name = match kind {
         Kind::Troops if one => "Troop",
         Kind::Troops => "Troops",
@@ -390,7 +394,7 @@ pub(super) fn pieces(faction: Faction, kind: Kind, state: State, count: u8) -> S
         Kind::Casino if one => "Casino",
         Kind::Casino => "Casinos",
     };
-    format!("{count} {}{} {name}", face(state), faction.name())
+    format!("{}{} {name}", face(state), faction.name())
 }
 
 /// A face as an item names it before the faction, with its space.

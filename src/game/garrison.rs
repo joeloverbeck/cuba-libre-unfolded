@@ -1340,7 +1340,7 @@ impl Game {
         if garrison.phase != GarrisonPhase::PlanningOrigin {
             return Err("Finish or cancel the in-progress move before committing.".into());
         }
-        // Defensive guard (#551): refuse rather than silently dropping Cash on moving cubes.
+        // Guard (#551): refuse rather than silently dropping Cash on moving cubes.
         for mv in &garrison.moves {
             let origin = self.space_named(&mv.origin);
             if origin.cash.iter().any(|h| h.faction == FACTION) {
@@ -1518,7 +1518,7 @@ impl Game {
             .into_iter()
             .find(|alloc| format_target_spec(alloc) == spec)
             .ok_or("That Assault target allocation is not legal under R 3.1 / 1.4.1 / 3.2.4.")?;
-        // Defensive guard (#551): refuse rather than silently losing Cash Seizure.
+        // Guard (#551): refuse rather than silently losing Cash Seizure.
         for &(faction, _) in &chosen {
             if space.cash.iter().any(|h| {
                 h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Active

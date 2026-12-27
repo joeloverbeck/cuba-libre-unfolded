@@ -29,6 +29,8 @@ pub enum Gist {
     /// No Guerrilla or cube of the returning faction stays in the space to receive its
     /// Cash (R 4.5.2).
     NoHolderStays,
+    /// That Cash blocks the choice and this build cannot play it yet (R 4.5.2).
+    CashBlocks,
     /// What lifts a refusal: when the refused choice becomes possible.
     Until,
 }

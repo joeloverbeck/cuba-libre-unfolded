@@ -144,8 +144,9 @@ pub enum EventStatus {
         second: Faction,
         special_activity: bool,
     },
-    /// After the 1st Eligible's Operation Only, the 2nd may take only a Limited
-    /// Operation, so nobody executes the Event on this card (R 2.3.4).
+    /// Nobody executes the Event on this card: after the 1st Eligible's Operation Only the
+    /// 2nd may take only a Limited Operation, or the faction acting is Eligible alone and has
+    /// no 2nd after it (R 2.3.4).
     Closed {
         executed: Faction,
         second: Option<Faction>,
@@ -669,10 +670,16 @@ impl Game {
                 executed: Faction::M26,
                 second,
             },
-            _ => EventStatus::AwaitingOperation {
-                executing: Faction::M26,
-                second: second.expect("Directorio is 2nd Eligible"),
-                special_activity: self.kidnap.is_some(),
+            _ => match second {
+                Some(second) => EventStatus::AwaitingOperation {
+                    executing: Faction::M26,
+                    second,
+                    special_activity: self.kidnap.is_some(),
+                },
+                None => EventStatus::Closed {
+                    executed: Faction::M26,
+                    second,
+                },
             },
         }
     }

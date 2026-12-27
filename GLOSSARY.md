@@ -213,11 +213,15 @@ A save written by a build of another commit, which no build promises to open. A 
 _Avoid_: Legacy save, older save
 
 **Exact-replay admission**:
-Opening a save by replaying its decisions from the opening position through the rules, and requiring the result to equal the saved position. It converts nothing: a save of another format is refused, never migrated.
+Opening a save by replaying its decisions from its recorded start through the rules, and requiring the result to equal the saved position. It converts nothing: a save of another format is refused, never migrated.
 _Avoid_: Replay check, replay validation
 
+**Recorded start**:
+The position and deck that a match began from, written in its save as the table stood when a card opened, before any faction had acted on it. A start that breaks the game's rules is refused before replay.
+_Avoid_: Snapshot, checkpoint, scenario
+
 **Played route**:
-A sequence of decisions submitted through the rules from a seeded opening position, by which a test reaches a position through legal play. A rule fixture differs: it edits a position in memory for a case no played route sets up.
+A sequence of decisions submitted through the rules from the app's opening position or a recorded start, by which a test reaches a position through legal play. A rule fixture differs: it edits a position in memory for a case no played route sets up.
 _Avoid_: Script, golden path
 
 **Layout**:

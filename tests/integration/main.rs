@@ -105,6 +105,7 @@ mod position;
 mod previews;
 mod random_play;
 mod raul;
+mod recorded_start;
 mod removal;
 mod reports;
 mod save_quit;

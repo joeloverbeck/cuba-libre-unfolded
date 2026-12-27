@@ -1,7 +1,7 @@
 //! Briefings for 26July's options as 1st Eligible on card 17, as the selected AC-B
 //! briefing tag shows them (`art/atlas/CHOICE.md`). Each says, in general terms, what
 //! the option does in eligible spaces and why a faction takes it, its cost against
-//! current Resources, what Directorio may do next, and the rules. They state facts
+//! current Resources, what the next Eligible faction may do, and the rules. They state facts
 //! and never recommend a move (#58 story 7).
 //!
 //! The owner narrowed the briefings for #69 (#58, issuecomment-6940684089): they name
@@ -268,25 +268,33 @@ fn either(options: &[String]) -> String {
 /// opening briefings' NEXT entries cite (not a choice's own rule).
 const NEXT_RULE: &str = "R 2.3.4";
 
-fn card_17_second(view: &Observation) -> Faction {
-    view.eligibility
-        .second
-        .expect("card 17 has a 2nd Eligible faction")
+/// What follows 26July on card 17 where it is Eligible alone.
+const CARD_ENDS_AFTER_26JULY: &str = "No Eligible faction follows, so card 17 ends (R 2.3.7).";
+
+/// What the faction that follows 26July on card 17 may do, `offer` naming it, or that
+/// nobody follows (R 2.3.2, 2.3.7).
+fn next_on_card_17(view: &Observation, offer: impl FnOnce(&str) -> String) -> String {
+    view.eligibility.second.map_or_else(
+        || CARD_ENDS_AFTER_26JULY.to_owned(),
+        |second| offer(second.name()),
+    )
 }
 
 /// What the 2nd Eligible faction may do once 26July's action is recorded (R 2.3.4).
 fn second_after_operation(view: &Observation) -> String {
-    format!(
-        "{}, 2nd Eligible: Pass or a Limited Operation; with a Special Activity, also card 17's Event (R 2.3.4).",
-        card_17_second(view).name()
-    )
+    next_on_card_17(view, |second| {
+        format!(
+            "{second}, 2nd Eligible: Pass or a Limited Operation; with a Special Activity, also card 17's Event (R 2.3.4)."
+        )
+    })
 }
 
 fn second_after_event(view: &Observation) -> String {
-    format!(
-        "{}, 2nd Eligible: Pass, or an Operation with a Special Activity if desired (R 2.3.4).",
-        card_17_second(view).name()
-    )
+    next_on_card_17(view, |second| {
+        format!(
+            "{second}, 2nd Eligible: Pass, or an Operation with a Special Activity if desired (R 2.3.4)."
+        )
+    })
 }
 
 /// 26July's Pass: what it is and costs, then what the commit does under ON COMMIT, in
@@ -316,6 +324,8 @@ fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
             next.role,
             either(&next.options)
         ));
+    } else if view.eligibility.second.is_none() {
+        notes.push(CARD_ENDS_AFTER_26JULY.to_owned());
     }
     notes.push(format!("Rules: {rule}, {NEXT_RULE}."));
     let rules = notes.join(" ");
@@ -348,14 +358,22 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
             ),
             entry(
                 "STEPS",
-                "Select spaces with an Underground 26July Guerrilla, each once. In each: pay, flip 1 Underground Guerrilla there to Active, place a Terror marker, shift 1 level toward Active Opposition. Each space's result is previewed before it commits.",
+                format!(
+                    "Select spaces with an Underground 26July Guerrilla, each once. In each: pay, flip 1 Underground Guerrilla there to Active, {}, shift 1 level toward Active Opposition. Each space's result is previewed before it commits.",
+                    if view.marker_supply.available > 0 {
+                        "place a Terror marker"
+                    } else {
+                        "place no Terror marker while all 20 markers are on the map"
+                    }
+                ),
             ),
             entry(
                 "NEXT",
-                format!(
-                    "{}, 2nd Eligible: Pass or a Limited Operation; after Kidnap, also card 17's Event (R 2.3.4).",
-                    card_17_second(view).name()
-                ),
+                next_on_card_17(view, |second| {
+                    format!(
+                        "{second}, 2nd Eligible: Pass or a Limited Operation; after Kidnap, also card 17's Event (R 2.3.4)."
+                    )
+                }),
             ),
         ],
         rules: format!(
@@ -389,10 +407,9 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
             ),
             entry(
                 "NEXT",
-                format!(
-                    "{}, 2nd Eligible: Pass or a Limited Operation (R 2.3.4).",
-                    card_17_second(view).name()
-                ),
+                next_on_card_17(view, |second| {
+                    format!("{second}, 2nd Eligible: Pass or a Limited Operation (R 2.3.4).")
+                }),
             ),
         ],
         rules: format!(
@@ -472,10 +489,11 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
         kidnap_result(view),
         entry(
             "NEXT",
-            format!(
-                "{} may then also take card 17's Event (R 2.3.4, 5.2). Shaded: {CARD_17_SHADED}",
-                card_17_second(view).name()
-            ),
+            next_on_card_17(view, |second| {
+                format!(
+                    "{second} may then also take card 17's Event (R 2.3.4, 5.2). Shaded: {CARD_17_SHADED}"
+                )
+            }),
         ),
     ];
     if view.action == crate::ActionChoice::Open {
@@ -1035,10 +1053,11 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                     entry("COST", free),
                     entry(
                         "NEXT",
-                        format!(
-                            "{}, 2nd Eligible: Pass, a Limited Operation, or the Event.",
-                            card_17_second(view).name()
-                        ),
+                        next_on_card_17(view, |second| {
+                            format!(
+                                "{second}, 2nd Eligible: Pass, a Limited Operation, or the Event."
+                            )
+                        }),
                     ),
                 ],
                 rules: format!("Rules: {rule}, {NEXT_RULE}."),
@@ -1187,6 +1206,27 @@ mod tests {
                 text(&b).contains("Directorio"),
                 "{option} names Directorio's options"
             );
+        }
+    }
+
+    /// From a recorded start 26July's briefings name the faction that follows it there, or
+    /// say that none does (#787).
+    #[test]
+    fn briefings_name_whoever_follows_from_the_start() {
+        for (eligible, follows) in [
+            ([true, true, false, true], "Government"),
+            ([false, true, false, true], "Syndicate"),
+            ([false, true, false, false], "No Eligible faction follows"),
+        ] {
+            let mut start = crate::Start::prepared(5);
+            start.eligible = eligible;
+            let view = start.game().unwrap().observe();
+            for option in OPTIONS {
+                let briefing = content(&view, option).unwrap();
+                let words = text(&briefing);
+                assert!(words.contains(follows), "{option}: {words}");
+                assert!(!words.contains("Directorio, 2nd"), "{option}: {words}");
+            }
         }
     }
 

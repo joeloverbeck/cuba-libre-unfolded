@@ -1791,7 +1791,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 {
                     format!("Attack rolled {die} and failed. Finish the Operation.")
                 } else {
+                    let finish = |c: &crate::Choice| c.action() == "attack:finish" && c.supported;
                     match remaining {
+                        1.. if view.choices.iter().any(finish) => format!(
+                            "Only pieces that hold Cash are left to remove in {space}. Finish Attack."
+                        ),
                         2 => format!("Choose two Government cubes to remove in {space}."),
                         1 if site == Some(crate::AttackSite::CamagueyProvince) => {
                             format!("Remove the 26July Guerrilla in {space}.")
@@ -8440,7 +8444,7 @@ mod tests {
 
     /// #557: on card 17 the confirmation button for Syndicate's March and Terror names the
     /// Guerrilla it lacks, on one line. The label follows the pieces: in a fixture that puts
-    /// a Syndicate Guerrilla on the map, which no card-17 route does before Syndicate acts,
+    /// a Syndicate Guerrilla on the map, which no route from the opening does before Syndicate acts,
     /// the refusal is this build's again. Cards 18, 20 and 22 keep "Inspection only" along
     /// the two named routes.
     #[test]

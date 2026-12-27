@@ -125,8 +125,8 @@ fn is_destination(space: &Space) -> bool {
     space.terrain == Terrain::EconomicCenter || open_casino(space)
 }
 
-/// Whether a Government cube of `kind` in `space` holds Cash. No card-17 route places Cash
-/// before Syndicate's action, so only a fixture reaches this; moving a holder is #509's.
+/// Whether a Government cube of `kind` in `space` holds Cash. Cash is on the map
+/// before Syndicate's action only where a save starts with it; moving a holder is #803's.
 fn cubes_hold_cash(space: &Space, kind: Kind) -> bool {
     space
         .cash

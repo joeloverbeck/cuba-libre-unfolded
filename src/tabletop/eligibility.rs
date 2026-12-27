@@ -315,13 +315,15 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
     let action = actions[index];
     let earlier_non_pass = actions[..index].iter().find(|a| !a.kind.is_pass());
     let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
-    let next_in_order = view
-        .eligibility
-        .order
-        .iter()
-        .copied()
-        .skip_while(|&f| f != action.faction)
-        .nth(1);
+    // Who had the card next: whoever acted next, or on an open card whoever it now waits for.
+    // Nobody once this action settled it.
+    let open = &view.eligibility;
+    let next = match actions.get(index + 1) {
+        Some(later) => Some(later.faction),
+        None if open.next_card.is_some() => None,
+        None if action.kind.is_pass() && earlier_non_pass.is_none() => Some(open.first),
+        None => open.second,
+    };
     match action.kind {
         CardActionKind::Pass { from, to } => {
             let gain = pass_gain_text(from, to);
@@ -335,7 +337,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                     }
                     _ => "Pass or a Limited Operation",
                 };
-                if let Some(next) = next_in_order {
+                if let Some(next) = next {
                     format!(
                         "{} Passed as 2nd Eligible ({gain}) and stayed Eligible. {} became 2nd Eligible with {allowed}.",
                         action.faction.name(),
@@ -347,7 +349,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                         action.faction.name(),
                     )
                 }
-            } else if let Some(next) = next_in_order {
+            } else if let Some(next) = next {
                 format!(
                     "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.",
                     action.faction.name(),
@@ -355,7 +357,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                 )
             } else {
                 format!(
-                    "{} Passed as the last Eligible faction ({gain}). Card 17 settled with no Event; all four factions remain Eligible for card 18 (R 2.3.7).",
+                    "{} Passed as the last Eligible faction ({gain}). Card 17 settled with no Event; all four factions are Eligible for card 18 (R 2.3.7).",
                     action.faction.name(),
                 )
             }
@@ -367,7 +369,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             } else {
                 ""
             };
-            if earlier_non_pass.is_none() && next_in_order.is_some() {
+            if earlier_non_pass.is_none() && next.is_some() {
                 let carry = carry_forward(later_pass);
                 format!(
                     "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
@@ -406,10 +408,9 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             activity.name(),
             first.faction.name()
         ),
-        // Syndicate acts last, so its 1st Eligible Operation opens no 2nd Eligible turn
-        // (#525, #556).
+        // The Operation of the last Eligible faction opens no 2nd Eligible turn (#525, #556).
         kind if earlier_non_pass.is_none()
-            && next_in_order.is_none()
+            && next.is_none()
             && let Some(operation) = kind.operation_label() =>
         {
             format!(
@@ -1523,6 +1524,48 @@ mod tests {
             .map_or(view.owner, |c| c.owner);
         game.submit(owner, view.revision, &id)
             .unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+
+    /// The record names whoever had the card next, from the Eligibility this game started with:
+    /// Government after 26July's Pass where Directorio is Ineligible, and nobody where 26July is
+    /// Eligible alone (R 2.3.2–2.3.4). After Passes alone nobody is Ineligible on the next card,
+    /// and a faction that sat this one out becomes Eligible (R 2.3.3, 2.3.7).
+    #[test]
+    fn card_17_records_name_whoever_the_start_lets_follow() {
+        let details = |eligible: [bool; 4], actions: &[&str]| {
+            let mut start = crate::Start::prepared(5);
+            start.eligible = eligible;
+            start.resources[Faction::M26.index()] = 2;
+            let mut game = start.game().unwrap();
+            for action in actions {
+                submit(&mut game, action);
+            }
+            let rows = track(&game.observe()).actions;
+            rows.into_iter().map(|row| row.detail).collect::<Vec<_>>()
+        };
+        let without_directorio = [true, true, false, true];
+        assert_eq!(
+            details(without_directorio, &["pass"]),
+            [
+                "26July Passed as 1st Eligible (+1 Resource, 2 → 3) and stayed Eligible. Government became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event."
+            ]
+        );
+        assert_eq!(
+            details(
+                without_directorio,
+                &["terror", "terror:oriente", "end-terror", "government:pass"]
+            )[1],
+            "Government Passed as 2nd Eligible (+3 Resources, 6 → 9) and stayed Eligible. Syndicate became 2nd Eligible with Pass or a Limited Operation."
+        );
+        let alone = [false, true, false, false];
+        let passed = "26July Passed as the last Eligible faction (+1 Resource, 2 → 3). Card 17 settled with no Event; all four factions are Eligible for card 18 (R 2.3.7).";
+        assert_eq!(details(alone, &["pass"]), [passed]);
+        assert_eq!(
+            details(alone, &["terror", "terror:oriente", "end-terror"]),
+            [
+                "26July executed Terror as the last Eligible faction. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
+            ]
+        );
     }
 
     /// Government's Assault on card 17 records what its role allowed (#443 review E7,

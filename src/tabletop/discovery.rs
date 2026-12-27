@@ -2470,6 +2470,45 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
     }
 }
 
+/// Where only a piece holding Cash is left to remove, which this build cannot do yet, the
+/// instruction points at Finish and not at a removal that is refused (#787). Seed 5 rolls a 3.
+#[test]
+fn an_attack_left_with_a_cash_holder_is_told_to_finish() {
+    use crate::{CashHolder, Group, Kind, State};
+    let mut start = crate::Start::prepared(5);
+    start.resources[1] = 1;
+    let santiago = start.spaces.iter_mut().find(|s| s.id == "santiago");
+    let santiago = santiago.unwrap();
+    let group = |faction, kind, state, count| Group {
+        faction,
+        kind,
+        state,
+        count,
+    };
+    santiago.pieces = vec![
+        group(Faction::Government, Kind::Police, State::Ordinary, 1),
+        group(Faction::M26, Kind::Guerrilla, State::Underground, 5),
+    ];
+    santiago.cash = vec![CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 1,
+    }];
+    let mut game = start.game().unwrap();
+    for action in ["attack", "attack:santiago", "attack:roll"] {
+        game.apply(action).unwrap();
+    }
+    let text = choice::panel_lines(&game.observe());
+    let [line] = text.lines.as_slice() else {
+        panic!("{text:?}")
+    };
+    assert_eq!(
+        line.words.replace('\n', " "),
+        "Only pieces that hold Cash are left to remove in Santiago. Finish Attack."
+    );
+}
+
 /// #775: Government's Assault and Syndicate's Construct on card 17, Limited or not, draw no
 /// heading of the action menu, whether or not a request waits and whichever faction it asks.
 /// Rows of Cash that stay on the panel meanwhile stand in the same places for each.

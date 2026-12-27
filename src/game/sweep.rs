@@ -1322,7 +1322,7 @@ impl Game {
                 self.alliance.name()
             ));
         }
-        // Defensive guard (#552): refuse rather than silently dropping Cash on moving Troops.
+        // Guard (#552): refuse rather than silently dropping Cash on moving Troops.
         for mv in &sweep.moves {
             let origin = self.space_named(&mv.origin);
             if origin
@@ -1411,7 +1411,7 @@ impl Game {
                 .find(|alloc| format_target_spec(alloc) == spec)
                 .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?
         };
-        // Defensive guard (#552): refuse rather than silently detaching Cash on Underground Guerrillas.
+        // Guard (#552): refuse rather than silently detaching Cash on Underground Guerrillas.
         for &(faction, _) in &chosen {
             if space.cash.iter().any(|h| {
                 h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Underground

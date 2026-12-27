@@ -1,56 +1,139 @@
 //! Cash markers (R 1.4, 4.5.2): four in the game, each Available or held by one
 //! individual Troop, Police or Guerrilla on the map, whose faction owns it. The holders
 //! are recorded in each space's `cash`, so a save records them with the position.
-use super::*;
+use super::{results::pieces, *};
+
+const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
+/// The space tag's one-line reason row where Cash blocks what would act there.
+pub(super) const CASH_BLOCKS: &str = "Cash blocks it; not built yet";
+const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";
 
 impl Game {
+    /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
+    /// (#785, story 54). Not every action carries, hands over or seizes Cash yet; one that
+    /// would leave a marker behind, or that is refused once taken, is found by taking it on a
+    /// copy. A choice that rolls is left alone, since a roll is never tried on a copy: Attack
+    /// keeps Cash with its Guerrillas, and Kidnap refuses for itself.
+    /// Turning the card is left alone too: it moves no piece, and it reads a face-down card.
+    ///
+    /// Where a Cash transfer offered now would open the choice, that is its remedy.
+    pub(in crate::game) fn refuse_what_cash_blocks(&self, choices: &mut [Choice]) {
+        if self.spaces.iter().all(|space| space.cash.is_empty()) {
+            return;
+        }
+        let transfers: Vec<(Faction, String)> = choices
+            .iter()
+            .filter(|choice| choice.supported && cash_transfer::is_transfer(choice.action()))
+            .map(|choice| (choice.owner, choice.action().to_owned()))
+            .collect();
+        let untried = [ADVANCE_CARD, "attack:roll", "kidnap:roll"];
+        let tried = |choice: &&mut Choice| choice.supported && !untried.contains(&choice.action());
+        for choice in choices.iter_mut().filter(tried) {
+            let Some(reason) = self.blocked_by_cash(choice.action()) else {
+                continue;
+            };
+            choice.supported = false;
+            choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
+            choice.refusal = Some(Refusal::NotBuilt);
+            let opens = |(_, transfer): &&(Faction, String)| {
+                let mut after = self.clone();
+                after.apply_decision(transfer, self.revision + 1).is_ok()
+                    && after.blocked_by_cash(choice.action()).is_none()
+            };
+            if let Some((owner, _)) = transfers.iter().find(opens) {
+                let remedy = format!("{} transfers its Cash there", owner.name());
+                choice.remedies.push(remedy);
+                choice.refusal = Some(Refusal::EarlierStep);
+            }
+        }
+    }
+
+    /// Whether Cash alone keeps the choices at one space, `here`, from acting there.
+    pub(super) fn cash_blocks(here: &[&Choice]) -> bool {
+        let acts = |choice: &&&Choice| choice.site.as_ref().is_some_and(|site| site.effect);
+        let held = |choice: &&Choice| choice.part(Gist::CashBlocks).is_some();
+        here.iter().any(held) && !here.iter().filter(acts).any(|choice| choice.supported)
+    }
+
+    /// Why `action`, which must not roll, cannot be carried out with the Cash as it lies.
+    fn blocked_by_cash(&self, action: &str) -> Option<String> {
+        let mut after = self.clone();
+        let taken = after.apply_decision(action, self.revision + 1);
+        debug_assert_eq!(after.random, self.random, "{action} rolls");
+        match taken {
+            // An Attack asks nobody where the Cash of a piece it removes goes (R 3.3.3).
+            Err(reason) if reason == construct::CHOOSE_DESTINATION => Some(LEFT_BEHIND.into()),
+            Err(reason) => Some(reason),
+            Ok(()) if after.cash_violation().is_some() => Some(LEFT_BEHIND.into()),
+            Ok(()) if after.march_stranded() && !self.march_stranded() => {
+                Some(MARCH_STRANDED.into())
+            }
+            Ok(()) => None,
+        }
+    }
+
     /// The Cash markers no piece holds.
     pub fn cash_available(&self) -> u8 {
         CASH_MARKERS - self.spaces.iter().map(Space::held_cash).sum::<u8>()
     }
 
-    /// Why the recorded holders are not a position the rules allow, if they are not:
-    /// more than four Cash, a holder holding none, a Base or Casino holding, or more
-    /// holders of a group than it has pieces. `Game::submit` asserts it in debug builds.
+    /// The first of [`cash_breaches`] in this position. `Game::submit` asserts in debug
+    /// builds that there is none.
     pub(crate) fn cash_violation(&self) -> Option<String> {
-        let held: u16 = self
-            .spaces
-            .iter()
-            .flat_map(|space| &space.cash)
-            .map(|held| u16::from(held.cash))
-            .sum();
-        if held > u16::from(CASH_MARKERS) {
-            return Some(format!("{held} Cash held, of {CASH_MARKERS}"));
+        cash_breaches(&self.spaces).into_iter().next()
+    }
+}
+
+/// Why the recorded holders are not a position the rules allow, each as a sentence: more
+/// than four Cash, a holder holding none, a Base or Casino holding, or more holders of a
+/// group than it has pieces (R 4.5.2).
+pub(in crate::game) fn cash_breaches(spaces: &[Space]) -> Vec<String> {
+    let mut breaches = vec![];
+    let markers = spaces.iter().flat_map(|space| &space.cash);
+    let markers: u32 = markers.map(|held| u32::from(held.cash)).sum();
+    if markers > u32::from(CASH_MARKERS) {
+        breaches.push(format!(
+            "{markers} Cash markers are on the map, and the game has {CASH_MARKERS} (R 4.5.2)."
+        ));
+    }
+    for space in spaces {
+        let name = &space.name;
+        if space.cash.iter().any(|held| held.cash == 0) {
+            breaches.push(format!("{name} lists a holder with no Cash (R 4.5.2)."));
         }
-        for space in &self.spaces {
-            for held in &space.cash {
-                if held.cash == 0 {
-                    return Some(format!("a holder in {} holds no Cash", space.id));
-                }
-                if !matches!(held.kind, Kind::Troops | Kind::Police | Kind::Guerrilla) {
-                    return Some(format!("a {:?} holds Cash in {}", held.kind, space.id));
-                }
-                let holders = space
-                    .cash
-                    .iter()
-                    .filter(|other| other.piece() == held.piece())
-                    .count();
-                let pieces = space
-                    .pieces
-                    .iter()
-                    .filter(|group| held.of(group))
-                    .map(|group| usize::from(group.count))
-                    .sum::<usize>();
-                if holders > pieces {
-                    return Some(format!(
-                        "{holders} {:?} {:?} {:?} holders in {} of {pieces} pieces",
-                        held.faction, held.kind, held.state, space.id
-                    ));
-                }
+        for (i, held) in space.cash.iter().enumerate() {
+            let alike = |other: &&CashHolder| other.piece() == held.piece();
+            if space.cash[..i].iter().any(|other| alike(&other)) {
+                continue;
+            }
+            let holders = space.cash.iter().filter(alike).count();
+            let words = pieces(
+                held.faction,
+                held.kind,
+                held.state,
+                u8::try_from(holders).unwrap_or(u8::MAX),
+            );
+            if matches!(held.kind, Kind::Base | Kind::Casino) {
+                breaches.push(format!(
+                    "{name} has Cash with {words}, and only a Guerrilla or cube holds Cash (R 4.5.2)."
+                ));
+                continue;
+            }
+            let group = space.pieces.iter().filter(|group| held.of(group));
+            let there = group.map(|group| usize::from(group.count)).sum::<usize>();
+            if holders > there {
+                let there = match there {
+                    0 => "none is".to_owned(),
+                    1 => "1 is".to_owned(),
+                    n => format!("{n} are"),
+                };
+                breaches.push(format!(
+                    "{name} has Cash with {words}, and {there} there (R 4.5.2)."
+                ));
             }
         }
-        None
     }
+    breaches
 }
 
 impl Space {
@@ -163,19 +246,19 @@ mod tests {
             cash,
         };
         assert_eq!(with(holder(TROOPS, 4)), None);
-        assert!(with(holder(TROOPS, 5)).unwrap().contains("5 Cash held"));
-        assert!(with(holder(TROOPS, 0)).unwrap().contains("holds no Cash"));
+        assert!(with(holder(TROOPS, 5)).unwrap().contains("5 Cash markers"));
+        assert!(with(holder(TROOPS, 0)).unwrap().contains("no Cash"));
         // Havana has no Syndicate Guerrilla at the opening.
         assert!(
             with(holder(SYNDICATE_U, 1))
                 .unwrap()
-                .contains("of 0 pieces")
+                .contains("none is there")
         );
         let casino = (Faction::Syndicate, Kind::Casino, State::Open);
         assert!(
             with(holder(casino, 1))
                 .unwrap()
-                .contains("Casino holds Cash")
+                .contains("1 open Syndicate Casino, and only a Guerrilla or cube holds Cash")
         );
         // Two Underground Directorio Guerrillas can hold; a third holder cannot.
         let directorio = (Faction::Directorio, Kind::Guerrilla, State::Underground);
@@ -188,7 +271,11 @@ mod tests {
             .unwrap()
             .cash
             .push(holder(directorio, 1));
-        assert!(game.cash_violation().unwrap().contains("3 Directorio"));
+        assert!(
+            game.cash_violation()
+                .unwrap()
+                .contains("3 Underground Directorio Guerrillas")
+        );
         assert_eq!(havana(&base).cash.len(), 0);
     }
 

@@ -98,6 +98,13 @@ impl AttackTarget {
             .map(|group| group.count)
             .sum()
     }
+
+    /// Whether one of them can be removed without taking Cash from the piece that holds it.
+    fn removable(&self, space: &Space) -> bool {
+        let piece = (self.faction, self.kind, self.state);
+        let holders = space.cash.iter().filter(|held| held.piece() == piece);
+        usize::from(self.count(space)) > holders.count()
+    }
 }
 
 /// The paid space is unresolved until its faction commits to a roll or Ambush.
@@ -313,12 +320,17 @@ impl Game {
                         choices.push(self.offer(target.action, target.label, true, RULE, reason));
                     }
                 }
+                // The rules require the removal (R 1.4.1). Capturing Cash is not built yet
+                // (#800), so under local policy holders alone do not keep the Attack open.
+                let owed =
+                    remaining > 0 && site.targets().iter().any(|target| target.removable(space));
                 let mut finish = self.offer(
                     "attack:finish",
                     "Finish Attack",
-                    remaining == 0,
+                    !owed,
                     "R 1.4.1, 3.1, 3.3.3",
                     match remaining {
+                        1.. if !owed => "Every piece left to remove holds Cash, and this build does not capture Cash yet (R 3.3.3, 4.5.2). Under local policy, the Attack may finish without them.".into(),
                         1 if site == AttackSite::CamagueyProvince => {
                             "Remove the 26July Guerrilla in Camagüey Province before finishing Attack.".into()
                         }
@@ -339,7 +351,7 @@ impl Game {
                         _ => "Finish Attack and settle Alberto Bayo.".into(),
                     },
                 );
-                if remaining > 0 {
+                if owed {
                     finish = finish.after_step(if site == AttackSite::CamagueyProvince {
                         "Remove the 26July Guerrilla"
                     } else {
@@ -382,20 +394,18 @@ impl Game {
                 let strength = total(&space.pieces, faction, Kind::Guerrilla);
                 let underground = space
                     .pieces
-                    .iter_mut()
-                    .find(|g| g.piece() == (faction, Kind::Guerrilla, State::Underground));
-                if let Some(group) = underground {
-                    let activated = if face.is_some() { group.count } else { 1 };
-                    group.count -= activated;
-                    rally::adjust(
-                        &mut space.pieces,
-                        faction,
-                        Kind::Guerrilla,
-                        State::Active,
-                        i16::from(activated),
-                    )?;
+                    .iter()
+                    .find(|g| g.piece() == (faction, Kind::Guerrilla, State::Underground))
+                    .map_or(0, |group| group.count);
+                // Attack Activates every Guerrilla there (R 3.3.3) and Ambush one (R 4.3.2).
+                let activated = if face.is_some() {
+                    underground
+                } else {
+                    underground.min(1)
+                };
+                for _ in 0..activated {
+                    space.activate_one(faction)?;
                 }
-                space.pieces.retain(|p| p.count > 0);
                 let remaining = if face.is_none_or(|die| die <= strength) {
                     site.targets()
                         .iter()
@@ -420,6 +430,33 @@ impl Game {
                 Attack::Resolved {
                     site,
                     face,
+                    remaining,
+                    ..
+                },
+                "attack:finish",
+            ) => {
+                if remaining > 0 {
+                    self.place_attack_goods(site, face)?;
+                }
+                let kind = if face.is_none() {
+                    CardActionKind::OperationWithSpecialActivity {
+                        operation: Operation::Attack,
+                        special_activity: Some(SpecialActivity::Ambush),
+                    }
+                } else {
+                    self.sequence.operation_without_activity(Operation::Attack)
+                };
+                self.sequence.record(faction, kind);
+                self.attack = None;
+                if faction == Faction::M26 {
+                    self.m26_action_ended = true;
+                }
+                self.transfer = None;
+            }
+            (
+                Attack::Resolved {
+                    site,
+                    face,
                     remaining: 1..,
                     ..
                 },
@@ -438,27 +475,6 @@ impl Game {
                         self.place_attack_goods(site, face)?;
                     }
                 }
-            }
-            (
-                Attack::Resolved {
-                    face, remaining: 0, ..
-                },
-                "attack:finish",
-            ) => {
-                let kind = if face.is_none() {
-                    CardActionKind::OperationWithSpecialActivity {
-                        operation: Operation::Attack,
-                        special_activity: Some(SpecialActivity::Ambush),
-                    }
-                } else {
-                    self.sequence.operation_without_activity(Operation::Attack)
-                };
-                self.sequence.record(faction, kind);
-                self.attack = None;
-                if faction == Faction::M26 {
-                    self.m26_action_ended = true;
-                }
-                self.transfer = None;
             }
             _ => return Err("Unknown Attack choice.".into()),
         }

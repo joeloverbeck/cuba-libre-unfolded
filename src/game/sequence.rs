@@ -203,18 +203,18 @@ pub(super) enum EventEligibility {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sequence {
-    /// Eligibility the card opened with, indexed like `Faction::ALL`: card 17 opens with
-    /// all four, each later card with the preceding card's adjustment (R 2.3.7).
+    /// Eligibility the card opened with, indexed like `Faction::ALL`: a match's first card
+    /// as its start says, each later card with the preceding card's adjustment (R 2.3.7).
     opening: [bool; 4],
     /// Completed faction actions on the current card, in play order.
     actions: Vec<CardAction>,
 }
 
 impl Sequence {
-    /// The prepared opening: every faction Eligible, nothing recorded.
-    pub(super) fn new() -> Self {
+    /// A card opened with this Eligibility, nothing recorded.
+    pub(super) fn opened(opening: [bool; 4]) -> Self {
         Self {
-            opening: [true; 4],
+            opening,
             actions: Vec::new(),
         }
     }
@@ -418,7 +418,7 @@ mod tests {
         // Card 21's shape: Government and Directorio Eligible; Government's Event, then
         // Directorio Passes as 2nd Eligible with nobody left (R 2.3.3).
         let order = [Government, M26, Directorio, Syndicate];
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         sequence.set_opening([true, false, true, false]);
         sequence.record(Government, CardActionKind::Event(Some(EventText::Unshaded)));
         assert_eq!(sequence.roles(order), (Government, Some(Directorio)));
@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(sequence.roles(order), (Government, Some(Directorio)));
 
         // Card 17: 26July's Operation, then every other faction Passes in turn.
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         sequence.record(M26, CardActionKind::OperationOnly(Operation::Terror));
         sequence.record(Directorio, pass(5, 6));
         sequence.record(Government, pass(6, 9));
@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_pass_hands_its_role_to_the_next_eligible_faction() {
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         assert_eq!(sequence.roles(CARD_17_ORDER), (M26, Some(Directorio)));
         sequence.record(M26, pass(0, 1));
         assert_eq!(
@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn the_opening_skips_ineligible_factions_and_settles_when_none_remain() {
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         sequence.set_opening([true, false, false, true]);
         assert_eq!(sequence.roles(CARD_17_ORDER), (Government, Some(Syndicate)));
         sequence.record(Government, pass(3, 6));
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn event_exceptions_change_only_the_named_faction() {
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         sequence.record(M26, CardActionKind::Event(None));
         sequence.record(Directorio, CardActionKind::OperationOnly(Operation::Rally));
         let retained = sequence
@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn an_operation_without_a_special_activity_takes_its_role_s_box() {
         let assault = Operation::Assault;
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         sequence.record(M26, pass(0, 1));
         sequence.record(Directorio, pass(5, 6));
         assert_eq!(
@@ -550,7 +550,7 @@ mod tests {
                 special_activity: Some(SpecialActivity::Kidnap),
             },
         ] {
-            let mut sequence = Sequence::new();
+            let mut sequence = Sequence::opened([true; 4]);
             sequence.record(M26, first);
             sequence.record(Directorio, pass(5, 6));
             assert_eq!(
@@ -558,7 +558,7 @@ mod tests {
                 CardActionKind::LimitedOperation(assault)
             );
         }
-        let mut sequence = Sequence::new();
+        let mut sequence = Sequence::opened([true; 4]);
         sequence.record(M26, CardActionKind::Event(Some(EventText::Shaded)));
         assert_eq!(
             sequence.operation_without_activity(assault),

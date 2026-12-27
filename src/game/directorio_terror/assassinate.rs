@@ -125,7 +125,7 @@ impl Game {
             Some("Guerrillas must outnumber Police")
         } else if !space.pieces.iter().any(enemy_piece) {
             Some("No removable enemy piece")
-        } else if terror.resolved.contains(&space.id) {
+        } else if terror.used(&space.id) {
             None
         } else if underground(space) == 0 {
             Some("No Underground Guerrilla")
@@ -193,6 +193,15 @@ impl Game {
             return None;
         };
         Some(target.faction)
+    }
+
+    /// The removed piece whose Cash Assassinate asks about now: first its owner, then
+    /// Directorio (R 4.4.3, 4.5.2).
+    pub(in crate::game) fn assassinated_holder(&self) -> Option<&CashPlacement> {
+        match &self.directorio_terror.as_ref()?.assassinate {
+            Assassinate::Cash(target) | Assassinate::Commandeer(target) => Some(target),
+            _ => None,
+        }
     }
 
     pub(in crate::game) fn assassination_choices(&self) -> Option<Vec<Choice>> {

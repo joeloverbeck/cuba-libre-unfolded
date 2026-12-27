@@ -55,9 +55,8 @@ impl Game {
             .filter(|holder| holder.faction == Faction::Government && holder.kind == cube)
             .count();
         if count == holders {
-            // No such holder is reachable on the prepared first turn. This case
-            // needs the Cash owner's R 4.5.2 decision before 26July commandeers.
-            return Err("Infiltrate against a Cash holder is outside this played route.");
+            // This needs the Cash owner's decision (R 4.5.2) before 26July commandeers (#804).
+            return Err(cash::CASH_BLOCKS);
         }
         Ok(cube)
     }
@@ -74,13 +73,21 @@ impl Game {
     }
 
     pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {
-        if !self.may_use_infiltrate()
-            || !self
-                .spaces
-                .iter()
-                .any(|space| self.infiltrate_cube(space).is_ok())
-        {
+        if !self.may_use_infiltrate() {
             return None;
+        }
+        let cubes = || self.spaces.iter().map(|space| self.infiltrate_cube(space));
+        if !cubes().any(|cube| cube.is_ok()) {
+            return cubes().any(|cube| cube == Err(cash::CASH_BLOCKS)).then(|| {
+                self.offer(
+                    OPEN,
+                    "Infiltrate",
+                    false,
+                    "R 4.3.1, 4.5.2",
+                    "Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.",
+                )
+                .refused_as(Refusal::NotBuilt)
+            });
         }
         let mut choice = self.offer(
             OPEN,
@@ -187,7 +194,6 @@ impl Game {
             )?;
         }
         space.pieces.retain(|group| group.count > 0);
-        self.available.retain(|group| group.count > 0);
         self.infiltrate = Some(Infiltrate::Used);
         if let Some(rally) = &mut self.paid_rally {
             rally.committed_side_effect = true;
