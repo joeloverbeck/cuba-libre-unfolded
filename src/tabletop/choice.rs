@@ -3521,7 +3521,9 @@ fn refusal_pill(view: &Observation, choice: &Choice) -> Option<&'static str> {
         Refusal::NeedsTransfer => "NEED FUNDS",
         Refusal::PayFirst => "PAY FIRST",
         Refusal::EarlierStep => earlier_step(view, choice).0,
-        Refusal::OtherOperation | Refusal::Rules | Refusal::NoGuerrilla => "UNAVAILABLE",
+        Refusal::OtherOperation | Refusal::Rules | Refusal::NoGuerrilla | Refusal::NoSpace => {
+            "UNAVAILABLE"
+        }
         Refusal::Chosen => "CHOSEN",
     })
 }
@@ -3540,6 +3542,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
         Refusal::NotBuilt => "Not built yet".into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
+        Refusal::NoSpace => "No space to Rally in".into(),
         // Only Profit has a side in use.
         Refusal::Chosen => "Profit is on this side".into(),
         Refusal::NeedsTransfer | Refusal::OtherOperation => first_remedy(),

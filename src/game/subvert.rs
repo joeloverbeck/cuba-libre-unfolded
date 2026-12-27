@@ -68,6 +68,12 @@ impl Game {
         self.is_turned_card() && self.operations.subvert().is_none()
     }
 
+    /// Whether Directorio may still use Subvert and Controls a Province for it (R 4.4.1).
+    pub(super) fn may_subvert_a_province(&self) -> bool {
+        self.may_use_subvert()
+            && (self.spaces.iter()).any(|space| Self::subvert_refusal(space).is_none())
+    }
+
     fn subvert_gain(&self, space: &Space) -> u8 {
         let balance = self.resources[Faction::Directorio.index()];
         balance.saturating_add(space.population).min(RESOURCE_CAP) - balance

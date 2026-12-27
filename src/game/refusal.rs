@@ -24,6 +24,9 @@ pub enum Refusal {
     /// 26July's Infiltrate with it, or Syndicate's Terror (R 3.3.2, 3.3.4). Directorio's Terror,
     /// which its offer refuses for want of an Underground Guerrilla, states `Rules`.
     NoGuerrilla,
+    /// No City or Province is at a level where the faction may Rally, so the rules refuse its Rally
+    /// and 26July's Infiltrate with it (R 3.3.1, 4.1).
+    NoSpace,
     /// It is the one already chosen, as the side that Profit is on.
     Chosen,
 }

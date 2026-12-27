@@ -23,10 +23,10 @@ const HIDDEN: (Faction, Kind, State) = (M26, Guerrilla, Underground);
 const FACE_UP: (Faction, Kind, State) = (M26, Guerrilla, Active);
 
 /// A space of a prepared board: its id, its level and its pieces.
-type Prepared<'a> = (&'a str, i8, &'a [(Faction, Kind, State, u8)]);
+pub(super) type Prepared<'a> = (&'a str, i8, &'a [(Faction, Kind, State, u8)]);
 
 /// These cards from the standard set-up, with each of `spaces` as it says.
-fn board(cards: &[u8], spaces: &[Prepared]) -> Start {
+pub(super) fn board(cards: &[u8], spaces: &[Prepared]) -> Start {
     let mut start = deal(cards);
     for (id, support, pieces) in spaces {
         let space = start.spaces.iter_mut().find(|s| s.id == *id).unwrap();
@@ -42,7 +42,7 @@ fn board(cards: &[u8], spaces: &[Prepared]) -> Start {
     start
 }
 
-fn playing(start: Start) -> Match {
+pub(super) fn playing(start: Start) -> Match {
     Match::at(start.game().unwrap())
 }
 
@@ -130,7 +130,7 @@ fn steps<'a>(seen: &'a Observation, step: &str) -> BTreeSet<&'a str> {
 }
 
 /// A Government Operation that pays for one space and does nothing there.
-const SWEEP: [&str; 4] = [
+pub(super) const SWEEP: [&str; 4] = [
     "government:sweep",
     "sweep:dest:add:las-villas",
     "sweep:commit",

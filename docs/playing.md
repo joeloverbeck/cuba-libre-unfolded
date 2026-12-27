@@ -67,7 +67,7 @@ Hover an option, or focus it with Tab, to open its briefing beside the panel: wh
 
 ## 26July's Rally
 
-**Rally** opens 26July's paid Rally: choose a Neutral or Opposition City or Province on the map, and its popover shows the 1-Resource payment and the pieces before you commit. Spaces at Support and Economic centers are excluded, each with its reason in the space's tag. A space that 26July cannot pay for says that it needs 1 26July Resource: use **Resource transfer** to ask another faction, which authorizes any amount up to its limit, declines or waits. A space with a 26July Base takes up to twice its Bases plus twice its Population: four Guerrillas in Sierra Maestra at the start. Each space can be paid once. Transfers and **Remove own pieces** update the spaces and their procedures.
+**Rally** is unavailable while every City and Province has Support, since 26July then has no space to Rally in (R 3.3.1). Otherwise it opens 26July's paid Rally: choose a Neutral or Opposition City or Province on the map, and its popover shows the 1-Resource payment and the pieces before you commit. Spaces at Support and Economic centers are excluded, each with its reason in the space's tag. A space that 26July cannot pay for says that it needs 1 26July Resource: use **Resource transfer** to ask another faction, which authorizes any amount up to its limit, declines or waits. A space with a 26July Base takes up to twice its Bases plus twice its Population: four Guerrillas in Sierra Maestra at the start. Each space can be paid once. Transfers and **Remove own pieces** update the spaces and their procedures.
 
 Before the first paid space or removal, **Back to the action choice** returns to 26July's menu and withdraws a pending request; a Resource transfer does not close it and stays ([local policy](local-rule-policies.md#leaving-26julys-paid-rally)).
 
@@ -97,7 +97,7 @@ After 26July's Pass, **Finish Attack** gives Government Pass or a Limited Operat
 
 ## Directorio's Rally
 
-Choose a Neutral or Passive City or Province on the map, pay 1 Resource there, and place a Guerrilla, replace 2 Guerrillas with a Base, or, where Directorio has a Base, recruit up to its Bases plus the Population or flip its Guerrillas Underground. Active Support, Active Opposition and Economic centers are excluded, each with its reason. **Resource transfer** and **Remove own pieces** stay open while Directorio executes. It has three roles (R 2.3.4–5):
+Choose a Neutral or Passive City or Province on the map, pay 1 Resource there, and place a Guerrilla, replace 2 Guerrillas with a Base, or, where Directorio has a Base, recruit up to its Bases plus the Population or flip its Guerrillas Underground. Active Support, Active Opposition and Economic centers are excluded, each with its reason. While they leave no space at all, Rally is unavailable, unless Subvert can first set a Province that Directorio Controls to Neutral. **Resource transfer** and **Remove own pieces** stay open while Directorio executes. It has three roles (R 2.3.4–5):
 
 - **1st Eligible:** **Rally · Operation** in any number of affordable spaces, with optional [Subvert](#subvert-with-directorios-rally-or-march). **Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)); without Subvert it records Operation Only.
 - **2nd Eligible after the Event:** **Rally · Operation** in any number of spaces, with optional Subvert. It is recorded in the Operation after the Event box (R 2.3.4), and Finish settles the card.
