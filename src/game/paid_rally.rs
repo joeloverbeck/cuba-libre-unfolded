@@ -837,7 +837,7 @@ impl Game {
             return if !self.operations.limited() && self.subvert_gives_rally_a_space(faction) {
                 removal.after_step("Subvert a Province first")
             } else {
-                // Cards 19, 21 and 22 open Rally without asking for a space, and take no Subvert.
+                // Card 21 opens Rally without asking for a space, and takes no Subvert.
                 removal
             };
         }

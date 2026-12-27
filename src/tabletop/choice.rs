@@ -1042,7 +1042,7 @@ fn assault_open(view: &Observation) -> bool {
 /// committed record, a result or a note. Its kind is set where it is built (#357).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PanelLine {
-    /// The part's name, for example `assault-map-line` or `manifesto-record:26july`.
+    /// The part's name, for example `assault-map-line` or `manifesto-done:26july`.
     pub name: String,
     pub kind: LineKind,
     /// The words; a record's are broken into the lines they draw ([`RECORD`]), a list

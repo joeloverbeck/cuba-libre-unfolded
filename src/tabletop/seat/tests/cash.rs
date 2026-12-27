@@ -187,7 +187,6 @@ fn capture(seat: &mut shared::Seat<Table>, app: &mut App, root: &Path, name: &st
 #[test]
 #[ignore = "requires CUBA_TEST_CARDS and Vulkan; 26July Cash holder rule fixture at 4K"]
 fn native_raul_cash_holder_exchange_keeps_26july_controls() {
-    use crate::faction_seats::{Player, View};
     use crate::game::paid_rally::tests::raul_cash_holder_fixture;
 
     let root = evidence("raul-cash-holder-exchange-");
@@ -256,37 +255,6 @@ fn native_raul_cash_holder_exchange_keeps_26july_controls() {
     };
 
     let pending = begin(&mut seat, &mut app, &open);
-    assert!(
-        pending["table"]["choice_parts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|part| part["part"] == "pill:cash-transfer-label" && part["text"] == "INSPECT")
-    );
-    let view = app
-        .world()
-        .resource::<Play>()
-        .session
-        .as_ref()
-        .unwrap()
-        .observe();
-    let m26 = View::of(&view, vec![], &[], Faction::M26, [Player::Human; 4]);
-    assert!(
-        m26.choices
-            .iter()
-            .any(|offer| offer.id.ends_with(":cash-transfer") && !offer.supported)
-    );
-    let pinned = act(&mut seat, &mut app, click(&pending, "option:cash-transfer"));
-    let refused = act(&mut seat, &mut app, click(&pinned, "choice-commit"));
-    assert_eq!(refused["observation"], pending["observation"]);
-    assert_eq!(refused["table"]["slip"]["kind"], "refusal");
-
-    // The pinned map popover may be reopened after inspecting a panel option.
-    let pending = if refused["table"]["popover"]["kind"] == "holder-return" {
-        refused
-    } else {
-        act(&mut seat, &mut app, click(&refused, "space:sierra-maestra"))
-    };
     let ready = choose_destinations(&mut seat, &mut app, &pending);
     capture(&mut seat, &mut app, &root, "raul-cash-exchange-payment");
     let again = act(

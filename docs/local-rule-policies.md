@@ -32,7 +32,7 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 
 Before its first effect (a resolved or paid space, a Kidnap roll, committed Infiltrate or Subvert, a removal, or Syndicate's Casino management or committed Profit, Muscle or Bribe) the faction may go back to its action choice; a Resource transfer is not an effect ([#530](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/530), [#531](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/531)). Limited Operations keep their one paid space (R 2.3.5). Free Operations granted by an Event or by Launder are unchanged.
 
-A Rally that has no space to select is refused at the action choice, as a rule and not as local policy ([#818](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/818)). "26July may only select spaces at Neutral or Opposition, not those with Support", and "Directorio may only select Neutral or Passive spaces, not those with Active Support or Active Opposition" (R 3.3.1). Syndicate has no such limit. Directorio's full Rally opens without a space while it Controls a Province, since Subvert may come "immediately before" the Rally and "set the space to Neutral" (R 4.1, 4.4.1). This holds on every card but 18 to 22: cards 19, 21 and 22 open their Rally without asking for a space, and cards 18 and 20 play no Rally.
+A Rally that has no space to select is refused at the action choice, as a rule and not as local policy ([#818](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/818)). "26July may only select spaces at Neutral or Opposition, not those with Support", and "Directorio may only select Neutral or Passive spaces, not those with Active Support or Active Opposition" (R 3.3.1). Syndicate has no such limit. Directorio's full Rally opens without a space while it Controls a Province, since Subvert may come "immediately before" the Rally and "set the space to Neutral" (R 4.1, 4.4.1). This holds on every card but 20 and 21: card 21 opens its Rally without asking for a space, and card 20 plays no Rally.
 
 The app cites these Finish refusals as "R 2.3.4, 3.1, 4.1; developer clarification, #563", not as verified official fidelity, and each safeguard below as local policy.
 
@@ -48,7 +48,7 @@ The app cites these Finish refusals as "R 2.3.4, 3.1, 4.1; developer clarificati
 
 **Narrowing and scope (`EVID-9`):** the safeguards narrow choices the rules leave unconditioned before an ordinary Operation's first space: removals while the faction cannot pay (every Rally, Terror, Train, Garrison, Sweep and Assault), removals in a Rally that has no space yet (26July's and Directorio's), giving away the cost after a removal, removing Terror's last eligible Guerrilla, and Syndicate's unpaid management. Rechecked by:
 - the refusal, Back and continuation tests of each row (`position::end_terror_needs_a_resolved_space_and_refuses_wrong_authority`, `previews::end_terror_before_a_resolved_space_is_refused_and_back_ends_with_an_effect`, `removal::all_own_pieces_can_return_to_available_once_terror_has_resolved_a_space`, `card_17_rally::an_unpaid_rally_cannot_finish_and_giving_away_the_last_resource_leaves_back`, `persistence::directorio_cannot_finish_card_19_without_paying_for_a_space`, `fangio_rally::paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rally`, `card_17_train::back_transfers_unpaid_finish_removal_reserve_and_quiet_zero_effect_space_work`, `card_17_assault::an_empty_1st_eligible_assault_is_refused_and_government_may_go_back_and_pass`, `card_17_construct::an_empty_1st_eligible_construct_is_refused_and_syndicate_may_go_back_and_pass`, `syndicate_card_20::an_empty_construct_is_refused_and_syndicate_may_go_back`);
-- for a Rally without a space: `rally_space::subvert_makes_directorio_a_space_to_rally_in`, and on *Raúl* `raul::tests::a_rally_without_a_space_keeps_its_way_back`;
+- for a Rally without a space: `rally_space::subvert_makes_directorio_a_space_to_rally_in`;
 - for the removal wait: `persistence::a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record` (Terror), `removal::a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers` (Rally), `train::tests::reluctant_and_embargoed_alliance_rates_govern_cost_removal_wait_and_transfer_reserve` (Train across Reluctant and Embargoed), `garrison::tests::origin_is_ec_movement_and_reluctant_embargoed_alliance_rates` and `card_17_garrison::back_transfers_prepayment_removal_reserve_and_postpayment_recalculation` (Garrison across Firm, Reluctant and Embargoed), `sweep::tests::reluctant_and_embargoed_alliance_rates_govern_cost_removal_wait_and_transfer_reserve` and `card_17_sweep::back_transfers_prepayment_removal_reserve_and_postpayment_recalculation` (Sweep across Firm, Reluctant and Embargoed), `persistence::pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_space` (Assault);
 - for the reserve after a removal: `removal::a_committed_removal_keeps_the_first_space_cost_out_of_outgoing_transfers` (Terror, Rally, Assault), `card_17_train::back_transfers_unpaid_finish_removal_reserve_and_quiet_zero_effect_space_work` and `train::tests::reluctant_and_embargoed_alliance_rates_govern_cost_removal_wait_and_transfer_reserve` (Train), `card_17_garrison::back_transfers_prepayment_removal_reserve_and_postpayment_recalculation` and `garrison::tests::origin_is_ec_movement_and_reluctant_embargoed_alliance_rates` (Garrison), `card_17_sweep::back_transfers_prepayment_removal_reserve_and_postpayment_recalculation` and `sweep::tests::reluctant_and_embargoed_alliance_rates_govern_cost_removal_wait_and_transfer_reserve` (Sweep), and `assault::ordinary_construct_management_keeps_the_first_space_cost_out_of_transfers` (Construct);
 - for both in Syndicate's Rally: `card_17_syndicate_rally::managing_pieces_before_the_first_space_needs_and_keeps_one_resource`;
@@ -63,7 +63,7 @@ Where earlier tests reached a position with no Guerrilla by removing every piece
 
 This replaces the zero-space rulings: Operation Only Terror (the owner's acceptance on [#2](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/2#issuecomment-6885871005)), Government's Assault ([owner ruling on #127](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/127#issuecomment-7080815790)), Syndicate's Construct ([#215](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/215), [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343)), Directorio's Rally ([owner approval on #285](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/285#issuecomment-7241674058), [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)), 26July's Rally ([#451](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/451)) and their card-17 extensions under spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521).
 
-The safeguards are the [agent brief's](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563#issuecomment-7607257532) recommendation to extend the existing ones, which the owner's "Proceed as you recommend" above adopted. The agent implementing [#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556) applied the policy and its safeguards to Syndicate's Rally on card 17. On 2026-12-27 the owner accepted the refusal of a Rally without a space, and the removal's wait for Subvert, with "Proceed as you recommend." That was said in the triage session of #818, and [its agent brief](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/818#issuecomment-8128999667) records what was accepted. The agent implementing it kept the same refusal of a removal on cards 19, 21 and 22.
+The safeguards are the [agent brief's](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/563#issuecomment-7607257532) recommendation to extend the existing ones, which the owner's "Proceed as you recommend" above adopted. The agent implementing [#556](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/556) applied the policy and its safeguards to Syndicate's Rally on card 17. On 2026-12-27 the owner accepted the refusal of a Rally without a space, and the removal's wait for Subvert, with "Proceed as you recommend." That was said in the triage session of #818, and [its agent brief](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/818#issuecomment-8128999667) records what was accepted. The agent implementing it kept the same refusal of a removal on card 21, whose Rally opens without asking for a space.
 
 ### Leaving Limited Construct on card 18
 
@@ -93,7 +93,9 @@ Spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477) exte
 
 Spec [#521](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/521) extends the same local policy to Syndicate's Limited Construct on card 17 (*Alberto Bayo*), as 2nd Eligible after any 1st Eligible Operation, with or without a Special Activity, and whoever Passed in between; [#525](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/525) applies it unchanged, with Back, its withdrawal, Casino management and the outgoing transfer reserve of 5 once that management has committed the attempt, as on card 18.
 
-The same spec extends it to Government's Limited Assault on card 17 (*Alberto Bayo*), as 2nd Eligible after the 1st Eligible's Operation, at Assault's cost of 2 Resources per space under Firm US Alliance; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. Before the first Operation effect (a paid space or a removal), Government may choose **Back to the action choice**, which withdraws any pending request. A Resource transfer in either direction stands and does not commit the Limited Assault (#530). Finish is refused until the one space is paid, and no second space is offered.
+[#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790) and [#792](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/792) apply it, for Construct and for the Operations below, on every card but 20 and 21.
+
+Spec #521 also extends it to Government's Limited Assault on card 17 (*Alberto Bayo*), as 2nd Eligible after the 1st Eligible's Operation, at Assault's cost of 2 Resources per space under Firm US Alliance; [#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524) applies it. Before the first Operation effect (a paid space or a removal), Government may choose **Back to the action choice**, which withdraws any pending request. A Resource transfer in either direction stands and does not commit the Limited Assault (#530). Finish is refused until the one space is paid, and no second space is offered.
 
 Before the first Operation effect, removing Government's own pieces waits until Government holds 2 Resources, since a removal commits the attempt. Once a removal has committed it, Government's outgoing transfers leave it 2 Resources until it pays. Every space has a plan Assault may pay for, the one that removes nothing included (R 3.2.4), so a legal plan remains while 2 Resources do. A Government that cannot pay goes back and may Pass for its Pass Resources (R 2.3.3), keeping any transfer it received.
 
@@ -145,7 +147,7 @@ On 2026-12-10 the owner also decided that Operations that are not Limited follow
 
 **This build's reading:** a Cash owner may move its Cash to another Guerrilla or cube in the same space, of any faction, at any time, including during another faction's action. The readings recorded on [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343) (RulesPal's Cuba Libre FAQ and BGG threads 1041922 and 2253585) say the same. One published reading differs: Oerjan Ariander, not a designer, wrote on [19 July 2016](https://boardgamegeek.com/thread/1050185/article/23228802#23228802) that "with the reprint rules, you can only do so when either the giving or the receiving Faction is executing an OP, SA or Event", of both Cash and Resources. No designer answered it, and no errata settles it. The printed R 1.5.1 puts that limit on "Resources only", which this build follows.
 
-**Policy:** every card but 18 to 22 plays the transfer ([#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560) on card 17, [#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790) on the rest); cards 20 to 22 list it for inspection only. Where it is played:
+**Policy:** every card but 20 and 21 plays the transfer ([#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560) on card 17, [#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790) and [#792](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/792) on the rest); those two list it for inspection only. Where it is played:
 
 1. **At any time.** While Cash is on the map, until the card settles, each faction holding Cash may transfer it at every decision, whichever faction decides, as often as it likes. Two factions may transfer Cash to each other during a third one's turn, which Ariander's reading would bar. Under that reading the limit would last a faction's whole turn: Jeff Grossman, a designer, [agreed](https://boardgamegeek.com/thread/2076118/article/30314289#30314289), of Resources, that a faction is executing "From when their turn starts until it ends, as long as it doesn't end because they Pass."
 2. **The owner alone decides.** The faction whose piece receives the Cash is told and cannot refuse it. The rules do not say whether it could, so this is a reading. Volko Ruhnke, a designer, [answered in September 2013](https://boardgamegeek.com/thread/1043410/cash-money) that an owner may hand Cash to any faction in the space ("yes (cop could hand it off)"); that post concerns a removed holder and an earlier printing, and nobody asked him about refusing. Rally the Troops' [online *Andean Abyss*](https://www.rally-the-troops.com/andean-abyss/rules.js), another game of the series and not an official ruling, never asks the receiver of a Shipment (read 2026-12-23).
@@ -157,42 +159,21 @@ A transfer to a piece like the holder (from one Police cube to another) would ch
 
 In every explored card-17 position the supported transfers are exactly the holder's to each other group in its space, and none gives 26July Cash, puts two Cash in one space or offers a transfer outside Havana (`card_17_cash_transfer::every_explored_position_offers_exactly_the_owner_s_transfers`). La Habana's Cash, which that graph does not reach, has no piece to go to on the played Rally route (`cash_without_another_guerrilla_or_cube_beside_it_stays`).
 
-The graph prunes branches other modules cover, so positions only those branches reach are unproven. Cash carried on to card 18 stops at its opening ([#545](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/545)) and was not examined further.
+The graph prunes branches other modules cover, so positions only those branches reach are unproven.
 
-**On cards 20 to 22** this build offers a standalone voluntary Cash transfer for inspection only. While any Cash is held on the board, **Transfer Cash** (`cash-transfer`) is listed and refused on Construct's action list and piece management (card 20), at *Fangio*'s opening decision, during Government's execution of either *Fangio* Event text and its voluntary removal (card 21), and at Directorio's card 21 handoff, paid Rally (including removal mode and pending Base-exchange Cash destination steps) and pending Launder decision, citing R 1.5.1, R 4.5.2 and this entry; faction-seat views expose the same refused offer to both the deciding seat and every Cash-owning seat.
+**On cards 20 and 21** this build offers a standalone voluntary Cash transfer for inspection only. While any Cash is held on the board, **Transfer Cash** (`cash-transfer`) is listed and refused on Construct's action list and piece management (card 20), at *Fangio*'s opening decision, during Government's execution of either *Fangio* Event text and its voluntary removal (card 21), and at Directorio's card 21 handoff, paid Rally (including removal mode and pending Base-exchange Cash destination steps) and pending Launder decision, citing R 1.5.1, R 4.5.2 and this entry; faction-seat views expose the same refused offer to both the deciding seat and every Cash-owning seat.
 
 A removed or replaced holder's Cash is played in full and is not narrowed: any executing faction returning its own piece holding Cash (Syndicate returning a Guerrilla during Construct on card 20, Government returning a Troop or Police cube during *Fangio* on card 21, or Directorio removing or exchanging Cash-holding Guerrillas for a Base during Rally on card 21) names its destination — any other Guerrilla or cube in the space of any faction, or Available (R 4.5.2), preserving stacked Cash accounting, and flipping Cash-holding Guerrillas Underground carries every Cash marker with them.
 
-During 26July's paid Rally on *Raúl*, the deciding seat and Cash owners see
-**Transfer Cash** for inspection while Cash is held during payment choices,
-removal, pending Base exchange and pending Launder. Returning a holder still
-allows a destination choice, and flipping a holder Underground keeps its Cash.
-The same applies at Syndicate's and Directorio's 2nd Eligible handoffs on *Raúl*
-and during Syndicate's Limited Construct (payment choices, piece management and
-pending R 2.3.6 Launder): returning a Cash-holding Syndicate Guerrilla during
-piece management names its R 4.5.2 destination in full, while standalone
-voluntary Cash transfer stays inspection-only.
-
 **Narrowing and scope (EVID-9):** the excluded occurrence is a Cash owner choosing
 to move its existing Cash to another piece in the same space with no piece removed,
-during card 20 Construct, card 21 (*Fangio* opening, execution, Directorio's
+during card 20 Construct or card 21 (*Fangio* opening, execution, Directorio's
 handoff, Directorio's paid Rally, pending Base-exchange Cash destination choices,
-and pending R 2.3.6 Launder decision), or card 22 (*Raúl*: 26July's paid Rally and
-Launder, Syndicate's and Directorio's 2nd Eligible handoffs, and Syndicate's
-Limited Construct, piece management and pending R 2.3.6 Launder decision).
-Rechecked separately on the played routes and rule fixtures listed below — for
-card 20 Construct, for card 21 (*Fangio* opening, execution, Directorio's handoff,
-Directorio's paid Rally, pending Base exchange, and pending Launder), and for the
-examined card 22 (*Raúl*) occurrences (26July's paid Rally, Syndicate's and
-Directorio's 2nd Eligible handoffs, and Syndicate's Limited Construct payment,
-piece management, R 4.5.2 Cash-holder return, and pending R 2.3.6 Launder). None
-of those examined card 21 or card 22 occurrences blocks Government's unshaded or
-shaded *Fangio* Event, Government's mid-Event removal or Resource transfers,
-Directorio's handoff, Directorio's or 26July's paid Rally (including Cash carry on
-flip, voluntary removal of Cash holders, and Cash-bearing Base exchange), or
-Syndicate's Limited Construct on *Raúl* (including R 4.5.2 Cash-holder return
-during piece management, pending Launder inspection and **Finish without
-laundering**):
+and pending R 2.3.6 Launder decision). Rechecked separately on the played routes and
+rule fixtures listed below. None of the examined card 21 occurrences blocks Government's
+unshaded or shaded *Fangio* Event, Government's mid-Event removal or Resource transfers,
+Directorio's handoff, or its paid Rally (including Cash carry on flip, voluntary removal
+of Cash holders, and Cash-bearing Base exchange):
 
 - **Card 20 played routes:**
   - Profit's Cash under Syndicate's Guerrilla in Havana on the split mix: `holder_return::tests::returning_the_played_holder_names_where_its_cash_goes` and `tests/integration/cash_transfer.rs`, each finishing Construct or restarting after the Cash moves.
@@ -214,36 +195,6 @@ laundering**):
   - Stacked Cash (2 Cash on one Government Troop with a second Troop holder in Havana) removed mid-Event during shaded *Fangio*, transferring both Cash markers onto the remaining holder (2 + 1 = 3 Cash) or returning both to Cash Available (1 → 3) while marking the removed holder's pending selection obsolete even after slot shift: `fangio_shaded::tests::stacked_cash_government_holder_removal_preserves_accounting_and_invalidates_shifted_slot`.
   - Directorio Rally flip carrying stacked Cash (2 + 1 = 3 Cash) Underground while preserving ownership, and Base exchange with holder/non-holder mixes, two-holder stacked Cash exchange, Cancel, obsolete holder/destination (including slot shift), and Base/Casino/other-space refusals, each rechecking `cash-transfer` visibility on affected seats: `paid_rally::tests::flip_carries_all_cash_markers_underground_and_preserves_ownership` and `paid_rally::tests::base_exchange_distinguishes_holders_moves_cash_atomically_and_refuses_invalid`.
 
-- **Card 22 played route (#454).** `raul::raul_cash_rally_recruits_four_and_reopens_before_declining_launder`
-  rechecks payment, removal and pending Launder with Government and Directorio
-  Cash in Havana. It keeps the same holders through the Syndicate handoff.
-- **Card 22 Syndicate Limited Construct and handoffs played routes (rechecked for #477 / #481).**
-  `raul::raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally` and
-  `raul::raul_evid9_voluntary_cash_transfer_and_holder_return_recheck`
-  recheck inspection-only `cash-transfer` visibility and non-mutating refusal for
-  the deciding seat and every Cash-owning seat across Syndicate's 2nd Eligible
-  handoff, Directorio's 2nd Eligible handoff after Syndicate Passes, open Limited
-  Construct, piece management, and pending Construct Launder — covering arrival
-  after 26July's **Finish without laundering** and after a no-effect paid Rally, with
-  Syndicate own-faction Cash (carried from card 20 Profit), Government Cash, and
-  Directorio Cash (placed by shaded *Fangio*). Returning a Cash-holding Syndicate
-  Guerrilla during card 22 Construct piece management moves its Cash in full under
-  R 4.5.2 (to another faction's piece or to Cash Available, letting Construct
-  finish directly as Cash-free when no Cash remains on the map). Because standalone
-  voluntary Cash transfer does not affect Construct's 5-Resource payment, Control,
-  Casino open/place, funding/withdrawal, or **Finish without laundering** (and
-  actual R 2.3.6 laundering is out of scope for #477), the restriction does not
-  invalidate the player task.
-- **Card 22 rule fixtures (#454).** `cash::native_raul_cash_holder_exchange_keeps_26july_controls`
-  checks inspection during the pending exchange. A second fixture checked own Cash after a paid
-  flip; it was a native test, removed on 2026-12-26, and nothing rechecks that case since. These
-  26July holders are prepared in memory.
-- **Not examined on card 22:** 26July's 1st Eligible opening on *Raúl*,
-  Syndicate's 1st Eligible decision after 26July Passes, and Construct's
-  funding/transfer modal (Resource transfer offers during Limited Construct; the
-  conditional funding examined then was removed by #530); those occurrences remain
-  unproven under `EVID-9`.
-
 **Decided:** the owner decided card 17's play on 2026-12-23 when approving
 [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463),
 and pasted the forum threads quoted above. Recheck it if a designer rules on when Cash may
@@ -257,18 +208,17 @@ recheck on card 21 (performed in [#402](https://github.com/joeloverbeck/cuba-lib
 selected spec [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432)
 requiring an `EVID-9` recheck across Directorio's card 21 Rally and Launder
 occurrences (performed in [#435](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/435)
-and [#436](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/436)), and
-selected spec [#477](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/477)
-requiring an `EVID-9` recheck across Syndicate's card 22 Limited Construct and
-Launder occurrences (performed in [#481](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/481)).
+and [#436](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/436)). Accepted spec
+[#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785) opens the transfer on
+cards 18, 19 and 22 with everything else those cards share with the rest.
 
 ### Transfers between one player's factions
 
 **Rules:** R 1.5: "Players may not voluntarily transfer (1.5.1) anything between their own Factions (including Cash, 4.5.2)."
 
-**Policy:** each faction counts as its own player. This build does not refuse a transfer of Resources, or on card 17 of Cash, between two factions the same person plays. The rules authority does not know who holds a seat, and a seat may change hands during a match, so it cannot tell one player's factions from two players'. A person who plays several factions keeps R 1.5 themselves.
+**Policy:** each faction counts as its own player. This build does not refuse a transfer of Resources or of Cash between two factions the same person plays. The rules authority does not know who holds a seat, and a seat may change hands during a match, so it cannot tell one player's factions from two players'. A person who plays several factions keeps R 1.5 themselves.
 
-**Narrowing and scope (`EVID-9`):** this policy refuses nothing: it allows more than the rule does, for every Resource transfer this build plays and for card 17's Cash. Examined: Government's Cash transferred to Directorio and back in one match, with nothing asked about who plays either (`card_17_cash_transfer::a_new_owner_is_asked_in_turn_and_nobody_twice`), and Resources between Syndicate and Government during Construct (`card_17_seats::syndicate_s_construct_wakes_government_for_the_transfer_reply`). Transfers between other pairs were not rechecked for this entry.
+**Narrowing and scope (`EVID-9`):** this policy refuses nothing: it allows more than the rule does, for every Resource and Cash transfer this build plays. Examined: Government's Cash transferred to Directorio and back in one match, with nothing asked about who plays either (`card_17_cash_transfer::a_new_owner_is_asked_in_turn_and_nobody_twice`), and Resources between Syndicate and Government during Construct (`card_17_seats::syndicate_s_construct_wakes_government_for_the_transfer_reply`). Transfers between other pairs were not rechecked for this entry.
 
 **Decided:** the owner, on 2026-12-23, when approving [#560](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/560#issuecomment-8002697463).
 
@@ -285,7 +235,7 @@ A faction willing to give can say so at the table, and an executing faction can 
 - **The Event's executor:** R 5.5 has the free Operation interrupt "the usual sequence of play", so the Event is not over while it lasts. Oerjan Ariander, credited in the playbook under Development, wrote on 17 March 2017 in BoardGameGeek thread [1610222](https://boardgamegeek.com/thread/1610222), about card 19: "the 1.4.1 option to remove the Faction's pieces is only available to the Faction that is currently using its Sequence of Play option." During this Rally that is the Event's executor. In thread [2076118](https://boardgamegeek.com/thread/2076118), on Resource transfers, he reads "executing" as "From when their turn starts until it ends", and the designer Jeff Grossman is "In absolute agreement".
 - **The Rallying faction:** read literally, the 2017 sentence would leave it out. R 3.1.2 speaks of free Operations "executed by a Faction other than the one playing an Event", so this build treats it as executing an Operation too. Neither removal thread read (1610222 and page 1 of [1264689](https://boardgamegeek.com/thread/1264689)) discusses a free Operation granted to another faction.
 
-Card 19 follows the same reading: 26July, which executes the Manifesto, keeps its transfers and removals while another faction places. That faction executes no Operation, so it opens neither. On every other card one faction executes at a time.
+Card 19 follows the same reading: the faction that executes the Manifesto, whichever it is, keeps its transfers and removals while another faction places ([#792](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/792)). That faction executes no Operation, so it opens neither (`manifesto::the_executor_removes_and_transfers_while_another_faction_places`). On every other card one faction executes at a time.
 
 **Narrowing and scope (`EVID-9`):** the restriction applies on every card where this build plays Resource transfers. Over the whole-card check's worked routes and random plays of card 17, each choice to give, ask or remove belongs to a faction that the decisions so far have executing, only the asked giver answers a request, and the amount moves between the faction that opened the transfer and the one it named (`card_17_whole::only_an_executing_faction_opens_a_transfer_or_a_removal`). Over 60 shuffled games only an executing faction opens a transfer, on any card (`any_role::only_the_executing_faction_opens_a_transfer_on_any_card`). `card_17_worked` plays both factions' choices during the free Rally for each executor. Directorio's own free Rally cannot arise on this card: it never has a Base there, so naming it ends the Event.
 
@@ -360,7 +310,8 @@ the return-to-choice precedent to 26July’s ordinary paid Rally on
 *Raúl* (card 22). [#522](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/522),
 under spec #521, extends the same policy to 26July’s Rally as 1st Eligible on
 *Alberto Bayo* (card 17), and [#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790)
-to its Rally in either role on every card of the shuffled deck.
+to its Rally in either role on every card of the shuffled deck, which holds
+*Raúl* since [#792](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/792).
 
 **Policy.** Before the first paid space or voluntary removal, 26July may
 return to its action choice and withdraw a pending request. A Resource transfer
@@ -528,11 +479,11 @@ Early Bribe survives at every examined played position that holds both costs. No
 
 **Rules:** Deck Preparation shuffles all 48 Event cards and puts one Propaganda card into each of four piles, for 52 cards. The game is decided in the Propaganda Rounds: in a Victory Phase in which a faction meets its victory condition (R 6.1), or by R 7.3 after the last Propaganda card's Round (R 2.4.1).
 
-**Policy:** the app's new game (`Start::standard`) plays 43 Events and no Propaganda card. Cards 18 to 22 stay out because their Events still run on code that expects the prepared position's order. When the last card settles, the game ends and names no winner, since no Propaganda Round has checked victory. It offers no choice after that. The table and the seats say so in those words.
+**Policy:** the app's new game (`Start::standard`) plays 46 Events and no Propaganda card. Cards 20 and 21 stay out because they still run on code that expects the prepared position's order. When the last card settles, the game ends and names no winner, since no Propaganda Round has checked victory. It offers no choice after that. The table and the seats say so in those words.
 
 **Narrowing and scope (`EVID-9`):** this is an unfinished game and not a reading of the rules. What this build does not play yet, such as an Event or 26July's Attack, is refused in those words. Only the shuffled deck is concerned: the prepared test position's deck holds all 52 cards. Rechecked by `shuffled_deck::*` in the integration tests.
 
-**Decided:** spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785), which the owner accepted, leaves out the Propaganda cards and ends the game without a winner. Its ticket [#789](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/789) leaves out cards 18 to 22, and later tickets of the spec put each of them in. Propaganda Rounds belong to the next spec.
+**Decided:** spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785), which the owner accepted, leaves out the Propaganda cards and ends the game without a winner. Its ticket [#789](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/789) left out cards 18 to 22, [#792](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/792) put 18, 19 and 22 in, and a later ticket of the spec puts in the other two. Propaganda Rounds belong to the next spec.
 
 ## Adopted by an implementing agent, without a ticket or owner ruling
 
@@ -558,7 +509,7 @@ It applies to Syndicate's Rally with Profit on card 17 too ([#556](https://githu
 
 **Policy:** This build does not yet do all of that with every action. An action that would move, turn or remove a piece without dealing with its Cash is refused with that reason before anyone takes it, and names a Cash transfer where one would open it. An Attack that has only Cash holders left to remove may finish without them, which R 1.4.1 does not allow: refusing Finish as well would leave the faction with no way on. A voluntary removal that would leave March only Guerrillas whose Cash no other piece there could take is refused too.
 
-**Narrowing and scope (`EVID-9`):** Reached on any card once Syndicate's Profit has placed Cash, which stays on the map from card to card ([#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790)); cards 18 to 22 run the same check. Attack is played in the prepared test position alone. Rechecked by `any_role::an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card`, `recorded_start::an_action_that_cash_blocks_is_refused_with_that_reason`, `an_attack_finishes_where_only_a_cash_holder_is_left` and `a_removal_never_leaves_march_without_a_move`. Not examined: whether players would rather wait for the Cash's owner to transfer it. [#800](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/800) to [#804](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/804) build the rules and end this entry.
+**Narrowing and scope (`EVID-9`):** Reached on any card once Syndicate's Profit has placed Cash, which stays on the map from card to card ([#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790)); cards 20 and 21 run the same check. Attack is played in the prepared test position alone. Rechecked by `any_role::an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card`, `recorded_start::an_action_that_cash_blocks_is_refused_with_that_reason`, `an_attack_finishes_where_only_a_cash_holder_is_left` and `a_removal_never_leaves_march_without_a_move`. Not examined: whether players would rather wait for the Cash's owner to transfer it. [#800](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/800) to [#804](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/804) build the rules and end this entry.
 
 **Decided:** the owner's spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785), story 54, asks for the refusal. The agent implementing [#787](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/787) adopted the early Finish and the removal guard.
 

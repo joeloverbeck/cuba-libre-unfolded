@@ -3607,8 +3607,7 @@ impl Game {
             })
     }
 
-    /// 26July's Terror, in progress or finished. Card 18 still reads the finished one
-    /// (`pact_plays_on`).
+    /// 26July's Terror on this card, in progress or finished.
     fn m26_terror(&self) -> Option<&M26Terror> {
         self.operations.latest(|steps| match steps {
             Steps::M26Terror(terror) => Some(terror),

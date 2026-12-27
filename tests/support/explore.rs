@@ -50,8 +50,8 @@
 //! 28,122 states, counted by a temporary probe over this tree; the cap went from 100,000
 //! to 110,000 with it.
 //! Every settled card 17 offers the advance, so each ending adds its Pact of Caracas
-//! opening decision (#545). The graph stops there and follows no card-18 choice: card
-//! 18's seat documentation uses checked representative paths instead. On the tree #545
+//! opening decision (#545). The graph stops there and follows no card-18 choice: random
+//! games (`shuffled`) and the tests of any card play those instead. On the tree #545
 //! first committed as `0254c988`, the five starts held 76,331, 86,503, 28,486, 1,242 and 28,122
 //! states, of which 12,101, 13,879, 3,884, 78 and 6,126 were card-18 openings: counted
 //! by a temporary, uncommitted test printing each start's node count and its nodes on

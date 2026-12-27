@@ -233,7 +233,7 @@ The recorded start of the printed Standard Deployment with a deck shuffled from 
 _Avoid_: New game, default setup
 
 **Turned card**:
-An Event card whose play does not depend on the cards before it, so that it may lie anywhere in a deck: every Event but cards 18 to 22, which play only in the prepared scenario's order until their tickets.
+An Event card whose play does not depend on the cards before it, so that it may lie anywhere in a deck: every Event but cards 20 and 21, which play only in the prepared scenario's order until their ticket.
 _Avoid_: General card, common card
 
 **Played route**:
