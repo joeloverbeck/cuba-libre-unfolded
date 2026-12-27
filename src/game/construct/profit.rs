@@ -2520,6 +2520,15 @@ mod tests {
         game
     }
 
+    /// The words of Havana's +3 tags, as the table takes them from the position.
+    fn havana_tags(game: &Game) -> Vec<String> {
+        let tags = game.observe().profit.unwrap().tags;
+        tags.iter()
+            .filter(|tag| tag.item.space == "havana")
+            .map(|tag| tag.item.tag_words(space(game, "havana")))
+            .collect()
+    }
+
     /// What Syndicate's Guerrillas of `state` in Havana hold, one entry per holder.
     fn havana_cash(game: &Game, state: State) -> Vec<u8> {
         let holders = space(game, "havana").cash.iter();
@@ -2531,7 +2540,8 @@ mod tests {
 
     /// #817: where Syndicate's Underground and Active Guerrillas in one space both hold
     /// Cash, each row, its explanation and its tag say whose Cash goes, the row and tag
-    /// whichever one of them is selected, and the item takes the Cash of the holder it names (R 4.5.1, 4.5.2).
+    /// whichever one of them is selected, and the item takes the Cash of the holder it
+    /// names (R 4.5.1, 4.5.2).
     #[test]
     fn both_faces_cash_in_one_space_is_named_by_its_holders_face() {
         // Each item, its words, and what the Underground and the Active holders keep.
@@ -2617,12 +2627,7 @@ mod tests {
                         format!("Havana · remove the {words} · +3{dropped}")
                     );
                 }
-                let words = |tags: &[CloseTag]| -> Vec<String> {
-                    let tags = tags.iter().filter(|tag| tag.item.space == "havana");
-                    tags.map(|tag| tag.item.tag_words(space(&game, "havana")))
-                        .collect()
-                };
-                assert_eq!(words(&chosen.observe().profit.unwrap().tags), words(&tags));
+                assert_eq!(havana_tags(&chosen), havana_tags(&game));
                 ok(&mut chosen, COMMIT);
                 assert_eq!(havana_cash(&chosen, State::Underground), *underground_left);
                 assert_eq!(havana_cash(&chosen, State::Active), *active_left);
