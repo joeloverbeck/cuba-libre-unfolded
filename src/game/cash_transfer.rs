@@ -32,6 +32,13 @@ pub(super) struct CashAsk {
     asked: Vec<Faction>,
 }
 
+/// "Syndicate has finished": the faction whose Finish opened the question still executes until
+/// the last answer.
+pub(crate) fn has_finished(executing: Option<Faction>) -> String {
+    let name = executing.map_or("The executing faction", Faction::name);
+    format!("{name} has finished")
+}
+
 /// What a Finish asks of a Cash owner.
 pub(crate) fn asks(owner: Faction) -> String {
     format!("{} transfers its Cash or keeps it", owner.name())
@@ -178,9 +185,10 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
         Some(format!("{} keeps its Cash.", asked.name()))
     };
     let next = after.cash_ask.map(|asked| {
-        let opened = match after.executing.filter(|_| before.cash_ask.is_none()) {
-            Some(finished) => format!("{} has finished. ", finished.name()),
-            None => String::new(),
+        let opened = if before.cash_ask.is_none() {
+            format!("{}. ", has_finished(after.executing))
+        } else {
+            String::new()
         };
         format!("{opened}{}.", asks(asked))
     });
@@ -392,12 +400,13 @@ impl Game {
                 Ok(_) => {}
             }
         }
-        let (asked, finished) = (self.cash_asked()?, self.executing()?);
-        Some(format!(
-            "{} has finished. First, {} (local policy; R 4.5.2).",
-            finished.name(),
-            asks(asked)
-        ))
+        self.cash_asked().map(|asked| {
+            format!(
+                "{}. First, {} (local policy; R 4.5.2).",
+                has_finished(self.executing()),
+                asks(asked)
+            )
+        })
     }
 
     /// Moves the Cash the checked transfer `action` names. Nothing else changes, except

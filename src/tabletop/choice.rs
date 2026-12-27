@@ -2557,7 +2557,8 @@ fn giver_decides(giver: Faction) -> String {
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
 pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
-    // Whom Finish asks about Cash follows Syndicate's Operation, not another faction's turn.
+    // Whom Finish asks about Cash follows the Operation just finished, not another faction's
+    // turn.
     if view.cash_ask.is_some() {
         return None;
     }
@@ -2657,8 +2658,8 @@ pub(super) fn panel_subtitle(
 ) -> String {
     if let Some(asked) = view.cash_ask {
         return format!(
-            "{} has finished its Operation.\n{}.",
-            view.executing.map_or("", Faction::name),
+            "{} its Operation.\n{}.",
+            crate::game::cash_transfer::has_finished(view.executing),
             crate::game::cash_transfer::asks(asked)
         );
     }

@@ -996,7 +996,7 @@ fn three_cash_owners() -> Start {
 }
 
 /// Every faction holding Cash that it could transfer is asked once when another finishes
-/// (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio finishes here, so 26July
+/// a paid Rally (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio does here, so 26July
 /// and Syndicate are asked in turn, and Directorio, which could transfer before it finished,
 /// is not.
 #[test]

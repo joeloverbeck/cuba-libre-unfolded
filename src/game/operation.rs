@@ -30,8 +30,9 @@ pub(super) struct OperationInProgress {
     /// The Resources it has paid (R 3.1), not those that its Special Activity cost.
     paid: u8,
     finished: bool,
-    /// Whether something beside its own steps has had an effect: a removal, or a Special
-    /// Activity. A Resource transfer has none (R 1.5.1; #530, #531).
+    /// Whether a removal has had an effect in it, or a Special Activity other than Kidnap,
+    /// Ambush and Assassinate, which its steps show. A Resource transfer has none (R 1.5.1;
+    /// #530, #531).
     side_effect: bool,
     /// Its own steps, which say the Operation and its faction.
     steps: Steps,
@@ -378,8 +379,8 @@ impl Operations {
         }
     }
 
-    /// Marks an effect beside the steps of the Operation in progress, if any: a voluntary
-    /// removal or its Special Activity. It commits the Operation, so Back closes.
+    /// Marks [`OperationInProgress::side_effect`] on the Operation in progress, if any. It
+    /// commits the Operation, so Back closes.
     pub(super) fn mark_side_effect(&mut self) {
         if let Some(operation) = self.current_mut() {
             operation.side_effect = true;

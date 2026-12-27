@@ -392,13 +392,13 @@ impl Decision {
             }
             Stands::Open if yours && seen.cash_ask.is_some() => {
                 format!(
-                    "{} has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2).",
-                    seen.executing.map_or("", Faction::name)
+                    "{}. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2).",
+                    crate::game::cash_transfer::has_finished(seen.executing)
                 )
             }
             Stands::Open if let Some(asked) = seen.cash_ask => format!(
-                "{} has finished. {} before card 17 settles (local policy; R 4.5.2).",
-                seen.executing.map_or("", Faction::name),
+                "{}. {} before card 17 settles (local policy; R 4.5.2).",
+                crate::game::cash_transfer::has_finished(seen.executing),
                 crate::game::cash_transfer::asks(asked)
             ),
             Stands::Open if yours && construct_launder_pending => {
