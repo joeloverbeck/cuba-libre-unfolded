@@ -1298,7 +1298,7 @@ fn note(slug: &str, words: impl Into<String>) -> (String, String) {
 
 fn paid_rally_ended(
     view: &Observation,
-    rally: &crate::PaidRally,
+    rally: &crate::PaidRallyView,
     card: u8,
     next_card: [crate::CardEndEligibility; 4],
     record: Option<SequenceBox>,

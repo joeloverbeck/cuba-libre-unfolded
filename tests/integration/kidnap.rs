@@ -426,7 +426,10 @@ fn admission_refuses_an_impossible_opened_kidnap() {
             .unwrap();
     }
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(record["payload"]["position"]["kidnap_open"], true);
+    assert_eq!(
+        record["payload"]["position"]["operations"][0]["steps"]["M26Terror"]["kidnap_open"],
+        true
+    );
     let reseal = |record: &serde_json::Value| {
         let identity = serde_json::from_value(record["identity"].clone()).unwrap();
         unfolded_record_replacement::save::seal(&identity, &record["payload"])

@@ -25,7 +25,7 @@ use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructPlan, ConstructResolution, Eligibility,
     EventOutcome, EventProgress, EventText, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
-    Manifesto, ManifestoPlacement, Next, Observation, PaidRally, Rally, RallyAction, Removal,
+    Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
     Resolved, SequenceBox, Space, Standing, State, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
@@ -217,7 +217,7 @@ struct Moment {
     event_executor: Option<Faction>,
     event: Option<EventProgress>,
     manifesto: Option<Manifesto>,
-    paid_rally: Option<PaidRally>,
+    paid_rally: Option<PaidRallyView>,
     the_twelve: Option<TwelveView>,
     fangio_shaded: Option<FangioShadedView>,
     fangio: Option<FangioView>,
@@ -237,7 +237,7 @@ struct Moment {
     returned_cash: Option<crate::ReturnedCash>,
     /// The Cash transfer this decision made on card 17 (R 4.5.2).
     cash_transfer: Option<crate::CashTransfer>,
-    /// The Cash owner Syndicate's Finish asks now.
+    /// The Cash owner a Finish asks now.
     cash_ask: Option<Faction>,
     removal: Option<Removal>,
     /// Where Kidnap could be rolled.

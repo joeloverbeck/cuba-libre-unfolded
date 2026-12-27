@@ -585,7 +585,7 @@ impl Game {
         if !self.activity_operation_open() {
             return None;
         }
-        match self.syndicate_activity_mut()? {
+        match self.operations.syndicate_activity_mut()? {
             SyndicateActivity::Profit(ProfitState::Selecting(selection)) => Some(selection),
             _ => None,
         }
@@ -1360,7 +1360,7 @@ impl Game {
                 self.set_syndicate_activity(SyndicateActivity::Profit(ProfitState::Committed(
                     selection,
                 )));
-                self.mark_activity_side_effect();
+                self.operations.mark_side_effect();
             }
             _ if let Some(side) = action.strip_prefix(SIDE) => {
                 let side = ProfitSide::ALL

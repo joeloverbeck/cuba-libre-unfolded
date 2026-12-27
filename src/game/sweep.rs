@@ -259,35 +259,19 @@ pub struct SweepPlanning {
 
 impl Game {
     pub(super) fn sweep_open(&self) -> bool {
-        self.sweep.is_some()
+        self.operations.sweep().is_some()
     }
 
     pub(super) fn sweep_view(&self) -> Option<SweepView> {
-        self.sweep.as_ref().map(Sweep::view)
-    }
-
-    pub(super) fn sweep_limited(&self) -> bool {
-        self.sweep_open()
-            && matches!(
-                self.sequence.operation_without_activity(Operation::Sweep),
-                CardActionKind::LimitedOperation(_)
-            )
-    }
-
-    pub(super) fn sweep_committed(&self) -> bool {
-        self.sweep.as_ref().is_some_and(Sweep::committed)
-    }
-
-    pub(super) fn sweep_may_go_back(&self) -> bool {
-        self.sweep.as_ref().is_some_and(|op| !op.committed())
+        self.operations.sweep().map(Sweep::view)
     }
 
     pub(super) fn sweep_payment_owed(&self) -> bool {
-        self.sweep.as_ref().is_some_and(|op| op.paid.is_none())
+        self.operations.sweep().is_some_and(|op| op.paid.is_none())
     }
 
     pub(super) fn update_sweep_after_removal(&mut self) {
-        let Some(mut sweep) = self.sweep.take() else {
+        let Some(mut sweep) = self.operations.sweep().cloned() else {
             return;
         };
         if sweep.paid.is_none() {
@@ -309,11 +293,11 @@ impl Game {
                 sweep.phase = SweepPhase::Done;
             }
         }
-        self.sweep = Some(sweep);
+        self.operations.set_steps(Steps::Sweep(sweep));
     }
 
     pub(super) fn update_sweep_after_activity(&mut self, moved_troops: bool) {
-        let Some(mut sweep) = self.sweep.take() else {
+        let Some(mut sweep) = self.operations.sweep().cloned() else {
             return;
         };
         if sweep.paid.is_none() {
@@ -346,26 +330,15 @@ impl Game {
                 SweepPhase::Activating { pending_spaces }
             };
         }
-        self.sweep = Some(sweep);
+        self.operations.set_steps(Steps::Sweep(sweep));
     }
 
     fn sweep_policy(&self) -> &'static str {
-        if self.sweep_limited() {
+        if self.operations.limited() {
             LIMITED_POLICY
         } else {
             ORDINARY_POLICY
         }
-    }
-
-    fn sweep_as_finished(&self) -> Game {
-        let mut after = self.clone();
-        after.sweep = None;
-        after.transfer = None;
-        if !after.record_with_special_activity(Operation::Sweep) {
-            let kind = after.sequence.operation_without_activity(Operation::Sweep);
-            after.sequence.record(FACTION, kind);
-        }
-        after
     }
 
     pub(super) fn sweep_opening(&self, limited: bool) -> Choice {
@@ -410,7 +383,7 @@ impl Game {
         } else {
             "Sweep · Operation"
         };
-        let then = match self.sweep_as_finished().next() {
+        let then = match self.as_finished(Steps::Sweep(Sweep::default())).next() {
             Some(next) => format!(
                 "{} then decides as {} (R 2.3.4).",
                 next.faction.name(),
@@ -428,7 +401,7 @@ impl Game {
     }
 
     pub(super) fn sweep_back_choice(&self) -> Choice {
-        let (rule, policy) = if self.sweep_limited() {
+        let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
             (ORDINARY_BACK_RULE, ORDINARY_POLICY)
@@ -439,8 +412,7 @@ impl Game {
             ""
         };
         let mut left = self.clone();
-        left.sweep = None;
-        left.transfer = None;
+        left.leave_operation();
         let options = Self::back_options(&left, FACTION);
         let mut choice = self.offer(
             BACK,
@@ -462,8 +434,8 @@ impl Game {
         if self.removal.is_some() {
             return self.removal_menu();
         }
-        let sweep = self.sweep.as_ref().expect("Sweep is open");
-        let limited = self.sweep_limited();
+        let sweep = self.operations.sweep().expect("Sweep is open");
+        let limited = self.operations.limited();
         let cost = self.coin_cost();
         let balance = self.resources[FACTION.index()];
         let fundable_one = self.balance_after_transfers(FACTION) >= cost;
@@ -571,7 +543,7 @@ impl Game {
                 } else if !funded {
                     let can_transfer = self.balance_after_transfers(FACTION) >= total_cost;
                     let can_remove = dest_count > 1 && balance >= cost;
-                    let can_back = self.sweep_may_go_back();
+                    let can_back = self.operation_may_go_back();
                     let mut options = Vec::new();
                     if can_transfer {
                         options.push("request Resources");
@@ -878,7 +850,7 @@ impl Game {
         }
         choices.push(remove);
 
-        if self.sweep_may_go_back() {
+        if self.operation_may_go_back() {
             choices.push(self.sweep_back_choice());
         }
 
@@ -886,9 +858,9 @@ impl Game {
     }
 
     fn sweep_finish_choice(&self, sweep: &Sweep) -> Choice {
-        let limited = self.sweep_limited();
+        let limited = self.operations.limited();
         let balance = self.resources[FACTION.index()];
-        let finished = self.sweep_as_finished();
+        let finished = self.as_finished(Steps::Sweep(Sweep::default()));
         let recorded = finished
             .sequence
             .action_of(FACTION)
@@ -948,7 +920,7 @@ impl Game {
     }
 
     pub(super) fn sweep_reason(&self, space: &Space, here: &[&Choice]) -> Option<String> {
-        let sweep = self.sweep.as_ref()?;
+        let sweep = self.operations.sweep()?;
         match &sweep.phase {
             SweepPhase::Planning => {
                 if space.terrain == Terrain::EconomicCenter {
@@ -960,7 +932,7 @@ impl Game {
                     }
                     return Some("Selected Sweep destination".into());
                 }
-                if self.sweep_limited() && !sweep.destinations.is_empty() {
+                if self.operations.limited() && !sweep.destinations.is_empty() {
                     return Some("Limited Sweep: 1 destination".into());
                 }
                 if here
@@ -1021,7 +993,7 @@ impl Game {
     pub(super) fn sweep_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
         if action == COMMIT {
             let cost = after.coin_cost();
-            let dest_count = after.sweep.as_ref().map_or(0, |s| s.destinations.len());
+            let dest_count = after.operations.sweep().map_or(0, |s| s.destinations.len());
             let total = u8::try_from(dest_count)
                 .unwrap_or(u8::MAX)
                 .saturating_mul(cost);
@@ -1031,7 +1003,7 @@ impl Game {
                 resources(cost),
                 resources(total)
             )];
-            if let Some(s) = &after.sweep {
+            if let Some(s) = after.operations.sweep() {
                 if let SweepPhase::Activating { pending_spaces } = &s.phase {
                     let names: Vec<&str> = pending_spaces
                         .iter()
@@ -1087,7 +1059,7 @@ impl Game {
         if action != COMMIT {
             return vec![];
         }
-        let Some(sweep) = &self.sweep else {
+        let Some(sweep) = self.operations.sweep() else {
             return vec![];
         };
         let dest_names: Vec<&str> = sweep
@@ -1110,16 +1082,14 @@ impl Game {
 
     pub(super) fn apply_sweep(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         if action == OPEN {
-            self.sweep = Some(Sweep::default());
+            self.begin_operation(Steps::Sweep(Sweep::default()));
             return Ok(());
         }
         if action == BACK && self.removal.is_none() {
-            if !self.sweep_may_go_back() {
+            if !self.operation_may_go_back() {
                 return Err("Cannot go back after Sweep has committed an effect.".into());
             }
-            self.sweep = None;
-            self.transfer = None;
-            self.clear_government_activity();
+            self.leave_operation();
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1129,22 +1099,17 @@ impl Game {
             return self.execute(action, next_revision);
         }
         if action == FINISH {
-            let sweep = self.sweep.as_ref().ok_or("Sweep is not open.")?;
+            let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
             if sweep.phase != SweepPhase::Done {
                 return Err(
                     "Finish Sweep is not available while Activation or payment remains.".into(),
                 );
             }
-            if !self.record_with_special_activity(Operation::Sweep) {
-                let kind = self.sequence.operation_without_activity(Operation::Sweep);
-                self.sequence.record(FACTION, kind);
-            }
-            self.sweep = None;
-            self.transfer = None;
+            self.finish_operation();
             return Ok(());
         }
         if let Some(dest) = action.strip_prefix(DEST_ADD_PREFIX) {
-            let limited = self.sweep_limited();
+            let limited = self.operations.limited();
             let space = self
                 .spaces
                 .iter()
@@ -1153,7 +1118,7 @@ impl Game {
             if space.terrain == Terrain::EconomicCenter {
                 return Err("Economic Centers cannot be selected for Sweep (R 3.2.3).".into());
             }
-            let sweep = self.sweep.as_mut().ok_or("Sweep is not open.")?;
+            let sweep = self.operations.sweep_mut().ok_or("Sweep is not open.")?;
             if sweep.phase != SweepPhase::Planning {
                 return Err("Not selecting Sweep destinations.".into());
             }
@@ -1167,7 +1132,7 @@ impl Game {
             return Ok(());
         }
         if let Some(dest) = action.strip_prefix(DEST_REMOVE_PREFIX) {
-            let sweep = self.sweep.as_mut().ok_or("Sweep is not open.")?;
+            let sweep = self.operations.sweep_mut().ok_or("Sweep is not open.")?;
             if sweep.phase != SweepPhase::Planning {
                 return Err("Not selecting Sweep destinations.".into());
             }
@@ -1179,7 +1144,7 @@ impl Game {
             return Ok(());
         }
         if let Some(dest) = action.strip_prefix(MOVE_FOR_PREFIX) {
-            let sweep = self.sweep.as_ref().ok_or("Sweep is not open.")?;
+            let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
             if sweep.phase != SweepPhase::Planning {
                 return Err("Not in Sweep destination planning.".into());
             }
@@ -1189,7 +1154,7 @@ impl Game {
             if !sweep.any_origin_for(&self.spaces, dest) {
                 return Err("No adjacent space has unassigned Troops to move there.".into());
             }
-            self.sweep.as_mut().unwrap().phase = SweepPhase::PlanningOrigin {
+            self.operations.sweep_mut().unwrap().phase = SweepPhase::PlanningOrigin {
                 destination: dest.to_owned(),
             };
             return Ok(());
@@ -1200,7 +1165,7 @@ impl Game {
                 .iter()
                 .find(|s| s.id == origin)
                 .ok_or("Unknown Sweep origin.")?;
-            let sweep = self.sweep.as_ref().ok_or("Sweep is not open.")?;
+            let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
             let SweepPhase::PlanningOrigin { destination } = &sweep.phase else {
                 return Err("Not choosing a Sweep origin.".into());
             };
@@ -1208,7 +1173,7 @@ impl Game {
                 return Err("That space is not a legal adjacent Sweep Troop origin.".into());
             }
             let dest_id = destination.clone();
-            self.sweep.as_mut().unwrap().phase = SweepPhase::PlanningQuantity {
+            self.operations.sweep_mut().unwrap().phase = SweepPhase::PlanningQuantity {
                 origin: origin.to_owned(),
                 destination: dest_id,
                 troops: 0,
@@ -1217,7 +1182,7 @@ impl Game {
         }
         match action {
             TROOPS_ADD | TROOPS_REMOVE => {
-                let sweep = self.sweep.as_ref().ok_or("Sweep is not open.")?;
+                let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
                 let SweepPhase::PlanningQuantity {
                     origin,
                     destination,
@@ -1235,7 +1200,7 @@ impl Game {
                 }
                 let origin = origin.clone();
                 let destination = destination.clone();
-                self.sweep.as_mut().unwrap().phase = SweepPhase::PlanningQuantity {
+                self.operations.sweep_mut().unwrap().phase = SweepPhase::PlanningQuantity {
                     origin,
                     destination,
                     troops: t,
@@ -1243,7 +1208,7 @@ impl Game {
                 return Ok(());
             }
             PLAN_MOVE => {
-                let sweep = self.sweep.as_mut().ok_or("Sweep is not open.")?;
+                let sweep = self.operations.sweep_mut().ok_or("Sweep is not open.")?;
                 let SweepPhase::PlanningQuantity {
                     origin,
                     destination,
@@ -1265,7 +1230,7 @@ impl Game {
                 return Ok(());
             }
             CANCEL_MOVE => {
-                let sweep = self.sweep.as_mut().ok_or("Sweep is not open.")?;
+                let sweep = self.operations.sweep_mut().ok_or("Sweep is not open.")?;
                 if !matches!(
                     sweep.phase,
                     SweepPhase::PlanningOrigin { .. } | SweepPhase::PlanningQuantity { .. }
@@ -1279,7 +1244,7 @@ impl Game {
             _ => {}
         }
         if let Some(idx) = action.strip_prefix(UNDO_PREFIX) {
-            let sweep = self.sweep.as_mut().ok_or("Sweep is not open.")?;
+            let sweep = self.operations.sweep_mut().ok_or("Sweep is not open.")?;
             if sweep.phase != SweepPhase::Planning {
                 return Err("Cannot undo a move outside destination planning.".into());
             }
@@ -1297,8 +1262,8 @@ impl Game {
     }
 
     fn commit_sweep(&mut self) -> Result<(), String> {
-        let limited = self.sweep_limited();
-        let sweep = self.sweep.as_ref().ok_or("Sweep is not open.")?;
+        let limited = self.operations.limited();
+        let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
         if sweep.phase != SweepPhase::Planning {
             return Err("Finish or cancel the in-progress move before committing.".into());
         }
@@ -1369,7 +1334,7 @@ impl Game {
                 i16::from(mv.troops),
             )?;
         }
-        self.resources[FACTION.index()] -= total_cost;
+        self.operations.pay(total_cost, &mut self.resources);
         let pending_spaces: Vec<String> = destinations
             .iter()
             .filter(|id| {
@@ -1379,7 +1344,7 @@ impl Game {
             })
             .cloned()
             .collect();
-        let sweep = self.sweep.as_mut().unwrap();
+        let sweep = self.operations.sweep_mut().unwrap();
         sweep.paid = Some(total_cost);
         sweep.phase = if pending_spaces.is_empty() {
             SweepPhase::Done
@@ -1393,7 +1358,7 @@ impl Game {
         let (space_id, spec) = rest
             .split_once(':')
             .ok_or("Invalid Sweep Activation action.")?;
-        let sweep = self.sweep.as_ref().ok_or("Sweep is not open.")?;
+        let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
         let SweepPhase::Activating { pending_spaces } = &sweep.phase else {
             return Err("Sweep is not in the Activation step.".into());
         };
@@ -1446,7 +1411,7 @@ impl Game {
             }
             space.pieces.retain(|g| g.count > 0);
         }
-        let sweep = self.sweep.as_mut().unwrap();
+        let sweep = self.operations.sweep_mut().unwrap();
         sweep.activations.push(SweepActivation {
             space: space_id.to_owned(),
             activated: chosen,

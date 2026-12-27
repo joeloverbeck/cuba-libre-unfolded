@@ -238,22 +238,22 @@ fn strike_explanation(space: &Space, faction: Faction, target: AirStrikeTarget) 
 
 impl Game {
     pub(crate) fn selecting_air_strike(&self) -> bool {
-        self.air_strike == Some(AirStrike::Selecting)
+        self.operations.air_strike() == Some(&AirStrike::Selecting)
     }
 
     pub(super) fn air_struck(&self) -> bool {
-        matches!(self.air_strike, Some(AirStrike::Used(_)))
+        matches!(self.operations.air_strike(), Some(AirStrike::Used(_)))
     }
 
     pub(super) fn air_strike_outcome(&self) -> Option<&AirStrikeOutcome> {
-        match &self.air_strike {
+        match self.operations.air_strike() {
             Some(AirStrike::Used(outcome)) => Some(outcome),
             _ => None,
         }
     }
 
     pub(super) fn air_strike_view(&self) -> Option<AirStrikeView> {
-        self.air_strike.as_ref().map(|state| match state {
+        self.operations.air_strike().map(|state| match state {
             AirStrike::Selecting => AirStrikeView {
                 phase: AirStrikePhaseView::Selecting,
                 outcome: None,
@@ -276,12 +276,12 @@ impl Game {
     /// Why Air Strike cannot be opened in the open Government Operation, before payment
     /// is considered: Train, a Limited Operation, Embargo, or no target on the map.
     fn air_strike_refusal(&self) -> Option<(&'static str, String)> {
-        if self.train.is_some() {
+        if self.operations.train().is_some() {
             Some((
                 TRAIN_RULE,
                 "Air Strike does not accompany Train (R 4.2.2).".into(),
             ))
-        } else if self.government_operation_limited() {
+        } else if self.operations.limited() {
             Some((
                 LIMITED_RULE,
                 "A Limited Operation takes no Special Activity.".into(),
@@ -306,12 +306,11 @@ impl Game {
     /// Back returns to, as `train_back_choice` lists its options, so that asking never
     /// replays Back through this Train's own choices.
     fn air_strike_after_back(&self) -> bool {
-        if self.train.is_none() || !self.train_may_go_back() {
+        if self.operations.train().is_none() || !self.operation_may_go_back() {
             return false;
         }
         let mut left = self.clone();
-        left.train = None;
-        left.transfer = None;
+        left.leave_operation();
         OPERATIONS.into_iter().any(|operation| {
             let mut opened = left.clone();
             opened.apply(operation).is_ok()
@@ -431,7 +430,8 @@ impl Game {
                 resources(self.coin_cost())
             ));
         }
-        self.air_strike = Some(AirStrike::Selecting);
+        self.operations
+            .set_activity(Activity::AirStrike(AirStrike::Selecting));
         Ok(())
     }
 
@@ -439,7 +439,7 @@ impl Game {
         if !self.selecting_air_strike() {
             return Err("Air Strike is not open.".into());
         }
-        self.air_strike = None;
+        self.operations.clear_activity();
         Ok(())
     }
 
@@ -510,11 +510,12 @@ impl Game {
                     .map_err(|_| "No open Casino to close.".to_owned())?;
             }
         }
-        self.air_strike = Some(AirStrike::Used(AirStrikeOutcome {
-            space: space_id.to_owned(),
-            faction,
-            target,
-        }));
+        self.operations
+            .set_activity(Activity::AirStrike(AirStrike::Used(AirStrikeOutcome {
+                space: space_id.to_owned(),
+                faction,
+                target,
+            })));
         self.after_government_activity_commit(false);
         Ok(())
     }
@@ -969,7 +970,7 @@ mod tests {
         game.apply(OPEN).unwrap();
         game.apply(&strike("sierra-maestra", Faction::M26, "base"))
             .unwrap();
-        assert!(game.sweep.as_ref().unwrap().side_effect_committed);
+        assert!(game.operations.sweep().unwrap().side_effect_committed);
         assert!(
             !game
                 .choices()
@@ -1059,7 +1060,7 @@ mod tests {
                 special_activity: Some(SpecialActivity::AirStrike),
             })
         );
-        assert!(game.air_strike.is_none());
+        assert!(game.operations.air_strike().is_none());
     }
 
     /// During Garrison's free Assault, an Air Strike in the economic center re-evaluates the
@@ -1176,12 +1177,12 @@ mod tests {
         game.apply("sweep:origin:las-villas").unwrap();
         game.apply("sweep:quantity:troops:add").unwrap();
         game.apply("sweep:plan-move").unwrap();
-        let planned = game.sweep.clone().unwrap();
+        let planned = game.operations.sweep().cloned().unwrap();
         assert_eq!(planned.moves.len(), 1);
         game.apply(OPEN).unwrap();
         game.apply(&strike("sierra-maestra", Faction::M26, "base"))
             .unwrap();
-        let sweep = game.sweep.as_ref().unwrap();
+        let sweep = game.operations.sweep().unwrap();
         assert_eq!(sweep.moves, planned.moves);
         assert_eq!(sweep.destinations, planned.destinations);
         assert_eq!(sweep.phase, planned.phase);

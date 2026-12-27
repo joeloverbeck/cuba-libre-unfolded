@@ -99,8 +99,8 @@ pub struct CardAction {
 }
 
 /// Whether `faction`'s Rally is in `actions`, a card's action record, in any box and with
-/// or without a Special Activity. The record, not the one paid Rally slot, keeps a
-/// completed Rally: a later faction's Rally on the card reuses the slot (#522).
+/// or without a Special Activity. `Observation::paid_rally` shows a later faction's Rally in
+/// its place (#522).
 pub fn rally_recorded(actions: &[CardAction], faction: Faction) -> bool {
     actions
         .iter()
@@ -335,6 +335,13 @@ impl Sequence {
             },
             Some(_) => CardActionKind::LimitedOperation(operation),
         }
+    }
+
+    /// Whether an Operation executed now is a Limited Operation: it follows the 1st Eligible
+    /// faction's Operation (R 2.3.4–5).
+    pub(super) fn next_is_limited(&self) -> bool {
+        self.first_non_pass()
+            .is_some_and(|first| first.kind.operation().is_some())
     }
 
     /// The card is settled once two factions executed an Operation or Event, or every

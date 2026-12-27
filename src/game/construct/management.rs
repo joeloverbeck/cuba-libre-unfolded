@@ -125,7 +125,7 @@ impl Game {
         } else {
             Said::words(format!(
                 "Unpaid {} must retain an affordable legal space ({}).",
-                if self.construct_box() == SequenceBox::LimitedOperation {
+                if self.operations.limited() {
                     "Limited Construct"
                 } else {
                     "Construct"
@@ -140,13 +140,13 @@ impl Game {
     /// first payment, the change must leave a space Rally can pay for (local policy,
     /// #556). `None` outside that Rally.
     pub(in crate::game) fn rally_management_refusal(&self, action: &str) -> Option<Said> {
-        let rally = self.paid_rally.as_ref()?;
+        let rally = self.operations.rally()?;
         if rally.faction != SYNDICATE || !self.rally_payment_owed() {
             return None;
         }
         let mut after = self.clone();
         after.move_managed_piece(action).ok()?;
-        if after.rally_space_payable(after.paid_rally.as_ref()?) {
+        if after.rally_space_payable(after.operations.rally()?) {
             return None;
         }
         let reason = if let Some(activity) = self.activity_owing_space() {
@@ -154,12 +154,12 @@ impl Game {
         } else {
             Said::words(format!(
                 "Unpaid {} must keep a space it can pay for ({}).",
-                if self.rally_is_limited(rally) {
+                if self.operations.limited() {
                     "Limited Rally"
                 } else {
                     "Rally"
                 },
-                self.rally_policy(rally)
+                self.rally_policy()
             ))
         };
         Some(
@@ -179,7 +179,7 @@ impl Game {
             return Ok(());
         }
         self.move_managed_piece(action)?;
-        self.mark_construct_side_effect();
+        self.operations.mark_side_effect();
         Ok(())
     }
 

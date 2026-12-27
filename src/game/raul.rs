@@ -1,6 +1,6 @@
 use super::{
     ActionChoice, Choice, EventStatement, EventText, Faction, Game, M26FirstAction, M26FirstRow,
-    RESOURCE_CAP, Refusal, Said, resources,
+    Operation, RESOURCE_CAP, Refusal, Said, resources,
 };
 
 impl Game {
@@ -14,15 +14,8 @@ impl Game {
         if self.syndicate_passed() {
             return self.raul_directorio_choices();
         }
-        if self.construct_is_open() {
-            return self.construct_choices();
-        }
-        if let Some(rally) = &self.paid_rally {
-            return if rally.finished {
-                self.syndicate_options(false)
-            } else {
-                self.open_paid_rally_choices(rally)
-            };
+        if self.raul_rally_finished() {
+            return self.syndicate_options(false);
         }
 
         let balance = self.resources[Faction::M26.index()];
@@ -76,7 +69,11 @@ impl Game {
     }
 
     pub(super) fn raul_rally_finished(&self) -> bool {
-        self.current_card == 22 && self.paid_rally.as_ref().is_some_and(|rally| rally.finished)
+        self.current_card == 22
+            && self
+                .sequence
+                .action_of(Faction::M26)
+                .is_some_and(|kind| kind.operation() == Some(Operation::Rally))
     }
 
     /// Directorio's inspection-only 2nd Eligible options on Raúl after 26July's

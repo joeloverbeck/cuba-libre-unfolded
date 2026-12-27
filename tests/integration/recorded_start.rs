@@ -971,3 +971,60 @@ fn infiltrate_asks_for_no_resources_where_cash_holds_march_back() {
     assert!(infiltrate.remedies.is_empty());
     march.play(&["back-to-choice", "pass"]);
 }
+
+/// Every faction holding Cash that it could transfer is asked once when another finishes
+/// (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio finishes here, so 26July
+/// and Syndicate are asked in turn, and Directorio, which could transfer before it finished,
+/// is not.
+#[test]
+fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
+    let mut start = Start::prepared(5);
+    start.eligible = [false, false, true, true];
+    start.resources[2] = 3;
+    let las_villas = &mut start.spaces[LAS_VILLAS];
+    let owners = [Faction::M26, Faction::Directorio, Faction::Syndicate];
+    las_villas.pieces = owners
+        .map(|owner| group(owner, Kind::Guerrilla, State::Active, 1))
+        .to_vec();
+    las_villas.cash = owners
+        .map(|faction| CashHolder {
+            faction,
+            kind: Kind::Guerrilla,
+            state: State::Active,
+            cash: 1,
+        })
+        .to_vec();
+    let mut rally = played(
+        &start,
+        &[
+            "directorio:rally",
+            "paid-rally:las-villas:place:1",
+            "paid-rally:finish",
+            "paid-rally:decline-launder",
+        ],
+    );
+    for owner in [Faction::M26, Faction::Syndicate] {
+        let asked = rally.now();
+        assert_eq!(asked.owner, owner);
+        assert_eq!(asked.executing, Some(Faction::Directorio));
+        assert!(
+            asked
+                .choices
+                .iter()
+                .filter(|choice| choice.action().starts_with("cash-transfer:"))
+                .all(|choice| choice.explanation.contains("Directorio's Finish")),
+            "{:?}",
+            asked.choices
+        );
+        rally.play(&["keep-cash"]);
+    }
+    let recorded = rally.now();
+    assert!(recorded.executing.is_none() && recorded.cash_ask.is_none());
+    assert!(
+        recorded
+            .eligibility
+            .card_actions
+            .iter()
+            .any(|action| action.faction == Faction::Directorio)
+    );
+}

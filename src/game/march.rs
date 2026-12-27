@@ -214,13 +214,6 @@ impl Game {
             .expect("an offered March space")
     }
 
-    pub(super) fn march_limited(&self) -> bool {
-        matches!(
-            self.sequence.operation_without_activity(Operation::March),
-            CardActionKind::LimitedOperation(_)
-        )
-    }
-
     pub(super) fn march_offer(&self, faction: Faction, limited: bool) -> Choice {
         let id = if faction == Faction::M26 {
             "march"
@@ -283,7 +276,7 @@ impl Game {
             groups: vec![],
             ..march.clone()
         };
-        let limited = self.march_limited();
+        let limited = self.operations.limited();
         self.spaces
             .iter()
             .filter(|origin| bare.remaining(origin, 0) + bare.remaining(origin, 1) > 0)
@@ -334,7 +327,7 @@ impl Game {
 
     /// Whether March has committed to a move and no Guerrilla can make one.
     pub(super) fn march_stranded(&self) -> bool {
-        self.march.as_ref().is_some_and(|march| {
+        self.operations.march().is_some_and(|march| {
             march.committed()
                 && !march.has_moved()
                 && self
@@ -344,7 +337,7 @@ impl Game {
     }
 
     pub(super) fn clear_march_plan_after_removal(&mut self, selection: &str) {
-        if let Some(march) = &mut self.march {
+        if let Some(march) = self.operations.march_mut() {
             let (space, piece, quantity) =
                 piece_selection(construct::plain_return(selection)).expect("accepted removal");
             if let Some((Kind::Guerrilla, state)) = removal_piece(piece) {
@@ -381,7 +374,7 @@ impl Game {
         match &march.selection {
             MarchSelection::Origin => "No group left to move",
             MarchSelection::Destination { .. }
-                if self.march_limited() && !march.groups.is_empty() =>
+                if self.operations.limited() && !march.groups.is_empty() =>
             {
                 "Limited March: one destination"
             }
@@ -392,7 +385,7 @@ impl Game {
     }
 
     pub(super) fn march_choices(&self, march: &March) -> Vec<Choice> {
-        let limited = self.march_limited();
+        let limited = self.operations.limited();
         let cost = self.march_cost(march);
         let mut choices = Vec::new();
         match &march.selection {
@@ -608,7 +601,11 @@ impl Game {
     }
 
     pub(super) fn apply_march(&mut self, action: &str) -> Result<(), String> {
-        let mut march = self.march.take().ok_or("March is not open.")?;
+        let mut march = self
+            .operations
+            .march()
+            .cloned()
+            .ok_or("March is not open.")?;
         let parts: Vec<_> = action.split(':').collect();
         march.selection = match (&march.selection, parts.as_slice()) {
             (MarchSelection::Origin, ["march", "origin", origin]) => MarchSelection::Destination {
@@ -671,12 +668,13 @@ impl Game {
             (MarchSelection::Origin, ["march", "finish"]) => return self.finish_march(march),
             _ => return Err("Unknown March choice.".into()),
         };
-        self.march = Some(march);
+        self.operations.set_steps(Steps::March(march));
         Ok(())
     }
 
     fn resolve_march_plan(&mut self, march: &mut March) -> Result<(), String> {
-        self.resources[march.faction.index()] -= self.march_cost(march);
+        let cost = self.march_cost(march);
+        self.operations.pay(cost, &mut self.resources);
         // Take all groups from their origins before adding any arrivals. This
         // keeps the plan independent of the order the player selected the groups.
         for group in &march.groups {
@@ -726,19 +724,12 @@ impl Game {
 
     fn finish_march(&mut self, mut march: March) -> Result<(), String> {
         self.resolve_march_plan(&mut march)?;
-        if !self.record_with_infiltrate(march.faction, Operation::March)
-            && !self.record_with_subvert(march.faction, Operation::March)
-        {
-            self.sequence.record(
-                march.faction,
-                self.sequence.operation_without_activity(Operation::March),
-            );
-        }
         if march.faction == Faction::M26 {
             self.m26_action_ended = true;
             self.effect = true;
         }
-        self.transfer = None;
+        self.operations.set_steps(Steps::March(march));
+        self.finish_operation();
         Ok(())
     }
 }

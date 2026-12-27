@@ -356,42 +356,51 @@ impl Game {
             .into_iter()
             .find(|&f| beneficiary_id(f) == action)
             .ok_or("Unknown Rally beneficiary.")?;
-        self.continue_rally(Rally {
-            beneficiary,
-            resolutions: vec![],
-        });
+        self.event = Some(super::EventStep::Rally);
+        self.operations.open_free(
+            false,
+            Steps::EventRally(Rally {
+                beneficiary,
+                resolutions: vec![],
+            }),
+        );
+        self.continue_rally();
         Ok(())
     }
 
-    pub(super) fn resolve_rally(&mut self, mut rally: Rally, action: &str) -> Result<(), String> {
+    pub(super) fn resolve_rally(&mut self, action: &str) -> Result<(), String> {
+        let rally = self.operations.event_rally().expect("the Rally is open");
+        let beneficiary = rally.beneficiary;
         let step = self
-            .rally_options(&rally)
+            .rally_options(rally)
             .into_iter()
             .map(|(step, _)| step)
             .find(|step| step.id() == action)
             .ok_or("Unknown Rally choice.")?;
-        self.change_rally_pieces(rally.beneficiary, &step)?;
-        rally.resolutions.push(step);
-        self.continue_rally(rally);
+        self.change_rally_pieces(beneficiary, &step)?;
+        let rally = self.operations.event_rally_mut();
+        rally.expect("the Rally is open").resolutions.push(step);
+        self.continue_rally();
         Ok(())
     }
 
-    pub(super) fn continue_rally(&mut self, rally: Rally) {
-        self.event = if self.rally_options(&rally).is_empty() {
-            let faction = self
-                .event_executor
-                .expect("unshaded card 17 Event has an executor");
-            if faction == Faction::M26 {
-                self.m26_action_ended = true;
-            }
-            self.sequence.record(
-                faction,
-                super::CardActionKind::Event(Some(super::EventText::Unshaded)),
-            );
-            Some(EventProgress::Complete(EventOutcome::Unshaded(rally)))
-        } else {
-            Some(EventProgress::Rally(rally))
-        };
+    /// Completes the free Rally, and the Event with it, once no space is left for it.
+    pub(super) fn continue_rally(&mut self) {
+        let rally = self.operations.event_rally().expect("the Rally is open");
+        if !self.rally_options(rally).is_empty() {
+            return;
+        }
+        let faction = self
+            .event_executor
+            .expect("unshaded card 17 Event has an executor");
+        if faction == Faction::M26 {
+            self.m26_action_ended = true;
+        }
+        self.operations.finish();
+        self.sequence.record(
+            faction,
+            super::CardActionKind::Event(Some(super::EventText::Unshaded)),
+        );
     }
 
     /// Pieces move in opposite directions on the map and in Available Forces.

@@ -841,7 +841,7 @@ impl Game {
                     return Err(refusal);
                 }
                 self.pay_bribe(&bribe)?;
-                self.mark_activity_side_effect();
+                self.operations.mark_side_effect();
                 SyndicateActivity::Bribe(BribeState::Committed(bribe))
             }
             (_, Some(mut bribe)) if let Some(row) = action.strip_prefix(DROP) => {

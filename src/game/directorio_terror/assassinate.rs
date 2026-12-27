@@ -137,7 +137,7 @@ impl Game {
     }
 
     pub(in crate::game) fn directorio_assassinate_offer(&self, limited: bool) -> Choice {
-        let mut row = self.assassinate_offer(self.directorio_terror.as_ref(), limited);
+        let mut row = self.assassinate_offer(self.operations.directorio_terror(), limited);
         row.accompanies = Some(format!("{}:{}", self.revision, super::OPEN));
         row
     }
@@ -189,7 +189,7 @@ impl Game {
     }
 
     pub(in crate::game) fn assassination_owner(&self) -> Option<Faction> {
-        let Assassinate::Cash(target) = &self.directorio_terror.as_ref()?.assassinate else {
+        let Assassinate::Cash(target) = &self.operations.directorio_terror()?.assassinate else {
             return None;
         };
         Some(target.faction)
@@ -198,14 +198,14 @@ impl Game {
     /// The removed piece whose Cash Assassinate asks about now: first its owner, then
     /// Directorio (R 4.4.3, 4.5.2).
     pub(in crate::game) fn assassinated_holder(&self) -> Option<&CashPlacement> {
-        match &self.directorio_terror.as_ref()?.assassinate {
+        match &self.operations.directorio_terror()?.assassinate {
             Assassinate::Cash(target) | Assassinate::Commandeer(target) => Some(target),
             _ => None,
         }
     }
 
     pub(in crate::game) fn assassination_choices(&self) -> Option<Vec<Choice>> {
-        let terror = self.directorio_terror.as_ref()?;
+        let terror = self.operations.directorio_terror()?;
         let mut choices = match &terror.assassinate {
             Assassinate::Available | Assassinate::Used(_) => return None,
             Assassinate::ChoosingSpace => self
@@ -315,8 +315,8 @@ impl Game {
 
     pub(in crate::game) fn apply_assassinate(&mut self, action: &str) -> Result<(), String> {
         let terror = self
-            .directorio_terror
-            .as_ref()
+            .operations
+            .directorio_terror()
             .ok_or("Open Terror before Assassinate.")?;
         let next = match (&terror.assassinate, action) {
             (Assassinate::Available, OPEN) => Assassinate::ChoosingSpace,
@@ -395,8 +395,8 @@ impl Game {
             }
             _ => return Err("Assassinate is unavailable.".into()),
         };
-        self.directorio_terror
-            .as_mut()
+        self.operations
+            .directorio_terror_mut()
             .expect("Assassinate accompanies Terror")
             .assassinate = next;
         Ok(())

@@ -6,10 +6,7 @@
 //! orders, Event layouts and lasting-effect boxes are transcribed from the supplied
 //! faces, and what their Events do is stated in this repository's own words. The titles of
 //! all 52 cards are in `titles`.
-use super::{
-    ActionChoice, CARD_17_ORDER, CARD_19_ORDER, EventOutcome, EventProgress, Faction, Game,
-    SequenceBox,
-};
+use super::{ActionChoice, CARD_17_ORDER, CARD_19_ORDER, EventStep, Faction, Game, SequenceBox};
 
 pub(super) const MANIFESTO: &str = "Each faction in turn, in the card's faction order, may add 2 pieces other than Casinos to a space that already has a piece of its own. The executing faction stays Eligible.";
 pub(super) const CARD_20_ORDER: [Faction; 4] = [
@@ -533,7 +530,7 @@ impl Game {
         if self.current_card() == 22 {
             return if self.card_22_complete() {
                 EventStatus::Unexecuted
-            } else if self.paid_rally.is_some()
+            } else if self.operations.rally().is_some()
                 || eligibility.m26_box == Some(SequenceBox::OperationOnly)
             {
                 // 26July's Rally on Raúl is an Operation Only in this build.
@@ -615,7 +612,7 @@ impl Game {
         if self.current_card() == 18 {
             return if self.sequence.acted(Faction::Syndicate) {
                 EventStatus::Unexecuted
-            } else if self.assault.is_some()
+            } else if self.assault_open()
                 || eligibility.government_box == Some(SequenceBox::OperationOnly)
             {
                 // Government's Assault is an Operation Only in this build.
@@ -634,24 +631,16 @@ impl Game {
                 }
             };
         }
-        let text = |event: &EventProgress| match event {
-            EventProgress::ExecuteShaded | EventProgress::Complete(EventOutcome::Shaded { .. }) => {
-                EventText::Shaded
-            }
-            _ => EventText::Unshaded,
-        };
         if let Some(event) = &self.event {
             let faction = self.event_executor.expect("card 17 Event has an executor");
-            return if event.pending() {
-                EventStatus::InProgress {
-                    faction,
-                    text: text(event),
-                }
+            let text = match event {
+                EventStep::ExecuteShaded | EventStep::Shaded { .. } => EventText::Shaded,
+                EventStep::ChooseRallyBeneficiary | EventStep::Rally => EventText::Unshaded,
+            };
+            return if self.event_pending() {
+                EventStatus::InProgress { faction, text }
             } else {
-                EventStatus::Resolved {
-                    faction,
-                    text: text(event),
-                }
+                EventStatus::Resolved { faction, text }
             };
         }
         if self.card_17_settled() {
@@ -674,7 +663,7 @@ impl Game {
                 Some(second) => EventStatus::AwaitingOperation {
                     executing: Faction::M26,
                     second,
-                    special_activity: self.kidnap.is_some(),
+                    special_activity: self.kidnapped(),
                 },
                 None => EventStatus::Closed {
                     executed: Faction::M26,

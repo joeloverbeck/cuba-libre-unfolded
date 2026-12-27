@@ -106,24 +106,24 @@ fn transport_origin_refusal(space: &Space) -> Option<&'static str> {
 impl Game {
     pub(crate) fn selecting_transport(&self) -> bool {
         matches!(
-            self.transport,
+            self.operations.transport(),
             Some(Transport::SelectingOrigin | Transport::SelectingDestination { .. })
         )
     }
 
     pub(super) fn transported(&self) -> bool {
-        matches!(self.transport, Some(Transport::Used(_)))
+        matches!(self.operations.transport(), Some(Transport::Used(_)))
     }
 
     pub(super) fn transport_outcome(&self) -> Option<&TransportOutcome> {
-        match &self.transport {
+        match self.operations.transport() {
             Some(Transport::Used(outcome)) => Some(outcome),
             _ => None,
         }
     }
 
     pub(super) fn transport_view(&self) -> Option<TransportView> {
-        match &self.transport {
+        match self.operations.transport() {
             None => None,
             Some(Transport::SelectingOrigin) => Some(TransportView {
                 phase: TransportPhaseView::SelectingOrigin,
@@ -146,7 +146,7 @@ impl Game {
     /// Whether an ordinary Government Operation on card 17 may open Transport right now
     /// (R 4.1, 4.2.1).
     fn transport_phase_allowed(&self) -> bool {
-        self.government_activity_phase() && !self.government_operation_limited()
+        self.government_activity_phase() && !self.operations.limited()
     }
 
     /// The Transport offer inside Government's Train, Garrison, Sweep or Assault.
@@ -208,7 +208,7 @@ impl Game {
 
     /// Concise one-line map tag reason while Transport mode is open.
     pub(super) fn transport_reason(&self, space: &Space) -> String {
-        match &self.transport {
+        match self.operations.transport() {
             Some(Transport::SelectingOrigin) => {
                 if !is_city_or_govt_base(space) {
                     "Not a City or Base".into()
@@ -236,7 +236,7 @@ impl Game {
 
     pub(super) fn transport_choices(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
-        match &self.transport {
+        match self.operations.transport() {
             Some(Transport::SelectingOrigin) => {
                 for space in &self.spaces {
                     if transport_origin_refusal(space).is_some() {
@@ -336,12 +336,13 @@ impl Game {
                 "No qualifying City or Government Base has Troops to Transport (R 4.2.1).".into(),
             );
         }
-        self.transport = Some(Transport::SelectingOrigin);
+        self.operations
+            .set_activity(Activity::Transport(Transport::SelectingOrigin));
         Ok(())
     }
 
     pub(super) fn apply_transport_origin(&mut self, action: &str) -> Result<(), String> {
-        if self.transport != Some(Transport::SelectingOrigin) {
+        if self.operations.transport() != Some(&Transport::SelectingOrigin) {
             return Err("Not selecting a Transport origin.".into());
         }
         let origin_id = action
@@ -355,17 +356,22 @@ impl Game {
         if let Some(reason) = transport_origin_refusal(space) {
             return Err(reason.into());
         }
-        self.transport = Some(Transport::SelectingDestination {
-            origin: origin_id.to_owned(),
-        });
+        self.operations
+            .set_activity(Activity::Transport(Transport::SelectingDestination {
+                origin: origin_id.to_owned(),
+            }));
         Ok(())
     }
 
     pub(super) fn apply_transport_change_origin(&mut self) -> Result<(), String> {
-        if !matches!(self.transport, Some(Transport::SelectingDestination { .. })) {
+        if !matches!(
+            self.operations.transport(),
+            Some(Transport::SelectingDestination { .. })
+        ) {
             return Err("Not selecting a Transport destination.".into());
         }
-        self.transport = Some(Transport::SelectingOrigin);
+        self.operations
+            .set_activity(Activity::Transport(Transport::SelectingOrigin));
         Ok(())
     }
 
@@ -373,12 +379,12 @@ impl Game {
         if !self.selecting_transport() {
             return Err("Transport is not open.".into());
         }
-        self.transport = None;
+        self.operations.clear_activity();
         Ok(())
     }
 
     pub(super) fn apply_transport_move(&mut self, action: &str) -> Result<(), String> {
-        let origin_id = match &self.transport {
+        let origin_id = match self.operations.transport() {
             Some(Transport::SelectingDestination { origin }) => origin.clone(),
             _ => return Err("Not selecting a Transport destination.".into()),
         };
@@ -432,11 +438,12 @@ impl Game {
             State::Ordinary,
             delta,
         )?;
-        self.transport = Some(Transport::Used(TransportOutcome {
-            origin: origin_id,
-            destination: dest_id.to_owned(),
-            troops: count,
-        }));
+        self.operations
+            .set_activity(Activity::Transport(Transport::Used(TransportOutcome {
+                origin: origin_id,
+                destination: dest_id.to_owned(),
+                troops: count,
+            })));
         self.after_government_activity_commit(true);
         Ok(())
     }
@@ -1197,7 +1204,7 @@ mod tests {
                 game.apply("government:train").unwrap();
                 game.apply("train:select:havana").unwrap();
                 game.apply("train:place:confirm").unwrap();
-                game.train.as_mut().unwrap().phase = phase.clone();
+                game.operations.train_mut().unwrap().phase = phase.clone();
                 let choices = game.observe().choices;
                 if !limited && choices.iter().any(|c| c.action() == train::FINISH) {
                     train_checked_finish += 1;
@@ -1243,8 +1250,8 @@ mod tests {
                 (true, reach_limited_govt()),
             ] {
                 game.apply("government:garrison").unwrap();
-                game.garrison.as_mut().unwrap().paid = Some(3);
-                game.garrison.as_mut().unwrap().phase = phase.clone();
+                game.operations.garrison_mut().unwrap().paid = Some(3);
+                game.operations.garrison_mut().unwrap().phase = phase.clone();
                 let choices = game.observe().choices;
                 if !limited && choices.iter().any(|c| c.action() == garrison::FINISH) {
                     garrison_checked_finish += 1;
@@ -1283,8 +1290,8 @@ mod tests {
                 (true, reach_limited_govt()),
             ] {
                 game.apply("government:sweep").unwrap();
-                game.sweep.as_mut().unwrap().paid = Some(3);
-                game.sweep.as_mut().unwrap().phase = phase.clone();
+                game.operations.sweep_mut().unwrap().paid = Some(3);
+                game.operations.sweep_mut().unwrap().phase = phase.clone();
                 let choices = game.observe().choices;
                 if !limited && choices.iter().any(|c| c.action() == sweep::FINISH) {
                     sweep_checked_finish += 1;

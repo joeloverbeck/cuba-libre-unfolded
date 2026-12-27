@@ -1,44 +1,12 @@
-//! Card-17-only `Game` state is unset off card 17 on every played route (#666). In #656,
-//! `Game::record_with_special_activity` wrote card 17's finished-Operation record, and card
-//! 18's Government Assault reaches that function too, so that Assault wrote the record on card
-//! 18 and every later observation and save kept it, until a `current_card == 17` check limited
-//! the write. This test plays each route in `routes::ROUTES` one decision at a time through a
-//! `Session` and, after each decision that leaves the match off card 17, reads every field of
-//! [`CARD_17_ONLY`] from the saved position as the save file holds it (ADR 0003), and from the
-//! published `Observation` where it publishes the field.
+//! An Operation's record ends with its card on every played route (#666, #788). In #656,
+//! card 18's Government Assault wrote card 17's finished-Operation record, and every later
+//! observation and save kept it. This test plays each route in `routes::ROUTES` one decision at
+//! a time through a `Session` and, after each decision that leaves the match off card 17, reads
+//! the record of Operations from the saved position as the save file holds it (ADR 0003), and
+//! what the published `Observation` says of a finished one.
 use crate::routes::{self, Route};
-use cuba_libre_unfolded::{Observation, save::Session};
+use cuba_libre_unfolded::save::Session;
 use std::path::Path;
-
-/// A `Game` field that holds a value only while card 17 is current.
-struct Scoped {
-    /// The field's key in the saved position.
-    saved: &'static str,
-    /// The field's published value as `Debug` text when set, for a field `Observation`
-    /// publishes.
-    published: Option<fn(&Observation) -> Option<String>>,
-}
-
-/// The card-17-only fields, each with what keeps it to card 17. A new card-scoped `Game` field
-/// is added here.
-const CARD_17_ONLY: [Scoped; 2] = [
-    // Written only inside `Game::record_with_special_activity`'s `current_card == 17` check
-    // (#656); the turn to card 18 clears it.
-    Scoped {
-        saved: "finished_operation",
-        published: Some(|view| view.finished_operation.as_ref().map(|f| format!("{f:?}"))),
-    },
-    // Not card-scoped by construction: every Transport, Air Strike or Reprisal commit sets it
-    // (`Game::after_government_activity_commit`), and it lasts until the Government Operation
-    // finishes or is left. It is card 17's only because `Game::government_activity_phase`
-    // offers those Special Activities only on card 17. The ticket that offers one on another
-    // card moves this entry out of the list, into a check that it is unset while no Government
-    // Operation is open.
-    Scoped {
-        saved: "activity_after",
-        published: None,
-    },
-];
 
 /// Plays a route decision, adding the route and step to the shared submission diagnostic.
 fn submit(session: &mut Session, route: &Route, step: usize, action: &str) {
@@ -53,7 +21,7 @@ fn saved_position(path: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn card_17_state_is_unset_off_card_17_on_every_played_route() {
+fn no_operation_outlasts_its_card_on_any_played_route() {
     for route in &routes::ROUTES {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("{}.json", route.name));
@@ -73,14 +41,21 @@ fn card_17_state_is_unset_off_card_17_on_every_played_route() {
             );
             let position = saved_position(&path);
             assert_eq!(position["current_card"], view.current_card, "{at}");
-            for field in &CARD_17_ONLY {
-                if let Some(published) = field.published {
-                    assert_eq!(published(&view), None, "{at}: Observation::{}", field.saved);
-                }
-                let saved = position
-                    .get(field.saved)
-                    .unwrap_or_else(|| panic!("{at}: the saved position has no `{}`", field.saved));
-                assert!(saved.is_null(), "{at}: saved `{}` is {saved}", field.saved);
+            assert_eq!(view.finished_operation, None, "{at}");
+            let operations = position["operations"].as_array().unwrap();
+            // Transport, Air Strike and Reprisal are offered on card 17 only.
+            for operation in operations {
+                assert!(operation["activity_after"].is_null(), "{at}: {operation}");
+            }
+            // Pact of Caracas reads 26July's Terror and the Event's Rally on Alberto Bayo.
+            if *action == "advance-card" {
+                let kept = |operation: &serde_json::Value| {
+                    view.current_card == 18
+                        && ["M26Terror", "EventRally"]
+                            .iter()
+                            .any(|steps| operation["steps"].get(steps).is_some())
+                };
+                assert!(operations.iter().all(kept), "{at}: {operations:?}");
             }
         }
         assert!(off_card_17 > 0, "{} never leaves card 17", route.name);

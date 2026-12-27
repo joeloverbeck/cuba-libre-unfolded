@@ -27,7 +27,7 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
     }
 }
 
-/// The question Syndicate's Finish puts to `owner` before card 17 settles, under the
+/// The question a Finish puts to `owner` before card 17 settles, under the
 /// headline of the `finished` faction's Action report.
 pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
     format!(
