@@ -1546,9 +1546,12 @@ pub struct Observation {
     #[serde(skip_serializing)]
     pub(crate) active_operation: Option<ActiveOperation>,
     pub removal: Option<Removal>,
-    /// Whether this is the prepared test position (`Game::prepared_position`).
+    /// Whether this is the prepared test position's own card 17 (`Game::prepared_position`).
     #[serde(skip_serializing)]
     pub(crate) prepared_position: bool,
+    /// Whether card 17's Event or the Manifesto is open (`Game::event_pending`).
+    #[serde(skip_serializing)]
+    pub(crate) event_pending: bool,
     /// Whether the first effect has happened in the open Operation: in Terror, a
     /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
     /// a removal or a Casino change. A Resource transfer is not one (R 1.5.1; #530,
@@ -1671,14 +1674,6 @@ impl Observation {
     /// Card 21 ends when Directorio Passes or finishes Rally, with Raúl still in preview.
     pub(crate) fn card_21_complete(&self) -> bool {
         self.current_card == 21 && self.eligibility.next_card.is_some()
-    }
-
-    /// Whether an Event that this build plays on a turned card is chosen and not yet completed.
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn event_pending(&self) -> bool {
-        let manifesto = self.manifesto.as_ref();
-        manifesto.is_some_and(|event| !event.complete())
-            || self.event.as_ref().is_some_and(EventProgress::pending)
     }
 
     /// Whether the current card has ended: its Eligibility is adjusted.
@@ -2300,6 +2295,7 @@ impl Game {
             },
             manifesto: self.manifesto.clone(),
             prepared_position: self.prepared_position(),
+            event_pending: self.event_pending(),
             the_twelve: self.twelve_view(),
             fangio_shaded: self.fangio_shaded_view(),
             fangio: self.fangio_view(),
@@ -4408,16 +4404,22 @@ impl Game {
         )
     }
 
+    /// The open removal's or transfer's own menu, which takes the place of every other choice
+    /// until it closes.
+    fn open_side_menu(&self) -> Option<Vec<Choice>> {
+        if self.removal.is_some() {
+            return Some(self.removal_menu());
+        }
+        self.transfer_choices()
+    }
+
     /// An Event's side menu takes precedence over its ordinary decisions.
     fn event_choices(
         &self,
         resolutions: impl FnOnce() -> Vec<Choice>,
         inspection: impl FnOnce(&Self) -> Option<Choice>,
     ) -> Vec<Choice> {
-        if self.removal.is_some() {
-            return self.removal_menu();
-        }
-        if let Some(choices) = self.transfer_choices() {
+        if let Some(choices) = self.open_side_menu() {
             return choices;
         }
 
@@ -4649,10 +4651,7 @@ impl Game {
     /// open removal or transfer in their place, and otherwise the rows that open one (R 1.4.1,
     /// 1.5.1) among them.
     fn with_side_choices(&self, own: impl FnOnce() -> Vec<Choice>) -> Vec<Choice> {
-        if self.removal.is_some() {
-            return self.removal_menu();
-        }
-        if let Some(choices) = self.transfer_choices() {
+        if let Some(choices) = self.open_side_menu() {
             return choices;
         }
         let mut choices = own();
@@ -5126,13 +5125,13 @@ impl Game {
     }
 
     /// Syndicate's Rally where this build does not play it: card 20.
-    fn syndicate_rally_inspection(&self, limited: bool) -> Choice {
+    fn syndicate_rally_inspection(&self) -> Choice {
         self.syndicate_inspection(
             "rally",
             "Rally · Operation",
             "R 3.3.1",
             Said::words("Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino.").cites(),
-            limited,
+            false,
         )
     }
 

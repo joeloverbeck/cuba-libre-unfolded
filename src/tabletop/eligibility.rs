@@ -440,12 +440,9 @@ fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -
         (_, CardActionKind::Pass { from, to }) => {
             let gain = pass_gain_text(from, to);
             let role = if second { "2nd" } else { "1st" };
-            let then = match (card, action.faction) {
-                (20, Faction::Syndicate) => "Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity).".to_owned(),
-                (21, Faction::Directorio) => {
-                    "Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7).".to_owned()
-                }
-                _ => "Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.".to_owned(),
+            let then = match card {
+                20 => "Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity).".to_owned(),
+                _ => "Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7).".to_owned(),
             };
             format!("{name} Passed as {role} Eligible ({gain}) and stayed Eligible. {then}")
         }

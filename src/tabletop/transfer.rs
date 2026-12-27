@@ -42,7 +42,6 @@ pub(super) mod fig {
     pub const SCRIM_NOTCH: [f32; 2] = [644. / 2.7, 600. / 2.7];
     /// Padding: top, right, bottom, left.
     pub const HEADER_PAD: [f32; 4] = [12., 20., 12., 20.];
-    pub const BANNER_PAD: [f32; 4] = [8., 20., 8., 20.];
     pub const ACCOUNTS_PAD: [f32; 4] = [18., 24., 14., 24.];
     pub const ACCOUNTS_GAP: f32 = 14.;
     pub const CARD_W: f32 = 210.;
@@ -1261,50 +1260,6 @@ fn modal(
     };
     let note = words(commands, art, header, note, fig::SMALL, false, PAPER, 0., s);
     part(commands, note, "header-note");
-    // The reserved state: a request another faction started, which 26July answers.
-    if let Some(Transfer::Authorizing {
-        giver: Faction::M26,
-        ..
-    }) = view.transfer
-        && view.event.is_none()
-    {
-        let banner = commands
-            .spawn((
-                plate(art, "atlas-transfer-banner.png"),
-                Node {
-                    column_gap: px(8. * s),
-                    align_items: AlignItems::Center,
-                    padding: pad(fig::BANNER_PAD, s),
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(root),
-            ))
-            .id();
-        part(commands, banner, "reserved-banner");
-        words(
-            commands,
-            art,
-            banner,
-            "RESERVED STATE",
-            fig::CAPS,
-            true,
-            INK,
-            fig::CAPS_SPACING,
-            s,
-        );
-        words(
-            commands,
-            art,
-            banner,
-            "for a request another faction's seat starts. Nothing in this task creates one.",
-            fig::ROLE,
-            false,
-            QUIET,
-            0.,
-            s,
-        );
-    }
     // Accounts: the executing faction, the direction and the counterpart.
     let accounts = child(
         commands,

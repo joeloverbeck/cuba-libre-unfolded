@@ -446,9 +446,6 @@ fn admission_refuses_an_impossible_opened_kidnap() {
     altered["payload"]["position"]["removal"] =
         serde_json::json!({"Selecting": {"faction": Faction::M26}});
     cases.push(altered); // open beside a removal
-    let mut altered = record;
-    altered["payload"]["position"]["m26_action_ended"] = true.into();
-    cases.push(altered); // open after End Terror
     for altered in cases {
         let bytes = reseal(&altered);
         std::fs::write(&path, &bytes).unwrap();

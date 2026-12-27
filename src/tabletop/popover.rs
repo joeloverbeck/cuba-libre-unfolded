@@ -1371,8 +1371,7 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         )));
     }
     // An Event leaves nothing of an Operation to lose.
-    let in_event = view.event.is_some() || view.manifesto.as_ref().is_some_and(|m| !m.complete());
-    if view.is_turned_card() && !in_event {
+    if view.is_turned_card() && !view.event_pending {
         if preview.unavailable.is_empty() {
             // Only the prepared position plays the fixed Terror with Kidnap.
             if view.prepared_position {

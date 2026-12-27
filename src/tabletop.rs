@@ -1954,14 +1954,12 @@ fn free_rally_named(view: &Observation) -> String {
     }
 }
 
-/// What Syndicate's Done returns to while it manages its pieces: its Event on card 17 or the
-/// free Rally it granted, its own paid Rally, else Construct.
+/// What Syndicate's Done returns to while it manages its pieces: the Manifesto, its Event on
+/// card 17 or the free Rally it granted, its own paid Rally, else Construct.
 fn syndicate_resumes(view: &Observation) -> String {
-    if view
-        .event
-        .as_ref()
-        .is_some_and(crate::EventProgress::pending)
-    {
+    if view.event_pending && view.manifesto.is_some() {
+        "the Manifesto".into()
+    } else if view.event_pending {
         free_rally_named(view)
     } else if view
         .paid_rally
@@ -2609,6 +2607,29 @@ mod tests {
         assert_eq!(
             noticed(&mut game, "pass", |_, _| {}),
             "26July passed: +1 Resource (10 → 11) and stays Eligible. Card 40 ended, and the game with it. Saved."
+        );
+    }
+
+    /// Syndicate manages its pieces inside the Manifesto that it executes (R 1.4.1, 1.4.5).
+    #[test]
+    fn syndicate_s_piece_notices_during_the_manifesto_name_it() {
+        let mut game = crate::Start {
+            current_card: 19,
+            draw_deck: vec![42],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for action in ["pass", "directorio:pass", "event", "remove"] {
+            noticed(&mut game, action, |_, _| {});
+        }
+        assert_eq!(
+            noticed(&mut game, "remove:havana:open-casino:1", |_, _| {}),
+            "Returned 1 Casino to Available Forces. Choose Done to return to the Manifesto. Saved."
+        );
+        assert_eq!(
+            noticed(&mut game, "done-removal", |_, _| {}),
+            "Returned to the Manifesto. Piece changes are saved."
         );
     }
 

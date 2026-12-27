@@ -100,8 +100,7 @@ fn next_card(view: &Observation) -> Vec<(Faction, bool, EligibilityReason)> {
 /// Eligible. It pays 2 (6 → 4), its Police close Syndicate's Casino and Directorio's two
 /// Underground Guerrillas stay; Santiago is choosable but quiet. Finish records
 /// Operation Only, Syndicate is 2nd Eligible with Pass or a Limited Operation, and its
-/// Pass settles the card with Government Ineligible; the advance opens Pact of Caracas,
-/// where this build stops (#545).
+/// Pass settles the card with Government Ineligible; the advance opens Pact of Caracas.
 #[test]
 fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limited_options() {
     let dir = tempfile::tempdir().unwrap();

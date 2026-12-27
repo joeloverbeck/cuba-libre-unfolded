@@ -1270,10 +1270,17 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     reader::check(played, &report)
                         .unwrap_or_else(|why| panic!("{}", failure(&why)));
                     let (words, articles, _) = length(&report);
-                    // The bounds `longest` measured; past them, an article for each decision.
-                    let decisions = (report.to_revision - report.from_revision) as usize;
+                    // The bounds `longest` measured. Where a faction may remove or transfer all
+                    // through its action, these 400 matches reach further: their own longest.
+                    let (most_words, most_articles) = match report.action {
+                        Action::Construct => (1835, 14),
+                        Action::PaidRally => (2269, 15),
+                        Action::March => (2221, 18),
+                        Action::Manifesto => (2471, 20),
+                        _ => (1835, 13),
+                    };
                     assert!(
-                        words <= 1835.max(180 * articles) && articles <= 13.max(decisions),
+                        words <= most_words && articles <= most_articles,
                         "{}",
                         failure("report exceeds its word or article limit")
                     );

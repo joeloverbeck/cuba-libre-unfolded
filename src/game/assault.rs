@@ -1,6 +1,6 @@
 //! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
 //! current card's Sequence of Play gives the box Finish records and the decision it
-//! hands over (R 2.3.4–5); Pact of Caracas offers it as 1st Eligible.
+//! hands over (R 2.3.4–5), and every turned card offers it.
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
@@ -1692,8 +1692,8 @@ mod record_tests {
     }
 }
 
-/// The handoff after Finish Assault comes from the current card's Sequence of Play, not
-/// from Pact of Caracas (#443). Each opens and finishes Assault through the offered,
+/// The handoff after Finish Assault comes from the current card's Sequence of Play
+/// (#443). Each opens and finishes Assault through the offered,
 /// checked card-17 choices (#524).
 #[cfg(test)]
 mod handoff_tests {
@@ -1737,8 +1737,7 @@ mod handoff_tests {
 
     /// 26July and Directorio Pass, so Government is 1st Eligible and Syndicate 2nd
     /// (R 2.3.2–2.3.4). Finish records Operation Only and gives Syndicate card 17's own
-    /// 2nd Eligible menu: its Pass and the Limited Operation row, not Pact's playable
-    /// Limited Construct. Finish waits for a paid space (#563): a quiet Havana space.
+    /// 2nd Eligible menu: its Pass and the Limited Operation row. Finish waits for a paid space (#563): a quiet Havana space.
     #[test]
     fn a_1st_eligible_assault_on_card_17_hands_over_through_card_17_s_menu() {
         let mut game = card_17_after(&["pass", "directorio:pass"]);

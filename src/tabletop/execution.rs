@@ -861,7 +861,7 @@ fn header(
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
         && ((view.is_turned_card() && !(view.action == ActionChoice::Terror && !view.finished))
-            || view.event_pending()
+            || view.event_pending
             || (!view.finished && matches!(view.action, ActionChoice::Open)))
 }
 
@@ -1518,17 +1518,7 @@ type Named = Vec<(String, String)>;
 fn event_effects(view: &Observation) -> (Named, Named) {
     let mut notes = vec![];
     if let Some(manifesto) = &view.manifesto {
-        let outcomes = manifesto.outcomes();
-        let named = |kind: &str, faction: Faction| format!("{kind}:{}", faction.slug());
-        let done = outcomes.iter().filter_map(|outcome| {
-            let item = outcome.done(&view.spaces)?;
-            Some((named("manifesto-done", outcome.faction()), item.text))
-        });
-        let declined = outcomes.iter().filter_map(|outcome| {
-            let words = outcome.declined_note()?;
-            Some((named("manifesto-declined", outcome.faction()), words))
-        });
-        return (done.collect(), declined.collect());
+        return choice::manifesto_outcomes(view, manifesto);
     }
     let effects = match view.event.as_ref().and_then(crate::EventProgress::outcome) {
         None => vec![],
@@ -1643,12 +1633,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             view.current_card,
             view.cards.preview.as_ref().unwrap().title
         );
-        if let Some(
-            recorded @ (SequenceBox::OperationOnly
-            | SequenceBox::LimitedOperation
-            | SequenceBox::OperationAfterEvent),
-        ) = e.syndicate_box
-        {
+        if let Some(recorded @ SequenceBox::OperationAfterEvent) = e.syndicate_box {
             let done = choice::construct_done(view)
                 .chain([("box-record".to_owned(), recorded.recorded().text)])
                 .chain(super::eligibility::done(card, e.next_card?));

@@ -297,7 +297,7 @@ pub struct EventStatement {
 
 /// Whether `card` has a play of its own, written before any other card could be turned: *The
 /// Twelve* and *Fangio*, each written for the Eligibility that the card before it leaves
-/// (`scripted_opening`), until #793 replaces them.
+/// (`Game::next_card_refusal`), until #793 replaces them.
 pub(super) const fn is_scripted(card: u8) -> bool {
     matches!(card, 20 | 21)
 }

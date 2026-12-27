@@ -1370,12 +1370,6 @@ impl Game {
         };
         self.launder_choices(
             rally.faction,
-            "Rally",
-            launder::LaunderActions {
-                decline: DECLINE_LAUNDER,
-                own: LAUNDER_OWN,
-                other: LAUNDER_OTHER,
-            },
             if self.paid_rally_handoff().is_some() {
                 "R 2.3.4–6, 4.5.2"
             } else {
@@ -2875,9 +2869,10 @@ pub(crate) mod tests {
                 faction,
                 [crate::faction_seats::Player::Human; 4],
             );
-            // Only the Cash's owner is offered its transfers (R 4.5.2).
+            // Each Cash owner alone is offered its transfers (R 4.5.2).
             let mut choices = seat_view.choices.iter();
-            assert!(faction == FACTION || !choices.any(|c| c.id.contains(":cash-transfer")));
+            let offered = choices.any(|c| c.id.contains(":cash-transfer"));
+            assert_eq!(offered, faction == FACTION);
         }
         // After a paid Cash-carrying flip, Finish opens R 2.3.6 pending Launder (#436),
         // and Finish without laundering preserves all 3 Underground Cash markers.
@@ -3140,10 +3135,10 @@ pub(crate) mod tests {
                 faction,
                 [crate::faction_seats::Player::Human; 4],
             );
-            // Only the Cash's owner is offered its transfers (R 4.5.2).
+            // The Cash's owner alone is offered its transfers (R 4.5.2).
             let mut choices = seat_view.choices.iter();
             let offered = choices.any(|c| c.id.contains(":cash-transfer"));
-            assert!(!offered || faction == Faction::Government);
+            assert_eq!(offered, faction == Faction::Government);
         }
 
         // Branch 3: Obsolete holder (removed mid-pending via voluntary removal, even with slot shift!)

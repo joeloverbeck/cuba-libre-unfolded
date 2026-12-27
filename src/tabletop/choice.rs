@@ -776,7 +776,7 @@ fn compact_rows(view: &Observation) -> bool {
     view.the_twelve.is_some()
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
-        || view.event_pending()
+        || view.event_pending
         || past_the_menu(view)
 }
 
@@ -809,7 +809,7 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         && !view.card_complete()
         && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
-        || view.event_pending()
+        || view.event_pending
 }
 
 /// The panel's option rows, each with its top. The planned groups are no rows: they stand in
@@ -1036,6 +1036,24 @@ pub(super) fn over_the_seat_cards(view: &Observation, ui: &Interface) -> Option<
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {
     view.government_assaults() && view.transfer.is_none() && view.removal.is_none()
+}
+
+/// What each faction decided in the Manifesto so far: the placements, which are DONE items, and the
+/// declines, which changed nothing and so are rule notes. Each has its part's name.
+pub(super) fn manifesto_outcomes(
+    view: &Observation,
+    event: &crate::Manifesto,
+) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let outcomes = event.outcomes();
+    let done = outcomes.iter().filter_map(|outcome| {
+        let part = format!("manifesto-done:{}", outcome.faction().slug());
+        Some((part, outcome.done(&view.spaces)?.text))
+    });
+    let declined = outcomes.iter().filter_map(|outcome| {
+        let part = format!("manifesto-declined:{}", outcome.faction().slug());
+        Some((part, outcome.declined_note()?))
+    });
+    (done.collect(), declined.collect())
 }
 
 /// A line the decision panel draws above its rows: a map instruction, a line of the
@@ -2044,18 +2062,9 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         } else {
             PanelText::uninstructed()
         };
-        text.done(event.outcomes().iter().filter_map(|outcome| {
-            Some((
-                format!("manifesto-done:{}", outcome.faction().slug()),
-                outcome.done(&view.spaces)?.text,
-            ))
-        }));
-        text.notes(event.outcomes().iter().filter_map(|outcome| {
-            Some((
-                format!("manifesto-declined:{}", outcome.faction().slug()),
-                outcome.declined_note()?,
-            ))
-        }));
+        let (done, declined) = manifesto_outcomes(view, event);
+        text.done(done);
+        text.notes(declined);
         if !text.is_empty() {
             return text;
         }
@@ -2538,7 +2547,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
         ));
     }
     if view.is_turned_card()
-        && !view.event_pending()
+        && !view.event_pending
         && let Some(last) = view.eligibility.card_actions.last()
     {
         return match last.kind {
@@ -3244,7 +3253,7 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         }
         _ if view.current_card == 21 => "Government · Fangio".into(),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
-        _ if view.manifesto.is_some() && view.event_pending() => view.cards.current.title.into(),
+        _ if view.manifesto.is_some() && view.event_pending => view.cards.current.title.into(),
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
         _ if view.directorio_terror.is_some() => format!(
             "Directorio · {}",
@@ -3692,7 +3701,7 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     let executor = view.cash_ask.or(view.executing).unwrap_or(view.owner);
-    let emblem_faction = if view.manifesto.is_some() && view.event_pending() {
+    let emblem_faction = if view.manifesto.is_some() && view.event_pending {
         view.owner
     } else {
         executor

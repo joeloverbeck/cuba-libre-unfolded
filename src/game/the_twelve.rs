@@ -375,7 +375,7 @@ impl Game {
         let mut choices = vec![self.syndicate_pass_choice()];
         choices.extend(self.syndicate_operations(
             false,
-            self.syndicate_rally_inspection(false),
+            self.syndicate_rally_inspection(),
             self.plain_construct_choice(),
         ));
         choices.extend([

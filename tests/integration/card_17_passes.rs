@@ -274,7 +274,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
     assert_eq!(reopened.game().observe(), settled);
 
     // All four Passed and stay Eligible: 26July is 1st Eligible on Pact of Caracas and
-    // Directorio 2nd, where this build stops (#545).
+    // Directorio 2nd.
     let opening = super::card_17_advance::advance_to_pact(
         &mut session,
         &path,

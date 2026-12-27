@@ -302,10 +302,7 @@ impl Game {
     /// The open Event's decisions, and its executor's own removal and transfer beside them
     /// whoever places (R 1.4.1, 1.5.1).
     pub(super) fn manifesto_menu(&self, manifesto: &Manifesto) -> Vec<Choice> {
-        if self.removal.is_some() {
-            return self.removal_menu();
-        }
-        if let Some(choices) = self.transfer_choices() {
+        if let Some(choices) = self.open_side_menu() {
             return choices;
         }
         let executor = self.executing().expect("the Manifesto has an executor");

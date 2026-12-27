@@ -557,7 +557,7 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
         ])
     );
     assert_eq!(reopen(&path2).game().observe(), gov_settled);
-    // 26July opens Pact of Caracas, Directorio 2nd, where this build stops (#545).
+    // 26July opens Pact of Caracas, Directorio 2nd.
     super::card_17_advance::advance_to_pact(&mut gov_s, &path2, &[M26, Directorio, Syndicate]);
 }
 
@@ -565,8 +565,8 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
 /// (`Terror+Kidnap -> Directorio Pass -> Government unshaded`), both granting Rally to
 /// 26July (delegated placement -> settles once) and granting Rally to Directorio
 /// (no qualifying Base -> settles at once), with Directorio and Syndicate Eligible and
-/// 26July and Government Ineligible; each advances to Pact of Caracas, which stops at
-/// Directorio's opening decision (#545).
+/// 26July and Government Ineligible; each advances to Pact of Caracas, which
+/// Directorio opens.
 #[test]
 fn government_replacement_second_eligible_unshaded_settles_card_17() {
     let dir = tempfile::tempdir().unwrap();
@@ -639,7 +639,7 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
     );
     assert_eq!(reopen(&path_a).game().observe(), settled_a);
     // Terror with Kidnap, but Government's Event: Directorio opens Pact of Caracas,
-    // Syndicate 2nd, where this build stops (#545).
+    // Syndicate 2nd.
     super::card_17_advance::advance_to_pact(&mut s_a, &path_a, &[Directorio, Syndicate]);
 
     // Branch B: Terror+Kidnap -> DR Pass -> Gov unshaded -> grant to Directorio (no Base) -> settles at once.
@@ -796,7 +796,7 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
         ])
     );
     assert_eq!(reopen(&path_a).game().observe(), settled_a);
-    // 26July opens Pact of Caracas, Directorio 2nd, where this build stops (#545).
+    // 26July opens Pact of Caracas, Directorio 2nd.
     super::card_17_advance::advance_to_pact(&mut session, &path_a, &[Government, M26, Directorio]);
 
     // Route B: Terror with Kidnap -> DR Pass -> Gov Pass -> Syndicate 2nd Eligible unshaded ->
@@ -852,7 +852,7 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
     );
     assert_eq!(reopen(&path_b).game().observe(), settled_b);
     // Terror with Kidnap, but Syndicate's Event: Directorio opens Pact of Caracas,
-    // Government 2nd, where this build stops (#545).
+    // Government 2nd.
     super::card_17_advance::advance_to_pact(&mut s_b, &path_b, &[Government, Directorio]);
 
     // Route C: Preserve Directorio's supported 2nd Eligible unshaded advance to Pact of Caracas.

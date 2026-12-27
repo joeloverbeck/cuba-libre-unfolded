@@ -2153,9 +2153,6 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
             .unwrap() = value.into();
         cases.push(record);
     }
-    let mut record = rolled.clone();
-    record["payload"]["position"]["m26_action_ended"] = true.into();
-    cases.push(record);
     let mut record = resolved.clone();
     record["payload"]["position"]["revision"] = 1.into();
     cases.push(record);

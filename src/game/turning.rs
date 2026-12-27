@@ -3,7 +3,7 @@
 //! one the game has ended.
 use super::*;
 
-/// The single text of an Event that this build does not play yet.
+/// The single text of an Event: played on card 19, and refused as not built on the others.
 pub(crate) const EVENT: &str = "event";
 
 /// What a card's end says where the draw deck is empty.
