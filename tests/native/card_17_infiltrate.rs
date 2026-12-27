@@ -26,19 +26,28 @@ fn assert_march_panel(view: &Value, actions: &[&str]) {
             .find(|choice| choice["id"].as_str().unwrap().split_once(':').unwrap().1 == *action)
             .unwrap();
         let label = choice_part(view, &format!("option:{action}-label"));
-        assert_eq!(
-            label["text"]
-                .as_str()
-                .unwrap()
-                .split_whitespace()
-                .collect::<Vec<_>>(),
-            choice["label"]
-                .as_str()
-                .unwrap()
-                .split_whitespace()
-                .collect::<Vec<_>>(),
-            "drawn March label for {action}"
-        );
+        let words = |text: &str| {
+            let words = text.split_whitespace().map(str::to_owned);
+            words.collect::<Vec<_>>()
+        };
+        let mut drawn = words(label["text"].as_str().unwrap());
+        let mut offered = words(choice["label"].as_str().unwrap());
+        if action.starts_with("march:undo:") {
+            // A planned group's line names its route, and draws its pieces with their count (#816).
+            let part = |part: &str| choice_part(view, &format!("option:{action}-{part}"));
+            drawn.extend(words(part("destination")["text"].as_str().unwrap()));
+            let label = choice["label"].as_str().unwrap();
+            let [_, route, pieces] = label.split(" · ").collect::<Vec<_>>()[..] else {
+                panic!("not a planned group: {label}")
+            };
+            offered = words(route);
+            assert_eq!(
+                words(part("count:1")["text"].as_str().unwrap()),
+                words(pieces)[..1]
+            );
+            assert_eq!(part("remove")["text"], "×");
+        }
+        assert_eq!(drawn, offered, "drawn March label for {action}");
         assert!(
             label["bounds"][1].as_f64().unwrap() >= instruction["bounds"][3].as_f64().unwrap(),
             "March instruction overlaps {action}"
@@ -73,9 +82,16 @@ fn assert_human_march_panel(view: &Value, actions: &[&str]) {
         let name = format!("option:{action}");
         let row = choice_part(view, &name);
         assert_caption_fits(choice_part(view, &format!("{name}-label")), row);
+        if action.starts_with("march:undo:") {
+            for part in ["remove", "count:1", "destination"] {
+                assert_caption_fits(choice_part(view, &format!("{name}-{part}")), row);
+            }
+        }
         let top = row["bounds"][1].as_f64().unwrap();
+        // A plan's lines stand edge to edge, and the layout sets each on whole pixels.
+        let rounding = f64::from(u8::from(action.starts_with("march:undo:")));
         assert!(
-            bottom <= top,
+            bottom <= top + rounding,
             "{action} at {top} overlaps the preceding content ending at {bottom}"
         );
         bottom = row["bounds"][3].as_f64().unwrap();
@@ -106,12 +122,12 @@ fn native_human_march_captions_fit_through_infiltrate() {
         "back-to-choice",
     ];
     const PLANNED: &[&str] = &[
+        "march:undo:0",
         "transfer",
         "remove",
         "march:finish",
         "infiltrate",
         "march:resolve-plan",
-        "march:undo:0",
         "back-to-choice",
     ];
     let mut app = available_forces::unlaunched("human-march-captions-", "retro-547");
@@ -156,13 +172,13 @@ fn native_human_march_captions_fit_through_infiltrate() {
     assert_human_march_panel(
         &two_plans,
         &[
+            "march:undo:0",
+            "march:undo:1",
             "march:finish",
             "transfer",
             "remove",
             "infiltrate",
             "march:resolve-plan",
-            "march:undo:0",
-            "march:undo:1",
             "back-to-choice",
         ],
     );
