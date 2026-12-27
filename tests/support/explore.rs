@@ -60,10 +60,10 @@
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
 #![allow(dead_code)]
-use super::{Attack, Choice, Faction, Game, Observation, Operation, TransferChoice};
+use super::{Attack, Choice, Faction, Game, Observation, Operation, Start, TransferChoice};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     sync::{
         LazyLock,
         atomic::{AtomicUsize, Ordering},
@@ -814,4 +814,105 @@ fn event_explored() -> &'static [Explored] {
 /// What is explored from each of `starts` and `event_starts`, in their order.
 pub fn all_explored() -> impl Iterator<Item = &'static Explored> {
     explored().iter().chain(event_explored())
+}
+
+/// A deterministic source of picks.
+pub struct Picks(pub u64);
+
+impl Picks {
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % n
+    }
+}
+
+/// A choice among what the rules offer: first the kind of decision, as `kind` reads it from
+/// the action, so that the many amounts of a transfer do not crowd out the rest, and a kind
+/// in `rarely` more rarely. Only choices that `keep` keeps; `None` where there is none.
+pub fn pick_by_kind(
+    view: &Observation,
+    picks: &mut Picks,
+    kind: impl Fn(&str) -> String,
+    keep: impl Fn(&str) -> bool,
+    rarely: &[&str],
+) -> Option<String> {
+    let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for choice in view.choices.iter().filter(|choice| choice.supported) {
+        let action = choice.action().to_owned();
+        if !keep(&action) {
+            continue;
+        }
+        kinds.entry(kind(&action)).or_default().push(action);
+    }
+    for ending in rarely {
+        if kinds.len() > 1 && picks.below(4) > 0 {
+            kinds.remove(*ending);
+        }
+    }
+    if kinds.is_empty() {
+        return None;
+    }
+    let of = picks.below(kinds.len());
+    let actions = kinds.into_values().nth(of).unwrap();
+    Some(actions[picks.below(actions.len())].clone())
+}
+
+/// The positions of random games of five cards from the standard set-up (R 2.1), of two
+/// decks in three without *Alberto Bayo* and with poor factions in one of three. They reach
+/// what the prepared position does not: any faction in any role, on any card (#790).
+pub fn shuffled() -> &'static [Game] {
+    static PLAYED: LazyLock<Vec<Game>> = LazyLock::new(|| {
+        let seeds: Vec<u64> = (0..SHUFFLED_GAMES).collect();
+        parallel(&seeds, |_, &seed| shuffled_game(seed)).concat()
+    });
+    &PLAYED
+}
+
+const SHUFFLED_GAMES: u64 = 60;
+
+fn shuffled_game(seed: u64) -> Vec<Game> {
+    let mut start = Start::standard(seed);
+    let mut deck = vec![start.current_card];
+    deck.append(&mut start.draw_deck);
+    deck.retain(|card| *card != 17);
+    deck.truncate(5);
+    if seed % 3 == 0 {
+        deck[seed as usize / 3 % 5] = 17;
+    }
+    start.current_card = deck.remove(0);
+    start.draw_deck = deck;
+    if seed % 3 == 1 {
+        start.resources = [2, 1, 1, 2];
+    }
+    let mut game = start.game().unwrap();
+    let mut picks = Picks(seed);
+    let mut played = vec![];
+    // A faction's own actions under its name, so that each Operation counts as a kind.
+    let kind = |action: &str| {
+        let named = Faction::ALL.iter().any(|f| action.starts_with(f.slug()));
+        let parts = action.split(':').take(if named { 2 } else { 1 });
+        parts.collect::<Vec<_>>().join(":")
+    };
+    let rarely = [
+        "pass",
+        "government:pass",
+        "directorio:pass",
+        "syndicate:pass",
+        "back-to-choice",
+        "transfer",
+        "remove",
+        "back",
+    ];
+    for _ in 0..400 {
+        let view = game.observe();
+        played.push(game.clone());
+        let Some(action) = pick_by_kind(&view, &mut picks, kind, |_| true, &rarely) else {
+            break;
+        };
+        choose(&mut game, &action);
+    }
+    played
 }

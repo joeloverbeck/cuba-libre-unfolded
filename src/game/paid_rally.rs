@@ -1028,7 +1028,7 @@ impl Game {
                                 can_pay,
                                 "R 3.3.1, 4.5.2",
                                 Said::words(format!(
-                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).",
+                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying.",
                                     holder_phrase(State::Underground, k, cash),
                                     cash_words(cash),
                                     space.name
@@ -1060,7 +1060,7 @@ impl Game {
                                 can_pay,
                                 "R 3.3.1, 4.5.2",
                                 Said::words(format!(
-                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).",
+                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying.",
                                     holder_phrase(State::Active, k, cash),
                                     cash_words(cash),
                                     space.name
@@ -1128,7 +1128,7 @@ impl Game {
                             can_pay,
                             "R 3.3.1, 4.5.2",
                             Said::words(format!(
-                                "Returns {} and {} for 1 Base. Next, choose Cash destinations for both holders in {} or Cash Available before paying (R 3.3.1, 4.5.2).",
+                                "Returns {} and {} for 1 Base. Next, choose Cash destinations for both holders in {} or Cash Available before paying.",
                                 holder_phrase(s1, k1, c1),
                                 holder_phrase(s2, k2, c2),
                                 space.name

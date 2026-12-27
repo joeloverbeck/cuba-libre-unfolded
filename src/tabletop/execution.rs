@@ -862,7 +862,6 @@ pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
         && (matches!(view.current_card, 18 | 22)
             || (view.is_turned_card() && !(view.action == ActionChoice::Terror && !view.finished))
-            || view.eligibility.directorio_handoff()
             || view
                 .event
                 .as_ref()

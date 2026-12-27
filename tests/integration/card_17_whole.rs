@@ -27,8 +27,8 @@ use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
     card_17_legal::{Compared, compare, follows, legal_menu},
     card_17_worked::FREE_FLIP,
-    explore::{Explored, all_explored, parallel},
-    random_play::{Match, Picks, pick_by_kind, play_on},
+    explore::{Explored, Picks, all_explored, parallel, pick_by_kind},
+    random_play::{Match, play_on},
     routes::{Route, chain},
     session::{act, try_act},
 };

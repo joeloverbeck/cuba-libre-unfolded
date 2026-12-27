@@ -341,7 +341,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     );
     assert_eq!(
         cost,
-        "Syndicate needs 5 Resources to pay for Construct (R 3.3.5). Remedies: Request a Resource transfer."
+        "Syndicate needs 5 Resources to pay for Construct. Remedies: Request a Resource transfer."
     );
     let finish = choice(&short, "end-construct");
     assert!(finish.supported);

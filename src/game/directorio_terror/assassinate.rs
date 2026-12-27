@@ -130,7 +130,7 @@ impl Game {
         } else if underground(space) == 0 {
             Some("No Underground Guerrilla")
         } else if cost(space) > balance {
-            Some("Accompanying Terror needs funding")
+            Some("Its Terror needs funding")
         } else {
             None
         }
@@ -278,9 +278,11 @@ impl Game {
                 };
                 choices.push(self.offer(&key, label, true, RULE, explanation));
             }
+            // Its face says that it is a Guerrilla; with the word the commit would not fit.
+            let holder = target.trim_end_matches(" Guerrilla");
             for ordinal in 1..=held {
                 choices.push(self.offer(&format!("{key}:{ordinal}"),
-                    format!("Remove {target} · Cash holder {ordinal}"), true, RULE,
+                    format!("Remove {holder} · Cash holder {ordinal}"), true, RULE,
                     "The Cash owner chooses to transfer or remove its Cash before the piece leaves (R 4.5.2)."));
             }
         }

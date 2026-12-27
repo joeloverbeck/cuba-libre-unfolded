@@ -860,6 +860,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         .starts_with(crate::game::reprisal::SPACE_PREFIX)
                     {
                         "Reprisal here · choose the Guerrilla".into()
+                    } else if choice.label.contains(" holding ") {
+                        // The row's head names the Guerrilla and its Cash.
+                        "Move it here with its Cash".into()
                     } else {
                         choice.label.clone()
                     }
@@ -870,6 +873,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         "Choose to remove".into()
                     }
+                } else if (profit || fangio_shaded) && choice.label.ends_with("holding Cash") {
+                    // The row's head names the piece; with it the button would not fit.
+                    "Choose this Cash holder".into()
                 } else if profit || fangio_shaded || muscle {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {
@@ -968,6 +974,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.action() == "kidnap" {
                     "Open Kidnap · nothing rolled yet".into()
+                } else if directorio_terror && place.terrain == Terrain::EconomicCenter {
+                    format!("Free · Terror in {}", place.name)
                 } else if m26_terror || directorio_terror {
                     format!(
                         "Terror in {} · pay {}",

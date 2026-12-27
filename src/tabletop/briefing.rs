@@ -508,93 +508,6 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
-/// Directorio's legal options and the recorded reason the Event is available.
-fn directorio(view: &Observation, option: &str) -> Option<Briefing> {
-    let choice = listed(view, option)?;
-    let (title, printed) = match option {
-        "directorio:pass" => ("Pass", None),
-        // Limited Rally (#523), under its own label.
-        "directorio:limited-operation" => (choice.label.as_str(), None),
-        // Attack and the inspection rows for the other Limited Operations.
-        "directorio:march" | "directorio:attack" | "directorio:terror" | "directorio:ambush" => {
-            let (entries, rules) = option_entries(choice, "IN THIS BUILD");
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries,
-                rules,
-            });
-        }
-        "event:unshaded" => (
-            "Alberto Bayo · unshaded",
-            Some(("VET TRAINS GUERRILLAS", CARD_17_UNSHADED)),
-        ),
-        "event:shaded" => (
-            "Alberto Bayo · shaded",
-            Some(("MEXICO BLOCKS TRAINING BY CUBAN EXPAT", CARD_17_SHADED)),
-        ),
-        _ => return None,
-    };
-    let mut entries = Vec::new();
-    if let Some((heading, text)) = printed {
-        entries.push(entry(heading, text));
-        entries.push(entry(
-            "WHY DIRECTORIO MAY CHOOSE",
-            match view.eligibility.m26_special_activity() {
-                Some(crate::SpecialActivity::Ambush) => "Ambush made Attack an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
-                Some(crate::SpecialActivity::Infiltrate) => "Infiltrate opened the Event to the 2nd Eligible faction, alongside a Limited Operation.",
-                _ => "Kidnap made Terror an Operation with Special Activity, opening the Event to the 2nd Eligible faction.",
-            },
-        ));
-        if let Some(roll) = &view.kidnap {
-            let targets: Vec<_> = view
-                .resolved
-                .iter()
-                .filter_map(|r| view.spaces.iter().find(|s| s.id == r.space))
-                .map(|s| s.name.as_str())
-                .collect();
-            let paid = view.resolved.iter().map(|r| r.paid).sum();
-            entries.push(entry(
-                "26JULY'S RESULT",
-                format!(
-                    "Terror in {} · paid {}. Kidnap rolled {} and took {} from Government.",
-                    targets.join(", "),
-                    resources(paid),
-                    roll.die,
-                    resources(roll.proceeds)
-                ),
-            ));
-        }
-        if option == "event:shaded" && !choice.on_commit().is_empty() {
-            // What resolving the Event flips, in the authority's items (#360).
-            entries.extend(on_commit(OnCommit::of(choice)));
-        }
-    }
-    if option == "directorio:pass" {
-        let (entries, rules) = option_entries(choice, "OPTION");
-        return Some(Briefing {
-            option: option.into(),
-            title: title.into(),
-            rule: choice.rule,
-            entries,
-            rules,
-        });
-    }
-    if choice.supported {
-        entries.push(entry("COST", said(choice)));
-    } else {
-        entries.push(entry("IN THIS BUILD", said(choice)));
-    }
-    Some(Briefing {
-        option: option.into(),
-        title: title.into(),
-        rule: choice.rule,
-        entries,
-        rules: choice.rule_notes.join(" "),
-    })
-}
-
 /// The briefing of a Construct step, or of a Profit, Muscle or Bribe mode step in Construct
 /// or Rally: what it does, and for Finish the Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
@@ -870,9 +783,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.government_assaults() {
         return Some(assault_briefing(view, option, listed(view, option)?));
     }
-    if view.eligibility.directorio_handoff() {
-        return directorio(view, option);
-    }
     if view
         .event
         .as_ref()
@@ -915,9 +825,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    // 26July's open paid Rally on card 17 (#522): each step under its own label, as on
+    // An open paid Rally on a turned card (#522): each step under its own label, as on
     // card 21.
-    if view.current_card == 17 && view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
+    if view.is_turned_card() && view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
         let choice = listed(view, option)?;
         let label = if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
             "GIVER'S DECISION"
@@ -941,7 +851,11 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     // What follows this is written for 26July's opening on Alberto Bayo.
     if view.is_turned_card() && (view.current_card != 17 || view.owner != Faction::M26) {
         let choice = listed(view, option)?;
-        let (entries, rules) = option_entries(choice, "OPTION");
+        let (entries, mut rules) = option_entries(choice, "OPTION");
+        // An Event's text is chosen before it resolves: what it will do is in its notes.
+        if rules.is_empty() && option.starts_with("event:") {
+            rules = choice.rule_notes.join(" ");
+        }
         let is_pass = Faction::from_pass_action(option).is_some();
         let title = if is_pass {
             "Pass".into()

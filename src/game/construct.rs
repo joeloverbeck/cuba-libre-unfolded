@@ -391,7 +391,7 @@ impl Game {
             .map_err(|refusal| refusal.explanation)?;
         plan.requirement(space, self.casino_inventory())?;
         if balance < CONSTRUCT_COST {
-            return Err("Syndicate needs 5 Resources to pay for Construct (R 3.3.5).");
+            return Err("Syndicate needs 5 Resources to pay for Construct.");
         }
         Ok(())
     }

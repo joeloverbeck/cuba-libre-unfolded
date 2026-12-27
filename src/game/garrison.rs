@@ -978,7 +978,7 @@ impl Game {
                     }
                 }
                 if space.terrain == Terrain::EconomicCenter && self.operations.limited() {
-                    return Some("Limited Garrison: destination EC only".into());
+                    return Some("Limited: destination EC only".into());
                 }
                 Some("Economic Centers only (R 3.2.2)".into())
             }

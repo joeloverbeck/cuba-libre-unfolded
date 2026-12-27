@@ -476,9 +476,9 @@ impl Game {
                     } else if !limited || sweep.destinations.is_empty() {
                         let has_effect = sweep.destination_has_effect(&self.spaces, space);
                         let terrain_note = if space.terrain == Terrain::Forest {
-                            "Forest: Activates 1 Guerrilla per 2 cubes rounded down (R 3.2.3)."
+                            "Forest: Activates 1 Guerrilla per 2 cubes rounded down."
                         } else {
-                            "Activates 1 Guerrilla per cube (Troops + Police, R 3.2.3)."
+                            "Activates 1 Guerrilla per cube (Troops + Police)."
                         };
                         let effect_note = if has_effect {
                             String::new()

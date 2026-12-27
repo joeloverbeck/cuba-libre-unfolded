@@ -543,10 +543,10 @@ impl Game {
         let destination = self.space_named(&relocation.destination);
         let kind = cube_kind(destination);
         let label = if relocation.from.is_empty() {
-            format!("Muscle · Move {} to {}", kind_name(kind), destination.name)
+            format!("Move {} to {}", kind_name(kind), destination.name)
         } else {
             format!(
-                "Muscle · Move {} to {}",
+                "Move {} to {}",
                 cube_words(kind, relocation.cubes()),
                 destination.name
             )

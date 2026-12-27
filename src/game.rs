@@ -745,23 +745,6 @@ impl Eligibility {
         sequence::follows_first_operation(&self.card_actions, faction)
     }
 
-    /// The activity 26July actually used to earn the second faction its Event offer.
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn m26_special_activity(&self) -> Option<SpecialActivity> {
-        self.card_actions
-            .iter()
-            .find(|a| a.faction == Faction::M26)
-            .and_then(|a| a.kind.special_activity())
-    }
-
-    /// The card 17 Event offer after 26July's Operation with Special Activity.
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn directorio_handoff(&self) -> bool {
-        self.m26_box == Some(SequenceBox::OperationWithSpecialActivity)
-            && !self.event_started
-            && self.second == Some(Faction::Directorio)
-    }
-
     /// The Sequence of Play box recorded for `faction` on the current card.
     pub(crate) fn recorded_box(&self, faction: Faction) -> Option<SequenceBox> {
         match faction {

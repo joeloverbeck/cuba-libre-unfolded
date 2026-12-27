@@ -4,10 +4,13 @@
 //! and its Sequence of Play (R 2.3), never from the game's own output.
 use super::{
     faction_seats::unseen_changed,
-    random_play::{Match, Picks, pick_by_kind, play_on},
+    random_play::{Match, play_on},
     session::act,
 };
-use crate::{explore::parallel, routes::CARDS_17_TO_22};
+use crate::{
+    explore::{Picks, parallel, pick_by_kind},
+    routes::CARDS_17_TO_22,
+};
 use cuba_libre_unfolded::{
     CardFacts, EventKind, Faction, Game, Group, Kind, Observation, Refusal, Start, State,
     UsAlliance,
