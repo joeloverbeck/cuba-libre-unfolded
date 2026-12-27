@@ -22,11 +22,11 @@ pub(super) enum Infiltrate {
 
 impl Game {
     pub(crate) fn selecting_infiltrate(&self) -> bool {
-        self.infiltrate == Some(Infiltrate::Selecting)
+        self.operations.infiltrate() == Some(&Infiltrate::Selecting)
     }
 
     pub(super) fn infiltrated(&self) -> bool {
-        self.infiltrate == Some(Infiltrate::Used)
+        self.operations.infiltrate() == Some(&Infiltrate::Used)
     }
 
     fn infiltrate_cube(&self, space: &Space) -> Result<Kind, &'static str> {
@@ -69,7 +69,7 @@ impl Game {
     }
 
     pub(super) fn may_use_infiltrate(&self) -> bool {
-        self.current_card == 17 && self.infiltrate.is_none()
+        self.current_card == 17 && self.operations.infiltrate().is_none()
     }
 
     pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {
@@ -194,34 +194,10 @@ impl Game {
             )?;
         }
         space.pieces.retain(|group| group.count > 0);
-        self.infiltrate = Some(Infiltrate::Used);
-        if let Some(rally) = &mut self.paid_rally {
-            rally.committed_side_effect = true;
-        }
-        if let Some(march) = &mut self.march {
-            march.committed_side_effect = true;
-        }
+        self.operations
+            .set_activity(Activity::Infiltrate(Infiltrate::Used));
+        self.operations.mark_side_effect();
         Ok(())
-    }
-
-    pub(super) fn record_with_infiltrate(
-        &mut self,
-        faction: Faction,
-        operation: Operation,
-    ) -> bool {
-        if faction == Faction::M26 && self.infiltrated() {
-            self.infiltrate = None;
-            self.sequence.record(
-                faction,
-                CardActionKind::OperationWithSpecialActivity {
-                    operation,
-                    special_activity: Some(SpecialActivity::Infiltrate),
-                },
-            );
-            true
-        } else {
-            false
-        }
     }
 }
 

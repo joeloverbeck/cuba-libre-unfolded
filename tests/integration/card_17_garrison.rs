@@ -863,7 +863,7 @@ fn card_18_garrison_stays_inspection_only_and_format_39_refused_intact() {
     format_39["payload"]["position"]
         .as_object_mut()
         .unwrap()
-        .remove("garrison");
+        .remove("operations");
     let sealed = super::persistence::reseal(&format_39);
     std::fs::write(&path, &sealed).unwrap();
     let before_save = std::fs::read(&path).unwrap();

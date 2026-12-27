@@ -194,7 +194,6 @@ pub(super) struct Train {
     pub(super) paid: Vec<TrainResolution>,
     pub(super) phase: TrainPhase,
     pub(super) follow_up: TrainFollowUp,
-    pub(super) side_effect_committed: bool,
 }
 
 /// Public observation view of an open Train Operation.
@@ -234,7 +233,7 @@ pub struct TrainPlacing {
 
 impl Train {
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty() || self.side_effect_committed
+        !self.paid.is_empty()
     }
 
     pub(super) fn follow_up_used(&self) -> bool {
@@ -713,31 +712,15 @@ impl Game {
     }
 
     pub(super) fn train_open(&self) -> bool {
-        self.train.is_some()
+        self.operations.train().is_some()
     }
 
     pub(super) fn train_view(&self) -> Option<TrainView> {
-        self.train.as_ref().map(Train::view)
-    }
-
-    pub(super) fn train_limited(&self) -> bool {
-        self.train_open()
-            && matches!(
-                self.sequence.operation_without_activity(Operation::Train),
-                CardActionKind::LimitedOperation(_)
-            )
-    }
-
-    pub(super) fn train_committed(&self) -> bool {
-        self.train.as_ref().is_some_and(Train::committed)
-    }
-
-    pub(super) fn train_may_go_back(&self) -> bool {
-        self.train.as_ref().is_some_and(|op| !op.committed())
+        self.operations.train().map(Train::view)
     }
 
     pub(super) fn train_back_choice(&self) -> Choice {
-        let (rule, policy) = if self.train_limited() {
+        let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
             (ORDINARY_BACK_RULE, ORDINARY_POLICY)
@@ -748,8 +731,7 @@ impl Game {
             ""
         };
         let mut left = self.clone();
-        left.train = None;
-        left.transfer = None;
+        left.leave_operation();
         let options = Self::back_options(&left, Faction::Government);
         let mut choice = self.offer(
             BACK,
@@ -788,7 +770,7 @@ impl Game {
                 after.alliance.name(),
                 resources(cost)
             )];
-            if after.train_limited() {
+            if after.operations.limited() {
                 notes.push(
                     "Limited Train pays for 1 space (R 2.3.5); Government may still take 1 follow-up in that space or Finish Train.".into(),
                 );
@@ -846,17 +828,11 @@ impl Game {
     }
 
     pub(super) fn train_payment_owed(&self) -> bool {
-        self.train.as_ref().is_some_and(|op| op.paid.is_empty())
-    }
-
-    pub(super) fn mark_train_side_effect(&mut self) {
-        if let Some(train) = &mut self.train {
-            train.side_effect_committed = true;
-        }
+        self.operations.train().is_some_and(|op| op.paid.is_empty())
     }
 
     fn train_policy(&self) -> &'static str {
-        if self.train_limited() {
+        if self.operations.limited() {
             LIMITED_POLICY
         } else {
             ORDINARY_POLICY
@@ -869,17 +845,6 @@ impl Game {
             .filter(|g| g.faction == FACTION && g.kind == kind)
             .map(|g| g.count)
             .sum()
-    }
-
-    fn train_as_finished(&self) -> Game {
-        let mut after = self.clone();
-        after.train = None;
-        after.transfer = None;
-        if !after.record_with_special_activity(Operation::Train) {
-            let kind = after.sequence.operation_without_activity(Operation::Train);
-            after.sequence.record(FACTION, kind);
-        }
-        after
     }
 
     pub(super) fn train_opening(&self, limited: bool) -> Choice {
@@ -924,7 +889,10 @@ impl Game {
         } else {
             "Train · Operation"
         };
-        let then = match self.train_as_finished().next() {
+        let then = match self
+            .as_begun_and_finished(Steps::Train(Train::default()))
+            .next()
+        {
             Some(next) => format!(
                 "{} then decides as {} (R 2.3.4).",
                 next.faction.name(),
@@ -956,7 +924,7 @@ impl Game {
         if self.removal.is_some() {
             return self.removal_menu();
         }
-        let train = self.train.as_ref().expect("Train is open");
+        let train = self.operations.train().expect("Train is open");
         match &train.phase {
             TrainPhase::SelectingSpace => {
                 let mut choices = self.train_space_choices(train);
@@ -978,7 +946,7 @@ impl Game {
     }
 
     fn train_space_choices(&self, train: &Train) -> Vec<Choice> {
-        if train.follow_up_used() || (!train.paid.is_empty() && self.train_limited()) {
+        if train.follow_up_used() || (!train.paid.is_empty() && self.operations.limited()) {
             return vec![];
         }
         let balance = self.resources[FACTION.index()];
@@ -1404,7 +1372,7 @@ impl Game {
 
     fn train_panel_steps(&self, train: &Train) -> Vec<Choice> {
         let balance = self.resources[FACTION.index()];
-        let limited = self.train_limited();
+        let limited = self.operations.limited();
         let owed = train.paid.is_empty();
         let policy = self.train_policy();
         let cost = self.coin_cost();
@@ -1499,7 +1467,7 @@ impl Game {
         }
 
         // Finish Train
-        let after = self.train_as_finished();
+        let after = self.as_finished();
         let recorded = after
             .sequence
             .action_of(FACTION)
@@ -1613,7 +1581,7 @@ impl Game {
         steps.push(remove);
 
         // Back to action choice before first committed effect
-        if self.train_may_go_back() {
+        if self.operation_may_go_back() {
             steps.push(self.train_back_choice());
         }
 
@@ -1621,7 +1589,7 @@ impl Game {
     }
 
     pub(super) fn train_reason(&self, space: &Space, here: &[&Choice]) -> Option<String> {
-        let train = self.train.as_ref()?;
+        let train = self.operations.train()?;
         match &train.phase {
             TrainPhase::ChoosingBaseSpace => {
                 if here.iter().any(|c| c.supported) {
@@ -1660,7 +1628,7 @@ impl Game {
         if space.terrain == Terrain::EconomicCenter {
             return Some("Economic center · excluded".into());
         }
-        if !train.paid.is_empty() && self.train_limited() {
+        if !train.paid.is_empty() && self.operations.limited() {
             return Some("Limited Train: 1 space".into());
         }
         if train.follow_up_used() {
@@ -1689,16 +1657,14 @@ impl Game {
 
     pub(super) fn apply_train(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
         if action == OPEN {
-            self.train = Some(Train::default());
+            self.begin_operation(Steps::Train(Train::default()));
             return Ok(());
         }
         if action == BACK && self.removal.is_none() {
-            if self.train_committed() {
+            if self.operations.committed() {
                 return Err("Train has already committed an effect.".into());
             }
-            self.train = None;
-            self.transfer = None;
-            self.clear_government_activity();
+            self.leave_operation();
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1708,16 +1674,11 @@ impl Game {
             return self.execute(action, next_revision);
         }
         if action == FINISH {
-            let train = self.train.as_ref().ok_or("Train is not open.")?;
+            let train = self.operations.train().ok_or("Train is not open.")?;
             if train.paid.is_empty() {
                 return Err("Pay for a Train space before finishing.".into());
             }
-            if !self.record_with_special_activity(Operation::Train) {
-                let kind = self.sequence.operation_without_activity(Operation::Train);
-                self.sequence.record(FACTION, kind);
-            }
-            self.train = None;
-            self.transfer = None;
+            self.finish_operation();
             return Ok(());
         }
         if let Some(space_id) = action.strip_prefix(SELECT_PREFIX) {
@@ -1730,29 +1691,29 @@ impl Game {
             PLACE_POLICE_REMOVE => self.adjust_train_placing(0, -1),
             PLACE_CONFIRM => self.apply_train_place_confirm(),
             PLACE_CANCEL => {
-                let train = self.train.as_mut().ok_or("Train is not open.")?;
+                let train = self.operations.train_mut().ok_or("Train is not open.")?;
                 train.phase = TrainPhase::SelectingSpace;
                 Ok(())
             }
             FOLLOWUP_BASE => {
-                let train = self.train.as_mut().ok_or("Train is not open.")?;
+                let train = self.operations.train_mut().ok_or("Train is not open.")?;
                 train.phase = TrainPhase::ChoosingBaseSpace;
                 Ok(())
             }
             FOLLOWUP_CIVIC => {
-                let train = self.train.as_mut().ok_or("Train is not open.")?;
+                let train = self.operations.train_mut().ok_or("Train is not open.")?;
                 train.phase = TrainPhase::ChoosingCivicSpace;
                 Ok(())
             }
             BASE_CANCEL | CIVIC_CANCEL => {
-                let train = self.train.as_mut().ok_or("Train is not open.")?;
+                let train = self.operations.train_mut().ok_or("Train is not open.")?;
                 train.phase = TrainPhase::SelectingSpace;
                 Ok(())
             }
             BASE_COMMIT => self.apply_train_base_commit(),
             CIVIC_STEP => self.apply_train_civic_step(),
             _ if let Some(space_id) = action.strip_prefix(BASE_SPACE_PREFIX) => {
-                let train = self.train.as_mut().ok_or("Train is not open.")?;
+                let train = self.operations.train_mut().ok_or("Train is not open.")?;
                 train.phase = TrainPhase::ChoosingBaseCubes {
                     space: space_id.to_owned(),
                 };
@@ -1787,15 +1748,15 @@ impl Game {
         let places = can_place_cubes_in(space)
             && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0);
         if places {
-            let train = self.train.as_mut().ok_or("Train is not open.")?;
+            let train = self.operations.train_mut().ok_or("Train is not open.")?;
             train.phase = TrainPhase::PlacingCubes {
                 space: space_id.to_owned(),
                 troops: 0,
                 police: 0,
             };
         } else {
-            self.resources[FACTION.index()] -= cost;
-            let train = self.train.as_mut().ok_or("Train is not open.")?;
+            self.operations.pay(cost, &mut self.resources);
+            let train = self.operations.train_mut().ok_or("Train is not open.")?;
             train.paid.push(TrainResolution {
                 space: space_id.to_owned(),
                 paid: cost,
@@ -1810,7 +1771,7 @@ impl Game {
     fn adjust_train_placing(&mut self, dt: i8, dp: i8) -> Result<(), String> {
         let avail_t = self.available_govt(Kind::Troops);
         let avail_p = self.available_govt(Kind::Police);
-        let train = self.train.as_mut().ok_or("Train is not open.")?;
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
         let TrainPhase::PlacingCubes { troops, police, .. } = &mut train.phase else {
             return Err("Not choosing cubes to place.".into());
         };
@@ -1832,7 +1793,7 @@ impl Game {
             return Err(format!("Needs {} for Train (R 6.3.1).", resources(cost)));
         }
         let (space_id, troops, police) = {
-            let train = self.train.as_ref().ok_or("Train is not open.")?;
+            let train = self.operations.train().ok_or("Train is not open.")?;
             let TrainPhase::PlacingCubes {
                 space,
                 troops,
@@ -1851,10 +1812,10 @@ impl Game {
                 "Requested cubes exceed Available Forces or 4-cube limit (R 1.4.1, 3.2.1).".into(),
             );
         }
-        self.resources[FACTION.index()] -= cost;
+        self.operations.pay(cost, &mut self.resources);
         self.place_govt_cubes(&space_id, Kind::Troops, troops);
         self.place_govt_cubes(&space_id, Kind::Police, police);
-        let train = self.train.as_mut().ok_or("Train is not open.")?;
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
         train.paid.push(TrainResolution {
             space: space_id,
             paid: cost,
@@ -1898,7 +1859,7 @@ impl Game {
 
     fn apply_train_base_mix(&mut self, action: &str) -> Result<(), String> {
         let space_id = {
-            let train = self.train.as_ref().ok_or("Train is not open.")?;
+            let train = self.operations.train().ok_or("Train is not open.")?;
             let TrainPhase::ChoosingBaseCubes { space } = &train.phase else {
                 return Err("Not choosing cubes for Base exchange.".into());
             };
@@ -1932,7 +1893,7 @@ impl Game {
                     }
                 })
                 .collect();
-            let train = self.train.as_mut().ok_or("Train is not open.")?;
+            let train = self.operations.train_mut().ok_or("Train is not open.")?;
             train.phase = TrainPhase::AssigningBaseCash(PendingTrainBase {
                 space: space_id,
                 troops: opt.troops,
@@ -1947,7 +1908,7 @@ impl Game {
         let (slot_str, slug) = rest.split_once(':').ok_or("Invalid Base Cash choice.")?;
         let slot: usize = slot_str.parse().map_err(|_| "Invalid holder slot.")?;
         let pending = {
-            let train = self.train.as_ref().ok_or("Train is not open.")?;
+            let train = self.operations.train().ok_or("Train is not open.")?;
             let TrainPhase::AssigningBaseCash(pending) = &train.phase else {
                 return Err("No Base exchange Cash assignment is pending.".into());
             };
@@ -1969,7 +1930,7 @@ impl Game {
         if !cash_destinations(&after).contains(&dest) {
             return Err("Cash must go to a surviving Guerrilla or cube in the space or Cash Available (R 4.5.2).".into());
         }
-        let train = self.train.as_mut().ok_or("Train is not open.")?;
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
         let TrainPhase::AssigningBaseCash(pending_mut) = &mut train.phase else {
             unreachable!()
         };
@@ -1979,7 +1940,7 @@ impl Game {
 
     fn apply_train_base_commit(&mut self) -> Result<(), String> {
         let pending = {
-            let train = self.train.as_ref().ok_or("Train is not open.")?;
+            let train = self.operations.train().ok_or("Train is not open.")?;
             let TrainPhase::AssigningBaseCash(pending) = &train.phase else {
                 return Err("No pending Base exchange to commit.".into());
             };
@@ -2038,7 +1999,7 @@ impl Game {
             .expect("Available Government Bases")
             .count -= 1;
 
-        let train = self.train.as_mut().ok_or("Train is not open.")?;
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
         train.follow_up = TrainFollowUp::Base(TrainBaseOutcome {
             space: pending.space,
             troops: pending.troops,
@@ -2051,7 +2012,7 @@ impl Game {
 
     fn apply_train_civic_space(&mut self, space_id: &str) -> Result<(), String> {
         let step = self.execute_civic_action_step(space_id)?;
-        let train = self.train.as_mut().ok_or("Train is not open.")?;
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
         train.follow_up = TrainFollowUp::CivicAction(CivicActionOutcome {
             space: space_id.to_owned(),
             steps: vec![step],
@@ -2062,14 +2023,14 @@ impl Game {
 
     fn apply_train_civic_step(&mut self) -> Result<(), String> {
         let space_id = {
-            let train = self.train.as_ref().ok_or("Train is not open.")?;
+            let train = self.operations.train().ok_or("Train is not open.")?;
             let TrainFollowUp::CivicAction(outcome) = &train.follow_up else {
                 return Err("Civic Action is not active.".into());
             };
             outcome.space.clone()
         };
         let step = self.execute_civic_action_step(&space_id)?;
-        let train = self.train.as_mut().ok_or("Train is not open.")?;
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
         let TrainFollowUp::CivicAction(outcome) = &mut train.follow_up else {
             unreachable!()
         };
@@ -2085,7 +2046,7 @@ impl Game {
         if let Some(block) = civic_action_block(space) {
             return Err(block.into());
         }
-        self.resources[FACTION.index()] -= CIVIC_COST;
+        self.operations.pay(CIVIC_COST, &mut self.resources);
         let target = self
             .spaces
             .iter_mut()
@@ -2113,7 +2074,7 @@ impl Game {
         if action != BASE_COMMIT {
             return vec![];
         }
-        let Some(train) = &after.train else {
+        let Some(train) = after.operations.train() else {
             return vec![];
         };
         let TrainFollowUp::Base(outcome) = &train.follow_up else {

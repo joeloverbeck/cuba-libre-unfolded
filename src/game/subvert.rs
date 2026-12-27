@@ -20,11 +20,11 @@ pub(super) fn resolves(action: &str) -> bool {
 
 impl Game {
     pub(crate) fn selecting_subvert(&self) -> bool {
-        self.subvert == Some(Subvert::Selecting)
+        self.operations.subvert() == Some(&Subvert::Selecting)
     }
 
     pub(super) fn subverted(&self) -> bool {
-        self.subvert == Some(Subvert::Used)
+        self.operations.subvert() == Some(&Subvert::Used)
     }
 
     /// Why `space` cannot be Subverted now, read from the board as it stands (R 1.7).
@@ -55,7 +55,7 @@ impl Game {
     /// On card 17, this action has not used Subvert yet. Callers check the Operation,
     /// Limited status and targets.
     pub(super) fn subvert_unused_on_card_17(&self) -> bool {
-        self.current_card == 17 && self.subvert.is_none()
+        self.current_card == 17 && self.operations.subvert().is_none()
     }
 
     fn subvert_gain(&self, space: &Space) -> u8 {
@@ -182,31 +182,10 @@ impl Game {
         let gain = self.subvert_gain(&self.spaces[index]);
         self.resources[Faction::Directorio.index()] += gain;
         self.spaces[index].support = 0;
-        self.subvert = Some(Subvert::Used);
-        if let Some(rally) = &mut self.paid_rally {
-            rally.committed_side_effect = true;
-        }
-        if let Some(march) = &mut self.march {
-            march.committed_side_effect = true;
-        }
+        self.operations
+            .set_activity(Activity::Subvert(Subvert::Used));
+        self.operations.mark_side_effect();
         Ok(())
-    }
-
-    /// Records Directorio's finished Operation with Subvert, when used (R 2.3.4, 4.1).
-    pub(super) fn record_with_subvert(&mut self, faction: Faction, operation: Operation) -> bool {
-        if faction == Faction::Directorio && self.subverted() {
-            self.subvert = None;
-            self.sequence.record(
-                faction,
-                CardActionKind::OperationWithSpecialActivity {
-                    operation,
-                    special_activity: Some(SpecialActivity::Subvert),
-                },
-            );
-            true
-        } else {
-            false
-        }
     }
 }
 

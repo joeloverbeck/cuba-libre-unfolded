@@ -8,7 +8,6 @@ use super::*;
 use bribe::BribeState;
 use construct::ProfitState;
 use muscle::MuscleState;
-use paid_rally::PaidRally;
 
 /// What Syndicate's Operation does with its one Special Activity (R 4.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,38 +18,40 @@ pub enum SyndicateActivity {
     Bribe(BribeState),
 }
 
+impl SyndicateActivity {
+    pub(super) fn committed(&self) -> Option<SpecialActivity> {
+        match self {
+            Self::Profit(ProfitState::Committed(_)) => Some(SpecialActivity::Profit),
+            Self::Muscle(MuscleState::Committed(_)) => Some(SpecialActivity::Muscle),
+            Self::Bribe(BribeState::Committed(_)) => Some(SpecialActivity::Bribe),
+            Self::Unused | Self::Profit(_) | Self::Muscle(_) | Self::Bribe(_) => None,
+        }
+    }
+}
+
 /// Why a Limited Operation offers no Special Activity (R 2.3.5).
 pub(super) const NO_LIMITED_ACTIVITY: &str = "A Limited Operation takes no Special Activity.";
 
 impl Game {
-    /// Syndicate's paid Rally that a Special Activity may accompany (#556), open or
-    /// finished.
-    pub(super) fn activity_rally(&self) -> Option<&PaidRally> {
-        self.paid_rally
-            .as_ref()
-            .filter(|rally| rally.activity.is_some())
+    /// Syndicate's Operation that a Special Activity may accompany, open or finished: its Rally
+    /// (#556) or Construct.
+    fn activity_carrier(&self) -> Option<&OperationInProgress> {
+        self.operations
+            .newest_first()
+            .find(|operation| operation.syndicate_activity().is_some())
     }
 
-    /// The Special Activity state of the Operation that may take one: Rally or Construct.
+    /// The Special Activity state of the Operation that may take one.
     pub(super) fn syndicate_activity(&self) -> Option<&SyndicateActivity> {
-        if let Some(rally) = self.activity_rally() {
-            return rally.activity.as_ref();
-        }
-        self.construct.as_ref()?.activity.as_ref()
+        self.activity_carrier()?.syndicate_activity()
     }
 
-    /// Sets the Special Activity state of the Operation that carries it.
+    /// Sets the Special Activity state of the open Operation that carries it.
     pub(super) fn set_syndicate_activity(&mut self, state: SyndicateActivity) {
         *self
+            .operations
             .syndicate_activity_mut()
             .expect("An Operation that may take a Special Activity") = state;
-    }
-
-    pub(super) fn syndicate_activity_mut(&mut self) -> Option<&mut SyndicateActivity> {
-        if self.activity_rally().is_some() {
-            return self.paid_rally.as_mut()?.activity.as_mut();
-        }
-        self.construct.as_mut()?.activity.as_mut()
     }
 
     /// Whether the open Operation may still take a Special Activity.
@@ -61,64 +62,42 @@ impl Game {
 
     /// The Special Activity Syndicate's Operation has committed, open or finished.
     pub(super) fn syndicate_activity_committed(&self) -> Option<SpecialActivity> {
-        match self.syndicate_activity()? {
-            SyndicateActivity::Profit(ProfitState::Committed(_)) => Some(SpecialActivity::Profit),
-            SyndicateActivity::Muscle(MuscleState::Committed(_)) => Some(SpecialActivity::Muscle),
-            SyndicateActivity::Bribe(BribeState::Committed(_)) => Some(SpecialActivity::Bribe),
-            SyndicateActivity::Unused
-            | SyndicateActivity::Profit(_)
-            | SyndicateActivity::Muscle(_)
-            | SyndicateActivity::Bribe(_) => None,
-        }
-    }
-
-    /// Records that the Special Activity's commit is an effect of its Operation, which
-    /// closes Back.
-    pub(super) fn mark_activity_side_effect(&mut self) {
-        match &mut self.paid_rally {
-            Some(rally) if rally.activity.is_some() => rally.committed_side_effect = true,
-            _ => self.mark_construct_side_effect(),
-        }
+        self.syndicate_activity()?.committed()
     }
 
     /// Whether the Operation that carries the Special Activity is still open.
     pub(super) fn activity_operation_open(&self) -> bool {
-        self.activity_rally()
-            .map_or_else(|| self.construct_is_open(), PaidRally::payment_open)
+        self.operations.current().is_some_and(|operation| {
+            operation.syndicate_activity().is_some() && !operation.launder_pending()
+        })
     }
 
     /// The Operation that carries the Special Activity.
     pub(super) fn activity_operation(&self) -> Operation {
-        if self.activity_rally().is_some() {
-            Operation::Rally
-        } else {
-            Operation::Construct
-        }
+        self.activity_carrier()
+            .map_or(Operation::Construct, OperationInProgress::operation)
     }
 
     /// What the Operation that carries the Special Activity pays for one space.
     pub(super) fn activity_cost(&self) -> u8 {
-        if self.activity_rally().is_some() {
-            paid_rally::COST
-        } else {
-            CONSTRUCT_COST
+        match self.activity_operation() {
+            Operation::Rally => paid_rally::COST,
+            _ => CONSTRUCT_COST,
         }
     }
 
     /// Whether the Operation that carries the Special Activity has paid for no space yet.
     pub(super) fn activity_before_payment(&self) -> bool {
-        self.activity_rally().map_or_else(
-            || self.construct_paid().is_empty(),
-            |rally| rally.resolutions.is_empty(),
-        )
+        self.activity_carrier()
+            .is_none_or(|operation| operation.paid() == 0)
     }
 
     /// Whether the Operation that carries the Special Activity can pay for a space now.
     pub(super) fn activity_space_payable(&self) -> bool {
-        self.activity_rally().map_or_else(
-            || self.can_afford_construct_payment(self.construct_balance()),
-            |rally| self.rally_space_payable(rally),
-        )
+        match self.operations.rally() {
+            Some(rally) => self.rally_space_payable(rally),
+            None => self.can_afford_construct_payment(self.construct_balance()),
+        }
     }
 
     /// The committed Special Activity that still waits for its Operation's first paid

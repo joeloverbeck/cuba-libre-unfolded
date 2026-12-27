@@ -84,6 +84,10 @@ _Avoid_: Turn, complete card (when referring only to an Operation), full Operati
 An Operation with no Special Activity that selects a single space; a Garrison, Sweep or March may still draw pieces from several spaces into its one destination. It counts as an Operation.
 _Avoid_: Partial Operation, cheap Operation
 
+**Operation in progress**:
+The Operation whose faction has begun it and not yet finished it. At most one other Operation, of the same faction, waits for it (R 2.3.6).
+_Avoid_: current action
+
 **Operation Only**:
 The record that the 1st Eligible faction executed an Operation without a Special Activity, which limits the 2nd Eligible faction to Pass or a Limited Operation.
 _Avoid_: Plain Operation

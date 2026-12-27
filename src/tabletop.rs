@@ -1981,7 +1981,7 @@ fn camera_facts(play: &Play, ui: &Interface, roll: &die::Roll) -> TableFacts {
         let game = session.game();
         (
             transfer::shown(game.transfer.as_ref(), game.owner(), ui),
-            die::presented(game.revision, game.kidnap.as_ref(), game.attack, roll).is_some(),
+            die::presented(game.revision, game.kidnap(), game.attack(), roll).is_some(),
         )
     });
     TableFacts {

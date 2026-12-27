@@ -44,7 +44,7 @@ pub(crate) fn limited_status(faction: Faction) -> &'static str {
 const LIMITED_REMEDY: &str = "Pay for one Rally space";
 
 /// Status line for an open paid Rally or its pending R 2.3.6 Launder decision.
-pub(super) fn status(rally: &PaidRally) -> &'static str {
+pub(super) fn status(rally: &PaidRallyView) -> &'static str {
     match (rally.faction, rally.launder_pending) {
         (Faction::Government, true) => "Government decides whether to Launder Cash after Rally",
         (Faction::Government, false) => "Government executes Rally",
@@ -166,9 +166,7 @@ impl PendingExchange {
 pub struct PaidRally {
     pub faction: Faction,
     pub resolutions: Vec<RallyResolution>,
-    pub(super) committed_side_effect: bool,
     pub launder_pending: bool,
-    pub(super) finished: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub pending_exchange: Option<PendingExchange>,
     /// The Special Activity this Rally may take: only Syndicate's ordinary Rally on card
@@ -182,9 +180,7 @@ impl PaidRally {
         Self {
             faction,
             resolutions: Vec::new(),
-            committed_side_effect: false,
             launder_pending: false,
-            finished: false,
             pending_exchange: None,
             activity: None,
         }
@@ -201,9 +197,37 @@ impl PaidRally {
     }
 
     pub(super) fn committed(&self) -> bool {
-        self.committed_side_effect || !self.resolutions.is_empty()
+        !self.resolutions.is_empty()
     }
 
+    /// This Rally as [`Observation::paid_rally`] publishes it.
+    pub(super) fn view(&self, side_effect: bool, finished: bool) -> PaidRallyView {
+        PaidRallyView {
+            faction: self.faction,
+            resolutions: self.resolutions.clone(),
+            committed_side_effect: side_effect,
+            launder_pending: self.launder_pending,
+            finished,
+            pending_exchange: self.pending_exchange.clone(),
+            activity: self.activity.clone(),
+        }
+    }
+}
+
+/// A paid Rally as [`Observation::paid_rally`] publishes it: the open one, or the last one
+/// finished on the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PaidRallyView {
+    pub faction: Faction,
+    pub resolutions: Vec<RallyResolution>,
+    pub(super) committed_side_effect: bool,
+    pub launder_pending: bool,
+    finished: bool,
+    pub pending_exchange: Option<PendingExchange>,
+    pub(super) activity: Option<SyndicateActivity>,
+}
+
+impl PaidRallyView {
     /// Whether Rally's payment step is open (before closing to pending Launder or Finish).
     pub fn payment_open(&self) -> bool {
         !self.launder_pending && !self.finished
@@ -807,8 +831,8 @@ impl Game {
         let name = faction.name();
         let waits = self.rally_payment_owed() && self.resources[faction.index()] < COST;
         let words = if waits {
-            let policy = self.rally_policy(rally);
-            Said::words(if self.rally_is_limited(rally) {
+            let policy = self.rally_policy();
+            Said::words(if self.operations.limited() {
                 format!(
                     "Limited Rally needs 1 {name} Resource for its one space before {name} removes pieces ({policy})."
                 )
@@ -845,17 +869,13 @@ impl Game {
         removal
     }
 
-    /// Open choices for an unfinished paid Rally. Callers handle completion for their card.
+    /// The open paid Rally's choices.
     ///
     /// Precedence: pending Launder (with voluntary Cash transfer inspection) →
     /// voluntary removal (whose `removal_menu` already appends voluntary Cash transfer once) →
     /// open Resource transfer → ordinary payment or pending Base exchange (with voluntary
     /// Cash transfer inspection).
     pub(super) fn open_paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
-        debug_assert!(
-            !rally.finished,
-            "callers handle finished Rally before open choices"
-        );
         if rally.launder_pending {
             return self.paid_rally_launder_choices(rally);
         }
@@ -879,7 +899,7 @@ impl Game {
         choices.extend(self.use_muscle_choice());
         choices.extend(self.use_bribe_choice());
         if rally.faction == Faction::M26
-            && !self.rally_is_limited(rally)
+            && !self.operations.limited()
             && rally.pending_exchange.is_none()
         {
             choices.extend(self.infiltrate_offer(
@@ -888,11 +908,11 @@ impl Game {
         }
         if rally.faction == Faction::Directorio && rally.pending_exchange.is_none() {
             let balance = self.resources[Faction::Directorio.index()];
-            choices.extend(self.subvert_offer(self.rally_is_limited(rally), |gain| {
+            choices.extend(self.subvert_offer(self.operations.limited(), |gain| {
                 !self.rally_payment_owed() || balance.saturating_add(gain) >= COST
             }));
         }
-        if rally.faction == Faction::Syndicate && self.rally_is_limited(rally) {
+        if rally.faction == Faction::Syndicate && self.operations.limited() {
             // As Subvert's refusal inside a Limited Rally (R 2.3.5).
             choices.push(self.limited_profit_choice());
             choices.push(self.limited_muscle_choice());
@@ -1185,10 +1205,10 @@ impl Game {
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
         choices.push(self.paid_rally_removal_choice(rally));
-        if !rally.committed() {
+        if !self.operations.committed() {
             choices.push(self.paid_rally_back_choice(rally));
         }
-        if self.rally_is_limited(rally) {
+        if self.operations.limited() {
             let finish = self.limited_rally_finish(rally, &choices);
             choices.push(finish);
             return choices;
@@ -1275,8 +1295,8 @@ impl Game {
             return String::new();
         }
         let syndicate = self
-            .paid_rally
-            .as_ref()
+            .operations
+            .rally()
             .is_some_and(|rally| rally.faction == Faction::Syndicate);
         let (activity, issue) = match self.syndicate_activity_committed() {
             Some(activity) => (format!("with {}", activity.name()), 556),
@@ -1378,7 +1398,7 @@ impl Game {
     /// (R 2.3.4–5). `None` when the Rally is the 2nd Eligible action and so ends the
     /// card (R 2.3.7).
     pub(super) fn paid_rally_handoff(&self) -> Option<Faction> {
-        let rally = self.paid_rally.as_ref()?;
+        let rally = self.operations.rally()?;
         if self
             .sequence
             .first_non_pass()
@@ -1403,25 +1423,17 @@ impl Game {
             })
     }
 
-    /// Whether `rally` is a Limited Rally: on card 17, a Rally after the 1st Eligible
-    /// faction's Operation, so in just one space and without a Special Activity
-    /// (R 2.3.4–5). Read from the card's action record, as its box is.
-    pub(super) fn rally_is_limited(&self, rally: &PaidRally) -> bool {
-        self.current_card == 17
-            && super::sequence::follows_first_operation(self.sequence.actions(), rally.faction)
-    }
-
     /// Whether the open paid Rally still owes a paid space before Finish: a Limited
     /// Rally's one space, an ordinary Rally's first (R 2.3.4, 3.1; #563).
     pub(super) fn rally_payment_owed(&self) -> bool {
-        self.paid_rally
-            .as_ref()
-            .is_some_and(|rally| rally.payment_open() && rally.resolutions.is_empty())
+        self.operations
+            .rally()
+            .is_some_and(|rally| rally.resolutions.is_empty())
     }
 
     /// The policy behind the open paid Rally's Back and removal wait.
-    pub(super) fn rally_policy(&self, rally: &PaidRally) -> &'static str {
-        if self.rally_is_limited(rally) {
+    pub(super) fn rally_policy(&self) -> &'static str {
+        if self.operations.limited() {
             LIMITED_POLICY
         } else {
             super::ORDINARY_POLICY
@@ -1430,15 +1442,15 @@ impl Game {
 
     /// Whether the open paid Rally is a Limited Rally that has paid for its one space.
     fn limited_rally_paid(&self, rally: &PaidRally) -> bool {
-        !rally.resolutions.is_empty() && self.rally_is_limited(rally)
+        !rally.resolutions.is_empty() && self.operations.limited()
     }
 
     /// Why a paid Rally step is refused that the menu does not list: a second space of
     /// a Limited Rally (R 2.3.5). `None` for any other step.
     pub(super) fn paid_rally_refusal(&self, action: &str) -> Option<String> {
-        let rally = self.paid_rally.as_ref().filter(|r| r.payment_open())?;
+        let rally = self.operations.rally().filter(|r| !r.launder_pending)?;
         if rally.faction == Faction::Syndicate
-            && self.rally_is_limited(rally)
+            && self.operations.limited()
             && (Self::is_profit_action(action)
                 || Self::is_muscle_action(action)
                 || Self::is_bribe_action(action))
@@ -1473,7 +1485,7 @@ impl Game {
     pub(super) fn paid_rally_back_choice(&self, rally: &PaidRally) -> Choice {
         let faction = rally.faction;
         let name = faction.name();
-        let limited = self.rally_is_limited(rally);
+        let limited = self.operations.limited();
         let explanation = if self.transfer.is_some() {
             let policy = if limited {
                 LIMITED_POLICY
@@ -1556,8 +1568,8 @@ impl Game {
         action: RallyAction,
     ) -> Result<(), String> {
         let faction = self
-            .paid_rally
-            .as_ref()
+            .operations
+            .rally()
             .ok_or("Paid Rally is not open.")?
             .faction;
         let carried_cash = match action {
@@ -1590,9 +1602,9 @@ impl Game {
         // The checked submission already verified cost, Available Forces,
         // qualification and that this space is unused. Charge after changing pieces.
         self.change_rally_pieces(faction, &step)?;
-        self.resources[faction.index()] -= COST;
-        self.paid_rally
-            .as_mut()
+        self.operations.pay(COST, &mut self.resources);
+        self.operations
+            .rally_mut()
             .expect("Paid Rally is open")
             .resolutions
             .push(step);
@@ -1600,7 +1612,7 @@ impl Game {
     }
 
     pub(super) fn apply_paid_rally_exchange_open(&mut self, action: &str) -> Result<(), String> {
-        let rally = self.paid_rally.as_ref().ok_or("Paid Rally is not open.")?;
+        let rally = self.operations.rally().ok_or("Paid Rally is not open.")?;
         let faction = rally.faction;
         let (space_id, underground, holder_specs) =
             exchange_open(action).ok_or("Unknown Base exchange choice.")?;
@@ -1633,8 +1645,8 @@ impl Game {
             holders,
         };
         self.resolve_pending_holders(rally, &pending)?;
-        self.paid_rally
-            .as_mut()
+        self.operations
+            .rally_mut()
             .expect("Paid Rally is open")
             .pending_exchange = Some(pending);
         Ok(())
@@ -1642,7 +1654,7 @@ impl Game {
 
     pub(super) fn apply_paid_rally_exchange_cash(&mut self, action: &str) -> Result<(), String> {
         let (slot, slug) = exchange_cash(action).ok_or("Unknown Cash destination choice.")?;
-        let rally = self.paid_rally.as_ref().ok_or("Paid Rally is not open.")?;
+        let rally = self.operations.rally().ok_or("Paid Rally is not open.")?;
         let pending = rally
             .pending_exchange
             .as_ref()
@@ -1665,8 +1677,8 @@ impl Game {
             );
         }
         let pending = self
-            .paid_rally
-            .as_mut()
+            .operations
+            .rally_mut()
             .expect("Paid Rally is open")
             .pending_exchange
             .as_mut()
@@ -1684,8 +1696,8 @@ impl Game {
 
     pub(super) fn apply_paid_rally_exchange_rechoose(&mut self) -> Result<(), String> {
         let pending = self
-            .paid_rally
-            .as_mut()
+            .operations
+            .rally_mut()
             .and_then(|r| r.pending_exchange.as_mut())
             .ok_or("No Base exchange is pending.")?;
         for h in &mut pending.holders {
@@ -1696,7 +1708,10 @@ impl Game {
     }
 
     pub(super) fn apply_paid_rally_exchange_cancel(&mut self) -> Result<(), String> {
-        let rally = self.paid_rally.as_mut().ok_or("Paid Rally is not open.")?;
+        let rally = self
+            .operations
+            .rally_mut()
+            .ok_or("Paid Rally is not open.")?;
         if rally.pending_exchange.is_none() {
             return Err("No Base exchange is pending.".into());
         }
@@ -1705,7 +1720,7 @@ impl Game {
     }
 
     pub(super) fn apply_paid_rally_exchange_commit(&mut self) -> Result<(), String> {
-        let rally = self.paid_rally.as_ref().ok_or("Paid Rally is not open.")?;
+        let rally = self.operations.rally().ok_or("Paid Rally is not open.")?;
         let faction = rally.faction;
         if self.resources[faction.index()] < COST {
             return Err(format!("R 3.3.1. Needs 1 {} Resource.", faction.name()));
@@ -1753,8 +1768,8 @@ impl Game {
                 space.give_cash(&to, cash);
             }
         }
-        self.resources[faction.index()] -= COST;
-        let rally = self.paid_rally.as_mut().expect("Paid Rally is open");
+        self.operations.pay(COST, &mut self.resources);
+        let rally = self.operations.rally_mut().expect("Paid Rally is open");
         rally.pending_exchange = None;
         rally.resolutions.push(step);
         Ok(())
@@ -1763,7 +1778,7 @@ impl Game {
     /// Explains why an unoffered `paid-rally:exchange:` or Cash-holder Base exchange
     /// submission was refused (for `Game::submit` fallback messages).
     pub(super) fn paid_rally_exchange_refusal(&self, action: &str) -> Option<String> {
-        let rally = self.paid_rally.as_ref().filter(|r| !r.finished)?;
+        let rally = self.operations.rally()?;
         let faction = rally.faction;
         if let Some((slot, slug)) = exchange_cash(action) {
             let pending = rally.pending_exchange.as_ref()?;
@@ -1819,7 +1834,7 @@ impl Game {
         removed_k: u8,
         appended_to: Option<(&CashPlacement, usize)>,
     ) {
-        let Some(rally) = self.paid_rally.as_mut().filter(|r| !r.finished) else {
+        let Some(rally) = self.operations.rally_mut() else {
             return;
         };
         let faction = rally.faction;
@@ -1867,10 +1882,9 @@ impl Game {
     /// Notes for a voluntary-removal preview during paid Rally when removing pieces
     /// would make a pending Base exchange or its chosen Cash destination obsolete.
     pub(super) fn paid_rally_removal_notes(&self, after: &Game) -> Vec<String> {
-        let (Some(before_rally), Some(after_rally)) = (
-            self.paid_rally.as_ref().filter(|r| !r.finished),
-            after.paid_rally.as_ref().filter(|r| !r.finished),
-        ) else {
+        let (Some(before_rally), Some(after_rally)) =
+            (self.operations.rally(), after.operations.rally())
+        else {
             return vec![];
         };
         let (Some(before_pending), Some(after_pending)) = (
@@ -1914,7 +1928,7 @@ impl Game {
         if action != EXCHANGE_COMMIT {
             return vec![];
         }
-        let Some(rally) = self.paid_rally.as_ref().filter(|r| !r.finished) else {
+        let Some(rally) = self.operations.rally() else {
             return vec![];
         };
         let Some(pending) = rally.pending_exchange.as_ref() else {
@@ -1960,7 +1974,7 @@ impl Game {
             CASH_MOVES.to_owned(),
         ];
         // Walking no slot gives the space after the exchange's removals alone.
-        if let Some(rally) = self.paid_rally.as_ref().filter(|r| !r.finished)
+        if let Some(rally) = self.operations.rally()
             && let Some(pending) = rally.pending_exchange.as_ref()
             && let Ok(walk) = self.walk_pending_exchange(rally, pending, 0)
             && cash_destinations(&walk.space).len() > 1
@@ -1972,7 +1986,8 @@ impl Game {
 
     #[cfg(all(test, feature = "tabletop"))]
     pub(crate) fn paid_rally_for_test(&mut self, faction: Faction) {
-        self.paid_rally = Some(PaidRally::new(faction));
+        self.operations
+            .set_steps(Steps::Rally(PaidRally::new(faction)));
     }
 
     pub(super) fn paid_rally_placement(
@@ -1980,7 +1995,7 @@ impl Game {
         after: &Self,
         action: RallyAction,
     ) -> Vec<AvailableForcesChange> {
-        let Some(rally) = self.paid_rally.as_ref() else {
+        let Some(rally) = self.operations.rally() else {
             return vec![];
         };
         let faction = rally.faction;
@@ -2011,7 +2026,7 @@ impl Game {
         let mut notes = said::Notes::default();
         if let Some((space_id, rally_action)) = payment(action) {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).");
-            if let Some(rally) = &self.paid_rally
+            if let Some(rally) = self.operations.rally()
                 && let RallyAction::FlipUnderground(n) = rally_action
                 && n > 0
             {
@@ -2032,8 +2047,8 @@ impl Game {
             notes.extend(self.paid_rally_exchange_notes());
         } else if action == FINISH {
             if after
-                .paid_rally
-                .as_ref()
+                .operations
+                .rally()
                 .is_some_and(|rally| rally.launder_pending)
             {
                 notes.push(
@@ -2042,7 +2057,7 @@ impl Game {
             }
         } else if action == DECLINE_LAUNDER {
             notes.push(self.paid_rally_decline_note());
-        } else if self.paid_rally.as_ref().is_some_and(|r| !r.finished)
+        } else if self.operations.rally().is_some()
             && (action.starts_with("remove:") || action.starts_with("close-casino:"))
         {
             notes.push("R 1.4.1: after Done, Rally uses the remaining pieces.");
@@ -3156,8 +3171,8 @@ pub(crate) mod tests {
         obs_holder.apply(EXCHANGE_CANCEL).unwrap();
         assert!(
             obs_holder
-                .paid_rally
-                .as_ref()
+                .operations
+                .rally()
                 .unwrap()
                 .pending_exchange
                 .is_none()
@@ -3470,8 +3485,8 @@ pub(crate) mod tests {
         }
         assert!(
             missing
-                .paid_rally
-                .as_ref()
+                .operations
+                .rally()
                 .unwrap()
                 .pending_exchange
                 .as_ref()
@@ -3578,8 +3593,8 @@ pub(crate) mod tests {
             marked.apply(action).unwrap();
         }
         let pending = marked
-            .paid_rally
-            .as_ref()
+            .operations
+            .rally()
             .unwrap()
             .pending_exchange
             .as_ref()
@@ -3694,7 +3709,7 @@ pub(crate) mod tests {
         assert_eq!(reason.as_deref(), Some("Confirm Base exchange."));
         game.apply(EXCHANGE_COMMIT).unwrap();
         assert_eq!(game.resources[FACTION.index()], 0);
-        assert!(game.paid_rally.as_ref().unwrap().pending_exchange.is_none());
+        assert!(game.operations.rally().unwrap().pending_exchange.is_none());
     }
 
     /// Rule-fixture verification of all 6 R 2.3.6 Launder evaluation matrix cases at Finish Rally:
@@ -3962,8 +3977,8 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(
             obs_dest
-                .paid_rally
-                .as_ref()
+                .operations
+                .rally()
                 .unwrap()
                 .pending_exchange
                 .as_ref()
@@ -4005,7 +4020,8 @@ pub(crate) mod tests {
         // transfer withdrawal, and faction-seat interruption note all follow `rally.faction`.
         let mut game = camaguey_rally();
         assert_eq!(game.current_card, 19);
-        game.paid_rally = Some(PaidRally::new(Faction::M26));
+        game.operations
+            .set_steps(Steps::Rally(PaidRally::new(Faction::M26)));
         // The fixture hands card 19's Rally to 26July, so 26July has not yet acted on this
         // card: each faction completes one action per card (R 2.3).
         let opening = game.sequence.opening();
@@ -4091,7 +4107,9 @@ pub(crate) mod tests {
         // (`sierra-maestra`).
         let (mut card22, _) = raul_cash_holder_fixture();
         assert_eq!(card22.current_card, 22);
-        card22.paid_rally = Some(PaidRally::new(Faction::Directorio));
+        card22
+            .operations
+            .set_steps(Steps::Rally(PaidRally::new(Faction::Directorio)));
         card22.resources[Faction::Directorio.index()] = 2;
         card22.resources[Faction::M26.index()] = 0;
         let obs22 = card22.observe();

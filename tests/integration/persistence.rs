@@ -6,7 +6,8 @@
 use super::session::{Submitted, act};
 use crate::routes::HAVANA_TIE_DECISIONS;
 use cuba_libre_unfolded::{
-    ActionChoice, Faction, Game, Kind, Observation, Start, State, Transfer, save::Session,
+    ActionChoice, CardActionKind, EventText, Faction, Game, Kind, Observation, Operation,
+    SpecialActivity, Start, State, Transfer, save::Session,
 };
 use std::path::Path;
 use unfolded_record_replacement::{previous_path, save};
@@ -982,7 +983,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "51", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "52", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1084,6 +1085,13 @@ fn saves_this_build_cannot_continue_are_refused_with_every_file_unchanged() {
     let start = payload.remove("start").unwrap();
     payload.insert("seed".into(), start["random"].clone());
     cases.push(("another build", reseal(&format_50)));
+    // Format 51 kept each Operation in a field of its own, and no `operations`.
+    let mut format_51 = valid.clone();
+    format_51["identity"]["format"] = "51".into();
+    let position = format_51["payload"]["position"].as_object_mut().unwrap();
+    assert!(position.remove("operations").is_some());
+    position.insert("kidnap_open".into(), false.into());
+    cases.push(("another build", reseal(&format_51)));
     // The position does not follow from its decisions.
     let mut moved = valid.clone();
     moved["payload"]["position"]["resources"][1] = 9.into();
@@ -1190,7 +1198,12 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     assert!(position["removal"].is_null());
     assert_eq!(position["sequence"]["actions"], serde_json::json!([]));
     assert_eq!(position["transfer"]["Authorizing"]["waited"], true);
-    assert!(position["kidnap"].is_object() && position["assault"]["paid"][0].is_object());
+    let (terror, assault) = (
+        "/payload/position/operations/0/steps/M26Terror",
+        "/payload/position/operations/1/steps/Assault",
+    );
+    let (kidnap, paid) = (format!("{terror}/kidnap"), format!("{assault}/paid/0"));
+    assert!([&kidnap, &paid].map(|at| valid.pointer(at).unwrap().is_object()) == [true; 2]);
     let previous = std::fs::read(previous_path(&path)).unwrap();
 
     let mut cases = vec![];
@@ -1203,11 +1216,18 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
         cases.push((format!("missing field `{field}`"), altered));
     }
     for (pointer, field) in [
-        ("/payload/position/kidnap", "revision"),
+        (kidnap.as_str(), "revision"),
         ("/payload/position/transfer/Authorizing", "waited"),
-        ("/payload/position/assault", "paid"),
-        ("/payload/position/assault", "finished"),
-        ("/payload/position/assault/paid/0", "detail"),
+        (assault, "paid"),
+        (&paid, "detail"),
+        ("/payload/position/operations/1", "steps"),
+        ("/payload/position/operations/1", "limited"),
+        ("/payload/position/operations/1", "free"),
+        ("/payload/position/operations/1", "paid"),
+        ("/payload/position/operations/1", "finished"),
+        ("/payload/position/operations/1", "side_effect"),
+        ("/payload/position/operations/1", "activity"),
+        ("/payload/position/operations/1", "activity_after"),
     ] {
         let mut altered = valid.clone();
         let fields = altered
@@ -1221,10 +1241,10 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     for (pointer, field) in [
         ("/payload/position", "finished"),
         ("/payload/position", "event_side_decisions"),
-        ("/payload/position/assault", "omitted"),
+        ("/payload/position/operations/1", "omitted"),
         // The browse position an earlier build's open Assault stored (#169).
-        ("/payload/position/assault", "browse"),
-        ("/payload/position/kidnap", "unknown"),
+        (assault, "browse"),
+        (&kidnap, "unknown"),
     ] {
         let mut altered = valid.clone();
         let fields = altered
@@ -1261,7 +1281,7 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     let mut altered = valid.clone();
     altered["payload"]["start"]["assault"] = 0.into();
     cases.push(("unknown field `assault`".to_owned(), altered));
-    assert_eq!(cases.len(), position.as_object().unwrap().len() + 22);
+    assert_eq!(cases.len(), position.as_object().unwrap().len() + 29);
     for (expected, altered) in cases {
         let bytes = reseal(&altered);
         std::fs::write(&path, &bytes).unwrap();
@@ -1318,14 +1338,17 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
     // format "25" save is refused without touching the save or its `.previous`.
     let open_saved = record(&path);
     assert_eq!(
-        open_saved["payload"]["position"]["paid_rally"]["faction"],
+        open_saved["payload"]["position"]["operations"][0]["steps"]["Rally"]["faction"],
         serde_json::json!("Directorio")
     );
-    assert!(open_saved["payload"]["position"]["paid_rally"]["pending_exchange"].is_null());
+    assert!(
+        open_saved["payload"]["position"]["operations"][0]["steps"]["Rally"]["pending_exchange"]
+            .is_null()
+    );
     for field in ["faction", "pending_exchange"] {
         let mut altered = open_saved.clone();
         assert!(
-            altered["payload"]["position"]["paid_rally"]
+            altered["payload"]["position"]["operations"][0]["steps"]["Rally"]
                 .as_object_mut()
                 .unwrap()
                 .remove(field)
@@ -1360,13 +1383,14 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
     act(&mut session, "paid-rally:camaguey-province:place:1");
     drop(session);
     let resolved = record(&path);
-    let res0 = &resolved["payload"]["position"]["paid_rally"]["resolutions"][0];
+    let res0 =
+        &resolved["payload"]["position"]["operations"][0]["steps"]["Rally"]["resolutions"][0];
     assert_eq!(res0["cash_moves"], serde_json::json!([]));
     assert_eq!(res0["carried_cash"], serde_json::json!(0));
     for field in ["cash_moves", "carried_cash"] {
         let mut altered = resolved.clone();
         assert!(
-            altered["payload"]["position"]["paid_rally"]["resolutions"][0]
+            altered["payload"]["position"]["operations"][0]["steps"]["Rally"]["resolutions"][0]
                 .as_object_mut()
                 .unwrap()
                 .remove(field)
@@ -1406,15 +1430,15 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
     }
     drop(p_session);
     let pending_saved = record(&pending_path);
-    let holder0 =
-        &pending_saved["payload"]["position"]["paid_rally"]["pending_exchange"]["holders"][0];
+    let holder0 = &pending_saved["payload"]["position"]["operations"][0]["steps"]["Rally"]["pending_exchange"]
+        ["holders"][0];
     assert!(holder0["destination"].is_null());
     assert_eq!(holder0["obsolete"], serde_json::json!(false));
     assert_eq!(holder0["destination_obsolete"], serde_json::json!(false));
     for field in ["destination", "obsolete", "destination_obsolete"] {
         let mut altered = pending_saved.clone();
         assert!(
-            altered["payload"]["position"]["paid_rally"]["pending_exchange"]["holders"][0]
+            altered["payload"]["position"]["operations"][0]["steps"]["Rally"]["pending_exchange"]["holders"][0]
                 .as_object_mut()
                 .unwrap()
                 .remove(field)
@@ -1548,10 +1572,10 @@ fn a_save_written_in_the_middle_of_an_assault_resumes_with_its_paid_spaces() {
             "assault:havana:syndicate"
         ]
     );
-    let stored = &record(&path)["payload"]["position"]["assault"];
+    let stored = &record(&path)["payload"]["position"]["operations"][1]["steps"]["Assault"];
     assert_eq!(
         stored.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["finished", "paid", "side_effect_committed"]
+        ["paid"]
     );
 
     let mut session = Session::open(&path, None).unwrap();
@@ -1633,14 +1657,14 @@ fn a_save_an_earlier_build_wrote_in_an_assault_is_refused_with_every_file_unchan
     let valid = record(&path);
     let previous = std::fs::read(previous_path(&path)).unwrap();
     assert_eq!(
-        valid["payload"]["position"]["assault"],
-        serde_json::json!({ "paid": [], "finished": false, "side_effect_committed": false })
+        valid["payload"]["position"]["operations"][1]["steps"]["Assault"],
+        serde_json::json!({ "paid": [] })
     );
 
     // The earlier build's open Assault: the paid spaces' ids, the latest result and
     // the browse position, here at the list of Cities after two menu decisions.
     let mut earlier = valid.clone();
-    earlier["payload"]["position"]["assault"] = serde_json::json!({
+    earlier["payload"]["position"]["operations"][1]["steps"]["Assault"] = serde_json::json!({
         "paid_spaces": [],
         "resolution": null,
         "finished": false,
@@ -5578,4 +5602,256 @@ fn card_18_empty_assault_and_construct_refusals_leave_both_save_records() {
     refuse(&mut session, "end-construct");
     let reopened = Session::open(&path, None).unwrap();
     assert_eq!(reopened.observe(), session.observe());
+}
+
+/// #788: a save reopens after every decision of each kind of Operation, by each faction that
+/// may execute it on card 17 in this build, and the Operation then plays on to its record in the Sequence of Play
+/// (R 2.3.4). Each route goes through the reopened match, so a step that a save dropped would
+/// close the next one. The unshaded Event's free Rally is the Event's (R 5.5).
+#[test]
+fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
+    use CardActionKind::{Event, OperationOnly, OperationWithSpecialActivity};
+    use Faction::{Directorio, Government, M26, Syndicate};
+    let with = |operation, activity| OperationWithSpecialActivity {
+        operation,
+        special_activity: Some(activity),
+    };
+    let to_government = ["pass", "directorio:pass"];
+    let to_syndicate = ["pass", "directorio:pass", "government:pass"];
+    let funded = ["transfer", "ask:3:1", "authorize:1"];
+    let routes: [(&[&str], &[&str], Faction, CardActionKind); 15] = [
+        (
+            &[],
+            &[
+                "terror",
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago",
+                "end-terror",
+            ],
+            M26,
+            with(Operation::Terror, SpecialActivity::Kidnap),
+        ),
+        (
+            &[],
+            &[
+                &["rally"],
+                &funded[..],
+                &[
+                    "infiltrate",
+                    "infiltrate:santiago:replace",
+                    "paid-rally:oriente:place:1",
+                    "paid-rally:finish",
+                ],
+            ]
+            .concat(),
+            M26,
+            with(Operation::Rally, SpecialActivity::Infiltrate),
+        ),
+        (
+            &[],
+            &[
+                &["march"],
+                &funded[..],
+                &[
+                    "march:origin:oriente",
+                    "march:destination:sierra-maestra",
+                    "march:group:1:0",
+                    "march:finish",
+                ],
+            ]
+            .concat(),
+            M26,
+            OperationOnly(Operation::March),
+        ),
+        (
+            &[],
+            &[
+                &["attack"],
+                &funded[..],
+                &[
+                    "attack:santiago",
+                    "attack:ambush",
+                    "attack:troop",
+                    "attack:police",
+                    "attack:finish",
+                ],
+            ]
+            .concat(),
+            M26,
+            with(Operation::Attack, SpecialActivity::Ambush),
+        ),
+        (
+            &[],
+            &[
+                "event:unshaded",
+                "rally:beneficiary:26july",
+                "rally:sierra-maestra:place:4",
+            ],
+            M26,
+            Event(Some(EventText::Unshaded)),
+        ),
+        (
+            &["pass"],
+            &[
+                "directorio:rally",
+                "subvert",
+                "subvert:camaguey-province",
+                "paid-rally:matanzas:place:1",
+                "paid-rally:finish",
+            ],
+            Directorio,
+            with(Operation::Rally, SpecialActivity::Subvert),
+        ),
+        (
+            &["pass"],
+            &[
+                "directorio:terror",
+                "directorio:terror:havana",
+                "directorio:terror:finish",
+            ],
+            Directorio,
+            OperationOnly(Operation::Terror),
+        ),
+        (
+            &["pass"],
+            &[
+                "directorio:march",
+                "march:origin:camaguey-province",
+                "march:destination:oriente",
+                "march:group:1:0",
+                "march:finish",
+            ],
+            Directorio,
+            OperationOnly(Operation::March),
+        ),
+        (
+            &["pass"],
+            &[
+                "directorio:attack",
+                "attack:havana",
+                "attack:ambush",
+                "attack:troop",
+                "attack:police",
+                "attack:finish",
+            ],
+            Directorio,
+            with(Operation::Attack, SpecialActivity::Ambush),
+        ),
+        (
+            &to_government,
+            &[
+                "government:train",
+                "train:select:camaguey-city",
+                "train:place:confirm",
+                "train:followup:civic-action",
+                "train:civic:space:camaguey-city",
+                "train:finish",
+            ],
+            Government,
+            OperationOnly(Operation::Train),
+        ),
+        (
+            &to_government,
+            &[
+                "government:garrison",
+                "garrison:origin:havana",
+                "garrison:destination:ec-oriente-sierra",
+                "garrison:quantity:troops:add",
+                "garrison:plan-move",
+                "garrison:commit-moves",
+                "garrison:finish",
+            ],
+            Government,
+            OperationOnly(Operation::Garrison),
+        ),
+        (
+            &to_government,
+            &[
+                "government:sweep",
+                "sweep:dest:add:sierra-maestra",
+                "sweep:move:sierra-maestra",
+                "sweep:origin:santiago",
+                "sweep:quantity:troops:add",
+                "sweep:quantity:troops:add",
+                "sweep:plan-move",
+                "sweep:commit",
+                "reprisal",
+                "reprisal:here:sierra-maestra",
+                "sweep:finish",
+            ],
+            Government,
+            with(Operation::Sweep, SpecialActivity::Reprisal),
+        ),
+        (
+            &to_government,
+            &[
+                "government:assault",
+                "transport",
+                "transport:origin:havana",
+                "transport:move:sierra-maestra:2",
+                "assault:sierra-maestra:26july",
+                "end-assault",
+            ],
+            Government,
+            with(Operation::Assault, SpecialActivity::Transport),
+        ),
+        (
+            &to_syndicate,
+            &[
+                "syndicate:construct",
+                "construct:havana:place",
+                "profit",
+                "profit:place:havana:government:police",
+                "profit:commit",
+                "end-construct",
+                "keep-cash",
+            ],
+            Syndicate,
+            with(Operation::Construct, SpecialActivity::Profit),
+        ),
+        (
+            &to_syndicate,
+            &[
+                "syndicate:rally",
+                "paid-rally:havana:place:1",
+                "paid-rally:finish",
+            ],
+            Syndicate,
+            OperationOnly(Operation::Rally),
+        ),
+    ];
+    for (before, during, faction, recorded) in routes {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("operation.json");
+        let mut session = Session::open(&path, None).unwrap();
+        for action in before {
+            act(&mut session, action);
+        }
+        for action in during {
+            assert!(
+                session
+                    .observe()
+                    .eligibility
+                    .card_actions
+                    .iter()
+                    .all(|done| done.faction != faction)
+            );
+            act(&mut session, action);
+            let (seen, position) = (session.observe(), serde_json::to_value(session.game()));
+            drop(session);
+            session = Session::open(&path, None).unwrap();
+            assert_eq!(session.observe(), seen, "{during:?} at {action}");
+            assert_eq!(
+                serde_json::to_value(session.game()).unwrap(),
+                position.unwrap()
+            );
+        }
+        let done = &session.observe().eligibility.card_actions;
+        assert!(
+            done.iter()
+                .any(|done| (done.faction, &done.kind) == (faction, &recorded)),
+            "{during:?}: {done:?}"
+        );
+    }
 }

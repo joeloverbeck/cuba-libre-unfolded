@@ -5,8 +5,11 @@
 use super::{card_17_seats::Seats, persistence::reseal, random_play::Match, session::act};
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
-    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, Start, State, UsAlliance,
-    save::Session, title,
+    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Start, State,
+    UsAlliance,
+    faction_seats::{Player, View},
+    save::Session,
+    title,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -970,4 +973,145 @@ fn infiltrate_asks_for_no_resources_where_cash_holds_march_back() {
     );
     assert!(infiltrate.remedies.is_empty());
     march.play(&["back-to-choice", "pass"]);
+}
+
+/// Las Villas holds one Active Guerrilla of each Insurgent faction, each with Cash.
+fn three_cash_owners() -> Start {
+    let mut start = Start::prepared(5);
+    start.resources[2] = 3;
+    let las_villas = &mut start.spaces[LAS_VILLAS];
+    let owners = [Faction::M26, Faction::Directorio, Faction::Syndicate];
+    las_villas.pieces = owners
+        .map(|owner| group(owner, Kind::Guerrilla, State::Active, 1))
+        .to_vec();
+    las_villas.cash = owners
+        .map(|faction| CashHolder {
+            faction,
+            kind: Kind::Guerrilla,
+            state: State::Active,
+            cash: 1,
+        })
+        .to_vec();
+    start
+}
+
+/// Every faction holding Cash that it could transfer is asked once when another finishes
+/// a paid Rally (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio does here, so 26July
+/// and Syndicate are asked in turn, and Directorio, which could transfer before it finished,
+/// is not.
+#[test]
+fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
+    let mut start = three_cash_owners();
+    start.eligible = [false, false, true, true];
+    let mut rally = played(
+        &start,
+        &[
+            "directorio:rally",
+            "paid-rally:las-villas:place:1",
+            "paid-rally:finish",
+            "paid-rally:decline-launder",
+        ],
+    );
+    for owner in [Faction::M26, Faction::Syndicate] {
+        let asked = rally.now();
+        assert_eq!(asked.owner, owner);
+        assert_eq!(asked.executing, Some(Faction::Directorio));
+        assert!(
+            asked
+                .choices
+                .iter()
+                .filter(|choice| choice.action().starts_with("cash-transfer:"))
+                .all(|choice| choice.explanation.contains("Directorio's Finish")),
+            "{:?}",
+            asked.choices
+        );
+        for seat in [Faction::M26, Faction::Government] {
+            let told = View::of(asked, rally.reports.all(), &[], seat, [Player::Agent; 4]);
+            let stand = serde_json::to_string(&told).unwrap();
+            assert!(stand.contains("Directorio has finished."), "{stand}");
+            assert!(!stand.contains("Syndicate has finished"), "{stand}");
+        }
+        rally.play(&["keep-cash"]);
+    }
+    let recorded = rally.now();
+    assert!(recorded.executing.is_none() && recorded.cash_ask.is_none());
+    assert!(
+        recorded
+            .eligibility
+            .card_actions
+            .iter()
+            .any(|action| action.faction == Faction::Directorio)
+    );
+}
+
+/// The note on why Syndicate's Operation after an Event takes its box is Syndicate's alone:
+/// Directorio's Rally after 26July's Event does not give it (#788).
+#[test]
+fn directorio_s_rally_after_the_event_does_not_give_syndicate_s_box_note() {
+    let mut start = three_cash_owners();
+    start.eligible = [false, true, true, false];
+    let mut rally = played(
+        &start,
+        &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:rally",
+            "subvert",
+            "subvert:camaguey-province",
+            "paid-rally:las-villas:place:1",
+            "paid-rally:finish",
+        ],
+    );
+    rally.play(&["keep-cash"]);
+    // Syndicate, the last asked, records Directorio's Operation with its answer.
+    let keep = offered(&rally, "keep-cash");
+    let preview = keep.preview.as_ref().unwrap();
+    assert_eq!(keep.owner, Faction::Syndicate);
+    assert_eq!(
+        preview.records,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert!(
+        keep.rule_notes
+            .iter()
+            .all(|note| !note.contains("Syndicate's Rally")),
+        "{:?}",
+        keep.rule_notes
+    );
+}
+
+/// The map's space reasons speak of the Operation in progress, not of one finished before it
+/// on the card (#788). Government assaults Havana, and Syndicate then has 26July Rally free
+/// from its two Bases (R 3.3.1, 5.5).
+#[test]
+fn a_free_rally_after_an_assault_gives_rally_s_reasons() {
+    let mut start = Start::prepared(5);
+    start.eligible = [true, false, false, true];
+    let oriente = start.spaces.iter_mut().find(|space| space.id == "oriente");
+    let pieces = &mut oriente.unwrap().pieces;
+    pieces.push(group(Faction::M26, Kind::Base, State::Ordinary, 1));
+    let rally = played(
+        &start,
+        &[
+            "government:assault",
+            "transport",
+            "transport:origin:havana",
+            "transport:move:sierra-maestra:2",
+            "assault:havana:syndicate",
+            "end-assault",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+        ],
+    );
+    let view = rally.now();
+    assert_eq!(view.executing, Some(Faction::M26));
+    for tag in &view.space_reasons {
+        let expected = match tag.space.as_str() {
+            "sierra-maestra" | "oriente" => "Free Rally · 0 Resources",
+            space if space.starts_with("ec-") => "EC · no Bases (R 1.4.2)",
+            _ => "No 26July Base here",
+        };
+        assert_eq!(tag.reason, expected, "{}", tag.space);
+    }
+    assert_eq!(view.space_reasons.len(), 13);
 }

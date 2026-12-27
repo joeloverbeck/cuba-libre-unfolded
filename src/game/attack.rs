@@ -113,7 +113,6 @@ impl AttackTarget {
 pub enum Attack {
     Selecting {
         faction: Faction,
-        removal_committed: bool,
     },
     Paid(AttackSite),
     Resolved {
@@ -147,20 +146,7 @@ impl Attack {
     }
 
     pub(super) fn open(faction: Faction) -> Self {
-        Self::Selecting {
-            faction,
-            removal_committed: false,
-        }
-    }
-
-    pub(super) fn committed(self) -> bool {
-        !matches!(
-            self,
-            Self::Selecting {
-                removal_committed: false,
-                ..
-            }
-        )
+        Self::Selecting { faction }
     }
 }
 
@@ -168,13 +154,6 @@ const RULE: &str = "R 3.3.3";
 const PROTECTED_CASINO: &str = "Government Troops and Police protect Havana's open Casino.";
 
 impl Game {
-    pub(super) fn attack_limited(&self) -> bool {
-        matches!(
-            self.sequence.operation_without_activity(Operation::Attack),
-            CardActionKind::LimitedOperation(_)
-        )
-    }
-
     pub(super) fn attack_back_choice(&self, attack: Attack) -> Choice {
         let mut back = self.offer(
             "back-to-choice",
@@ -221,7 +200,7 @@ impl Game {
             for site in self.attack_sites(faction) {
                 let reason = if !funded {
                     "Request 1 Resource during execution to pay for this space.".into()
-                } else if self.attack_limited() {
+                } else if self.operations.limited() {
                     format!(
                         "Pay 1 Resource. Choose {} as the one space for Limited Attack, with no Special Activity (R 2.3.5).",
                         site.name()
@@ -246,7 +225,7 @@ impl Game {
                 }
                 choices.push(pay);
             }
-            if !attack.committed() {
+            if !self.operations.committed() {
                 choices.push(self.attack_back_choice(attack));
             }
             return choices;
@@ -281,7 +260,7 @@ impl Game {
                     outcome.push_str(PROTECTED_CASINO);
                 }
                 choices.push(self.offer("attack:roll", "Roll for Attack", true, RULE, outcome));
-                if !self.attack_limited()
+                if !self.operations.limited()
                     && space.pieces.iter().any(|g| {
                         g.piece() == (faction, Kind::Guerrilla, State::Underground) && g.count > 0
                     })
@@ -365,7 +344,7 @@ impl Game {
     }
 
     pub(super) fn apply_attack(&mut self, action: &str, revision: u64) -> Result<(), String> {
-        let attack = self.attack.ok_or("Attack is not open.")?;
+        let attack = *self.operations.attack().ok_or("Attack is not open.")?;
         let faction = attack.faction();
         match (attack, action) {
             (Attack::Selecting { .. }, target) => {
@@ -373,9 +352,9 @@ impl Game {
                     .attack_sites(faction)
                     .find(|site| target.strip_prefix("attack:") == Some(site.id()))
                     .ok_or("Unknown Attack space.")?;
-                self.resources[faction.index()] -= 1;
+                self.operations.pay(1, &mut self.resources);
                 self.effect |= faction == Faction::M26;
-                self.attack = Some(Attack::Paid(site));
+                self.operations.set_steps(Steps::Attack(Attack::Paid(site)));
             }
             (Attack::Paid(site), "attack:roll" | "attack:ambush") => {
                 let face = if action == "attack:roll" {
@@ -415,13 +394,13 @@ impl Game {
                 } else {
                     0
                 };
-                self.attack = Some(Attack::Resolved {
+                self.operations.set_steps(Steps::Attack(Attack::Resolved {
                     site,
                     face,
                     strength,
                     revision,
                     remaining,
-                });
+                }));
                 if remaining == 0 {
                     self.place_attack_goods(site, face)?;
                 }
@@ -438,20 +417,10 @@ impl Game {
                 if remaining > 0 {
                     self.place_attack_goods(site, face)?;
                 }
-                let kind = if face.is_none() {
-                    CardActionKind::OperationWithSpecialActivity {
-                        operation: Operation::Attack,
-                        special_activity: Some(SpecialActivity::Ambush),
-                    }
-                } else {
-                    self.sequence.operation_without_activity(Operation::Attack)
-                };
-                self.sequence.record(faction, kind);
-                self.attack = None;
+                self.finish_operation();
                 if faction == Faction::M26 {
                     self.m26_action_ended = true;
                 }
-                self.transfer = None;
             }
             (
                 Attack::Resolved {
@@ -469,7 +438,7 @@ impl Game {
                     .ok_or("Unknown Attack target.")?;
                 let group = removal_group(target.kind, target.state);
                 self.return_own_pieces(target.faction, &format!("{}:{group}:1", site.id()))?;
-                if let Some(Attack::Resolved { remaining, .. }) = &mut self.attack {
+                if let Some(Attack::Resolved { remaining, .. }) = self.operations.attack_mut() {
                     *remaining -= 1;
                     if *remaining == 0 {
                         self.place_attack_goods(site, face)?;

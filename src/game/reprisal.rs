@@ -259,12 +259,8 @@ impl ReprisalOutcome {
 }
 
 impl Game {
-    pub(super) fn reprisal_used(&self) -> bool {
-        matches!(self.reprisal, Some(Reprisal::Used(_)))
-    }
-
     pub(super) fn reprisal_outcome(&self) -> Option<&ReprisalOutcome> {
-        match &self.reprisal {
+        match self.operations.reprisal() {
             Some(Reprisal::Used(outcome)) => Some(outcome),
             _ => None,
         }
@@ -282,7 +278,7 @@ impl Game {
     }
 
     pub(super) fn reprisal_view(&self) -> Option<ReprisalView> {
-        self.reprisal.as_ref().map(|state| match state {
+        self.operations.reprisal().map(|state| match state {
             Reprisal::SelectingSpace => ReprisalView {
                 phase: ReprisalPhaseView::SelectingSpace,
                 space: None,
@@ -303,7 +299,7 @@ impl Game {
 
     pub(crate) fn selecting_reprisal(&self) -> bool {
         matches!(
-            self.reprisal,
+            self.operations.reprisal(),
             Some(Reprisal::SelectingSpace | Reprisal::Relocating { .. })
         )
     }
@@ -311,12 +307,12 @@ impl Game {
     /// Why Reprisal cannot be opened in the open Government Operation, before payment is
     /// considered: Train, a Limited Operation, or no Government-Controlled space.
     fn reprisal_refusal(&self) -> Option<(&'static str, String)> {
-        if self.train.is_some() {
+        if self.operations.train().is_some() {
             Some((
                 TRAIN_RULE,
                 "Reprisal does not accompany Train (R 4.2.3).".into(),
             ))
-        } else if self.government_operation_limited() {
+        } else if self.operations.limited() {
             Some((
                 LIMITED_RULE,
                 "A Limited Operation takes no Special Activity.".into(),
@@ -334,12 +330,11 @@ impl Game {
     /// Whether Government, still free to leave an uncommitted Train, could take Back and
     /// open an Operation in which Reprisal is offered, as `air_strike_after_back` asks.
     fn reprisal_after_back(&self) -> bool {
-        if self.train.is_none() || !self.train_may_go_back() {
+        if self.operations.train().is_none() || !self.operation_may_go_back() {
             return false;
         }
         let mut left = self.clone();
-        left.train = None;
-        left.transfer = None;
+        left.leave_operation();
         OPERATIONS.into_iter().any(|operation| {
             let mut opened = left.clone();
             opened.apply(operation).is_ok()
@@ -394,7 +389,7 @@ impl Game {
 
     /// The one-line map reason for `space` while Reprisal is open.
     pub(super) fn reprisal_reason(&self, space: &Space) -> String {
-        match &self.reprisal {
+        match self.operations.reprisal() {
             Some(Reprisal::Relocating { space: chosen }) => {
                 if space.id == *chosen {
                     "Reprisal space".into()
@@ -424,7 +419,7 @@ impl Game {
 
     pub(super) fn reprisal_choices(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
-        if let Some(Reprisal::SelectingSpace) = &self.reprisal {
+        if let Some(Reprisal::SelectingSpace) = self.operations.reprisal() {
             for space in self.spaces.iter().filter(|s| qualifies(s)) {
                 let (prefix, what) = if guerrilla_kinds(space).is_empty() {
                     (
@@ -455,7 +450,7 @@ impl Game {
                 );
             }
         }
-        if let Some(Reprisal::Relocating { space }) = &self.reprisal {
+        if let Some(Reprisal::Relocating { space }) = self.operations.reprisal() {
             let origin = self.space_named(space);
             for destination in self
                 .spaces
@@ -624,13 +619,14 @@ impl Game {
                 Some(self.relocate(index, to, faction, state, cash)?)
             }
         };
-        self.reprisal = Some(Reprisal::Used(ReprisalOutcome {
-            space: space_id.to_owned(),
-            marker,
-            support_before,
-            support_after,
-            relocated,
-        }));
+        self.operations
+            .set_activity(Activity::Reprisal(Reprisal::Used(ReprisalOutcome {
+                space: space_id.to_owned(),
+                marker,
+                support_before,
+                support_after,
+                relocated,
+            })));
         self.after_government_activity_commit(false);
         Ok(())
     }
@@ -686,7 +682,8 @@ impl Game {
                 resources(self.coin_cost())
             ));
         }
-        self.reprisal = Some(Reprisal::SelectingSpace);
+        self.operations
+            .set_activity(Activity::Reprisal(Reprisal::SelectingSpace));
         Ok(())
     }
 
@@ -695,12 +692,12 @@ impl Game {
             return Err("Reprisal is not open.".into());
         }
         if let Some(space_id) = action.strip_prefix(HERE_PREFIX) {
-            if self.reprisal != Some(Reprisal::SelectingSpace) {
+            if self.operations.reprisal() != Some(&Reprisal::SelectingSpace) {
                 return Err("Reprisal's space is already chosen.".into());
             }
             return self.commit_reprisal(space_id, None);
         }
-        let Some(Reprisal::Relocating { space }) = self.reprisal.clone() else {
+        let Some(Reprisal::Relocating { space }) = self.operations.reprisal().cloned() else {
             return Err("Choose Reprisal's space first.".into());
         };
         let mut parts = action
@@ -740,7 +737,7 @@ impl Game {
 
     /// Chooses the space holding Guerrillas in which Reprisal occurs; its relocation follows.
     pub(super) fn apply_reprisal_space(&mut self, action: &str) -> Result<(), String> {
-        if self.reprisal != Some(Reprisal::SelectingSpace) {
+        if self.operations.reprisal() != Some(&Reprisal::SelectingSpace) {
             return Err("Not choosing Reprisal's space.".into());
         }
         let id = action
@@ -760,15 +757,22 @@ impl Game {
         if guerrilla_kinds(space).is_empty() {
             return Err(format!("No Guerrilla is in {} to relocate.", space.name));
         }
-        self.reprisal = Some(Reprisal::Relocating { space: id.into() });
+        self.operations
+            .set_activity(Activity::Reprisal(Reprisal::Relocating {
+                space: id.into(),
+            }));
         Ok(())
     }
 
     pub(super) fn apply_reprisal_change_space(&mut self) -> Result<(), String> {
-        if !matches!(self.reprisal, Some(Reprisal::Relocating { .. })) {
+        if !matches!(
+            self.operations.reprisal(),
+            Some(Reprisal::Relocating { .. })
+        ) {
             return Err("Not choosing a Reprisal relocation.".into());
         }
-        self.reprisal = Some(Reprisal::SelectingSpace);
+        self.operations
+            .set_activity(Activity::Reprisal(Reprisal::SelectingSpace));
         Ok(())
     }
 
@@ -776,7 +780,7 @@ impl Game {
         if !self.selecting_reprisal() {
             return Err("Reprisal is not open.".into());
         }
-        self.reprisal = None;
+        self.operations.clear_activity();
         Ok(())
     }
 }
@@ -850,8 +854,8 @@ mod tests {
         assert_eq!((city.terror, city.support), (1, 1));
         assert_eq!(game.marker_supply().available, markers_left - 1);
         assert_eq!(
-            game.reprisal,
-            Some(Reprisal::Used(ReprisalOutcome {
+            game.operations.reprisal(),
+            Some(&Reprisal::Used(ReprisalOutcome {
                 space: "camaguey-city".into(),
                 marker: true,
                 support_before: 1,
@@ -962,8 +966,8 @@ mod tests {
         );
         assert_eq!(space(&game, "sierra-maestra").terror, 0);
         assert_eq!(
-            game.reprisal,
-            Some(Reprisal::Used(ReprisalOutcome {
+            game.operations.reprisal(),
+            Some(&Reprisal::Used(ReprisalOutcome {
                 space: "santiago".into(),
                 marker: true,
                 support_before: 0,
@@ -989,7 +993,7 @@ mod tests {
     fn reprisal_where_sweep_took_control_refreshes_its_activation_and_is_recorded() {
         let mut game = sweep_camaguey_province();
         assert!(matches!(
-            game.sweep.as_ref().unwrap().phase,
+            game.operations.sweep().unwrap().phase,
             sweep::SweepPhase::Activating { .. }
         ));
         game.apply(OPEN).unwrap();
@@ -1041,7 +1045,10 @@ mod tests {
             space(&game, "las-villas").control(),
             Some(Faction::Directorio)
         );
-        assert_eq!(game.sweep.as_ref().unwrap().phase, sweep::SweepPhase::Done);
+        assert_eq!(
+            game.operations.sweep().unwrap().phase,
+            sweep::SweepPhase::Done
+        );
         assert!(offer(&game).is_none(), "one Special Activity per Operation");
         game.apply("sweep:finish").unwrap();
         assert_eq!(
@@ -1051,7 +1058,7 @@ mod tests {
                 special_activity: Some(SpecialActivity::Reprisal),
             })
         );
-        assert!(game.reprisal.is_none());
+        assert!(game.operations.reprisal().is_none());
     }
 
     /// 1st Eligible after two Passes, Government Sweeps Camagüey Province with Las Villas'
@@ -1217,7 +1224,7 @@ mod tests {
 
         game.apply(OPEN).unwrap();
         game.apply(&format!("{HERE_PREFIX}las-villas")).unwrap();
-        assert!(game.sweep.as_ref().unwrap().side_effect_committed);
+        assert!(game.operations.current().unwrap().side_effect());
         assert!(
             !game
                 .choices()

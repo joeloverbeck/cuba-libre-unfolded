@@ -63,15 +63,17 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 #[serde(deny_unknown_fields)]
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
-    /// Whether a side decision has committed an effect: managing Syndicate's own
-    /// pieces, Profit, Muscle or Bribe. A Resource transfer commits no Construct (R 1.5.1; owner's
-    /// decisions of 2026-12-10, #530, #531).
-    pub(super) side_effect_committed: bool,
     /// The Special Activity this Construct may take, or `None` for a Construct without
     /// one (R 2.3.4–5, 4.1).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) activity: Option<SyndicateActivity>,
-    launder_pending: bool,
+    pub(super) launder_pending: bool,
+}
+
+impl Construct {
+    pub(super) fn committed(&self) -> bool {
+        !self.paid.is_empty()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,53 +177,18 @@ fn payment(action: &str) -> Option<(&str, ConstructPlan)> {
 }
 
 impl Game {
-    /// Syndicate's Construct is open on card 17, 18, 20 or 22 until Syndicate's action
-    /// is recorded. Card 18's Construct state stays through card 19, where it is closed.
-    /// Card 17's never reaches card 18: Syndicate acts last there, and no supported
-    /// advance follows its Construct (#525).
+    /// Syndicate's Construct is open until Syndicate's action is recorded.
     pub(super) fn construct_is_open(&self) -> bool {
-        self.construct.is_some()
-            && matches!(self.current_card, 17 | 18 | 20 | 22)
-            && !self.sequence.acted(Faction::Syndicate)
-    }
-
-    /// Records Syndicate's finished Construct in its Sequence of Play box, naming
-    /// the Special Activity that accompanied the Operation (R 2.3.4, 4.1).
-    pub(super) fn record_construct(&mut self) {
-        let kind = match self.construct_box() {
-            SequenceBox::OperationWithSpecialActivity => {
-                CardActionKind::OperationWithSpecialActivity {
-                    operation: Operation::Construct,
-                    special_activity: self.syndicate_activity_committed(),
-                }
-            }
-            SequenceBox::OperationOnly => CardActionKind::OperationOnly(Operation::Construct),
-            _ => CardActionKind::LimitedOperation(Operation::Construct),
-        };
-        self.sequence.record(Faction::Syndicate, kind);
+        self.operations.construct().is_some()
     }
 
     pub(super) fn construct_paid(&self) -> &[ConstructResolution] {
-        self.construct.as_ref().map_or(&[], |op| op.paid.as_slice())
-    }
-
-    pub(super) fn mark_construct_side_effect(&mut self) {
-        if let Some(construct) = &mut self.construct {
-            construct.side_effect_committed = true;
-        }
-    }
-
-    pub(super) fn construct_committed(&self) -> bool {
-        self.construct
-            .as_ref()
-            .is_some_and(|op| !op.paid.is_empty() || op.side_effect_committed)
-    }
-
-    /// Whether Syndicate may leave its open Construct for the action choice: before
-    /// the first committed effect (local policy, #215 for Limited Construct, extended to
-    /// ordinary Construct by #563).
-    pub(super) fn construct_may_go_back(&self) -> bool {
-        self.construct_is_open() && !self.construct_committed()
+        self.operations
+            .latest(|steps| match steps {
+                Steps::Construct(construct) => Some(construct.paid.as_slice()),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     /// Whether the open Construct still owes a paid space: a Limited Construct its one
@@ -233,19 +200,11 @@ impl Game {
 
     /// The local policy an open Construct's Back and piece-management wait cite.
     pub(super) fn construct_policy(&self) -> &'static str {
-        if self.construct_box() == SequenceBox::LimitedOperation {
+        if self.operations.limited() {
             self.limited_policy()
         } else {
             ORDINARY_POLICY
         }
-    }
-
-    /// Whether an Operation effect has committed the unpaid Limited Construct: its
-    /// one space is then owed, so Syndicate's outgoing transfers keep 5 Resources
-    /// for it. Before that, a transfer commits nothing and may take Syndicate below
-    /// the cost: it may still go back (R 1.5.1, 2.3.5; #530).
-    pub(super) fn construct_owes_committed_payment(&self) -> bool {
-        self.construct_payment_owed() && self.construct_committed()
     }
 
     pub(super) fn can_afford_construct_payment(&self, balance: u8) -> bool {
@@ -366,6 +325,7 @@ impl Game {
     /// Eligible Operation with a Special Activity on card 17 (#525, #558, #559).
     pub(super) fn syndicate_box_note(&self, preview: &Preview) -> Option<String> {
         let noted = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+            && self.executing() == Some(SYNDICATE)
             && self.syndicate_follows_event();
         let note = match self.current_card {
             17 if self.construct_is_open() => CARD_17_CONSTRUCT_BOX,
@@ -384,7 +344,9 @@ impl Game {
 
     /// Whether R 2.3.6 Launder is currently pending after closing Construct's payment step.
     pub(super) fn construct_launder_pending(&self) -> bool {
-        self.construct_is_open() && self.construct.as_ref().is_some_and(|op| op.launder_pending)
+        self.operations
+            .construct()
+            .is_some_and(|construct| construct.launder_pending)
     }
 
     /// Pieces holding Cash on the map, in map and holder order, naming the first holder
@@ -476,7 +438,7 @@ impl Game {
 
     fn construct_space_requirement(&self, space: &Space) -> Result<(), ConstructSpaceRefusal> {
         let paid = self.construct_paid();
-        if !paid.is_empty() && self.construct_box() == SequenceBox::LimitedOperation {
+        if !paid.is_empty() && self.operations.limited() {
             return Err(ConstructSpaceRefusal {
                 explanation: "Limited Construct pays in just one space. Finish Construct to record the Operation (R 2.3.5).",
                 tag: "One space paid · Finish Construct",
@@ -539,7 +501,7 @@ impl Game {
             }
             return None;
         }
-        if action == BACK && self.construct_committed() {
+        if action == BACK && self.operations.committed() {
             return Some(if self.construct_payment_owed() {
                 format!(
                     "A Construct effect has committed. Finish Construct after paying for a space ({}).",
@@ -648,7 +610,7 @@ impl Game {
             }
         }
         let paid = self.construct_paid();
-        let limited = self.construct_box() == SequenceBox::LimitedOperation;
+        let limited = self.operations.limited();
         let next = self.current_card + 1;
         let record = self.construct_box().record_words();
         let launder_opportunity = self.construct_launder_opportunity();
@@ -746,7 +708,7 @@ impl Game {
         ));
         choices.push(self.syndicate_manage_choice());
         choices.extend(self.voluntary_cash_transfer_choice());
-        if self.construct_may_go_back() {
+        if self.operation_may_go_back() {
             choices.push(self.construct_back_choice());
         }
         choices
@@ -759,13 +721,13 @@ impl Game {
             ""
         };
         let policy = self.construct_policy();
-        let rule = if self.construct_box() == SequenceBox::LimitedOperation {
+        let rule = if self.operations.limited() {
             LIMITED_BACK_RULE
         } else {
             ORDINARY_BACK_RULE
         };
         let mut left = self.clone();
-        left.leave_construct();
+        left.leave_operation();
         let options = Self::back_options(&left, SYNDICATE);
         let mut choice = self.offer(
             BACK,
@@ -776,13 +738,6 @@ impl Game {
         );
         choice.owner = SYNDICATE;
         choice
-    }
-
-    /// Back: the Construct and any pending request are withdrawn. Resources already
-    /// transferred stay where they moved (R 1.5.1; #530).
-    fn leave_construct(&mut self) {
-        self.construct = None;
-        self.transfer = None;
     }
 
     pub(super) fn is_construct_action(action: &str) -> bool {
@@ -825,8 +780,8 @@ impl Game {
         match action {
             DECLINE_LAUNDER => {
                 let construct = self
-                    .construct
-                    .as_mut()
+                    .operations
+                    .construct_mut()
                     .filter(|op| op.launder_pending)
                     .ok_or("Construct Launder is not pending.")?;
                 construct.launder_pending = false;
@@ -840,15 +795,14 @@ impl Game {
             }
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
             CONSTRUCT_PLAIN | LIMITED | CONSTRUCT_PROFIT => {
-                self.construct = Some(Construct {
+                self.begin_operation(Steps::Construct(Construct {
                     paid: vec![],
-                    side_effect_committed: false,
                     // Card 17 offers its Special Activities inside its one Construct (#558).
                     activity: (action == CONSTRUCT_PROFIT
                         || action == CONSTRUCT_PLAIN && self.current_card == 17)
                         .then_some(SyndicateActivity::Unused),
                     launder_pending: false,
-                });
+                }));
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             _ if Self::is_muscle_action(action) => self.apply_muscle(action)?,
@@ -858,7 +812,7 @@ impl Game {
                     faction: Faction::Syndicate,
                 });
             }
-            BACK => self.leave_construct(),
+            BACK => self.leave_operation(),
             FINISH => {
                 if let Some(activity) = self.activity_owing_space() {
                     return Err(format!(
@@ -868,8 +822,8 @@ impl Game {
                     ));
                 }
                 if self.construct_launder_opportunity() {
-                    self.construct
-                        .as_mut()
+                    self.operations
+                        .construct_mut()
                         .expect("Construct is open")
                         .launder_pending = true;
                 } else {
@@ -919,9 +873,9 @@ impl Game {
                         }
                     }
                 }
-                self.resources[SYNDICATE.index()] -= CONSTRUCT_COST;
-                self.construct
-                    .as_mut()
+                self.operations.pay(CONSTRUCT_COST, &mut self.resources);
+                self.operations
+                    .construct_mut()
                     .unwrap()
                     .paid
                     .push(ConstructResolution {

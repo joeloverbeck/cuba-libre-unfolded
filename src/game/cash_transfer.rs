@@ -1,9 +1,9 @@
 //! Cash transfers on *Alberto Bayo* (card 17, #560). A Cash owner moves its Cash to another
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
-//! decision from Profit's commit until Syndicate finishes (local policy, “Voluntary Cash
-//! transfers”). Cards 20 to 22 list one inspection-only row instead
-//! (`Game::voluntary_cash_transfer_choice`).
+//! decision until the card settles, and each other owner is asked once when a faction
+//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”). Cards 20 to
+//! 22 list one inspection-only row instead (`Game::voluntary_cash_transfer_choice`).
 //!
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
 //! names a receiving piece. The receiver's ordinal among its group's holders is counted
@@ -20,10 +20,10 @@ const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash
 const CLOSED: &str = "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2).";
 const ASSASSINATE_ASKS: &str =
     "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
-/// Keeps the Cash when Syndicate's Finish asks its owner.
+/// Keeps the Cash when a Finish asks its owner.
 pub(crate) const KEEP: &str = "keep-cash";
 
-/// The question Syndicate's Finish puts to each other faction that could transfer Cash,
+/// The question a Finish puts to each other faction that could transfer Cash,
 /// before card 17 settles (R 4.5.2; local policy, “Voluntary Cash transfers”): the factions
 /// asked so far, the last of them deciding now.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +32,14 @@ pub(super) struct CashAsk {
     asked: Vec<Faction>,
 }
 
-/// What Syndicate's Finish asks of a Cash owner.
+/// "Syndicate has finished": the faction whose Finish opened the question still executes until
+/// the last answer.
+pub(crate) fn has_finished(executing: Option<Faction>) -> String {
+    let name = executing.map_or("The executing faction", Faction::name);
+    format!("{name} has finished")
+}
+
+/// What a Finish asks of a Cash owner.
 pub(crate) fn asks(owner: Faction) -> String {
     format!("{} transfers its Cash or keeps it", owner.name())
 }
@@ -179,13 +186,13 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
     };
     let next = after.cash_ask.map(|asked| {
         let opened = if before.cash_ask.is_none() {
-            "Syndicate has finished. "
+            format!("{}. ", has_finished(after.executing))
         } else {
-            ""
+            String::new()
         };
         format!("{opened}{}.", asks(asked))
     });
-    let settled = (before.cash_ask.is_some() && after.cash_ask.is_none())
+    let settled = (before.cash_ask.is_some() && after.eligibility.next_card.is_some())
         .then(|| "Eligibility for card 18 recorded.".to_owned());
     let said: Vec<String> = [moved.or_else(kept), next, settled]
         .into_iter()
@@ -216,10 +223,14 @@ impl Game {
             return vec![];
         }
         let mut choices = vec![];
-        let effect = if self.cash_ask.is_some() {
-            "It costs nothing, moves no piece and answers the question that Syndicate's Finish asks (local policy)."
-        } else {
-            "It costs nothing, moves no piece and leaves the open decision as it is."
+        let effect = match self.executing().filter(|_| self.cash_ask.is_some()) {
+            Some(finished) => format!(
+                "It costs nothing, moves no piece and answers the question that {}'s Finish asks (local policy).",
+                finished.name()
+            ),
+            None => {
+                "It costs nothing, moves no piece and leaves the open decision as it is.".into()
+            }
         };
         for space in &self.spaces {
             for held in held(space) {
@@ -265,7 +276,7 @@ impl Game {
                         true,
                         Said::words(format!("{}.", transfer.sentence(&space.name)))
                             .cites()
-                            .then(effect),
+                            .then(effect.clone()),
                     );
                 }
             }
@@ -273,7 +284,7 @@ impl Game {
         choices
     }
 
-    /// The faction Syndicate's Finish asks now whether to transfer its Cash or keep it.
+    /// The faction a Finish asks now whether to transfer its Cash or keep it.
     pub(crate) fn cash_asked(&self) -> Option<Faction> {
         self.cash_ask.as_ref()?.asked.last().copied()
     }
@@ -295,7 +306,7 @@ impl Game {
         choices
     }
 
-    /// The next faction to ask at Syndicate's Finish: another faction that could transfer
+    /// The next faction to ask at a Finish: another faction that could transfer
     /// Cash and has not been asked.
     fn next_cash_owner(&self) -> Option<Faction> {
         let asked = self.cash_ask.as_ref().map_or(&[][..], |ask| &ask.asked);
@@ -359,9 +370,9 @@ impl Game {
         commits(action).then(|| self.syndicate_box_note(preview).into_iter().collect())
     }
 
-    /// Ends Syndicate's finished Operation: asks the next other faction that could
-    /// transfer Cash and has not been asked, or records the Operation, which settles the
-    /// card. No other Operation ends with Cash on card 17, and other cards ask nobody.
+    /// Ends the finished paid Rally or Construct: asks the next other faction that could
+    /// transfer Cash and has not been asked, or records the Operation. Only card 17 asks, and
+    /// the other Operations' Finish asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();
         let ask = self.cash_ask.take();
@@ -369,12 +380,8 @@ impl Game {
             let mut ask = ask.unwrap_or_default();
             ask.asked.push(owner);
             self.cash_ask = Some(ask);
-        } else if let Some(rally) = self.paid_rally.as_mut().filter(|rally| !rally.finished) {
-            rally.finished = true;
-            let faction = rally.faction;
-            self.record_paid_rally(faction);
         } else {
-            self.record_construct();
+            self.finish_operation();
         }
     }
 
@@ -395,7 +402,8 @@ impl Game {
         }
         self.cash_asked().map(|asked| {
             format!(
-                "Syndicate has finished. First, {} (local policy; R 4.5.2).",
+                "{}. First, {} (local policy; R 4.5.2).",
+                has_finished(self.executing()),
                 asks(asked)
             )
         })

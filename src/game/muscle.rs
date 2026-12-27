@@ -654,7 +654,7 @@ impl Game {
                     return Err(refusal);
                 }
                 self.relocate_cubes(&relocation)?;
-                self.mark_activity_side_effect();
+                self.operations.mark_side_effect();
                 SyndicateActivity::Muscle(MuscleState::Committed(relocation))
             }
             (_, None) if let Some(id) = action.strip_prefix(TO) => {

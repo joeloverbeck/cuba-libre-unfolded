@@ -763,7 +763,7 @@ fn twelve_record(view: &Observation) -> Option<String> {
 
 /// The paid Rally the panel presents: any but 26July's finished Rally on card 17, whose
 /// handoff the card's Sequence of Play presents as after an ended Terror (#522).
-pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRally> {
+pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRallyView> {
     view.paid_rally
         .as_ref()
         .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
@@ -2305,7 +2305,10 @@ fn profit_sides(view: &Observation) -> String {
 /// What a paid Rally has done, in the order paid: each space, then its Cash moves. In
 /// Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
 /// Construct lists it.
-pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRally) -> Vec<(String, String)> {
+pub(super) fn rally_done(
+    view: &Observation,
+    rally: &crate::PaidRallyView,
+) -> Vec<(String, String)> {
     let mut items = vec![];
     for step in &rally.resolutions {
         let space = view
@@ -2554,7 +2557,8 @@ fn giver_decides(giver: Faction) -> String {
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
 pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
-    // Whom Finish asks about Cash follows Syndicate's Operation, not another faction's turn.
+    // Whom Finish asks about Cash follows the Operation just finished, not another faction's
+    // turn.
     if view.cash_ask.is_some() {
         return None;
     }
@@ -2654,7 +2658,8 @@ pub(super) fn panel_subtitle(
 ) -> String {
     if let Some(asked) = view.cash_ask {
         return format!(
-            "Syndicate has finished its Operation.\n{}.",
+            "{} its Operation.\n{}.",
+            crate::game::cash_transfer::has_finished(view.executing),
             crate::game::cash_transfer::asks(asked)
         );
     }
@@ -4552,7 +4557,7 @@ pub(super) fn keys(
     // does a presented Kidnap die: Space or Enter skips it, then continues (#74).
     let game = play.game();
     if super::transfer::shown(game.transfer.as_ref(), game.owner(), &ui)
-        || super::die::presented(game.revision, game.kidnap.as_ref(), game.attack, &roll).is_some()
+        || super::die::presented(game.revision, game.kidnap(), game.attack(), &roll).is_some()
     {
         return;
     }
@@ -4762,15 +4767,13 @@ fn kept(
         ActionChoice::Open => ("option:", false),
         ActionChoice::Pass => ("option:", false),
         ActionChoice::Terror if game.m26_action_ended => ("option:", false),
-        _ if game.event.as_ref().is_some_and(EventProgress::pending) => ("option:", false),
+        _ if game.event_pending() => ("option:", false),
         ActionChoice::Terror if ui.choice.ribbon => {
             return Some(("step:", Some((ui.choice.tab().to_owned(), true))));
         }
         ActionChoice::Terror => ("step:", true),
     };
-    if (ribbon
-        || game.current_card() >= 18
-        || game.event.as_ref().is_some_and(EventProgress::pending))
+    if (ribbon || game.current_card() >= 18 || game.event_pending())
         && (popover || super::transfer::shown(game.transfer.as_ref(), game.owner(), ui))
     {
         return None;

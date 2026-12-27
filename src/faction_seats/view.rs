@@ -104,7 +104,7 @@ pub struct State {
     )]
     pub manifesto: Option<Manifesto>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub paid_rally: Option<crate::PaidRally>,
+    pub paid_rally: Option<crate::PaidRallyView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub train: Option<crate::TrainView>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,7 +138,7 @@ pub struct State {
     pub removal: Option<Removal>,
     pub transfer: Option<Transfer>,
     pub transfer_terms: Vec<TransferTerms>,
-    /// The Cash owner Syndicate's Finish on card 17 asks now (R 4.5.2; local policy).
+    /// The Cash owner a Finish on card 17 asks now (R 4.5.2; local policy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
@@ -391,11 +391,14 @@ impl Decision {
                     .to_owned()
             }
             Stands::Open if yours && seen.cash_ask.is_some() => {
-                "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2)."
-                    .to_owned()
+                format!(
+                    "{}. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2).",
+                    crate::game::cash_transfer::has_finished(seen.executing)
+                )
             }
             Stands::Open if let Some(asked) = seen.cash_ask => format!(
-                "Syndicate has finished. {} before card 17 settles (local policy; R 4.5.2).",
+                "{}. {} before card 17 settles (local policy; R 4.5.2).",
+                crate::game::cash_transfer::has_finished(seen.executing),
                 crate::game::cash_transfer::asks(asked)
             ),
             Stands::Open if yours && construct_launder_pending => {

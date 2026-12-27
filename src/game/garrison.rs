@@ -130,12 +130,11 @@ pub(super) struct Garrison {
     pub(super) activations: Vec<GarrisonActivation>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) assault_outcome: Option<GarrisonAssaultOutcome>,
-    pub(super) side_effect_committed: bool,
 }
 
 impl Garrison {
     pub(super) fn committed(&self) -> bool {
-        self.paid.is_some() || self.side_effect_committed
+        self.paid.is_some()
     }
 
     pub(super) fn view(&self) -> GarrisonView {
@@ -320,43 +319,27 @@ pub(super) fn target_plan_label(verb: &str, allocation: &[(Faction, u8)]) -> Str
 
 impl Game {
     pub(super) fn garrison_open(&self) -> bool {
-        self.garrison.is_some()
+        self.operations.garrison().is_some()
     }
 
     pub(super) fn garrison_view(&self) -> Option<GarrisonView> {
-        self.garrison.as_ref().map(Garrison::view)
-    }
-
-    pub(super) fn garrison_limited(&self) -> bool {
-        self.garrison_open()
-            && matches!(
-                self.sequence
-                    .operation_without_activity(Operation::Garrison),
-                CardActionKind::LimitedOperation(_)
-            )
-    }
-
-    pub(super) fn garrison_committed(&self) -> bool {
-        self.garrison.as_ref().is_some_and(Garrison::committed)
-    }
-
-    pub(super) fn garrison_may_go_back(&self) -> bool {
-        self.garrison.as_ref().is_some_and(|op| !op.committed())
+        self.operations.garrison().map(Garrison::view)
     }
 
     pub(super) fn garrison_payment_owed(&self) -> bool {
-        self.garrison.as_ref().is_some_and(|op| op.paid.is_none())
+        self.operations
+            .garrison()
+            .is_some_and(|op| op.paid.is_none())
     }
 
     pub(super) fn update_garrison_after_removal(&mut self) {
-        let Some(mut garrison) = self.garrison.take() else {
+        let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
         if garrison.paid.is_none() {
-            // Prepayment voluntary removal commits Garrison and clears any uncommitted plan.
+            // Prepayment voluntary removal clears any uncommitted plan.
             garrison.moves.clear();
             garrison.phase = GarrisonPhase::PlanningOrigin;
-            garrison.side_effect_committed = true;
         } else if let GarrisonPhase::Activating {
             ref mut pending_ecs,
         } = garrison.phase
@@ -370,21 +353,20 @@ impl Game {
                 garrison.phase = GarrisonPhase::OptionalAssault;
             }
         }
-        self.garrison = Some(garrison);
+        self.operations.set_steps(Steps::Garrison(garrison));
     }
 
     pub(super) fn update_garrison_after_activity(&mut self, moved_troops: bool) {
-        let Some(mut garrison) = self.garrison.take() else {
+        let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
         if garrison.paid.is_none() {
-            // An early Special Activity commits Garrison. Transport also clears the
-            // uncommitted move plans its Troop move made stale; Air Strike moves no cube.
+            // Transport clears the uncommitted move plans its Troop move made stale; Air
+            // Strike moves no cube.
             if moved_troops {
                 garrison.moves.clear();
                 garrison.phase = GarrisonPhase::PlanningOrigin;
             }
-            garrison.side_effect_committed = true;
         } else if let GarrisonPhase::Activating {
             ref mut pending_ecs,
         } = garrison.phase
@@ -408,28 +390,15 @@ impl Game {
                 garrison.phase = GarrisonPhase::OptionalAssault;
             }
         }
-        self.garrison = Some(garrison);
+        self.operations.set_steps(Steps::Garrison(garrison));
     }
 
     fn garrison_policy(&self) -> &'static str {
-        if self.garrison_limited() {
+        if self.operations.limited() {
             LIMITED_POLICY
         } else {
             ORDINARY_POLICY
         }
-    }
-
-    fn garrison_as_finished(&self) -> Game {
-        let mut after = self.clone();
-        after.garrison = None;
-        after.transfer = None;
-        if !after.record_with_special_activity(Operation::Garrison) {
-            let kind = after
-                .sequence
-                .operation_without_activity(Operation::Garrison);
-            after.sequence.record(FACTION, kind);
-        }
-        after
     }
 
     pub(super) fn garrison_opening(&self, limited: bool) -> Choice {
@@ -476,7 +445,10 @@ impl Game {
         } else {
             "Garrison · Operation"
         };
-        let then = match self.garrison_as_finished().next() {
+        let then = match self
+            .as_begun_and_finished(Steps::Garrison(Garrison::default()))
+            .next()
+        {
             Some(next) => format!(
                 "{} then decides as {} (R 2.3.4).",
                 next.faction.name(),
@@ -494,7 +466,7 @@ impl Game {
     }
 
     pub(super) fn garrison_back_choice(&self) -> Choice {
-        let (rule, policy) = if self.garrison_limited() {
+        let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
             (ORDINARY_BACK_RULE, ORDINARY_POLICY)
@@ -505,8 +477,7 @@ impl Game {
             ""
         };
         let mut left = self.clone();
-        left.garrison = None;
-        left.transfer = None;
+        left.leave_operation();
         let options = Self::back_options(&left, FACTION);
         let mut choice = self.offer(
             BACK,
@@ -522,7 +493,7 @@ impl Game {
     }
 
     pub(super) fn garrison_assault_eligible_ecs(&self, garrison: &Garrison) -> Vec<String> {
-        if self.garrison_limited() {
+        if self.operations.limited() {
             match &garrison.limited_destination {
                 Some(dest) if self.space_named(dest).terrain == Terrain::EconomicCenter => {
                     vec![dest.clone()]
@@ -545,8 +516,8 @@ impl Game {
         if self.removal.is_some() {
             return self.removal_menu();
         }
-        let garrison = self.garrison.as_ref().expect("Garrison is open");
-        let limited = self.garrison_limited();
+        let garrison = self.operations.garrison().expect("Garrison is open");
+        let limited = self.operations.limited();
         let cost = self.coin_cost();
         let balance = self.resources[FACTION.index()];
         let fundable = self.balance_after_transfers(FACTION) >= cost;
@@ -900,7 +871,7 @@ impl Game {
         }
         choices.push(remove);
 
-        if self.garrison_may_go_back() {
+        if self.operation_may_go_back() {
             choices.push(self.garrison_back_choice());
         }
 
@@ -908,9 +879,9 @@ impl Game {
     }
 
     fn garrison_finish_choice(&self, garrison: &Garrison, assault_done: bool) -> Choice {
-        let limited = self.garrison_limited();
+        let limited = self.operations.limited();
         let balance = self.resources[FACTION.index()];
-        let finished = self.garrison_as_finished();
+        let finished = self.as_finished();
         let recorded = finished
             .sequence
             .action_of(FACTION)
@@ -969,7 +940,7 @@ impl Game {
     }
 
     pub(super) fn garrison_reason(&self, space: &Space, here: &[&Choice]) -> Option<String> {
-        let garrison = self.garrison.as_ref()?;
+        let garrison = self.operations.garrison()?;
         match &garrison.phase {
             GarrisonPhase::PlanningOrigin => {
                 if here.iter().any(|c| c.supported) {
@@ -998,7 +969,7 @@ impl Game {
                 if !matches!(space.terrain, Terrain::City | Terrain::EconomicCenter) {
                     return Some("Provinces excluded (R 3.2.2)".into());
                 }
-                if self.garrison_limited() && !garrison.moves.is_empty() {
+                if self.operations.limited() && !garrison.moves.is_empty() {
                     return Some("Limited Garrison: 1 destination".into());
                 }
                 Some("Already planned from origin".into())
@@ -1045,7 +1016,7 @@ impl Game {
                         return Some("No Active Guerrilla (R 3.2.4)".into());
                     }
                 }
-                if space.terrain == Terrain::EconomicCenter && self.garrison_limited() {
+                if space.terrain == Terrain::EconomicCenter && self.operations.limited() {
                     return Some("Limited Garrison: destination EC only".into());
                 }
                 Some("Economic Centers only (R 3.2.2)".into())
@@ -1062,7 +1033,7 @@ impl Game {
                 after.alliance.name(),
                 resources(cost)
             )];
-            if let Some(g) = &after.garrison {
+            if let Some(g) = after.operations.garrison() {
                 if let GarrisonPhase::Activating { pending_ecs } = &g.phase {
                     let names: Vec<&str> = pending_ecs
                         .iter()
@@ -1072,7 +1043,7 @@ impl Game {
                         "Proceeds to all-EC Activation in {} (R 3.2.2).",
                         names.join(", ")
                     ));
-                } else if after.garrison_limited()
+                } else if after.operations.limited()
                     && after.garrison_assault_eligible_ecs(g).is_empty()
                 {
                     notes.push(
@@ -1131,7 +1102,7 @@ impl Game {
         if action != COMMIT_MOVES {
             return vec![];
         }
-        let Some(garrison) = &self.garrison else {
+        let Some(garrison) = self.operations.garrison() else {
             return vec![];
         };
         if garrison.moves.is_empty() {
@@ -1154,16 +1125,14 @@ impl Game {
         next_revision: u64,
     ) -> Result<(), String> {
         if action == OPEN {
-            self.garrison = Some(Garrison::default());
+            self.begin_operation(Steps::Garrison(Garrison::default()));
             return Ok(());
         }
         if action == BACK && self.removal.is_none() {
-            if !self.garrison_may_go_back() {
+            if !self.operation_may_go_back() {
                 return Err("Cannot go back after Garrison has committed an effect.".into());
             }
-            self.garrison = None;
-            self.transfer = None;
-            self.clear_government_activity();
+            self.leave_operation();
             return Ok(());
         }
         if self.transfer.is_some()
@@ -1173,27 +1142,20 @@ impl Game {
             return self.execute(action, next_revision);
         }
         if action == FINISH {
-            let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+            let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
             if !matches!(
                 garrison.phase,
                 GarrisonPhase::OptionalAssault | GarrisonPhase::AssaultDone
             ) {
                 return Err("Finish Garrison is not available in this phase.".into());
             }
-            if !self.record_with_special_activity(Operation::Garrison) {
-                let kind = self
-                    .sequence
-                    .operation_without_activity(Operation::Garrison);
-                self.sequence.record(FACTION, kind);
-            }
-            self.garrison = None;
-            self.transfer = None;
+            self.finish_operation();
             return Ok(());
         }
         if let Some(origin) = action.strip_prefix(ORIGIN_PREFIX) {
-            let limited = self.garrison_limited();
+            let limited = self.operations.limited();
             let space = self.space_named(origin);
-            let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+            let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
             if garrison.phase != GarrisonPhase::PlanningOrigin {
                 return Err("Not choosing a Garrison origin.".into());
             }
@@ -1208,15 +1170,15 @@ impl Game {
             {
                 return Err("No legal Garrison destination from this space.".into());
             }
-            let garrison = self.garrison.as_mut().unwrap();
+            let garrison = self.operations.garrison_mut().unwrap();
             garrison.phase = GarrisonPhase::PlanningDestination {
                 origin: origin.to_owned(),
             };
             return Ok(());
         }
         if let Some(dest) = action.strip_prefix(DESTINATION_PREFIX) {
-            let limited = self.garrison_limited();
-            let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+            let limited = self.operations.limited();
+            let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
             let GarrisonPhase::PlanningDestination { origin } = &garrison.phase else {
                 return Err("Not choosing a Garrison destination.".into());
             };
@@ -1226,7 +1188,7 @@ impl Game {
             if !garrison.destination_allowed(origin_space, dest_space, limited) {
                 return Err("That space is not a legal Garrison destination.".into());
             }
-            let garrison = self.garrison.as_mut().unwrap();
+            let garrison = self.operations.garrison_mut().unwrap();
             garrison.phase = GarrisonPhase::PlanningQuantity {
                 origin: origin_id,
                 destination: dest.to_owned(),
@@ -1237,7 +1199,7 @@ impl Game {
         }
         match action {
             TROOPS_ADD | TROOPS_REMOVE | POLICE_ADD | POLICE_REMOVE => {
-                let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+                let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
                 let GarrisonPhase::PlanningQuantity {
                     origin,
                     destination,
@@ -1258,7 +1220,7 @@ impl Game {
                 }
                 let origin = origin.clone();
                 let destination = destination.clone();
-                self.garrison.as_mut().unwrap().phase = GarrisonPhase::PlanningQuantity {
+                self.operations.garrison_mut().unwrap().phase = GarrisonPhase::PlanningQuantity {
                     origin,
                     destination,
                     troops: t,
@@ -1267,7 +1229,10 @@ impl Game {
                 return Ok(());
             }
             PLAN_MOVE => {
-                let garrison = self.garrison.as_mut().ok_or("Garrison is not open.")?;
+                let garrison = self
+                    .operations
+                    .garrison_mut()
+                    .ok_or("Garrison is not open.")?;
                 let GarrisonPhase::PlanningQuantity {
                     origin,
                     destination,
@@ -1291,7 +1256,10 @@ impl Game {
                 return Ok(());
             }
             CANCEL_MOVE => {
-                let garrison = self.garrison.as_mut().ok_or("Garrison is not open.")?;
+                let garrison = self
+                    .operations
+                    .garrison_mut()
+                    .ok_or("Garrison is not open.")?;
                 if !matches!(
                     garrison.phase,
                     GarrisonPhase::PlanningDestination { .. }
@@ -1306,7 +1274,10 @@ impl Game {
             _ => {}
         }
         if let Some(idx) = action.strip_prefix(UNDO_PREFIX) {
-            let garrison = self.garrison.as_mut().ok_or("Garrison is not open.")?;
+            let garrison = self
+                .operations
+                .garrison_mut()
+                .ok_or("Garrison is not open.")?;
             if garrison.phase != GarrisonPhase::PlanningOrigin {
                 return Err("Cannot undo a move outside movement planning.".into());
             }
@@ -1335,8 +1306,8 @@ impl Game {
                 self.alliance.name()
             ));
         }
-        let limited = self.garrison_limited();
-        let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+        let limited = self.operations.limited();
+        let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
         if garrison.phase != GarrisonPhase::PlanningOrigin {
             return Err("Finish or cancel the in-progress move before committing.".into());
         }
@@ -1409,7 +1380,7 @@ impl Game {
                 )?;
             }
         }
-        self.resources[FACTION.index()] -= cost;
+        self.operations.pay(cost, &mut self.resources);
         let pending_ecs: Vec<String> = self
             .spaces
             .iter()
@@ -1425,7 +1396,7 @@ impl Game {
         } else {
             None
         };
-        let garrison = self.garrison.as_mut().unwrap();
+        let garrison = self.operations.garrison_mut().unwrap();
         garrison.paid = Some(cost);
         garrison.limited_destination = limited_destination;
         garrison.phase = if pending_ecs.is_empty() {
@@ -1440,7 +1411,7 @@ impl Game {
         let (ec_id, spec) = rest
             .split_once(':')
             .ok_or("Invalid Garrison Activation action.")?;
-        let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+        let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
         let GarrisonPhase::Activating { pending_ecs } = &garrison.phase else {
             return Err("Garrison is not in the Activation step.".into());
         };
@@ -1482,7 +1453,7 @@ impl Game {
             }
             space.pieces.retain(|g| g.count > 0);
         }
-        let garrison = self.garrison.as_mut().unwrap();
+        let garrison = self.operations.garrison_mut().unwrap();
         garrison.activations.push(GarrisonActivation {
             space: ec_id.to_owned(),
             activated: chosen,
@@ -1503,7 +1474,7 @@ impl Game {
         let (ec_id, spec) = rest
             .split_once(':')
             .ok_or("Invalid Garrison Assault action.")?;
-        let garrison = self.garrison.as_ref().ok_or("Garrison is not open.")?;
+        let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
         if garrison.phase != GarrisonPhase::OptionalAssault {
             return Err("Garrison is not in the optional Assault step.".into());
         }
@@ -1555,7 +1526,7 @@ impl Game {
                 i16::from(amount),
             )?;
         }
-        let garrison = self.garrison.as_mut().unwrap();
+        let garrison = self.operations.garrison_mut().unwrap();
         garrison.assault_outcome = Some(GarrisonAssaultOutcome {
             space: ec_id.to_owned(),
             removed: chosen,

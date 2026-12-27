@@ -4,6 +4,9 @@
 //! accompanies a Limited Operation (R 2.3.5). `special_activities::SPECIAL_ACTIVITIES`
 //! lists them for the tabletop.
 use super::*;
+use air_strike::AirStrike;
+use reprisal::Reprisal;
+use transport::Transport;
 
 /// How far Government's Operation had gone when its Special Activity committed, which R 4.1
 /// lets come "at any one time immediately before, during, or immediately after" it (#656).
@@ -20,33 +23,10 @@ pub struct OperationProgress {
     pub follow_up: bool,
 }
 
-/// Government's finished Operation on card 17, kept from its Finish until card 18 starts so
-/// that its ended panel can list what it did (#656): the Operation's own state at Finish
-/// (an Assault keeps its own, in `Game::assault`) and the Special Activity it took.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct FinishedOperation {
-    steps: FinishedSteps,
-    #[serde(deserialize_with = "Option::deserialize")]
-    transport: Option<TransportOutcome>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    air_strike: Option<AirStrikeOutcome>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    reprisal: Option<ReprisalOutcome>,
-    /// Where its Special Activity committed, when one was used.
-    #[serde(deserialize_with = "Option::deserialize")]
-    activity_after: Option<OperationProgress>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum FinishedSteps {
-    Train(train::Train),
-    Garrison(garrison::Garrison),
-    Sweep(sweep::Sweep),
-    Assault,
-}
-
-/// [`FinishedOperation`] as `Observation::finished_operation` publishes it.
+/// Government's finished Operation on card 17 with its Special Activity, as
+/// `Observation::finished_operation` publishes it from its Finish until the card turns, so that
+/// its ended panel can list what it did (#656). An Assault's paid spaces are in
+/// `Observation::assault_paid`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FinishedOperationView {
     pub operation: Operation,
@@ -67,45 +47,64 @@ pub struct FinishedOperationView {
     pub activity_after: Option<OperationProgress>,
 }
 
-impl FinishedOperation {
-    pub(super) fn view(&self) -> FinishedOperationView {
-        let (operation, train, garrison, sweep) = match &self.steps {
-            FinishedSteps::Train(t) => (Operation::Train, Some(t.view()), None, None),
-            FinishedSteps::Garrison(g) => (Operation::Garrison, None, Some(g.view()), None),
-            FinishedSteps::Sweep(s) => (Operation::Sweep, None, None, Some(s.view())),
-            FinishedSteps::Assault => (Operation::Assault, None, None, None),
+impl OperationInProgress {
+    /// What [`FinishedOperationView`] says of it: `None` unless it is one of Government's.
+    fn finished_view(&self) -> Option<FinishedOperationView> {
+        let (train, garrison, sweep) = match self.steps() {
+            Steps::Train(train) => (Some(train.view()), None, None),
+            Steps::Garrison(garrison) => (None, Some(garrison.view()), None),
+            Steps::Sweep(sweep) => (None, None, Some(sweep.view())),
+            Steps::Assault(_) => (None, None, None),
+            _ => return None,
         };
-        FinishedOperationView {
-            operation,
+        let (mut transport, mut air_strike, mut reprisal) = (None, None, None);
+        match self.activity() {
+            Some(Activity::Transport(Transport::Used(done))) => transport = Some(done.clone()),
+            Some(Activity::AirStrike(AirStrike::Used(done))) => air_strike = Some(done.clone()),
+            Some(Activity::Reprisal(Reprisal::Used(done))) => reprisal = Some(done.clone()),
+            _ => {}
+        }
+        Some(FinishedOperationView {
+            operation: self.operation(),
             train,
             garrison,
             sweep,
-            transport: self.transport.clone(),
-            air_strike: self.air_strike.clone(),
-            reprisal: self.reprisal.clone(),
-            activity_after: self.activity_after,
-        }
+            transport,
+            air_strike,
+            reprisal,
+            activity_after: self.activity_after(),
+        })
     }
 }
 
 impl Game {
+    /// Government's finished Operation. Only card 17's ended panel reads it (#545).
+    pub(super) fn finished_operation_view(&self) -> Option<FinishedOperationView> {
+        if self.current_card != 17 {
+            return None;
+        }
+        self.operations
+            .finished()
+            .find_map(OperationInProgress::finished_view)
+    }
+
     /// How far the open Government Operation has gone ([`OperationProgress`]).
     fn government_operation_progress(&self) -> OperationProgress {
-        if let Some(train) = &self.train {
+        if let Some(train) = self.operations.train() {
             return OperationProgress {
                 paid: train.paid.len(),
                 activations: 0,
                 follow_up: !matches!(train.follow_up, train::TrainFollowUp::None),
             };
         }
-        if let Some(garrison) = &self.garrison {
+        if let Some(garrison) = self.operations.garrison() {
             return OperationProgress {
                 paid: usize::from(garrison.paid.is_some()),
                 activations: garrison.activations.len(),
                 follow_up: garrison.assault_outcome.is_some(),
             };
         }
-        if let Some(sweep) = &self.sweep {
+        if let Some(sweep) = self.operations.sweep() {
             return OperationProgress {
                 paid: usize::from(sweep.paid.is_some()),
                 activations: sweep.activations.len(),
@@ -125,13 +124,14 @@ impl Game {
         if self.current_card != 17
             || self.transfer.is_some()
             || self.removal.is_some()
-            || self.transport.is_some()
-            || self.air_strike.is_some()
-            || self.reprisal.is_some()
+            || self
+                .operations
+                .current()
+                .is_some_and(|operation| operation.activity().is_some())
         {
             return false;
         }
-        if let Some(train) = &self.train {
+        if let Some(train) = self.operations.train() {
             return match &train.phase {
                 train::TrainPhase::SelectingSpace
                 | train::TrainPhase::CivicActionActive
@@ -143,7 +143,7 @@ impl Game {
                 | train::TrainPhase::ChoosingCivicSpace => false,
             };
         }
-        if let Some(garrison) = &self.garrison {
+        if let Some(garrison) = self.operations.garrison() {
             return match &garrison.phase {
                 garrison::GarrisonPhase::PlanningOrigin
                 | garrison::GarrisonPhase::Activating { .. }
@@ -153,7 +153,7 @@ impl Game {
                 | garrison::GarrisonPhase::PlanningQuantity { .. } => false,
             };
         }
-        if let Some(sweep) = &self.sweep {
+        if let Some(sweep) = self.operations.sweep() {
             return match &sweep.phase {
                 sweep::SweepPhase::Planning
                 | sweep::SweepPhase::Activating { .. }
@@ -165,42 +165,19 @@ impl Game {
         self.assault_open()
     }
 
-    /// Whether the open Government Operation is a Limited Operation (R 2.3.5).
-    pub(super) fn government_operation_limited(&self) -> bool {
-        if self.train.is_some() {
-            self.train_limited()
-        } else if self.garrison.is_some() {
-            self.garrison_limited()
-        } else if self.sweep.is_some() {
-            self.sweep_limited()
-        } else {
-            self.assault_open() && self.assault_limited()
-        }
-    }
-
     /// Whether the currently open Government Operation has already paid for a space.
     pub(super) fn government_operation_paid(&self) -> bool {
-        if let Some(train) = &self.train {
-            return !train.paid.is_empty();
-        }
-        if let Some(garrison) = &self.garrison {
-            return garrison.paid.is_some();
-        }
-        if let Some(sweep) = &self.sweep {
-            return sweep.paid.is_some();
-        }
-        if self.assault_open() {
-            return !self.assault_payment_owed();
-        }
-        false
+        self.operations
+            .current()
+            .is_some_and(|operation| operation.paid() > 0)
     }
 
     /// Updates the accompanying Government Operation after Transport, Air Strike or Reprisal
     /// commits:
     /// - Records how far the Operation had gone ([`OperationProgress`]), for its ended
     ///   panel (#656).
-    /// - Marks `side_effect_committed = true` when the Operation has not yet paid,
-    ///   closing `Back` and reserving `coin_cost()` in outgoing transfers.
+    /// - Marks the effect, which closes `Back` and keeps `coin_cost()` from outgoing transfers
+    ///   until the Operation has paid.
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in
     ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike and
     ///   Reprisal move no cube, so their plans stand.
@@ -211,37 +188,19 @@ impl Game {
     /// removal or a Reprisal's relocation re-evaluates their targets without further
     /// bookkeeping.
     pub(super) fn after_government_activity_commit(&mut self, moved_troops: bool) {
-        self.activity_after = Some(self.government_operation_progress());
-        if let Some(train) = &mut self.train {
-            if train.paid.is_empty() {
-                train.side_effect_committed = true;
-            }
-            return;
-        }
-        if self.garrison.is_some() {
-            self.update_garrison_after_activity(moved_troops);
-            return;
-        }
-        if self.sweep.is_some() {
-            self.update_sweep_after_activity(moved_troops);
-            return;
-        }
-        if self.assault_open() {
-            self.mark_assault_activity_committed();
-        }
+        let progress = self.government_operation_progress();
+        self.operations.set_activity_after(progress);
+        self.operations.mark_side_effect();
+        self.update_garrison_after_activity(moved_troops);
+        self.update_sweep_after_activity(moved_troops);
     }
 
     /// The Special Activity Government committed in its open Operation, if any.
     pub(super) fn government_special_activity(&self) -> Option<SpecialActivity> {
-        if self.transported() {
-            Some(SpecialActivity::Transport)
-        } else if self.air_struck() {
-            Some(SpecialActivity::AirStrike)
-        } else if self.reprisal_used() {
-            Some(SpecialActivity::Reprisal)
-        } else {
-            None
-        }
+        self.operations
+            .current()
+            .filter(|operation| operation.faction() == Faction::Government)?
+            .special_activity()
     }
 
     /// The committed Special Activity's line in a Finish summary: "Transport · Havana →
@@ -273,56 +232,5 @@ impl Game {
         } else {
             None
         }
-    }
-
-    /// Records Government's finished Operation with its Special Activity, when one was
-    /// used (R 2.3.4, 4.1), and clears the three Special Activity states. On card 17, keeps
-    /// what the Operation and its Special Activity did as [`FinishedOperation`], whether
-    /// or not one was used, before the Operation's Finish clears its state (#656). Returns whether a
-    /// Special Activity was recorded; otherwise the caller records the Operation.
-    pub(super) fn record_with_special_activity(&mut self, operation: Operation) -> bool {
-        let used = self.government_special_activity();
-        let steps = match operation {
-            Operation::Train => self.train.clone().map(FinishedSteps::Train),
-            Operation::Garrison => self.garrison.clone().map(FinishedSteps::Garrison),
-            Operation::Sweep => self.sweep.clone().map(FinishedSteps::Sweep),
-            Operation::Assault => Some(FinishedSteps::Assault),
-            _ => None,
-        };
-        // Only card 17's ended panel reads the record; card 18's Assault keeps none (#545).
-        if self.current_card == 17 {
-            self.finished_operation = steps.map(|steps| FinishedOperation {
-                steps,
-                transport: self.transport_outcome().cloned(),
-                air_strike: self.air_strike_outcome().cloned(),
-                reprisal: self.reprisal_outcome().cloned(),
-                activity_after: self.activity_after,
-            });
-        }
-        self.transport = None;
-        self.air_strike = None;
-        self.reprisal = None;
-        self.activity_after = None;
-        match used {
-            Some(activity) => {
-                self.sequence.record(
-                    Faction::Government,
-                    CardActionKind::OperationWithSpecialActivity {
-                        operation,
-                        special_activity: Some(activity),
-                    },
-                );
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Leaves the three Special Activity states, as going back from an Operation does.
-    pub(super) fn clear_government_activity(&mut self) {
-        self.transport = None;
-        self.air_strike = None;
-        self.reprisal = None;
-        self.activity_after = None;
     }
 }

@@ -26,7 +26,6 @@ pub(crate) enum TerrorPhase {
 #[serde(deny_unknown_fields)]
 pub(super) struct DirectorioTerror {
     resolved: Vec<Resolved>,
-    pub(super) removal_committed: bool,
     assassinate: assassinate::Assassinate,
 }
 
@@ -34,8 +33,11 @@ impl DirectorioTerror {
     fn used(&self, id: &str) -> bool {
         self.resolved.iter().any(|terror| terror.space == id)
     }
+    pub(super) fn assassinated(&self) -> bool {
+        self.assassinate.used()
+    }
     pub(super) fn committed(&self) -> bool {
-        self.removal_committed || !self.resolved.is_empty() || self.assassinate.used()
+        !self.resolved.is_empty() || self.assassinate.used()
     }
 }
 
@@ -54,27 +56,21 @@ fn cost(space: &Space) -> u8 {
 
 impl Game {
     pub(super) fn directorio_terror_progress(&self) -> Option<Vec<Resolved>> {
-        Some(self.directorio_terror.as_ref()?.resolved.clone())
+        Some(self.operations.directorio_terror()?.resolved.clone())
     }
 
     pub(super) fn directorio_terror_owed(&self) -> Option<String> {
-        self.directorio_terror_reserve(self.directorio_terror.as_ref()?)
+        self.directorio_terror_reserve(self.operations.directorio_terror()?)
             .map(|(id, _)| id.into())
     }
 
-    pub(super) fn assassinate_used(&self) -> bool {
-        self.directorio_terror
-            .as_ref()
-            .is_some_and(|terror| terror.assassinate.used())
-    }
-
     pub(super) fn assassination(&self) -> Option<&Assassination> {
-        self.directorio_terror.as_ref()?.assassinate.outcome()
+        self.operations.directorio_terror()?.assassinate.outcome()
     }
 
     pub(super) fn directorio_terror_phase(&self) -> Option<TerrorPhase> {
         use assassinate::Assassinate::*;
-        Some(match &self.directorio_terror.as_ref()?.assassinate {
+        Some(match &self.operations.directorio_terror()?.assassinate {
             Available | Used(_) => TerrorPhase::Resolve,
             ChoosingSpace => TerrorPhase::AssassinateSpace,
             ChoosingTarget(_) => TerrorPhase::AssassinateTarget,
@@ -121,13 +117,6 @@ impl Game {
         .refused_as(Refusal::Rules)
     }
 
-    fn directorio_terror_limited(&self) -> bool {
-        matches!(
-            self.sequence.operation_without_activity(Operation::Terror),
-            CardActionKind::LimitedOperation(_)
-        )
-    }
-
     pub(super) fn directorio_terror_back_choice(&self) -> Choice {
         let mut back = self.offer(
             "back-to-choice",
@@ -142,10 +131,10 @@ impl Game {
 
     pub(super) fn directorio_terror_choices(&self, terror: &DirectorioTerror) -> Vec<Choice> {
         let mut choices = Vec::new();
-        if !terror.committed() {
+        if !self.operations.committed() {
             choices.push(self.directorio_terror_back_choice());
         }
-        let limited = self.directorio_terror_limited();
+        let limited = self.operations.limited();
         choices.push(self.assassinate_offer(Some(terror), limited));
         for space in &self.spaces {
             let price = cost(space);
@@ -220,11 +209,12 @@ impl Game {
     }
 
     pub(super) fn directorio_terror_resource_reserve(&self) -> Option<u8> {
-        let terror = self.directorio_terror.as_ref()?;
+        let side_effect = self.operations.current()?.side_effect();
+        let terror = self.operations.directorio_terror()?;
         self.directorio_terror_reserve(terror)
             .map(|(_, cost)| cost)
             .or_else(|| {
-                (terror.removal_committed && terror.resolved.is_empty())
+                (side_effect && terror.resolved.is_empty())
                     .then(|| self.directorio_terror_minimum(None))
                     .flatten()
             })
@@ -248,7 +238,7 @@ impl Game {
     }
 
     pub(super) fn directorio_terror_keeps_piece(&self, space: &Space, group: &Group) -> bool {
-        let Some(terror) = &self.directorio_terror else {
+        let Some(terror) = self.operations.directorio_terror() else {
             return false;
         };
         if group.piece() != (FACTION, Kind::Guerrilla, State::Underground)
@@ -266,17 +256,7 @@ impl Game {
 
     pub(super) fn apply_directorio_terror(&mut self, action: &str) -> Result<(), String> {
         if action == FINISH {
-            let terror = self.directorio_terror.take().expect("offered in Terror");
-            let kind = if terror.assassinate.used() {
-                CardActionKind::OperationWithSpecialActivity {
-                    operation: Operation::Terror,
-                    special_activity: Some(SpecialActivity::Assassinate),
-                }
-            } else {
-                self.sequence.operation_without_activity(Operation::Terror)
-            };
-            self.sequence.record(FACTION, kind);
-            self.transfer = None;
+            self.finish_operation();
             return Ok(());
         }
         let id = action
@@ -289,7 +269,7 @@ impl Game {
             .find(|space| space.id == id)
             .ok_or("Unknown Terror space.")?;
         let paid = cost(space);
-        self.resources[FACTION.index()] -= paid;
+        self.operations.pay(paid, &mut self.resources);
         space.activate_one(FACTION)?;
         let marker = marker_available && !space.sabotage;
         if space.terrain == Terrain::EconomicCenter {
@@ -298,8 +278,8 @@ impl Game {
             space.terror += u8::from(marker_available);
             space.support -= space.support.signum();
         }
-        self.directorio_terror
-            .as_mut()
+        self.operations
+            .directorio_terror_mut()
             .expect("offered in Terror")
             .resolved
             .push(Resolved {
