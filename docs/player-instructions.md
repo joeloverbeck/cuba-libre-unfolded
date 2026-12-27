@@ -66,7 +66,7 @@ It returns only when the game needs you. That can take more than an hour, and no
 | `replaced` | A newer wait of yours took this one's place. | Nothing: the newer one answers. |
 | `closed` | Your session ended: the human took your faction back, or the table closed. | Stop. |
 
-When a view says that the build stops here, nothing more will come, but wait all the same: the table's end or a restored decision is told to you.
+When a view says that the build stops here or that the game has ended, nothing more will come, but wait all the same: the table's end or a restored decision is told to you.
 
 ### In Claude Code
 

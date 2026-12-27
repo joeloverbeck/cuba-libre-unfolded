@@ -131,7 +131,7 @@ On 2026-12-10 the owner also decided that Operations that are not Limited follow
 
 **Rules:** Deck Preparation splits the Event cards "into 4 roughly (or, if desired, exactly) equal piles" and shuffles one Propaganda card into each. R 2.2 opens the played cards and the deck's number to inspection, not the order of the deck.
 
-**Policy:** The draw deck's tag says how soon the next Propaganda card can come assuming the deck was prepared with exactly equal piles of 12 Events, as this build's prepared deck was. The n-th Propaganda card then lies in the n-th pile of 13 cards, and the figure follows from the cards played, the Propaganda cards among them and the face-up preview alone. The tag states the assumption. With roughly equal piles the true place can lie outside the figure. A game may start without some of the 52 cards; its deck has no such piles, so the tag then gives no figure.
+**Policy:** The draw deck's tag says how soon the next Propaganda card can come assuming the deck was prepared with exactly equal piles of 12 Events, as this build's prepared deck was. The n-th Propaganda card then lies in the n-th pile of 13 cards, and the figure follows from the cards played, the Propaganda cards among them and the face-up preview alone. The tag states the assumption. With roughly equal piles the true place can lie outside the figure. A game may start without some of the 52 cards; its deck has no such piles, so the tag then gives no figure, and where no Propaganda card is left in the deck it says that.
 
 **Decided:** the owner accepted the line "Next Propaganda within the next 8 cards" with this assumption stated when selecting the main view and card tags ([decision record](../art/proposals/main-view-cards/README.md), [#136](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/136)); spec #137 and ticket #144 record it.
 
@@ -523,6 +523,16 @@ Early Bribe survives at every examined played position that holds both costs. No
 ## Adopted by an implementing agent, without a ticket or owner ruling
 
 The agents implementing #346 and #347 adopted the first two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
+
+### The shuffled deck of this build
+
+**Rules:** Deck Preparation shuffles all 48 Event cards and puts one Propaganda card into each of four piles, for 52 cards. The game is decided in the Propaganda Rounds: in a Victory Phase in which a faction meets its victory condition (R 6.1), or by R 7.3 after the last Propaganda card's Round (R 2.4.1).
+
+**Policy:** the standard start (`Start::standard`) plays 43 Events and no Propaganda card. Cards 18 to 22 stay out because their Events still run on code that expects the prepared scenario's order. When the last card settles, the game ends and names no winner, since no Propaganda Round has checked victory. It offers no choice after that. The table and the seats say so in those words.
+
+**Narrowing and scope (`EVID-9`):** this is an unfinished game and not a reading of the rules. Every faction's play on a card that this build does not play is narrowed to Pass; the choices list what is missing. Only the shuffled deck is concerned: the prepared scenario holds all 52 cards. Rechecked by `shuffled_deck::*` in the integration tests.
+
+**Decided:** spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785), which the owner accepted, leaves out the Propaganda cards and ends the game without a winner. Its ticket [#789](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/789) leaves out cards 18 to 22, and later tickets of the spec put each of them in. Propaganda Rounds belong to the next spec.
 
 ### The Operation + Special Activity box after an Event
 

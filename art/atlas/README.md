@@ -78,20 +78,14 @@ Fresh sibling inspection: Arkham `8301466b5bbc20b99411901cfcd6db2b29865431` (`sr
 
 ## Private card admission
 
-The launcher checks and installs these private original faces and the original shared card back from the configured source. The app admits them from the directory supplied to `--cards`. [Build and launch](../../README.md#build-and-launch)
+The launcher checks and installs the private original faces of all 48 Events and the original shared card back from the configured source. The app admits them from the directory supplied to `--cards`. A set with anything missing or different is refused, and the refusal names each such file. [Build and launch](../../README.md#build-and-launch)
 
-| File | SHA-256 |
+| File | Pinned identity |
 |---|---|
-| `card-17.png` | `141f592b5dee5a8c7a6d26651410b0ee1171a7dcf2c2b5331a63b48407cec9ab` |
-| `card-18.png` | `50df7058e660bb4dc620096823945eeb095fe4123e0aead68fec6244ab097c4e` |
-| `card-19.png` | `10bf73402f7fbb79d14aad0b928bc8ea20949ea5bd888799a869a6f4e270bc3b` |
-| `card-20.png` | `84ecf6fadc70e7dea17c7033c3e99c9945a6caf4b8f3b9d933cfd82f212e3e3b` |
-| `card-21.png` (*Fangio*) | `a9c773165bc8eec1872c94411c21adfe42976f6b39c8ca2fdef6c27bd110a61f` |
-| `card-22.png` (*Raúl*) | `47a38691445a10764f6f06f505239369ed206d450268e605510392c03ec2e941` |
-| `card-23.png` (*Radio Rebelde*) | `0ca2e763be35aaad57843f720dc757e5416b2b6ba778ffbec36f1230e5255ba5` |
-| `cuba-libre-card-back.png` | `c905d7a7313480b254e49dc70c56c41fe77e3039b037b238485e148cc82dbaa9` |
+| `card-01.png` to `card-48.png` | [`src/assets/faces.rs`](../../src/assets/faces.rs), each face's SHA-256, length and size |
+| `cuba-libre-card-back.png` | SHA-256 `c905d7a7313480b254e49dc70c56c41fe77e3039b037b238485e148cc82dbaa9` |
 
-The faces remain outside Git. Each pile's top card shows one face at 300 px on the owner's display, and the card tag shows one at reading size. Both follow the saved cards' current and preview roles, preserve the faces' proportions, and round their corners so the black printed outside them never shows. The app checks every required face before gameplay.
+The faces remain outside Git. The four Propaganda cards are not required, since this build never shows one. Each pile's top card shows one face at 300 px on the owner's display, and the card tag shows one at reading size. Both follow the saved cards' current and preview roles, preserve the faces' proportions, and round their corners so the black printed outside them never shows. The app checks every required face before gameplay.
 
 The card back is the supplied collection's `images/card-backs/cuba-libre-card-back.png`, unchanged (1475×2110, 8,214,679 bytes), under the owner's exception in [foundation 4](../../docs/foundation/04-art-and-assets.md). It has the faces' custody: outside Git and outside any asset release. The app checks it at launch after the faces and refuses without it, naming the file, before any save is created or replaced. It is a presentation input, as the manifests are. It shows only while a card is played ([MAIN-VIEW.md, "The card advance"](MAIN-VIEW.md#the-card-advance)).
 
