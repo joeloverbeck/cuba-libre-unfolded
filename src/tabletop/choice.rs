@@ -927,6 +927,13 @@ pub(super) fn panel_growth(view: &Observation, ui: &Interface) -> f32 {
         return 0.;
     };
     let (foot, _) = beneath_rows(view, ui);
+    growth_past(last, foot)
+}
+
+/// How far a panel grows, in reference px, to keep [`fig::ROWS_GAP`] between `last`, the
+/// bottom of its last line or row (frame units), and `foot`, the authored top of what is
+/// drawn beneath it (reference px from the window's top).
+pub(super) fn growth_past(last: f32, foot: f32) -> f32 {
     (ry(last) + rs(fig::ROWS_GAP) - foot).max(0.)
 }
 
@@ -4239,7 +4246,7 @@ fn strip_hint(
 /// The full-width primary action at the panel's foot (FigCraft `choice-commit`): the
 /// action choice's commit, and Continue Terror on the presented Kidnap die (#74, the
 /// die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
-/// it below its authored place when the panel grows ([`panel_growth`], in frame units).
+/// it below its authored place when the panel grows ([`growth_past`], in frame units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn primary(
     commands: &mut Commands,

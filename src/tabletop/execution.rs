@@ -881,15 +881,15 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     let decision = decision_panel(view);
-    // The decision panel's plate grows with its rows (`choice::panel_growth`); the
-    // others keep the authored size.
+    // The plate grows with the decision panel's rows or the ended panel's lines.
     let [x, y, w, h] = PANEL;
-    let grown = if decision {
-        h + choice::panel_growth(view, ui)
+    let growth = if decision {
+        choice::panel_growth(view, ui)
     } else {
-        h
+        ended_growth(view, ui)
     };
-    picture(commands, art, "atlas-panel.png", [x, y, w, grown], s, o, 2);
+    let plate = [x, y, w, h + growth];
+    picture(commands, art, "atlas-panel.png", plate, s, o, 2);
     if decision {
         return choice::panel(commands, art, view, ui, s, o);
     }
@@ -1741,12 +1741,30 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     None
 }
 
+/// How far the ended panel grows below its authored foot, in reference px, so that a long
+/// list stays above what is drawn beneath it, the card's advance or the inert strip, as the
+/// decision panel's rows do ([`choice::panel_growth`]; the owner's choice for #813,
+/// 2026-12-27). A panel whose lines fit does not grow, nor does 26July's open Terror, which
+/// is no ended panel.
+fn ended_growth(view: &Observation, ui: &Interface) -> f32 {
+    let Some(last) = ending(view).and_then(|ended| ended.column.bottom) else {
+        return 0.;
+    };
+    let foot = if super::seat_cards::strip(view, ui).is_some() {
+        super::seat_cards::strip_top()
+    } else {
+        ry(acb::COMMIT[1])
+    };
+    choice::growth_past(last, foot)
+}
+
 /// The ended panel: the header, then the column of D's lists, the seat strip and the
 /// card's advance.
 fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface, s: f32, o: Vec2) {
     let Some(ended) = ending(view) else {
         return;
     };
+    let growth = ended_growth(view, ui);
     header(
         commands,
         art,
@@ -1786,7 +1804,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
         choice::draw_list(commands, art, list, ended.faction, s, o);
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
-        super::seat_cards::panel_strip(commands, art, strip, None, 0., s, o);
+        super::seat_cards::panel_strip(commands, art, strip, None, growth, s, o);
     }
     if let Some(advance) = view
         .choices
@@ -1804,7 +1822,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
             &advance.label,
             true,
             "advance-card",
-            0.,
+            growth * acb::SCALE,
             s,
             o,
         );
@@ -1823,7 +1841,7 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
             "The game has ended",
             false,
             "choice-commit",
-            0.,
+            growth * acb::SCALE,
             s,
             o,
         );
@@ -3962,6 +3980,59 @@ mod tests {
             let game = submitted(game, &["directorio:terror:finish"]);
             assert_eq!(ended_steps(&game)[1..], did, "ended");
         }
+    }
+
+    /// #813: the ended panel grows for a long list as the decision panel does (the owner's
+    /// choice of 2026-12-27). Terror in all 13 spaces takes two lines in each, and the advance
+    /// stands 16 reference px below the last; the panel still ends inside the window. Nine
+    /// spaces fit, and that panel keeps its size.
+    #[test]
+    fn a_long_terror_grows_the_ended_panel_below_its_last_line() {
+        let terror_in = |count: usize| {
+            let mut start = crate::Start::prepared(5);
+            start.resources[Faction::Directorio.index()] = 13;
+            let mut spaces: Vec<_> = start.spaces.iter_mut().collect();
+            spaces.sort_by_key(|space| space.terrain == crate::Terrain::EconomicCenter);
+            let mut actions = vec!["directorio:terror".to_owned()];
+            for (at, space) in spaces.into_iter().enumerate() {
+                space.pieces.retain(|g| g.faction != Faction::Directorio);
+                if at < count {
+                    space.pieces.push(crate::Group {
+                        faction: Faction::Directorio,
+                        kind: crate::Kind::Guerrilla,
+                        state: crate::State::Underground,
+                        count: 1,
+                    });
+                    actions.push(format!("directorio:terror:{}", space.id));
+                }
+            }
+            actions.push("directorio:terror:finish".into());
+            let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
+            let game = submitted(start.game().unwrap(), &AFTER_EVENT);
+            submitted(game, &actions).observe()
+        };
+        let human = Interface::default();
+        assert_eq!(ended_growth(&terror_in(9), &human), 0.);
+
+        let view = terror_in(13);
+        let ended = ending(&view).unwrap();
+        let terrors = read(&ended).0;
+        let terrors = terrors
+            .iter()
+            .filter(|(part, _)| part.starts_with("directorio-terror-done:"));
+        assert_eq!(terrors.count(), 13);
+        let last = ry(ended.column.bottom.unwrap());
+        let commit = ry(acb::COMMIT[1]);
+        assert!(last > commit, "the list must pass the advance: {last}");
+        let growth = ended_growth(&view, &human);
+        assert!(
+            (commit + growth - last - 16.).abs() < 0.05,
+            "the advance at {} for a last line ending at {last}",
+            commit + growth
+        );
+        let [_, top, _, height] = PANEL;
+        let foot = (top + height).max(ry(acb::COMMIT[1] + acb::COMMIT[3])) + growth;
+        assert!(foot <= super::super::results::WINDOW_HEIGHT, "{foot}");
     }
 
     /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
