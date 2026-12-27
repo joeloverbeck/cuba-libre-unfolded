@@ -62,7 +62,8 @@ impl Pile {
             Self::Deck => "pile:deck",
         }
     }
-    /// The card lying face up on the pile: the current card or the preview.
+    /// The card lying face up on the pile: the current card, or the preview while the deck
+    /// holds a card.
     pub(super) fn slot(self) -> Slot {
         match self {
             Self::Played => Slot::Current,
@@ -80,7 +81,8 @@ impl Pile {
             Self::Deck => Stack {
                 pile: self,
                 cards: view.piles.deck,
-                top: Top::Face(view.preview_card),
+                // An empty deck shows no card at all (`spawn_stack`).
+                top: view.preview_card.map_or(Top::Back, Top::Face),
             },
         }
     }

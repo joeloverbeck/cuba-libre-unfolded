@@ -24,7 +24,7 @@ const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools player-folders
        cuba-tools prepare-play DATA_DIRECTORY [CARD_SOURCE]
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
-       cuba-tools replay-save OUTPUT [--seed N | --start FILE] [--stdin | - | DECISION ...]
+       cuba-tools replay-save OUTPUT [[--standard] [--seed N] | --start FILE] [--stdin | - | DECISION ...]
        cuba-tools layout-record check|derive [--record RECORD] [--source FIGCRAFT]
 
 seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/missed/skipped/malformed or missing replies.
@@ -38,7 +38,7 @@ prepare-play: checks the installed private cards and installs missing verified c
 
 play-save: prints the default save path this build can use. With EXPLICIT_SAVE, checks that path and prints nothing on success. Creates no files.
 
-replay-save: creates a new save at OUTPUT and replays each DECISION (bare action without revision prefix) through the rules authority. The match starts at the app's opening position with --seed N, or OS entropy if omitted; with --start FILE it starts at the position, deck and random state that FILE describes, a JSON object like the payload.start of any save. A start that the rules do not allow is refused with what is wrong in it. With no DECISION arguments, writes the opening save at revision 0 without reading stdin; pass --stdin (or -) to read one action per line from stdin (ignoring blank lines and # comments). Refuses to overwrite an existing file or .previous history, removes partial files on a refused decision, removes the intermediate .previous on success, and prints a one-line JSON summary.
+replay-save: creates a new save at OUTPUT and replays each DECISION (bare action without revision prefix) through the rules authority. The match starts at the app's opening position with --seed N, or OS entropy if omitted; with --standard it starts from the printed standard set-up with a deck that the seed shuffles, without cards 18 to 22 and the Propaganda cards, which that deck does not hold yet; with --start FILE it starts at the position, deck and random state that FILE describes, a JSON object like the payload.start of any save. A start that the rules do not allow is refused with what is wrong in it. With no DECISION arguments, writes the opening save at revision 0 without reading stdin; pass --stdin (or -) to read one action per line from stdin (ignoring blank lines and # comments). Refuses to overwrite an existing file or .previous history, removes partial files on a refused decision, removes the intermediate .previous on success, and prints a one-line JSON summary.
 
 layout-record: derives the execution record's ended and passed rectangles from FigCraft's absoluteBounds in the saved design, through the installed figcraft-cli at or above the minimum version in src/layout_record.rs (art/atlas/EXECUTION.md, Layout record). check compares them with the committed record; derive prints them as record sections. Reads both files and writes neither. RECORD defaults to art/atlas/atlas-execution.layout.json and FIGCRAFT to the record's source beside it. Run from the checkout root. Exits 0 when every rectangle matches, 1 otherwise, naming each stale rectangle or missing node.";
 
@@ -237,10 +237,9 @@ enum DecisionSource<'a> {
 /// Where a written save's match starts.
 #[derive(Debug, PartialEq, Eq)]
 enum StartSource<'a> {
-    /// The app's opening position, seeded from OS entropy.
-    Fresh,
-    /// The app's opening position with this seed.
-    Seed(u64),
+    /// The app's opening position, or with `standard` the printed set-up and a shuffled deck,
+    /// from this seed or from OS entropy.
+    Opening { standard: bool, seed: Option<u64> },
     /// The start this file describes, as a save records it.
     File(&'a Path),
 }
@@ -271,17 +270,24 @@ fn read_decisions<R: BufRead>(source: DecisionSource<'_>, reader: R) -> Result<V
 }
 
 fn replay_save_with<R: BufRead>(args: ReplaySaveArgs<'_>, reader: R) -> Result<serde_json::Value> {
-    let start = match args.start {
-        StartSource::Fresh => Start::prepared(unfolded_random::fresh_seed()?),
-        StartSource::Seed(seed) => Start::prepared(seed),
+    let (seed, start) = match args.start {
+        StartSource::Opening { standard, seed } => {
+            let seed = seed.map_or_else(unfolded_random::fresh_seed, Ok)?;
+            let opening = if standard {
+                Start::standard
+            } else {
+                Start::prepared
+            };
+            (seed, opening(seed))
+        }
         StartSource::File(path) => {
             let bytes = std::fs::read(path)
                 .with_context(|| format!("reading the start {}", path.display()))?;
-            serde_json::from_slice(&bytes)
-                .with_context(|| format!("{} does not describe a start", path.display()))?
+            let start: Start = serde_json::from_slice(&bytes)
+                .with_context(|| format!("{} does not describe a start", path.display()))?;
+            (start.random, start)
         }
     };
-    let seed = start.random;
     let output = args.output;
     let mut session = Session::create_from(output, start)?;
     let decisions = match read_decisions(args.decisions, reader) {
@@ -338,16 +344,20 @@ fn parse_replay_save_args(args: &[String]) -> Result<ReplaySaveArgs<'_>> {
     if output.starts_with("--") || output == "-" {
         bail!("{USAGE}");
     }
-    let mut start = StartSource::Fresh;
+    let (mut standard, mut seed, mut file) = (false, None, None);
     let mut from_stdin = false;
     loop {
         match rest {
-            [flag, value, tail @ ..] if flag == "--seed" && start == StartSource::Fresh => {
-                start = StartSource::Seed(value.parse().context("--seed needs a u64 seed")?);
+            [flag, tail @ ..] if flag == "--standard" && !standard => {
+                standard = true;
                 rest = tail;
             }
-            [flag, value, tail @ ..] if flag == "--start" && start == StartSource::Fresh => {
-                start = StartSource::File(Path::new(value));
+            [flag, value, tail @ ..] if flag == "--seed" && seed.is_none() => {
+                seed = Some(value.parse().context("--seed needs a u64 seed")?);
+                rest = tail;
+            }
+            [flag, value, tail @ ..] if flag == "--start" && file.is_none() => {
+                file = Some(Path::new(value));
                 rest = tail;
             }
             [flag, tail @ ..] if (flag == "--stdin" || flag == "-") && !from_stdin => {
@@ -358,6 +368,12 @@ fn parse_replay_save_args(args: &[String]) -> Result<ReplaySaveArgs<'_>> {
             _ => break,
         }
     }
+    let start = match file {
+        // A described start has its own position and random state.
+        Some(_) if standard || seed.is_some() => bail!("{USAGE}"),
+        Some(file) => StartSource::File(file),
+        None => StartSource::Opening { standard, seed },
+    };
     if rest.iter().any(|arg| arg == "--stdin" || arg == "-") {
         bail!("--stdin cannot be combined with positional DECISION arguments\n\n{USAGE}");
     }
@@ -438,6 +454,38 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    /// `--seed N` alone.
+    fn seeded(seed: u64) -> StartSource<'static> {
+        StartSource::Opening {
+            standard: false,
+            seed: Some(seed),
+        }
+    }
+
+    /// `--standard` writes the printed set-up with the deck that its seed shuffles, and a new
+    /// one each time without a seed.
+    #[test]
+    fn replay_save_starts_from_the_standard_set_up_with_a_shuffled_deck() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = |name: &str, given: &[&str]| {
+            let output = dir.path().join(name);
+            let args: Vec<String> = [output.to_str().unwrap(), "--standard"]
+                .iter()
+                .chain(given)
+                .map(|arg| arg.to_string())
+                .collect();
+            let args = parse_replay_save_args(&args).unwrap();
+            let summary = replay_save_with(args, Cursor::new(b"")).unwrap();
+            let session = Session::open(&output, None).unwrap();
+            (summary["seed"].as_u64().unwrap(), session.game().clone())
+        };
+        let (seed, game) = opened("seven.json", &["--seed", "7"]);
+        assert_eq!((seed, game), (7, Start::standard(7).game().unwrap()));
+        let (seed, game) = opened("fresh.json", &[]);
+        assert_eq!(game, Start::standard(seed).game().unwrap());
+        assert_ne!(seed, opened("other.json", &[]).0);
+    }
+
     #[test]
     fn replay_save_creates_seeded_save_and_cleans_intermediate_previous() {
         let dir = tempfile::tempdir().unwrap();
@@ -450,7 +498,7 @@ mod tests {
         let summary = replay_save_with(
             ReplaySaveArgs {
                 output: &output,
-                start: StartSource::Seed(Session::KIDNAP_ROLLS_1),
+                start: seeded(Session::KIDNAP_ROLLS_1),
                 decisions: DecisionSource::Positional(&given),
             },
             Cursor::new(b""),
@@ -482,7 +530,7 @@ mod tests {
         let summary = replay_save_with(
             ReplaySaveArgs {
                 output: &output,
-                start: StartSource::Seed(Session::KIDNAP_ROLLS_1),
+                start: seeded(Session::KIDNAP_ROLLS_1),
                 decisions: DecisionSource::Positional(&[]),
             },
             stdin,
@@ -504,7 +552,7 @@ mod tests {
         let summary = replay_save_with(
             ReplaySaveArgs {
                 output: &output,
-                start: StartSource::Seed(Session::KIDNAP_ROLLS_1),
+                start: seeded(Session::KIDNAP_ROLLS_1),
                 decisions: DecisionSource::Stdin,
             },
             stdin,
@@ -526,7 +574,7 @@ mod tests {
                 .collect();
             let parsed = parse_replay_save_args(&args).unwrap();
             assert_eq!(parsed.output, Path::new("out.json"));
-            assert_eq!(parsed.start, StartSource::Seed(19));
+            assert_eq!(parsed.start, seeded(19));
             assert_eq!(parsed.decisions, DecisionSource::Stdin);
         }
 
@@ -554,7 +602,7 @@ mod tests {
         let error = replay_save_with(
             ReplaySaveArgs {
                 output: &output,
-                start: StartSource::Seed(19),
+                start: seeded(19),
                 decisions: DecisionSource::Positional(&[]),
             },
             Cursor::new(b""),
@@ -579,7 +627,7 @@ mod tests {
         let error = replay_save_with(
             ReplaySaveArgs {
                 output: &output,
-                start: StartSource::Seed(19),
+                start: seeded(19),
                 decisions: DecisionSource::Positional(&given),
             },
             Cursor::new(b""),
@@ -639,12 +687,13 @@ mod tests {
         assert_eq!((reopened.revision, reopened.resources), (1, [11, 9, 0, 22]));
 
         for both in [
-            ["--seed", "5", "--start", "a"],
-            ["--start", "a", "--seed", "5"],
+            ["--seed", "5", "--start", "a"].as_slice(),
+            &["--start", "a", "--seed", "5"],
+            &["--start", "a", "--standard"],
         ] {
             let args: Vec<String> = ["out.json"]
                 .iter()
-                .chain(&both)
+                .chain(both)
                 .map(|a| a.to_string())
                 .collect();
             assert!(parse_replay_save_args(&args).is_err());

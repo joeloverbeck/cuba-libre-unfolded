@@ -2,31 +2,25 @@
 //! printed on each face, and where its Event stands in the current play. The card tag
 //! and the development seat only read these.
 //!
-//! The faces admitted in this build are cards 17 through 23. Their titles, faction
-//! orders, Event layouts and lasting-effect boxes are transcribed from the supplied
-//! faces, and what their Events do is stated in this repository's own words. The titles of
-//! all 52 cards are in `titles`.
-use super::{ActionChoice, CARD_17_ORDER, CARD_19_ORDER, EventStep, Faction, Game, SequenceBox};
+//! The faction orders, Event layouts and lasting-effect boxes of the 48 Events are
+//! transcribed from the supplied faces and agree with the third-printing playbook's card
+//! list (p. 36) and event texts (pp. 32–35). What an Event does is stated, in this
+//! repository's own words, only for the cards whose play is built. The titles of all 52
+//! cards are in `titles`.
+use super::{ActionChoice, EventStep, Faction, Game, SequenceBox};
 
 pub(super) const MANIFESTO: &str = "Each faction in turn, in the card's faction order, may add 2 pieces other than Casinos to a space that already has a piece of its own. The executing faction stays Eligible.";
-pub(super) const CARD_20_ORDER: [Faction; 4] = [
-    Faction::M26,
-    Faction::Directorio,
-    Faction::Syndicate,
-    Faction::Government,
-];
+
 pub(super) const THE_TWELVE_UNSHADED: &str =
     "A faction Marches for free, then Rallies for free in one of its March destinations.";
 pub(super) const THE_TWELVE_SHADED: &str =
     "From the space with the most Guerrillas, remove half its Guerrillas, rounded up.";
-pub(super) const CARD_21_ORDER: [Faction; 4] = [
-    Faction::M26,
-    Faction::Syndicate,
-    Faction::Government,
-    Faction::Directorio,
-];
+
 pub(super) const FANGIO_UNSHADED: &str = "Shift one City one level toward Active Opposition, or two levels if it contains a 26July piece.";
 pub(super) const FANGIO_SHADED: &str = "In each of two spaces with Casinos, open a closed Casino or place one Cash marker with a Guerrilla or cube.";
+/// What an Event states whose play this build has not built. Its picture still shows a person
+/// the printed text.
+const NOT_BUILT: &str = "This build does not play this Event yet, so its text is not stated here.";
 use serde::{Deserialize, Serialize};
 
 /// What the Event's text offers its executing faction.
@@ -64,6 +58,21 @@ pub enum LastingEffect {
         capability_in_effect: bool,
         momentum_in_effect: bool,
     },
+    /// Only one text of a dual-use Event is in a box.
+    OneText {
+        text: EventText,
+        effect: LastingBox,
+        in_effect: bool,
+    },
+}
+
+/// The two boxes that a lasting text is printed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum LastingBox {
+    /// For the rest of the game (R 5.3).
+    InsurgentCapability,
+    /// Until the next Propaganda round's Reset (R 5.4).
+    GovernmentMomentum,
 }
 impl LastingEffect {
     fn text(self) -> String {
@@ -88,12 +97,35 @@ impl LastingEffect {
                 "Unshaded: Insurgent Capability\nShaded: Government Momentum\nNeither is in effect"
                     .into()
             }
+            Self::OneText {
+                text,
+                effect,
+                in_effect,
+            } => {
+                let (name, lasts) = match effect {
+                    LastingBox::InsurgentCapability => ("Insurgent Capability", ""),
+                    LastingBox::GovernmentMomentum => ("Government Momentum", " until Propaganda"),
+                };
+                if in_effect {
+                    format!("{name} · in effect{lasts} ({})", text.name())
+                } else {
+                    let text = match text {
+                        EventText::Unshaded => "Unshaded",
+                        EventText::Shaded => "Shaded",
+                    };
+                    format!("{text}: {name}\nNot in effect until executed")
+                }
+            }
         }
     }
     fn rules(self) -> &'static [&'static str] {
         match self {
             Self::InsurgentCapability { .. } => &["R 5.3"],
             Self::CapabilityOrMomentum { .. } => &["R 5.3", "R 5.4"],
+            Self::OneText { effect, .. } => match effect {
+                LastingBox::InsurgentCapability => &["R 5.3"],
+                LastingBox::GovernmentMomentum => &["R 5.4"],
+            },
         }
     }
 }
@@ -129,6 +161,8 @@ pub enum EventStatus {
     },
     /// The card ended without anyone executing its Event.
     Unexecuted,
+    /// This build does not play the Event yet, so nobody may execute it.
+    NotBuilt,
     /// An Eligible faction may execute the Event now (R 2.3.4).
     Open {
         faction: Faction,
@@ -175,6 +209,7 @@ impl EventStatus {
                 format!("Event not yet open: this card is played after card {after}")
             }
             Self::Unexecuted => "The card ended without executing its Event".into(),
+            Self::NotBuilt => "This Event is not in this build yet".into(),
             Self::Open { faction, role } => format!(
                 "Event open to {} as {} Eligible",
                 faction.name(),
@@ -266,8 +301,19 @@ pub struct EventStatement {
     pub played: String,
 }
 
+/// Whether `card` has a play of its own, written before any other card could be turned: each
+/// of cards 18 to 22 opens only after the one before it (#792 and #793 replace them).
+pub(super) const fn is_scripted(card: u8) -> bool {
+    matches!(card, 18..=22)
+}
+
+/// Whether this build states what the Event of `card` does.
+fn is_stated(card: u8) -> bool {
+    card == 17 || is_scripted(card)
+}
+
 impl EventStatement {
-    /// Each text of the Event of `card`, an admitted face.
+    /// Each text of the Event of `card`.
     pub fn of(card: u8) -> Vec<Self> {
         use EventText::{Shaded, Unshaded};
         let texts: &[(Option<EventText>, &str, &str)] = match card {
@@ -279,7 +325,7 @@ impl EventStatement {
                 ),
                 (
                     Some(Shaded),
-                    "Every 26July Guerrilla on the map becomes Active, and 26July is Ineligible until card 18 has been played.",
+                    "Every 26July Guerrilla on the map becomes Active, and 26July is Ineligible until the next card has been played.",
                     "Card 17; R 1.4.3, 2.3.7, 5.1, 5.2",
                 ),
             ],
@@ -317,19 +363,13 @@ impl EventStatement {
                     "Card 22; R 1.8, 4.3.3, 5.2, 5.4, 6.5",
                 ),
             ],
-            23 => &[
-                (
-                    Some(Unshaded),
-                    "Shift two Provinces one level each toward Active Opposition.",
-                    "Card 23; R 1.6, 5.2",
-                ),
-                (
-                    Some(Shaded),
-                    "Remove a 26July Base from a Province.",
-                    "Card 23; R 1.4.1, 5.2",
-                ),
-            ],
-            _ => unreachable!("card {card} is not among the admitted faces"),
+            _ => match printed(card).kind {
+                EventKind::Single => &[(None, NOT_BUILT, "R 5.1")],
+                EventKind::DualUse => &[
+                    (Some(Unshaded), NOT_BUILT, "R 5.2"),
+                    (Some(Shaded), NOT_BUILT, "R 5.2"),
+                ],
+            },
         };
         texts
             .iter()
@@ -369,15 +409,17 @@ pub struct CardFacts {
 }
 
 /// The current card, on top of the played pile, and the preview, on top of the draw
-/// deck (R 2.2, 2.3.8).
+/// deck, or `None` where that is empty (R 2.2, 2.3.8).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ShownCards {
     pub current: CardFacts,
-    pub preview: CardFacts,
+    pub preview: Option<CardFacts>,
 }
 
 /// The cards in a deck: 48 Events and 4 Propaganda cards (Deck Preparation).
 pub const DECK_CARDS: u8 = 52;
+/// The Events in a deck, numbered from 1 (Deck Preparation).
+pub const EVENT_CARDS: u8 = DECK_CARDS - PROPAGANDA_CARDS;
 /// The Propaganda cards in a deck; the game ends at the fourth (R 2.4.1).
 pub const PROPAGANDA_CARDS: u8 = 4;
 
@@ -416,79 +458,84 @@ impl Piles {
     }
 }
 
-/// What lasting-effect boxes an admitted face prints (R 5.3, 5.4).
+/// What lasting-effect boxes a face prints (R 5.3, 5.4).
 #[derive(Clone, Copy)]
 enum PrintedLasting {
     None,
     InsurgentCapability,
     CapabilityOrMomentum,
+    OneText(EventText, LastingBox),
 }
 
-/// The printed facts of an admitted face: order, Event kind and lasting box.
+/// What a face prints of its Event besides its text.
 struct Printed {
-    order: [Faction; 4],
     kind: EventKind,
     lasting: PrintedLasting,
 }
 
-pub(super) fn printed_order(number: u8) -> [Faction; 4] {
-    printed(number).order
+/// The 24 printed faction orders (R 2.3.2). The Events go through them in turn, two cards to
+/// each: cards 1 and 2 print the first.
+const ORDERS: [[Faction; 4]; 24] = {
+    const G: Faction = Faction::Government;
+    const M: Faction = Faction::M26;
+    const D: Faction = Faction::Directorio;
+    const S: Faction = Faction::Syndicate;
+    [
+        [G, M, D, S],
+        [G, M, S, D],
+        [G, D, M, S],
+        [G, D, S, M],
+        [G, S, M, D],
+        [G, S, D, M],
+        [M, G, D, S],
+        [M, G, S, D],
+        [M, D, G, S],
+        [M, D, S, G],
+        [M, S, G, D],
+        [M, S, D, G],
+        [D, G, M, S],
+        [D, G, S, M],
+        [D, M, G, S],
+        [D, M, S, G],
+        [D, S, G, M],
+        [D, S, M, G],
+        [S, G, M, D],
+        [S, G, D, M],
+        [S, M, G, D],
+        [S, M, D, G],
+        [S, D, G, M],
+        [S, D, M, G],
+    ]
+};
+
+/// The faction order that Event `card` prints, left to right (R 2.3.2).
+pub const fn printed_order(card: u8) -> [Faction; 4] {
+    ORDERS[(card as usize - 1) / 2]
 }
 
-fn printed(number: u8) -> Printed {
-    match number {
-        17 => Printed {
-            order: CARD_17_ORDER,
-            kind: EventKind::DualUse,
-            lasting: PrintedLasting::None,
-        },
-        18 => Printed {
-            order: CARD_17_ORDER,
-            kind: EventKind::Single,
-            lasting: PrintedLasting::InsurgentCapability,
-        },
-        19 => Printed {
-            order: CARD_19_ORDER,
-            kind: EventKind::Single,
-            lasting: PrintedLasting::None,
-        },
-        20 => Printed {
-            order: CARD_20_ORDER,
-            kind: EventKind::DualUse,
-            lasting: PrintedLasting::None,
-        },
-        21 => Printed {
-            order: CARD_21_ORDER,
-            kind: EventKind::DualUse,
-            lasting: PrintedLasting::None,
-        },
-        22 => Printed {
-            order: CARD_21_ORDER,
-            kind: EventKind::DualUse,
-            lasting: PrintedLasting::CapabilityOrMomentum,
-        },
-        23 => Printed {
-            order: [
-                Faction::M26,
-                Faction::Syndicate,
-                Faction::Directorio,
-                Faction::Government,
-            ],
-            kind: EventKind::DualUse,
-            lasting: PrintedLasting::None,
-        },
-        _ => unreachable!("card {number} is not among the admitted faces"),
-    }
+fn printed(card: u8) -> Printed {
+    use EventText::{Shaded, Unshaded};
+    use LastingBox::{GovernmentMomentum, InsurgentCapability};
+    let kind = match card {
+        11 | 13 | 18 | 19 | 35 => EventKind::Single,
+        _ => EventKind::DualUse,
+    };
+    let lasting = match card {
+        13 | 18 => PrintedLasting::InsurgentCapability,
+        2 | 22 => PrintedLasting::CapabilityOrMomentum,
+        28 | 30 => PrintedLasting::OneText(Unshaded, InsurgentCapability),
+        43 | 48 => PrintedLasting::OneText(Shaded, InsurgentCapability),
+        1 | 4 | 5 | 6 | 10 => PrintedLasting::OneText(Shaded, GovernmentMomentum),
+        _ => PrintedLasting::None,
+    };
+    Printed { kind, lasting }
 }
 
 impl CardFacts {
     fn new(number: u8, status: EventStatus, capabilities: &[String], momentum: &[String]) -> Self {
         let title = super::titles::title(number);
-        let Printed {
-            order,
-            kind,
-            lasting,
-        } = printed(number);
+        let order = printed_order(number);
+        let Printed { kind, lasting } = printed(number);
         let lasting = match lasting {
             PrintedLasting::None => None,
             PrintedLasting::InsurgentCapability => Some(LastingEffect::InsurgentCapability {
@@ -498,7 +545,22 @@ impl CardFacts {
                 capability_in_effect: capabilities.iter().any(|c| c == title),
                 momentum_in_effect: momentum.iter().any(|m| m == title),
             }),
+            PrintedLasting::OneText(text, effect) => {
+                let held = match effect {
+                    LastingBox::InsurgentCapability => capabilities,
+                    LastingBox::GovernmentMomentum => momentum,
+                };
+                Some(LastingEffect::OneText {
+                    text,
+                    effect,
+                    in_effect: held.iter().any(|held| held == title),
+                })
+            }
         };
+        let mut stands = status.text();
+        if matches!(status, EventStatus::Preview { .. }) && !is_stated(number) {
+            stands.push_str(". This build does not play it yet");
+        }
         let mut rules = vec![status.rule(), kind.rule()];
         if let Some(effect) = lasting {
             rules.extend_from_slice(effect.rules());
@@ -512,7 +574,7 @@ impl CardFacts {
             status,
             words: CardWords {
                 event: kind.text(),
-                status: status.text(),
+                status: stands,
                 lasting: lasting.map_or_else(|| "None".into(), LastingEffect::text),
                 rules: rules.join(" · "),
             },
@@ -525,6 +587,13 @@ impl Game {
     /// Where the current card's Event stands, from the Eligibility record and the
     /// Event's progress.
     fn current_event(&self) -> EventStatus {
+        if !is_stated(self.current_card()) {
+            return if self.turned_play_over() {
+                EventStatus::Unexecuted
+            } else {
+                EventStatus::NotBuilt
+            };
+        }
         let eligibility = self.eligibility();
         let second = eligibility.second;
         if self.current_card() == 22 {
@@ -643,7 +712,7 @@ impl Game {
                 EventStatus::Resolved { faction, text }
             };
         }
-        if self.card_17_settled() {
+        if self.turned_play_over() {
             return EventStatus::Unexecuted;
         }
         match (self.action, eligibility.m26_box) {
@@ -676,18 +745,16 @@ impl Game {
     pub(crate) fn shown_cards(
         &self,
         current: u8,
-        preview: u8,
+        preview: Option<u8>,
         capabilities: &[String],
         momentum: &[String],
     ) -> ShownCards {
         ShownCards {
             current: CardFacts::new(current, self.current_event(), capabilities, momentum),
-            preview: CardFacts::new(
-                preview,
-                EventStatus::Preview { after: current },
-                capabilities,
-                momentum,
-            ),
+            preview: preview.map(|preview| {
+                let status = EventStatus::Preview { after: current };
+                CardFacts::new(preview, status, capabilities, momentum)
+            }),
         }
     }
 }

@@ -56,7 +56,7 @@ fn assert_profit_is_recorded(view: &Observation) {
 
 fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert_eq!(after.revision, before.revision + 1);
-    assert_eq!((after.current_card, after.preview_card), (21, 22));
+    assert_eq!((after.current_card, after.preview_card), (21, Some(22)));
     assert_eq!((after.piles.played, after.piles.deck), (22, 30));
     assert_eq!(after.draw_count, 30);
     assert_eq!(after.played_cards.len(), 21);
@@ -131,7 +131,7 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert_eq!(current.words.lasting, "None");
 
     // Preview card: 22 Raúl, with both lasting-effect alternatives inactive.
-    let preview = &after.cards.preview;
+    let preview = after.cards.preview.as_ref().unwrap();
     assert_eq!((preview.number, preview.title), (22, "Raúl"));
     assert_eq!(preview.order, order);
     assert_eq!(preview.kind, EventKind::DualUse);
@@ -301,8 +301,11 @@ fn construct_without_profit_advances_to_fangio_and_reopens_without_repeat() {
         players,
     );
     assert!(dr_view.choices.is_empty());
-    assert_eq!(dr_view.state.preview_card.facts.title, "Raúl");
-    assert_eq!(dr_view.state.preview_card.texts.len(), 2);
+    assert_eq!(
+        dr_view.state.preview_card.as_ref().unwrap().facts.title,
+        "Raúl"
+    );
+    assert_eq!(dr_view.state.preview_card.as_ref().unwrap().texts.len(), 2);
 
     // The opening permits only the Event texts. Neither inspection-only choices
     // nor a repeated or stale advance-card can mutate state or save.
@@ -427,7 +430,7 @@ fn syndicate_pass_on_card_20_still_stops_at_government_without_advancing() {
     let mut session = syndicate_decision(&path);
     act(&mut session, "syndicate:pass");
     let stopped = session.observe();
-    assert_eq!((stopped.current_card, stopped.preview_card), (20, 21));
+    assert_eq!((stopped.current_card, stopped.preview_card), (20, Some(21)));
     assert_eq!(stopped.owner, Government);
     assert_eq!(stopped.eligibility.second, Some(Government));
     assert_eq!(stopped.eligibility.next_card, None);

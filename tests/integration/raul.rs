@@ -534,7 +534,7 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
     }
 
     let settled = session.observe();
-    assert_eq!((settled.current_card, settled.preview_card), (21, 22));
+    assert_eq!((settled.current_card, settled.preview_card), (21, Some(22)));
     assert_only_advance(&settled);
     let previous_reports = session.reports();
 
@@ -542,7 +542,7 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
     assert_eq!(session.observe(), settled);
     act(&mut session, "advance-card");
     let opened = session.observe();
-    assert_eq!((opened.current_card, opened.preview_card), (22, 23));
+    assert_eq!((opened.current_card, opened.preview_card), (22, Some(23)));
     assert_eq!((opened.piles.played, opened.piles.deck), (23, 29));
     // Official playbook p. 33: Raúl prints MSGD and Radio Rebelde prints MSDG.
     assert_eq!(
@@ -555,7 +555,7 @@ fn settled_fangio_advances_and_26july_pass_hands_raul_to_syndicate() {
         ]
     );
     assert_eq!(
-        opened.cards.preview.order,
+        opened.cards.preview.as_ref().unwrap().order,
         [
             Faction::M26,
             Faction::Syndicate,
@@ -701,7 +701,10 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
                 momentum_in_effect: false,
             })
         );
-        assert_eq!(opened.cards.preview.title, "Radio Rebelde");
+        assert_eq!(
+            opened.cards.preview.as_ref().unwrap().title,
+            "Radio Rebelde"
+        );
         assert!(
             serde_json::to_value(&opened)
                 .unwrap()
@@ -1508,7 +1511,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
         let has_cash = route == "paid-cash-decline-launder";
         let syn_before = before.resources[Faction::Syndicate.index()];
         assert_eq!(before.current_card, 22);
-        assert_eq!(before.preview_card, 23);
+        assert_eq!(before.preview_card, Some(23));
         assert_eq!(before.owner, Faction::Syndicate);
         assert_eq!(before.eligibility.eligible, [false, true, true, true]);
         assert_eq!(before.eligibility.m26_box, Some(SequenceBox::OperationOnly));
@@ -1628,7 +1631,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
         );
         assert!(!human_editions.due());
         assert_eq!(after.current_card, 22);
-        assert_eq!(after.preview_card, 23);
+        assert_eq!(after.preview_card, Some(23));
         assert_eq!(after.resources[Faction::Syndicate.index()], syn_before + 1);
         assert!(after.passed[Faction::Syndicate.index()]);
         assert_eq!(after.recorded_resources.len(), 1);
@@ -1774,7 +1777,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         let before = session.observe();
         let syn_before = before.resources[Faction::Syndicate.index()];
         assert_eq!(before.current_card, 22);
-        assert_eq!(before.preview_card, 23);
+        assert_eq!(before.preview_card, Some(23));
         assert_eq!(before.owner, Faction::Syndicate);
         assert_eq!(before.eligibility.eligible, [false, true, false, true]);
 
@@ -1840,7 +1843,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         assert!(!human_editions.due());
 
         assert_eq!(after.current_card, 22);
-        assert_eq!(after.preview_card, 23);
+        assert_eq!(after.preview_card, Some(23));
         assert_eq!(after.resources[Faction::Syndicate.index()], syn_before + 1);
         assert!(after.passed[Faction::Syndicate.index()]);
         assert_eq!(after.eligibility.m26_box, Some(SequenceBox::OperationOnly));
@@ -2161,7 +2164,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
             played_no_cash_raul_with_closed_las_villas(&path, directorio_passed, m26_paid);
         let handoff = session.observe();
         assert_eq!(handoff.current_card, 22, "{label}");
-        assert_eq!(handoff.preview_card, 23, "{label}");
+        assert_eq!(handoff.preview_card, Some(23), "{label}");
         assert_eq!(handoff.cash_available, 4, "{label}");
         assert_eq!(handoff.owner, Faction::Syndicate, "{label}");
         assert_eq!(
@@ -2378,7 +2381,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         );
 
         assert_eq!(settled.current_card, 22, "{label}");
-        assert_eq!(settled.preview_card, 23, "{label}");
+        assert_eq!(settled.preview_card, Some(23), "{label}");
         assert_eq!(
             settled.resources[Faction::Syndicate.index()],
             syn_before - 5,
@@ -2626,7 +2629,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
     step(&mut session, &mut reports, &mut editions, "end-construct");
     let pending = session.observe();
     assert_eq!(pending.current_card, 22);
-    assert_eq!(pending.preview_card, 23);
+    assert_eq!(pending.preview_card, Some(23));
     assert_eq!(pending.owner, Faction::Syndicate);
     assert_eq!(pending.executing, None);
     assert!(pending.construct_launder_pending);
@@ -2812,7 +2815,7 @@ fn raul_limited_construct_cash_launder_after_26july_decline_and_no_effect_rally(
     );
     let settled = session.observe();
     assert_eq!(settled.current_card, 22);
-    assert_eq!(settled.preview_card, 23);
+    assert_eq!(settled.preview_card, Some(23));
     assert!(!settled.construct_launder_pending);
     assert_eq!(settled.executing, None);
     assert!(settled.choices.is_empty());
@@ -3758,7 +3761,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     act(&mut session, "end-construct");
     let settled = session.observe();
     assert_eq!(settled.current_card, 22);
-    assert_eq!(settled.preview_card, 23);
+    assert_eq!(settled.preview_card, Some(23));
     assert!(settled.choices.is_empty());
     assert_eq!(
         settled.eligibility.syndicate_box,
@@ -3819,7 +3822,7 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     act(&mut session_b, "end-construct");
     let settled_b = session_b.observe();
     assert_eq!(settled_b.current_card, 22);
-    assert_eq!(settled_b.preview_card, 23);
+    assert_eq!(settled_b.preview_card, Some(23));
     assert_eq!(settled_b.resources[Faction::Syndicate.index()], 0);
     assert_eq!(
         settled_b.eligibility.syndicate_box,

@@ -116,7 +116,7 @@ fn prepared_position_exposes_complete_public_state_without_hidden_order() {
     );
     assert_eq!(view.owner, Faction::M26);
     assert_eq!(view.current_card, 17);
-    assert_eq!(view.preview_card, 18);
+    assert_eq!(view.preview_card, Some(18));
     assert_eq!(view.draw_count, 34);
     assert_eq!(
         view.played_cards,

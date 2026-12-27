@@ -408,9 +408,9 @@ impl Game {
     pub(super) fn construct_decline_note(&self) -> String {
         let holders = self.cash_holders_summary();
         format!(
-            "Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
+            "Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends after Eligibility is adjusted; {} (R 2.3.7).",
             self.current_card,
-            titles::title(self.draw_deck[0])
+            self.after_card()
         )
     }
 
@@ -420,8 +420,9 @@ impl Game {
     fn construct_launder_choices(&self) -> Vec<Choice> {
         let holders = self.cash_holders_summary();
         let decline = format!(
-            "Finish Limited Construct without laundering Cash. Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends and Eligibility adjusts for card {} (R 2.3.7).",
-            self.current_card, self.draw_deck[0]
+            "Finish Limited Construct without laundering Cash. Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends and Eligibility adjusts{} (R 2.3.7).",
+            self.current_card,
+            self.for_preview_card()
         );
         self.launder_choices(
             SYNDICATE,
@@ -892,14 +893,10 @@ impl Game {
 impl Game {
     /// What a commit that settles the card says of the card's end and the next card.
     pub(super) fn card_ends_note(&self) -> String {
-        let card = self.current_card;
-        if card == 18 {
+        if self.current_card == 18 {
             "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
         } else {
-            format!(
-                "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
-                titles::title(self.draw_deck[0])
-            )
+            format!("{} (R 2.3.7).", self.card_end())
         }
     }
 

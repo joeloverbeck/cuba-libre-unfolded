@@ -53,7 +53,7 @@ pub(super) fn advance_to_pact(
     eligible: &[Faction],
 ) -> Observation {
     let settled = session.game().observe();
-    assert_eq!((settled.current_card, settled.preview_card), (17, 18));
+    assert_eq!((settled.current_card, settled.preview_card), (17, Some(18)));
     assert!(
         settled.eligibility.next_card.is_some(),
         "card 17 has settled"
@@ -98,10 +98,13 @@ pub(super) fn advance_to_pact(
             opening.preview_card,
             opening.draw_count
         ),
-        (18, 19, 33)
+        (18, Some(19), 33)
     );
     assert_eq!(opening.cards.current.title, "Pact of Caracas");
-    assert_eq!(opening.cards.preview.title, "Sierra Maestra Manifesto");
+    assert_eq!(
+        opening.cards.preview.as_ref().unwrap().title,
+        "Sierra Maestra Manifesto"
+    );
     assert_eq!(opening.cards.current.order, PACT_ORDER);
     let mut played = settled.played_cards.clone();
     played.push(17);

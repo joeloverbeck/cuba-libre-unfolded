@@ -131,7 +131,7 @@ fn assert_pass_preview_and_settle(
 ) {
     let handoff = session.observe();
     assert_eq!(handoff.current_card, 21);
-    assert_eq!(handoff.preview_card, 22);
+    assert_eq!(handoff.preview_card, Some(22));
     assert_eq!(handoff.owner, Directorio);
     assert_eq!(handoff.resources[Directorio.index()], 4);
     assert_eq!(Stands::of(session.game()), Stands::Open);
@@ -205,11 +205,11 @@ fn assert_pass_preview_and_settle(
     let settled = session.observe();
     assert_eq!(settled.revision, handoff.revision + 1);
     assert_eq!(settled.current_card, 21);
-    assert_eq!(settled.preview_card, 22);
+    assert_eq!(settled.preview_card, Some(22));
     assert_eq!(settled.cards.current.number, 21);
     assert_eq!(settled.cards.current.title, "Fangio");
-    assert_eq!(settled.cards.preview.number, 22);
-    assert_eq!(settled.cards.preview.title, "Raúl");
+    assert_eq!(settled.cards.preview.as_ref().unwrap().number, 22);
+    assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
     assert_eq!(settled.resources[Directorio.index()], 5);
     assert_eq!(settled.cash_available, expected_cash_available);
     assert_eq!(settled.passed, [false, false, true, false]);
@@ -366,8 +366,11 @@ fn assert_pass_preview_and_settle(
         );
         assert!(view.choices.is_empty(), "{seat:?}: {:?}", view.choices);
         assert_eq!(view.state.current_card.facts.number, 21);
-        assert_eq!(view.state.preview_card.facts.number, 22);
-        assert_eq!(view.state.preview_card.facts.title, "Raúl");
+        assert_eq!(view.state.preview_card.as_ref().unwrap().facts.number, 22);
+        assert_eq!(
+            view.state.preview_card.as_ref().unwrap().facts.title,
+            "Raúl"
+        );
         assert_eq!(view.state.eligibility.eligible, [false, true, true, true]);
         assert_eq!(
             view.state.eligibility.directorio_box,

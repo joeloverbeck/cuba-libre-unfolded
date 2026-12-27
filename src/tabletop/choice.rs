@@ -497,14 +497,14 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             enabled: false,
         },
         None => Commit {
-            label: if view.current_card >= 18 || view.eligibility.directorio_handoff() {
+            label: if !view.is_turned_card() || view.eligibility.directorio_handoff() {
                 "Click an option to inspect it"
             } else {
                 "Click an option to choose it"
             }
             .into(),
             action: Action::Unsupported(
-                if view.current_card >= 18 || view.eligibility.directorio_handoff() {
+                if !view.is_turned_card() || view.eligibility.directorio_handoff() {
                     "Hover or focus an option for its briefing. Click or press Enter to pin it."
                 } else {
                     "Pin an option first: click it, or focus it with Tab and press Enter. Its briefing stays open and this button commits it."
@@ -823,7 +823,7 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
 /// rather than the Terror execution panel's step tag.
 pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
     matches!(view.current_card, 18 | 22)
-        || (view.current_card == 17
+        || (view.is_turned_card()
             && !view.card_complete()
             && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
@@ -856,18 +856,21 @@ pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
-    let tops = if compact_rows(view) {
+    let compact = compact_rows(view);
+    let tops = if compact {
         let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
         let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
         std::array::from_fn(|i| first + i as f32 * within_section_pitch)
     } else {
         fig::ROWS
     };
-    // The Manifesto has a single Event. Leave the second Event slot empty so
-    // the Operations still begin at their authored position.
-    let tops = tops.into_iter().enumerate().filter_map(|(i, top)| {
-        (view.current_card != 19 || view.manifesto.is_some() || i != 2).then_some(top)
-    });
+    // An Event with a single text leaves the second Event slot empty, so that the
+    // Operations still begin at their authored position.
+    let single = !compact && view.cards.current.kind == crate::EventKind::Single;
+    let tops = tops
+        .into_iter()
+        .enumerate()
+        .filter_map(move |(i, top)| (!single || i != 2).then_some(top));
     // The pending withdrawal stands on the first row.
     let tops = tops.skip(usize::from(pending_withdrawal(view, ui).is_some()));
     panel_options(view, ui)
@@ -2570,7 +2573,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
             change.to,
         ));
     }
-    if view.current_card == 17
+    if view.is_turned_card()
         && !view.event.as_ref().is_some_and(EventProgress::pending)
         && let Some(last) = view.eligibility.card_actions.last()
     {
@@ -2937,7 +2940,7 @@ pub(super) fn panel_subtitle(
         ),
         // While a request waits, the owner is its giver, and the role and the balance are
         // still the executing faction's (#769).
-        _ if view.current_card == 17 && executor != Faction::M26 => {
+        _ if view.is_turned_card() && executor != Faction::M26 => {
             // While Government's Assault is open no handoff is pending (#524): the
             // role is the one it holds on the track.
             let held = if view.eligibility.first == executor {
@@ -2947,7 +2950,8 @@ pub(super) fn panel_subtitle(
             };
             let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
             format!(
-                "{role} on card 17 · {} has {}",
+                "{role} on card {} · {} has {}",
+                view.current_card,
                 executor.name(),
                 resources(view.resources[executor.index()])
             )
@@ -3416,7 +3420,7 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         }
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
         _ if directorio => "Directorio's options".into(),
-        _ if view.current_card == 17 && view.owner != Faction::M26 => {
+        _ if view.is_turned_card() && view.owner != Faction::M26 => {
             let role = view
                 .next
                 .as_ref()
@@ -3631,7 +3635,8 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
                 lettering::Face::Regular,
             )
         };
-        let wide_pill = act == "terror:kidnap" && !matches!(view.current_card, 20 | 22);
+        // Room for the reasons that Kidnap waits for; one that is not built needs none.
+        let wide_pill = act == "terror:kidnap" && choice.refusal != Some(Refusal::NotBuilt);
         let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
@@ -3722,7 +3727,10 @@ fn is_known_non_operation_menu_choice(view: &Observation, choice: &Choice) -> bo
     let act = choice.action();
     Faction::from_pass_action(act).is_some()
         || act.starts_with("event:")
-        || matches!(act, "m26:event" | "government:event" | "syndicate:event")
+        || matches!(
+            act,
+            "event" | "m26:event" | "government:event" | "syndicate:event"
+        )
         || act == crate::game::actions::CASH_TRANSFER
         || choice.accompanies.is_some()
         || choice.label.ends_with(" · Special Activity")
@@ -4045,7 +4053,8 @@ pub(super) fn panel(
                 5,
             );
         }
-        let wide_pill = act == "terror:kidnap" && !matches!(view.current_card, 20 | 22);
+        // Room for the reasons that Kidnap waits for; one that is not built needs none.
+        let wide_pill = act == "terror:kidnap" && choice.refusal != Some(Refusal::NotBuilt);
         let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
@@ -4125,7 +4134,7 @@ pub(super) fn panel(
             );
             part(commands, words, &format!("pill:{act}-label"));
         } else if matches!(act, "pass" | "government:pass" | "terror")
-            || (view.current_card == 17 && Faction::from_pass_action(act).is_some())
+            || (view.is_turned_card() && Faction::from_pass_action(act).is_some())
         {
             // Pass shows its gain from the game's own label; Terror its unit cost.
             let value = if Faction::from_pass_action(act).is_some() {
@@ -4383,8 +4392,12 @@ fn focusable(
             Action::ComposeProclamation(proclamation_composer::Press::Open),
         ));
     }
-    controls
-        .extend(super::cards::Slot::ALL.map(|slot| (slot.name().to_owned(), Action::Card(slot))));
+    controls.extend(
+        super::cards::Slot::ALL
+            .into_iter()
+            .filter(|slot| slot.facts(view).is_some())
+            .map(|slot| (slot.name().to_owned(), Action::Card(slot))),
+    );
     controls
         .extend(super::piles::Pile::ALL.map(|pile| (pile.name().to_owned(), Action::Pile(pile))));
     controls.extend(super::newspaper::focusable(ui));
@@ -4434,7 +4447,7 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
     }
     match view.action {
         _ if matches!(view.current_card, 18 | 22)
-            || (view.current_card == 17
+            || (view.is_turned_card()
                 && !view.card_complete()
                 && !(view.action == ActionChoice::Terror && !view.finished))
             || view.action == ActionChoice::Open
@@ -4762,8 +4775,8 @@ fn kept(
     popover: bool,
 ) -> Option<(&'static str, Option<(String, bool)>)> {
     let (prefix, ribbon) = match game.action {
-        _ if game.current_card() >= 18 => ("option:", false),
-        _ if game.card_17_settled() => return None,
+        _ if !game.is_turned_card() => ("option:", false),
+        _ if game.turned_play_over() => return None,
         ActionChoice::Open => ("option:", false),
         ActionChoice::Pass => ("option:", false),
         ActionChoice::Terror if game.m26_action_ended => ("option:", false),
@@ -4773,7 +4786,7 @@ fn kept(
         }
         ActionChoice::Terror => ("step:", true),
     };
-    if (ribbon || game.current_card() >= 18 || game.event_pending())
+    if (ribbon || !game.is_turned_card() || game.event_pending())
         && (popover || super::transfer::shown(game.transfer.as_ref(), game.owner(), ui))
     {
         return None;

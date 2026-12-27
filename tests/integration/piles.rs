@@ -53,7 +53,7 @@ fn advanced() -> Game {
 #[test]
 fn on_card_17_the_piles_read_18_and_34_with_one_propaganda_card_played() {
     let view = Game::opening().observe();
-    assert_eq!((view.current_card, view.preview_card), (17, 18));
+    assert_eq!((view.current_card, view.preview_card), (17, Some(18)));
     assert_eq!(view.piles.played, 18, "the played pile counts card 17");
     assert_eq!(view.piles.deck, 34, "the draw deck counts the preview");
     assert_eq!(view.piles.played + view.piles.deck, 52);
@@ -64,7 +64,7 @@ fn on_card_17_the_piles_read_18_and_34_with_one_propaganda_card_played() {
 #[test]
 fn playing_card_18_moves_one_card_across() {
     let view = advanced().observe();
-    assert_eq!((view.current_card, view.preview_card), (18, 19));
+    assert_eq!((view.current_card, view.preview_card), (18, Some(19)));
     assert_eq!(view.piles.played, 19);
     assert_eq!(view.piles.deck, 33);
     assert_eq!(view.piles.played + view.piles.deck, 52);
@@ -89,7 +89,7 @@ fn playing_card_19_after_both_passes_moves_one_card_and_keeps_the_position() {
     choose(&mut game, "advance-card");
     let after = game.observe();
     assert_eq!(after.revision, before.revision + 1);
-    assert_eq!((after.current_card, after.preview_card), (19, 20));
+    assert_eq!((after.current_card, after.preview_card), (19, Some(20)));
     assert_eq!((after.piles.played, after.piles.deck), (20, 32));
     assert_eq!(after.piles.propaganda_played, 1);
     assert_eq!(

@@ -207,7 +207,7 @@ struct CommittedProfit {
 struct Moment {
     revision: u64,
     card: u8,
-    next_card: u8,
+    preview_card: Option<u8>,
     /// The faction whose action is open, or none while only the card is to be turned.
     actor: Option<Faction>,
     executing: Option<Faction>,
@@ -281,7 +281,7 @@ impl Moment {
         Self {
             revision: seen.revision,
             card: seen.current_card,
-            next_card: seen.preview_card,
+            preview_card: seen.preview_card,
             actor,
             executing: seen.executing,
             action: seen.action,

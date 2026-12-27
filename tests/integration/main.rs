@@ -112,6 +112,7 @@ mod save_quit;
 mod seat_brief;
 mod seat_briefs;
 mod sequence_record;
+mod shuffled_deck;
 mod syndicate_card_20;
 mod terror;
 mod terror_token;

@@ -74,6 +74,8 @@ pub enum Stands {
     Card,
     /// The deciding faction has no choice this build plays: the match stops here.
     BuildEnds,
+    /// The last card has settled and no card is left to play: the game has ended.
+    Ended,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -153,7 +155,8 @@ pub struct State {
     pub construct_paid: Vec<ConstructResolution>,
     pub available: Vec<Group>,
     pub current_card: Card,
-    pub preview_card: Card,
+    /// The draw deck's top card; none once the last card is current.
+    pub preview_card: Option<Card>,
     pub piles: Piles,
     /// Every card played, most recent first.
     pub played: Vec<PlayedCard>,
@@ -213,7 +216,7 @@ pub struct Offer {
 impl Stands {
     /// Where `game` stands, whoever plays the deciding faction.
     pub fn of(game: &Game) -> Self {
-        Self::among(&game.choices())
+        Self::among(&game.choices(), game.ended())
     }
 
     /// Proclamations are open while a faction can play on the card. They also
@@ -223,9 +226,12 @@ impl Stands {
             && (self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds))
     }
 
-    pub(crate) fn among(choices: &[Choice]) -> Self {
+    /// Where a game that offers `choices` stands, and that has `ended` or not.
+    pub(crate) fn among(choices: &[Choice], ended: bool) -> Self {
         let mut supported = choices.iter().filter(|choice| choice.supported).peekable();
-        if supported.peek().is_none() {
+        if ended {
+            Self::Ended
+        } else if supported.peek().is_none() {
             Self::BuildEnds
         } else if supported.all(Choice::turns_the_card) {
             Self::Card
@@ -295,7 +301,7 @@ impl View {
 
 impl Decision {
     fn of(seen: &Observation, faction: Faction, choices: &[Offer]) -> Self {
-        let stands = Stands::among(&seen.choices);
+        let stands = Stands::among(&seen.choices, seen.ended);
         let decider = seen.owner.name();
         let yours = stands == Stands::Open && seen.owner == faction;
         let waited = matches!(
@@ -323,6 +329,10 @@ impl Decision {
             && !construct_launder_pending
             && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly);
         let mut note = match stands {
+            Stands::Ended => format!(
+                "The game has ended: card {} was the last, and no card is left to play. This build names no winner. Nothing more will come.",
+                seen.current_card
+            ),
             Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
                 "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
                     .to_owned()
@@ -498,7 +508,8 @@ impl Decision {
             note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
         Self {
-            faction: (!seen.card_21_complete() && !seen.card_22_complete()).then_some(seen.owner),
+            faction: (!seen.ended && !seen.card_21_complete() && !seen.card_22_complete())
+                .then_some(seen.owner),
             stands,
             yours,
             note,
@@ -544,7 +555,7 @@ impl State {
             construct_paid: seen.construct_paid.clone(),
             available: seen.available.clone(),
             current_card: Card::of(&seen.cards.current),
-            preview_card: Card::of(&seen.cards.preview),
+            preview_card: seen.cards.preview.as_ref().map(Card::of),
             piles: seen.piles,
             played: seen.played_pile.cards.clone(),
             deck: seen.deck.clone(),

@@ -224,6 +224,14 @@ _Avoid_: Replay check, replay validation
 The position and deck that a match began from, written in its save as the table stood when a card opened, before any faction had acted on it. A start that breaks the game's rules is refused before replay.
 _Avoid_: Snapshot, checkpoint, scenario
 
+**Standard start**:
+The recorded start of the printed Standard Deployment with a deck shuffled from the match's seed.
+_Avoid_: New game, default setup
+
+**Turned card**:
+An Event card whose play does not depend on the cards before it, so that it may lie anywhere in a deck: every Event but cards 18 to 22, which play only in the prepared scenario's order until their tickets.
+_Avoid_: General card, common card
+
 **Played route**:
 A sequence of decisions submitted through the rules from the app's opening position or a recorded start, by which a test reaches a position through legal play. A rule fixture differs: it edits a position in memory for a case no played route sets up.
 _Avoid_: Script, golden path

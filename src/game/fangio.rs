@@ -10,7 +10,7 @@ use super::*;
 
 /// The executing faction: Government is 1st Eligible on card 21 after 26July and
 /// Syndicate acted on card 20 (R 2.3.7).
-pub(super) const EXECUTOR: Faction = CARD_21_ORDER[2];
+pub(super) const EXECUTOR: Faction = printed_order(21)[2];
 pub(super) const SHIFT: &str = "fangio:shift:";
 
 /// Fangio's Event on card 21 once Government selects a text.

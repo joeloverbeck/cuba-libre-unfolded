@@ -997,7 +997,7 @@ mod tests {
                 return Some(false);
             };
             return Some(
-                card == Some(after.preview_card.into())
+                card == after.preview_card.map(i16::from)
                     && next[f.index()].eligible == (status == "Eligible"),
             );
         }
@@ -1024,7 +1024,7 @@ mod tests {
                     .flatten()
                     .map(|n| n == eligible);
                 return Some(
-                    num(card) == Some(i16::from(before.current_card) + 1)
+                    num(card) == before.preview_card.map(i16::from)
                         && by_card.or(by_m26).or(by_box) == Some(true),
                 );
             }
@@ -1359,20 +1359,18 @@ mod tests {
         // The card-end Eligibility, once this commit ends the card (R 2.3.7).
         if before.eligibility.next_card.is_none()
             && let Some(next) = after.eligibility.next_card
+            && let Some(card) = after.preview_card
         {
             for r in next {
                 let status = if r.eligible { "Eligible" } else { "Ineligible" };
-                let item = format!(
-                    "{} · {status} for card {} · ",
-                    r.faction.name(),
-                    after.preview_card
-                );
+                let item = format!("{} · {status} for card {card} · ", r.faction.name());
                 out.push((item.clone(), words(&[&[&item]])));
             }
         }
         // 26July's own Eligibility for the next card, recorded when its action ends.
         if before.eligibility.m26_next_card != after.eligibility.m26_next_card
             && let Some(eligible) = after.eligibility.m26_next_card
+            && after.preview_card.is_some()
         {
             let item = if eligible {
                 "26July stays Eligible for card "

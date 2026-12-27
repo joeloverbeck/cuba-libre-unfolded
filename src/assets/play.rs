@@ -1,5 +1,5 @@
-use super::{CARD_BACK, CARD_FACES};
-use anyhow::{Context, Result, ensure};
+use super::{PrivateCard, private_cards};
+use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -57,19 +57,22 @@ impl CardInput<'_> {
 /// files that the tabletop admits. A supplied source replaces the remembered
 /// path only after preparation succeeds.
 pub fn prepare_play_cards(data: &Path, source: Option<&Path>) -> Result<()> {
-    let inputs = CARD_FACES.iter().map(|face| CardInput {
-        name: face.name,
-        collection_dir: "images/cards",
-        length: face.length,
-        hash: face.hash,
+    let inputs = private_cards().map(|card| {
+        let PrivateCard {
+            name,
+            collection_dir,
+            length,
+            hash,
+            ..
+        } = card;
+        CardInput {
+            name,
+            collection_dir,
+            length,
+            hash,
+        }
     });
-    let back = CardInput {
-        name: CARD_BACK.name,
-        collection_dir: "images/card-backs",
-        length: CARD_BACK.length,
-        hash: CARD_BACK.hash,
-    };
-    prepare(data, source, inputs.chain([back]))
+    prepare(data, source, inputs)
 }
 
 fn prepare<'a>(
@@ -111,10 +114,19 @@ fn prepare<'a>(
                     config.display()
                 ))?,
         };
-        let staged = missing
-            .iter()
-            .map(|card| card.source_bytes(&source).map(|bytes| (card, bytes)))
-            .collect::<Result<Vec<_>>>()?;
+        let mut staged = vec![];
+        let mut refused = vec![];
+        for card in &missing {
+            match card.source_bytes(&source) {
+                Ok(bytes) => staged.push((card, bytes)),
+                Err(error) => refused.push((card.name, error)),
+            }
+        }
+        if !refused.is_empty() {
+            let names: Vec<_> = refused.iter().map(|(name, _)| *name).collect();
+            let first = refused.swap_remove(0).1;
+            bail!(first.context(format!("Not supplied: {}", names.join(", "))));
+        }
         fs::create_dir_all(&cards)
             .with_context(|| format!("Cannot create card directory {}", cards.display()))?;
         check_card_directory(&cards)?;

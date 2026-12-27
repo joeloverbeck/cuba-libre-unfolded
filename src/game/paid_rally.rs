@@ -1372,8 +1372,9 @@ impl Game {
             self.paid_rally_decline_note()
         } else {
             format!(
-                "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts for card {} (R 2.3.7).",
-                self.current_card, self.draw_deck[0]
+                "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts{} (R 2.3.7).",
+                self.current_card,
+                self.for_preview_card()
             )
         };
         self.launder_choices(
@@ -1475,9 +1476,9 @@ impl Game {
             );
         }
         format!(
-            "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} remains in preview (R 2.3.7).",
+            "Cash stays with its current holders (R 4.5.2). Card {} ends after Eligibility is adjusted; {} (R 2.3.7).",
             self.current_card,
-            super::titles::title(self.draw_deck[0])
+            self.after_card()
         )
     }
 

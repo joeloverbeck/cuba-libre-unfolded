@@ -655,6 +655,13 @@ fn image_from_decoded(key: &str, image: image::DynamicImage) -> Image {
     if key == assets::CARD_BACK.name {
         return piles::back(&image);
     }
+    // The scans of cards 25 to 30 and 44 to 48 end in a black row of pixels, which rounding
+    // the corners leaves. Every face is drawn without its last row, so all keep one shape.
+    let image = if assets::CARD_FACES.iter().any(|face| face.name == key) {
+        image.crop_imm(0, 0, image.width(), image.height() - 1)
+    } else {
+        image
+    };
     let mut decoded = Image::from_dynamic(image, true, DRAWN_ONLY);
     decoded.sampler = if key.starts_with("water/") {
         ImageSampler::Descriptor(ImageSamplerDescriptor {
@@ -1622,6 +1629,16 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
     if let Some(cash) = crate::game::cash_transfer::notice(previous, after, action) {
         return cash;
     }
+    // What a Pass leads to: the card's end or the next faction's decision.
+    let outcome = if after.ended {
+        format!(" Card {} ended, and the game with it.", after.current_card)
+    } else if after.card_complete() {
+        format!(" Card {} ended; Eligibility adjusted.", after.current_card)
+    } else {
+        after.next.as_ref().map_or(String::new(), |n| {
+            format!(" {} is {}.", n.faction.name(), n.role)
+        })
+    };
     if let Some(transfer) = choice.and_then(Choice::transfer) {
         return match transfer {
             TransferChoice::Give { recipient, amount } => {
@@ -1756,7 +1773,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 && matches!(after.event, Some(crate::EventProgress::Complete(_))) =>
         {
             if after.eligibility.next_card.is_some() {
-                "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved.".into()
+                format!(
+                    "Removal mode closed; free Rally finished. {} Saved.",
+                    after.settled_words()
+                )
             } else {
                 format!(
                     "Removal mode closed; free Rally finished. {} is 2nd Eligible. Saved.",
@@ -1797,10 +1817,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 Some(false) => " and becomes Ineligible after this card",
                 None => "",
             };
-            let next = after.next.as_ref().map_or(String::new(), |n| {
-                format!(" {} is {}.", n.faction.name(), n.role)
-            });
-            format!("26July passed: {gained}{eligibility}.{next} Saved.")
+            format!("26July passed: {gained}{eligibility}.{outcome} Saved.")
         }
         action if Faction::from_pass_action(action).is_some() => {
             let faction = Faction::from_pass_action(action).unwrap();
@@ -1809,13 +1826,6 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 "{} → {} Resources",
                 previous.resources[seat], after.resources[seat]
             );
-            let outcome = if after.card_complete() {
-                format!(" Card {} ended; Eligibility adjusted.", after.current_card)
-            } else if let Some(n) = &after.next {
-                format!(" {} is {}.", n.faction.name(), n.role)
-            } else {
-                String::new()
-            };
             format!(
                 "{} passed: {balance} and stays Eligible.{outcome} Saved.",
                 faction.name()
@@ -1847,7 +1857,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         ),
         "resolve-shaded" => {
             if after.eligibility.next_card.is_some() {
-                "Shaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
+                format!(
+                    "Shaded Event resolved. {} Saved.",
+                    after.settled_words()
+                )
             } else {
                 format!(
                     "Shaded Event resolved. {} is 2nd Eligible. Saved.",
@@ -1914,7 +1927,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 }
             }
             _ if after.eligibility.next_card.is_some() => {
-                "Unshaded Event resolved. Eligibility for card 18 recorded. Saved.".into()
+                format!(
+                    "Unshaded Event resolved. {} Saved.",
+                    after.settled_words()
+                )
             }
             _ => format!(
                 "Unshaded Event resolved. {} is 2nd Eligible. Saved.",
@@ -2398,7 +2414,7 @@ mod tests {
         }
         assert_eq!(
             noticed(&mut settle, "done-removal", |_, _| {}),
-            "Removal mode closed; free Rally finished and Eligibility for card 18 recorded. Saved."
+            "Removal mode closed; free Rally finished. Eligibility for card 18 recorded. Saved."
         );
 
         // The Event's executor acts during the free Rally it granted (#737): each notice names
@@ -2554,6 +2570,25 @@ mod tests {
         assert_eq!(
             capped,
             "26July passed: +0 Resources (49 → 49) and becomes Ineligible after this card. Government is 2nd Eligible. Saved."
+        );
+    }
+
+    /// The Pass that settles the last card says that the game ended with it.
+    #[test]
+    fn the_notice_of_the_last_pass_states_the_game_s_end() {
+        let mut game = crate::Start {
+            current_card: 40,
+            draw_deck: vec![],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for pass in ["syndicate:pass", "government:pass", "directorio:pass"] {
+            noticed(&mut game, pass, |_, _| {});
+        }
+        assert_eq!(
+            noticed(&mut game, "pass", |_, _| {}),
+            "26July passed: +1 Resource (10 → 11) and stays Eligible. Card 40 ended, and the game with it. Saved."
         );
     }
 

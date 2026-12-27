@@ -263,7 +263,7 @@ fn actual_resource_transfers_allow_both_target_orders_and_early_during_late_or_n
                     game.observe().preview_card,
                     game.observe().draw_count
                 ),
-                (17, 18, 34)
+                (17, Some(18), 34)
             );
         }
     }
