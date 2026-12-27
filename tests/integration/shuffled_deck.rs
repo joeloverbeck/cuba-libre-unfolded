@@ -53,6 +53,30 @@ const ORDERS: [(&str, [u8; 2]); 24] = [
 /// The Events with a single text. Every other one is dual-use.
 const SINGLE: [u8; 5] = [11, 13, 18, 19, 35];
 
+/// The Events with a text in a lasting-effect box (R 5.3, 5.4), as the playbook's "Event text
+/// and background" (p. 32 onwards) prints the box above the text it belongs to.
+const BOXES: [(u8, &str); 13] = [
+    (1, "Shaded: Government Momentum"),
+    (
+        2,
+        "Unshaded: Insurgent Capability, Shaded: Government Momentum",
+    ),
+    (4, "Shaded: Government Momentum"),
+    (5, "Shaded: Government Momentum"),
+    (6, "Shaded: Government Momentum"),
+    (10, "Shaded: Government Momentum"),
+    (13, "Insurgent Capability"),
+    (18, "Insurgent Capability"),
+    (
+        22,
+        "Unshaded: Insurgent Capability, Shaded: Government Momentum",
+    ),
+    (28, "Unshaded: Insurgent Capability"),
+    (30, "Unshaded: Insurgent Capability"),
+    (43, "Shaded: Insurgent Capability"),
+    (48, "Shaded: Insurgent Capability"),
+];
+
 const TITLES: [&str; 48] = [
     "Armored Cars",
     "Guantánamo Bay",
@@ -132,7 +156,7 @@ fn deal(cards: &[u8]) -> Start {
 }
 
 #[test]
-fn every_event_states_its_printed_title_order_and_kind() {
+fn every_event_states_its_printed_title_order_kind_and_boxes() {
     let mut shown: BTreeMap<u8, CardFacts> = BTreeMap::new();
     for card in events() {
         shown.insert(card, dealt(&[card]).now().cards.current.clone());
@@ -155,13 +179,26 @@ fn every_event_states_its_printed_title_order_and_kind() {
             EventKind::DualUse
         };
         assert_eq!(facts.kind, kind, "card {card}");
+        // No Event is in effect here, which the tag says after the boxes it names.
+        let boxes = BOXES.iter().find(|(boxed, _)| *boxed == card);
+        let words = match boxes {
+            None => "None".to_owned(),
+            Some((_, boxes @ "Insurgent Capability")) => {
+                format!("{boxes} · not in effect until executed")
+            }
+            Some((_, boxes)) if boxes.contains(", ") => {
+                format!("{}\nNeither is in effect", boxes.replace(", ", "\n"))
+            }
+            Some((_, boxes)) => format!("{boxes}\nNot in effect until executed"),
+        };
+        assert_eq!(facts.words.lasting, words, "card {card}");
     }
 }
 
 #[test]
 fn the_standard_start_is_the_printed_deployment() {
     use Faction::*;
-    use State::{Active, Open, Ordinary, Underground};
+    use State::{Open, Ordinary, Underground};
     let game = Start::standard(3).game().unwrap();
     let view = game.observe();
     // Every group on the map, as "Government Forces" to "Syndicate Forces" list them.
@@ -203,7 +240,6 @@ fn the_standard_start_is_the_printed_deployment() {
         groups.remove(at.unwrap_or_else(|| panic!("{group:?} is set up")));
     }
     assert_eq!(groups, [], "nothing else is set up");
-    assert!(!groups.iter().any(|(_, _, _, state, _)| *state == Active));
 
     let control = [
         ("havana", Some(Government)),
@@ -389,6 +425,7 @@ fn after_the_last_event_the_game_has_ended_and_names_no_winner() {
     for faction in Faction::ALL {
         let seat = seen_by(&played, faction);
         assert_eq!(seat.decision.stands, Stands::Ended);
+        assert_eq!(seat.decision.faction, None, "nobody decides any more");
         assert_eq!(
             seat.decision.note,
             "The game has ended: card 40 was the last, and no card is left to play. This build names no winner. Nothing more will come."
@@ -526,6 +563,72 @@ fn shaded_alberto_bayo_keeps_26july_out_of_the_next_card_only() {
     last.play(&["event:shaded", "resolve-shaded"]);
     last.play(&["directorio:pass", "government:pass", "syndicate:pass"]);
     assert!(last.now().ended && last.now().choices.is_empty());
+}
+
+/// R 2.3.7: whoever executed on card 17 is Ineligible on the card that follows, whichever it
+/// is, and whoever Passed or did nothing is Eligible.
+#[test]
+fn a_turned_card_opens_with_the_eligibility_that_alberto_bayo_leaves() {
+    use Faction::*;
+    let rallies = [
+        "rally",
+        "paid-rally:sierra-maestra:place:2",
+        "paid-rally:finish",
+        "directorio:limited-operation",
+        "paid-rally:camaguey-province:place:1",
+        "paid-rally:finish",
+    ];
+    let event = [
+        "event:unshaded",
+        "rally:beneficiary:directorio",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:pass",
+    ];
+    for (play, out) in [
+        (&rallies[..], &[M26, Directorio][..]),
+        (&event[..], &[M26][..]),
+    ] {
+        for deck in [[17, 40, 1], [17, 23, 40]] {
+            let mut played = dealt(&deck);
+            played.play(play);
+            played.play(&["advance-card"]);
+            let mut takers = order(deck[1]).into_iter().filter(|f| !out.contains(f));
+            let view = played.now().clone();
+            assert_eq!(view.current_card, deck[1]);
+            for faction in Faction::ALL {
+                let eligible = view.eligible[faction.index()];
+                assert_eq!(eligible, !out.contains(&faction), "{faction:?} {deck:?}");
+            }
+            assert_eq!(view.eligibility.first, takers.next().unwrap());
+            played.play(&[pass(view.eligibility.first)]);
+            for faction in takers {
+                played.play(&[pass(faction)]);
+            }
+            // They Passed or did nothing on it, so every faction is Eligible again.
+            assert_eq!(played.now().eligible, [true; 4]);
+            played.play(&["advance-card"]);
+            assert_eq!(played.now().owner, order(deck[2])[0]);
+        }
+    }
+}
+
+/// Card 17's shaded text prints "through next card", and that card may be any.
+#[test]
+fn alberto_bayo_s_shaded_text_names_no_card_that_the_deck_lacks() {
+    for (cards, at) in [([17, 40], 0), ([40, 17], 1)] {
+        let played = dealt(&cards);
+        for faction in Faction::ALL {
+            let view = serde_json::to_value(seen_by(&played, faction)).unwrap();
+            let state = &view["state"];
+            let card = [&state["current_card"], &state["preview_card"]][at];
+            assert_eq!(card["number"], 17);
+            assert_eq!(
+                card["texts"][1]["statement"],
+                "Every 26July Guerrilla on the map becomes Active, and 26July is Ineligible until the next card has been played."
+            );
+        }
+    }
 }
 
 /// Games of a few cards played at random, Alberto Bayo with everything built for it among

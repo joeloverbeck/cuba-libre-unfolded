@@ -422,7 +422,7 @@ impl Game {
         let decline = format!(
             "Finish Limited Construct without laundering Cash. Cash stays with its current holders: {holders} (R 4.5.2). Card {} ends and Eligibility adjusts{} (R 2.3.7).",
             self.current_card,
-            self.for_next_card()
+            self.for_preview_card()
         );
         self.launder_choices(
             SYNDICATE,
@@ -893,17 +893,10 @@ impl Game {
 impl Game {
     /// What a commit that settles the card says of the card's end and the next card.
     pub(super) fn card_ends_note(&self) -> String {
-        let card = self.current_card;
-        if card == 18 {
+        if self.current_card == 18 {
             "Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.7).".into()
         } else {
-            match self.next_card() {
-                Some(next) => format!(
-                    "Card {card} ends after Eligibility is adjusted. {} stays in preview (R 2.3.7).",
-                    titles::title(next)
-                ),
-                None => format!("Card {card} ends (R 2.3.7). {}", turning::LAST_CARD),
-            }
+            format!("{} (R 2.3.7).", self.card_end())
         }
     }
 

@@ -508,7 +508,8 @@ impl Decision {
             note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
         Self {
-            faction: (!seen.card_21_complete() && !seen.card_22_complete()).then_some(seen.owner),
+            faction: (!seen.ended && !seen.card_21_complete() && !seen.card_22_complete())
+                .then_some(seen.owner),
             stands,
             yours,
             note,

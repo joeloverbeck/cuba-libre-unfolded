@@ -315,7 +315,7 @@ Card 19 follows the same reading: 26July, which executes the Manifesto, keeps it
 
 ## Specified in a ticket, without a separate owner ruling
 
-The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body, and the owner extended it in #757. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), and #555 (Reprisal without a Guerrilla), each cited in its entry.
+The first three were specified in [#61](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/61), part of #58, and merged in PR #76. #61's labelling criterion names the first two; the withdrawal is specified in its body, and the owner extended it in #757. The others come from #451 (leaving 26July's paid Rally, extended by #522), #284 (leaving Directorio's paid Rally), spec #521 through #523 (Limited Rally), #346 (Profit before Construct), #301 (The Twelve with no Guerrilla), #553 (Transport quantity and mid-Sweep Phase-1 destinations), #554 (Air Strike's closed-Casino targets and Cash guard), #555 (Reprisal without a Guerrilla), and spec #785 through #789 (the shuffled deck), each cited in its entry.
 
 #346 specifies only part of its policy, and the agent that implemented it adopted the rest, as that entry says; the agent implementing #523 worked out what Limited Rally's policies mean at its cost, as that entry says. The app labels each as local policy. Except where an entry names an owner's decision, no separate owner ruling comment on them as rules interpretations is recorded on the issues.
 
@@ -520,10 +520,6 @@ Early Bribe survives at every examined played position that holds both costs. No
 
 **Decided:** specified in the [#555](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/555) Agent Brief.
 
-## Adopted by an implementing agent, without a ticket or owner ruling
-
-The agents implementing #346 and #347 adopted the first two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
-
 ### The shuffled deck of this build
 
 **Rules:** Deck Preparation shuffles all 48 Event cards and puts one Propaganda card into each of four piles, for 52 cards. The game is decided in the Propaganda Rounds: in a Victory Phase in which a faction meets its victory condition (R 6.1), or by R 7.3 after the last Propaganda card's Round (R 2.4.1).
@@ -533,6 +529,10 @@ The agents implementing #346 and #347 adopted the first two while implementing s
 **Narrowing and scope (`EVID-9`):** this is an unfinished game and not a reading of the rules. Every faction's play on a card that this build does not play is narrowed to Pass; the choices list what is missing. Only the shuffled deck is concerned: the prepared scenario holds all 52 cards. Rechecked by `shuffled_deck::*` in the integration tests.
 
 **Decided:** spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785), which the owner accepted, leaves out the Propaganda cards and ends the game without a winner. Its ticket [#789](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/789) leaves out cards 18 to 22, and later tickets of the spec put each of them in. Propaganda Rounds belong to the next spec.
+
+## Adopted by an implementing agent, without a ticket or owner ruling
+
+The agents implementing #346 and #347 adopted the first two while implementing spec #343; no ticket specifies them and no owner ruling on them is recorded. The app labels both as local policy.
 
 ### The Operation + Special Activity box after an Event
 

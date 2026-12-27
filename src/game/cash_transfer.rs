@@ -204,7 +204,7 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
 impl Game {
     /// Whether Cash owners may transfer their Cash now: on card 17 until it settles.
     pub(super) fn cash_transfers_open(&self) -> bool {
-        self.current_card == 17 && !self.card_settled()
+        self.current_card == 17 && !self.turned_play_over()
     }
 
     /// Whether Assassinate asks where this holder's Cash goes. Its answers are the transfer, and

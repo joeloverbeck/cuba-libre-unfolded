@@ -1908,7 +1908,7 @@ mod handoff_tests {
             Some(CardActionKind::LimitedOperation(Operation::Assault))
         );
         assert_eq!(game.next(), None);
-        assert!(game.card_settled());
+        assert!(game.turned_play_over());
         assert!(!game.observe().operation.contains("Syndicate"));
     }
 

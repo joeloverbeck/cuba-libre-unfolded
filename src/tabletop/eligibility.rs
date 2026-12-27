@@ -311,7 +311,7 @@ fn event_side(text: Option<EventText>) -> (&'static str, &'static str) {
 }
 
 /// What an action on any card but 18 to 22 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
-fn common_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
+fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
     let action = actions[index];
     let earlier_non_pass = actions[..index].iter().find(|a| !a.kind.is_pass());
     let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
@@ -563,8 +563,8 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
             ),
             kind => (kind.operation_label().unwrap_or_default(), None),
         };
-        let detail = if view.common_play() {
-            common_detail(view, actions, index)
+        let detail = if view.is_turned_card() {
+            turned_card_detail(view, actions, index)
         } else {
             later_card_detail(view, actions, index)
         };
@@ -578,6 +578,16 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
         );
     }
     rows
+}
+
+/// The heading over the upper roster: this card's Eligibility, or the next one's once this
+/// card's end has adjusted it (R 2.3.7).
+fn roster_heading(preview: Option<u8>, adjusted: bool) -> String {
+    match preview {
+        Some(next) if adjusted => format!("CARD {next} · STARTING ELIGIBILITY"),
+        None if adjusted => "THE GAME HAS ENDED · ELIGIBILITY".to_owned(),
+        _ => "CARD ORDER · STARTING ELIGIBILITY".to_owned(),
+    }
 }
 
 pub(super) fn track(view: &Observation) -> Track {
@@ -944,15 +954,10 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         ink: INK,
         face: Face::Bold,
     };
-    let roster_heading = match view.preview_card {
-        Some(next) if track.adjusted => format!("CARD {next} · STARTING ELIGIBILITY"),
-        None if track.adjusted => "THE GAME HAS ENDED · ELIGIBILITY".to_owned(),
-        _ => "CARD ORDER · STARTING ELIGIBILITY".to_owned(),
-    };
     let eligible_label = label(
         commands,
         art,
-        &roster_heading,
+        &roster_heading(view.preview_card, track.adjusted),
         fig::ROSTER_LABEL,
         caps_style,
         scale,
@@ -1588,6 +1593,55 @@ mod tests {
                 "26July executed Terror as the last Eligible faction. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
             ]
         );
+    }
+
+    /// The last card's records and heading say that the game ended, and name no next card,
+    /// whether it settles on a Pass, an Event or an Operation.
+    #[test]
+    fn the_last_card_s_records_say_that_the_game_ended() {
+        let rows = |actions: &[&str]| {
+            let mut game = crate::Start {
+                current_card: 17,
+                draw_deck: vec![],
+                ..crate::Start::standard(1)
+            }
+            .game()
+            .unwrap();
+            let open = game.observe();
+            assert_eq!(
+                roster_heading(open.preview_card, track(&open).adjusted),
+                "CARD ORDER · STARTING ELIGIBILITY"
+            );
+            for action in actions {
+                submit(&mut game, action);
+            }
+            let view = game.observe();
+            let track = track(&view);
+            assert_eq!(
+                roster_heading(view.preview_card, track.adjusted),
+                "THE GAME HAS ENDED · ELIGIBILITY"
+            );
+            // The roster stays in card 17's order.
+            assert_eq!(track.rows[0].faction, Faction::M26);
+            track.actions.into_iter().next_back().unwrap().detail
+        };
+        let passes = ["pass", "directorio:pass", "government:pass"];
+        assert_eq!(
+            rows(&[&passes[..], &["syndicate:pass"]].concat()),
+            "Syndicate Passed as the last Eligible faction (+1 Resource, 15 → 16). Card 17 settled with no Event, and the game ended."
+        );
+        let event = [&passes[..], &["event:shaded", "resolve-shaded"]].concat();
+        assert!(rows(&event).contains("the game ended"), "{}", rows(&event));
+        let rally = [
+            &passes[..],
+            &[
+                "syndicate:rally",
+                "paid-rally:havana:place:1",
+                "paid-rally:finish",
+            ],
+        ]
+        .concat();
+        assert!(rows(&rally).contains("the game ended"), "{}", rows(&rally));
     }
 
     /// Government's Assault on card 17 records what its role allowed (#443 review E7,

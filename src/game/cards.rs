@@ -325,7 +325,7 @@ impl EventStatement {
                 ),
                 (
                     Some(Shaded),
-                    "Every 26July Guerrilla on the map becomes Active, and 26July is Ineligible until card 18 has been played.",
+                    "Every 26July Guerrilla on the map becomes Active, and 26July is Ineligible until the next card has been played.",
                     "Card 17; R 1.4.3, 2.3.7, 5.1, 5.2",
                 ),
             ],
@@ -588,7 +588,7 @@ impl Game {
     /// Event's progress.
     fn current_event(&self) -> EventStatus {
         if !is_stated(self.current_card()) {
-            return if self.card_settled() {
+            return if self.turned_play_over() {
                 EventStatus::Unexecuted
             } else {
                 EventStatus::NotBuilt
@@ -712,7 +712,7 @@ impl Game {
                 EventStatus::Resolved { faction, text }
             };
         }
-        if self.card_settled() {
+        if self.turned_play_over() {
             return EventStatus::Unexecuted;
         }
         match (self.action, eligibility.m26_box) {

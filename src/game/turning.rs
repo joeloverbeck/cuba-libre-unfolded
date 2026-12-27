@@ -16,7 +16,7 @@ pub(super) const LAST_CARD: &str = "No card is left to play, so the game ends.";
 impl Game {
     /// The draw deck's top card, which is played after the current one (R 2.3.8), or `None`
     /// once the last card is current.
-    pub(crate) fn next_card(&self) -> Option<u8> {
+    pub(crate) fn preview_card(&self) -> Option<u8> {
         self.draw_deck.first().copied()
     }
 
@@ -25,18 +25,32 @@ impl Game {
         self.draw_deck.is_empty() && self.card_adjustment().is_some()
     }
 
+    /// How the current card ends, without the last sentence's stop: a rule reference follows.
+    pub(super) fn card_end(&self) -> String {
+        let card = self.current_card;
+        match self.preview_card() {
+            Some(next) => format!(
+                "Card {card} ends after Eligibility is adjusted. {} stays in preview",
+                titles::title(next)
+            ),
+            None => {
+                format!("Card {card} ends. No card is left to play, so the game ends")
+            }
+        }
+    }
+
     /// What follows the current card's end, as a clause after it: the card that stays in
     /// preview, or that the game ends.
     pub(super) fn after_card(&self) -> String {
-        match self.next_card() {
+        match self.preview_card() {
             Some(next) => format!("{} remains in preview", titles::title(next)),
             None => "no card is left to play, so the game ends".to_owned(),
         }
     }
 
     /// " for card 9", or nothing where no card follows the current one.
-    pub(super) fn for_next_card(&self) -> String {
-        self.next_card()
+    pub(super) fn for_preview_card(&self) -> String {
+        self.preview_card()
             .map_or(String::new(), |next| format!(" for card {next}"))
     }
 
@@ -50,7 +64,7 @@ impl Game {
                 self.current_card
             )
         })?;
-        let next = self.next_card().ok_or(LAST_CARD)?;
+        let next = self.preview_card().ok_or(LAST_CARD)?;
         self.held_ineligible =
             (self.current_card == 17 && self.card_17_shaded()).then_some(Faction::M26);
         self.sequence.advance(adjustment);
@@ -131,7 +145,7 @@ impl Game {
         if card == 17 || is_scripted(card) {
             return None;
         }
-        if self.card_settled() {
+        if self.turned_play_over() {
             return Some(format!("Card {card} ended: Eligibility adjusted"));
         }
         let first = self.eligibility().first.name();

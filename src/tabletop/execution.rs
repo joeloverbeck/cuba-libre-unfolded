@@ -861,7 +861,7 @@ fn header(
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
         && (matches!(view.current_card, 18 | 22)
-            || (view.common_play() && !(view.action == ActionChoice::Terror && !view.finished))
+            || (view.is_turned_card() && !(view.action == ActionChoice::Terror && !view.finished))
             || view.eligibility.directorio_handoff()
             || view
                 .event
@@ -2029,7 +2029,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
-    if view.common_play()
+    if view.is_turned_card()
         && let (Some(&last), Some(results)) = (e.card_actions.last(), e.next_card)
     {
         return Some(settled_by(view, last, results));

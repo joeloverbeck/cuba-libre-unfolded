@@ -21,13 +21,7 @@ impl Game {
     fn pass_handoff(&self, faction: Faction, next: Option<Next>) -> String {
         let card = self.current_card;
         let name = faction.name();
-        let ends = match self.next_card() {
-            Some(next) => format!(
-                "Card {card} ends after Eligibility is adjusted. {} stays in preview",
-                title(next)
-            ),
-            None => format!("Card {card} ends, and no card is left to play: the game ends"),
-        };
+        let ends = self.card_end();
         match (faction, card) {
             (Faction::Syndicate, 20 | 22) => match self.syndicate_pass_successor() {
                 Some(successor) => format!(
@@ -76,10 +70,10 @@ impl Game {
             None => format!(
                 "Pass gains {income}, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and {} (R 2.3.7).",
                 self.current_card,
-                if self.next_card().is_some() {
+                if self.preview_card().is_some() {
                     "Eligibility is adjusted"
                 } else {
-                    "the game with it: no card is left to play"
+                    "no card is left to play, so the game ends"
                 }
             ),
         });

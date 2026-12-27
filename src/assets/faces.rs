@@ -22,7 +22,7 @@ const fn face(
 
 /// In the order of the cards' numbers, from 1.
 #[rustfmt::skip]
-pub(super) const CARD_FACES: [CardFace; EVENT_CARDS as usize] = [
+pub(crate) const CARD_FACES: [CardFace; EVENT_CARDS as usize] = [
     face("card-01.png", 1, (573, 819), 1142704, "6a7a4280c075d8b0f5e9dc08d2e6a12a0e6b272e62020eb55554758d840073b4"),
     face("card-02.png", 2, (572, 819), 1132182, "87e191ee970fb6633374eb861199e741d796aa87a829f0dcbc0c84ba783e4f5f"),
     face("card-03.png", 3, (573, 819), 1139248, "a627ed08d0b79428fdc985fb3f67cf602b04877a5f511c9eb8935bd1528053fb"),

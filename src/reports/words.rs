@@ -1062,7 +1062,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         lines.push(text);
     }
     if last.card == 17
-        && last.next_card.is_some()
+        && last.preview_card.is_some()
         && is.next_card.is_none()
         && faction != Faction::M26
         && recorded(last, faction) == Some(crate::SequenceBox::Event.name())
@@ -1072,7 +1072,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
             faction.name()
         ));
     }
-    if last.next_card.is_some()
+    if last.preview_card.is_some()
         && was.m26_next_card != is.m26_next_card
         && let Some(eligible) = is.m26_next_card
     {
@@ -1082,7 +1082,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         ));
     }
     // After the last card nothing is left to be Eligible for.
-    if let Some(card) = last.next_card
+    if let Some(card) = last.preview_card
         && (was.eligible != is.eligible || (was.next_card.is_none() && is.next_card.is_some()))
     {
         let those = |eligible: bool| {

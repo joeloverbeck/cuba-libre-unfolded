@@ -90,11 +90,16 @@ fn launch_refuses_any_missing_or_changed_admitted_file() {
 fn launch_names_every_event_picture_that_is_missing_or_wrong() {
     let cards = tempfile::tempdir().unwrap();
     std::fs::write(cards.path().join("card-09.png"), b"not the face").unwrap();
+    std::fs::create_dir(cards.path().join("card-10.png")).unwrap();
     let refused = refusal(Path::new("art/atlas"), cards.path());
     assert!(refused.contains("Required private card"), "{refused}");
     for card in 1..=48 {
         let named = format!("card-{card:02}.png ({}", cuba_libre_unfolded::title(card));
-        let state = if card == 9 { "another file" } else { "missing" };
+        let state = match card {
+            9 => "is another file; expected SHA-256",
+            10 => "cannot be read: Assets must be regular files",
+            _ => "is missing",
+        };
         let line = refused.lines().find(|line| line.contains(&named));
         assert!(line.unwrap().contains(state), "{refused}");
     }

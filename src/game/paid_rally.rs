@@ -1374,7 +1374,7 @@ impl Game {
             format!(
                 "Finish Rally without laundering Cash. All Cash markers stay with their current holders (R 4.5.2), card {} ends, and Eligibility adjusts{} (R 2.3.7).",
                 self.current_card,
-                self.for_next_card()
+                self.for_preview_card()
             )
         };
         self.launder_choices(

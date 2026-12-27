@@ -1531,7 +1531,8 @@ pub struct Observation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
     /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
-    /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
+    /// plays on from Pact of Caracas's opening rather than stopping at it (#545). True on
+    /// card 17 wherever another card than 18, or none, follows it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pact_plays_on: bool,
     /// The last card has settled and the draw deck is empty, so the game has ended. This
@@ -1742,11 +1743,10 @@ impl Observation {
         }
     }
 
-    /// Whether the current card's play is the one that any card opens with: card 17's, and
-    /// that of every card turned from a shuffled deck. Cards 18 to 22 each have their own
-    /// (`cards::is_scripted`).
+    /// Whether the current card is a turned card: one whose play does not depend on the cards
+    /// before it. Cards 18 to 22 are not (`cards::is_scripted`).
     #[cfg(feature = "tabletop")]
-    pub(crate) fn common_play(&self) -> bool {
+    pub(crate) fn is_turned_card(&self) -> bool {
         !is_scripted(self.current_card)
     }
 
@@ -2319,7 +2319,7 @@ impl Game {
                 .iter()
                 .filter(|card| is_propaganda(**card))
                 .count() as u8,
-            self.next_card(),
+            self.preview_card(),
         );
         // No Capability or Momentum is in effect in this build.
         let capabilities: Vec<String> = vec![];
@@ -2378,7 +2378,7 @@ impl Game {
                 )),
                 Some(_)
                     if !self.event_pending()
-                        && !self.card_settled()
+                        && !self.turned_play_over()
                         && !self.non_m26_passed_last() =>
                 {
                     let executor = self
@@ -2452,10 +2452,10 @@ impl Game {
             available_piece_count: self.available.iter().map(|p| p.count as u16).sum(),
             standings,
             current_card,
-            preview_card: self.next_card(),
+            preview_card: self.preview_card(),
             played_cards: self.played.clone(),
             draw_count: self.draw_deck.len(),
-            cards: self.shown_cards(current_card, self.next_card(), &capabilities, &momentum),
+            cards: self.shown_cards(current_card, self.preview_card(), &capabilities, &momentum),
             piles,
             played_pile,
             deck,
@@ -2585,7 +2585,7 @@ impl Game {
                     }
                     None => "Directorio executes Attack",
                 },
-                _ if self.card_settled()
+                _ if self.turned_play_over()
                     && self
                         .sequence
                         .last()
@@ -2595,7 +2595,7 @@ impl Game {
                 }
                 _ if let Some(status) = card_17_event_status.as_deref() => status,
                 _ if self.operations.event_rally().is_some() => "executing free Rally",
-                _ if self.card_settled() => "Card 17 ended: Eligibility adjusted",
+                _ if self.turned_play_over() => "Card 17 ended: Eligibility adjusted",
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
                 _ if self
                     .sequence
@@ -2943,7 +2943,7 @@ impl Game {
     fn operation_only_handoff(&self) -> Option<Next> {
         if self.executing().is_some()
             || (self.current_card == 18 && self.syndicate_responded())
-            || (self.current_card == 17 && (self.event.is_some() || self.card_settled()))
+            || (self.current_card == 17 && (self.event.is_some() || self.turned_play_over()))
             || (self.current_card == 22
                 && (self.operations.current().is_some() || self.card_22_complete()))
         {
@@ -3031,7 +3031,7 @@ impl Game {
                 options: Self::first_eligible_options(),
             });
         }
-        if self.card_settled() || self.sequence.actions().is_empty() {
+        if self.turned_play_over() || self.sequence.actions().is_empty() {
             return None;
         }
         let e = self.eligibility();
@@ -3697,7 +3697,7 @@ impl Game {
                 next.role
             ));
         } else {
-            notes.push(match self.next_card() {
+            notes.push(match self.preview_card() {
                 Some(next) => format!(
                     "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card {next} stays in preview."
                 ),
@@ -4110,20 +4110,20 @@ impl Game {
         self.pass_successor(Faction::Syndicate)
     }
 
-    /// Whether nothing is left to decide in the play that any card opens with: the current
-    /// card has settled, or is one of cards 18 to 22, whose own play decides that.
-    pub(crate) fn card_settled(&self) -> bool {
+    /// Whether no turned card's play is left to decide: the current card has settled, or is
+    /// one of cards 18 to 22, which are not turned cards and decide that for themselves.
+    pub(crate) fn turned_play_over(&self) -> bool {
         is_scripted(self.current_card) || self.sequence.settled(self.printed_order())
     }
 
-    /// [`Observation::common_play`] of the game as it stands.
+    /// [`Observation::is_turned_card`] of the game as it stands.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn common_play(&self) -> bool {
+    pub(crate) fn is_turned_card(&self) -> bool {
         !is_scripted(self.current_card)
     }
 
     pub(crate) fn card_17_complete(&self) -> bool {
-        self.current_card == 17 && self.card_settled()
+        self.current_card == 17 && self.turned_play_over()
     }
 
     /// Whether `faction`'s Rally is in card 17's action record ([`rally_recorded`]).
@@ -4139,7 +4139,7 @@ impl Game {
     /// before and after the advance. Where another card than 18 follows card 17, or none,
     /// nothing stops the build there and this holds.
     pub(crate) fn pact_plays_on(&self) -> bool {
-        if self.current_card == 17 && self.next_card() != Some(18) {
+        if self.current_card == 17 && self.preview_card() != Some(18) {
             return true;
         }
         let pact_opening = match self.current_card {
@@ -4170,7 +4170,7 @@ impl Game {
         // Card 17's shaded text keeps 26July Ineligible through the next card (R 5.2), if
         // there is one, and that card shows it until it settles.
         let event_restriction = if card == 17 && self.card_17_shaded() {
-            self.next_card().map(|next| EligibilityRestriction {
+            self.preview_card().map(|next| EligibilityRestriction {
                 faction: Faction::M26,
                 through_card: next,
             })
@@ -4759,7 +4759,7 @@ impl Game {
                 } else {
                     " without an Event"
                 };
-                match self.next_card() {
+                match self.preview_card() {
                     Some(next) => format!(
                         "Card {card} ends{without} and Eligibility is adjusted for {}.",
                         titles::title(next)
@@ -5272,7 +5272,7 @@ impl Game {
     /// Turning the next card, which a settled card with one after it offers. Cards 18 to 22
     /// always have one.
     fn advance_choice(&self) -> Choice {
-        let title = titles::title(self.next_card().expect("a card follows"));
+        let title = titles::title(self.preview_card().expect("a card follows"));
         self.offer(
             ADVANCE_CARD,
             format!("Advance to {title}"),
@@ -5475,8 +5475,8 @@ impl Game {
             }
             return self.government_choices();
         }
-        if self.card_settled() {
-            let turns = self.next_card().is_some();
+        if self.turned_play_over() {
+            let turns = self.preview_card().is_some();
             return turns.then(|| self.advance_choice()).into_iter().collect();
         }
         if self.current_card != 17 {
@@ -5499,7 +5499,7 @@ impl Game {
                 "Resolve shaded Event",
                 true,
                 "R 5.1, 5.2",
-                match self.next_card() {
+                match self.preview_card() {
                     Some(next) => format!(
                         "Activate the remaining Underground 26July Guerrillas and record 26July's restriction through card {next} (R 5.1)."
                     ),
@@ -6079,7 +6079,7 @@ impl Game {
             format!(
                 "Finish card {} and adjust Eligibility{}.",
                 self.current_card,
-                self.for_next_card()
+                self.for_preview_card()
             )
         };
         self.offer(
@@ -6956,7 +6956,7 @@ impl Game {
             self.executing().map_or("R 1.4.1", Self::removal_rule),
             if rally_exhausted && event_settles {
                 let recorded = self
-                    .next_card()
+                    .preview_card()
                     .map_or(String::new(), |next| format!(" and card {next}'s eligibility is recorded"));
                 format!("No legal Rally choices remain. The removed pieces stay in Available{recorded} (R 2.3.7, 5.1.3).")
             } else if rally_exhausted {

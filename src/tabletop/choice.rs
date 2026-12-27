@@ -497,14 +497,14 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             enabled: false,
         },
         None => Commit {
-            label: if !view.common_play() || view.eligibility.directorio_handoff() {
+            label: if !view.is_turned_card() || view.eligibility.directorio_handoff() {
                 "Click an option to inspect it"
             } else {
                 "Click an option to choose it"
             }
             .into(),
             action: Action::Unsupported(
-                if !view.common_play() || view.eligibility.directorio_handoff() {
+                if !view.is_turned_card() || view.eligibility.directorio_handoff() {
                     "Hover or focus an option for its briefing. Click or press Enter to pin it."
                 } else {
                     "Pin an option first: click it, or focus it with Tab and press Enter. Its briefing stays open and this button commits it."
@@ -823,7 +823,7 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
 /// rather than the Terror execution panel's step tag.
 pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
     matches!(view.current_card, 18 | 22)
-        || (view.common_play()
+        || (view.is_turned_card()
             && !view.card_complete()
             && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
@@ -2573,7 +2573,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
             change.to,
         ));
     }
-    if view.common_play()
+    if view.is_turned_card()
         && !view.event.as_ref().is_some_and(EventProgress::pending)
         && let Some(last) = view.eligibility.card_actions.last()
     {
@@ -2940,7 +2940,7 @@ pub(super) fn panel_subtitle(
         ),
         // While a request waits, the owner is its giver, and the role and the balance are
         // still the executing faction's (#769).
-        _ if view.common_play() && executor != Faction::M26 => {
+        _ if view.is_turned_card() && executor != Faction::M26 => {
             // While Government's Assault is open no handoff is pending (#524): the
             // role is the one it holds on the track.
             let held = if view.eligibility.first == executor {
@@ -3420,7 +3420,7 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         }
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
         _ if directorio => "Directorio's options".into(),
-        _ if view.common_play() && view.owner != Faction::M26 => {
+        _ if view.is_turned_card() && view.owner != Faction::M26 => {
             let role = view
                 .next
                 .as_ref()
@@ -4134,7 +4134,7 @@ pub(super) fn panel(
             );
             part(commands, words, &format!("pill:{act}-label"));
         } else if matches!(act, "pass" | "government:pass" | "terror")
-            || (view.common_play() && Faction::from_pass_action(act).is_some())
+            || (view.is_turned_card() && Faction::from_pass_action(act).is_some())
         {
             // Pass shows its gain from the game's own label; Terror its unit cost.
             let value = if Faction::from_pass_action(act).is_some() {
@@ -4447,7 +4447,7 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
     }
     match view.action {
         _ if matches!(view.current_card, 18 | 22)
-            || (view.common_play()
+            || (view.is_turned_card()
                 && !view.card_complete()
                 && !(view.action == ActionChoice::Terror && !view.finished))
             || view.action == ActionChoice::Open
@@ -4775,8 +4775,8 @@ fn kept(
     popover: bool,
 ) -> Option<(&'static str, Option<(String, bool)>)> {
     let (prefix, ribbon) = match game.action {
-        _ if !game.common_play() => ("option:", false),
-        _ if game.card_settled() => return None,
+        _ if !game.is_turned_card() => ("option:", false),
+        _ if game.turned_play_over() => return None,
         ActionChoice::Open => ("option:", false),
         ActionChoice::Pass => ("option:", false),
         ActionChoice::Terror if game.m26_action_ended => ("option:", false),
@@ -4786,7 +4786,7 @@ fn kept(
         }
         ActionChoice::Terror => ("step:", true),
     };
-    if (ribbon || !game.common_play() || game.event_pending())
+    if (ribbon || !game.is_turned_card() || game.event_pending())
         && (popover || super::transfer::shown(game.transfer.as_ref(), game.owner(), ui))
     {
         return None;

@@ -1363,7 +1363,7 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
                 .map_or("none", Faction::name)
         )));
     }
-    if view.common_play() && view.event.is_none() {
+    if view.is_turned_card() && view.event.is_none() {
         if preview.unavailable.is_empty() {
             lines.push(note("Terror and Kidnap: unchanged."));
         } else {

@@ -639,16 +639,9 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
 fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u8]) {
     const BACK: &str = "cuba-libre-card-back.png";
     let wrong_cards = tempfile::tempdir().unwrap();
-    for name in [
-        "card-17.png",
-        "card-18.png",
-        "card-19.png",
-        "card-20.png",
-        "card-21.png",
-        "card-22.png",
-        "card-23.png",
-    ] {
-        fs::copy(app.cards.join(name), wrong_cards.path().join(name)).unwrap();
+    for card in 1..=48 {
+        let name = format!("card-{card:02}.png");
+        fs::copy(app.cards.join(&name), wrong_cards.path().join(&name)).unwrap();
     }
     let fresh = app.root.join("never-created.json");
     for problem in ["missing", "changed"] {
@@ -670,8 +663,18 @@ fn assert_missing_or_changed_back_refuses(app: &Native, saved: &[u8], prior: &[u
                 "a {problem} card back was accepted"
             );
             assert!(
-                reason.contains(BACK) && reason.contains("--cards") && reason.contains("c905d7a7"),
+                reason.contains(BACK) && reason.contains("--cards"),
                 "{reason}"
+            );
+            // Only a wrong file is measured against the pinned one.
+            assert_eq!(
+                reason.contains("c905d7a7"),
+                problem == "changed",
+                "{reason}"
+            );
+            assert!(
+                !reason.contains("  card-"),
+                "a face is refused too: {reason}"
             );
         }
         assert_eq!(fs::read(&app.save).unwrap(), saved);

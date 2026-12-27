@@ -2005,7 +2005,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
             &[
                 "26July Guerrilla",
                 "becomes Active",
-                "Ineligible until card 18 has been played",
+                "Ineligible until the next card has been played",
             ],
             "in this build, by Government or 26July or Directorio or Syndicate",
         ),

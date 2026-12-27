@@ -939,7 +939,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         });
     }
     // What follows this is written for 26July's opening on Alberto Bayo.
-    if view.common_play() && (view.current_card != 17 || view.owner != Faction::M26) {
+    if view.is_turned_card() && (view.current_card != 17 || view.owner != Faction::M26) {
         let choice = listed(view, option)?;
         let (entries, rules) = option_entries(choice, "OPTION");
         let is_pass = Faction::from_pass_action(option).is_some();

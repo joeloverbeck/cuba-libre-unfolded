@@ -6,11 +6,11 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use unfolded_assets::{read_bounded, read_verified, regular_file};
+use unfolded_assets::{Cause, read_bounded, read_verified, regular_file};
 
 mod faces;
 mod play;
-use faces::CARD_FACES;
+pub(crate) use faces::CARD_FACES;
 pub use play::prepare_play_cards;
 
 pub const MANIFEST: &str = include_str!("../art/atlas/runtime.sha256");
@@ -240,10 +240,14 @@ fn read_cards(cards: &Path) -> Result<Vec<(PrivateCard, Vec<u8>)>> {
     for card in private_cards() {
         match read_verified(cards, card.name, card.length, card.hash) {
             Ok(bytes) => read.push((card, bytes)),
-            Err(_) => {
-                let state = match cards.join(card.name).symlink_metadata() {
-                    Ok(_) => format!("is another file; expected SHA-256 {}", card.hash),
-                    Err(_) => "is missing".to_owned(),
+            Err(error) => {
+                let missing = cards.join(card.name).symlink_metadata().is_err();
+                let state = match error.cause() {
+                    _ if missing => "is missing".to_owned(),
+                    Cause::Differs | Cause::SizeDiffers | Cause::TooLarge => {
+                        format!("is another file; expected SHA-256 {}", card.hash)
+                    }
+                    cause => format!("cannot be read: {cause}"),
                 };
                 refused.push(format!("  {} ({}) {state}", card.name, card.shows));
             }
