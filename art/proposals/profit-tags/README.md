@@ -25,7 +25,7 @@ Today that line in Santiago would be about 3490 px wide, with 2437 px free betwe
 The space's name once, then a button for each item with its piece drawn. With more than three items, the Cash takes a second line.
 
 - **For:** one click for each item, everything in view at once, and by far the smallest form that shows every item. It matches the pieces on the map and the planned moves of #816.
-- **Against:** the words are gone until an item is chosen, so a new player has to learn that the star means Active. "2nd" is the smallest text on the sheet (20 px, 3.6 mm).
+- **Against:** the words are gone until an item is chosen, so a new player has to learn that the star means Active. "2nd" is the smallest text in a strip: 20 px type, whose figures stand about 14 px (2.6 mm) high.
 
 ## B · One tag, then the popover
 
