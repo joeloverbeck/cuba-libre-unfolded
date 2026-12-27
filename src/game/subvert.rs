@@ -68,6 +68,16 @@ impl Game {
         self.is_turned_card() && self.operations.subvert().is_none()
     }
 
+    /// The Provinces that Subvert may choose now.
+    fn subvert_targets(&self) -> impl Iterator<Item = &Space> {
+        (self.spaces.iter()).filter(|space| Self::subvert_refusal(space).is_none())
+    }
+
+    /// Whether Directorio may still use Subvert and Controls a Province for it (R 4.4.1).
+    pub(super) fn may_subvert_a_province(&self) -> bool {
+        self.may_use_subvert() && self.subvert_targets().next().is_some()
+    }
+
     fn subvert_gain(&self, space: &Space) -> u8 {
         let balance = self.resources[Faction::Directorio.index()];
         balance.saturating_add(space.population).min(RESOURCE_CAP) - balance
@@ -99,11 +109,7 @@ impl Game {
         }
         // As Infiltrate does, Subvert is offered once a target exists: Control is read
         // when it executes, so a Rally space or March move can create one (R 1.7).
-        let targets: Vec<&Space> = self
-            .spaces
-            .iter()
-            .filter(|space| Self::subvert_refusal(space).is_none())
-            .collect();
+        let targets: Vec<&Space> = self.subvert_targets().collect();
         if targets.is_empty() {
             return None;
         }
@@ -133,9 +139,7 @@ impl Game {
         let support = total_support(&self.spaces);
         let opposition = total_opposition(&self.spaces);
         let mut choices: Vec<Choice> = self
-            .spaces
-            .iter()
-            .filter(|space| Self::subvert_refusal(space).is_none())
+            .subvert_targets()
             .map(|space| {
                 let gain = self.subvert_gain(space);
                 let neutral = space.opinion_contribution_at(0);

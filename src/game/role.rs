@@ -140,15 +140,23 @@ impl Game {
     /// the Operations it may accompany (R 4.3.1–4.3.3).
     fn m26_operations_and_activities(&self) -> [Choice; 8] {
         let prepared = self.prepared_position();
+        let rally = self.rally_offer(
+            "rally",
+            Faction::M26,
+            false,
+            Said::colon(
+                "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Choose Infiltrate during Rally if its conditions are met. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
+            ),
+        );
         let march = self.march_offer(Faction::M26, false);
         self.m26_first_operations_and_activities(|action, label| match action {
-            M26FirstAction::Rally => M26FirstRow {
+            M26FirstAction::Rally => Self::m26_row_of(&rally),
+            // Without a space for Rally, no step opens it.
+            M26FirstAction::RallyInfiltrate if !rally.supported => M26FirstRow {
                 label: label.to_owned(),
-                refusal: None,
-                rule: opening_row_rule("rally"),
-                said: Said::colon(
-                    "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Choose Infiltrate during Rally if its conditions are met. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
-                ),
+                refusal: rally.refusal,
+                rule: opening_row_rule("rally:infiltrate"),
+                said: Said::stop("Infiltrate goes with a Rally, and 26July has no space to Rally in."),
                 remedies: vec![],
             },
             M26FirstAction::RallyInfiltrate => M26FirstRow {
@@ -158,16 +166,7 @@ impl Game {
                 said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
                 remedies: vec!["Choose Rally and fund its first space".into()],
             },
-            M26FirstAction::March => {
-                let offer = march.clone();
-                M26FirstRow {
-                    label: offer.label,
-                    refusal: offer.refusal,
-                    rule: offer.rule,
-                    said: offer.said,
-                    remedies: offer.remedies,
-                }
-            }
+            M26FirstAction::March => Self::m26_row_of(&march),
             // Without a Guerrilla for March, no step opens it.
             M26FirstAction::MarchInfiltrate => M26FirstRow {
                 label: label.to_owned(),
@@ -219,6 +218,30 @@ impl Game {
         })
     }
 
+    /// The row of 26July's menu that states `offer`.
+    fn m26_row_of(offer: &Choice) -> M26FirstRow {
+        M26FirstRow {
+            label: offer.label.clone(),
+            refusal: offer.refusal,
+            rule: offer.rule,
+            said: offer.said.clone(),
+            remedies: offer.remedies.clone(),
+        }
+    }
+
+    /// The row that opens `faction`'s Rally, which does what `does` says. It is refused while
+    /// the rules leave the faction no space to Rally in (R 3.3.1), which they never do Syndicate.
+    fn rally_offer(&self, id: &str, faction: Faction, limited: bool, does: Said) -> Choice {
+        let refusal = self.rally_opening_refusal(faction, limited);
+        let (label, rule) = if limited {
+            ("Rally · Limited Operation", "R 2.3.4–5, 3.3.1")
+        } else {
+            ("Rally · Operation", "R 3.3.1")
+        };
+        self.offer(id, label, refusal.is_none(), rule, refusal.unwrap_or(does))
+            .refused_as(Refusal::NoSpace)
+    }
+
     /// 26July's Limited Operations as 2nd Eligible after an Operation (R 2.3.4–5).
     fn m26_limited_operations(&self) -> [Choice; 4] {
         let unbuilt = |id: &str, name: &str, rule, what: &str| {
@@ -254,11 +277,10 @@ impl Game {
     /// Directorio's Rally as 1st Eligible or after the Event, with Subvert if desired
     /// (R 2.3.4, 3.3.1, 4.4.1).
     fn directorio_rally_choice(&self, offered: Offered) -> Choice {
-        self.offer(
+        self.rally_offer(
             paid_rally::START,
-            "Rally · Operation",
-            true,
-            "R 3.3.1",
+            Faction::Directorio,
+            false,
             Said::colon("pay 1 Resource in each selected Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. Subvert may accompany it (R 4.4.1).")
                 .then(format!("{}. While Directorio executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).", Self::box_words(offered))),
         )
@@ -267,11 +289,10 @@ impl Game {
     /// Syndicate's Rally as 1st Eligible or after the Event (R 2.3.4, 3.3.1). Profit, Muscle
     /// and Bribe are offered inside it (R 4.1, 4.5.1, 4.5.3, 4.5.4).
     fn syndicate_rally_choice(&self, offered: Offered) -> Choice {
-        self.offer(
+        self.rally_offer(
             paid_rally::SYNDICATE_START,
-            "Rally · Operation",
-            true,
-            "R 3.3.1",
+            Faction::Syndicate,
+            false,
             Said::colon("pay 1 Resource in each selected City or Province, at any Support level, to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4).")
                 .then(format!("{}. While Syndicate executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).", Self::box_words(offered))),
         )
@@ -340,11 +361,10 @@ impl Game {
             ),
             Faction::Government => unreachable!("Government has no Rally (R 3.2)"),
         };
-        self.offer(
+        self.rally_offer(
             id,
-            "Rally · Limited Operation",
+            faction,
             true,
-            "R 2.3.4–5, 3.3.1",
             Said::words(format!("{does} No Special Activity."))
                 .cites()
                 .then(format!("Finishing {} and settles card {} (R 2.3.7). Going back before the first effect, the one required payment and partial funding follow Limited Construct ({}).", self.limited_box_words(), self.current_card, paid_rally::LIMITED_POLICY)),

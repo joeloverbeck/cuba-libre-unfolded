@@ -1439,6 +1439,32 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         ],
     );
 
+    // No space to Rally in (#818): every City and Province at Active Support. Subvert can still
+    // give Directorio one while it Controls Camagüey Province.
+    let no_space = ("UNAVAILABLE", "No space to Rally in");
+    let supported = |mut game: Game| {
+        let rallied = game.spaces.iter_mut();
+        rallied
+            .filter(|space| space.terrain != crate::Terrain::EconomicCenter)
+            .for_each(|space| space.support = 2);
+        game
+    };
+    reads(
+        &supported(played(&[])),
+        "26July has no space to Rally in",
+        &[("rally", no_space), ("rally:infiltrate", no_space)],
+    );
+    reads(
+        &supported(without_guerrillas(&["pass"], Faction::Directorio)),
+        "Directorio has no space to Rally in",
+        &[("directorio:rally", no_space)],
+    );
+    reads(
+        &supported(played(&["pass", "directorio:rally"])),
+        "Subvert can give Directorio a space",
+        &[("remove", ("NOT YET", "Subvert a Province first"))],
+    );
+
     // March: a plan that costs too much, by who could pay for it.
     let march = &["pass", "directorio:march"];
     let one = &[

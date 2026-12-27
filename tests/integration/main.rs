@@ -107,6 +107,7 @@ mod player_folders;
 mod popover;
 mod position;
 mod previews;
+mod rally_space;
 mod random_play;
 mod raul;
 mod recorded_start;

@@ -816,10 +816,31 @@ impl Game {
     /// The faction's voluntary removal in its open Rally, as each menu of the Rally offers it
     /// (R 1.4.1). Before Rally's first payment a removal commits the attempt, so it must leave
     /// the Resource that payment needs (Limited Construct's policy; #563 for every Rally),
-    /// with a Base exchange pending too (#757).
+    /// with a Base exchange pending too (#757). Where the faction has no space to Rally in, it
+    /// waits for Subvert to make one (#818).
     fn paid_rally_removal_choice(&self, rally: &PaidRally) -> Choice {
         let faction = rally.faction;
         let name = faction.name();
+        if self.rally_payment_owed()
+            && let Some(no_space) = self.no_rally_space(faction)
+        {
+            let policy = self.rally_policy();
+            let removal = self
+                .offer(
+                    "remove",
+                    "Remove own pieces",
+                    false,
+                    Game::removal_rule(faction),
+                    format!("{no_space} A voluntary removal would commit Rally ({policy})."),
+                )
+                .refused_as(Refusal::NoSpace);
+            return if !self.operations.limited() && self.subvert_gives_rally_a_space(faction) {
+                removal.after_step("Subvert a Province first")
+            } else {
+                // Cards 19, 21 and 22 open Rally without asking for a space, and take no Subvert.
+                removal
+            };
+        }
         let waits = self.rally_payment_owed() && self.resources[faction.index()] < COST;
         let words = if waits {
             let policy = self.rally_policy();
@@ -1392,6 +1413,38 @@ impl Game {
                     && exclusion(space, faction).is_none()
                     && (available || may_flip(space, faction))
             })
+    }
+
+    /// Why the rules leave `faction` no City or Province to Rally in, or `None` where it has one
+    /// (R 3.3.1). Neither its Resources nor its Available Forces matter: a transfer can bring the
+    /// one, and a voluntary removal the other (R 1.4.1, 1.5.1).
+    fn no_rally_space(&self, faction: Faction) -> Option<String> {
+        (self.spaces.iter())
+            .all(|space| exclusion(space, faction).is_some())
+            .then(|| {
+                let levels = if faction == Faction::M26 {
+                    "has Support"
+                } else {
+                    "is at Active Support or Active Opposition"
+                };
+                format!(
+                    "Every City and Province {levels}, so {} has no space to Rally in.",
+                    faction.name()
+                )
+            })
+    }
+
+    /// Why `faction` cannot open a Rally, or `None` where it can.
+    pub(super) fn rally_opening_refusal(&self, faction: Faction, limited: bool) -> Option<Said> {
+        (self.no_rally_space(faction))
+            .filter(|_| limited || !self.subvert_gives_rally_a_space(faction))
+            .map(Said::stop)
+    }
+
+    /// Whether Subvert inside a full Rally can set a Province to Neutral for `faction` to Rally
+    /// in (R 4.1, 4.4.1).
+    fn subvert_gives_rally_a_space(&self, faction: Faction) -> bool {
+        faction == Faction::Directorio && self.may_subvert_a_province()
     }
 
     /// Whether the open paid Rally still owes a paid space before Finish: a Limited
