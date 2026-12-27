@@ -1511,11 +1511,8 @@ fn settled_by(
     )
 }
 
-/// Lines of a panel, each with its part's name.
-type Named = Vec<(String, String)>;
-
 /// What the resolved Event did, as DONE items, and its rule notes.
-fn event_effects(view: &Observation) -> (Named, Named) {
+fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
     let mut notes = vec![];
     if let Some(manifesto) = &view.manifesto {
         return choice::manifesto_outcomes(view, manifesto);

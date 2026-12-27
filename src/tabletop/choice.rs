@@ -1038,12 +1038,12 @@ fn assault_open(view: &Observation) -> bool {
     view.government_assaults() && view.transfer.is_none() && view.removal.is_none()
 }
 
+/// Lines of a panel, each with its part's name.
+pub(super) type Named = Vec<(String, String)>;
+
 /// What each faction decided in the Manifesto so far: the placements, which are DONE items, and the
-/// declines, which changed nothing and so are rule notes. Each has its part's name.
-pub(super) fn manifesto_outcomes(
-    view: &Observation,
-    event: &crate::Manifesto,
-) -> (Vec<(String, String)>, Vec<(String, String)>) {
+/// declines, which changed nothing and so are rule notes.
+pub(super) fn manifesto_outcomes(view: &Observation, event: &crate::Manifesto) -> (Named, Named) {
     let outcomes = event.outcomes();
     let done = outcomes.iter().filter_map(|outcome| {
         let part = format!("manifesto-done:{}", outcome.faction().slug());
