@@ -177,12 +177,16 @@ impl Offered {
     }
 
     /// The same options as a sentence lists them.
-    pub(crate) fn allows(self) -> &'static str {
-        match self {
-            Self::First => "Pass, an Operation (with or without a Special Activity), or the Event",
-            Self::AfterOperation => "Pass or a Limited Operation",
-            Self::AfterOperationWithActivity => "Pass, a Limited Operation, or the Event",
-            Self::AfterEvent => "Pass or an Operation (with or without a Special Activity)",
+    pub(crate) fn allows(self) -> String {
+        let operation = if self.limited() {
+            "a Limited Operation"
+        } else {
+            "an Operation (with or without a Special Activity)"
+        };
+        if self.event() {
+            format!("Pass, {operation}, or the Event")
+        } else {
+            format!("Pass or {operation}")
         }
     }
 }

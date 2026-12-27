@@ -1505,7 +1505,7 @@ pub struct Observation {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
     /// The Cash owner a Finish asks now: it transfers its Cash or
-    /// keeps it before the card settles (R 4.5.2; local policy).
+    /// keeps it before the action ends (R 4.5.2; local policy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
     /// [`Game::pact_plays_on`]: on settled card 17 and on card 18, whether this build
@@ -1545,7 +1545,7 @@ pub struct Observation {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
     /// Government's finished Operation and its Special Activity, from its
-    /// Finish until card 18 starts: what its ended panel lists (#656).
+    /// Finish until the card turns: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
@@ -3878,7 +3878,7 @@ impl Game {
     /// before and after the advance. Where another card than 18 follows card 17, or none,
     /// nothing stops the build there and this holds.
     pub(crate) fn pact_plays_on(&self) -> bool {
-        if self.current_card == 17 && self.preview_card() != Some(18) {
+        if self.current_card == 17 && !self.prepared_position() {
             return true;
         }
         let pact_opening = match self.current_card {

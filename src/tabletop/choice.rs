@@ -521,7 +521,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
 /// The panel's rows: every offered choice that is not a place. A choice that acts on
 /// a map space is chosen on the map and nowhere else (foundation 2, #169), so the
 /// panel lists none. A faction may transfer its own Cash while another decides (R 4.5.2),
-/// so on card 17 the panel also lists the transfers of each faction the human plays
+/// so on a turned card the panel also lists the transfers of each faction the human plays
 /// (#560), even while a Resource request waits for its giver; an agent's are listed only
 /// while its faction decides, as its other options are.
 fn panel_options<'a>(
@@ -1813,7 +1813,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         };
         return PanelText::instructed("attack instruction", instruction);
     }
-    // Syndicate executes its own Rally on card 17 (#556), or a Construct that follows
+    // Syndicate executes its own Rally (#556), or a Construct that follows
     // another faction's recorded Rally, which keeps its own lines below. Profit mode
     // pauses either one.
     let profit_mode = view.profit.as_ref().is_some_and(|profit| profit.mode);
@@ -3704,7 +3704,7 @@ fn named_operation_spec(
     action: &str,
 ) -> Option<(&'static str, &'static str, Option<bool>)> {
     // Card 22 uses `directorio:limited-operation` as an unexpanded generic placeholder
-    // ("Limited Operation"); on card 17 it is Directorio's playable Limited Rally.
+    // ("Limited Operation"); on a turned card it is Directorio's playable Limited Rally.
     if view.current_card == 22 && action == "directorio:limited-operation" {
         return None;
     }

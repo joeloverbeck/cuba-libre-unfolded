@@ -3310,9 +3310,10 @@ mod reader {
         let complete = if turned {
             ends.contains(&to)
         } else {
-            let ends =
+            let plain_finish =
                 FINISHES.contains(&last) && !matches!(last, "end-construct" | "paid-rally:finish");
-            ends || PASSES.contains(&last)
+            plain_finish
+                || PASSES.contains(&last)
                 || DECLINES.contains(&last)
                 || (last == "end-construct" && !after.construct_launder_pending)
                 || (last == "paid-rally:finish"
@@ -3432,6 +3433,7 @@ mod reader {
         let mut transfers = done.transfers.iter().collect::<Vec<_>>();
         let mut position = Position::of(before);
         let mut casinos = done.casino_management.iter();
+        let mut cash_moved = done.cash_moved.iter();
         let mut placements = done.manifesto_decisions.iter();
         for article in &report.articles {
             let at = due
@@ -3451,6 +3453,11 @@ mod reader {
                     casinos.next().ok_or("extra Casino action")?,
                     &mut position,
                 )
+            } else if article.title == "Cash transfer" {
+                // Cash moves no piece, and `Position` counts none.
+                let told = cash_moved.next().ok_or("extra Cash transfer")?;
+                same("die", &article.die, &None)
+                    .and_then(|()| same("transfer", &article.lines, &vec![told.clone()]))
             } else {
                 read(
                     article,
@@ -4082,16 +4089,6 @@ mod reader {
                     },
                 ],
             );
-        }
-        if title == "Cash transfer" {
-            same("die", &article.die, &None)?;
-            // Cash moves no piece, and `Position` counts none. Each article is one transfer.
-            let told = done
-                .cash_moved
-                .iter()
-                .any(|line| article.lines == [line.as_str()]);
-            return (told.then_some(()))
-                .ok_or_else(|| format!("{:?} is none of {:?}", article.lines, done.cash_moved));
         }
         if let Some(space) = title.strip_prefix("Assassinate in ") {
             let (target, (faction, kind, state), cash) = done

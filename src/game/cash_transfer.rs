@@ -24,7 +24,7 @@ const ASSASSINATE_ASKS: &str =
 pub(crate) const KEEP: &str = "keep-cash";
 
 /// The question a Finish puts to each other faction that could transfer Cash,
-/// before the card settles (R 4.5.2; local policy, “Voluntary Cash transfers”): the factions
+/// before the action ends (R 4.5.2; local policy, “Voluntary Cash transfers”): the factions
 /// asked so far, the last of them deciding now.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
