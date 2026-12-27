@@ -14,22 +14,28 @@ use super::lettering::{Column, Face};
 use super::palette::{DESK, INK, PRIMARY, QUIET};
 use super::results::{self, LineKind};
 use super::*;
+use crate::game::{garrison, march, sweep};
 use crate::{Choice, Observation};
-use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::text::LetterSpacing;
 use std::ops::Range;
+use unfolded_tabletop::camera::wheel_steps;
 
 /// What each Operation calls the choice that removes a planned group, before the group's place
 /// in the plan.
-const UNDO: [&str; 3] = ["march:undo:", "garrison:undo:", "sweep:undo:"];
+const UNDO: [&str; 3] = [
+    march::UNDO_PREFIX,
+    garrison::UNDO_PREFIX,
+    sweep::UNDO_PREFIX,
+];
 /// The page controls' seat names.
 const PREVIOUS: &str = "planned:previous";
 const NEXT: &str = "planned:next";
 /// The most groups on a page.
-const PAGE: usize = 15;
+const PAGE_MOST: usize = 15;
 /// The fewest groups on a page while the window has the room. Beside many Cash transfers the
 /// panel reaches over the seat cards for them, as it already does for the transfers themselves.
-const LEAST: usize = 5;
+const PAGE_LEAST: usize = 5;
 /// The top of the seat cards and Save · quit on a 16:9 window, in reference px
 /// (`atlas-main-view.layout.json`). A wider or taller window leaves the panel more room.
 const SEAT_CARDS: f32 = 1896. * HEIGHT / 2160.;
@@ -59,7 +65,7 @@ mod at {
     pub const PLATE: [f32; 3] = [14., 4.05, 8.];
     /// The page line: its words' place below its top, their size, the space between its two
     /// controls and how far a control reaches past its words.
-    pub const PAGE: [f32; 4] = [6., 35.1, 48., 12.];
+    pub const PAGE_LINE: [f32; 4] = [6., 35.1, 48., 12.];
 }
 
 /// Whether `action` removes a planned group.
@@ -118,7 +124,7 @@ fn moves(view: &Observation) -> Vec<Move<'_>> {
                     (Piece::Underground(faction), underground),
                     (Piece::Active(faction), active),
                 ];
-                planned(origin, destination, pieces)
+                planned(&origin.id, &destination.id, pieces)
             })
             .collect()
     } else if let Some(garrison) = &view.garrison {
@@ -142,18 +148,18 @@ fn moves(view: &Observation) -> Vec<Move<'_>> {
     }
 }
 
-/// The places in the plan of `moves`, in the order listed: the destinations in the order they
-/// were first planned, each with its groups in the order planned.
-fn listed(moves: &[Move]) -> Vec<usize> {
-    let first = |destination| moves.iter().position(|m| m.destination == destination);
+/// The places in the plan of `moves`, in the order listed: the destinations in the map's order,
+/// so that no group's removal moves the others, each with its groups in the order planned.
+fn listed(view: &Observation, moves: &[Move]) -> Vec<usize> {
+    let on_map = |id: &str| view.spaces.iter().position(|space| space.id == id);
     let mut places: Vec<usize> = (0..moves.len()).collect();
-    places.sort_by_key(|&place| first(moves[place].destination));
+    places.sort_by_key(|&place| on_map(moves[place].destination));
     places
 }
 
-/// Which page of the plan the panel shows.
+/// The list's presentation state, kept in `choice::State`.
 #[derive(Default)]
-pub(super) struct Page {
+pub(super) struct State {
     /// The line whose page is shown.
     line: usize,
     /// How many groups the plan had after the last decision.
@@ -162,17 +168,30 @@ pub(super) struct Page {
     pub(super) takes_wheel: bool,
 }
 
-impl Page {
+impl State {
+    /// The list of a match just opened at `view`, on its first page.
+    pub(super) fn opened(view: &Observation) -> Self {
+        Self {
+            groups: moves(view).len(),
+            ..default()
+        }
+    }
+
     /// A decision was committed. The page follows a group that it planned; one that it removed
-    /// leaves the page where it was, so that the next can go too.
-    pub(super) fn decided(&mut self, view: &Observation) {
+    /// leaves the page where it was, so that the next can go too. Returns whether it changed
+    /// the plan.
+    pub(super) fn decided(&mut self, view: &Observation) -> bool {
         let moves = moves(view);
+        let changed = moves.len() != self.groups;
         if moves.len() > self.groups {
             let newest = moves.len() - 1;
-            let line = listed(&moves).iter().position(|&place| place == newest);
+            let line = listed(view, &moves)
+                .iter()
+                .position(|&place| place == newest);
             self.line = line.unwrap_or_default();
         }
         self.groups = moves.len();
+        changed
     }
 
     /// Shows the page of `line`.
@@ -183,7 +202,7 @@ impl Page {
 
 /// A planned group on its line.
 #[derive(Debug)]
-pub(super) struct Group<'a> {
+pub(super) struct PlannedGroup<'a> {
     /// The choice that removes it.
     pub choice: &'a Choice,
     pub origin: &'a str,
@@ -200,7 +219,7 @@ fn width(face: Face, size: f32, words: &str) -> f32 {
     .width_in(face, words, &[false; 4])
 }
 
-impl Group<'_> {
+impl PlannedGroup<'_> {
     /// Each piece's left, from the pieces' left, with the left of its count.
     fn placed(&self) -> impl Iterator<Item = ((Piece, u8), [f32; 2])> + '_ {
         let [count_gap, kind_gap, _] = at::GAPS;
@@ -233,11 +252,11 @@ impl Group<'_> {
 #[derive(Debug)]
 pub(super) struct List<'a> {
     /// The whole plan, in the order listed.
-    pub groups: Vec<Group<'a>>,
+    pub groups: Vec<PlannedGroup<'a>>,
     /// The heading's top.
     top: f32,
     /// How many groups a page holds; all of them where the plan needs one page.
-    page: usize,
+    per_page: usize,
     /// The first line shown.
     first: usize,
 }
@@ -261,11 +280,11 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
         let mut offered = offered.iter();
         offered.find(|choice| choice.action().rsplit(':').next() == Some(&*place))
     };
-    let groups: Vec<Group> = listed(&moves)
+    let groups: Vec<PlannedGroup> = listed(view, &moves)
         .into_iter()
         .filter_map(|place| {
             let planned = &moves[place];
-            Some(Group {
+            Some(PlannedGroup {
                 choice: choice_of(place)?,
                 origin: name(planned.origin),
                 destination: name(planned.destination),
@@ -281,18 +300,18 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
         (room / at::LINE).max(0.) as usize
     };
     // Where the plan needs pages, the last line of the room is the page line's.
-    let fits = lines_above(SEAT_CARDS).max(lines_above(HEIGHT).min(LEAST + 1));
-    let page = if groups.len() <= fits.min(PAGE + 1) {
+    let fits = lines_above(SEAT_CARDS).max(lines_above(HEIGHT).min(PAGE_LEAST + 1));
+    let per_page = if groups.len() <= fits.min(PAGE_MOST + 1) {
         groups.len()
     } else {
-        fits.saturating_sub(1).clamp(1, PAGE)
+        fits.saturating_sub(1).clamp(1, PAGE_MOST)
     };
     let last = groups.len() - 1;
-    let first = ui.choice.planned.line.min(last) / page * page;
+    let first = ui.choice.planned.line.min(last) / per_page * per_page;
     Some(List {
         groups,
         top,
-        page,
+        per_page,
         first,
     })
 }
@@ -300,16 +319,16 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
 impl List<'_> {
     /// The lines on the page shown.
     fn lines(&self) -> Range<usize> {
-        self.first..(self.first + self.page).min(self.groups.len())
+        self.first..(self.first + self.per_page).min(self.groups.len())
     }
 
     /// The groups on the page shown.
-    pub(super) fn shown(&self) -> &[Group<'_>] {
+    pub(super) fn shown(&self) -> &[PlannedGroup<'_>] {
         &self.groups[self.lines()]
     }
 
     fn turns(&self) -> bool {
-        self.page < self.groups.len()
+        self.per_page < self.groups.len()
     }
 
     fn items_top(&self) -> f32 {
@@ -319,7 +338,7 @@ impl List<'_> {
     /// The top of the page line, which every page has at one place, so that turning a page
     /// moves nothing beneath it.
     fn page_line(&self) -> f32 {
-        self.items_top() + at::LINE * self.page as f32
+        self.items_top() + at::LINE * self.per_page as f32
     }
 
     /// The top of the panel's first option row beneath the list.
@@ -340,7 +359,7 @@ impl List<'_> {
     /// The routes' left, past the widest pieces of the plan, so that they stand in one column
     /// on every page.
     fn routes(&self) -> f32 {
-        let widths = self.groups.iter().map(Group::pieces_width);
+        let widths = self.groups.iter().map(PlannedGroup::pieces_width);
         at::PIECES + widths.fold(0., f32::max) + at::GAPS[2]
     }
 
@@ -348,7 +367,7 @@ impl List<'_> {
     #[cfg(test)]
     pub(super) fn too_wide(&self) -> Vec<String> {
         let routes = self.routes();
-        let right = |group: &Group| {
+        let right = |group: &PlannedGroup| {
             routes
                 + width(Face::Regular, at::SIZE, &group.from())
                 + width(Face::Bold, at::SIZE, group.destination)
@@ -361,12 +380,12 @@ impl List<'_> {
     /// The page controls shown: the seat name, the words and the line whose page each shows.
     fn controls(&self) -> Vec<(&'static str, String, usize)> {
         let mut controls = vec![];
-        if let Some(before) = self.first.checked_sub(self.page) {
-            controls.push((PREVIOUS, format!("‹ Previous {}", self.page), before));
+        if let Some(before) = self.first.checked_sub(self.per_page) {
+            controls.push((PREVIOUS, format!("‹ Previous {}", self.per_page), before));
         }
-        let after = self.first + self.page;
+        let after = self.first + self.per_page;
         if after < self.groups.len() {
-            let count = (self.groups.len() - after).min(self.page);
+            let count = (self.groups.len() - after).min(self.per_page);
             controls.push((NEXT, format!("Next {count} ›"), after));
         }
         controls
@@ -414,22 +433,16 @@ pub(super) fn refocus(view: &Observation, ui: &mut Interface) {
 
 /// The mouse wheel over the list turns its page, one page to a notch. This runs before the panel
 /// is redrawn, which takes away the line that the pointer is on: the camera, which looks for that
-/// line later in the frame, reads [`Page::takes_wheel`] instead.
+/// line later in the frame, reads [`State::takes_wheel`] instead.
 pub(super) fn wheel(
-    mut wheel: MessageReader<MouseWheel>,
+    scroll: Res<AccumulatedMouseScroll>,
     mut turned: Local<f32>,
     hover: Res<HoverMap>,
     controls: Query<&Control>,
     play: Res<Play>,
     mut ui: ResMut<Interface>,
 ) {
-    let notches: f32 = wheel
-        .read()
-        .map(|event| match event.unit {
-            MouseScrollUnit::Line => event.y,
-            MouseScrollUnit::Pixel => event.y / 40.,
-        })
-        .sum();
+    let notches = wheel_steps(&scroll);
     let over = hover.get(&PointerId::Mouse).is_some_and(|hits| {
         hits.keys().any(|&entity| {
             let name = controls.get(entity).map_or("", |control| &control.name);
@@ -500,7 +513,6 @@ pub(super) fn outline(commands: &mut Commands, place: [f32; 4], s: f32, o: Vec2)
 
 /// Draws the list in the panel of `faction`. While an agent plays it, the lines have no remove
 /// mark, as its options have no plates; they still open their briefings and turn pages.
-#[allow(clippy::too_many_arguments)] // The panel's own drawing context.
 pub(super) fn draw(
     commands: &mut Commands,
     art: &Art,
@@ -528,21 +540,22 @@ pub(super) fn draw(
     };
     let kind = LineKind::Planned;
     let groups = list.groups.len();
-    let heading = format!(
-        "PLANNED · {groups} {}",
-        if groups == 1 { "GROUP" } else { "GROUPS" }
-    );
+    let (Some(heading), Some(slug)) = (kind.heading(), kind.slug()) else {
+        return;
+    };
+    let counted = if groups == 1 { "GROUP" } else { "GROUPS" };
+    let name = format!("results-label:{slug}");
     let label = words(
         commands,
-        &heading,
+        &format!("{heading} · {groups} {counted}"),
         [0., list.top, fig::CAPS_SIZE],
         (Face::Bold, QUIET),
-        "results-label:planned".into(),
+        name.clone(),
     );
     commands.entity(label).insert((
         LetterSpacing::Px(rs(fig::CAPS_SPACING) * s),
         results::Listed {
-            part: "results-label:planned".into(),
+            part: name,
             kind,
             items: list
                 .shown()
@@ -556,7 +569,7 @@ pub(super) fn draw(
     let rule = choice::list_rule(commands, art, kind, faction, place, s, o);
     commands
         .entity(rule)
-        .insert((GlobalZIndex(5), Part("results-rule:planned".into())));
+        .insert((GlobalZIndex(5), Part(format!("results-rule:{slug}"))));
 
     let area = |commands: &mut Commands, place: [f32; 4], name: &str, action: Action| {
         let [x, y, w, h] = place;
@@ -636,7 +649,7 @@ pub(super) fn draw(
     if !list.turns() {
         return;
     }
-    let [below, size, apart, past] = at::PAGE;
+    let [below, size, apart, past] = at::PAGE_LINE;
     let top = list.page_line();
     let lines = list.lines();
     words(
@@ -704,19 +717,6 @@ mod tests {
         start
     }
 
-    fn submitted(mut game: Game, actions: &[&str]) -> Game {
-        for action in actions {
-            let view = game.observe();
-            let id = format!("{}:{action}", view.revision);
-            game.submit(view.owner, view.revision, &id)
-                .unwrap_or_else(|e| {
-                    let offered: Vec<&str> = view.choices.iter().map(Choice::action).collect();
-                    panic!("{action}: {e}; offered {offered:?}")
-                });
-        }
-        game
-    }
-
     /// The first offered choice whose action starts with one of `steps`, tried in turn.
     fn offered(game: &Game, steps: &[&str]) -> Option<String> {
         let choices = game.observe().choices;
@@ -733,7 +733,7 @@ mod tests {
     }
 
     /// Plans groups of one piece until the rules offer no other, `most` at the most.
-    fn planned(mut game: Game, operation: &str, most: usize) -> Game {
+    fn with_plan(mut game: Game, operation: &str, most: usize) -> Game {
         let [first, second] = match operation {
             "sweep" => ["sweep:move:", "sweep:origin:"],
             "garrison" => ["garrison:origin:", "garrison:destination:"],
@@ -845,30 +845,30 @@ mod tests {
     fn the_longest_plans_end_above_the_seat_cards() {
         let mut wrong = vec![];
         for (plan, game, groups) in [
-            ("26July's March", planned(m26_march(), "march", 15), 15),
+            ("26July's March", with_plan(m26_march(), "march", 15), 15),
             (
                 "26July's March after Infiltrate",
-                planned(used(m26_march(), "infiltrate"), "march", 16),
+                with_plan(used(m26_march(), "infiltrate"), "march", 16),
                 15,
             ),
             (
                 "Directorio's March",
-                planned(directorio_march(), "march", 15),
+                with_plan(directorio_march(), "march", 15),
                 15,
             ),
             (
                 "Directorio's March after Subvert",
-                planned(used(directorio_march(), "subvert"), "march", 15),
+                with_plan(used(directorio_march(), "subvert"), "march", 15),
                 15,
             ),
             (
                 "Garrison",
-                planned(government("government:garrison"), "garrison", 30),
+                with_plan(government("government:garrison"), "garrison", 30),
                 30,
             ),
             (
                 "Garrison after Transport",
-                planned(
+                with_plan(
                     used(government("government:garrison"), "transport"),
                     "garrison",
                     30,
@@ -877,10 +877,10 @@ mod tests {
             ),
             (
                 "Limited Garrison",
-                planned(limited_garrison(), "garrison", 30),
+                with_plan(limited_garrison(), "garrison", 30),
                 12,
             ),
-            ("Sweep", planned(sweep(), "sweep", 15), 15),
+            ("Sweep", with_plan(sweep(), "sweep", 15), 15),
         ] {
             let view = game.observe();
             if removable(&view) != groups {
@@ -888,7 +888,9 @@ mod tests {
             }
             for (who, ui) in seatings(&view) {
                 let extents = choice::panel_extents(&view, &ui);
-                if extents.bottom > seat_cards_top() {
+                // As `results`' check of every panel asks: 16 reference px below the last row.
+                let last = extents.last_row.expect("the options have rows");
+                if extents.bottom > seat_cards_top() || last + 16. > extents.beneath + 1e-3 {
                     wrong.push(format!("{plan}, {who}: {extents:?}"));
                 }
             }
@@ -947,13 +949,13 @@ mod tests {
         assert_eq!(
             read(&list),
             [
-                (&[(underground, 1)][..], "Oriente", "Sierra Maestra"),
+                (&[(underground, 1)][..], "Sierra Maestra", "Oriente"),
+                (&[(underground, 1)], "Oriente", "Sierra Maestra"),
                 (
                     &[(underground, 1), (active, 1)],
                     "Santiago de Cuba",
                     "Sierra Maestra"
                 ),
-                (&[(underground, 1)], "Sierra Maestra", "Oriente"),
             ]
         );
         assert!(!list.turns());
@@ -1024,13 +1026,13 @@ mod tests {
     #[test]
     fn every_planned_group_has_one_stop_on_one_page() {
         for (plan, game, lengths) in [
-            ("March", planned(m26_march(), "march", 15), vec![15]),
+            ("March", with_plan(m26_march(), "march", 15), vec![15]),
             (
                 "Garrison",
-                planned(government("government:garrison"), "garrison", 30),
+                with_plan(government("government:garrison"), "garrison", 30),
                 vec![15, 15],
             ),
-            ("Sweep", planned(sweep(), "sweep", 15), vec![15]),
+            ("Sweep", with_plan(sweep(), "sweep", 15), vec![15]),
         ] {
             let view = game.observe();
             let offered = view.choices.iter().filter(|c| removes(c.action()));
@@ -1055,10 +1057,10 @@ mod tests {
     /// Turning the page lets go of the pin, so the commit names nothing out of sight.
     #[test]
     fn a_pinned_group_is_removed_and_a_turned_page_lets_it_go() {
-        let game = planned(government("government:garrison"), "garrison", 30);
+        let game = with_plan(government("government:garrison"), "garrison", 30);
         let view = game.observe();
         let mut ui = Interface::default();
-        choice::activate(&mut ui, &Action::Page(PAGE));
+        choice::activate(&mut ui, &Action::Page(PAGE_MOST));
         let (name, pin) = list(&view, &ui).unwrap().focusable().remove(3);
         choice::activate(&mut ui, &pin);
         assert_eq!(choice::commit_label(&view, &ui), "Remove plan");
@@ -1091,13 +1093,13 @@ mod tests {
             shown.map(|group| group.choice.label.clone()).collect()
         };
         for groups in 1..=30 {
-            game = planned(game, "garrison", 1);
+            game = with_plan(game, "garrison", 1);
             let view = game.observe();
             ui.choice.decided(&view);
             let newest = view.choices.iter().rfind(|c| removes(c.action())).unwrap();
             assert!(shown(&game, &ui).contains(&newest.label), "group {groups}");
         }
-        choice::activate(&mut ui, &Action::Page(PAGE));
+        choice::activate(&mut ui, &Action::Page(PAGE_MOST));
         let before = shown(&game, &ui);
         let view = game.observe();
         let first = list(&view, &ui).unwrap().shown()[0]
@@ -1109,6 +1111,93 @@ mod tests {
         assert_eq!(shown(&game, &ui), before[1..]);
     }
 
+    /// Taking out the first group bound for a space leaves the others in their places.
+    #[test]
+    fn a_removed_group_leaves_the_others_in_order() {
+        let mut game = government("government:garrison");
+        for (origin, destination) in [
+            ("matanzas", "havana"),
+            ("las-villas", "camaguey-city"),
+            ("santiago", "havana"),
+        ] {
+            let origin = format!("garrison:origin:{origin}");
+            let destination = format!("garrison:destination:{destination}");
+            let steps = [
+                &*origin,
+                &*destination,
+                "garrison:quantity:troops:add",
+                "garrison:plan-move",
+            ];
+            game = submitted(game, &steps);
+        }
+        let origins = |game: &Game| -> Vec<String> {
+            let view = game.observe();
+            let list = list(&view, &Interface::default()).expect("a plan");
+            list.groups.iter().map(|g| g.origin.to_owned()).collect()
+        };
+        assert_eq!(
+            origins(&game),
+            ["Matanzas", "Santiago de Cuba", "Las Villas"]
+        );
+        let game = submitted(game, &["garrison:undo:0"]);
+        assert_eq!(origins(&game), ["Santiago de Cuba", "Las Villas"]);
+    }
+
+    /// A save that holds a long plan opens on its first page. The first group removed after that,
+    /// on the second page, leaves that page in view.
+    #[test]
+    fn a_reopened_plan_keeps_its_page_when_a_group_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = dir.path().join("plan.json");
+        let start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
+        let mut session = Session::create_from(&save, start).unwrap();
+        let mut submit = |step: &str| {
+            let action = offered(session.game(), &[step]).unwrap_or_else(|| panic!("{step}"));
+            let view = session.observe();
+            let id = format!("{}:{action}", view.revision);
+            session.submit(view.owner, view.revision, &id).unwrap();
+        };
+        submit("government:garrison");
+        for _ in 0..25 {
+            submit("garrison:origin:");
+            submit("garrison:destination:");
+            submit("garrison:quantity:");
+            submit("garrison:plan-move");
+        }
+        drop(session);
+
+        let mut play = super::super::test_play(dir.path().join("other.json"));
+        play.options.save = save;
+        let mut ui = Interface::default();
+        super::super::admit_session(Path::new("art/atlas"), &mut play, &mut ui);
+        let game = play.session.unwrap().game().clone();
+        let view = game.observe();
+        assert_eq!(list(&view, &ui).unwrap().lines(), 0..15);
+        turn(&mut ui, PAGE_MOST);
+        let page = list(&view, &ui).unwrap();
+        let gone = page.shown()[0].choice.action();
+        let view = submitted(game, &[gone]).observe();
+        ui.choice.decided(&view);
+        assert_eq!(list(&view, &ui).unwrap().lines(), 15..24);
+    }
+
+    /// The human's pin on a planned group goes when the agent that decides changes the plan:
+    /// its page may have turned, and its place may be another group's.
+    #[test]
+    fn an_agent_s_change_of_plan_lets_go_of_a_pinned_group() {
+        let game = with_plan(government("government:garrison"), "garrison", 16);
+        let mut ui = Interface::default();
+        ui.choice.decided(&game.observe());
+        choice::activate(&mut ui, &Action::Pin("garrison:undo:2".into()));
+
+        let selecting = stepped(&game, &["garrison:origin:"]).unwrap();
+        ui.choice.agent_decided(&selecting.observe());
+        assert!(ui.choice.pinned.is_some(), "the plan is the same");
+        let removed = submitted(game, &["garrison:undo:0"]);
+        ui.choice.agent_decided(&removed.observe());
+        assert_eq!(ui.choice.pinned, None);
+    }
+
     /// Turning a page redraws the panel, which takes the line under the pointer away before the
     /// camera looks for it. The list claims the wheel first, so the map keeps its distance.
     #[test]
@@ -1117,10 +1206,10 @@ mod tests {
 
         let start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
         let game = submitted(start.game().unwrap(), &["government:garrison"]);
-        let game = planned(game, "garrison", 30);
+        let game = with_plan(game, "garrison", 30);
         let view = game.observe();
         let mut ui = Interface::default();
-        turn(&mut ui, PAGE);
+        turn(&mut ui, PAGE_MOST);
         let first = |ui: &Interface| {
             let list = list(&view, ui).unwrap();
             let (_, action) = list.shown()[0].choice.id.split_once(':').unwrap();
@@ -1133,9 +1222,7 @@ mod tests {
         session.prepare_rule_fixture(|prepared| *prepared = game);
 
         let mut app = App::new();
-        app.add_message::<MouseWheel>()
-            .insert_resource(play)
-            .insert_resource(ui);
+        app.insert_resource(play).insert_resource(ui);
         let line = app.world_mut().spawn(Control {
             name: format!("option:{last_page}"),
             choice: false,
@@ -1146,12 +1233,9 @@ mod tests {
         let hit = HitData::new(camera, 0., None, None);
         hover.entry(PointerId::Mouse).or_default().insert(line, hit);
         app.insert_resource(hover);
-        app.world_mut().write_message(MouseWheel {
-            unit: MouseScrollUnit::Line,
-            x: 0.,
-            y: 1.,
-            window: Entity::PLACEHOLDER,
-            phase: bevy::input::touch::TouchPhase::Moved,
+        app.insert_resource(AccumulatedMouseScroll {
+            unit: bevy::input::mouse::MouseScrollUnit::Line,
+            delta: Vec2::Y,
         });
         app.world_mut().run_system_once(wheel).unwrap();
         let ui = app.world().resource::<Interface>();
@@ -1187,7 +1271,7 @@ mod tests {
             }
         }
         let game = submitted(start.game().unwrap(), &["government:garrison"]);
-        let view = planned(game, "garrison", 30).observe();
+        let view = with_plan(game, "garrison", 30).observe();
         for (who, ui) in seatings(&view) {
             let list = list(&view, &ui).expect("a plan");
             assert!(list.shown().len() >= 5, "{who}: {}", list.shown().len());

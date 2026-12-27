@@ -3595,20 +3595,6 @@ mod tests {
         }
     }
 
-    /// Submits each of `actions` for whoever decides.
-    fn submitted(mut game: Game, actions: &[&str]) -> Game {
-        for action in actions {
-            let view = game.observe();
-            let id = format!("{}:{action}", view.revision);
-            game.submit(view.owner, view.revision, &id)
-                .unwrap_or_else(|e| {
-                    let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
-                    panic!("{action}: {e}; offered {offered:?}")
-                });
-        }
-        game
-    }
-
     /// What the settled card's ended panel lists before the box: what the Operation did.
     fn ended_steps(game: &Game) -> Vec<Named> {
         let ended = ending(&game.observe()).expect("the card settled");

@@ -122,6 +122,18 @@ impl LineKind {
         }
     }
 
+    /// The place of a line of this kind on its surface (spec #353, "Placement"): the
+    /// instruction, then the results, DONE before what has not happened yet, then the rule
+    /// notes.
+    pub(super) fn place(self) -> u8 {
+        match self {
+            Self::Instruction => 0,
+            Self::DoneResult => 1,
+            Self::OnCommitResult(_) | Self::Planned => 2,
+            Self::RuleNote => 3,
+        }
+    }
+
     /// The heading of a list of this kind, in small capitals.
     pub(super) fn heading(self) -> Option<&'static str> {
         self.list().map(|l| l.heading)

@@ -258,7 +258,7 @@ pub(super) struct State {
     /// The ribbon's open tab: "terror" (the default) or "terror:kidnap".
     pub tab: Option<String>,
     /// The page of a March's, Garrison's or Sweep's plan.
-    pub planned: planned::Page,
+    pub planned: planned::State,
 }
 impl State {
     /// A decision committed: the pin and focus no longer apply. A step that the
@@ -275,12 +275,15 @@ impl State {
     }
     /// An agent's decision committed: what the human pinned and focused stays (#197,
     /// correction 2), a step of the agent's too. A tag that only its open step kept pinned
-    /// goes with the step.
+    /// goes with the step, and the pin of a planned group goes when the plan changes.
     pub fn agent_decided(&mut self, after: &Observation) {
         if self.drawn && self.pinned.as_deref() != super::execution::held(after) {
             self.pinned = None;
         }
-        self.planned.decided(after);
+        // A planned group is pinned by its place, which another group may have taken.
+        if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
+            self.pinned = None;
+        }
     }
     fn tab(&self) -> &str {
         self.tab.as_deref().unwrap_or("terror")
@@ -2458,8 +2461,8 @@ pub(super) fn draw_list(
 }
 
 /// A result list's rule at `place` (reference pixels, as [`rect`] gives): solid in
-/// `faction`'s colour for DONE, or ON COMMIT's authored dash for `faction` repeated
-/// down its length at the dash's own scale (`atlas-results.vectorcraft`). The caller
+/// `faction`'s colour for DONE, or ON COMMIT's authored dash for `faction`, which PLANNED
+/// uses too, repeated down its length at the dash's own scale (`atlas-results.vectorcraft`). The caller
 /// sets its layer and part.
 pub(super) fn list_rule(
     commands: &mut Commands,

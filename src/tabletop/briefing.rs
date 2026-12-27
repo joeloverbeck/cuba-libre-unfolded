@@ -553,12 +553,7 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
 /// notes, as D · Ruled headings and the step tags place them.
 pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
     let mut briefing = entries_of(view, option)?;
-    briefing.entries.sort_by_key(|entry| match entry.kind {
-        LineKind::Instruction => 0,
-        LineKind::DoneResult => 1,
-        LineKind::OnCommitResult(_) | LineKind::Planned => 2,
-        LineKind::RuleNote => 3,
-    });
+    briefing.entries.sort_by_key(|entry| entry.kind.place());
     Some(briefing)
 }
 

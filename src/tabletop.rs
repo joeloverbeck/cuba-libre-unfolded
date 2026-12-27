@@ -1240,7 +1240,9 @@ fn admit_session(art_root: &Path, play: &mut Play, ui: &mut Interface) {
         });
     match result {
         Ok(session) => {
-            ui.editions = crate::editions::Editions::from(&session.observe());
+            let view = session.observe();
+            ui.editions = crate::editions::Editions::from(&view);
+            ui.choice.planned = planned::State::opened(&view);
             play.session = Some(session);
         }
         Err(error) => play.error = Some(error),
@@ -2308,6 +2310,21 @@ fn test_play(save: PathBuf) -> Play {
         #[cfg(feature = "occupancy-review")]
         review_ready: false,
     }
+}
+
+/// Submits each of `actions` for whoever decides.
+#[cfg(test)]
+fn submitted(mut game: crate::Game, actions: &[&str]) -> Game {
+    for action in actions {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        game.submit(view.owner, view.revision, &id)
+            .unwrap_or_else(|e| {
+                let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
+                panic!("{action}: {e}; offered {offered:?}")
+            });
+    }
+    game
 }
 
 #[cfg(test)]

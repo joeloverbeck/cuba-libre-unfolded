@@ -29,7 +29,7 @@ use operation::{Activity, M26Terror, OperationInProgress, Operations, Steps};
 pub(crate) mod manifesto;
 pub(crate) mod muscle;
 pub use muscle::{CubesFrom, MuscleMove, MuscleView};
-mod march;
+pub(crate) mod march;
 mod subvert;
 mod syndicate_activity;
 pub use march::March;

@@ -143,11 +143,11 @@ Rule notes, the panel's and every briefing's rules line, are drawn in Lato Itali
 
 The owner selected **D · Moves as pieces** on 2026-12-27 ([proposal](../proposals/long-plans/README.md), #816) for the groups that a March, a Garrison or a Sweep has planned and not moved. The node `D · Moves as pieces` in `long-plans.figcraft` holds its layout, at this frame's scale, and `src/tabletop/planned.rs` its sizes. The planned groups are no option rows.
 
-- **The list** stands below DONE, or below the map line, and above the rows: the heading "PLANNED · 15 GROUPS", the executing faction's dashed rule, as ON COMMIT's, and one line per group at the result lists' pitch. The groups that enter one space stand together, in the order planned.
+- **The list** stands below DONE, or below the map line, and above the rows: the heading "PLANNED · 15 GROUPS", the executing faction's dashed rule, as ON COMMIT's, and one line per group at the result lists' pitch. The groups that enter one space stand together, in the order planned, and the spaces come in the map's order, so removing a group leaves the others in their places.
 - **A line** has a red × that removes the group, each kind of piece with its count in bold, then the origin and, in bold, the destination. The pieces are the Available Forces ledger's. A Guerrilla shows the face it arrives with, the star for Active (R 3.3.2).
 - **Hover, focus or a pin** puts a plate under the line, and its briefing opens as a row's does. The commit of a pinned line reads **Remove plan**.
 - **Pages:** a page holds up to 15 groups, and fewer where the panel would otherwise reach the seat cards. Its last line then counts them, "1–15 of 30", beside **‹ Previous 15** and **Next 15 ›**. A plan of 16 stays on one page where the panel has the room, since the page line would take as much. Beside the rows of many Cash transfers a page keeps 5 groups while the window has the room, and the panel covers part of the seat cards.
-- **The page shown** follows a new group, and stays where it is when one is removed. The mouse wheel turns it while the pointer is on the list.
+- **The page shown** follows a new group, and stays where it is when one is removed.
 - **While an agent decides,** the lines have no ×, and the pages still turn.
 
 ## Files
