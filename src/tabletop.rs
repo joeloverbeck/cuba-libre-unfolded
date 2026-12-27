@@ -1701,6 +1701,13 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 if n == 1 { "piece" } else { "pieces" }
             );
         }
+        if after.action != crate::ActionChoice::Terror {
+            return format!(
+                "Returned {n} {} to Available Forces. Choose Done to return to {}. Saved.",
+                if n == 1 { "piece" } else { "pieces" },
+                transfer::activity(after)
+            );
+        }
         return format!(
             "Removed {n} own piece{} to Available. Removal stays open until Done; earlier Terror, support shifts and Kidnap results remain. Saved.",
             if n == 1 { "" } else { "s" }
@@ -2273,12 +2280,12 @@ fn draw_ui(
     );
 }
 
-/// A table whose match is open on a fresh save at `save`, for unit tests of what a
+/// A table whose match is open on a fresh save of the prepared position at `save`, for unit tests of what a
 /// decision writes.
 #[cfg(test)]
 fn test_play(save: PathBuf) -> Play {
     Play {
-        session: Some(Session::open(&save, None).unwrap()),
+        session: Some(Session::create_seeded(&save, 5).unwrap()),
         options: Options {
             art: PathBuf::new(),
             cards: PathBuf::new(),

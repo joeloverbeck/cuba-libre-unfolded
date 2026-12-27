@@ -94,6 +94,21 @@ impl M26Terror {
 }
 
 impl Steps {
+    /// Which Operation of R 3 they are.
+    pub(super) fn operation(&self) -> Operation {
+        match self {
+            Steps::M26Terror(_) | Steps::DirectorioTerror(_) => Operation::Terror,
+            Steps::Attack(_) => Operation::Attack,
+            Steps::March(_) => Operation::March,
+            Steps::Rally(_) | Steps::EventRally(_) => Operation::Rally,
+            Steps::Train(_) => Operation::Train,
+            Steps::Garrison(_) => Operation::Garrison,
+            Steps::Sweep(_) => Operation::Sweep,
+            Steps::Assault(_) => Operation::Assault,
+            Steps::Construct(_) => Operation::Construct,
+        }
+    }
+
     /// Whether these steps have had an effect of their own.
     fn committed(&self) -> bool {
         match self {
@@ -129,19 +144,8 @@ impl OperationInProgress {
         }
     }
 
-    /// Which Operation of R 3 it is.
     pub(super) fn operation(&self) -> Operation {
-        match &self.steps {
-            Steps::M26Terror(_) | Steps::DirectorioTerror(_) => Operation::Terror,
-            Steps::Attack(_) => Operation::Attack,
-            Steps::March(_) => Operation::March,
-            Steps::Rally(_) | Steps::EventRally(_) => Operation::Rally,
-            Steps::Train(_) => Operation::Train,
-            Steps::Garrison(_) => Operation::Garrison,
-            Steps::Sweep(_) => Operation::Sweep,
-            Steps::Assault(_) => Operation::Assault,
-            Steps::Construct(_) => Operation::Construct,
-        }
+        self.steps.operation()
     }
 
     pub(super) fn limited(&self) -> bool {

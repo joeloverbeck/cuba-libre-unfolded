@@ -19,9 +19,11 @@
 use super::session::act;
 use crate::{
     SEED,
-    explore::{drained, parallel},
+    explore::{
+        Picks, SHUFFLED_DECISIONS, SHUFFLED_GAMES, drained, parallel, pick_any, shuffled_start,
+    },
     longest::{self, CARD_18, HANDOFF},
-    random_play::{Match, walk},
+    random_play::{Match, play_on, walk},
 };
 use cuba_libre_unfolded::{
     Choice, CloseTarget, EventStatus, Faction, Game, Kind, Observation, Space, State, Terrain,
@@ -30,7 +32,10 @@ use cuba_libre_unfolded::{
     reports::{Action, Article, FromTo, Report},
     save::Session,
 };
-use std::{collections::BTreeMap, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Instant,
+};
 
 fn at_card_18() -> Match {
     let mut played = Match::played(5, &HANDOFF);
@@ -90,7 +95,7 @@ fn text(report: &Report) -> String {
 }
 
 /// `report` says exactly `expected`, worked by hand, and the reader agrees.
-fn assert_report(played: &Match, report: &Report, expected: &str) {
+pub(super) fn assert_report(played: &Match, report: &Report, expected: &str) {
     let expected: Vec<&str> = expected.trim().lines().map(str::trim).collect();
     assert_eq!(text(report), expected.join("\n"));
     reader::check(played, report).unwrap();
@@ -137,7 +142,7 @@ fn a_pass_of_government() {
         | M26 | 2 | 8 | -7 |
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 3 | -15 |
-        Eligibility: Government is in the Pass box. Next: Syndicate, 1st Eligible.",
+        Eligibility: Government is in the Pass box. Government is Eligible for the next card. Next: Syndicate, 1st Eligible.",
     );
 }
 
@@ -352,7 +357,7 @@ fn the_shaded_event_with_a_removal() {
         "done-removal",
         "resolve-shaded",
     ]);
-    let expected = "[Directorio EventShaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+    let expected = "[Directorio EventShaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
         [Camagüey Province; Santiago de Cuba; Oriente]
         Directorio executes the Event, shaded text
         Directorio removes its own pieces: Camagüey Province: 1 Underground Guerrilla.
@@ -364,7 +369,7 @@ fn the_shaded_event_with_a_removal() {
         Control: Camagüey Province: Directorio → none.
         Available Forces: Directorio Guerrillas: 12 → 13.
         Victory totals: Directorio Controlled Population + Bases: 1 → 0.
-        Eligibility: Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible. The Event keeps 26July Ineligible through card 18.";
+        Eligibility: Directorio is in the Limited Operation or Event box. Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible. The Event keeps 26July Ineligible through card 18.";
     assert_report(&played, &played.last(), expected);
     // Turning the card is in no action.
     played.play(&["advance-card"]);
@@ -399,7 +404,6 @@ fn card_17_first_eligible_shaded_records_event_and_executor_ineligibility() {
         [
             "Government recorded the Event.",
             "Government is Ineligible for the next card.",
-            "26July is Ineligible for the next card.",
             "The Event keeps 26July Ineligible through card 18.",
             "Next: Syndicate, 2nd Eligible.",
         ]
@@ -416,7 +420,6 @@ fn card_17_first_eligible_shaded_records_event_and_executor_ineligibility() {
         [
             "Directorio recorded the Event.",
             "Directorio is Ineligible for the next card.",
-            "26July is Ineligible for the next card.",
             "The Event keeps 26July Ineligible through card 18.",
             "Next: Government, 2nd Eligible.",
         ]
@@ -458,7 +461,7 @@ fn the_unshaded_event_with_26julys_rally() {
     assert_report(
         &played,
         &played.last(),
-        "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+        "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
         [Santiago de Cuba; Sierra Maestra]
         Directorio executes the Event, unshaded text
         Directorio grants the free Rally to 26July.
@@ -469,7 +472,7 @@ fn the_unshaded_event_with_26julys_rally() {
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 3 | -15 |
         Available Forces: 26July Guerrillas: 12 → 9.
-        Eligibility: Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.",
+        Eligibility: Directorio is in the Limited Operation or Event box. Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.",
     );
 }
 
@@ -481,14 +484,14 @@ fn the_unshaded_event_with_no_rally_and_with_none_placed() {
         | M26 | 2 | 8 | -7 |
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 3 | -15 |
-        Eligibility: Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.";
+        Eligibility: Directorio is in the Limited Operation or Event box. Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.";
     let mut played = Match::played(5, &HANDOFF);
     played.play(&["event:unshaded", "rally:beneficiary:directorio"]);
     assert_report(
         &played,
         &played.last(),
         &format!(
-            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
             []
             Directorio executes the Event, unshaded text
             Directorio grants the free Rally to Directorio.
@@ -506,7 +509,7 @@ fn the_unshaded_event_with_no_rally_and_with_none_placed() {
         &played,
         &played.last(),
         &format!(
-            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
             [Sierra Maestra]
             Directorio executes the Event, unshaded text
             Directorio grants the free Rally to 26July.
@@ -559,7 +562,7 @@ fn an_assault_in_several_spaces_with_a_transfer_and_a_removal() {
         Control: Camagüey City: Government → none.
         Available Forces: Government Troops: 3 → 4. Government Police cubes: 8 → 10. 26July Guerrillas: 12 → 14.
         Victory totals: Syndicate open Casinos: 3 → 2.
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
+        Eligibility: Government is in the Operation Only box. Government is Ineligible for the next card. Next: Syndicate, 2nd Eligible.",
     );
 }
 
@@ -592,7 +595,7 @@ fn an_assault_in_spaces_without_enemies() {
         | M26 | 2 | 8 | -7 |
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 → 10 | 3 | -15 → -20 |
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
+        Eligibility: Government is in the Operation Only box. Government is Ineligible for the next card. Next: Syndicate, 2nd Eligible.",
     );
 }
 
@@ -643,7 +646,7 @@ fn a_report_starts_where_the_previous_one_ended() {
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 2 | -15 |
         Available Forces: 26July Guerrillas: 12 → 14.
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
+        Eligibility: Government is in the Operation Only box. Government is Ineligible for the next card. Next: Syndicate, 2nd Eligible.",
     );
     // Nothing is left to report after it.
     assert_eq!(played.reports.since(rest.to_revision), []);
@@ -1308,6 +1311,54 @@ fn every_report_of_random_matches_says_what_was_committed() {
     }
 }
 
+/// The same of random games from the standard set-up, where each faction acts in each role on
+/// cards that nobody prepared (#790).
+#[test]
+fn every_report_of_shuffled_games_says_what_was_committed() {
+    let seeds: Vec<u64> = (0..SHUFFLED_GAMES).collect();
+    let told: Vec<BTreeSet<(&'static str, String, &'static str)>> = parallel(&seeds, |_, &seed| {
+        let mut told = BTreeSet::new();
+        play_on(
+            &mut Match::at(shuffled_start(seed).game().unwrap()),
+            &mut Picks(seed),
+            SHUFFLED_DECISIONS,
+            |played, picks| pick_any(played.now(), picks),
+            |played, _| {
+                let Some(report) = played.reports.all().pop() else {
+                    return;
+                };
+                reader::check(played, &report).unwrap_or_else(|why| {
+                    panic!(
+                        "seed {seed}: {why}\n{:?}\n{}",
+                        played.decisions,
+                        text(&report)
+                    )
+                });
+                let kind = format!("{:?}", report.action);
+                told.insert((report.faction.name(), kind, report.role));
+            },
+        );
+        told
+    });
+    let told: BTreeSet<_> = told.into_iter().flatten().collect();
+    for (faction, operations) in [
+        (
+            Faction::Government,
+            &["Train", "Garrison", "Sweep", "Assault"][..],
+        ),
+        (Faction::M26, &["PaidRally"]),
+        (Faction::Directorio, &["PaidRally", "March", "Terror"]),
+        (Faction::Syndicate, &["PaidRally", "Construct"]),
+    ] {
+        for role in ["1st Eligible", "2nd Eligible"] {
+            for action in operations.iter().chain([&"Pass"]) {
+                let expected = (faction.name(), (*action).to_owned(), role);
+                assert!(told.contains(&expected), "{expected:?} is not in {told:#?}");
+            }
+        }
+    }
+}
+
 /// Cross-card settlement invariant (#477 retrospective): whenever a card settles
 /// (`eligibility.next_card.is_some()`), its Event is never still `EventStatus::Open`, and
 /// when no choice (such as `advance-card`) remains offered, no handed-over seat reports
@@ -1452,19 +1503,19 @@ fn the_longest_and_the_shortest_reports() {
         found,
         [
             (Action::Terror, (1679, 10, 5)),
-            (Action::EventShaded, (1189, 8, 4)),
-            (Action::EventUnshaded, (1835, 13, 4)),
-            (Action::Assault, (1725, 10, 4)),
+            (Action::EventShaded, (1241, 8, 4)),
+            (Action::EventUnshaded, (1887, 13, 4)),
+            (Action::Assault, (1768, 10, 4)),
         ]
     );
     let mut passed = at_card_18();
     passed.play(&["government:pass"]);
-    assert_eq!(length(&passed.last()), (127, 0, 1));
+    assert_eq!(length(&passed.last()), (168, 0, 1));
     // The shortest Assault pays for one space where nothing changes; an empty one
     // cannot finish (#563).
     let mut quiet = at_card_18();
     quiet.play(&["government:assault", "assault:matanzas:none", "end-assault"]);
-    assert_eq!(length(&quiet.last()), (204, 1, 1));
+    assert_eq!(length(&quiet.last()), (247, 1, 1));
 }
 
 /// A match's reports are in no save and follow from its decisions: a reopened one has the
@@ -1802,6 +1853,67 @@ mod reader {
     /// Sabotage marker was left to place before it (R 3.3.4).
     type ReprisalDone = (String, Option<Relocated>, bool);
 
+    /// Directorio's Assassinate (R 4.4.3): its space, the piece it took, and the sentence that
+    /// says who owns that piece's Cash now, if it held some that stayed on the map.
+    type Assassinated = (String, (Faction, Kind, State), Option<String>);
+
+    /// The piece that a Cash choice's id names, `government:police` or, for its group's n-th
+    /// Cash holder, `government:police:<n>`.
+    struct CashPiece {
+        faction: Faction,
+        kind: Kind,
+        state: State,
+        holder: Option<usize>,
+    }
+
+    impl CashPiece {
+        fn named(parts: &[&str]) -> Self {
+            let (kind, state) = cuba_libre_unfolded::removal_piece(parts[1]).unwrap();
+            Self {
+                faction: (Faction::ALL.into_iter().find(|f| f.slug() == parts[0])).unwrap(),
+                kind,
+                state,
+                holder: parts.get(2).map(|n| n.parse().unwrap()),
+            }
+        }
+
+        /// The Cash it holds in `space`.
+        fn cash(&self, space: &Space) -> u8 {
+            let group = (self.faction, self.kind, self.state);
+            let mut held = (space.cash.iter()).filter(|c| (c.faction, c.kind, c.state) == group);
+            held.nth(self.holder.unwrap() - 1).unwrap().cash
+        }
+
+        fn noun(&self) -> &'static str {
+            match self.kind {
+                Kind::Troops => "Troops",
+                Kind::Police => "Police",
+                _ => "Guerrilla",
+            }
+        }
+
+        /// Where Cash given to it goes: "under Government's 2nd Troops holding Cash".
+        fn under(&self) -> String {
+            let nth = match self.holder {
+                None | Some(1) => "",
+                Some(2) => "2nd ",
+                Some(3) => "3rd ",
+                Some(n) => panic!("the {n}th holder of 4 Cash"),
+            };
+            let held = self.holder.map_or("", |_| " holding Cash");
+            format!("under {}'s {nth}{}{held}", self.faction.name(), self.noun())
+        }
+
+        fn whose(&self) -> String {
+            let face = match (self.kind, self.state) {
+                (Kind::Guerrilla, State::Active) => " (Active)",
+                (Kind::Guerrilla, _) => " (Underground)",
+                _ => "",
+            };
+            format!("{}'s {}{face}", self.faction.name(), self.noun())
+        }
+    }
+
     /// A position: what a report's sentences move.
     #[derive(Debug, PartialEq)]
     struct Position {
@@ -1809,6 +1921,8 @@ mod reader {
         pieces: Pieces,
         support: BTreeMap<String, i32>,
         terror: BTreeMap<String, i32>,
+        /// The economic centers with a Sabotage marker (R 3.3.4).
+        sabotaged: std::collections::BTreeSet<String>,
     }
 
     impl Position {
@@ -1833,6 +1947,10 @@ mod reader {
                     .spaces
                     .iter()
                     .map(|s| (s.name.clone(), i32::from(s.terror)))
+                    .collect(),
+                sabotaged: (seen.spaces.iter())
+                    .filter(|s| s.sabotage)
+                    .map(|s| s.name.clone())
                     .collect(),
             }
         }
@@ -2021,6 +2139,14 @@ mod reader {
         /// Reprisal (R 4.2.3): space name and any relocated Guerrilla's destination
         /// name, faction and face.
         reprisal: Option<ReprisalDone>,
+        /// The space and the piece that Assassinate has chosen, then what it did.
+        assassinate_space: Option<String>,
+        assassinate_target: Option<CashPiece>,
+        assassinated: Option<Assassinated>,
+        /// Each voluntary Cash transfer (R 4.5.2), in words.
+        cash_moved: Vec<String>,
+        /// Where the Cash of each holder that its own faction removed went, in words.
+        cash_returned: Vec<String>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -2192,6 +2318,61 @@ mod reader {
                             target.support,
                             target.population,
                             seen.resources[Faction::Directorio.index()],
+                        ));
+                    }
+                    ("directorio", _)
+                        if let ["directorio", "assassinate", step, rest @ ..] =
+                            parts.as_slice() =>
+                    {
+                        match (*step, rest) {
+                            ("space", [id]) => done.assassinate_space = Some((*id).to_owned()),
+                            ("target", _) => done.assassinate_target = Some(CashPiece::named(rest)),
+                            _ => {}
+                        }
+                        // A piece that holds Cash leaves once its Cash has a place (R 4.5.2):
+                        // under another piece here, or, if its owner removes it, under one of
+                        // Directorio's Guerrillas (R 4.4.3).
+                        let receiver = matches!((*step, rest), ("cash" | "commandeer", [_, _, ..]))
+                            .then(|| CashPiece::named(rest));
+                        if let Some(target) = &done.assassinate_target
+                            && (receiver.is_some()
+                                || (*step == "target" && target.holder.is_none()))
+                        {
+                            let id = done.assassinate_space.as_ref().unwrap();
+                            let space = seen.spaces.iter().find(|s| s.id == *id).unwrap();
+                            let cash = receiver.map(|to| {
+                                format!(
+                                    "{} owns {} Cash. It goes {}.",
+                                    to.faction.name(),
+                                    target.cash(space),
+                                    to.under(),
+                                )
+                            });
+                            let piece = (target.faction, target.kind, target.state);
+                            done.assassinated = Some((space.name.clone(), piece, cash));
+                            done.at(&space.name);
+                        }
+                    }
+                    ("cash-transfer", _)
+                        if let ["cash-transfer", id, pieces @ ..] = parts.as_slice() =>
+                    {
+                        let to = pieces.iter().position(|part| *part == "to").unwrap();
+                        let space = seen.spaces.iter().find(|s| s.id == *id).unwrap();
+                        let from = CashPiece::named(&pieces[..to]);
+                        let to = CashPiece::named(&pieces[to + 1..]);
+                        let still = if from.faction == to.faction {
+                            "still "
+                        } else {
+                            ""
+                        };
+                        done.at(&space.name);
+                        done.cash_moved.push(format!(
+                            "{}: {} Cash goes from {} to {}, {} {still}owns it.",
+                            space.name,
+                            from.cash(space),
+                            from.whose(),
+                            to.whose(),
+                            to.faction.name(),
                         ));
                     }
                     ("transport", _)
@@ -2713,9 +2894,29 @@ mod reader {
                             effects: casino_words(seen, next, parts[1]),
                         });
                     }
-                    ("remove", _) if parts.len() == 4 => {
+                    ("remove", _) if parts.len() >= 4 => {
                         done.at(&name(parts[1]));
                         let remover = seen.executing.unwrap();
+                        // `remove:<space>:<group>:<n>:holder:<k>:cash:<destination>` returns the
+                        // group's k-th Cash holder, whose Cash goes there at once (R 4.5.2).
+                        if let ["holder", k, "cash", to @ ..] = &parts[4..] {
+                            let space = seen.spaces.iter().find(|s| s.id == parts[1]).unwrap();
+                            let from = CashPiece::named(&[remover.slug(), parts[2], *k]);
+                            let goes = match to {
+                                ["available"] => "back to Available".to_owned(),
+                                _ => {
+                                    let to = CashPiece::named(to);
+                                    format!("{}, {} owns it", to.under(), to.faction.name())
+                                }
+                            };
+                            done.cash_returned.push(format!(
+                                "{}: the {} Cash returned with {}'s {} goes {goes}.",
+                                space.name,
+                                from.cash(space),
+                                remover.name(),
+                                from.noun(),
+                            ));
+                        }
                         if !done.removers.contains(&remover) {
                             done.removers.push(remover);
                         }
@@ -2729,7 +2930,7 @@ mod reader {
                         done.rallies
                             .push((seen.executing.unwrap(), name(parts[1]), None));
                     }
-                    ("paid-rally", _) if parts[1] == "finish" => {}
+                    ("paid-rally", _) if matches!(parts[1], "finish" | "decline-launder") => {}
                     ("paid-rally", _) => {
                         // The open Rally's faction: 26July's or Directorio's on card
                         // 17 (#523) or Syndicate's there (#556), 26July's on card 22,
@@ -2805,6 +3006,46 @@ mod reader {
         }
     }
 
+    /// The Finish of each Operation.
+    const FINISHES: [&str; 10] = [
+        "end-terror",
+        "directorio:terror:finish",
+        "attack:finish",
+        "march:finish",
+        "end-assault",
+        "train:finish",
+        "garrison:finish",
+        "sweep:finish",
+        "paid-rally:finish",
+        "end-construct",
+    ];
+
+    /// The Pass of each faction, and the refusal to Launder after a Finish.
+    const PASSES: [&str; 4] = [
+        "pass",
+        "government:pass",
+        "directorio:pass",
+        "syndicate:pass",
+    ];
+    const DECLINES: [&str; 2] = ["paid-rally:decline-launder", "construct:decline-launder"];
+
+    /// Whether decision `i` ended the action it belongs to: a Pass, an Event resolved, or a
+    /// Finish with nothing left to Launder and no other faction still to ask about its Cash.
+    fn ends_action(played: &Match, i: usize) -> bool {
+        let (before, after) = (&played.seen[i], &played.seen[i + 1]);
+        let resolved = |seen: &Observation| {
+            (seen.event.as_ref()).is_some_and(|event| event.outcome().is_some())
+        };
+        let action = played.decisions[i].1.as_str();
+        let finished = [&FINISHES[..], &PASSES, &DECLINES]
+            .concat()
+            .contains(&action)
+            && !after.construct_launder_pending
+            && !(after.paid_rally.as_ref()).is_some_and(|rally| rally.launder_pending);
+        let answered = before.cash_ask.is_some();
+        after.cash_ask.is_none() && (finished || answered || (resolved(after) && !resolved(before)))
+    }
+
     /// Whether `report` says what `played` committed between its revisions, all of it and
     /// nothing else.
     pub fn check(played: &Match, report: &Report) -> Check {
@@ -2873,49 +3114,22 @@ mod reader {
             .flatten();
         let fangio = card == 21 && fangio_resolved.is_none();
         let fangio_directorio = fangio_resolved.is_some();
-        // After 26July's Operation on card 17: its ended Terror or finished Rally.
-        let card_17_after_terror = card == 17
-            && played.decisions[..from].iter().any(|(_, a)| {
-                matches!(
-                    a.as_str(),
-                    "end-terror"
-                        | "march:finish"
-                        | "attack:finish"
-                        | "paid-rally:finish"
-                        | "directorio:terror:finish"
-                )
-            });
-        // #524, #550, #551, #552: Government's finished 1st Eligible Assault, Train, Garrison
-        // or Sweep hands Syndicate the card as its Pass does.
-        let card_17_gov_passed = card == 17
-            && played.decisions[..from].iter().any(|(_, a)| {
-                matches!(
-                    a.as_str(),
-                    "government:pass"
-                        | "end-assault"
-                        | "train:finish"
-                        | "garrison:finish"
-                        | "sweep:finish"
-                )
-            });
-        let card_17_dir_passed = card == 17
-            && played.decisions[..from]
-                .iter()
-                .any(|(_, a)| a == "directorio:pass");
-        // A first-Eligible Directorio Attack ends at Finish. The next revision
-        // belongs to Government and is the start of its report.
-        let directorio_attack_handoff = (card == 17
-            && played.decisions[card_start..from].contains(&(Faction::M26, "pass".into())))
-        .then(|| {
-            played.decisions[card_start..from]
-                .iter()
-                .position(|(faction, action)| {
-                    *faction == Faction::Directorio && action == "attack:finish"
-                })
-                .map(|offset| card_start + offset + 1)
-        })
-        .flatten();
-        let executor = if fangio {
+        // On any card but 18 to 22 the Eligible factions act in the printed order, each once: a
+        // Pass and an executed Operation or Event alike leave the next one to decide (R 2.3.2
+        // to 2.3.4). Each entry is the index after the decision that ended an action.
+        let turned = !matches!(card, 18..=22);
+        let ends: Vec<usize> = (card_start..to)
+            .filter(|&i| ends_action(played, i))
+            .map(|i| i + 1)
+            .collect();
+        let acted_before = ends.iter().filter(|end| **end <= from).count();
+        let actors: Vec<Faction> = super::super::shuffled_deck::order(card)
+            .into_iter()
+            .filter(|faction| played.seen[card_start].eligible[faction.index()])
+            .collect();
+        let executor = if turned {
+            *actors.get(acted_before).ok_or("nobody is left to act")?
+        } else if fangio {
             Faction::Government
         } else if fangio_directorio {
             Faction::Directorio
@@ -2933,27 +3147,6 @@ mod reader {
             } else {
                 Faction::Government
             }
-        } else if card == 17
-            && (card_17_gov_passed
-                || (before.event_executor == Some(Faction::Government)
-                    && before.event.as_ref().is_some_and(|e| e.outcome().is_some())))
-        {
-            Faction::Syndicate
-        } else if card == 17
-            && (card_17_dir_passed
-                || directorio_attack_handoff.is_some()
-                || (before.event_executor == Some(Faction::Directorio)
-                    && before.event.as_ref().is_some_and(|e| e.outcome().is_some())))
-        {
-            Faction::Government
-        } else if card == 17
-            && before.finished
-            && played.decisions[card_start..from].contains(&(Faction::M26, "pass".into()))
-            && played.decisions[card_start..from]
-                .contains(&(Faction::Directorio, "paid-rally:finish".into()))
-        {
-            // Directorio's Rally as 1st Eligible after 26July Passed (#523).
-            Faction::Government
         } else if before.finished {
             Faction::Directorio
         } else {
@@ -2972,13 +3165,38 @@ mod reader {
                     .iter()
                     .any(|(_, a)| a == action)
             };
-            if card == 17 && seen.event_executor == Some(executor) {
-                if made("event:shaded") {
-                    return Some("the Event, shaded text");
-                }
-                if made("event:unshaded") {
-                    return Some("the Event, unshaded text");
-                }
+            if turned {
+                // The latest choice of its own, unless it went back from it (#524, #563).
+                let begun = ends.iter().rev().find(|end| **end <= from).copied();
+                return played.decisions[begun.unwrap_or(card_start)..upto]
+                    .iter()
+                    .rev()
+                    .find_map(|(_, a)| match a.as_str() {
+                        "pass" | "government:pass" | "directorio:pass" | "syndicate:pass" => {
+                            Some(Some("Pass"))
+                        }
+                        "event:shaded" => Some(Some("the Event, shaded text")),
+                        "event:unshaded" => Some(Some("the Event, unshaded text")),
+                        "government:assault" => Some(Some("Assault")),
+                        "government:train" => Some(Some("Train")),
+                        "government:garrison" => Some(Some("Garrison")),
+                        "government:sweep" => Some(Some("Sweep")),
+                        "rally"
+                        | "directorio:rally"
+                        | "directorio:limited-operation"
+                        | "syndicate:rally"
+                        | "syndicate:limited-rally" => Some(Some("Rally")),
+                        "attack" | "directorio:attack" => Some(Some("Attack")),
+                        "march" | "directorio:march" => Some(Some("March")),
+                        "terror" | "directorio:terror" => Some(Some("Terror")),
+                        "syndicate:limited-operation" => Some(Some("Limited Construct")),
+                        "syndicate:construct" | "syndicate:construct-profit" => {
+                            Some(Some("Construct"))
+                        }
+                        "back-to-choice" => Some(None),
+                        _ => None,
+                    })
+                    .flatten();
             }
             match executor {
                 Faction::M26 if twelve => {
@@ -3009,39 +3227,13 @@ mod reader {
                         _ => None,
                     })
                     .flatten(),
-                Faction::Directorio
-                    if (card == 17 || fangio_directorio) && made("directorio:pass") =>
-                {
-                    Some("Pass")
-                }
+                Faction::Directorio if fangio_directorio && made("directorio:pass") => Some("Pass"),
                 Faction::Directorio if paid_rally || fangio_directorio => played.decisions
                     [since..upto]
                     .iter()
                     .rev()
                     .find(|(_, a)| matches!(a.as_str(), "directorio:rally" | "back-to-choice"))
                     .and_then(|(_, a)| (a == "directorio:rally").then_some("Rally")),
-                // Directorio can reconsider and open a different Operation before its first effect.
-                Faction::Directorio if card == 17 => played.decisions[since..upto]
-                    .iter()
-                    .rev()
-                    .find_map(|(actor, action)| {
-                        if *actor != Faction::Directorio {
-                            return None;
-                        }
-                        match action.as_str() {
-                            "directorio:rally" | "directorio:limited-operation" => {
-                                Some(Some("Rally"))
-                            }
-                            "directorio:attack" => Some(Some("Attack")),
-                            "directorio:march" => Some(Some("March")),
-                            "directorio:terror" => Some(Some("Terror")),
-                            "event:shaded" => Some(Some("the Event, shaded text")),
-                            "event:unshaded" => Some(Some("the Event, unshaded text")),
-                            "back-to-choice" => Some(None),
-                            _ => None,
-                        }
-                    })
-                    .flatten(),
                 Faction::Directorio => None,
                 Faction::Government if fangio && made("event:shaded") => {
                     Some("the Event, shaded text")
@@ -3064,20 +3256,6 @@ mod reader {
                     })
                     .filter(|a| !a.is_empty()),
                 Faction::Syndicate if made("syndicate:pass") => Some("Pass"),
-                // #525, #556: card 17's Construct or Rally is Limited when opened from its
-                // Limited Operation option, after the 1st Eligible's Operation.
-                Faction::Syndicate if card == 17 => played.decisions[since..upto]
-                    .iter()
-                    .rev()
-                    .find_map(|(_, a)| match a.as_str() {
-                        "syndicate:limited-operation" => Some("Limited Construct"),
-                        "syndicate:limited-rally" => Some("Limited Rally"),
-                        "syndicate:rally" => Some("Rally"),
-                        "syndicate:construct" | "syndicate:construct-profit" => Some("Construct"),
-                        "back-to-choice" => Some(""),
-                        _ => None,
-                    })
-                    .filter(|a| !a.is_empty()),
                 Faction::Syndicate
                     if seen.executing == Some(Faction::Syndicate)
                         || seen.construct_launder_pending
@@ -3094,65 +3272,22 @@ mod reader {
             }
         };
         // Where the action began: at the opening, or after the decision that ended the last.
-        let ended_by = |prev: Faction, actions: &[&str]| {
-            1 + played.decisions[..from]
-                .iter()
-                .enumerate()
-                .rposition(|(i, (_, a))| {
-                    let resolved = |seen: &Observation| {
-                        seen.event_executor == Some(prev)
-                            && seen.event.as_ref().is_some_and(|e| e.outcome().is_some())
-                    };
-                    // The decision that resolved the Event, not every later one (#524:
-                    // Government's Assault follows an Event with several decisions).
-                    actions.contains(&a.as_str())
-                        || (resolved(&played.seen[i + 1]) && !resolved(&played.seen[i]))
-                })
-                .unwrap_or(0)
-        };
         let began = match executor {
+            _ if turned => ends
+                .iter()
+                .rev()
+                .find(|end| **end <= from)
+                .copied()
+                .unwrap_or(card_start),
             Faction::M26 if manifesto || twelve || card == 22 => {
                 1 + all().rposition(|a| a == "advance-card").unwrap()
             }
             Faction::M26 => 0,
             Faction::Directorio if fangio_directorio => 1 + fangio_resolved.unwrap(),
             Faction::Directorio if paid_rally => manifesto_end.unwrap(),
-            Faction::Directorio => ended_by(
-                Faction::M26,
-                &[
-                    "pass",
-                    "end-terror",
-                    "attack:finish",
-                    "march:finish",
-                    "paid-rally:finish",
-                    "resolve-shaded",
-                ],
-            ),
-            Faction::Government if card == 17 => directorio_attack_handoff.unwrap_or_else(|| {
-                ended_by(
-                    Faction::Directorio,
-                    &[
-                        "directorio:pass",
-                        "directorio:terror:finish",
-                        "resolve-shaded",
-                        "paid-rally:finish",
-                        "march:finish",
-                    ],
-                )
-            }),
+            Faction::Directorio => unreachable!("Directorio acts on cards 19 and 21"),
             Faction::Government if fangio => 1 + all().rposition(|a| a == "advance-card").unwrap(),
             Faction::Government => 1 + all().position(|a| a == "advance-card").unwrap_or(0),
-            Faction::Syndicate if card == 17 => ended_by(
-                Faction::Government,
-                &[
-                    "government:pass",
-                    "end-assault",
-                    "train:finish",
-                    "garrison:finish",
-                    "sweep:finish",
-                    "resolve-shaded",
-                ],
-            ),
             Faction::Syndicate => 1 + syndicate_handoff.unwrap(),
         };
         let continues = from > began;
@@ -3172,177 +3307,91 @@ mod reader {
         let manifesto_complete = manifesto
             && placement_decision(last)
             && all().filter(|a| placement_decision(a)).count() == 4;
-        let complete = matches!(
+        let complete = if turned {
+            ends.contains(&to)
+        } else {
+            let plain_finish =
+                FINISHES.contains(&last) && !matches!(last, "end-construct" | "paid-rally:finish");
+            plain_finish
+                || PASSES.contains(&last)
+                || DECLINES.contains(&last)
+                || (last == "end-construct" && !after.construct_launder_pending)
+                || (last == "paid-rally:finish"
+                    && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
+                || manifesto_complete
+                || (twelve && last.starts_with("the-twelve:remove"))
+                || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")))
+        };
+        // The printed board's box for a recorded action (R 2.3.4), from this card's decisions:
+        // the 1st Eligible's own, or what its Operation, with or without a Special Activity, or
+        // its Event left the 2nd Eligible.
+        let finishes = |a: &str| FINISHES.contains(&a);
+        let special = |a: &str| {
+            let resolved = [
+                "kidnap:roll",
+                "attack:ambush",
+                "profit:commit",
+                "muscle:commit",
+                "bribe:commit",
+            ];
+            let commits = [
+                "infiltrate:",
+                "subvert:",
+                "directorio:assassinate:target:",
+                "transport:move:",
+                "air-strike:strike:",
+                "reprisal:here:",
+                "reprisal:move:",
+            ];
+            let cancels = ["infiltrate:cancel", "subvert:cancel"];
+            resolved.contains(&a)
+                || (commits.iter().any(|commit| a.starts_with(commit)) && !cancels.contains(&a))
+        };
+        let within = |range: std::ops::Range<usize>, what: &dyn Fn(&str) -> bool| {
+            played.decisions[range].iter().any(|(_, a)| what(a))
+        };
+        let begins = began.max(card_start);
+        let with_activity = within(begins..to, &special);
+        let after_operation = within(card_start..begins, &finishes);
+        let after_event = match card {
+            17 => {
+                before.event_executor.is_some()
+                    && before.event_executor != Some(executor)
+                    && before.event.as_ref().is_some_and(|e| e.outcome().is_some())
+            }
+            19 | 21 => executor == Faction::Directorio,
+            20 => executor == Faction::Syndicate,
+            _ => false,
+        };
+        let passed = matches!(
             last,
-            "pass"
-                | "end-terror"
-                | "directorio:terror:finish"
-                | "attack:finish"
-                | "march:finish"
-                | "government:pass"
-                | "end-assault"
-                | "train:finish"
-                | "garrison:finish"
-                | "sweep:finish"
-                | "syndicate:pass"
-                | "directorio:pass"
-                | "construct:decline-launder"
-                | "paid-rally:decline-launder"
-        ) || (last == "end-construct" && !after.construct_launder_pending)
-            || (last == "paid-rally:finish"
-                && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
-            || (card == 17 && after.event_executor == Some(executor) && ended(after))
-            || manifesto_complete
-            || (twelve && last.starts_with("the-twelve:remove"))
-            || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
-        let kidnapped = all().any(|a| a == "kidnap:roll");
-        let infiltrated = executor == Faction::M26
-            && all().any(|a| a.starts_with("infiltrate:") && a != "infiltrate:cancel");
-        let subverted = executor == Faction::Directorio
-            && all().any(|a| a.starts_with("subvert:") && a != "subvert:cancel");
-        let with_activity = executor == Faction::Government
-            && all().any(|a| {
-                a.starts_with("transport:move:")
-                    || a.starts_with("air-strike:strike:")
-                    || a.starts_with("reprisal:here:")
-                    || a.starts_with("reprisal:move:")
-            });
-        // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
-        // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
-        let card_17_first_event = card == 17
-            && complete
-            && !card_17_after_terror
-            && after.event_executor == Some(executor);
-        let card_17_after_first = card_17_after_terror
-            || (card == 17
-                && before.event_executor.is_some()
-                && before.event_executor != Some(executor)
-                && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
-        let recorded = match last {
-            "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
-            // After another faction's Event the rules name no box, Subvert or not.
-            "march:finish" | "paid-rally:finish"
-                if infiltrated || (subverted && !card_17_after_first) =>
-            {
-                Some("Operation + Special Activity")
-            }
-            "march:finish" | "attack:finish" if card_17_after_terror => Some("Limited Operation"),
-            "march:finish" | "attack:finish" if card_17_after_first => {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "attack:finish" if all().any(|a| a == "attack:ambush") => {
-                Some("Operation + Special Activity")
-            }
-            "march:finish" | "attack:finish" => Some("Operation Only"),
-            "end-terror" if kidnapped => Some("Operation + Special Activity"),
-            // R 2.3.4–5: card 17's Assault, Train, Garrison and Sweep after 26July's Operation are
-            // Limited Operations; after another faction's Event they take the
-            // Operation + Special Activity box (local policy, #521).
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                if card_17_after_terror =>
-            {
-                Some("Limited Operation")
-            }
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                if card_17_after_first =>
-            {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                if with_activity =>
-            {
-                Some("Operation + Special Activity")
-            }
-            "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
-            "directorio:terror:finish" if card_17_after_first => {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "end-terror"
-            | "end-assault"
-            | "train:finish"
-            | "garrison:finish"
-            | "sweep:finish"
-            | "directorio:terror:finish" => Some("Operation Only"),
-            // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
-            // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
-            "paid-rally:finish"
-                if card == 17
-                    && complete
-                    && after.event_executor.is_some_and(|e| e != executor) =>
-            {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "paid-rally:finish" if card == 17 && complete && card_17_after_terror => {
-                Some("Limited Operation")
-            }
-            "paid-rally:finish" if matches!(card, 17 | 22) && complete => Some("Operation Only"),
-            "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
-            // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
-            // with a Special Activity if desired.
-            "end-construct" if !complete => None,
-            // #525: card 17's Construct after the 1st Eligible's Operation is Limited;
-            // after its Event, it takes the Operation + Special Activity box (local
-            // policy); as 1st Eligible, its own box, with Profit once committed.
-            "end-construct"
-                if card == 17
-                    && all().any(|a| {
-                        matches!(
-                            a,
-                            "end-terror"
-                                | "march:finish"
-                                | "attack:finish"
-                                | "paid-rally:finish"
-                                | "end-assault"
-                                | "train:finish"
-                                | "garrison:finish"
-                                | "sweep:finish"
-                        )
-                    }) =>
-            {
-                Some("Limited Operation")
-            }
-            "end-construct" if card_17_after_first => {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "end-construct"
-                if card == 17
-                    && all().any(|a| {
-                        matches!(a, "profit:commit" | "muscle:commit" | "bribe:commit")
-                    }) =>
-            {
-                Some("Operation + Special Activity")
-            }
-            "end-construct" if card == 17 => Some("Operation Only"),
-            "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
-            "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
-            "end-construct" | "construct:decline-launder" => Some("Limited Operation"),
-            _ if card_17_first_event => Some("Event"),
-            _ if manifesto_complete => Some("Event"),
-            _ if twelve && complete => Some("Event"),
-            _ if fangio && complete => Some("Event"),
-            _ => None,
+            "pass" | "government:pass" | "syndicate:pass" | "directorio:pass"
+        );
+        let executes_event =
+            (card == 17 && after.event_executor == Some(executor)) || manifesto || twelve || fangio;
+        let recorded = if !complete {
+            None
+        } else if passed {
+            Some("Pass")
+        } else if after_operation && within(card_start..begins, &special) {
+            Some("Limited Operation or Event")
+        } else if after_operation {
+            Some("Limited Operation")
+        } else if after_event {
+            Some("Operation after the Event")
+        } else if executes_event {
+            Some("Event")
+        } else if with_activity {
+            Some("Operation + Special Activity")
+        } else {
+            Some("Operation Only")
         };
         same("faction", &report.faction, &executor)?;
         same("card", &report.card, &card)?;
-        let title = match card {
-            17 => "Alberto Bayo",
-            18 => "Pact of Caracas",
-            19 => "Sierra Maestra Manifesto",
-            20 => "The Twelve",
-            21 => "Fangio",
-            22 => "Raúl",
-            _ => return Err(format!("unexpected card {card}")),
-        };
+        let title = super::super::shuffled_deck::TITLES[usize::from(card) - 1];
         same("card title", &report.card_title, &title)?;
-        let role = if card == 17 {
-            // #524, #550, #551: Syndicate after Government's finished 1st Eligible Operation.
-            let after_gov_op = played.decisions[..from].iter().any(|(_, a)| {
-                matches!(
-                    a.as_str(),
-                    "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                )
-            });
-            if card_17_after_first || after_gov_op {
+        let role = if turned {
+            if after_event || after_operation {
                 "2nd Eligible"
             } else {
                 "1st Eligible"
@@ -3384,6 +3433,7 @@ mod reader {
         let mut transfers = done.transfers.iter().collect::<Vec<_>>();
         let mut position = Position::of(before);
         let mut casinos = done.casino_management.iter();
+        let mut cash_moved = done.cash_moved.iter();
         let mut placements = done.manifesto_decisions.iter();
         for article in &report.articles {
             let at = due
@@ -3403,6 +3453,11 @@ mod reader {
                     casinos.next().ok_or("extra Casino action")?,
                     &mut position,
                 )
+            } else if article.title == "Cash transfer" {
+                // Cash moves no piece, and `Position` counts none.
+                let told = cash_moved.next().ok_or("extra Cash transfer")?;
+                same("die", &article.die, &None)
+                    .and_then(|()| same("transfer", &article.lines, &vec![told.clone()]))
             } else {
                 read(
                     article,
@@ -3437,7 +3492,65 @@ mod reader {
                 same("margin", &margin, &short)?;
             }
         }
-        let notes = notes(before, after, executor, recorded, complete);
+        let mut notes = notes(before, after, executor, recorded, complete);
+        if turned && complete {
+            // R 2.3.7: who executed is Ineligible for the next card, and *Alberto Bayo*'s shaded
+            // text keeps 26July so too. After the last card there is none.
+            let done: Vec<usize> = ends.iter().copied().filter(|end| *end <= to).collect();
+            let mut eligible = [true; 4];
+            for (faction, end) in actors.iter().zip(&done) {
+                eligible[faction.index()] = played.decisions[end - 1].1.ends_with("pass");
+            }
+            let shaded = card == 17 && within(card_start..to, &|a| a == "resolve-shaded");
+            eligible[Faction::M26.index()] &= !shaded;
+            let executed = (done.iter())
+                .filter(|end| !played.decisions[**end - 1].1.ends_with("pass"))
+                .count();
+            let settled = done.len() == actors.len() || executed == 2;
+            let next_card = after.cards.preview.as_ref().map(|card| card.number);
+            let mut lines = vec![];
+            if let Some(next_card) = next_card {
+                if settled {
+                    let those = |want: bool| {
+                        let names: Vec<String> = Faction::ALL
+                            .into_iter()
+                            .filter(|f| eligible[f.index()] == want)
+                            .map(|f| f.name().to_owned())
+                            .collect();
+                        listing(&names)
+                    };
+                    lines.push(if eligible == [true; 4] {
+                        format!("All four factions are Eligible for card {next_card}.")
+                    } else {
+                        format!(
+                            "Card {next_card}: {} Eligible, {} Ineligible.",
+                            those(true),
+                            those(false)
+                        )
+                    });
+                } else {
+                    lines.push(format!(
+                        "{} is {} for the next card.",
+                        executor.name(),
+                        if passed { "Eligible" } else { "Ineligible" }
+                    ));
+                }
+                if last == "resolve-shaded" {
+                    lines.push(format!(
+                        "The Event keeps 26July Ineligible through card {next_card}."
+                    ));
+                }
+            }
+            if !settled {
+                lines.push(format!(
+                    "Next: {}, {} Eligible.",
+                    actors[done.len()].name(),
+                    if executed == 0 { "1st" } else { "2nd" }
+                ));
+            }
+            let note = notes.iter_mut().find(|(title, _)| title == "Eligibility");
+            note.ok_or("no Eligibility note")?.1.extend(lines);
+        }
         let found: Vec<_> = report
             .notes
             .iter()
@@ -3529,6 +3642,14 @@ mod reader {
     }
 
     fn summary(executor: Faction, done: &Done, after: &Observation) -> Option<String> {
+        // Local policy, "Voluntary Cash transfers": a Finish asks each other Cash owner once.
+        if let Some(asked) = after.cash_ask {
+            return Some(format!(
+                "{} has finished. {} transfers its Cash or keeps it.",
+                executor.name(),
+                asked.name()
+            ));
+        }
         for ((giver, recipient), told) in &done.transfers {
             if let Some(request) = pending(*giver, *recipient, told) {
                 return Some(request);
@@ -3596,6 +3717,10 @@ mod reader {
         if let Some((space, ..)) = &done.subvert {
             due.push(format!("Subvert in {space}"));
         }
+        if let Some((space, ..)) = &done.assassinated {
+            due.push(format!("Assassinate in {space}"));
+        }
+        due.extend(done.cash_moved.iter().map(|_| "Cash transfer".to_owned()));
         if done.transport.is_some() {
             due.push("Transport".into());
         }
@@ -3957,9 +4082,41 @@ mod reader {
                         resources(gain),
                         i32::from(*before) + gain
                     ),
-                    format!("{level} → Neutral."),
+                    if level == "Neutral" {
+                        "The Province was Neutral already.".into()
+                    } else {
+                        format!("{level} → Neutral.")
+                    },
                 ],
             );
+        }
+        if let Some(space) = title.strip_prefix("Assassinate in ") {
+            let (target, (faction, kind, state), cash) = done
+                .assassinated
+                .as_ref()
+                .ok_or("no committed Assassinate")?;
+            same("Assassinate space", &space, &target.as_str())?;
+            same("die", &article.die, &None)?;
+            position.add(space, *faction, *kind, *state, -1);
+            let whose = faction.name();
+            let effect = match (kind, state) {
+                // R 1.4.5: an open Casino closes in place.
+                (Kind::Casino, _) => {
+                    position.add(space, *faction, Kind::Casino, State::Closed, 1);
+                    format!("The {whose} open Casino closes in place.")
+                }
+                (Kind::Guerrilla, State::Active) => {
+                    format!("The {whose} Active Guerrilla returns to Available Forces.")
+                }
+                (Kind::Guerrilla, _) => {
+                    format!("The {whose} Underground Guerrilla returns to Available Forces.")
+                }
+                (Kind::Troops, _) => format!("The {whose} Troop returns to Available Forces."),
+                (Kind::Police, _) => format!("The {whose} Police returns to Available Forces."),
+                (Kind::Base, _) => format!("The {whose} Base returns to Available Forces."),
+            };
+            let expected: Vec<String> = [effect].into_iter().chain(cash.clone()).collect();
+            return same("Assassinate lines", &article.lines, &expected);
         }
         if title == "Air Strike" {
             let (space, faction, target) =
@@ -4208,6 +4365,9 @@ mod reader {
                     let now = position.support.get_mut(space).unwrap();
                     same("level", &level(held[0])?, now)?;
                     *now = level(held[1])?;
+                } else if *line == "A Sabotage marker is placed." {
+                    let placed = position.sabotaged.insert(space.to_owned());
+                    same("a first Sabotage marker", &placed, &true)?;
                 } else {
                     let held = scan(line, "{} placed.").ok_or("not a sentence")?;
                     let n = number(held[0].split(' ').next().unwrap())?;
@@ -4699,6 +4859,13 @@ mod reader {
         }
         if let Some(held) = scan(title, "{} removes its own pieces") {
             let owner = faction(held[0])?;
+            let (cash, lines): (Vec<&str>, Vec<&str>) =
+                (lines.iter()).partition(|line| line.contains(" Cash returned with "));
+            same(
+                "returned Cash",
+                &cash,
+                &done.cash_returned.iter().map(String::as_str).collect(),
+            )?;
             for line in lines {
                 let held = scan(line, "{}: {}.").ok_or("not a sentence")?;
                 for one in held[1].split(", ").flat_map(|part| part.split(" and ")) {
@@ -4885,9 +5052,10 @@ mod reader {
             .filter(|(_, _, was, is)| was != is)
             .map(|(f, words, was, is)| format!("{} {words}: {was} → {is}.", f.name()))
             .collect();
-        // R 3.3.4: there are 20.
+        // R 3.3.4: there are 20, for Terror and Sabotage together.
         let supply = |seen: &Observation| -> i32 {
-            20 - seen.spaces.iter().map(|s| i32::from(s.terror)).sum::<i32>()
+            let placed = |s: &Space| i32::from(s.terror) + i32::from(s.sabotage);
+            20 - seen.spaces.iter().map(placed).sum::<i32>()
         };
         let (was, is) = (supply(before), supply(after));
         let markers = if was == is {
@@ -4916,17 +5084,11 @@ mod reader {
         if recorded == Some("Event") {
             eligibility.push(format!("{} recorded the Event.", executor.name()));
         } else if let Some(recorded) = recorded
-            && (executor != Faction::Syndicate || matches!(before.current_card, 17 | 20 | 22))
+            && (executor != Faction::Syndicate || !matches!(before.current_card, 18 | 19 | 21))
         {
             eligibility.push(if recorded == "Limited Operation" {
-                // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
+                // The report words this box so (R 2.3.4–5).
                 format!("{} recorded Limited Operation.", executor.name())
-            } else if recorded == "Operation + Special Activity (local policy)" {
-                // Card 20's box is local policy; the glossary names it.
-                format!(
-                    "{} is in the Operation + Special Activity box (local policy).",
-                    executor.name()
-                )
             } else {
                 format!("{} is in the {recorded} box.", executor.name())
             });
@@ -4952,14 +5114,14 @@ mod reader {
                 say("Next: Directorio, 2nd Eligible.");
             }
             // Back from an open Operation to the faction's own choice (#524, #563, #753).
-            (false, Faction::Directorio | Faction::Syndicate | Faction::Government, _)
-                if before.executing == Some(executor) && after.executing.is_none() =>
-            {
+            (false, ..) if before.executing == Some(executor) && after.executing.is_none() => {
                 if let Some(line) = back_next(executor) {
                     say(&line);
                 }
             }
             (false, ..) => {}
+            // `check` states these from the decisions.
+            _ if !matches!(before.current_card, 18..=22) => {}
             // R 2.3.4, 2.3.7: after the 1st Eligible's Event the 2nd decides, and the
             // executing faction will be Ineligible for the next card.
             (_, Faction::M26, Some("Event")) if before.current_card == 20 => {
@@ -4971,6 +5133,7 @@ mod reader {
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::Government, Some("Event")) if before.current_card == 21 => {
+                say("Government is Ineligible for the next card.");
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::M26, Some("Pass")) => {
@@ -4993,40 +5156,6 @@ mod reader {
                 }
                 say("Next: Directorio, 2nd Eligible.");
             }
-            (_, Faction::Directorio, Some("Pass")) if before.current_card == 17 => {
-                if before.passed[Faction::M26.index()] {
-                    say("Next: Government, 1st Eligible.");
-                } else {
-                    say("Next: Government, 2nd Eligible.");
-                }
-            }
-            (_, Faction::Government, Some("Pass")) if before.current_card == 17 => {
-                if before.passed[Faction::M26.index()] && before.passed[Faction::Directorio.index()]
-                {
-                    say("Next: Syndicate, 1st Eligible.");
-                } else {
-                    say("Next: Syndicate, 2nd Eligible.");
-                }
-            }
-            (_, Faction::Syndicate, Some("Pass")) if before.current_card == 17 => {
-                let those = |want: bool| {
-                    let names: Vec<String> = Faction::ALL
-                        .into_iter()
-                        .filter(|f| after.eligibility.eligible[f.index()] == want)
-                        .map(|f| f.name().to_owned())
-                        .collect();
-                    listing(&names)
-                };
-                let ineligible = those(false);
-                if ineligible.is_empty() {
-                    say("All four factions are Eligible for card 18.");
-                } else {
-                    say(&format!(
-                        "Card 18: {} Eligible, {ineligible} Ineligible.",
-                        those(true)
-                    ));
-                }
-            }
             (_, Faction::Directorio, Some("Pass")) if before.current_card == 21 => {
                 say("Card 22: 26July, Directorio and Syndicate Eligible, Government Ineligible.");
             }
@@ -5038,53 +5167,10 @@ mod reader {
             (_, Faction::Directorio, _) if before.current_card == 19 => {
                 say("Card 20: Government, 26July and Syndicate Eligible, Directorio Ineligible.");
             }
-            (_, _, _) if before.current_card == 17 => {
-                if after.eligibility.next_card.is_none()
-                    && executor != Faction::M26
-                    && recorded == Some("Event")
-                {
-                    say(&format!(
-                        "{} is Ineligible for the next card.",
-                        executor.name()
-                    ));
-                }
-                if before.eligibility.m26_next_card != after.eligibility.m26_next_card
-                    && let Some(eligible) = after.eligibility.m26_next_card
-                {
-                    say(&format!(
-                        "26July is {} for the next card.",
-                        if eligible { "Eligible" } else { "Ineligible" }
-                    ));
-                }
-                if after.eligibility.next_card.is_some() {
-                    let those = |want: bool| {
-                        let names: Vec<String> = Faction::ALL
-                            .into_iter()
-                            .filter(|f| after.eligibility.eligible[f.index()] == want)
-                            .map(|f| f.name().to_owned())
-                            .collect();
-                        listing(&names)
-                    };
-                    say(&format!(
-                        "Card 18: {} Eligible, {} Ineligible.",
-                        those(true),
-                        those(false)
-                    ));
-                }
-                if before.eligibility.event_restriction != after.eligibility.event_restriction
-                    && after.eligibility.event_restriction.is_some()
-                {
-                    say("The Event keeps 26July Ineligible through card 18.");
-                }
-                if before.next != after.next
-                    && let Some(next) = &after.next
-                {
-                    say(&format!("Next: {}, {}.", next.faction.name(), next.role));
-                }
-            }
             // R 2.3.3: Syndicate's Pass hands the 2nd Eligible role to Government on card 20,
             // or Directorio (if Eligible) on card 22; otherwise settles card 22.
             (_, Faction::Syndicate, Some("Pass")) if before.current_card == 20 => {
+                say("Syndicate is Eligible for the next card.");
                 say("Next: Government, 2nd Eligible.");
             }
             (_, Faction::Syndicate, Some("Pass")) if before.current_card == 22 => {
@@ -5093,6 +5179,7 @@ mod reader {
                         "Card 23: Government, Directorio and Syndicate Eligible, 26July Ineligible.",
                     );
                 } else {
+                    say("Syndicate is Eligible for the next card.");
                     say("Next: Directorio, 2nd Eligible.");
                 }
             }
@@ -5123,8 +5210,20 @@ mod reader {
                     );
                 }
             }
-            (_, _, Some("Pass")) => say("Next: Syndicate, 1st Eligible."),
-            _ => say("Next: Syndicate, 2nd Eligible."),
+            (_, _, Some("Pass")) => {
+                say(&format!(
+                    "{} is Eligible for the next card.",
+                    executor.name()
+                ));
+                say("Next: Syndicate, 1st Eligible.");
+            }
+            _ => {
+                say(&format!(
+                    "{} is Ineligible for the next card.",
+                    executor.name()
+                ));
+                say("Next: Syndicate, 2nd Eligible.");
+            }
         }
         [
             ("Control", control),

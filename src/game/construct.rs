@@ -16,6 +16,8 @@ pub(crate) use holder_return::{
 };
 #[cfg(feature = "tabletop")]
 pub(super) use profit::USE as PROFIT_USE;
+#[cfg(feature = "tabletop")]
+pub(crate) use profit::places_under_a_holder;
 pub(super) use profit::{
     COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, holder_kind, open_casino,
 };
@@ -241,36 +243,13 @@ impl Game {
         )
     }
 
+    /// Construct on card 18 as 1st Eligible or on card 20 after the Event, with no Special
+    /// Activity. Every turned card's takes one inside it (`Game::role_choices`).
     pub(super) fn plain_construct_choice(&self) -> Choice {
-        if self.current_card == 17
-            && let Some(first) = self.sequence.first_non_pass()
-        {
-            // Card 17, 2nd Eligible after the 1st Eligible's Event: as on card 20 (#525).
-            return self.offer(
-                CONSTRUCT_PLAIN,
-                "Construct · Operation",
-                true,
-                "R 3.3.5",
-                format!(
-                    "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, as 2nd Eligible after {}'s Event (R 2.3.4, 3.3.5). Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4). It is recorded in the Operation + Special Activity box (local policy). Finishing settles card 17 (R 2.3.7).",
-                    first.faction.name()
-                ),
-            );
-        }
-        if self.current_card == 17 {
-            // Card 17, 1st Eligible after the other three factions Pass (#525).
-            return self.offer(
-                CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
-                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino (R 2.3.4, 3.3.5). Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4); without a Special Activity it is recorded as Operation Only. No faction follows Syndicate on card 17, so finishing settles the card (R 2.3.7).",
-            );
-        }
         if self.current_card == 20 {
-            // After the 1st Eligible's Event, the 2nd Eligible's Operation, a Special
-            // Activity if desired (R 2.3.4), takes the Operation + Special Activity box
-            // (local policy).
             return self.offer(
                 CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
-                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after 26July's Event (R 2.3.4, 3.3.5). It is recorded in the Operation + Special Activity box (local policy).",
+                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after 26July's Event (R 2.3.4, 3.3.5).",
             );
         }
         self.offer(
@@ -279,60 +258,9 @@ impl Game {
         )
     }
 
-    /// Card 18's 1st Eligible Construct, after Government's Pass, is Operation Only;
-    /// after Government's Assault it is a Limited Operation (R 2.3.4–5).
-    /// Card 20's 2nd Eligible Construct after 26July's Event takes the Operation +
-    /// Special Activity box, with or without Profit (local policy; R 2.3.4 names none).
-    /// Card 22's 2nd Eligible Construct after 26July's Rally is a Limited Operation (R 2.3.4–5).
-    /// Card 17's box follows its Sequence of Play (#525): as 1st Eligible, Operation +
-    /// Special Activity once Profit, Muscle or Bribe is committed and Operation Only otherwise (R 2.3.4);
-    /// after the 1st Eligible's Event, the Operation + Special Activity box (local
-    /// policy); after its Operation, a Limited Operation (R 2.3.4–5).
+    /// The box that Finish Construct takes now, on any card (R 2.3.4).
     pub(super) fn construct_box(&self) -> SequenceBox {
-        if self.current_card == 17 {
-            return match self
-                .sequence
-                .operation_without_activity(Operation::Construct)
-            {
-                CardActionKind::OperationOnly(_)
-                    if self.syndicate_activity_committed().is_some() =>
-                {
-                    SequenceBox::OperationWithSpecialActivity
-                }
-                kind => kind.sequence_box(),
-            };
-        }
-        if self.current_card == 20 {
-            SequenceBox::OperationWithSpecialActivity
-        } else if self.current_card == 18 && self.sequence.passed(Faction::Government) {
-            SequenceBox::OperationOnly
-        } else {
-            SequenceBox::LimitedOperation
-        }
-    }
-
-    /// Whether Syndicate's Operation is the 2nd Eligible's after the 1st Eligible's Event,
-    /// the case whose box the rules do not name (cards 20 and 17).
-    fn syndicate_follows_event(&self) -> bool {
-        self.sequence.first_non_pass().is_some_and(|first| {
-            first.faction != SYNDICATE && matches!(first.kind, CardActionKind::Event(_))
-        })
-    }
-
-    /// Why Syndicate's Operation after an Event takes its box, for the commit that records
-    /// it there: Construct's Finish on cards 20 and 17, and on card 17 the answer of the
-    /// last Cash owner that Finish asks, after Construct or Rally (#560). Not a 1st
-    /// Eligible Operation with a Special Activity on card 17 (#525, #558, #559).
-    pub(super) fn syndicate_box_note(&self, preview: &Preview) -> Option<String> {
-        let noted = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
-            && self.executing() == Some(SYNDICATE)
-            && self.syndicate_follows_event();
-        let note = match self.current_card {
-            17 if self.construct_is_open() => CARD_17_CONSTRUCT_BOX,
-            17 => CARD_17_SYNDICATE_RALLY_BOX,
-            _ => CARD_20_CONSTRUCT_BOX,
-        };
-        noted.then(|| note.into())
+        self.finishing().box_taken
     }
 
     /// Whether R 2.3.6 offers a Launder opportunity at Finish Construct: on Raúl (card 22),
@@ -387,21 +315,14 @@ impl Game {
         results::either_and(&holders)
     }
 
-    /// The rule notes under a Construct commit's ON COMMIT list: Finish Construct's box
-    /// after an Event, and Finish without laundering. `None`
-    /// for another step.
-    pub(super) fn construct_rule_notes(
-        &self,
-        action: &str,
-        preview: &Preview,
-    ) -> Option<Vec<String>> {
-        if action == DECLINE_LAUNDER {
-            return Some(vec![self.construct_decline_note()]);
+    /// The rule notes under a Construct commit's ON COMMIT list: Finish without laundering.
+    /// `None` for a step that is not Construct's Finish or that decision.
+    pub(super) fn construct_rule_notes(&self, action: &str) -> Option<Vec<String>> {
+        match action {
+            DECLINE_LAUNDER => Some(vec![self.construct_decline_note()]),
+            FINISH => Some(vec![]),
+            _ => None,
         }
-        if action != FINISH {
-            return None;
-        }
-        Some(self.syndicate_box_note(preview).into_iter().collect())
     }
 
     /// Rule note for **Finish without laundering** after a paid Limited Construct on Raúl.
@@ -472,7 +393,7 @@ impl Game {
             .map_err(|refusal| refusal.explanation)?;
         plan.requirement(space, self.casino_inventory())?;
         if balance < CONSTRUCT_COST {
-            return Err("Syndicate needs 5 Resources to pay for Construct (R 3.3.5).");
+            return Err("Syndicate needs 5 Resources to pay for Construct.");
         }
         Ok(())
     }
@@ -612,7 +533,7 @@ impl Game {
         }
         let paid = self.construct_paid();
         let limited = self.operations.limited();
-        let next = self.current_card + 1;
+        let next = self.for_preview_card();
         let record = self.construct_box().record_words();
         let launder_opportunity = self.construct_launder_opportunity();
         let activity = self.syndicate_activity_committed();
@@ -626,18 +547,18 @@ impl Game {
                 let count = paid.len();
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
-                    "Record {record} after paying in {count} {unit} and using {}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7).",
+                    "Record {record} after paying in {count} {unit} and using {}. Syndicate becomes Ineligible{next} (R 2.3.4, 2.3.7).",
                     activity.name()
                 )
             }
             (false, None) => format!(
-                "Pay for a space on the map before finishing Construct ({NEEDS_A_SPACE_SOURCE}). Finish then records {record}, and Syndicate becomes Ineligible for card {next}."
+                "Pay for a space on the map before finishing Construct ({NEEDS_A_SPACE_SOURCE}). Finish then records {record}, and Syndicate becomes Ineligible{next}."
             ),
             (false, Some(_)) => {
                 let count = paid.len();
                 let unit = if count == 1 { "space" } else { "spaces" };
                 format!(
-                    "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible for card {next} (R 2.3.4, 2.3.7)."
+                    "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible{next} (R 2.3.4, 2.3.7)."
                 )
             }
             (true, Some(result)) if launder_opportunity => {
@@ -650,7 +571,7 @@ impl Game {
             (true, Some(result)) => {
                 let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
                 format!(
-                    "{}. Syndicate becomes Ineligible for card {next} (R 2.3.7).",
+                    "{}. Syndicate becomes Ineligible{next} (R 2.3.7).",
                     result.summary(&space.name)
                 )
             }
@@ -661,7 +582,7 @@ impl Game {
         choices.extend(self.use_profit_choice());
         choices.extend(self.use_muscle_choice());
         choices.extend(self.use_bribe_choice());
-        if limited && self.current_card == 17 {
+        if limited && self.is_turned_card() {
             choices.push(self.limited_profit_choice());
             choices.push(self.limited_muscle_choice());
             choices.push(self.limited_bribe_choice());
@@ -798,10 +719,10 @@ impl Game {
             CONSTRUCT_PLAIN | LIMITED | CONSTRUCT_PROFIT => {
                 self.begin_operation(Steps::Construct(Construct {
                     paid: vec![],
-                    // Card 17 offers its Special Activities inside its one Construct (#558).
+                    // A turned card offers the Special Activities inside its one Construct (#558).
                     activity: (action == CONSTRUCT_PROFIT
-                        || action == CONSTRUCT_PLAIN && self.current_card == 17)
-                        .then_some(SyndicateActivity::Unused),
+                        || action == CONSTRUCT_PLAIN && self.is_turned_card())
+                    .then_some(SyndicateActivity::Unused),
                     launder_pending: false,
                 }));
             }

@@ -340,55 +340,48 @@ impl Game {
             // Prepayment voluntary removal clears any uncommitted plan.
             garrison.moves.clear();
             garrison.phase = GarrisonPhase::PlanningOrigin;
-        } else if let GarrisonPhase::Activating {
-            ref mut pending_ecs,
-        } = garrison.phase
-        {
-            pending_ecs.retain(|ec_id| {
-                let space = self.space_named(ec_id);
-                govt_cubes(space) > 0
-                    && !guerrillas_by_faction(space, State::Underground).is_empty()
-            });
-            if pending_ecs.is_empty() {
-                garrison.phase = GarrisonPhase::OptionalAssault;
-            }
+        } else if matches!(garrison.phase, GarrisonPhase::Activating { .. }) {
+            garrison.phase = self.garrison_after_activations(&garrison.activations);
         }
         self.operations.set_steps(Steps::Garrison(garrison));
     }
 
+    /// Garrison's phase once `resolved` Economic Centers have had their Activation (R 3.2.2):
+    /// the Activation of each other one that holds Government cubes and Underground
+    /// Guerrillas now, and then the free Assault.
+    fn garrison_after_activations(&self, resolved: &[GarrisonActivation]) -> GarrisonPhase {
+        let pending_ecs: Vec<String> = self
+            .spaces
+            .iter()
+            .filter(|space| {
+                space.terrain == Terrain::EconomicCenter
+                    && resolved.iter().all(|done| done.space != space.id)
+                    && govt_cubes(space) > 0
+                    && !guerrillas_by_faction(space, State::Underground).is_empty()
+            })
+            .map(|space| space.id.clone())
+            .collect();
+        if pending_ecs.is_empty() {
+            GarrisonPhase::OptionalAssault
+        } else {
+            GarrisonPhase::Activating { pending_ecs }
+        }
+    }
+
+    /// Before payment, Transport clears the move plans that its Troops made stale. After it, a
+    /// Special Activity opens the Activation of every Economic Center that has not had one,
+    /// until the free Assault is taken (R 3.2.2, 4.1).
     pub(super) fn update_garrison_after_activity(&mut self, moved_troops: bool) {
         let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
         if garrison.paid.is_none() {
-            // Transport clears the uncommitted move plans its Troop move made stale; Air
-            // Strike moves no cube.
             if moved_troops {
                 garrison.moves.clear();
                 garrison.phase = GarrisonPhase::PlanningOrigin;
             }
-        } else if let GarrisonPhase::Activating {
-            ref mut pending_ecs,
-        } = garrison.phase
-        {
-            pending_ecs.retain(|ec_id| {
-                let space = self.space_named(ec_id);
-                govt_cubes(space) > 0
-                    && !guerrillas_by_faction(space, State::Underground).is_empty()
-            });
-            for space in &self.spaces {
-                if space.terrain == Terrain::EconomicCenter
-                    && !pending_ecs.iter().any(|id| id == &space.id)
-                    && !garrison.activations.iter().any(|a| a.space == space.id)
-                    && govt_cubes(space) > 0
-                    && !guerrillas_by_faction(space, State::Underground).is_empty()
-                {
-                    pending_ecs.push(space.id.clone());
-                }
-            }
-            if pending_ecs.is_empty() {
-                garrison.phase = GarrisonPhase::OptionalAssault;
-            }
+        } else if garrison.phase != GarrisonPhase::AssaultDone {
+            garrison.phase = self.garrison_after_activations(&garrison.activations);
         }
         self.operations.set_steps(Steps::Garrison(garrison));
     }
@@ -411,10 +404,6 @@ impl Game {
             resources(cost),
             resources(balance)
         );
-        let recorded = self
-            .sequence
-            .operation_without_activity(Operation::Garrison)
-            .sequence_box();
         let details = match (limited, balance >= cost) {
             (false, true) => {
                 ". Move any number of Troops or Police from any spaces to any Cities or Economic Centers (including 0 cubes), Activate 1 Guerrilla per cube in every Economic Center, then optionally Assault in 1 Economic Center at no added cost."
@@ -427,41 +416,13 @@ impl Game {
                 " and needs a Resource transfer to pay for Limited Garrison (R 2.3.5)."
             }
         };
-        let policy = match recorded {
-            SequenceBox::LimitedOperation => format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            ),
-            other => format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY}).{}",
-                if other == SequenceBox::OperationWithSpecialActivity {
-                    " Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy)."
-                } else {
-                    ""
-                }
-            ),
-        };
-        let label = if limited {
-            "Garrison · Limited Operation"
-        } else {
-            "Garrison · Operation"
-        };
-        let then = match self
-            .as_begun_and_finished(Steps::Garrison(Garrison::default()))
-            .next()
-        {
-            Some(next) => format!(
-                "{} then decides as {} (R 2.3.4).",
-                next.faction.name(),
-                next.role
-            ),
-            None => "Finishing it settles the card (R 2.3.7).".into(),
-        };
-        self.offer(
+        self.government_opening(
+            Steps::Garrison(Garrison::default()),
             OPEN,
-            label,
-            true,
-            if limited { "R 2.3.5, 3.2.2" } else { RULE },
-            format!("{cost_line}{details} {policy} {then}"),
+            [RULE, "R 2.3.5, 3.2.2"],
+            limited,
+            format!("{cost_line}{details}"),
+            LIMITED_POLICY,
         )
     }
 
@@ -881,21 +842,7 @@ impl Game {
     fn garrison_finish_choice(&self, garrison: &Garrison, assault_done: bool) -> Choice {
         let limited = self.operations.limited();
         let balance = self.resources[FACTION.index()];
-        let finished = self.as_finished();
-        let recorded = finished
-            .sequence
-            .action_of(FACTION)
-            .expect("Finish records Government's Garrison")
-            .sequence_box();
-        let handoff = match finished.next() {
-            Some(next) => format!(
-                "Records {}. {} then decides as {} (R 2.3.4).",
-                recorded.name(),
-                next.faction.name(),
-                next.role
-            ),
-            None => format!("Records {} and settles card 17 (R 2.3.7).", recorded.name()),
-        };
+        let handoff = self.finishing().records(self.current_card);
         let mut summary = vec![];
         if let Some(paid) = garrison.paid {
             if garrison.moves.is_empty() {
@@ -1017,7 +964,7 @@ impl Game {
                     }
                 }
                 if space.terrain == Terrain::EconomicCenter && self.operations.limited() {
-                    return Some("Limited Garrison: destination EC only".into());
+                    return Some("Limited: destination EC only".into());
                 }
                 Some("Economic Centers only (R 3.2.2)".into())
             }
@@ -1072,23 +1019,7 @@ impl Game {
             ]);
         }
         if action == FINISH {
-            let recorded = after
-                .sequence
-                .action_of(FACTION)
-                .expect("Finish records Government's Garrison")
-                .sequence_box();
-            let term = recorded.name();
-            return Some(match after.next() {
-                Some(next) => vec![format!(
-                    "Records {term}. {} becomes {} (R 2.3.4–5).",
-                    next.faction.name(),
-                    next.role
-                )],
-                None => vec![format!(
-                    "Records {term} and settles card {} (R 2.3.7).",
-                    after.current_card
-                )],
-            });
+            return Some(vec![after.finished_by(FACTION).records(self.current_card)]);
         }
         if self.garrison_open() && action.starts_with("remove:") {
             return Some(vec![
@@ -1381,16 +1312,7 @@ impl Game {
             }
         }
         self.operations.pay(cost, &mut self.resources);
-        let pending_ecs: Vec<String> = self
-            .spaces
-            .iter()
-            .filter(|s| {
-                s.terrain == Terrain::EconomicCenter
-                    && govt_cubes(s) > 0
-                    && !guerrillas_by_faction(s, State::Underground).is_empty()
-            })
-            .map(|s| s.id.clone())
-            .collect();
+        let phase = self.garrison_after_activations(&[]);
         let limited_destination = if limited {
             moves.first().map(|m| m.destination.clone())
         } else {
@@ -1399,11 +1321,7 @@ impl Game {
         let garrison = self.operations.garrison_mut().unwrap();
         garrison.paid = Some(cost);
         garrison.limited_destination = limited_destination;
-        garrison.phase = if pending_ecs.is_empty() {
-            GarrisonPhase::OptionalAssault
-        } else {
-            GarrisonPhase::Activating { pending_ecs }
-        };
+        garrison.phase = phase;
         Ok(())
     }
 

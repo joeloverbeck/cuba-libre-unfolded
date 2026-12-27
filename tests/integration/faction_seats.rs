@@ -340,6 +340,7 @@ const TOLD: &[&str] = &[
     "LimitedOperation",
     "Muscle",
     "Open",
+    "OperationAfterEvent",
     "OperationOnly",
     "OperationWithSpecialActivity",
     "Pass",
@@ -3112,7 +3113,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
 
     // Its brief says that it may.
     let brief = json!(Brief::of(&s.room.session.observe(), Government)).to_string();
-    let said = "on card 17, once Profit has placed Cash, its owner may also transfer it";
+    let said = "Until the card settles, the owner of Cash may also transfer it";
     assert!(brief.contains(said), "{brief}");
 
     // Syndicate finishes: Government is asked, and only it wakes.
@@ -3124,7 +3125,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     assert_eq!(view["state"]["cash_ask"], "Government");
     assert_eq!(
         view["decision"]["note"],
-        "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card 17 settles (local policy; R 4.5.2)."
+        "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before Syndicate's action ends (local policy; R 4.5.2)."
     );
     assert_eq!(actions(view), [own, back, "keep-cash"]);
     same_choices_as_the_table(&mut s, &government, "end-construct");
@@ -3132,7 +3133,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     assert_eq!(waiting["decision"]["yours"], false);
     assert_eq!(
         waiting["decision"]["note"],
-        "Syndicate has finished. Government transfers its Cash or keeps it before card 17 settles (local policy; R 4.5.2)."
+        "Syndicate has finished. Government transfers its Cash or keeps it before Syndicate's action ends (local policy; R 4.5.2)."
     );
 
     // The report so far tells the asked faction where its Cash came from.

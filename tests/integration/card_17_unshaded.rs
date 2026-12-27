@@ -623,7 +623,7 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
             CardEndEligibility {
                 faction: M26,
                 eligible: false,
-                reason: EligibilityReason::ExecutedOperation,
+                reason: EligibilityReason::ExecutedTerror,
             },
             CardEndEligibility {
                 faction: Directorio,
@@ -836,7 +836,7 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
             CardEndEligibility {
                 faction: M26,
                 eligible: false,
-                reason: EligibilityReason::ExecutedOperation,
+                reason: EligibilityReason::ExecutedTerror,
             },
             CardEndEligibility {
                 faction: Directorio,

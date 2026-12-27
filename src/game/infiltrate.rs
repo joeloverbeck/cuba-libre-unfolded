@@ -1,4 +1,4 @@
-//! 26July's Infiltrate with paid Rally or March on Alberto Bayo (R 4.1, 4.3.1).
+//! 26July's Infiltrate with paid Rally or March (R 4.1, 4.3.1).
 use super::*;
 
 pub(super) const OPEN: &str = "infiltrate";
@@ -69,7 +69,7 @@ impl Game {
     }
 
     pub(super) fn may_use_infiltrate(&self) -> bool {
-        self.current_card == 17 && self.operations.infiltrate().is_none()
+        self.is_turned_card() && self.operations.infiltrate().is_none()
     }
 
     pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {

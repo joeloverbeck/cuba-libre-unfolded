@@ -232,7 +232,8 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 
 /// Checks tabletop choice-panel, briefing, and space-tag invariants across every
 /// state reached by `explore::all_explored()` (explored card 17 states and reached
-/// card 18 openings) without launching Vulkan (#500 retrospective):
+/// card 18 openings) and every position of `explore::shuffled()` (random games of any
+/// cards), without launching Vulkan (#500 retrospective):
 /// - explicit subtitle and subtitle-note line counts (`lines().count()`) never
 ///   overlap the first panel line, result list, pending withdrawal or option row, with the
 ///   human playing every faction and with an agent deciding (#560);
@@ -351,9 +352,16 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
         }
     };
 
-    for explore::Explored { start, nodes } in explore::all_explored() {
+    let explored = explore::all_explored().map(|explored| {
+        (
+            explored.start,
+            explored.nodes.iter().map(|n| &n.game).collect(),
+        )
+    });
+    let shuffled: Vec<&Game> = explore::shuffled().iter().collect();
+    for (start, games) in explored.chain([("shuffled game", shuffled)]) {
         let found = explore::parallel_chunks(
-            nodes,
+            &games,
             || {
                 (
                     Batch::default(),
@@ -361,8 +369,8 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     std::collections::HashSet::<(String, Vec<String>)>::new(),
                 )
             },
-            |(batch, ok_reasons, ok_popovers), _, node| {
-                let view = node.game.observe();
+            |(batch, ok_reasons, ok_popovers), _, game| {
+                let view = game.observe();
 
                 // This state's reasons, then those one step past each pruned opener, such
                 // as opening Subvert or Infiltrate, which the graph does not follow (#548's
@@ -373,7 +381,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     .map(|sr| ("here", sr.clone()))
                     .collect();
                 for choice in explore::pruned_openers(&view) {
-                    let mut after = node.game.clone();
+                    let mut after = Game::clone(game);
                     after
                         .submit(choice.owner, view.revision, &choice.id)
                         .unwrap_or_else(|e| panic!("{start}: pruned {}: {e}", choice.id));
@@ -427,7 +435,6 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
 
                 let executor = view.executing.unwrap_or(view.owner);
-                let directorio = view.eligibility.directorio_handoff();
                 let note = choice::subtitle_note(&view);
                 if note.is_some() {
                     batch.subtitle_notes += 1;
@@ -460,7 +467,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         .chain(choice::first_row_top(&view, &ui))
                         .reduce(f32::min);
                     if let Some(below_top) = first_below {
-                        let subtitle = choice::panel_subtitle(&view, executor, directorio, agent);
+                        let subtitle = choice::panel_subtitle(&view, executor, agent);
                         let total_lines = subtitle.lines().count()
                             + note.as_ref().map_or(0, |text| text.lines().count());
                         let subtitle_bottom = choice::fig::SUBTITLE[1]
@@ -853,7 +860,7 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
 
 /// How the rules word a choice that this build does not play, in every place they do.
 const NOT_PLAYED: [&str; 6] = [
-    "This build offers inspection only.",
+    "Not built yet.",
     "This build does not play",
     "not in this task, so it cannot be chosen here",
     "outside this continuation",
@@ -862,8 +869,7 @@ const NOT_PLAYED: [&str; 6] = [
 ];
 
 /// The pill and the button that `CHOICE.md` ("Refused rows") gives the refused row of a
-/// choice that this build plays, or of Syndicate's March or Terror on card 17, which the
-/// rules refuse besides (#557); `None` for a choice it does not list. It reads what the rules
+/// choice that this build plays; `None` for a choice it does not list. It reads what the rules
 /// publish in words, and never the reason they publish beside them.
 fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'static str, String)> {
     let remedy = || row.remedies.first().cloned().unwrap_or_default();
@@ -912,7 +918,6 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "train:followup:civic-action" => unavailable("Conduct Civic Action"),
         "train:civic:step" => unavailable("Civic Action step"),
         "train:followup:base" => unavailable("Replace 2 cubes for Base"),
-        "syndicate:march" | "syndicate:terror" => ("UNAVAILABLE", "No Guerrilla on the map".into()),
         side if side.starts_with("profit:side:") => {
             let current = view.profit.as_ref()?.side?;
             if side == current.action() {
@@ -1002,7 +1007,7 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
             } else {
                 "INSPECT"
             };
-            pill == Some(right) && button == "Inspection only"
+            pill == Some(right) && button == "Not built yet"
         };
         let key = (view.current_card, row.action().to_owned(), played, drawn);
         let wrong = (!right).then(|| format!("{} {:?}", row.explanation, row.remedies));
@@ -1083,7 +1088,7 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
 }
 
 /// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT,
-/// CONDITIONAL and "Inspection only" exactly where this build does not play the choice,
+/// CONDITIONAL and "Not built yet" exactly where this build does not play the choice,
 /// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
 /// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
 /// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
@@ -1176,10 +1181,8 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
                 ("sweep:commit", "Request a Resource transfer"),
                 ("sweep:commit", "Select a space first"),
                 ("syndicate:bribe", "Choose an Operation first"),
-                ("syndicate:march", "No Guerrilla on the map"),
                 ("syndicate:muscle", "Choose an Operation first"),
                 ("syndicate:profit", "Choose an Operation first"),
-                ("syndicate:terror", "No Guerrilla on the map"),
                 ("terror:kidnap", "Kidnap is offered once Terror is chosen"),
                 ("train:finish", "Pay for one space first"),
                 (
@@ -2219,8 +2222,7 @@ fn the_table_draws_each_withdrawal_once() {
             assert!(label <= row, "{what}: {label} > {row}");
             let agent = !ui.plays(view.owner);
             let executor = view.executing.unwrap();
-            let directorio = view.eligibility.directorio_handoff();
-            let subtitle = choice::panel_subtitle(view, executor, directorio, agent);
+            let subtitle = choice::panel_subtitle(view, executor, agent);
             let note = choice::subtitle_note(view).unwrap_or_default();
             let lines = subtitle.lines().count() + note.lines().count();
             let words = choice::fig::SUBTITLE[1] + choice::fig::SUBTITLE_LINE * lines as f32;
@@ -2335,8 +2337,7 @@ fn a_waiting_request_leaves_the_executing_faction_s_role_and_balance() {
         let subtitle = |game: &Game, agent| {
             let view = game.observe();
             assert_eq!(view.executing, Some(executor), "{route:?}");
-            let directorio = view.eligibility.directorio_handoff();
-            choice::panel_subtitle(&view, executor, directorio, agent)
+            choice::panel_subtitle(&view, executor, agent)
         };
         for giver in [M26, Directorio, Government, Syndicate] {
             if giver == executor {

@@ -7,7 +7,7 @@
 //! list (p. 36) and event texts (pp. 32–35). What an Event does is stated, in this
 //! repository's own words, only for the cards whose play is built. The titles of all 52
 //! cards are in `titles`.
-use super::{ActionChoice, EventStep, Faction, Game, SequenceBox};
+use super::{EventStep, Faction, Game, Offered, SequenceBox};
 
 pub(super) const MANIFESTO: &str = "Each faction in turn, in the card's faction order, may add 2 pieces other than Casinos to a space that already has a piece of its own. The executing faction stays Eligible.";
 
@@ -20,7 +20,8 @@ pub(super) const FANGIO_UNSHADED: &str = "Shift one City one level toward Active
 pub(super) const FANGIO_SHADED: &str = "In each of two spaces with Casinos, open a closed Casino or place one Cash marker with a Guerrilla or cube.";
 /// What an Event states whose play this build has not built. Its picture still shows a person
 /// the printed text.
-const NOT_BUILT: &str = "This build does not play this Event yet, so its text is not stated here.";
+const EVENT_NOT_PLAYED: &str =
+    "This build does not play this Event yet, so its text is not stated here.";
 use serde::{Deserialize, Serialize};
 
 /// What the Event's text offers its executing faction.
@@ -364,10 +365,10 @@ impl EventStatement {
                 ),
             ],
             _ => match printed(card).kind {
-                EventKind::Single => &[(None, NOT_BUILT, "R 5.1")],
+                EventKind::Single => &[(None, EVENT_NOT_PLAYED, "R 5.1")],
                 EventKind::DualUse => &[
-                    (Some(Unshaded), NOT_BUILT, "R 5.2"),
-                    (Some(Shaded), NOT_BUILT, "R 5.2"),
+                    (Some(Unshaded), EVENT_NOT_PLAYED, "R 5.2"),
+                    (Some(Shaded), EVENT_NOT_PLAYED, "R 5.2"),
                 ],
             },
         };
@@ -715,29 +716,33 @@ impl Game {
         if self.turned_play_over() {
             return EventStatus::Unexecuted;
         }
-        match (self.action, eligibility.m26_box) {
-            (ActionChoice::Open, _) | (ActionChoice::Pass, _) => EventStatus::Open {
+        let offered = self.sequence.offered();
+        if !offered.event() {
+            return EventStatus::Closed {
+                executed: eligibility.first,
+                second,
+            };
+        }
+        if offered != Offered::First {
+            return EventStatus::Open {
+                faction: second.expect("an Eligible faction follows as 2nd Eligible"),
+                role: Role::Second,
+            };
+        }
+        // The 1st Eligible's Operation in progress decides whether the Event stays open.
+        match (self.operations.current(), second) {
+            (None, _) => EventStatus::Open {
                 faction: eligibility.first,
                 role: Role::First,
             },
-            (_, Some(SequenceBox::OperationWithSpecialActivity)) => EventStatus::Open {
-                faction: second.expect("an Eligible faction follows as 2nd Eligible"),
-                role: Role::Second,
-            },
-            (_, Some(SequenceBox::OperationOnly)) => EventStatus::Closed {
-                executed: Faction::M26,
+            (Some(operation), Some(second)) => EventStatus::AwaitingOperation {
+                executing: operation.faction(),
                 second,
+                special_activity: operation.special_activity().is_some(),
             },
-            _ => match second {
-                Some(second) => EventStatus::AwaitingOperation {
-                    executing: Faction::M26,
-                    second,
-                    special_activity: self.kidnapped(),
-                },
-                None => EventStatus::Closed {
-                    executed: Faction::M26,
-                    second,
-                },
+            (Some(operation), None) => EventStatus::Closed {
+                executed: operation.faction(),
+                second,
             },
         }
     }

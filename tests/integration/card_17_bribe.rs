@@ -939,8 +939,8 @@ fn after_three_paid_spaces_bribe_waits_for_its_cost() {
     assert_eq!(table.view().resources[3], 0);
 }
 
-/// Every role after the 1st Eligible's Event takes Bribe in the Operation + Special
-/// Activity box, whichever text it executed (R 2.3.4).
+/// Every role after the 1st Eligible's Event takes Bribe in the Operation after the Event
+/// box, whichever text it executed (R 2.3.4).
 #[test]
 fn bribe_accompanies_either_operation_after_each_event_text() {
     for route in [&SHADED[..], &UNSHADED[..]] {
@@ -971,7 +971,7 @@ fn bribe_accompanies_either_operation_after_each_event_text() {
                 let settled = table.view();
                 assert_eq!(
                     settled.eligibility.syndicate_box,
-                    Some(SequenceBox::OperationWithSpecialActivity)
+                    Some(SequenceBox::OperationAfterEvent)
                 );
                 assert_eq!(last_activity(&settled), Some(SpecialActivity::Bribe));
             }

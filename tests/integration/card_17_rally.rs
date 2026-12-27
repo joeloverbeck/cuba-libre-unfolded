@@ -218,7 +218,10 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert_eq!(handoff.resources, paid.resources);
     assert_eq!(handoff.executing, None);
     assert_eq!(handoff.owner, Directorio);
-    assert_eq!(handoff.operation, "Rally ended: Operation Only recorded");
+    assert_eq!(
+        handoff.operation,
+        "26July finished Rally: Directorio is 2nd Eligible on card 17"
+    );
     assert_eq!(
         handoff.eligibility.m26_box,
         Some(SequenceBox::OperationOnly)

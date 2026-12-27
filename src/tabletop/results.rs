@@ -978,13 +978,16 @@ mod tests {
                     && num(b) == Some(available_of(after, f, kind).into()),
             );
         }
-        // "Records Operation Only (R 2.3.4)", "Records Event (R 2.3.4)".
-        // The acting faction's box, recorded by this commit.
-        if let Some(rest) = item.strip_prefix("Records ") {
-            let term = rest.split(" (").next().unwrap_or(rest);
+        // "Records Operation Only (R 2.3.4)", "Takes the Operation after the Event box (R
+        // 2.3.4)". The acting faction's box, recorded by this commit.
+        let taken = item.strip_prefix("Takes the ");
+        let taken = taken.and_then(|rest| rest.split_once(" box ("));
+        let recorded = item.strip_prefix("Records ");
+        let recorded = recorded.and_then(|rest| rest.split_once(" ("));
+        if let Some((name, _)) = taken.or(recorded) {
             return Some(
                 box_of(before, actor) != box_of(after, actor)
-                    && box_of(after, actor).is_some_and(|b| b.name() == term),
+                    && box_of(after, actor).is_some_and(|b| b.name() == name),
             );
         }
         // "Directorio · Ineligible for card 18 · executed the Event".
@@ -1306,8 +1309,12 @@ mod tests {
             if box_of(before, f) != box_of(after, f)
                 && let Some(recorded) = box_of(after, f)
             {
-                let item = format!("Records {} (", recorded.name());
-                out.push((format!("{} box {item}", f.name()), words(&[&[&item]])));
+                let name = recorded.name();
+                let taken = format!("Takes the {name} box (");
+                out.push((
+                    format!("{} box {name}", f.name()),
+                    words(&[&[&format!("Records {name} (")], &[&taken]]),
+                ));
             }
             // Available Forces, by kind: an Available item, or a return to Available
             // naming the faction and kind (a returned piece adds to Available).
@@ -1537,9 +1544,10 @@ mod tests {
                     }
                 }
                 for item in &items {
-                    // The faction whose action the commit records: the Event's
-                    // executor during the Manifesto, else the deciding faction.
-                    let actor = before.executing.unwrap_or(choice.owner);
+                    // The faction whose action the commit records: the Event's executor
+                    // during the free Rally and the Manifesto, else the deciding faction.
+                    let executor = before.also_executing.or(before.executing);
+                    let actor = executor.unwrap_or(choice.owner);
                     match happened(&before, &after, actor, item) {
                         Some(true) => {}
                         Some(false) => {

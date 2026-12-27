@@ -556,13 +556,13 @@ fn profit_before_rally_commits_only_while_one_resource_remains_for_a_space() {
         }
         assert_eq!(
             session.game().observe().eligibility.syndicate_box,
-            Some(SequenceBox::OperationWithSpecialActivity)
+            Some(SequenceBox::OperationAfterEvent)
         );
     }
 }
 
 /// Without Profit, Syndicate's 1st Eligible Rally is Operation Only, and after either
-/// Event text it takes the Operation + Special Activity box (local policy, #556). Every
+/// Event text it takes the Operation after the Event box. Every
 /// faction's Eligibility for card 18 follows R 2.3.7, and the shaded text keeps 26July
 /// Ineligible (R 5.1). No route opens Launder: no Cash is on the map (R 2.3.6).
 #[test]
@@ -575,12 +575,12 @@ fn a_plain_rally_records_the_box_its_role_gives_it() {
         ),
         (
             &AFTER_SHADED[..],
-            SequenceBox::OperationWithSpecialActivity,
+            SequenceBox::OperationAfterEvent,
             [true, false, true, false],
         ),
         (
             &AFTER_UNSHADED[..],
-            SequenceBox::OperationWithSpecialActivity,
+            SequenceBox::OperationAfterEvent,
             [true, false, true, false],
         ),
     ] {
@@ -594,9 +594,8 @@ fn a_plain_rally_records_the_box_its_role_gives_it() {
         act(&mut session, "paid-rally:havana:place:1");
         let finish = session.game().observe();
         let finish = offered(&finish, "paid-rally:finish");
-        assert_eq!(
-            finish.explanation.contains("local policy, #556"),
-            route.len() != 3,
+        assert!(
+            finish.explanation.contains(record.name()),
             "{}",
             finish.explanation
         );
@@ -674,7 +673,11 @@ fn a_limited_rally_after_an_operation_pays_one_space_and_takes_no_profit() {
         let settled = session.game().observe();
         assert_eq!(
             settled.eligibility.syndicate_box,
-            Some(SequenceBox::LimitedOperation)
+            Some(if event {
+                SequenceBox::LimitedOperationOrEvent
+            } else {
+                SequenceBox::LimitedOperation
+            })
         );
         assert!(supported(&settled, "advance-card"));
     }
@@ -788,7 +791,7 @@ fn rally_after_government_s_event_takes_the_same_box() {
     act(&mut session, "paid-rally:finish");
     assert_eq!(
         session.game().observe().eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
 }
 
@@ -986,7 +989,7 @@ fn a_format_45_save_is_refused_and_both_files_stay() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 45; this build reads format 53"),
+        error.contains("in format 45; this build reads format 54"),
         "{error}"
     );
     let after = (

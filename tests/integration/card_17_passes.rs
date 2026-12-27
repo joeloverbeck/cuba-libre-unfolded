@@ -438,7 +438,7 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
             CardEndEligibility {
                 faction: M26,
                 eligible: false,
-                reason: EligibilityReason::ExecutedOperation,
+                reason: EligibilityReason::ExecutedTerror,
             },
             CardEndEligibility {
                 faction: Directorio,

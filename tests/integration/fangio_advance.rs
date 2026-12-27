@@ -86,7 +86,7 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     let adjustment = before.eligibility.next_card.expect("card 20 finished");
     assert_eq!(
         before.eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     for (faction, result) in Faction::ALL.into_iter().zip(adjustment) {
         assert_eq!(result.faction, faction);
@@ -211,7 +211,7 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert_eq!(assault.label, "Assault · Operation");
     assert_eq!(
         assault.explanation,
-        "R 3.2.4. Firm US Alliance: 2 Resources per space (R 6.3.1). This build offers inspection only."
+        "R 3.2.4. Firm US Alliance: 2 Resources per space (R 6.3.1). Not built yet."
     );
     let unshaded = after
         .choices

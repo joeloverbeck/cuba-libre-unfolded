@@ -248,7 +248,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
     assert!(
         finish
             .explanation
-            .contains("Record Limited Operation after paying in Camagüey Province")
+            .contains("Records Limited Operation after paying in Camagüey Province")
     );
     act(&mut session, "paid-rally:finish");
     let settled = session.observe();
@@ -378,7 +378,10 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
     act(&mut session, "paid-rally:finish");
     let handoff = session.observe();
     assert_eq!(handoff.owner, Government);
-    assert_eq!(handoff.operation, "Rally ended: Operation Only recorded");
+    assert_eq!(
+        handoff.operation,
+        "Directorio finished Rally: Government is 2nd Eligible on card 17"
+    );
     assert_eq!(
         handoff.eligibility.directorio_box,
         Some(SequenceBox::OperationOnly)
@@ -449,10 +452,10 @@ fn first_eligible_rally_after_m26_passes_hands_government_the_limited_decision()
 }
 
 /// After 26July's shaded Event, Directorio's Rally (not Limited Rally) in two spaces pays 2 (5 → 3),
-/// is recorded in the Operation + Special Activity box under the extended local policy,
+/// is recorded in the Operation after the Event box,
 /// and settles the card once.
 #[test]
-fn rally_after_the_event_records_the_box_policy_and_settles_once() {
+fn rally_after_the_event_records_its_box_and_settles_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("card-17-directorio-after-event.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -464,11 +467,7 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
     assert_eq!(start[Directorio.index()], 5);
     let rally = choice(&menu, "directorio:rally");
     assert!(rally.supported);
-    assert!(
-        rally
-            .explanation
-            .contains("Operation + Special Activity box")
-    );
+    assert!(rally.explanation.contains("Operation after the Event box"));
     assert!(!offered(&menu, "event:unshaded"), "no second Event");
 
     act(&mut session, "directorio:rally");
@@ -492,9 +491,7 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
     assert_eq!(paid.resources[Directorio.index()], 3, "pays 2 (5 → 3)");
     let finish = choice(&paid, "paid-rally:finish");
     assert!(
-        finish
-            .explanation
-            .contains("Operation + Special Activity box"),
+        finish.explanation.contains("Operation after the Event box"),
         "{}",
         finish.explanation
     );
@@ -502,7 +499,7 @@ fn rally_after_the_event_records_the_box_policy_and_settles_once() {
     let settled = session.observe();
     assert_eq!(
         settled.eligibility.card_actions[1].kind,
-        CardActionKind::OperationWithSpecialActivity {
+        CardActionKind::OperationAfterEvent {
             operation: Operation::Rally,
             special_activity: None,
         }
@@ -572,7 +569,7 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
     let settled = session.observe();
     assert_eq!(
         settled.eligibility.directorio_box,
-        Some(SequenceBox::LimitedOperation)
+        Some(SequenceBox::LimitedOperationOrEvent)
     );
     // Terror with Kidnap, but Directorio Rallied instead of executing the Event:
     // Government is 1st Eligible on a board this build has not played on card 18, so
@@ -841,7 +838,7 @@ fn limited_rally_after_terror_without_kidnap_pays_one_space_and_settles() {
 
 /// J8 (either Event text): after 26July's unshaded Event (its free Rally in Sierra
 /// Maestra), Directorio's Rally is not Limited: two spaces pay 2 (5 → 3), the
-/// Operation + Special Activity box is recorded (local policy) and the card settles
+/// Operation after the Event box is recorded and the card settles
 /// with 26July and Directorio Ineligible.
 #[test]
 fn rally_after_the_unshaded_event_pays_two_spaces_and_settles() {
@@ -866,7 +863,7 @@ fn rally_after_the_unshaded_event_pays_two_spaces_and_settles() {
     let settled = session.observe();
     assert_eq!(
         settled.eligibility.directorio_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!(
         eligible_next(&settled),
@@ -881,7 +878,7 @@ fn rally_after_the_unshaded_event_pays_two_spaces_and_settles() {
 
 /// J8: after 26July's shaded Event, Directorio's Rally cannot finish with no space
 /// (R 2.3.4, 3.1, 4.1; #563, replacing #523's zero-space extension). Back is offered;
-/// one paid space then records the Operation + Special Activity box and settles.
+/// one paid space then records the Operation after the Event box and settles.
 #[test]
 fn after_the_event_a_rally_settles_only_after_a_paid_space() {
     let dir = tempfile::tempdir().unwrap();
@@ -909,7 +906,7 @@ fn after_the_event_a_rally_settles_only_after_a_paid_space() {
     );
     assert_eq!(
         settled.eligibility.directorio_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert!(settled.eligibility.next_card.is_some());
 }

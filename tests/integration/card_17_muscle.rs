@@ -104,7 +104,7 @@ impl Table {
         };
         let error = error.to_string();
         assert!(
-            error.contains(&format!("in format {format}; this build reads format 53")),
+            error.contains(&format!("in format {format}; this build reads format 54")),
             "{error}"
         );
         assert_eq!(files(&path), before);
@@ -703,7 +703,7 @@ fn muscle_accompanies_either_operation_after_each_event_text() {
             let settled = table.view();
             assert_eq!(
                 settled.eligibility.syndicate_box,
-                Some(SequenceBox::OperationWithSpecialActivity)
+                Some(SequenceBox::OperationAfterEvent)
             );
             assert_eq!(
                 settled

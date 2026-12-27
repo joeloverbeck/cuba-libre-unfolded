@@ -20,7 +20,9 @@ fn expected_pass(faction: Faction, from: u8) -> u8 {
 
 #[test]
 fn the_action_record_follows_cards_17_to_22_and_reopens_after_every_decision() {
-    use CardActionKind::{Event, OperationOnly, OperationWithSpecialActivity, Pass};
+    use CardActionKind::{
+        Event, OperationAfterEvent, OperationOnly, OperationWithSpecialActivity, Pass,
+    };
     use Faction::{Directorio, Government, M26, Syndicate};
 
     let dir = tempfile::tempdir().unwrap();
@@ -102,19 +104,26 @@ fn the_action_record_follows_cards_17_to_22_and_reopens_after_every_decision() {
                 M26,
                 OperationWithSpecialActivity {
                     operation: Operation::Terror,
-                    special_activity: Some(SpecialActivity::Kidnap),
+                    special_activity: SpecialActivity::Kidnap,
                 },
             ),
             action(17, Directorio, Event(Some(EventText::Shaded))),
             action(18, Government, Pass { from: 0, to: 0 }),
             action(18, Syndicate, Pass { from: 0, to: 0 }),
             action(19, M26, Event(None)),
-            action(19, Directorio, OperationOnly(Operation::Rally)),
+            action(
+                19,
+                Directorio,
+                OperationAfterEvent {
+                    operation: Operation::Rally,
+                    special_activity: None,
+                },
+            ),
             action(20, M26, Event(Some(EventText::Shaded))),
             action(
                 20,
                 Syndicate,
-                OperationWithSpecialActivity {
+                OperationAfterEvent {
                     operation: Operation::Construct,
                     special_activity: None,
                 },

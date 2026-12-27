@@ -96,6 +96,10 @@ _Avoid_: Plain Operation
 The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. A 2nd Eligible Operation that follows the 1st Eligible faction's Event has its own box, Operation after the Event.
 _Avoid_: Operation and Special Activity box, Operation with Special Activity (as the box's name)
 
+**Limited Operation or Event**:
+The Sequence of Play box, and the record in it, for whatever a 2nd Eligible faction executes after the 1st Eligible faction's Operation with a Special Activity: a Limited Operation, or the Event (R 2.3.4). It is the printed board's "2nd Faction LimOp or Event" box. A Limited Operation after an Operation without a Special Activity goes in the Limited Operation box.
+_Avoid_: Limited Operation, Event (as this box's name)
+
 **Operation after the Event**:
 The Sequence of Play box, and the record in it, for a 2nd Eligible faction's Operation that follows the 1st Eligible faction's Event, with or without a Special Activity. It is the printed board's "2nd Faction Op, May add Special Activity" box.
 _Avoid_: Operation + Special Activity, Operation Only (for this case)
@@ -169,15 +173,15 @@ The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and fa
 _Avoid_: carrier, Cash piece
 
 **Profit mode**:
-The state of Syndicate's Construct with Profit on card 20, or of its Construct or Rally on card 17, while Syndicate chooses Profit on the map: the Operation pauses, and resumes once Profit commits or Syndicate leaves the mode with nothing done. Profit takes one of two sides (R 4.5.1): **Place Cash**, one Cash under a chosen holder in each of 1 or 2 spaces with an open Casino, or **Close**, closing chosen open Casinos and removing chosen Syndicate Cash for +3 Resources each, to at most 49.
+The state of Syndicate's Construct or Rally while Syndicate chooses Profit on the map: the Operation pauses, and resumes once Profit commits or Syndicate leaves the mode with nothing done. Profit takes one of two sides (R 4.5.1): **Place Cash**, one Cash under a chosen holder in each of 1 or 2 spaces with an open Casino, or **Close**, closing chosen open Casinos and removing chosen Syndicate Cash for +3 Resources each, to at most 49.
 _Avoid_: Profit screen, Profit dialog
 
 **Muscle mode**:
-The state of Syndicate's Construct or Rally on card 17 while Syndicate chooses Muscle on the map: the Operation pauses, and resumes once Muscle commits or Syndicate leaves the mode with nothing done. Syndicate chooses one destination, then 1 or 2 Government cubes from one or two other spaces: Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).
+The state of Syndicate's Construct or Rally while Syndicate chooses Muscle on the map: the Operation pauses, and resumes once Muscle commits or Syndicate leaves the mode with nothing done. Syndicate chooses one destination, then 1 or 2 Government cubes from one or two other spaces: Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).
 _Avoid_: Muscle screen, Muscle dialog
 
 **Bribe mode**:
-The state of Syndicate's Construct or Rally on card 17 while Syndicate chooses Bribe on the map: the Operation pauses, and resumes once Bribe commits or Syndicate leaves the mode with nothing done. In one space, for 3 Resources, Syndicate chooses up to 2 cubes to remove, up to 2 Guerrillas to remove or flip, or another faction's Base to remove (R 4.5.4).
+The state of Syndicate's Construct or Rally while Syndicate chooses Bribe on the map: the Operation pauses, and resumes once Bribe commits or Syndicate leaves the mode with nothing done. In one space, for 3 Resources, Syndicate chooses up to 2 cubes to remove, up to 2 Guerrillas to remove or flip, or another faction's Base to remove (R 4.5.4).
 _Avoid_: Bribe screen, Bribe dialog
 
 **+3 tag**:

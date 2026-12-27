@@ -848,7 +848,7 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
                 M26,
                 CardActionKind::OperationWithSpecialActivity {
                     operation: Operation::Terror,
-                    special_activity: Some(SpecialActivity::Kidnap),
+                    special_activity: SpecialActivity::Kidnap,
                 }
             ),
             (Directorio, CardActionKind::Pass { from: 5, to: 6 }),
@@ -915,7 +915,7 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
             CardEndEligibility {
                 faction: M26,
                 eligible: false,
-                reason: EligibilityReason::ExecutedOperation,
+                reason: EligibilityReason::ExecutedTerror,
             },
             CardEndEligibility {
                 faction: Directorio,

@@ -205,7 +205,7 @@ fn a_1st_eligible_havana_assault_closes_the_casino_and_hands_syndicate_its_limit
     assert_eq!(handed.owner, Syndicate);
     assert_eq!(
         handed.operation,
-        "Operation Only recorded. Syndicate is 2nd Eligible"
+        "Government finished Assault: Syndicate is 2nd Eligible on card 17"
     );
     assert!(offered(&handed, "syndicate:pass").supported);
     assert!(
@@ -421,7 +421,7 @@ fn a_limited_assault_in_santiago_removes_only_the_activated_guerrilla() {
         next_card(&settled),
         [
             (Government, false, EligibilityReason::ExecutedAssault),
-            (M26, false, EligibilityReason::ExecutedOperation),
+            (M26, false, EligibilityReason::ExecutedTerror),
             (Directorio, true, EligibilityReason::Passed),
             (Syndicate, true, EligibilityReason::NoOperationOrEvent),
         ]
@@ -601,8 +601,8 @@ fn a_short_limited_assault_keeps_directorios_transfer_and_passes_for_four() {
 }
 
 /// After 26July's Event and Directorio's Pass, Government is 2nd Eligible with a full
-/// Assault (R 2.3.4): two spaces, recorded in the Operation + Special Activity box (the
-/// box policy extended to card 17), and the card settles once.
+/// Assault (R 2.3.4): two spaces, recorded in the Operation after the Event box, and the
+/// card settles once.
 #[test]
 fn a_2nd_eligible_assault_after_the_event_takes_two_spaces_and_settles_the_card_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -628,7 +628,7 @@ fn a_2nd_eligible_assault_after_the_event_takes_two_spaces_and_settles_the_card_
     let settled = session.game().observe();
     assert_eq!(
         settled.eligibility.government_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert!(settled.eligibility.next_card.is_some());
     assert_eq!(settled.next, None);
@@ -746,7 +746,7 @@ fn a_limited_assault_after_terror_with_kidnap_settles_with_both_executors_inelig
     let settled = session.game().observe();
     assert_eq!(
         settled.eligibility.government_box,
-        Some(SequenceBox::LimitedOperation)
+        Some(SequenceBox::LimitedOperationOrEvent)
     );
     assert_eq!(
         eligible_next(&settled),
@@ -858,7 +858,7 @@ fn directorio_s_rally_then_government_s_limited_assault_settles_the_card() {
 
 /// H6: after 26July's unshaded Event (its free Rally in Sierra Maestra) and
 /// Directorio's Pass, Government's Assault is not Limited: it pays two spaces (6 → 2),
-/// records the Operation + Special Activity box (local policy) and settles the card
+/// records the Operation after the Event box and settles the card
 /// with 26July and Government Ineligible (R 2.3.7).
 #[test]
 fn an_assault_after_26july_s_unshaded_event_pays_two_spaces_and_settles() {
@@ -887,7 +887,7 @@ fn an_assault_after_26july_s_unshaded_event_pays_two_spaces_and_settles() {
     let settled = session.game().observe();
     assert_eq!(
         settled.eligibility.government_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!(
         eligible_next(&settled),
@@ -947,7 +947,7 @@ fn after_directorio_s_event_an_assault_settles_only_after_a_paid_space() {
     assert_eq!(settled.resources[Government.index()], 4);
     assert_eq!(
         settled.eligibility.government_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!(eligible_next(&settled), expected);
 }

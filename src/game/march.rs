@@ -459,7 +459,7 @@ impl Game {
                     }
                     Faction::Directorio => {
                         choices.extend(unless_held_back(self.subvert_offer(limited, can_move)));
-                        (!limited && self.subvert_unused_on_card_17()).then_some("Subvert")
+                        (!limited && self.may_use_subvert()).then_some("Subvert")
                     }
                     _ => None,
                 };

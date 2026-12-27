@@ -59,8 +59,8 @@ impl Start {
         }
     }
 
-    /// The start that this build's app opens a new match with: the accepted prepared
-    /// position on card 17, with the random state `random`. The 26July forces have moved
+    /// The prepared test position on card 17, with the random state `random`; the app opens a
+    /// new match with [`Self::standard`]. The 26July forces have moved
     /// since the standard set-up, and Santiago has lost a Police.
     pub fn prepared(random: u64) -> Self {
         use Faction::*;

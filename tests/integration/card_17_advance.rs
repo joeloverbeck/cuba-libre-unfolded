@@ -209,7 +209,7 @@ pub(super) fn plays_on(actions: &[CardAction]) -> bool {
                 faction: M26,
                 kind: CardActionKind::OperationWithSpecialActivity {
                     operation: Operation::Terror,
-                    special_activity: Some(SpecialActivity::Kidnap),
+                    special_activity: SpecialActivity::Kidnap,
                 },
             },
             CardAction {

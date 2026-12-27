@@ -1,5 +1,5 @@
-//! Voluntary management of Syndicate pieces during Construct, its Rally on card 17 and
-//! card 17 Events (R 1.4.1, 1.4.5).
+//! Voluntary management of Syndicate pieces during Construct, its Rally and
+//! card 17's Event (R 1.4.1, 1.4.5).
 
 use super::*;
 

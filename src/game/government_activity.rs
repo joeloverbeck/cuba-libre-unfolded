@@ -1,4 +1,4 @@
-//! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
+//! What Government's Special Activities share (R 4.1): Transport
 //! (R 4.2.1), Air Strike (R 4.2.2) and Reprisal (R 4.2.3). An Operation takes 1 type of
 //! Special Activity, once, immediately before, during or immediately after it; none
 //! accompanies a Limited Operation (R 2.3.5). `special_activities::SPECIAL_ACTIVITIES`
@@ -23,7 +23,7 @@ pub struct OperationProgress {
     pub follow_up: bool,
 }
 
-/// Government's finished Operation on card 17 with its Special Activity, as
+/// Government's finished Operation with its Special Activity, as
 /// `Observation::finished_operation` publishes it from its Finish until the card turns, so that
 /// its ended panel can list what it did (#656). An Assault's paid spaces are in
 /// `Observation::assault_paid`.
@@ -78,9 +78,9 @@ impl OperationInProgress {
 }
 
 impl Game {
-    /// Government's finished Operation. Only card 17's ended panel reads it (#545).
+    /// Government's finished Operation, which a turned card's ended panel reads (#545).
     pub(super) fn finished_operation_view(&self) -> Option<FinishedOperationView> {
-        if self.current_card != 17 {
+        if !self.is_turned_card() {
             return None;
         }
         self.operations
@@ -117,11 +117,11 @@ impl Game {
         }
     }
 
-    /// Whether the open Government Operation on card 17 is in a phase where a Special
+    /// Whether the open Government Operation is in a phase where a Special
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once
     /// Transport, Air Strike or Reprisal is open or committed, none is offered again.
     pub(super) fn government_activity_phase(&self) -> bool {
-        if self.current_card != 17
+        if !self.is_turned_card()
             || self.transfer.is_some()
             || self.removal.is_some()
             || self
@@ -181,8 +181,8 @@ impl Game {
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in
     ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike and
     ///   Reprisal move no cube, so their plans stand.
-    /// - Refreshes pending Activation spaces in Garrison (`Activating`) and Sweep
-    ///   (`Activating` or `Done`, supporting Oerjan BGG #1849404 and #2239116).
+    /// - Refreshes pending Activation spaces in Garrison (until its free Assault) and Sweep
+    ///   (`Activating` or `Done`), supporting Oerjan BGG #1849404 and #2239116.
     ///
     /// Assault and Garrison's free Assault read the board when offered, so an Air Strike's
     /// removal or a Reprisal's relocation re-evaluates their targets without further

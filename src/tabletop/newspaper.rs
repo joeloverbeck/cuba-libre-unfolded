@@ -1540,7 +1540,12 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            [vec![1898.], vec![1576.], vec![1886., 604.], vec![1862.]]
+            [
+                vec![1898.],
+                vec![1576.],
+                vec![1886., 640.],
+                vec![1862., 654.]
+            ]
         );
     }
 
@@ -1644,21 +1649,20 @@ mod tests {
             "26July · 1st Eligible · Terror in progress"
         );
         assert_eq!(tab(&edition(&partway, 2)), "No. 2 · partway");
-        // No box is recorded for an Event.
+        // The board has one box for the Event and for a Limited Operation after it is opened.
         let mut event = crate::longest::HANDOFF.map(String::from).to_vec();
         event.extend(["event:shaded", "resolve-shaded"].map(String::from));
         assert_eq!(
             about(&report(13, &event)),
-            "Directorio · 2nd Eligible · Event"
+            "Directorio · 2nd Eligible · Limited Operation or Event"
         );
         assert_eq!(foot(0, 1), None);
         assert_eq!(foot(1, 2).unwrap(), "Page 2 of 2 · Left and Right turn it");
     }
 
-    /// Card 20's 2nd Eligible Construct names its box by the glossary with its
-    /// local-policy label (the rules name none); card 17's record above keeps its name.
+    /// Card 20's 2nd Eligible Construct names the box that the board has after the Event.
     #[test]
-    fn card_20_s_masthead_names_the_box_by_local_policy() {
+    fn card_20_s_masthead_names_the_box_after_the_event() {
         let mut decisions: Vec<String> = crate::game::the_twelve::HAVANA_TIE_ACTIONS
             .iter()
             .map(|a| (*a).to_owned())
@@ -1686,7 +1690,7 @@ mod tests {
         assert!(construct.complete);
         assert_eq!(
             about(&construct),
-            "Syndicate · 2nd Eligible · Operation + Special Activity (local policy)"
+            "Syndicate · 2nd Eligible · Operation after the Event"
         );
     }
 

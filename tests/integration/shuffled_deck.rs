@@ -4,10 +4,13 @@
 //! and its Sequence of Play (R 2.3), never from the game's own output.
 use super::{
     faction_seats::unseen_changed,
-    random_play::{Match, Picks, pick_by_kind, play_on},
+    random_play::{Match, play_on},
     session::act,
 };
-use crate::{explore::parallel, routes::CARDS_17_TO_22};
+use crate::{
+    explore::{Picks, parallel, pick_by_kind},
+    routes::CARDS_17_TO_22,
+};
 use cuba_libre_unfolded::{
     CardFacts, EventKind, Faction, Game, Group, Kind, Observation, Refusal, Start, State,
     UsAlliance,
@@ -18,7 +21,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The Events of the deck in this build: cards 18 to 22 stay out until their own tickets.
-fn events() -> impl Iterator<Item = u8> {
+pub(super) fn events() -> impl Iterator<Item = u8> {
     (1..=48).filter(|card| !(18..=22).contains(card))
 }
 
@@ -77,7 +80,7 @@ const BOXES: [(u8, &str); 13] = [
     (48, "Shaded: Insurgent Capability"),
 ];
 
-const TITLES: [&str; 48] = [
+pub(super) const TITLES: [&str; 48] = [
     "Armored Cars",
     "Guantánamo Bay",
     "Eulogio Cantillo",
@@ -128,7 +131,7 @@ const TITLES: [&str; 48] = [
     "Santo Trafficante Jr",
 ];
 
-fn order(card: u8) -> [Faction; 4] {
+pub(super) fn order(card: u8) -> [Faction; 4] {
     let (initials, _) = ORDERS
         .iter()
         .find(|(_, cards)| cards.contains(&card))
@@ -143,11 +146,11 @@ fn order(card: u8) -> [Faction; 4] {
 }
 
 /// The standard set-up with these cards in this order.
-fn dealt(cards: &[u8]) -> Match {
+pub(super) fn dealt(cards: &[u8]) -> Match {
     Match::at(deal(cards).game().unwrap())
 }
 
-fn deal(cards: &[u8]) -> Start {
+pub(super) fn deal(cards: &[u8]) -> Start {
     Start {
         current_card: cards[0],
         draw_deck: cards[1..].to_vec(),
@@ -313,7 +316,7 @@ fn the_seed_shuffles_the_deck() {
     assert!(openings.len() > 20, "{openings:?}");
 }
 
-fn pass(faction: Faction) -> &'static str {
+pub(super) fn pass(faction: Faction) -> &'static str {
     match faction {
         Faction::Government => "government:pass",
         Faction::M26 => "pass",
@@ -504,8 +507,6 @@ fn an_event_that_is_not_built_says_so_and_nobody_can_execute_it() {
                         .is_err()
                 );
             }
-            let supported = view.choices.iter().filter(|choice| choice.supported);
-            assert!(supported.map(|choice| choice.action()).eq([pass(faction)]));
 
             // The seat reads it on the card and in its choices.
             let seat = seen_by(&played, faction);
@@ -663,7 +664,7 @@ fn random_games_keep_their_pieces_and_their_deck_secret_to_the_end() {
         play_on(
             &mut played,
             &mut Picks(seed),
-            400,
+            3000,
             |played, picks| {
                 let first = |action: &str| action.split(':').next().unwrap().to_owned();
                 pick_by_kind(played.now(), picks, first, |_| true, &["pass"])

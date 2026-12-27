@@ -1,6 +1,5 @@
-//! The Special Activity of Syndicate's open Operation (R 4.1, 4.5). Rally on card 17 and
-//! Construct on cards 17 and 20 each carry one [`SyndicateActivity`], so an Operation
-//! takes one type at most. This file answers for either Operation what its activity needs
+//! The Special Activity of Syndicate's open Operation (R 4.1, 4.5). Rally and Construct each
+//! carry one [`SyndicateActivity`], so an Operation takes one type at most. This file answers for either Operation what its activity needs
 //! to know: whether it is still open, whether it has paid for a space, and what a Special
 //! Activity committed before the first paid space leaves owed (local policy, #346, #556, #558,
 //! #559).

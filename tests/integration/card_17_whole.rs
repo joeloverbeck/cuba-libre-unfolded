@@ -27,8 +27,8 @@ use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
     card_17_legal::{Compared, compare, follows, legal_menu},
     card_17_worked::FREE_FLIP,
-    explore::{Explored, all_explored, parallel},
-    random_play::{Match, Picks, pick_by_kind, play_on},
+    explore::{Explored, Picks, all_explored, parallel, pick_by_kind},
+    random_play::{Match, play_on},
     routes::{Route, chain},
     session::{act, try_act},
 };
@@ -1475,7 +1475,8 @@ enum Rule {
     Legal,
     /// The record is what the decisions executed (R 2.3.4).
     Recorded,
-    /// Before settlement there is a choice, and no refusal blames the build.
+    /// Before settlement there is a choice, and no refusal blames the build but those of
+    /// Syndicate's March and Terror, which it has not built yet.
     Playable,
     /// Pieces, Cash, Resources, stacking (R 1.4.1–2, 1.8, 4.5.2).
     Conserved,
@@ -1570,13 +1571,19 @@ impl Reader {
             self.fault(Rule::Playable, format!("no choice: {}", view.operation));
         }
         let reasons = view.space_reasons.iter().map(|r| &r.reason);
-        for text in view.choices.iter().map(|c| &c.explanation).chain(reasons) {
+        let unbuilt = ["syndicate:march", "syndicate:terror"];
+        let built = view
+            .choices
+            .iter()
+            .filter(|c| !unbuilt.contains(&c.action()));
+        for text in built.map(|c| &c.explanation).chain(reasons) {
             let text = text.to_lowercase();
             for blame in [
                 "this build offers",
                 "this build does not",
                 "this build cannot",
                 "inspection only",
+                "not built yet",
                 "not supported",
             ] {
                 if text.contains(blame) {
@@ -2069,8 +2076,7 @@ impl Reader {
     }
 }
 
-/// Whether the game's record of an action is what its decisions executed. An Operation
-/// after the Event takes the Operation + Special Activity box with or without one.
+/// Whether the game's record of an action is what its decisions executed.
 fn records(recorded: &CardAction, role: Role, name: &str, activity: Option<&'static str>) -> bool {
     match recorded.kind {
         CardActionKind::Pass { .. } => name == "Pass",
@@ -2088,10 +2094,14 @@ fn records(recorded: &CardAction, role: Role, name: &str, activity: Option<&'sta
         CardActionKind::OperationWithSpecialActivity {
             operation,
             special_activity,
+        } => name == operation.name() && Some(special_activity.name()) == activity && role == First,
+        CardActionKind::OperationAfterEvent {
+            operation,
+            special_activity,
         } => {
             name == operation.name()
                 && special_activity.map(|a| a.name()) == activity
-                && (role == AfterEvent || (role == First && activity.is_some()))
+                && role == AfterEvent
         }
     }
 }

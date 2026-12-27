@@ -530,8 +530,8 @@ mod tests {
     /// R 4.5.2: "If a piece holding Cash is removed, the owner must immediately transfer the
     /// Cash marker to another Guerrilla or cube or remove it." The Event's executor returns a
     /// piece holding Cash during the free Rally under the same choices and with the same result
-    /// as before it names the beneficiary (#737). A prepared rule fixture: from the
-    /// opening only Syndicate's Profit puts Cash on the map, and it acts last. Here one of Directorio's 2 Guerrillas in Havana holds 1 of the 4 markers.
+    /// as before it names the beneficiary (#737). A prepared rule fixture:
+    /// one of Directorio's 2 Guerrillas in Havana holds 1 of the 4 markers.
     #[test]
     fn the_executor_s_returned_piece_moves_its_cash_during_the_free_rally() {
         let act = |game: &mut Game, action: &str| {

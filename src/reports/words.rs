@@ -1,8 +1,7 @@
 //! A report's words, fixed per kind of action. They state what changed and judge nothing.
 
 use super::{
-    Action, Article, Balance, CasinoEffects, FromTo, Item, Moment, Transfers, kind_name, recorded,
-    standings,
+    Action, Article, Balance, CasinoEffects, FromTo, Item, Moment, Transfers, kind_name, standings,
 };
 use crate::{
     Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, game::reprisal::face_word,
@@ -27,7 +26,7 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
     }
 }
 
-/// The question a Finish puts to `owner` before card 17 settles, under the
+/// The question a Finish puts to `owner` before the action ends, under the
 /// headline of the `finished` faction's Action report.
 pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
     format!(
@@ -399,7 +398,10 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         resources.from,
                         resources.to
                     ),
-                    format!("{} → Neutral.", crate::game::support_level(*level)),
+                    match level {
+                        0 => "The Province was Neutral already.".into(),
+                        _ => format!("{} → Neutral.", crate::game::support_level(*level)),
+                    },
                 ],
             )),
             Item::AirStrike { space, outcome } => {
@@ -1042,42 +1044,27 @@ fn totals(first: &Moment, last: &Moment) -> Vec<String> {
 fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     let (was, is) = (&first.eligibility, &last.eligibility);
     let mut lines = vec![];
-    if let Some(recorded) = recorded(last, faction)
+    if let Some(recorded) = is.recorded_box(faction)
         && !(last.card == 18 && is.next_card.is_some())
     {
-        let text = if recorded == crate::SequenceBox::Event.name() {
+        let text = if recorded == crate::SequenceBox::Event {
             format!("{} recorded the Event.", faction.name())
-        } else if recorded == crate::SequenceBox::LimitedOperation.name() {
-            // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
+        } else if recorded == crate::SequenceBox::LimitedOperation {
             format!("{} recorded Limited Operation.", faction.name())
-        } else if recorded == super::AFTER_EVENT_BOX {
-            // A 2nd Eligible Operation after an Event: the rules name no box (local policy).
-            format!(
-                "{} is in the Operation + Special Activity box (local policy).",
-                faction.name()
-            )
         } else {
-            format!("{} is in the {recorded} box.", faction.name())
+            format!("{} is in the {} box.", faction.name(), recorded.name())
         };
         lines.push(text);
     }
-    if last.card == 17
-        && last.preview_card.is_some()
-        && is.next_card.is_none()
-        && faction != Faction::M26
-        && recorded(last, faction) == Some(crate::SequenceBox::Event.name())
-    {
-        lines.push(format!(
-            "{} is Ineligible for the next card.",
-            faction.name()
-        ));
-    }
+    // What R 2.3.3 and 2.3.7 leave the faction that acted, which the card's end states below
+    // with the others'. The Manifesto alone keeps the faction that executed it Eligible.
     if last.preview_card.is_some()
-        && was.m26_next_card != is.m26_next_card
-        && let Some(eligible) = is.m26_next_card
+        && is.next_card.is_none()
+        && let Some(eligible) = is.after_acting[faction.index()]
     {
         lines.push(format!(
-            "26July is {} for the next card.",
+            "{} is {} for the next card.",
+            faction.name(),
             if eligible { "Eligible" } else { "Ineligible" }
         ));
     }

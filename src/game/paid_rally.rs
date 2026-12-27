@@ -4,17 +4,17 @@ use super::*;
 use crate::game::pile_facts::ordinal;
 
 pub(super) const START: &str = "directorio:rally";
-/// Directorio's one-space Limited Rally as 2nd Eligible on card 17 after 26July's
-/// Operation (R 2.3.4–5, 3.3.1). It opens the same paid Rally as [`START`].
+/// Directorio's one-space Limited Rally as 2nd Eligible after an Operation
+/// (R 2.3.4–5, 3.3.1). It opens the same paid Rally as [`START`].
 pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// The local policies that Limited Rally inherits from Limited Construct (#215), extended
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
-/// Syndicate's ordinary paid Rally on card 17, which Profit, Muscle or Bribe may accompany
+/// Syndicate's ordinary paid Rally, which Profit, Muscle or Bribe may accompany
 /// (R 2.3.4, 3.3.1, 4.5.1, 4.5.3, 4.5.4; #556, #558, #559).
 pub(super) const SYNDICATE_START: &str = "syndicate:rally";
-/// Syndicate's one-space Limited Rally on card 17 (R 2.3.5, 3.3.1; #556). Limited
+/// Syndicate's one-space Limited Rally (R 2.3.5, 3.3.1; #556). Limited
 /// Construct holds `syndicate:limited-operation`.
 pub(crate) const SYNDICATE_LIMITED: &str = "syndicate:limited-rally";
 pub(super) const FINISH: &str = "paid-rally:finish";
@@ -31,15 +31,6 @@ pub(crate) const EXCHANGE_CANCEL: &str = "paid-rally:exchange:cancel";
 const PAYMENT: &str = "paid-rally:";
 const HOLDERS: &str = ":holders:";
 pub(super) const COST: u8 = 1;
-/// The status line while a Limited Rally is open on card 17: Directorio's (#523) or
-/// Syndicate's (#556).
-pub(crate) fn limited_status(faction: Faction) -> &'static str {
-    if faction == Faction::Syndicate {
-        "Syndicate executes Limited Rally"
-    } else {
-        "Directorio executes Limited Rally"
-    }
-}
 /// The remedy of a Limited Rally's Finish before its one payment (#523).
 const LIMITED_REMEDY: &str = "Pay for one Rally space";
 
@@ -1037,7 +1028,7 @@ impl Game {
                                 can_pay,
                                 "R 3.3.1, 4.5.2",
                                 Said::words(format!(
-                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).",
+                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying.",
                                     holder_phrase(State::Underground, k, cash),
                                     cash_words(cash),
                                     space.name
@@ -1069,7 +1060,7 @@ impl Game {
                                 can_pay,
                                 "R 3.3.1, 4.5.2",
                                 Said::words(format!(
-                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying (R 3.3.1, 4.5.2).",
+                                    "Returns {} and {other} for 1 Base. Next, choose where its {} goes in {} or to Cash Available before paying.",
                                     holder_phrase(State::Active, k, cash),
                                     cash_words(cash),
                                     space.name
@@ -1137,7 +1128,7 @@ impl Game {
                             can_pay,
                             "R 3.3.1, 4.5.2",
                             Said::words(format!(
-                                "Returns {} and {} for 1 Base. Next, choose Cash destinations for both holders in {} or Cash Available before paying (R 3.3.1, 4.5.2).",
+                                "Returns {} and {} for 1 Base. Next, choose Cash destinations for both holders in {} or Cash Available before paying.",
                                 holder_phrase(s1, k1, c1),
                                 holder_phrase(s2, k2, c2),
                                 space.name
@@ -1259,9 +1250,19 @@ impl Game {
                 super::titles::title(self.current_card)
             )
         } else {
+            let spaces = rally.resolutions.len();
+            let unit = if spaces == 1 { "space" } else { "spaces" };
+            let used = self
+                .operations
+                .current()
+                .and_then(|operation| operation.special_activity())
+                .map_or(String::new(), |activity| {
+                    format!(" and using {}", activity.name())
+                });
             format!(
-                "Finish Rally and adjust Eligibility. {name} becomes Ineligible (R 2.3.7).{}{}",
-                self.card_17_rally_box_note(),
+                "Record {} after paying in {spaces} {unit}{used}. {name} becomes Ineligible{} (R 2.3.4, 2.3.7).{}",
+                self.finishing().box_taken.record_words(),
+                self.for_preview_card(),
                 self.cash_ask_note()
             )
         };
@@ -1281,36 +1282,8 @@ impl Game {
         choices
     }
 
-    /// On card 17, a 2nd Eligible Rally after 26July's Event is recorded in the
-    /// Operation + Special Activity box, the card-20 local policy #521 extends; cards 19
-    /// and 21 keep their Operation Only record. With Subvert (#548) the same policy
-    /// places it: the rules name no box for this case.
-    fn card_17_rally_box_note(&self) -> String {
-        if self.current_card != 17
-            || !matches!(
-                self.sequence.first_non_pass().map(|first| first.kind),
-                Some(CardActionKind::Event(_))
-            )
-        {
-            return String::new();
-        }
-        let syndicate = self
-            .operations
-            .rally()
-            .is_some_and(|rally| rally.faction == Faction::Syndicate);
-        let (activity, issue) = match self.syndicate_activity_committed() {
-            Some(activity) => (format!("with {}", activity.name()), 556),
-            None if syndicate => ("without a Special Activity".to_owned(), 556),
-            None if self.subverted() => ("with Subvert".to_owned(), 548),
-            None => ("without a Special Activity".to_owned(), 523),
-        };
-        format!(
-            " Records the Operation + Special Activity box, {activity} (local policy, #{issue})."
-        )
-    }
-
-    /// Limited Rally's Finish: it needs the one paid space, records Limited Operation
-    /// and settles card 17 (R 2.3.5, 2.3.7).
+    /// Limited Rally's Finish: it needs the one paid space, records the Limited Operation
+    /// and settles the card (R 2.3.5, 2.3.7).
     /// Before the payment its remedy is that payment, while one of `offered`'s spaces
     /// is payable now or after a transfer (#523).
     fn limited_rally_finish(&self, rally: &PaidRally, offered: &[Choice]) -> Choice {
@@ -1325,8 +1298,10 @@ impl Game {
             Some(step) => (
                 true,
                 format!(
-                    "Record Limited Operation after paying in {}. {name} becomes Ineligible, and card 17 settles (R 2.3.5, 2.3.7).",
-                    self.space_named(&step.space).name
+                    "{} after paying in {}. {name} becomes Ineligible, and card {} settles (R 2.3.5, 2.3.7).",
+                    self.finishing().box_taken.records(),
+                    self.space_named(&step.space).name,
+                    self.current_card
                 ),
             ),
         };

@@ -1,5 +1,4 @@
-//! Syndicate's Profit with Construct (cards 17 and 20) or Rally (card 17) (R 4.1,
-//! 4.5.1–4.5.2). The open Operation carries its state. "Use Profit" opens Profit mode,
+//! Syndicate's Profit with Construct or Rally (R 4.1, 4.5.1–4.5.2). The open Operation carries its state. "Use Profit" opens Profit mode,
 //! which pauses that Operation. Profit takes one side or the other: Place Cash
 //! puts one Cash under a chosen holder in each of one or two spaces with an open Casino;
 //! Close closes chosen open Casinos and removes chosen Syndicate Cash for +3 Resources
@@ -141,6 +140,18 @@ impl Selection {
             Self::Place(_) => &[],
         }
     }
+}
+
+/// Whether `action` places Cash, by Profit or by *Fangio*'s shaded Event, under a piece that
+/// already holds some.
+#[cfg(feature = "tabletop")]
+pub(crate) fn places_under_a_holder(action: &str) -> bool {
+    CashPlacement::parse(action)
+        .or_else(|| match ShadedEffect::parse(action)? {
+            ShadedEffect::PlaceCash(placement) => Some(placement),
+            ShadedEffect::OpenCasino { .. } => None,
+        })
+        .is_some_and(|placement| placement.holder.is_some())
 }
 
 /// One piece chosen to receive a Cash marker: a Guerrilla or cube of the space's group
@@ -421,8 +432,7 @@ pub struct CloseTag {
     pub selected: bool,
 }
 
-/// What the table shows of Profit during Syndicate's Construct with Profit on card 20, or
-/// its Construct or Rally on card 17.
+/// What the table shows of Profit during Syndicate's Construct or Rally.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProfitView {
     /// Whether Profit mode is open: the Operation is paused.
@@ -1730,7 +1740,7 @@ mod tests {
         assert!(seen.card_20_complete());
         assert_eq!(
             seen.eligibility.syndicate_box,
-            Some(SequenceBox::OperationWithSpecialActivity)
+            Some(SequenceBox::OperationAfterEvent)
         );
         let next = seen.eligibility.next_card.unwrap();
         let eligible: Vec<(Faction, bool)> = next.iter().map(|r| (r.faction, r.eligible)).collect();

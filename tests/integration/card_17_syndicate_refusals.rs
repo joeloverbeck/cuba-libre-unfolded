@@ -1,9 +1,8 @@
-//! #557: Syndicate can never March or Terror on *Alberto Bayo* (card 17), and both rows
-//! say why.
+//! Syndicate's March and Terror are not built yet on any card (#790), and both rows say so
+//! after what the rules would refuse there now (#557).
 //!
-//! March moves Guerrillas on the map (R 3.3.2), Terror needs an Underground one in the
-//! space (R 3.3.4), and an Operation must execute in at least one space (R 4.1; local
-//! policy, #563). The prepared opening has all 6 Syndicate Guerrillas Available, and the
+//! March moves Guerrillas on the map (R 3.3.2), and Terror needs an Underground one in the
+//! space (R 3.3.4). The prepared opening has all 6 Syndicate Guerrillas Available, and the
 //! table in #557's Agent Brief goes through every source of one before Syndicate's only
 //! card-17 action.
 use super::session::{act, refused_action};
@@ -14,7 +13,7 @@ use std::{collections::BTreeSet, path::Path};
 
 use Faction::Syndicate;
 
-const UNBUILT: &str = "This build offers inspection only.";
+const UNBUILT: &str = "Not built yet.";
 const NOTHING_TO_MARCH: &str = "Syndicate has no Guerrilla on the map to move.";
 const NOTHING_FOR_TERROR: &str =
     "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space.";
@@ -56,7 +55,7 @@ fn refuse(session: &mut Session, path: &Path, action: &str) {
 /// Operation after each faction's Operation Only and after 26July's Terror with Kidnap, the
 /// one Special Activity played here. Rally and Construct stay playable beside the refusals.
 #[test]
-fn march_and_terror_are_refused_for_want_of_a_guerrilla_in_every_role() {
+fn march_and_terror_are_not_built_yet_in_every_role() {
     let routes: [(&[&str], bool); 9] = [
         (&["pass", "directorio:pass", "government:pass"], false),
         (
@@ -172,7 +171,7 @@ fn march_and_terror_are_refused_for_want_of_a_guerrilla_in_every_role() {
             assert_eq!(row.remedies, Vec::<String>::new(), "{route:?} {action}");
             assert_eq!(
                 row.explanation,
-                sentences(&[what, restriction, reason]),
+                sentences(&[what, reason, restriction, UNBUILT]),
                 "{route:?} {action}"
             );
             refuse(&mut session, &path, action);
@@ -226,11 +225,10 @@ fn no_syndicate_guerrilla_is_on_the_map_wherever_syndicate_chooses_its_action() 
     assert_eq!(seen, BTreeSet::from(["ordinary", "Limited"]));
 }
 
-/// On cards 18, 20 and 22 both rows are still what this build has not built, in the words
-/// they had before #557. Card 22 is reached both ways: after 26July's Rally, where they are
+/// On cards 18, 20 and 22 both rows say the same. Card 22 is reached both ways: after 26July's Rally, where they are
 /// Limited, and after its Pass, where they are not.
 #[test]
-fn later_cards_keep_march_and_terror_for_inspection() {
+fn march_and_terror_are_not_built_yet_on_cards_18_to_22() {
     let passed: Vec<_> = [CARDS_17_TO_22.before("rally"), &["pass"]].concat();
     let mut seen = BTreeSet::new();
     for (seed, decisions) in [
@@ -253,7 +251,15 @@ fn later_cards_keep_march_and_terror_for_inspection() {
             } else {
                 ""
             };
-            assert_eq!(march.explanation, sentences(&[MARCH, restriction, UNBUILT]));
+            let no_group = if guerrillas(&view, false) == 0 {
+                NOTHING_TO_MARCH
+            } else {
+                ""
+            };
+            assert_eq!(
+                march.explanation,
+                sentences(&[MARCH, no_group, restriction, UNBUILT])
+            );
             let no_target = if guerrillas(&view, true) == 0 {
                 NOTHING_FOR_TERROR
             } else {

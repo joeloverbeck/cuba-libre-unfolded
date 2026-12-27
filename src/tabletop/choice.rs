@@ -381,7 +381,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                         }
                     }),
                 "terror" => "Choose Terror".into(),
-                "rally" if view.current_card == 17 => "Choose Rally".into(),
+                "rally" if view.is_turned_card() => "Choose Rally".into(),
                 "march" => "Choose March".into(),
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
@@ -393,6 +393,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                     "Remove plan".into()
                 }
                 act if crate::game::cash_transfer::is_transfer(act) => "Transfer the Cash".into(),
+                act if act.starts_with("profit:unselect:") => "Remove the selection".into(),
                 _ => c.label.clone(),
             },
             action: Action::Commit(c.owner, view.revision),
@@ -497,14 +498,14 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             enabled: false,
         },
         None => Commit {
-            label: if !view.is_turned_card() || view.eligibility.directorio_handoff() {
+            label: if !view.is_turned_card() {
                 "Click an option to inspect it"
             } else {
                 "Click an option to choose it"
             }
             .into(),
             action: Action::Unsupported(
-                if !view.is_turned_card() || view.eligibility.directorio_handoff() {
+                if !view.is_turned_card() {
                     "Hover or focus an option for its briefing. Click or press Enter to pin it."
                 } else {
                     "Pin an option first: click it, or focus it with Tab and press Enter. Its briefing stays open and this button commits it."
@@ -520,7 +521,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
 /// The panel's rows: every offered choice that is not a place. A choice that acts on
 /// a map space is chosen on the map and nowhere else (foundation 2, #169), so the
 /// panel lists none. A faction may transfer its own Cash while another decides (R 4.5.2),
-/// so on card 17 the panel also lists the transfers of each faction the human plays
+/// so on a turned card the panel also lists the transfers of each faction the human plays
 /// (#560), even while a Resource request waits for its giver; an agent's are listed only
 /// while its faction decides, as its other options are.
 fn panel_options<'a>(
@@ -761,23 +762,21 @@ fn twelve_record(view: &Observation) -> Option<String> {
     ))
 }
 
-/// The paid Rally the panel presents: any but 26July's finished Rally on card 17, whose
-/// handoff the card's Sequence of Play presents as after an ended Terror (#522).
+/// The paid Rally the panel presents: any but a finished Rally on a turned card, whose
+/// Sequence of Play presents the next faction's decision (#522).
 pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRallyView> {
     view.paid_rally
         .as_ref()
-        .filter(|rally| view.current_card != 17 || rally.payment_open() || rally.launder_pending)
+        .filter(|rally| !view.is_turned_card() || rally.payment_open() || rally.launder_pending)
 }
 
-/// Whether card 17's rows stand close together. The menu's headings stand there only while no
-/// faction executes, and 26July chooses its opening action or Directorio its own in the
-/// handoff. The faction that decides does not tell: while a request for Resources waits, it is
-/// the giver and not the one that executes (#775). During Assault the rows follow the map line
-/// and the record of paid spaces (#169).
-fn card_17_compact_rows(view: &Observation) -> bool {
-    view.current_card == 17
-        && (view.executing.is_some()
-            || (!view.eligibility.directorio_handoff() && view.owner != Faction::M26))
+/// Whether a turned card's panel is past the action menu, so that its rows stand close
+/// together. The faction that decides does not tell: while a request for Resources waits, it
+/// is the giver and not the one that executes (#775). During Assault the rows follow the map
+/// line and the record of paid spaces (#169).
+fn past_the_menu(view: &Observation) -> bool {
+    view.is_turned_card()
+        && (view.executing.is_some() || view.cash_ask.is_some() || shown_rally(view).is_some())
 }
 
 /// Whether the panel's rows stand close together with no headings, instead of under the action
@@ -789,9 +788,8 @@ fn compact_rows(view: &Observation) -> bool {
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
         || (view.current_card == 22 && view.paid_rally.is_some())
-        || (view.current_card == 17 && shown_rally(view).is_some())
         || view.event.as_ref().is_some_and(EventProgress::pending)
-        || card_17_compact_rows(view)
+        || past_the_menu(view)
 }
 
 /// The headings that the panel draws among its rows, each with its part's name, its top
@@ -809,9 +807,6 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
                     view.current_card,
                     view.cards.current.title.to_uppercase(),
                 ),
-                "section:operations" if view.eligibility.directorio_handoff() => {
-                    "OPERATIONS".into()
-                }
                 _ => words.into(),
             };
             (name, top, words)
@@ -827,7 +822,6 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
             && !view.card_complete()
             && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
-        || view.eligibility.directorio_handoff()
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
@@ -857,20 +851,25 @@ pub(super) fn panel_rows<'a>(
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
     let compact = compact_rows(view);
+    let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
     let tops = if compact {
-        let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
         let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
         std::array::from_fn(|i| first + i as f32 * within_section_pitch)
     } else {
         fig::ROWS
     };
+    // Cash transfers can take more rows than were authored; the panel grows for them
+    // ([`panel_growth`]).
+    let last = tops[tops.len() - 1];
+    let more = (1..).map(move |i| last + i as f32 * within_section_pitch);
     // An Event with a single text leaves the second Event slot empty, so that the
     // Operations still begin at their authored position.
     let single = !compact && view.cards.current.kind == crate::EventKind::Single;
     let tops = tops
         .into_iter()
         .enumerate()
-        .filter_map(move |(i, top)| (!single || i != 2).then_some(top));
+        .filter_map(move |(i, top)| (!single || i != 2).then_some(top))
+        .chain(more);
     // The pending withdrawal stands on the first row.
     let tops = tops.skip(usize::from(pending_withdrawal(view, ui).is_some()));
     panel_options(view, ui)
@@ -1296,7 +1295,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         let mut text = PanelText::uninstructed();
         text.notes(std::iter::once((
             "cash-ask-note".into(),
-            "Each other faction holding Cash is asked once, before card 17 settles (local policy; R 4.5.2).".into(),
+            format!(
+                "Each other faction holding Cash is asked once, {} (local policy; R 4.5.2).",
+                crate::game::cash_transfer::before_the_action_ends(view.executing)
+            ),
         )));
         return text;
     }
@@ -1811,7 +1813,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         };
         return PanelText::instructed("attack instruction", instruction);
     }
-    // Syndicate executes its own Rally on card 17 (#556), or a Construct that follows
+    // Syndicate executes its own Rally (#556), or a Construct that follows
     // another faction's recorded Rally, which keeps its own lines below. Profit mode
     // pauses either one.
     let profit_mode = view.profit.as_ref().is_some_and(|profit| profit.mode);
@@ -1894,7 +1896,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 } else {
                     "Choose a space on the map.".into()
                 }
-            } else if view.operation == crate::game::paid_rally::limited_status(rally.faction)
+            } else if view.eligibility.follows_first_operation(rally.faction)
                 && !rally.resolutions.is_empty()
             {
                 "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
@@ -2097,7 +2099,6 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         .choices
         .iter()
         .find(|choice| choice.action() == "resolve-shaded")
-        .filter(|_| view.current_card == 17)
     {
         // Card 17's shaded Event, pending: what resolving it flips (#360).
         let mut text = PanelText::uninstructed();
@@ -2515,7 +2516,7 @@ fn twelve_second_subtitle(view: &Observation) -> String {
         let operation = if view.profit.is_some() {
             "Operation with a Special Activity"
         } else {
-            // Recorded in the Operation + Special Activity box either way (local policy).
+            // Recorded in the box Operation after the Event either way (R 2.3.4).
             "Operation without a Special Activity"
         };
         return format!(
@@ -2561,8 +2562,10 @@ fn giver_decides(giver: Faction) -> String {
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
 pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
     // Whom Finish asks about Cash follows the Operation just finished, not another faction's
-    // turn.
-    if view.cash_ask.is_some() {
+    // turn. Removal in a paid Rally and Launder after it have two lines of their own.
+    let rally_s_own =
+        shown_rally(view).is_some_and(|rally| rally.launder_pending || view.removal.is_some());
+    if view.cash_ask.is_some() || rally_s_own {
         return None;
     }
     if let Some(change) = syndicate_passed(view) {
@@ -2584,11 +2587,11 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
                 last.faction.name(),
                 to.saturating_sub(from),
             )),
-            kind @ (crate::CardActionKind::OperationOnly(_)
-            | crate::CardActionKind::LimitedOperation(_)) => Some(format!(
+            crate::CardActionKind::OperationOnly(_)
+            | crate::CardActionKind::LimitedOperation(_) => Some(format!(
                 "{} recorded {} (R 2.3.4)",
                 last.faction.name(),
-                kind.sequence_box().name()
+                view.eligibility.recorded_box(last.faction)?.name()
             )),
             crate::CardActionKind::Event(text) => {
                 let side = match text {
@@ -2601,7 +2604,16 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
                     last.faction.name()
                 ))
             }
-            crate::CardActionKind::OperationWithSpecialActivity { .. } => None,
+            // What it opened is chosen at the menu alone.
+            crate::CardActionKind::OperationWithSpecialActivity {
+                special_activity, ..
+            } if view.executing.is_none() => Some(format!(
+                "{}'s {} opened the Event (R 2.3.4)",
+                last.faction.name(),
+                special_activity.name()
+            )),
+            crate::CardActionKind::OperationWithSpecialActivity { .. }
+            | crate::CardActionKind::OperationAfterEvent { .. } => None,
         };
     }
     if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
@@ -2653,12 +2665,7 @@ fn syndicate_construct_subtitle(view: &Observation) -> String {
 
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
-pub(super) fn panel_subtitle(
-    view: &Observation,
-    executor: Faction,
-    directorio: bool,
-    agent: bool,
-) -> String {
+pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool) -> String {
     if let Some(asked) = view.cash_ask {
         return format!(
             "{} its Operation.\n{}.",
@@ -2768,10 +2775,7 @@ pub(super) fn panel_subtitle(
         }
         let detail = if let Some(activity) = &view.special_activity {
             format!("{activity} used")
-        } else if (view.current_card == 17 && faction == Faction::M26)
-            || (faction == Faction::Syndicate
-                && (view.profit.is_some() || view.muscle.is_some() || view.bribe.is_some()))
-        {
+        } else if view.is_turned_card() {
             "1 Resource per Rally space".into()
         } else {
             "Without a Special Activity".into()
@@ -2932,15 +2936,9 @@ pub(super) fn panel_subtitle(
                 format!("{owner_name}'s Event · {places} · 0 Resources (R 5.5)")
             }
         }
-        _ if directorio => format!(
-            "2nd Eligible on card 17 · {} opened the Event (R 2.3.4)",
-            view.eligibility
-                .m26_special_activity()
-                .map_or("Special Activity", |s| s.name())
-        ),
         // While a request waits, the owner is its giver, and the role and the balance are
         // still the executing faction's (#769).
-        _ if view.is_turned_card() && executor != Faction::M26 => {
+        _ if view.is_turned_card() => {
             // While Government's Assault is open no handoff is pending (#524): the
             // role is the one it holds on the track.
             let held = if view.eligibility.first == executor {
@@ -3268,12 +3266,11 @@ pub(super) fn sweep_done_items(
     done
 }
 
-/// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
-/// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
-/// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
-/// card of this build with a Limited Rally or Limited Assault.
+/// The name of `faction`'s Operation in a panel heading: "Limited Rally" when it follows
+/// another faction's 1st Eligible Operation (R 2.3.4–5), as Syndicate's heading names
+/// "Limited Construct".
 pub(super) fn operation_heading(view: &Observation, faction: Faction, operation: &str) -> String {
-    if view.current_card == 17 && view.eligibility.follows_first_operation(faction) {
+    if view.eligibility.follows_first_operation(faction) {
         format!("Limited {operation}")
     } else {
         operation.to_owned()
@@ -3329,7 +3326,6 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             operation_heading(view, faction, "Attack")
         );
     }
-    let directorio = view.eligibility.directorio_handoff();
     let card_18 = view.current_card == 18;
     let executor = view.executing.unwrap_or(view.owner);
     match &view.event {
@@ -3419,8 +3415,7 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             format!("{} · Unshaded Event", executor.name())
         }
         Some(EventProgress::Rally(rally)) => format!("{} · Free Rally", rally.beneficiary.name()),
-        _ if directorio => "Directorio's options".into(),
-        _ if view.is_turned_card() && view.owner != Faction::M26 => {
+        _ if view.is_turned_card() => {
             let role = view
                 .next
                 .as_ref()
@@ -3486,7 +3481,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
             .unwrap_or_else(|| unavailable(view, choice))
     };
     match refusal(choice) {
-        Refusal::NotBuilt => "Inspection only".into(),
+        Refusal::NotBuilt => "Not built yet".into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         // Only Profit has a side in use.
@@ -3686,10 +3681,10 @@ pub(super) const NAMED_OPERATION_SPECS: [(&str, &str, Option<bool>); 19] = [
     ("government:garrison", "Garrison", None),
     ("government:sweep", "Sweep", None),
     ("government:assault", "Assault", None),
-    ("rally", "Rally", Some(false)),
-    ("march", "March", Some(false)),
-    ("attack", "Attack", Some(false)),
-    ("terror", "Terror", Some(false)),
+    ("rally", "Rally", None),
+    ("march", "March", None),
+    ("attack", "Attack", None),
+    ("terror", "Terror", None),
     ("directorio:rally", "Rally", Some(false)),
     ("directorio:limited-operation", "Rally", Some(true)),
     ("directorio:march", "March", None),
@@ -3709,7 +3704,7 @@ fn named_operation_spec(
     action: &str,
 ) -> Option<(&'static str, &'static str, Option<bool>)> {
     // Card 22 uses `directorio:limited-operation` as an unexpanded generic placeholder
-    // ("Limited Operation"); on card 17 it is Directorio's playable Limited Rally.
+    // ("Limited Operation"); on a turned card it is Directorio's playable Limited Rally.
     if view.current_card == 22 && action == "directorio:limited-operation" {
         return None;
     }
@@ -3732,6 +3727,7 @@ fn is_known_non_operation_menu_choice(view: &Observation, choice: &Choice) -> bo
             "event" | "m26:event" | "government:event" | "syndicate:event"
         )
         || act == crate::game::actions::CASH_TRANSFER
+        || crate::game::cash_transfer::is_transfer(act)
         || choice.accompanies.is_some()
         || choice.label.ends_with(" · Special Activity")
         || matches!(
@@ -3823,7 +3819,6 @@ pub(super) fn panel(
     s: f32,
     o: Vec2,
 ) {
-    let directorio = view.eligibility.directorio_handoff();
     let executor = view.cash_ask.or(view.executing).unwrap_or(view.owner);
     let emblem_faction = if view.manifesto.is_some() && view.paid_rally.is_none() {
         view.owner
@@ -3864,7 +3859,7 @@ pub(super) fn panel(
     commands.entity(heading).insert(TextColor(INK));
     part(commands, heading, "choice-heading");
     let [x, y, w] = fig::SUBTITLE;
-    let subtitle_words = panel_subtitle(view, executor, directorio, agent);
+    let subtitle_words = panel_subtitle(view, executor, agent);
     if let Some(note) = subtitle_note(view) {
         // The note's line follows the subtitle's, in grey italic (#359's Exception 1).
         let below = y + fig::SUBTITLE_LINE * subtitle_words.lines().count() as f32;
@@ -4451,7 +4446,6 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
                 && !view.card_complete()
                 && !(view.action == ActionChoice::Terror && !view.finished))
             || view.action == ActionChoice::Open
-            || view.eligibility.directorio_handoff()
             || view.event.as_ref().is_some_and(EventProgress::pending) =>
         {
             let withdrawal = pending_withdrawal(view, ui)
@@ -6015,7 +6009,7 @@ mod tests {
         let view = game.observe();
         // 6 − 5 (Kidnap) + 4 (given) = 5, and a space costs 2 at Firm (R 6.3.1).
         assert_eq!(
-            panel_subtitle(&view, Faction::Government, false, false),
+            panel_subtitle(&view, Faction::Government, false),
             "5 Resources · Firm US Alliance\n2 Resources per space"
         );
         let rows = |view: &Observation| -> Vec<(String, f32)> {
@@ -6898,8 +6892,7 @@ mod tests {
     ///
     /// The expected items come from the printed text, "All 26July Guerrillas Active"
     /// (`CARD_17_SHADED`), and the position: every space holding Underground 26July
-    /// Guerrillas, in map order. 26July's box was recorded at End Terror, so the Event
-    /// records no box of its own here (the 0577 review's item 6).
+    /// Guerrillas, in map order.
     #[test]
     fn card_17_s_shaded_event_lists_its_activation_on_commit() {
         assert!(crate::CARD_17_SHADED.starts_with("All 26July Guerrillas Active."));
@@ -6930,6 +6923,7 @@ mod tests {
             .collect();
         assert!(!expected.is_empty());
         // The Event resolved completes card 17 (the final review's W1): after the flips, the
+        // board's box for the 2nd Eligible after an Operation with a Special Activity, the
         // Eligibility R 2.3.7 adjusts for card 18 (26July executed Terror and
         // Directorio the Event, so both are Ineligible; Government and Syndicate took
         // no Operation or Event, so both are Eligible), then the card's own "26July
@@ -6937,6 +6931,7 @@ mod tests {
         let mut on_resolve = expected.clone();
         on_resolve.extend(
             [
+                "Takes the Limited Operation or Event box (R 2.3.4)",
                 "Government · Eligible for card 18 · took no Operation or Event",
                 "26July · Ineligible for card 18 · executed Terror",
                 "Directorio · Ineligible for card 18 · executed the Event",
@@ -7003,7 +6998,7 @@ mod tests {
         assert_eq!(notes.iter().filter(|n| **n == told).count(), 1, "{notes:?}");
 
         let pending = played(6).observe();
-        assert!(!panel_subtitle(&pending, Faction::Directorio, true, false).contains("Pending"),);
+        assert!(!panel_subtitle(&pending, Faction::Directorio, false).contains("Pending"),);
         let text = panel_lines(&pending);
         let [list] = text.lists.as_slice() else {
             panic!("one ON COMMIT list: {text:?}");
@@ -7086,7 +7081,7 @@ mod tests {
         assert_eq!((view.current_card, view.owner), (18, Faction::M26));
         assert!(view.choices.is_empty());
         assert!(!view.pact_plays_on);
-        let subtitle = panel_subtitle(&view, Faction::M26, false, false);
+        let subtitle = panel_subtitle(&view, Faction::M26, false);
         assert_eq!(
             subtitle,
             format!(
@@ -7107,7 +7102,7 @@ mod tests {
         let view = played(9).observe();
         assert_eq!(view.current_card, 18);
         assert!(view.pact_plays_on);
-        let subtitle = panel_subtitle(&view, view.owner, false, false);
+        let subtitle = panel_subtitle(&view, view.owner, false);
         assert!(!subtitle.contains("stops"), "{subtitle}");
 
         // Card 18 settled on that route, Syndicate having Passed: card 19's Eligibility
@@ -7120,7 +7115,7 @@ mod tests {
             view.choices.iter().map(Choice::action).collect::<Vec<_>>(),
             ["advance-card"]
         );
-        let subtitle = panel_subtitle(&view, view.owner, false, false);
+        let subtitle = panel_subtitle(&view, view.owner, false);
         assert!(!subtitle.contains("stops"), "{subtitle}");
         let turn = commit(&view, &Interface::default());
         assert_ne!(turn.label, "This build stops here");
@@ -7150,7 +7145,7 @@ mod tests {
             (
                 vec!["pass", "directorio:rally"],
                 Faction::Directorio,
-                "Without a Special Activity",
+                "1 Resource per Rally space",
             ),
             (
                 vec![
@@ -7169,7 +7164,7 @@ mod tests {
                 ]
                 .concat(),
                 Faction::Directorio,
-                "Without a Special Activity",
+                "1 Resource per Rally space",
             ),
             (
                 [&syndicate[..], &profit[..1]].concat(),
@@ -7189,7 +7184,7 @@ mod tests {
             let view = game.observe();
             let left = resources(view.resources[faction.index()]);
             assert_eq!(
-                panel_subtitle(&view, faction, false, false),
+                panel_subtitle(&view, faction, false),
                 format!("{detail} · {left} left"),
                 "{route:?}"
             );
@@ -7217,7 +7212,7 @@ mod tests {
                 .as_str()
             )
         );
-        let subtitle = panel_subtitle(&view, Faction::Syndicate, false, false);
+        let subtitle = panel_subtitle(&view, Faction::Syndicate, false);
         assert!(!subtitle.contains("Passed"), "{subtitle}");
         assert!(
             subtitle.starts_with("1st Eligible on card 18 · "),
@@ -7393,6 +7388,7 @@ mod tests {
         assert_eq!(
             finish[0].3,
             [
+                "Takes the Operation after the Event box (R 2.3.4)",
                 "Government · Eligible for card 20 · took no Operation or Event",
                 "26July · Eligible for card 20 · the Manifesto keeps its executor Eligible",
                 "Directorio · Ineligible for card 20 · executed Rally",
@@ -7442,7 +7438,7 @@ mod tests {
             subtitle_note(&view).as_deref(),
             Some("Syndicate Passed · +1 (16 → 17) (R 2.3.3)")
         );
-        let subtitle = panel_subtitle(&view, Faction::Government, false, false);
+        let subtitle = panel_subtitle(&view, Faction::Government, false);
         assert!(subtitle.starts_with("Government has "), "{subtitle}");
         let text = panel_lines(&view);
         assert_eq!(
@@ -7589,8 +7585,8 @@ mod tests {
             // 1 Resource is left, so no space can be paid for, but closing Casinos is free.
             (
                 &[first, second, third],
-                "Finish to record it in the Operation + Special Activity box (local policy).",
-                "Finish to record it in the Operation + Special Activity box (local policy).",
+                "Finish to record it in the Operation after the Event box.",
+                "Finish to record it in the Operation after the Event box.",
             ),
         ] {
             assert_eq!(
@@ -7674,18 +7670,12 @@ mod tests {
         assert_eq!(
             finish[1].3,
             [
-                "Records Operation + Special Activity (R 2.3.4)",
+                "Takes the Operation after the Event box (R 2.3.4)",
                 "Government · Eligible for card 21 · took no Operation or Event",
                 "26July · Ineligible for card 21 · executed the Event",
                 "Directorio · Eligible for card 21 · took no Operation or Event",
                 "Syndicate · Ineligible for card 21 · executed Construct",
             ]
-        );
-        // The 2nd Eligible's box on card 20 is the local policy's, which the note says.
-        let rules = briefing::content(&view, "end-construct").unwrap().rules;
-        assert!(
-            rules.contains("with or without Profit (local policy"),
-            "{rules}"
         );
     }
 
@@ -8063,7 +8053,7 @@ mod tests {
         }
         let view = game.observe();
         assert_eq!(
-            panel_subtitle(&view, Faction::Syndicate, false, false),
+            panel_subtitle(&view, Faction::Syndicate, false),
             "Government decides the Resource transfer"
         );
         let note = subtitle_note(&view).unwrap();
@@ -8104,7 +8094,7 @@ mod tests {
         assert_eq!(view.cash_ask, Some(Faction::Government));
         assert_eq!(panel_title(&view, false), "Government · Cash");
         assert_eq!(
-            panel_subtitle(&view, Faction::Government, false, false),
+            panel_subtitle(&view, Faction::Government, false),
             "Syndicate has finished its Operation.\nGovernment transfers its Cash or keeps it."
         );
         let text = panel_lines(&view);
@@ -8115,7 +8105,7 @@ mod tests {
             .collect();
         assert_eq!(
             words.join(" "),
-            "Each other faction holding Cash is asked once, before card 17 settles (local policy; R 4.5.2)."
+            "Each other faction holding Cash is asked once, before Syndicate's action ends (local policy; R 4.5.2)."
         );
         let mut ui = Interface::default();
         assert_eq!(
@@ -8180,7 +8170,7 @@ mod tests {
     /// The panel's title and its subtitle's second line.
     fn headed(view: &Observation, agent: bool) -> (String, String) {
         let executor = view.executing.unwrap();
-        let subtitle = panel_subtitle(view, executor, false, agent);
+        let subtitle = panel_subtitle(view, executor, agent);
         let second = subtitle.lines().nth(1).unwrap_or_default().to_owned();
         (panel_title(view, agent), second)
     }
@@ -8403,7 +8393,7 @@ mod tests {
         }
         game.finish_rally_placing_nothing();
 
-        // 1. Syndicate 2nd Eligible inspection-only options use "Inspection only".
+        // 1. Syndicate 2nd Eligible inspection-only options use "Not built yet".
         let handoff = game.observe();
         for action in [
             "syndicate:rally",
@@ -8415,7 +8405,7 @@ mod tests {
             ui.choice.pinned = Some(action.to_owned());
             let button = commit(&handoff, &ui);
             assert!(!button.enabled, "{action} should stay disabled");
-            assert_eq!(button.label, "Inspection only", "{action}");
+            assert_eq!(button.label, "Not built yet", "{action}");
         }
 
         // 2. Unpaid Limited Construct `end-construct` says "Pay for one space first".
@@ -8442,7 +8432,7 @@ mod tests {
         assert!(!blocked_button.enabled);
         assert_eq!(blocked_button.label, "Finish Construct is unavailable");
 
-        // 4. Pending Construct Launder inspection options use "Inspection only".
+        // 4. Pending Construct Launder inspection options use "Not built yet".
         game.apply("end-construct").unwrap();
         let launder = game.observe();
         for action in [
@@ -8454,71 +8444,29 @@ mod tests {
             ui.choice.pinned = Some(action.to_owned());
             let button = commit(&launder, &ui);
             assert!(!button.enabled, "{action} should stay disabled");
-            assert_eq!(button.label, "Inspection only", "{action}");
+            assert_eq!(button.label, "Not built yet", "{action}");
         }
     }
 
-    /// #557: on card 17 the confirmation button for Syndicate's March and Terror names the
-    /// Guerrilla it lacks, on one line. The label follows the pieces: in a fixture that puts
-    /// a Syndicate Guerrilla on the map, which no route from the opening does before Syndicate acts,
-    /// the refusal is this build's again. Cards 18, 20 and 22 keep "Inspection only" along
-    /// the two named routes.
+    /// The confirmation button for Syndicate's March and Terror says "Not built yet" on every
+    /// card, whether or not Syndicate has a Guerrilla there (#790).
     #[test]
-    fn syndicate_s_march_and_terror_buttons_name_the_missing_guerrilla_on_card_17() {
+    fn syndicate_s_march_and_terror_buttons_say_not_built_yet() {
         const ROWS: [&str; 2] = ["syndicate:march", "syndicate:terror"];
-        let label = |view: &Observation, action: &str| {
-            let mut ui = Interface::default();
-            ui.choice.pinned = Some(action.to_owned());
-            let button = commit(view, &ui);
-            assert!(!button.enabled, "{action}");
-            button.label
-        };
-        let mut game = Game::opening_with_seed(5);
-        for action in ["pass", "directorio:pass", "government:pass"] {
-            game.apply(action).unwrap();
-        }
-        let column = Column {
-            size: fig::COMMIT_SIZE,
-            width: fig::COMMIT[2] - fig::LABEL[0] * 2.,
-            naming: Naming::Names,
-        };
-        for action in ROWS {
-            let label = label(&game.observe(), action);
-            assert_eq!(label, "No Guerrilla on the map", "{action}");
-            let width = column.width_in(lettering::Face::Bold, &label, &[false; 4]);
-            assert!(width <= column.width, "{width} > {}", column.width);
-        }
-
-        for state in [crate::State::Underground, crate::State::Active] {
-            let mut fixture = game.clone();
-            fixture
-                .available
-                .iter_mut()
-                .find(|p| p.faction == Faction::Syndicate && p.kind == Kind::Guerrilla)
-                .unwrap()
-                .count -= 1;
-            let havana = fixture.spaces.iter_mut().find(|s| s.id == "havana");
-            havana.unwrap().pieces.push(crate::Group {
-                faction: Faction::Syndicate,
-                kind: Kind::Guerrilla,
-                state,
-                count: 1,
-            });
-            let view = fixture.observe();
-            for action in ROWS {
-                let row = view.choices.iter().find(|c| c.action() == action).unwrap();
-                assert!(!row.supported, "{action}");
-                assert!(
-                    row.explanation
-                        .ends_with("This build offers inspection only."),
-                    "{action}: {}",
-                    row.explanation
-                );
-                assert_eq!(label(&view, action), "Inspection only", "{action}");
+        let mut cards = std::collections::BTreeSet::new();
+        let mut reads = |view: &Observation| {
+            if !view.choices.iter().any(|c| c.action() == ROWS[0]) {
+                return;
             }
-        }
-
-        let mut later = std::collections::BTreeSet::new();
+            for action in ROWS {
+                let mut ui = Interface::default();
+                ui.choice.pinned = Some(action.to_owned());
+                let button = commit(view, &ui);
+                assert!(!button.enabled, "{action}");
+                assert_eq!(button.label, "Not built yet", "{action}");
+            }
+            cards.insert(view.current_card);
+        };
         for route in [
             crate::routes::CARDS_17_TO_22,
             crate::routes::CARD_18_ASSAULT,
@@ -8526,17 +8474,15 @@ mod tests {
             let mut game = Game::opening_with_seed(route.seed);
             for action in route.decisions {
                 game.apply(action).unwrap();
-                let view = game.observe();
-                if view.current_card == 17 || !view.choices.iter().any(|c| c.action() == ROWS[0]) {
-                    continue;
-                }
-                for action in ROWS {
-                    assert_eq!(label(&view, action), "Inspection only", "{action}");
-                }
-                later.insert(view.current_card);
+                reads(&game.observe());
             }
         }
-        assert_eq!(later.into_iter().collect::<Vec<_>>(), [18, 20, 22]);
+        let mut game = Game::opening_with_seed(5);
+        for action in ["pass", "directorio:pass", "government:pass"] {
+            game.apply(action).unwrap();
+        }
+        reads(&game.observe());
+        assert_eq!(cards.into_iter().collect::<Vec<_>>(), [17, 18, 20, 22]);
     }
 
     /// Syndicate's Rally on card 17 (#556): the panel lists each paid space under DONE,
@@ -8568,7 +8514,7 @@ mod tests {
                 .iter()
                 .chain(text.lists.iter().flat_map(|l| &l.items))
                 .map(|l| l.words.clone())
-                .chain([panel_subtitle(view, Faction::Syndicate, false, false)])
+                .chain([panel_subtitle(view, Faction::Syndicate, false)])
                 .collect::<Vec<_>>()
                 .join(" | ");
             assert!(!words.contains("Construct"), "{words}");
@@ -8939,7 +8885,7 @@ mod tests {
                 text.lines
             );
             for agent in [false, true] {
-                let subtitle = panel_subtitle(&view, Faction::Syndicate, false, agent);
+                let subtitle = panel_subtitle(&view, Faction::Syndicate, agent);
                 assert!(
                     !subtitle.contains("Construct") && !subtitle.contains("popover"),
                     "{label} (agent={agent}): unexpected Construct subtitle: {subtitle:?}"
@@ -8965,7 +8911,7 @@ mod tests {
         let opening = Game::opening_with_seed(5).observe();
         assert!(subtitle_note(&opening).is_none());
         assert_eq!(
-            panel_subtitle(&opening, Faction::M26, false, false)
+            panel_subtitle(&opening, Faction::M26, false)
                 .lines()
                 .count(),
             2
@@ -9006,7 +8952,7 @@ mod tests {
             let note = subtitle_note(&view);
             assert!(note.is_some(), "{label}: expected a subtitle note");
             for agent in [false, true] {
-                let subtitle = panel_subtitle(&view, view.owner, false, agent);
+                let subtitle = panel_subtitle(&view, view.owner, agent);
                 let lines = subtitle.lines().count();
                 assert_eq!(
                     lines, 1,

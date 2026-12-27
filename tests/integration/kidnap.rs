@@ -371,7 +371,7 @@ fn opening_and_cancelling_is_no_effect_for_going_back_but_the_roll_is() {
 fn an_opened_kidnap_and_a_committed_roll_survive_restart_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kidnap.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     let act = |session: &mut Session, action: &str| {
         let v = session.observe();
         session
@@ -414,7 +414,7 @@ fn an_opened_kidnap_and_a_committed_roll_survive_restart_once() {
 fn admission_refuses_an_impossible_opened_kidnap() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("open.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for action in ["terror", "kidnap"] {
         let v = session.observe();
         session
@@ -475,7 +475,7 @@ fn the_roll_saves_the_revision_it_created_and_a_restart_keeps_it() {
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for (revision, action) in [(0, "0:terror"), (1, "1:kidnap"), (2, "2:kidnap:roll")] {
         session.submit(Faction::M26, revision, action).unwrap();
     }

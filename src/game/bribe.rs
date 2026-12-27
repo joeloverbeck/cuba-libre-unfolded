@@ -1,4 +1,4 @@
-//! Syndicate's Bribe on Alberto Bayo (R 4.1, 4.5.4; #559).
+//! Syndicate's Bribe (R 4.1, 4.5.4; #559).
 //!
 //! For 3 Resources, in one space, it removes up to 2 Government cubes, removes or flips up
 //! to 2 Guerrillas of any faction, or removes another faction's Base. No Control, terrain,
@@ -28,8 +28,6 @@ const RULE: &str = "R 4.1, 4.5.4";
 pub(crate) const COST: u8 = 3;
 /// Bribe takes up to 2 cubes or 2 Guerrillas (R 4.5.4).
 const MAX_PIECES: u8 = 2;
-/// The only card whose Operations offer Bribe. On card 20 a piece can hold Cash (#509).
-const CARD: u8 = 17;
 /// The remedy for a row that the present selection keeps out.
 const CLEAR_REMEDY: &str = "Clear Bribe's selection";
 /// The remedy for one piece that cannot commit alone.
@@ -445,7 +443,7 @@ impl Game {
     pub(super) fn bribe_view(&self) -> Option<BribeView> {
         // Kept once the Operation finishes, so the card's result can state it.
         let state = match self.syndicate_activity()? {
-            SyndicateActivity::Unused if self.current_card == CARD => None,
+            SyndicateActivity::Unused if self.is_turned_card() => None,
             SyndicateActivity::Bribe(state) => Some(state),
             _ => return None,
         };
@@ -607,9 +605,9 @@ impl Game {
     }
 
     /// "Use Bribe", while the Operation that carries it is open and has used no Special
-    /// Activity. Only card 17 offers it.
+    /// Activity. Cards 18 to 22 do not offer it.
     pub(super) fn use_bribe_choice(&self) -> Option<Choice> {
-        if self.current_card != CARD || !self.syndicate_activity_unused() {
+        if !self.is_turned_card() || !self.syndicate_activity_unused() {
             return None;
         }
         let refusal = self.bribe_refusal();

@@ -1,12 +1,12 @@
 //! Matches played decision by decision, and the one walker that plays them at random.
 //! `reports` reads what each decision's report says over them; `card_17_whole` plays all of
 //! *Alberto Bayo* with them.
+use crate::explore::{Picks, pick_by_kind};
 use crate::longest::{CARD_18, HANDOFF};
 use cuba_libre_unfolded::{
     Faction, Game, Observation,
     reports::{Report, Reports},
 };
-use std::collections::BTreeMap;
 
 /// A match played decision by decision. Its revisions are its decisions' count.
 #[derive(Clone)]
@@ -72,50 +72,6 @@ impl Match {
     pub(super) fn last(&self) -> Report {
         self.reports.all().pop().expect("A report")
     }
-}
-
-/// A deterministic source of picks.
-pub(super) struct Picks(pub(super) u64);
-
-impl Picks {
-    pub(super) fn below(&mut self, n: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) as usize % n
-    }
-}
-
-/// A choice among what the rules offer: first the kind of decision, as `kind` reads it from
-/// the action, so that the many amounts of a transfer do not crowd out the rest, and a kind
-/// in `rarely` more rarely. Only choices that `keep` keeps; `None` where there is none.
-pub(super) fn pick_by_kind(
-    view: &Observation,
-    picks: &mut Picks,
-    kind: impl Fn(&str) -> String,
-    keep: impl Fn(&str) -> bool,
-    rarely: &[&str],
-) -> Option<String> {
-    let mut kinds: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for choice in view.choices.iter().filter(|choice| choice.supported) {
-        let action = choice.action().to_owned();
-        if !keep(&action) {
-            continue;
-        }
-        kinds.entry(kind(&action)).or_default().push(action);
-    }
-    for ending in rarely {
-        if kinds.len() > 1 && picks.below(4) > 0 {
-            kinds.remove(*ending);
-        }
-    }
-    if kinds.is_empty() {
-        return None;
-    }
-    let of = picks.below(kinds.len());
-    let actions = kinds.into_values().nth(of).unwrap();
-    Some(actions[picks.below(actions.len())].clone())
 }
 
 /// Plays on from `played` by `pick`, until it picks nothing or for `most` decisions.

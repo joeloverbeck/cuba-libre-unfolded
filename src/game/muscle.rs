@@ -1,4 +1,4 @@
-//! Syndicate's Muscle on Alberto Bayo (R 4.1, 4.5.3; #558).
+//! Syndicate's Muscle (R 4.1, 4.5.3; #558).
 //!
 //! Relocates 1 or 2 Government cubes from any spaces to one destination: Police to a City
 //! with an open Casino, Troops to a Province with an open Casino or to an economic center.
@@ -25,8 +25,6 @@ const GOVERNMENT: Faction = Faction::Government;
 const RULE: &str = "R 4.1, 4.5.3";
 /// Muscle relocates 1 or 2 cubes (R 4.5.3).
 const MAX_CUBES: u8 = 2;
-/// The only card whose Operations offer Muscle. On card 20 a cube can hold Cash (#509).
-const CARD: u8 = 17;
 /// The remedy for an empty selection's commit.
 const TAKE_REMEDY: &str = "Choose cubes to move";
 /// The remedy for a selected row, or one that a single selected space keeps out.
@@ -169,7 +167,7 @@ impl Game {
     pub(super) fn muscle_view(&self) -> Option<MuscleView> {
         // Kept once the Operation finishes, so the card's result can state it.
         let state = match self.syndicate_activity()? {
-            SyndicateActivity::Unused if self.current_card == CARD => None,
+            SyndicateActivity::Unused if self.is_turned_card() => None,
             SyndicateActivity::Muscle(state) => Some(state),
             _ => return None,
         };
@@ -323,9 +321,9 @@ impl Game {
     }
 
     /// "Use Muscle", while the Operation that carries it is open and has used no Special
-    /// Activity. Only card 17 offers it.
+    /// Activity. Cards 18 to 22 do not offer it.
     pub(super) fn use_muscle_choice(&self) -> Option<Choice> {
-        if self.current_card != CARD || !self.syndicate_activity_unused() {
+        if !self.is_turned_card() || !self.syndicate_activity_unused() {
             return None;
         }
         let refusal = self.muscle_refusal();
@@ -545,10 +543,10 @@ impl Game {
         let destination = self.space_named(&relocation.destination);
         let kind = cube_kind(destination);
         let label = if relocation.from.is_empty() {
-            format!("Muscle · Move {} to {}", kind_name(kind), destination.name)
+            format!("Move {} to {}", kind_name(kind), destination.name)
         } else {
             format!(
-                "Muscle · Move {} to {}",
+                "Move {} to {}",
                 cube_words(kind, relocation.cubes()),
                 destination.name
             )

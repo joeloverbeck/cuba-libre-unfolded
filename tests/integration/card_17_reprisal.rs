@@ -88,7 +88,7 @@ fn recorded(view: &Observation) -> CardActionKind {
 fn with_reprisal(operation: Operation) -> CardActionKind {
     CardActionKind::OperationWithSpecialActivity {
         operation,
-        special_activity: Some(SpecialActivity::Reprisal),
+        special_activity: SpecialActivity::Reprisal,
     }
 }
 
@@ -347,7 +347,7 @@ fn garrison_with_an_early_reprisal_relocates_from_santiago_and_finishes() {
 /// 2nd Eligible after 26July's shaded Event (all its Guerrillas Active) and Directorio's
 /// Pass: Reprisal in Santiago moves 1 of its 2 Active 26July Guerrillas to Sierra Maestra,
 /// still Active. Santiago's Assault then reads the board as it is and removes the 1 left.
-/// Finish records the Operation + Special Activity and settles card 17 (R 2.3.4).
+/// Finish records the Operation after the Event and settles card 17 (R 2.3.4).
 #[test]
 fn assault_after_the_shaded_event_reads_the_board_reprisal_left() {
     let (_dir, path, mut session) = open();
@@ -374,7 +374,13 @@ fn assault_after_the_shaded_event_reads_the_board_reprisal_left() {
     );
     act(&mut session, "end-assault");
     let settled = session.observe();
-    assert_eq!(recorded(&settled), with_reprisal(Operation::Assault));
+    assert_eq!(
+        recorded(&settled),
+        CardActionKind::OperationAfterEvent {
+            operation: Operation::Assault,
+            special_activity: Some(SpecialActivity::Reprisal),
+        }
+    );
     assert!(offered(&settled, "advance-card").supported);
     let finished = settled
         .finished_operation
@@ -584,7 +590,7 @@ fn format_44_save_is_refused_and_wrong_seat_stale_or_illegal_reprisal_fails() {
         Ok(_) => panic!("Format 44 save must be refused"),
     };
     assert!(
-        err.contains("in format 44; this build reads format 53"),
+        err.contains("in format 44; this build reads format 54"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

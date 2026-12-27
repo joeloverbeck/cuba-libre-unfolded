@@ -29,7 +29,7 @@ use super::palette::{FRAME_RULE, INK, PAPER, QUIET};
 use super::*;
 use crate::{
     CardAction, CardActionKind, CardEndEligibility, EventText, Observation, Operation, SequenceBox,
-    SpecialActivity, resources,
+    resources,
 };
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
@@ -223,8 +223,7 @@ pub(super) struct ActionRow {
     /// Optional second line (e.g. `"Unshaded Event"`, `"Shaded Event"`, `"Event"`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sublabel: Option<String>,
-    /// Full Sequence of Play category (`"Pass"`, `"Operation Only"`,
-    /// `"Operation + Special Activity"`, `"Limited Operation"`, `"Event"`).
+    /// Full Sequence of Play category, the box's name (`SequenceBox::name`).
     pub category: &'static str,
     /// Controlling Living Rules citation.
     pub rule: &'static str,
@@ -258,10 +257,6 @@ pub(super) struct Shown {
     pub rule: &'static str,
     pub body: String,
 }
-
-/// R 2.3.7 adjusts Eligibility only after the card, so nobody becomes Ineligible here.
-pub(super) const AFTER_THE_CARD: &str =
-    "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
 
 fn carry_forward(later_pass: bool) -> &'static str {
     if later_pass {
@@ -342,15 +337,7 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
         CardActionKind::Pass { from, to } => {
             let gain = pass_gain_text(from, to);
             if let Some(first_act) = earlier_non_pass {
-                let allowed = match first_act.kind.sequence_box() {
-                    SequenceBox::OperationWithSpecialActivity => {
-                        "Pass, a Limited Operation, or the Event"
-                    }
-                    SequenceBox::Event => {
-                        "Pass or an Operation (with or without a Special Activity)"
-                    }
-                    _ => "Pass or a Limited Operation",
-                };
+                let allowed = crate::game::Offered::after(Some(first_act.kind)).allows();
                 if let Some(next) = next {
                     format!(
                         "{} Passed as 2nd Eligible ({gain}) and stayed Eligible. {} became 2nd Eligible with {allowed}.",
@@ -365,9 +352,10 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
                 }
             } else if let Some(next) = next {
                 format!(
-                    "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.",
+                    "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with {}.",
                     action.faction.name(),
                     next.name(),
+                    crate::game::Offered::First.allows(),
                 )
             } else {
                 let settled = match view.preview_card {
@@ -399,35 +387,21 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
                 format!("Executing the {side_word} Event {completed}{shaded_note}")
             }
         }
-        // A 2nd Eligible Operation completes card 17 (#443 review E7, #524): Limited
-        // after the 1st Eligible's Operation, in the Operation + Special Activity box
-        // after its Event.
+        // A 2nd Eligible Operation completes the card (R 2.3.7): Limited after the 1st
+        // Eligible's Operation, and full after its Event.
         CardActionKind::LimitedOperation(operation) => format!(
             "Executing Limited {} as 2nd Eligible {completed}",
             operation.name()
         ),
-        CardActionKind::OperationWithSpecialActivity {
-            operation,
-            special_activity: None,
-        } if let Some(first) = earlier_non_pass => format!(
-            "{} executed {} without a Special Activity as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). {settled}",
-            action.faction.name(),
-            operation.name(),
-            first.faction.name()
-        ),
-        // #548: Subvert accompanies a 2nd Eligible Operation after the Event (R 2.3.4);
-        // the box is the same local policy, and the finish settles card 17 (R 2.3.7).
-        CardActionKind::OperationWithSpecialActivity {
-            operation,
-            special_activity: Some(activity),
-        } if let Some(first) = earlier_non_pass => format!(
-            "{} executed {} with {} as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). {}",
-            action.faction.name(),
-            operation.name(),
-            activity.name(),
-            first.faction.name(),
-            settled_by("R 2.3.4, 2.3.7")
-        ),
+        kind @ CardActionKind::OperationAfterEvent { .. } if let Some(first) = earlier_non_pass => {
+            format!(
+                "{} executed {} as 2nd Eligible after {}'s Event. {}",
+                action.faction.name(),
+                kind.operation_label().unwrap_or_default(),
+                first.faction.name(),
+                settled_by("R 2.3.4, 2.3.7")
+            )
+        }
         // The Operation of the last Eligible faction opens no 2nd Eligible turn (#525, #556).
         kind if earlier_non_pass.is_none()
             && next.is_none()
@@ -438,19 +412,7 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
                 action.faction.name()
             )
         }
-        kind if let Some(
-            activity @ (SpecialActivity::Kidnap
-            | SpecialActivity::Ambush
-            | SpecialActivity::Assassinate
-            | SpecialActivity::Infiltrate
-            | SpecialActivity::Subvert
-            | SpecialActivity::Transport
-            | SpecialActivity::AirStrike
-            | SpecialActivity::Reprisal
-            | SpecialActivity::Muscle
-            | SpecialActivity::Bribe),
-        ) = kind.special_activity() =>
-        {
+        kind if let Some(activity) = kind.special_activity() => {
             let carry = carry_forward(later_pass);
             format!(
                 "Using {} made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}",
@@ -527,16 +489,6 @@ fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -
                 "Executing Rally without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
             )
         }
-        (20, kind @ CardActionKind::OperationWithSpecialActivity { .. }) => {
-            let activity = match kind.special_activity() {
-                Some(activity) => format!("with {}", activity.name()),
-                None => "without a Special Activity".into(),
-            };
-            format!(
-                "Syndicate executed Construct {activity} as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card {card} settled and Eligibility adjusted for card {} (R 2.3.7).",
-                card + 1
-            )
-        }
         (_, kind) => {
             let label = kind.operation_label().unwrap_or_default();
             let role = if second { " as 2nd Eligible" } else { "" };
@@ -573,7 +525,7 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
             action.faction,
             label,
             sublabel,
-            action.kind.sequence_box(),
+            crate::recorded_box(actions, action.faction).expect("the action is in the record"),
             detail,
         );
     }
@@ -1595,6 +1547,34 @@ mod tests {
         );
     }
 
+    /// Every Special Activity opens the Event to the 2nd Eligible (R 2.3.4), and the record says
+    /// so, whoever acted 1st: Syndicate does on *Anastasia*, with Profit.
+    #[test]
+    fn a_1st_eligible_operation_with_profit_says_that_it_opened_the_event() {
+        let mut game = crate::Start {
+            current_card: 45,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for action in [
+            "syndicate:construct",
+            "profit",
+            "profit:place:havana:directorio:underground",
+            "profit:commit",
+            "construct:havana:place",
+            "end-construct",
+            "keep-cash",
+        ] {
+            submit(&mut game, action);
+        }
+        assert_eq!(
+            track(&game.observe()).actions[0].detail,
+            "Using Profit made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation."
+        );
+    }
+
     /// The last card's records and heading say that the game ended, and name no next card,
     /// whether it settles on a Pass, an Event or an Operation.
     #[test]
@@ -1646,8 +1626,7 @@ mod tests {
 
     /// Government's Assault on card 17 records what its role allowed (#443 review E7,
     /// #524): as 1st Eligible it limits the 2nd Eligible faction; as 2nd Eligible a
-    /// Limited Assault or, after the Event, the Operation + Special Activity box
-    /// completes the card.
+    /// Limited Assault or, after the Event, a full one completes the card.
     #[test]
     fn card_17_assault_records_its_role() {
         let detail = |actions: &[&str]| {
@@ -1691,13 +1670,13 @@ mod tests {
         );
         assert_eq!(
             detail(&["event:shaded", "resolve-shaded", "directorio:pass"]),
-            "Government executed Assault without a Special Activity as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
+            "Government executed Assault as 2nd Eligible after 26July's Event. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7)."
         );
     }
 
     /// Directorio's Rally with Subvert (#548): as 1st Eligible it opens the Event to
     /// Government; as 2nd Eligible after 26July's Event it settles card 17, and Finish
-    /// says the local-policy box records it with Subvert.
+    /// names the box after the Event and Subvert.
     #[test]
     fn directorio_subvert_records_what_its_role_allowed() {
         let detail = |lead: &[&str]| {
@@ -1733,14 +1712,14 @@ mod tests {
             "directorio:rally",
         ]);
         assert!(
-            finish.ends_with(
-                "Records the Operation + Special Activity box, with Subvert (local policy, #548)."
+            finish.starts_with(
+                "Record it in the Operation after the Event box after paying in 1 space and using Subvert."
             ),
             "{finish}"
         );
         assert_eq!(
             second,
-            "Directorio executed Rally with Subvert as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7)."
+            "Directorio executed Rally with Subvert as 2nd Eligible after 26July's Event. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7)."
         );
     }
 
@@ -1898,7 +1877,7 @@ mod tests {
         assert_eq!(settled.actions[1].faction, Faction::Directorio);
         assert_eq!(settled.actions[1].label, "Alberto Bayo");
         assert_eq!(settled.actions[1].sublabel.as_deref(), Some("Shaded Event"));
-        assert_eq!(settled.actions[1].category, "Event");
+        assert_eq!(settled.actions[1].category, "Limited Operation or Event");
         assert_eq!(settled.ineligible, [Faction::M26, Faction::Directorio]);
 
         // Advancing to Pact of Caracas starts card 18's record empty.
@@ -1955,7 +1934,7 @@ mod tests {
         assert!(ended.adjusted);
         assert_eq!(ended.actions.len(), 2);
         assert_eq!(ended.actions[1].label, "Construct with Profit");
-        assert_eq!(ended.actions[1].category, "Operation + Special Activity");
+        assert_eq!(ended.actions[1].category, "Operation after the Event");
     }
 
     /// Card 22 chronological record: 26July's Rally + Syndicate's Pass.

@@ -1,4 +1,4 @@
-//! Government's Air Strike Special Activity on Alberto Bayo (R 4.1, 4.1.1, 4.2.2, 1.4.5).
+//! Government's Air Strike Special Activity (R 4.1, 4.1.1, 4.2.2, 1.4.5).
 //!
 //! In exactly 1 Province or Economic Center (never a City), not necessarily one the
 //! Operation selected (R 4.1.1), removes 1 Active Guerrilla of a chosen Insurgent
@@ -316,7 +316,7 @@ impl Game {
         })
     }
 
-    /// The Air Strike row inside Government's Train, Garrison, Sweep or Assault on card 17.
+    /// The Air Strike row inside Government's Train, Garrison, Sweep or Assault.
     ///
     /// It stays listed and disabled, with its rule, where it cannot be taken: in Train
     /// (R 4.2.2), in a Limited Operation (R 2.3.5), while Embargoed (R 6.3.1) or with no
@@ -1053,7 +1053,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Assault,
-                special_activity: Some(SpecialActivity::AirStrike),
+                special_activity: SpecialActivity::AirStrike,
             })
         );
         assert!(game.operations.air_strike().is_none());
@@ -1206,7 +1206,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Sweep,
-                special_activity: Some(SpecialActivity::AirStrike),
+                special_activity: SpecialActivity::AirStrike,
             })
         );
         assert_eq!(
