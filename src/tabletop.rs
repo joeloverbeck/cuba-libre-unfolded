@@ -211,6 +211,8 @@ enum Target {
     Card(cards::Slot),
     /// The played pile or the draw deck, by its seat name (#144).
     Pile(piles::Pile),
+    /// A +3 tag of Profit's Close side, by its seat name (#825).
+    ProfitTag(String),
 }
 #[derive(Resource, Default)]
 struct Interface {
@@ -629,6 +631,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                     focus_mark::draw,
                     callouts::draw,
                     profit_tags::draw,
+                    profit_tags::say,
                 )
                     .chain(),
                 marker_travel::present,
@@ -1268,7 +1271,7 @@ fn bind_spaces(
     }
 }
 /// One dwell for every hover disclosure: victory standings, the top display, completed
-/// Sequence of Play rows and the card tag.
+/// Sequence of Play rows, the card tag and the +3 tags' words.
 #[allow(clippy::too_many_arguments)] // A Bevy system: its parameters are the resources and queries it reads.
 fn hover_disclosures(
     hover: Res<HoverMap>,
@@ -1306,12 +1309,15 @@ fn hover_disclosures(
                 Action::Decision(..) | Action::Unsupported(_) | Action::Pin(_) if !rested => {
                     Some(Target::Choice(control.name.clone()))
                 }
+                Action::Submit(..) if !rested && profit_tags::is_tag(&control.name) => {
+                    Some(Target::ProfitTag(control.name.clone()))
+                }
                 _ => None,
             }
         })
     });
     // Keyboard focus on a completed Sequence of Play action row, a card, a pile, the
-    // marker supply, an Available Forces row or Save · quit opens its tag as the pointer
+    // marker supply, an Available Forces row, Save · quit or a +3 tag opens its tag as the pointer
     // does, with the same dwell.
     let target = target
         .or_else(|| {
@@ -1325,7 +1331,8 @@ fn hover_disclosures(
             (ui.choice.focus.as_deref() == Some(save_quit::NAME))
                 .then_some(Target::Top(top::Item::SaveQuit))
         })
-        .or_else(|| cards::focused(&ui).map(Target::Card));
+        .or_else(|| cards::focused(&ui).map(Target::Card))
+        .or_else(|| profit_tags::focused(&ui));
     ui.card.target = cards::Slot::from_target(target.as_ref());
     let eligible = hover_eligible(target.as_ref(), popover.open());
     ui.hover

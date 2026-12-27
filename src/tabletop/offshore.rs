@@ -37,6 +37,12 @@ pub(super) fn disc(space: &str) -> Option<[f32; 2]> {
         .map(|site| site.disc)
 }
 
+/// The middle of an Economic Center's board, which `spawn` stands there.
+pub(super) fn board(space: &str) -> Option<[f32; 2]> {
+    let site = SITES.iter().find(|site| site.id == space)?;
+    Some(site.route[2])
+}
+
 pub(super) fn slot(space: &str, bay: usize) -> Option<[f32; 2]> {
     let site = SITES.iter().find(|site| site.id == space)?;
     let [x, z] = site.route[2];

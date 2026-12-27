@@ -23,12 +23,12 @@ use highlights::Targeting;
 /// its words, and every callout takes that.
 const HEIGHT: f32 = 37.;
 const RULE: f32 = 1.;
-pub(super) const INSET: f32 = 10.;
+const INSET: f32 = 10.;
 const END: f32 = 20.5;
 const DOWN: f32 = 6.;
 const FONT: f32 = 18.;
 /// The gap between a callout and its space's label.
-pub(super) const GAP: f32 = 6.;
+const GAP: f32 = 6.;
 
 /// Which callouts a callout belongs to: how it is sized and where it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,13 +53,15 @@ impl Style {
     /// top, for The Twelve; below the space's near edge, under its label, clear of the
     /// space and its neighbours' labels, for a Profit reason.
     pub(super) fn anchor(self, art: &Art, space: &crate::Space) -> Option<Vec3> {
-        let label = art.labels.iter().find(|l| l.space == space.id)?;
-        let [x, z, w, _] = map::label_bounds(label);
-        let edge = match self {
-            Self::Twelve => z,
-            Self::ProfitReason => highlights::near_edge(art, &space.id).unwrap_or(z),
+        let near = || {
+            let highlights = &art.verified.files["highlights.json"];
+            Some(highlights::edges(highlights, &space.id)?[1])
         };
-        Some(map::at(x + w / 2., edge, map::top(space.terrain) + 0.004))
+        let edge = match self {
+            Self::Twelve => None,
+            Self::ProfitReason => near(),
+        };
+        at_label(&art.labels, space, edge)
     }
 
     /// Its lift and its gap from the anchor: The Twelve's stands above it, a Profit
@@ -72,8 +74,21 @@ impl Style {
     }
 }
 
-/// A Profit callout's or tag's size against The Twelve's.
-pub(super) const PROFIT_SCALE: f32 = 14. / 18.;
+/// The middle of `space`'s label on the space's top, moved to `edge` (Atlas units from the
+/// map's far side), or to the label's own far edge.
+pub(super) fn at_label(
+    labels: &[LabelSpec],
+    space: &crate::Space,
+    edge: Option<f32>,
+) -> Option<Vec3> {
+    let label = labels.iter().find(|l| l.space == space.id)?;
+    let [x, z, w, _] = map::label_bounds(label);
+    let height = map::top(space.terrain) + 0.004;
+    Some(map::at(x + w / 2., edge.unwrap_or(z), height))
+}
+
+/// A Profit reason's size against The Twelve's.
+const PROFIT_SCALE: f32 = 14. / 18.;
 
 /// A drawn callout, as the seat reports it (`table.twelve_callouts`,
 /// `table.profit_callouts`).
@@ -109,7 +124,7 @@ pub(super) fn measure(mut nodes: Query<(&mut Measured, &ComputedNode)>) {
     }
 }
 
-/// Whether a callout or tag has still to stand where its measured width puts it.
+/// Whether a callout has still to stand where its measured width puts it.
 pub(super) fn unsettled(world: &mut World) -> Option<String> {
     world
         .query::<&Measured>()
@@ -238,9 +253,9 @@ pub(super) fn draw(
     *previous = Some((shown, frame));
 }
 
-/// The ruled box a callout and a +3 tag share at scale `s`, with `end` points of
+/// A callout's ruled box at scale `s`, with `end` points of
 /// padding after the words: its node, its rule and its fill, inked when `selected`.
-pub(super) fn ruled_box(s: f32, end: f32, selected: bool) -> (Node, BorderColor, BackgroundColor) {
+fn ruled_box(s: f32, end: f32, selected: bool) -> (Node, BorderColor, BackgroundColor) {
     let node = Node {
         height: px(HEIGHT * s),
         border: UiRect::all(px(RULE * s)),
@@ -257,7 +272,7 @@ pub(super) fn ruled_box(s: f32, end: f32, selected: bool) -> (Node, BorderColor,
 }
 
 /// The words in a [`ruled_box`]: bold, one line, paper on ink when `selected`.
-pub(super) fn ruled_words(art: &Art, text: &str, s: f32, selected: bool) -> impl Bundle {
+fn ruled_words(art: &Art, text: &str, s: f32, selected: bool) -> impl Bundle {
     (
         Text::new(text),
         TextLayout::no_wrap(),

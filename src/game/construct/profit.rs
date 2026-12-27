@@ -332,6 +332,9 @@ pub struct CloseItem {
 }
 
 impl CloseItem {
+    /// The Resources that each item adds, before the cap (R 4.5.1).
+    pub const GAIN: u8 = CLOSE_GAIN;
+
     /// The action that toggles it: `profit:close:la-habana:casino:1`, or
     /// `profit:close:havana:cash:underground:<holder>:<n>`.
     pub fn action(&self) -> String {

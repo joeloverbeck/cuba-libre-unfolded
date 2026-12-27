@@ -149,19 +149,19 @@ pub(super) struct Decal {
     space: String,
 }
 
-/// The near (lower on screen) edge of `space`'s top, in Atlas units, from its
-/// admitted highlight's placement: where a note beside the space can stand clear of it.
-pub(super) fn near_edge(art: &Art, space: &str) -> Option<f32> {
-    let manifest: Manifest = serde_json::from_slice(&art.verified.files["highlights.json"]).ok()?;
+/// The far and the near edge of `space`'s highlights, in Atlas units from the map's far
+/// side, from the manifest `highlights.json`.
+pub(super) fn edges(manifest: &[u8], space: &str) -> Option<[f32; 2]> {
+    let manifest: Manifest = serde_json::from_slice(manifest).ok()?;
     manifest
         .graphics
         .iter()
         .filter(|graphic| graphic.space == space)
         .map(|graphic| {
             let [_, z, _, h] = map::highlight_bounds(space, graphic.rect);
-            z + h
+            [z, z + h]
         })
-        .reduce(f32::max)
+        .reduce(|[far, near], [z, end]| [far.min(z), near.max(end)])
 }
 
 pub(super) fn setup(
