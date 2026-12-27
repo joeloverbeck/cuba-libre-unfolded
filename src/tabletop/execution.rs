@@ -3595,20 +3595,6 @@ mod tests {
         }
     }
 
-    /// Submits each of `actions` for whoever decides.
-    fn submitted(mut game: Game, actions: &[&str]) -> Game {
-        for action in actions {
-            let view = game.observe();
-            let id = format!("{}:{action}", view.revision);
-            game.submit(view.owner, view.revision, &id)
-                .unwrap_or_else(|e| {
-                    let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
-                    panic!("{action}: {e}; offered {offered:?}")
-                });
-        }
-        game
-    }
-
     /// What the settled card's ended panel lists before the box: what the Operation did.
     fn ended_steps(game: &Game) -> Vec<Named> {
         let ended = ending(&game.observe()).expect("the card settled");
@@ -4241,8 +4227,8 @@ mod tests {
     /// #791: the longest lists of 26July's March: 14 Guerrillas in as many groups (R 3.3.2),
     /// then an Infiltrate that places the last one (R 4.3.1), which leaves in a 15th group.
     /// With the moves committed, the open panel keeps its list and its rows inside the window
-    /// whoever plays 26July, and the ended one keeps its size. The rows of as many groups still
-    /// planned do not fit (#816).
+    /// whoever plays 26July, and the ended one keeps its size. `planned` measures the panel while
+    /// as many groups are still planned.
     #[test]
     fn m26_s_longest_march_lists_every_step_inside_the_window() {
         let mut start = dealt(7);

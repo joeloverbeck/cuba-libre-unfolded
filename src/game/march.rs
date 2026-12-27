@@ -4,6 +4,8 @@ use super::*;
 
 pub(super) const FINISH: &str = "march:finish";
 pub(super) const RESOLVE_PLAN: &str = "march:resolve-plan";
+/// The choice that removes a planned group: this, then its place in the plan.
+pub(crate) const UNDO_PREFIX: &str = "march:undo:";
 const RULE: &str = "R 3.3.2";
 const NO_MOVE_WITH_CASH: &str = "March has no move to accompany: each Guerrilla left holds Cash that no other piece there could take, and this build does not March with Cash yet.";
 const FACES: [State; 2] = [State::Underground, State::Active];
@@ -116,16 +118,27 @@ impl March {
         }
     }
 
-    pub(crate) fn group_texts(&self, spaces: &[Space]) -> Vec<String> {
+    /// The groups planned and not moved yet, in the order planned: origin, destination, and how
+    /// many Guerrillas arrive Underground and Active (R 3.3.2).
+    pub(crate) fn planned<'a>(
+        &'a self,
+        spaces: &'a [Space],
+    ) -> impl Iterator<Item = (&'a Space, &'a Space, [u8; 2])> {
         let find = |id: &str| {
-            spaces
-                .iter()
-                .find(|space| space.id == id)
-                .expect("planned March space")
+            let mut spaces = spaces.iter();
+            let space = spaces.find(|space| space.id == id);
+            space.expect("planned March space")
         };
-        self.groups
-            .iter()
-            .map(|group| group_text(find(&group.origin), find(&group.destination), group.count))
+        self.groups.iter().map(move |group| {
+            let destination = find(&group.destination);
+            let arrived = arrival(destination, group.count);
+            (find(&group.origin), destination, arrived)
+        })
+    }
+
+    pub(crate) fn group_texts(&self, spaces: &[Space]) -> Vec<String> {
+        self.planned(spaces)
+            .map(|(origin, destination, arrived)| route_text(origin, destination, arrived))
             .collect()
     }
 
@@ -179,8 +192,12 @@ impl March {
     }
 }
 
+/// A group of `count` that would go from `origin` to `destination`.
 fn group_text(origin: &Space, destination: &Space, count: [u8; 2]) -> String {
-    let arrived = arrival(destination, count);
+    route_text(origin, destination, arrival(destination, count))
+}
+
+fn route_text(origin: &Space, destination: &Space, arrived: [u8; 2]) -> String {
     format!(
         "{} → {} · {}",
         origin.name,
@@ -500,7 +517,7 @@ impl Game {
                 }
                 for (index, group) in march.groups.iter().enumerate() {
                     choices.push(self.offer(
-                        &format!("march:undo:{index}"),
+                        &format!("{UNDO_PREFIX}{index}"),
                         format!(
                             "Remove plan · {}",
                             group_text(

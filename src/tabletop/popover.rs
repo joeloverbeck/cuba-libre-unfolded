@@ -571,12 +571,7 @@ fn on_commit(choice: &Choice) -> impl Iterator<Item = Line> + '_ {
 /// the results, DONE before ON COMMIT, then the rule notes, each kind in the order
 /// built.
 fn placed(mut lines: Vec<Line>) -> Vec<Line> {
-    lines.sort_by_key(|(kind, _)| match kind {
-        LineKind::Instruction => 0,
-        LineKind::DoneResult => 1,
-        LineKind::OnCommitResult(_) => 2,
-        LineKind::RuleNote => 3,
-    });
+    lines.sort_by_key(|(kind, _)| kind.place());
     lines
 }
 
@@ -3482,7 +3477,7 @@ mod tests {
         let rank = |k: &LineKind| match k {
             LineKind::Instruction => 0,
             LineKind::DoneResult => 1,
-            LineKind::OnCommitResult(_) => 2,
+            LineKind::OnCommitResult(_) | LineKind::Planned => 2,
             LineKind::RuleNote => 3,
         };
         assert!(

@@ -186,6 +186,8 @@ pub(super) fn draw(
         };
         let outset = match control.action {
             Action::Row(_) => -ROW_INSET,
+            // The lines of a plan touch, so the mark lies inside one too.
+            Action::Pin(ref option) if planned::removes(option) => -ROW_INSET,
             _ => OUTSET,
         };
         let plate = (plate, Some(corner), [outset; 4]);

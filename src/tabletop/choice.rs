@@ -257,6 +257,8 @@ pub(super) struct State {
     pub ribbon: bool,
     /// The ribbon's open tab: "terror" (the default) or "terror:kidnap".
     pub tab: Option<String>,
+    /// The page of a March's, Garrison's or Sweep's plan.
+    pub planned: planned::State,
 }
 impl State {
     /// A decision committed: the pin and focus no longer apply. A step that the
@@ -269,12 +271,17 @@ impl State {
             .map(str::to_owned);
         self.drawn = self.pinned.is_some();
         self.focus = None;
+        self.planned.decided(view);
     }
     /// An agent's decision committed: what the human pinned and focused stays (#197,
     /// correction 2), a step of the agent's too. A tag that only its open step kept pinned
-    /// goes with the step.
+    /// goes with the step, and the pin of a planned group goes when the plan changes.
     pub fn agent_decided(&mut self, after: &Observation) {
         if self.drawn && self.pinned.as_deref() != super::execution::held(after) {
+            self.pinned = None;
+        }
+        // A planned group is pinned by its place, which another group may have taken.
+        if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
         }
     }
@@ -387,12 +394,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
-                act if act.starts_with("march:undo:")
-                    || act.starts_with("garrison:undo:")
-                    || act.starts_with("sweep:undo:") =>
-                {
-                    "Remove plan".into()
-                }
+                act if planned::removes(act) => "Remove plan".into(),
                 act if crate::game::cash_transfer::is_transfer(act) => "Transfer the Cash".into(),
                 act if act.starts_with("profit:unselect:") => "Remove the selection".into(),
                 _ => c.label.clone(),
@@ -525,7 +527,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
 /// so on a turned card the panel also lists the transfers of each faction the human plays
 /// (#560), even while a Resource request waits for its giver; an agent's are listed only
 /// while its faction decides, as its other options are.
-fn panel_options<'a>(
+pub(super) fn panel_options<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = &'a Choice> + use<'a> {
@@ -826,14 +828,9 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
-/// The lines of a label too long for one: a plan's groups, or the holder, space and
-/// receiver of a Cash transfer.
+/// The lines of a label too long for one: the holder, space and receiver of a Cash transfer.
 fn wrapped_label(choice: &Choice) -> Option<Vec<String>> {
-    (choice.action().starts_with("march:undo:")
-        || choice.action().starts_with("garrison:undo:")
-        || choice.action().starts_with("sweep:undo:")
-        || (choice.supported && crate::game::cash_transfer::is_transfer(choice.action())))
-    .then(|| {
+    (choice.supported && crate::game::cash_transfer::is_transfer(choice.action())).then(|| {
         Column {
             size: fig::LABEL_SIZE,
             width: fig::ROW_W - 2. * fig::LABEL[0],
@@ -847,14 +844,33 @@ fn row_height(lines: Option<&[String]>) -> f32 {
     fig::ROW_H + lines.map_or(0, |lines| lines.len().saturating_sub(1)) as f32 * fig::LABEL_LINE
 }
 
+/// The panel's option rows, each with its top. The planned groups are no rows: they stand in
+/// their own list above ([`planned::list`]).
 pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
+    rows_from(view, ui, rows_top(view, ui))
+}
+
+/// The top of the panel's first row where the rows stand close together: below the planned
+/// groups, or the column of D's lists, or in the column's place when there is neither.
+fn rows_top(view: &Observation, ui: &Interface) -> f32 {
+    planned::list(view, ui)
+        .map(|list| list.rows_top())
+        .or_else(|| record_rows_top(view))
+        .unwrap_or(fig::ROWS[0])
+}
+
+/// [`panel_rows`] with the first compact row at `first`.
+fn rows_from<'a>(
+    view: &'a Observation,
+    ui: &Interface,
+    first: f32,
+) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
     let compact = compact_rows(view);
     let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
     let tops = if compact {
-        let first = record_rows_top(view).unwrap_or(fig::ROWS[0]);
         std::array::from_fn(|i| first + i as f32 * within_section_pitch)
     } else {
         fig::ROWS
@@ -874,6 +890,7 @@ pub(super) fn panel_rows<'a>(
     // The pending withdrawal stands on the first row.
     let tops = tops.skip(usize::from(pending_withdrawal(view, ui).is_some()));
     panel_options(view, ui)
+        .filter(|choice| !planned::removes(choice.action()))
         .zip(tops)
         .scan(0., |down, (choice, top)| {
             let top = top + *down;
@@ -896,20 +913,40 @@ fn option_row(view: &Observation, ui: &Interface, option: &str) -> Option<[f32; 
 /// The bottom of the panel's last option row (frame units), the pending withdrawal's
 /// included, or None when it draws none.
 fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
-    let withdrawal =
-        pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
-    panel_rows(view, ui)
+    last_row_bottom_from(view, ui, rows_top(view, ui))
+}
+
+/// [`last_row_bottom`] with the first compact row at `first`.
+fn last_row_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Option<f32> {
+    let withdrawal = pending_withdrawal(view, ui).map(|_| first + fig::ROW_H);
+    rows_from(view, ui, first)
         .map(|(choice, top)| top + row_height(wrapped_label(choice).as_deref()))
-        .chain(withdrawal.map(|top| top + fig::ROW_H))
+        .chain(withdrawal)
         .reduce(f32::max)
+}
+
+/// How low the first of the panel's compact rows can stand (frame units) for the panel to end
+/// at `limit`, in reference px from the window's top.
+pub(super) fn lowest_first_row(view: &Observation, ui: &Interface, limit: f32) -> f32 {
+    let (beneath, foot) = beneath_rows(view, ui);
+    let [_, top, _, height] = super::PANEL;
+    let growth = limit - (top + height).max(foot);
+    let rows = last_row_bottom_from(view, ui, 0.).unwrap_or(0.);
+    let last = fig::PANEL[1] + (beneath + growth - ry(fig::PANEL[1])) * fig::SCALE;
+    last - fig::ROWS_GAP - rows
+}
+
+/// The bottom of the panel's column of lines and lists, below which the planned groups stand.
+pub(super) fn column_bottom(view: &Observation) -> f32 {
+    let bottom = panel_lines(view).bottom;
+    bottom.expect("a plan stands below the Operation's instruction")
 }
 
 /// The top of the panel's first option row (frame units), the pending withdrawal's
 /// included, or None when it draws none.
 #[cfg(test)]
 pub(super) fn first_row_top(view: &Observation, ui: &Interface) -> Option<f32> {
-    let withdrawal =
-        pending_withdrawal(view, ui).map(|_| record_rows_top(view).unwrap_or(fig::ROWS[0]));
+    let withdrawal = pending_withdrawal(view, ui).map(|_| rows_top(view, ui));
     let rows = panel_rows(view, ui).map(|(_, top)| top);
     rows.chain(withdrawal).reduce(f32::min)
 }
@@ -2424,10 +2461,10 @@ pub(super) fn draw_list(
 }
 
 /// A result list's rule at `place` (reference pixels, as [`rect`] gives): solid in
-/// `faction`'s colour for DONE, or ON COMMIT's authored dash for `faction` repeated
-/// down its length at the dash's own scale (`atlas-results.vectorcraft`). The caller
+/// `faction`'s colour for DONE, or ON COMMIT's authored dash for `faction`, which PLANNED
+/// uses too, repeated down its length at the dash's own scale (`atlas-results.vectorcraft`). The caller
 /// sets its layer and part.
-fn list_rule(
+pub(super) fn list_rule(
     commands: &mut Commands,
     art: &Art,
     kind: LineKind,
@@ -3596,12 +3633,20 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     format!("{name} is unavailable")
 }
 
-/// The options for which the panel has no row left, with every faction the human's.
+/// The options for which the panel has no row left, or no line for a planned group, with every
+/// faction the human's.
 #[cfg(test)]
 pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     let ui = Interface::default();
     let rows = panel_rows(view, &ui).count();
-    let options = panel_options(view, &ui).skip(rows);
+    let list = planned::list(view, &ui);
+    let groups = || list.iter().flat_map(|list| &list.groups);
+    let (plan, options): (Vec<_>, Vec<_>) =
+        panel_options(view, &ui).partition(|choice| planned::removes(choice.action()));
+    let unlisted = plan
+        .into_iter()
+        .filter(|choice| groups().all(|group| group.choice.id != choice.id));
+    let options = options.into_iter().skip(rows).chain(unlisted);
     options.map(Choice::action).collect()
 }
 
@@ -3623,14 +3668,18 @@ pub(super) fn withdrawal_label_width(view: &Observation, ui: &Interface) -> Opti
 /// Checks that every non-multiline option row on `view`'s decision panel, offered or
 /// refused, fits on one line inside its row (leaving clear margin before any status pill)
 /// and that the commit button that pinning it shows fits on one line at `COMMIT_SIZE`
-/// (#550 retro, #755). It measures neither for a row that wraps.
+/// (#550 retro, #755). It measures neither for a row that wraps. A planned group must fit on
+/// its line.
 #[cfg(test)]
 pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> {
     let mut violations = vec![];
     let seen = [false; 4];
     let mut ui = Interface::default();
     let commit_max = fig::COMMIT[2] - fig::LABEL[0] * 2.;
-    for choice in panel_options(view, &Interface::default()) {
+    if let Some(list) = planned::list(view, &ui) {
+        violations.extend(list.too_wide());
+    }
+    for (choice, _) in panel_rows(view, &Interface::default()) {
         if wrapped_label(choice).is_some() {
             continue;
         }
@@ -3994,8 +4043,11 @@ pub(super) fn panel(
     for list in &column.lists {
         draw_list(commands, art, list, executor, s, o);
     }
+    if let Some(list) = planned::list(view, ui) {
+        planned::draw(commands, art, &list, ui, executor, s, o);
+    }
     let withdrawal = pending_withdrawal(view, ui);
-    let withdrawal_top = record_rows_top(view).unwrap_or(fig::ROWS[0]);
+    let withdrawal_top = rows_top(view, ui);
     for (choice, top) in panel_rows(view, ui).chain(withdrawal.map(|c| (c, withdrawal_top))) {
         let act = choice.action();
         let name = format!("option:{act}");
@@ -4376,6 +4428,7 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
         }
         Action::Ribbon => ui.choice.ribbon = !ui.choice.ribbon,
         Action::Tab(option) => ui.choice.tab = Some(option.clone()),
+        Action::Page(line) => planned::turn(ui, *line),
         _ => {}
     }
     ui.dirty = true;
@@ -4470,12 +4523,14 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
             let withdrawal = pending_withdrawal(view, ui)
                 .map(|c| (c.id.clone(), Action::Decision(c.owner, view.revision)));
             let options = || {
-                panel_options(view, ui).map(|c| {
+                let plan = planned::list(view, ui).map_or_else(Vec::new, |list| list.focusable());
+                let rows = panel_rows(view, ui).map(|(c, _)| {
                     (
                         format!("option:{}", c.action()),
                         Action::Pin(c.action().into()),
                     )
-                })
+                });
+                plan.into_iter().chain(rows)
             };
             let commit = commit(view, ui);
             let pinned_commit = commit
@@ -4667,6 +4722,10 @@ pub(super) fn keys(
             {
                 popover.close_all();
             }
+        }
+        Action::Page(_) => {
+            activate(&mut ui, &action);
+            planned::refocus(&view, &mut ui);
         }
         Action::Commit(owner, revision) | Action::Decision(owner, revision) => {
             decide(&mut play, &mut ui, owner, revision, &focused);
@@ -5019,6 +5078,13 @@ pub(super) fn draw(
     let at = |x: f32, y: f32| o + Vec2::new(rx(x), ry(y)) * s;
     // The active row's outline: an option at the action choice, or a step during
     // Terror (the step a mode holds open is outlined by the panel itself).
+    let line = planned::list(&view, &ui).and_then(|list| list.line(&option));
+    if let Some(place) = line {
+        let plate = planned::outline(&mut commands, place, s, o);
+        commands
+            .entity(plate)
+            .insert((Tag, layers::Beneath, Part("option-active".into())));
+    }
     let row = if choosing {
         option_row(&view, &ui, &option)
     } else if super::execution::held(&view) == Some(option.as_str()) {

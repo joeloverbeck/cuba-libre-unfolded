@@ -84,6 +84,7 @@ mod piece_flips;
 mod piece_visuals;
 mod pile_tags;
 mod piles;
+mod planned;
 mod popover;
 mod proclamation_composer;
 mod proclamation_reader;
@@ -322,6 +323,8 @@ enum Action {
     Ribbon,
     /// A briefing tab during Terror: "terror" or "terror:kidnap".
     Tab(String),
+    /// Shows the page of a long plan that holds this line ([`planned`]).
+    Page(usize),
     /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
     Sequence(eligibility::ActionRef),
     Unsupported(String),
@@ -578,7 +581,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 (highlights::markers, highlights::animate_registration).chain(),
                 popover::hover_piece,
                 bind_spaces,
-                hover_disclosures,
+                (hover_disclosures, planned::wheel).chain(),
                 // A playing card advance takes Space and Enter before anything else
                 // reads them, but an open edition, which takes every key. The presented
                 // die takes them too, so the action choice and the modal read the
@@ -1237,7 +1240,9 @@ fn admit_session(art_root: &Path, play: &mut Play, ui: &mut Interface) {
         });
     match result {
         Ok(session) => {
-            ui.editions = crate::editions::Editions::from(&session.observe());
+            let view = session.observe();
+            ui.editions = crate::editions::Editions::from(&view);
+            ui.choice.planned = planned::State::opened(&view);
             play.session = Some(session);
         }
         Err(error) => play.error = Some(error),
@@ -1472,6 +1477,7 @@ fn click(
         Action::Decision(owner, rev) | Action::Commit(owner, rev) => {
             decide(&mut play, &mut ui, *owner, *rev, &control.name);
         }
+        Action::Page(_) => choice::activate(&mut ui, &control.action),
         Action::Pin(_) | Action::Ribbon | Action::Tab(_) => {
             choice::activate(&mut ui, &control.action);
             // Whichever opened last wins: the tag opened from the ribbon, or a step's
@@ -2014,6 +2020,7 @@ fn camera_facts(play: &Play, ui: &Interface, roll: &die::Roll) -> TableFacts {
             || ui.editions.open().is_some()
             || ui.composer.is_open()
             || ui.proclamation_reader.is_open(),
+        takes_wheel: ui.choice.planned.takes_wheel,
         scene: Scene::WholeWindow,
         ..default()
     }
@@ -2303,6 +2310,21 @@ fn test_play(save: PathBuf) -> Play {
         #[cfg(feature = "occupancy-review")]
         review_ready: false,
     }
+}
+
+/// Submits each of `actions` for whoever decides.
+#[cfg(test)]
+fn submitted(mut game: crate::Game, actions: &[&str]) -> Game {
+    for action in actions {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        game.submit(view.owner, view.revision, &id)
+            .unwrap_or_else(|e| {
+                let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
+                panic!("{action}: {e}; offered {offered:?}")
+            });
+    }
+    game
 }
 
 #[cfg(test)]
