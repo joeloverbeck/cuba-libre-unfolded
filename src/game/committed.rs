@@ -2,7 +2,9 @@
 //! under DONE while it is open and once it has ended (#813).
 use super::*;
 
-/// One step that a Rally, a March or Directorio's Terror has committed.
+/// One step that a paid Rally, a March or Directorio's Terror has committed, or Directorio's
+/// Subvert or Assassinate in it. 26July's Infiltrate is not among them yet (#791); the panels
+/// list Syndicate's Profit, Muscle and Bribe after its Rally's spaces themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CommittedStep {
     /// What March has paid for all its destinations so far (R 3.3.2).
@@ -49,19 +51,24 @@ impl OperationInProgress {
 
     /// Directorio's committed Subvert or Assassinate.
     fn activity_step(&self) -> Option<CommittedStep> {
-        match (self.activity(), self.steps()) {
-            (Some(Activity::Subvert(subvert::Subvert::Used(done))), _) => {
+        if let Steps::DirectorioTerror(terror) = self.steps() {
+            let done = terror.assassination().cloned();
+            return done.map(CommittedStep::Assassinate);
+        }
+        match self.activity()? {
+            Activity::Subvert(subvert::Subvert::Used(done)) => {
                 Some(CommittedStep::Subvert(done.clone()))
             }
-            (_, Steps::DirectorioTerror(terror)) => terror
-                .assassination()
-                .cloned()
-                .map(CommittedStep::Assassinate),
-            _ => None,
+            // Its space is still to be chosen.
+            Activity::Subvert(_) => None,
+            Activity::Infiltrate(_)
+            | Activity::Transport(_)
+            | Activity::AirStrike(_)
+            | Activity::Reprisal(_) => None,
         }
     }
 
-    /// What it has done so far, in the order it happened. What March has paid for all its
+    /// Its steps so far, in the order it took them. What March has paid for all its
     /// destinations stands before its first group.
     fn committed_steps(&self) -> Vec<CommittedStep> {
         let mut steps = self.own_steps();
@@ -119,7 +126,8 @@ impl CommittedStep {
     }
 }
 
-/// Directorio's Terror in `space`, on one drawn line (the owner's choice for #813, 2026-12-27):
+/// Directorio's Terror in `space`, worded to take one drawn line (the owner's choice for #813,
+/// 2026-12-27; Camagüey Province at Passive Opposition takes two once no marker is left):
 /// what it paid, that it Activated 1 Guerrilla, its marker and the level now, such as "Sierra
 /// Maestra · paid 1 · 1 Activated · marker · Passive Opposition", or in an economic center what
 /// became of Sabotage: "Las Villas–Camagüey EC · paid 0 · 1 Activated · Sabotage marker"
@@ -130,7 +138,7 @@ fn terror_done(terror: &Resolved, space: &Space) -> ResultItem {
     let marker = match terror.marker {
         true if center => "Sabotage marker",
         true => "marker",
-        // A Terror that places no marker leaves the space as it was.
+        // In an economic center, a Terror that places no marker leaves Sabotage as it was.
         false if center && space.sabotage => "already Sabotaged",
         false => "no marker",
     };

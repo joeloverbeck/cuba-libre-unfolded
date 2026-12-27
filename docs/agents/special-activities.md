@@ -71,4 +71,4 @@ When a Special Activity gains another faction or Operation, or an Operation gain
 ## Before review
 
 - **Instruction wording.** Read the wording yourself in phases the explorer prunes. `CODING_STANDARDS.md` holds the rule.
-- **Ended panel.** **Government only.** The panel after a settling Operation lists its Special Activity where it committed among the Operation's steps (#656). A new Special Activity shows its outcome through `OperationInProgress::finished_view` (`src/game/government_activity.rs`) and words its `DONE` entry in `choice::activity_item`. Check: a route for it in `execution::tests::a_settling_government_operation_lists_its_steps_and_special_activity`.
+- **Ended panel.** **Government only** (step 8 covers Directorio's). The panel after a settling Operation lists its Special Activity where it committed among the Operation's steps (#656). A new Special Activity shows its outcome through `OperationInProgress::finished_view` (`src/game/government_activity.rs`) and words its `DONE` entry in `choice::activity_item`. Check: a route for it in `execution::tests::a_settling_government_operation_lists_its_steps_and_special_activity`.

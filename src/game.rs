@@ -1554,7 +1554,8 @@ pub struct Observation {
     pub directorio_terror: Option<Vec<Resolved>>,
     /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
     /// is open or finished: what the panels list under DONE for a March, for Directorio's
-    /// Terror and, while it is open, for a paid Rally (#813). A seat does not get it.
+    /// Terror and for a paid Rally (#813). It is empty for the other Operations, and leaves out
+    /// the Special Activities that [`CommittedStep`] does not name. A seat does not get it.
     #[serde(skip_serializing)]
     pub(crate) committed_steps: Vec<CommittedStep>,
     #[serde(skip_serializing)]

@@ -2297,9 +2297,9 @@ fn profit_sides(view: &Observation) -> String {
     )
 }
 
-/// What a paid Rally has done, in the order paid: each space, then its Cash moves, with
-/// Directorio's Subvert where it came. In Syndicate's Rally what its committed Special
-/// Activity did follows (#556, #558, #559), as Construct lists it.
+/// What a paid Rally, the card's newest Operation, has done, in the order paid: each space,
+/// then its Cash moves, with Directorio's Subvert where it came. In Syndicate's Rally what its
+/// committed Special Activity did follows (#556, #558, #559), as Construct lists it.
 pub(super) fn rally_done(
     view: &Observation,
     rally: &crate::PaidRallyView,
@@ -3067,10 +3067,10 @@ pub(super) fn assault_done_items(view: &Observation) -> Vec<(String, String)> {
         .collect()
 }
 
-/// What the card's newest Operation has done, as DONE items in the order it happened: each step
-/// is an item, and Cash that moved with it follows as its own. The open panel and the ended one
-/// list the same items (#813).
-fn committed_done(view: &Observation) -> Vec<(String, String)> {
+/// What the card's newest Operation has done, as far as [`CommittedStep`] covers it, as DONE
+/// items in the order it happened: each step is an item, and Cash that moved with it follows as
+/// its own. The open panel and the ended one list the same items (#813).
+pub(super) fn committed_done(view: &Observation) -> Vec<(String, String)> {
     let mut items = vec![];
     let mut moves = 0;
     for step in &view.committed_steps {
@@ -3107,13 +3107,12 @@ fn committed_done(view: &Observation) -> Vec<(String, String)> {
     items
 }
 
-/// The finished Operation as the ended panel lists it: what [`committed_done`] gives, or for
-/// Government's (#656) the Operation's `DONE` entries, as its open panel listed them, with
-/// its Transport, Air Strike or Reprisal once, after the last entry that committed before it
-/// (R 4.1).
+/// Government's finished Operation as its ended panel lists it (#656): the Operation's
+/// `DONE` entries, as its open panel listed them, with its Transport, Air Strike or Reprisal
+/// once, after the last entry that committed before it (R 4.1).
 pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
     let Some(finished) = &view.finished_operation else {
-        return committed_done(view);
+        return vec![];
     };
     let mut done = match finished.operation {
         crate::Operation::Train => finished

@@ -894,13 +894,13 @@ pub(super) fn panel(
         return choice::panel(commands, art, view, ui, s, o);
     }
     if view.card_complete() || view.finished {
-        return ended(commands, art, view, ui, s, o);
+        return ended(commands, art, view, ui, growth, s, o);
     }
     match view.action {
         // An open action choice is `decision` above; the arm keeps the match whole.
         ActionChoice::Open => choice::panel(commands, art, view, ui, s, o),
         ActionChoice::Terror => terror(commands, art, view, ui, s, o),
-        ActionChoice::Pass => ended(commands, art, view, ui, s, o),
+        ActionChoice::Pass => ended(commands, art, view, ui, growth, s, o),
     }
 }
 
@@ -1495,7 +1495,11 @@ fn settled_by(
                 "{name} · {} ended",
                 last.kind.operation_label().unwrap_or_default()
             ),
-            choice::finished_operation_done(view),
+            if faction == Faction::Government {
+                choice::finished_operation_done(view)
+            } else {
+                choice::committed_done(view)
+            },
         ),
         (_, None) => (format!("{name} · passed"), vec![]),
     };
@@ -1759,12 +1763,19 @@ fn ended_growth(view: &Observation, ui: &Interface) -> f32 {
 }
 
 /// The ended panel: the header, then the column of D's lists, the seat strip and the
-/// card's advance.
-fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface, s: f32, o: Vec2) {
+/// card's advance, which stand lower by `growth` ([`ended_growth`]).
+fn ended(
+    commands: &mut Commands,
+    art: &Art,
+    view: &Observation,
+    ui: &Interface,
+    growth: f32,
+    s: f32,
+    o: Vec2,
+) {
     let Some(ended) = ending(view) else {
         return;
     };
-    let growth = ended_growth(view, ui);
     header(
         commands,
         art,
@@ -3645,6 +3656,60 @@ mod tests {
         );
     }
 
+    /// #813: after Government's Operation as 1st Eligible, the panel of Directorio's Limited
+    /// March or Terror still lists what Directorio did (R 2.3.4), and nothing of Government's.
+    /// La Habana has Support and Government's 3 Troops, so the 1 Guerrilla that arrives makes
+    /// more than 3 and is Activated (R 3.3.2).
+    #[test]
+    fn a_settling_operation_after_government_s_lists_its_own_steps() {
+        // Government Sweeps La Habana with 3 Troops from Havana and an Air Strike.
+        const SWEEP: [&str; 13] = [
+            "government:sweep",
+            "sweep:dest:add:la-habana",
+            "sweep:move:la-habana",
+            "sweep:origin:havana",
+            "sweep:quantity:troops:add",
+            "sweep:quantity:troops:add",
+            "sweep:quantity:troops:add",
+            "sweep:plan-move",
+            "sweep:commit",
+            "sweep:activate:la-habana:m26=1",
+            "air-strike",
+            "air-strike:strike:la-habana:26july:guerrilla",
+            "sweep:finish",
+        ];
+        for (then, did) in [
+            (
+                &[
+                    "directorio:terror",
+                    "directorio:terror:havana",
+                    "directorio:terror:finish",
+                ][..],
+                &[(
+                    "directorio-terror-done:havana",
+                    "Havana · paid 1 · 1 Activated · marker · Passive Support",
+                )][..],
+            ),
+            (
+                &[
+                    "directorio:march",
+                    "march:origin:havana",
+                    "march:destination:la-habana",
+                    "march:quantity:0:1",
+                    "march:group:1:0",
+                    "march:finish",
+                ],
+                &[
+                    ("march-paid", "Paid 1 Resource total"),
+                    ("march-move:0", "Havana → La Habana · 1 Active"),
+                ],
+            ),
+        ] {
+            let game = submitted(submitted(dealt(5).game().unwrap(), &SWEEP), then);
+            assert_eq!(ended_steps(&game), pairs(did));
+        }
+    }
+
     /// #813: Directorio's Terror says all it did in each space, in the order resolved (R 3.3.4).
     /// Havana goes from Active to Passive Support and Camagüey Province from Passive Opposition
     /// to Neutral.
@@ -3671,19 +3736,18 @@ mod tests {
                 "directorio:terror",
                 "directorio:terror:havana",
                 "directorio:terror:camaguey-province",
-                "directorio:terror:finish",
             ],
         );
-        assert_eq!(
-            ended_steps(&two),
-            pairs(&[
-                HAVANA,
-                (
-                    "directorio-terror-done:camaguey-province",
-                    "Camagüey Province · paid 1 · 1 Activated · marker · Neutral",
-                ),
-            ])
-        );
+        let did = pairs(&[
+            HAVANA,
+            (
+                "directorio-terror-done:camaguey-province",
+                "Camagüey Province · paid 1 · 1 Activated · marker · Neutral",
+            ),
+        ]);
+        assert_eq!(open_steps(&two), did);
+        let two = submitted(two, &["directorio:terror:finish"]);
+        assert_eq!(ended_steps(&two), did);
     }
 
     /// #813: Terror in an economic center costs nothing and places Sabotage unless it has one
