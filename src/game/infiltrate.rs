@@ -4,8 +4,6 @@ use super::*;
 pub(super) const OPEN: &str = "infiltrate";
 pub(super) const CANCEL: &str = "infiltrate:cancel";
 const RULE: &str = "R 4.1, 4.3.1";
-/// Short enough for the space tag's one-line reason row.
-const ONLY_HOLDERS: &str = "Cash blocks it; not built yet";
 
 fn cube_name(cube: Kind) -> &'static str {
     match cube {
@@ -58,7 +56,7 @@ impl Game {
             .count();
         if count == holders {
             // This needs the Cash owner's decision (R 4.5.2) before 26July commandeers (#804).
-            return Err(ONLY_HOLDERS);
+            return Err(cash::CASH_BLOCKS);
         }
         Ok(cube)
     }
@@ -80,7 +78,7 @@ impl Game {
         }
         let cubes = || self.spaces.iter().map(|space| self.infiltrate_cube(space));
         if !cubes().any(|cube| cube.is_ok()) {
-            return cubes().any(|cube| cube == Err(ONLY_HOLDERS)).then(|| {
+            return cubes().any(|cube| cube == Err(cash::CASH_BLOCKS)).then(|| {
                 self.offer(
                     OPEN,
                     "Infiltrate",
@@ -88,6 +86,7 @@ impl Game {
                     "R 4.3.1, 4.5.2",
                     "Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.",
                 )
+                .refused_as(Refusal::NotBuilt)
             });
         }
         let mut choice = self.offer(

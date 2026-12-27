@@ -4,6 +4,8 @@
 use super::{results::pieces, *};
 
 const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
+/// The space tag's one-line reason row where Cash blocks what would act there.
+pub(super) const CASH_BLOCKS: &str = "Cash blocks it; not built yet";
 const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";
 
 impl Game {
@@ -31,7 +33,7 @@ impl Game {
                 continue;
             };
             choice.supported = false;
-            choice.explain(choice.rule, Said::words(reason));
+            choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
             choice.refusal = Some(Refusal::NotBuilt);
             let opens = |(_, transfer): &&(Faction, String)| {
                 let mut after = self.clone();
@@ -44,6 +46,13 @@ impl Game {
                 choice.refusal = Some(Refusal::EarlierStep);
             }
         }
+    }
+
+    /// Whether Cash alone keeps the choices at one space, `here`, from acting there.
+    pub(super) fn cash_blocks(here: &[&Choice]) -> bool {
+        let acts = |choice: &&&Choice| choice.site.as_ref().is_some_and(|site| site.effect);
+        let held = |choice: &&Choice| choice.part(Gist::CashBlocks).is_some();
+        here.iter().any(held) && !here.iter().filter(acts).any(|choice| choice.supported)
     }
 
     /// Why `action`, which must not roll, cannot be carried out with the Cash as it lies.

@@ -2785,7 +2785,9 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if self.selecting_infiltrate() {
+                let reason = if Self::cash_blocks(&here) {
+                    Some(cash::CASH_BLOCKS.into())
+                } else if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
                     Some(self.subvert_reason(space))

@@ -5,8 +5,8 @@
 use super::{card_17_seats::Seats, persistence::reseal, random_play::Match, session::act};
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
-    CashHolder, Choice, Faction, Group, HeldCash, Kind, Start, State, UsAlliance, save::Session,
-    title,
+    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, Start, State, UsAlliance,
+    save::Session, title,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -723,6 +723,12 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         remedies(&assault, "assault:santiago:26july"),
         ["26July transfers its Cash there"]
     );
+    let tag = |played: &Match| {
+        let reasons = &played.now().space_reasons;
+        let santiago = reasons.iter().find(|r| r.space == "santiago");
+        santiago.unwrap().reason.clone()
+    };
+    assert_eq!(tag(&assault), "Cash blocks it; not built yet");
     let handed_over = "cash-transfer:santiago:26july:active:1:to:government:police";
     assault.play(&[handed_over, "assault:santiago:26july", "end-assault"]);
     assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
@@ -932,6 +938,7 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
     let march = played(&start, &["march"]);
     let infiltrate = offered(&march, "infiltrate");
     assert!(!infiltrate.supported);
+    assert_eq!(infiltrate.refusal, Some(Refusal::NotBuilt));
     assert!(
         infiltrate.explanation.contains("holds Cash"),
         "{}",
