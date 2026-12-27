@@ -226,6 +226,16 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 })
                 .collect()
         }
+        // An Infiltrate that would leave no March to pay for (#791).
+        "Go back and request a Resource transfer" => {
+            let (back, open) = ("infiltrate:cancel", "infiltrate");
+            let mut left = game.clone();
+            choose_supported(&mut left, back);
+            performances(&left, "Request a Resource transfer")
+                .into_iter()
+                .map(|funding| [vec![back.into()], funding, vec![open.into()]].concat())
+                .collect()
+        }
         // Directorio's Subvert is chosen inside its Rally or March (#548).
         "Choose Rally or March" => vec![
             vec!["directorio:rally".into()],

@@ -363,7 +363,8 @@ fn a_march_takes_transfers_and_removals_in_either_role() {
 /// R 4.1 lets Infiltrate come "immediately before" the March, so it may place the very
 /// Guerrilla that Marches (R 4.3.1). 26July has no Resources, and its one Guerrilla borders no
 /// economic center, so no other March is free: each choice that leaves none is refused, since
-/// a Special Activity needs its Operation "in at least 1 space" (R 4.1).
+/// a Special Activity needs its Operation "in at least 1 space" (R 4.1). With a Resource given
+/// first, each is open (R 1.5.1).
 #[test]
 fn an_early_infiltrate_may_place_the_guerrilla_that_marches() {
     let troops = (Government, Troops, Ordinary, 1);
@@ -394,6 +395,10 @@ fn an_early_infiltrate_may_place_the_guerrilla_that_marches() {
             assert_eq!(row.remedies, ["Go back and request a Resource transfer"]);
         }
     }
+    let mut funded = played.clone();
+    funded.play(&["infiltrate:cancel", "transfer", "ask:3:1", "authorize:1"]);
+    funded.play(&["infiltrate", "infiltrate:matanzas:remove"]);
+
     played.play(&["infiltrate:las-villas:replace"]);
     let center = "ec-las-villas-camaguey";
     plan(&mut played, "las-villas", center, &[], "1:0");
@@ -404,8 +409,8 @@ fn an_early_infiltrate_may_place_the_guerrilla_that_marches() {
     assert_eq!(box_of(&played, M26), Some("Operation + Special Activity"));
 }
 
-/// R 4.3.1 replaces a cube with an "available" Guerrilla, so with all 15 on the map Infiltrate
-/// only removes one (R 1.4.1).
+/// The Guerrilla that replaces a cube comes from Available Forces (R 1.4.1, 4.3.1), so with all
+/// 15 on the map Infiltrate only removes one.
 #[test]
 fn infiltrate_only_removes_where_no_guerrilla_is_available() {
     let start = board(

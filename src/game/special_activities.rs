@@ -30,7 +30,7 @@ impl SpecialActivityEntry {
 /// "Special Activity instruction parity"), and by the invariant that checks them, whose
 /// rustdoc says what it covers
 /// (`choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states`).
-/// Those of Attack and Terror are not listed: their panels word their own.
+/// Those of Attack and Terror are not listed, so the invariant does not check them.
 /// Adding one: `docs/agents/special-activities.md`.
 pub(crate) const SPECIAL_ACTIVITIES: [SpecialActivityEntry; 8] = [
     SpecialActivityEntry {

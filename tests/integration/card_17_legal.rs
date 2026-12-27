@@ -900,16 +900,20 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     // Activity. The rules set no such condition. It is local policy: for Infiltrate and Subvert
     // "An ordinary Operation needs an executed space", for Government's three "Leaving Limited
     // Construct on card 18", and for Syndicate's three "Profit before Construct on card 20".
+    let by_an_ec = |s: &Space| {
+        let beside_it = |ec: &Space| is_ec(&ec.id) && beside(&ec.id, &s.id);
+        view.spaces.iter().any(beside_it)
+    };
     let first_space = match operation {
         "Rally" => 1,
-        "March" => u32::from(!view.spaces.iter().any(|s| {
-            let leaves = |ec: &Space| is_ec(&ec.id) && beside(&ec.id, &s.id);
-            all(s, turn.actor, Guerrilla) > 0 && view.spaces.iter().any(leaves)
-        })),
+        "March" => {
+            let leaves = |s: &Space| all(s, turn.actor, Guerrilla) > 0 && by_an_ec(s);
+            u32::from(!view.spaces.iter().any(leaves))
+        }
         "Construct" => 5,
         _ => cost,
     };
-    for (name, (panel, legal)) in activities {
+    for (name, (panel, mut legal)) in activities {
         let left = match name {
             // R 4.4.1 adds a Province's Population to the balance.
             "subvert" => {
@@ -922,7 +926,13 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             "profit" => balance + 3 * on_map(view, Syndicate, Casino, Some(Open)),
             _ => balance,
         };
-        let affordable = turn.paid > 0 || left >= first_space;
+        let mut affordable = turn.paid > 0 || left >= first_space;
+        // The Guerrilla that Infiltrate places can March to an economic center for nothing
+        // (R 3.3.2, 4.3.1), so there it may come first without Resources.
+        if name == "infiltrate" && operation == "March" && !affordable {
+            legal.retain(|id| by_an_ec(space(view, id)) && available(view, M26, Guerrilla) > 0);
+            affordable = true;
+        }
         // Open whenever it has a legal space, at any one time around the Operation's (R 4.1).
         let open = turn.activity.is_none()
             && !limited

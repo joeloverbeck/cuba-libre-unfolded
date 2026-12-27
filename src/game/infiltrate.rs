@@ -105,8 +105,9 @@ impl Game {
     }
 
     /// What the open Rally or March still has to pay for its cheapest first space once
-    /// Infiltrate has acted in `space` by `procedure`: 0 where it has executed one, and `None`
-    /// where no Guerrilla could March after it, or none is Available to place.
+    /// Infiltrate has acted in `space` by `procedure`: 0 where it has executed one. Before a
+    /// March's first move it is `None` where no Guerrilla could March after the choice, or none
+    /// is Available for it to place.
     fn first_space_cost_after(&self, space: &Space, procedure: &str) -> Option<u8> {
         if self.operations.rally().is_some() {
             return Some(if self.rally_payment_owed() {

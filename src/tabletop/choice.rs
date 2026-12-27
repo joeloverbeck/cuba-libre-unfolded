@@ -2301,8 +2301,9 @@ fn profit_sides(view: &Observation) -> String {
 }
 
 /// What a paid Rally, the card's newest Operation, has done, in the order paid: each space,
-/// then its Cash moves, with 26July's Infiltrate or Directorio's Subvert where it came. In Syndicate's Rally what its
-/// committed Special Activity did follows (#556, #558, #559), as Construct lists it.
+/// then its Cash moves, with 26July's Infiltrate or Directorio's Subvert where it came. In
+/// Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
+/// Construct lists it.
 pub(super) fn rally_done(
     view: &Observation,
     rally: &crate::PaidRallyView,
