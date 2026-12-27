@@ -39,8 +39,8 @@ pub(super) struct OperationInProgress {
     /// The Special Activity beside its steps, from its opening (R 4.1).
     #[serde(deserialize_with = "Option::deserialize")]
     activity: Option<Activity>,
-    /// How far Government's Operation had gone when its Transport, Air Strike or Reprisal
-    /// committed (#656).
+    /// How far it had gone when its Special Activity committed: Government's Transport, Air
+    /// Strike or Reprisal (#656), or Directorio's Subvert or Assassinate (#813).
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<OperationProgress>,
 }
@@ -249,7 +249,7 @@ impl Activity {
     fn committed(&self) -> Option<SpecialActivity> {
         match self {
             Self::Infiltrate(Infiltrate::Used) => Some(SpecialActivity::Infiltrate),
-            Self::Subvert(Subvert::Used) => Some(SpecialActivity::Subvert),
+            Self::Subvert(Subvert::Used(_)) => Some(SpecialActivity::Subvert),
             Self::Transport(Transport::Used(_)) => Some(SpecialActivity::Transport),
             Self::AirStrike(AirStrike::Used(_)) => Some(SpecialActivity::AirStrike),
             Self::Reprisal(Reprisal::Used(_)) => Some(SpecialActivity::Reprisal),
@@ -373,6 +373,17 @@ impl Operations {
         self.current_mut()
             .expect("an Operation is in progress")
             .activity_after = Some(progress);
+    }
+
+    /// Records that the Special Activity of the Rally, March or Terror in progress has
+    /// committed after the steps so far.
+    pub(super) fn place_activity_after_its_steps(&mut self) {
+        let operation = self.current().expect("an Operation is in progress");
+        let paid = operation.steps_taken();
+        self.set_activity_after(OperationProgress {
+            paid,
+            ..OperationProgress::default()
+        });
     }
 
     pub(super) fn syndicate_activity_mut(&mut self) -> Option<&mut SyndicateActivity> {
@@ -499,7 +510,10 @@ mod tests {
         operations.open(false, Steps::Rally(PaidRally::new(Faction::Directorio)));
         operations.pay(1, &mut resources);
         operations.pay(1, &mut resources);
-        operations.set_activity(Activity::Subvert(Subvert::Used));
+        operations.set_activity(Activity::Subvert(Subvert::Used(subvert::Subverted {
+            space: "camaguey-province".into(),
+            gained: 1,
+        })));
         operations.mark_side_effect();
         let rally = operations.current().unwrap().clone();
         let known = |operation: &OperationInProgress| {

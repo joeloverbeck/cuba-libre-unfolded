@@ -34,6 +34,24 @@ pub(crate) struct Assassination {
 }
 
 impl Assassination {
+    /// Assassinate as a DONE item: "Assassinate in Camagüey Province · removed 1 Government
+    /// Troop" (R 1.4.5, 4.4.3).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn done(&self, space: &Space) -> ResultItem {
+        let Group {
+            faction,
+            kind,
+            state,
+            ..
+        } = self.target;
+        let did = if kind == Kind::Casino {
+            format!("closed 1 {} Casino", faction.name())
+        } else {
+            format!("removed 1 {}", target_label(faction, kind, state))
+        };
+        ResultItem::new(format!("Assassinate in {} · {did}", space.name))
+    }
+
     pub(crate) fn effect(&self) -> String {
         let target = target_label(self.target.faction, self.target.kind, self.target.state);
         if self.target.kind == Kind::Casino {
@@ -401,6 +419,9 @@ impl Game {
             .directorio_terror_mut()
             .expect("Assassinate accompanies Terror")
             .assassinate = next;
+        if self.assassination().is_some() {
+            self.operations.place_activity_after_its_steps();
+        }
         Ok(())
     }
 }

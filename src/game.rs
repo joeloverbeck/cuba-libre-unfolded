@@ -12,6 +12,8 @@ pub(crate) mod cash;
 pub(crate) mod cash_transfer;
 pub use cash_transfer::CashTransfer;
 pub(crate) use cash_transfer::transferred_cash;
+mod committed;
+pub(crate) use committed::CommittedStep;
 mod construct;
 mod counts;
 mod directorio_terror;
@@ -1550,6 +1552,12 @@ pub struct Observation {
     pub finished_operation: Option<FinishedOperationView>,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
     pub directorio_terror: Option<Vec<Resolved>>,
+    /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
+    /// is open or finished: what the panels list under DONE for a March, for Directorio's
+    /// Terror and for a paid Rally (#813). It is empty for the other Operations, and leaves out
+    /// the Special Activities that [`CommittedStep`] does not name. A seat does not get it.
+    #[serde(skip_serializing)]
+    pub(crate) committed_steps: Vec<CommittedStep>,
     #[serde(skip_serializing)]
     pub(crate) directorio_terror_phase: Option<TerrorPhase>,
     #[serde(skip_serializing)]
@@ -2423,6 +2431,7 @@ impl Game {
             kidnap_open: m26_terror.is_some_and(|terror| terror.kidnap_open),
             infiltrate_open: self.selecting_infiltrate(),
             directorio_terror: self.directorio_terror_progress(),
+            committed_steps: self.committed_steps(),
             directorio_terror_phase: self.directorio_terror_phase(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),

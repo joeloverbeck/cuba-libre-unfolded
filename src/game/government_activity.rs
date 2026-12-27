@@ -8,14 +8,15 @@ use air_strike::AirStrike;
 use reprisal::Reprisal;
 use transport::Transport;
 
-/// How far Government's Operation had gone when its Special Activity committed, which R 4.1
+/// How far an Operation had gone when its Special Activity committed, which R 4.1
 /// lets come "at any one time immediately before, during, or immediately after" it (#656).
 /// Each count only grows while the Operation is open, so a step committed before the
 /// Special Activity counts within these.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OperationProgress {
-    /// Train's or Assault's paid spaces, or 1 once Garrison or Sweep has paid for its moves.
+    /// Train's, Assault's or Rally's paid spaces, March's moved groups, the spaces where Terror
+    /// resolved, or 1 once Garrison or Sweep has paid for its moves.
     pub paid: usize,
     /// Garrison's or Sweep's resolved Activations.
     pub activations: usize,

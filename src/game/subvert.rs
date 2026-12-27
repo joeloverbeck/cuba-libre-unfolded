@@ -6,11 +6,21 @@ pub(super) const CANCEL: &str = "subvert:cancel";
 pub(super) const PREFIX: &str = "subvert:";
 const RULE: &str = "R 4.1, 4.4.1";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Subvert {
     Selecting,
-    Used,
+    Used(Subverted),
+}
+
+/// What a committed Subvert did. Its Province is Neutral.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Subverted {
+    pub(super) space: String,
+    /// The Resources Directorio gained, which the cap can hold below the Province's
+    /// Population (R 1.8).
+    pub(super) gained: u8,
 }
 
 /// Whether `action` resolves Subvert in a space (not opening or leaving it).
@@ -24,7 +34,7 @@ impl Game {
     }
 
     pub(super) fn subverted(&self) -> bool {
-        self.operations.subvert() == Some(&Subvert::Used)
+        matches!(self.operations.subvert(), Some(Subvert::Used(_)))
     }
 
     /// Why `space` cannot be Subverted now, read from the board as it stands (R 1.7).
@@ -182,8 +192,13 @@ impl Game {
         let gain = self.subvert_gain(&self.spaces[index]);
         self.resources[Faction::Directorio.index()] += gain;
         self.spaces[index].support = 0;
+        let done = Subverted {
+            space: target.to_owned(),
+            gained: gain,
+        };
         self.operations
-            .set_activity(Activity::Subvert(Subvert::Used));
+            .set_activity(Activity::Subvert(Subvert::Used(done)));
+        self.operations.place_activity_after_its_steps();
         self.operations.mark_side_effect();
         Ok(())
     }

@@ -682,6 +682,13 @@ pub(super) fn hint_top() -> f32 {
     fig::HINT[1] * HEIGHT / fig::FRAME[1]
 }
 
+/// The top of the inert strip's plate at its authored place, in reference px from the
+/// window's top: where the ended panel, whose strip has no hint, keeps its lines above it
+/// (`execution::ended_growth`).
+pub(super) fn strip_top() -> f32 {
+    fig::STRIP[1] * HEIGHT / fig::FRAME[1]
+}
+
 /// The bottom of the inert strip's plate at its authored place, in reference px from the
 /// window's top.
 pub(super) fn strip_bottom() -> f32 {
@@ -690,8 +697,8 @@ pub(super) fn strip_bottom() -> f32 {
 
 /// Draws the strip where the panel's commit stands, with the line above it, for the
 /// agent's faction that decides. `s` and `o` are the panel's reference pixel and offset;
-/// `down` moves it below its authored place, in reference px, when the decision panel
-/// grows ([`super::choice::panel_growth`]).
+/// `down` moves it below its authored place, in reference px, when the panel grows
+/// ([`super::choice::panel_growth`], `execution::ended_growth`).
 pub(super) fn panel_strip(
     commands: &mut Commands,
     art: &Art,
@@ -705,7 +712,7 @@ pub(super) fn panel_strip(
     let place = Place {
         unit,
         // The panel's place, measured from the window's right edge.
-        // Moved down by `down` reference px when the decision panel grows.
+        // Moved down by `down` reference px when the panel grows.
         origin: o + Vec2::new(WIDTH * s - fig::FRAME[0] * unit, down * s),
         z: 0,
     };
