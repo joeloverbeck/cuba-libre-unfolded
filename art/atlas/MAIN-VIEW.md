@@ -77,7 +77,7 @@ The cards lie as the physical game lays them out (R 2.2, 2.3.8): the **played pi
 - **Numbers.** Each pile's disc gives the rules model's count (`observation.piles`): the played pile counts the current card and the draw deck the preview, so at rest the two account for the whole deck: 52 cards in the prepared scenario and 43 in the [shuffled deck](../../docs/playing.md#the-shuffled-deck). A filled pip stands for each Propaganda card played, of four, and the caption says "n of 4 played". The order of the cards under the preview is in neither the observation nor the tray.
 - **Targets.** Each top card is the hover, focus and click target of its card's tag. The rest of each pile is its pile's target (`pile:played`, `pile:deck`): its count disc, its visible side and its caption, down to the caption's foot. Its hover and focus open the [pile tag](PILE-TAGS.md).
 - **At rest.** The tray shows the saved match's cards at rest, except while a card the running app has just played is shown moving ("The card advance" below).
-- **Fixed places.** The discs and captions stand where the layout draws them for card 17. In the prepared scenario's reach (18 to 23 and 29 to 34 cards) a pile's foot moves by a few units. In a shuffled deck it moves by up to 24, as a pile goes from its full 43 cards to none, and the disc and the caption stay where they are on a thin pile too.
+- **Fixed places.** The discs and captions stand where the layout draws them for card 17. In the prepared scenario's reach (18 to 23 and 29 to 34 cards) a pile's foot moves by a few units. In a shuffled deck it moves by up to 31, as a pile goes from its full 43 cards to none, and the disc and the caption stay where they are on a thin pile too.
 
 ## The card advance
 
