@@ -2018,6 +2018,7 @@ fn camera_facts(play: &Play, ui: &Interface, roll: &die::Roll) -> TableFacts {
             || ui.editions.open().is_some()
             || ui.composer.is_open()
             || ui.proclamation_reader.is_open(),
+        takes_wheel: ui.choice.planned.takes_wheel,
         scene: Scene::WholeWindow,
         ..default()
     }

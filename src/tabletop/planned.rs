@@ -158,6 +158,8 @@ pub(super) struct Page {
     line: usize,
     /// How many groups the plan had after the last decision.
     groups: usize,
+    /// The pointer is on the list, so the wheel turns its pages and leaves the map alone.
+    pub(super) takes_wheel: bool,
 }
 
 impl Page {
@@ -410,7 +412,9 @@ pub(super) fn refocus(view: &Observation, ui: &mut Interface) {
     ui.choice.focus = kept.map(|(name, ..)| (*name).to_owned());
 }
 
-/// The mouse wheel over the list turns its page, one page to a notch.
+/// The mouse wheel over the list turns its page, one page to a notch. This runs before the panel
+/// is redrawn, which takes away the line that the pointer is on: the camera, which looks for that
+/// line later in the frame, reads [`Page::takes_wheel`] instead.
 pub(super) fn wheel(
     mut wheel: MessageReader<MouseWheel>,
     mut turned: Local<f32>,
@@ -432,6 +436,9 @@ pub(super) fn wheel(
             name == PREVIOUS || name == NEXT || name.strip_prefix("option:").is_some_and(removes)
         })
     });
+    if ui.choice.planned.takes_wheel != over {
+        ui.choice.planned.takes_wheel = over;
+    }
     if notches == 0. || !over {
         if !over {
             *turned = 0.;
@@ -1100,6 +1107,68 @@ mod tests {
         game = submitted(game, &[&first]);
         ui.choice.decided(&game.observe());
         assert_eq!(shown(&game, &ui), before[1..]);
+    }
+
+    /// Turning a page redraws the panel, which takes the line under the pointer away before the
+    /// camera looks for it. The list claims the wheel first, so the map keeps its distance.
+    #[test]
+    fn the_wheel_turns_the_page_and_leaves_the_map_alone() {
+        use bevy::{ecs::system::RunSystemOnce, picking::backend::HitData};
+
+        let start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
+        let game = submitted(start.game().unwrap(), &["government:garrison"]);
+        let game = planned(game, "garrison", 30);
+        let view = game.observe();
+        let mut ui = Interface::default();
+        turn(&mut ui, PAGE);
+        let first = |ui: &Interface| {
+            let list = list(&view, ui).unwrap();
+            let (_, action) = list.shown()[0].choice.id.split_once(':').unwrap();
+            action.to_owned()
+        };
+        let last_page = first(&ui);
+        let dir = tempfile::tempdir().unwrap();
+        let mut play = super::super::test_play(dir.path().join("task.json"));
+        let session = play.session.as_mut().unwrap();
+        session.prepare_rule_fixture(|prepared| *prepared = game);
+
+        let mut app = App::new();
+        app.add_message::<MouseWheel>()
+            .insert_resource(play)
+            .insert_resource(ui);
+        let line = app.world_mut().spawn(Control {
+            name: format!("option:{last_page}"),
+            choice: false,
+            action: Action::Pin(last_page.clone()),
+        });
+        let (line, camera) = (line.id(), Entity::PLACEHOLDER);
+        let mut hover = HoverMap::default();
+        let hit = HitData::new(camera, 0., None, None);
+        hover.entry(PointerId::Mouse).or_default().insert(line, hit);
+        app.insert_resource(hover);
+        app.world_mut().write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.,
+            y: 1.,
+            window: Entity::PLACEHOLDER,
+            phase: bevy::input::touch::TouchPhase::Moved,
+        });
+        app.world_mut().run_system_once(wheel).unwrap();
+        let ui = app.world().resource::<Interface>();
+        assert_ne!(first(ui), last_page, "the page turned");
+        let play = app.world().resource::<Play>();
+        let facts = super::super::camera_facts(play, ui, &die::Roll::default());
+        assert!(facts.takes_wheel);
+
+        app.insert_resource(HoverMap::default());
+        app.world_mut().run_system_once(wheel).unwrap();
+        let world = app.world();
+        let facts = super::super::camera_facts(
+            world.resource::<Play>(),
+            world.resource::<Interface>(),
+            &die::Roll::default(),
+        );
+        assert!(!facts.takes_wheel, "away from the list the wheel zooms");
     }
 
     /// Beside the transfer rows of three Cash holders the page keeps 5 groups, over part of the

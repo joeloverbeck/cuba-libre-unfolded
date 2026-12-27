@@ -55,7 +55,7 @@ After Terror with Kidnap, #118 uses the same header, option rows, tag and button
 
 Alberto Bayo’s unshaded text reuses the option rows for Directorio’s beneficiary choice and the beneficiary’s Rally procedures. During the Event, consecutive choices use the spacing of rows within a section. The header emblem and briefing plate follow the faction making the decision. The same briefing tag shows the Base spaces or the Rally procedure’s placement arithmetic and cost.
 
-During March, the map instruction sits above the compact option rows. Each row draws the current choice's label, and the opening Event and Operations headings are absent while March is open. A **Remove plan** option wraps the full route and group inside its row, which grows with the label and shifts the rows below. The pinned option's confirmation reads **Remove plan**.
+During March, the map instruction sits above the compact option rows. Each row draws the current choice's label, and the opening Event and Operations headings are absent while March is open. The groups planned stand in a list above the rows ([Planned groups](#planned-groups-d--moves-as-pieces)).
 
 The Sierra Maestra Manifesto uses the same compact rows, pin and commit. During the Event the header shows the card title and the deciding faction’s emblem. The subtitle names the placement faction and identifies the current decision during a removal or Resource transfer. The completed Event uses Directorio’s emblem and the 2nd Eligible heading. Under 26July’s retained Eligibility, each faction’s committed mix and space or decline stands in printed decision order as a rule note from the map line’s place ([Records of an ended action](#result-lists-d--ruled-headings)). The Pass and Operation inspection rows follow the last note.
 
@@ -138,6 +138,17 @@ Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON 
 Finish Assault and Finish Construct first repeat the action's DONE items. The authority's rule notes (`Choice.rule_notes`) are the tag's rules line. DONE in a tag draws as ON COMMIT does, with the tick and a solid rule. A tag's entries come in the order of their kinds: an instruction (Profit mode's SELECTION rows, whose sentences change only the selection), then DONE, then ON COMMIT, then the labelled rule notes (PURPOSE, COST, OPTION, STATUS, NEXT and the like). D's briefing frame draws no labelled entry above its list, and the step tags of `EXECUTION.md` draw theirs after it, so a labelled rule note follows the lists: its label in the tag's small capitals, its words in grey Lato Italic at the value's size and line, broken where the italic line is full (the 0577 review's item 8).
 
 Rule notes, the panel's and every briefing's rules line, are drawn in Lato Italic (`Lato-Italic.ttf`, admitted by #358 from the same `fonts-lato` package as the other Lato faces).
+
+## Planned groups (D · Moves as pieces)
+
+The owner selected **D · Moves as pieces** on 2026-12-27 ([proposal](../proposals/long-plans/README.md), #816) for the groups that a March, a Garrison or a Sweep has planned and not moved. The node `D · Moves as pieces` in `long-plans.figcraft` holds its layout, at this frame's scale, and `src/tabletop/planned.rs` its sizes. The planned groups are no option rows.
+
+- **The list** stands below DONE, or below the map line, and above the rows: the heading "PLANNED · 15 GROUPS", the executing faction's dashed rule, as ON COMMIT's, and one line per group at the result lists' pitch. The groups that enter one space stand together, in the order planned.
+- **A line** has a red × that removes the group, each kind of piece with its count in bold, then the origin and, in bold, the destination. The pieces are the Available Forces ledger's. A Guerrilla shows the face it arrives with, the star for Active (R 3.3.2).
+- **Hover, focus or a pin** puts a plate under the line, and its briefing opens as a row's does. The commit of a pinned line reads **Remove plan**.
+- **Pages:** a page holds up to 15 groups, and fewer where the panel would otherwise reach the seat cards. Its last line then counts them, "1–15 of 30", beside **‹ Previous 15** and **Next 15 ›**. A plan of 16 stays on one page where the panel has the room, since the page line would take as much. Beside the rows of many Cash transfers a page keeps 5 groups while the window has the room, and the panel covers part of the seat cards.
+- **The page shown** follows a new group, and stays where it is when one is removed. The mouse wheel turns it while the pointer is on the list.
+- **While an agent decides,** the lines have no ×, and the pages still turn.
 
 ## Files
 
