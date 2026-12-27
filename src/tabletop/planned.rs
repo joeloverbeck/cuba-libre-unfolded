@@ -9,7 +9,7 @@
 //! The rules authority owns the plan and offers one choice to remove each group. This module
 //! only arranges them; the page shown is presentation state.
 use super::choice::{self, Part, fig, rect, rs, rx, ry, style};
-use super::lettering::{Face, wide};
+use super::lettering::{Face, line_width};
 use super::palette::{DESK, INK, PRIMARY, QUIET};
 use super::results::{self, LineKind};
 use super::*;
@@ -217,7 +217,7 @@ impl PlannedGroup<'_> {
             let counted = *x + piece.width() + count_gap;
             let left = std::mem::replace(
                 x,
-                counted + wide(Face::Bold, at::SIZE, &count.to_string()) + kind_gap,
+                counted + line_width(Face::Bold, at::SIZE, &count.to_string()) + kind_gap,
             );
             Some(((piece, count), [left, counted]))
         })
@@ -228,7 +228,7 @@ impl PlannedGroup<'_> {
         self.placed()
             .last()
             .map_or(0., |((_, count), [_, counted])| {
-                counted + wide(Face::Bold, at::SIZE, &count.to_string())
+                counted + line_width(Face::Bold, at::SIZE, &count.to_string())
             })
     }
 
@@ -359,8 +359,8 @@ impl List<'_> {
         let routes = self.routes();
         let right = |group: &PlannedGroup| {
             routes
-                + wide(Face::Regular, at::SIZE, &group.from())
-                + wide(Face::Bold, at::SIZE, group.destination)
+                + line_width(Face::Regular, at::SIZE, &group.from())
+                + line_width(Face::Bold, at::SIZE, group.destination)
         };
         let wide = self.groups.iter().filter(|g| right(g) > fig::ROW_W);
         wide.map(|g| format!("`{}` ends at {:.1}", g.choice.label, right(g)))
@@ -627,7 +627,7 @@ pub(super) fn draw(
             (Face::Regular, INK),
             format!("{name}-label"),
         );
-        let x = routes + wide(Face::Regular, at::SIZE, &from);
+        let x = routes + line_width(Face::Regular, at::SIZE, &from);
         words(
             commands,
             group.destination,
@@ -651,7 +651,7 @@ pub(super) fn draw(
     );
     let mut right = fig::ROW_W;
     for (name, label, line) in list.controls().into_iter().rev() {
-        let wide = wide(Face::Bold, size, &label);
+        let wide = line_width(Face::Bold, size, &label);
         let x = right - wide;
         let place = [fig::ROW_X + x - past, top, wide + 2. * past, at::LINE];
         area(commands, place, name, Action::Page(line));

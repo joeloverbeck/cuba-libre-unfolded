@@ -211,7 +211,7 @@ pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) ->
 }
 
 /// How wide `words` draw on one line in `face` at `size`, with every faction by its name.
-pub(super) fn wide(face: Face, size: f32, words: &str) -> f32 {
+pub(super) fn line_width(face: Face, size: f32, words: &str) -> f32 {
     measured(face, words, size, Naming::Names, &[false; 4])
 }
 

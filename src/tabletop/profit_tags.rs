@@ -10,14 +10,14 @@
 //!
 //! Each space's tray has one place ([`home`]): at the space's edge by its label, or by an
 //! Economic Center's board. The places are apart enough that no board the rules allow
-//! makes two trays, or a tray and a panel, meet at the opening camera. The shared `LabelAnchor` keeps each by its space as the camera
-//! moves.
+//! makes two trays, or a tray and a panel, meet at the opening camera. The shared
+//! `LabelAnchor` keeps each by its space as the camera moves.
 use super::callouts::at_label;
 use super::palette::{DESK, INK, PAPER, QUIET};
 use super::*;
 use crate::{CloseItem, CloseTag, CloseTarget, Observation, Space, State};
 use highlights::Targeting;
-use lettering::{Face, wide};
+use lettering::{Face, line_width};
 
 /// Sizes of the node `D · Tray of pieces` in `profit-tags.figcraft`, in the pixels of its
 /// 3840 × 2160 frame. Places are from the tray's top left corner.
@@ -144,7 +144,7 @@ fn offset(space: &str, width: f32) -> Vec2 {
 /// ends where they are no wider than it.
 fn words_place(space: &str, width: f32, button: [f32; 2], words: &str) -> [f32; 4] {
     let [left, across] = button;
-    let long = wide(Face::Regular, fig::WORDS, words) + 2. * fig::WORDS_INSET[0];
+    let long = line_width(Face::Regular, fig::WORDS, words) + 2. * fig::WORDS_INSET[0];
     let spare = width - long;
     let x = if spare < 0. {
         spare / 2.
@@ -174,8 +174,8 @@ fn worth_width(count: usize, chosen: usize) -> f32 {
     let [_, size] = fig::WORTH;
     let words = worth(count, chosen);
     match chosen {
-        0 => wide(Face::Regular, size, &words),
-        _ => wide(Face::Bold, size, &words) + 2. * fig::PLATE[2],
+        0 => line_width(Face::Regular, size, &words),
+        _ => line_width(Face::Bold, size, &words) + 2. * fig::PLATE[2],
     }
 }
 
@@ -224,7 +224,7 @@ impl Tray {
         }
         let count = tags.len();
         let worth = worth_width(count, 0).max(worth_width(count, count));
-        let name = wide(Face::Bold, fig::NAME[1], &space.name);
+        let name = line_width(Face::Bold, fig::NAME[1], &space.name);
         tray.width = end.max(fig::SIDE + name + fig::APART + worth) + fig::SIDE;
         tray
     }

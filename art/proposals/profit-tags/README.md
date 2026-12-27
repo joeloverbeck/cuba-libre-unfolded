@@ -89,4 +89,8 @@ D answers what is wrong with A and keeps what is right: one click, everything in
 
 ## Selection
 
-The owner chose **D · Tray of pieces** on 2026-12-27, for #825. [CHOICE.md](../../atlas/CHOICE.md#syndicates-construct-with-profit) describes it as built. Matanzas's tray stands 16 px lower than drawn and Las Villas's 33 px, and a wide one in Camagüey City or Santiago a little further left, so that the widest trays, 568 px, stay apart. The words under the pointer keep #817's form, "Active holder's 2nd Cash +3", without the drawn dot. Economic Centers, which were not drawn, have their trays beside their boards.
+The owner chose **D · Tray of pieces** on 2026-12-27, for #825. [CHOICE.md](../../atlas/CHOICE.md#syndicates-construct-with-profit) describes it as built. Matanzas's tray stands 16 px lower than drawn and Las Villas's 33 px. Camagüey City's stands further right by a tenth of its width (57 px at most) and Santiago's further left by a twentieth (28 px at most). So the widest trays, 568 px, stay apart, and so does Havana's of 638 px with the third Casino that the Sinatra Event allows. The words under the pointer keep #817's form, "Active holder's 2nd Cash +3", without the drawn dot. Economic Centers, which were not drawn, have their trays beside their boards.
+
+[![Santiago with 1 Casino and 1 Cash, before and after](before-and-after.png)](before-and-after.png)
+
+Santiago with 1 Casino and 1 Cash at the opening camera, on `main` at `901f49f2` above and as built below, where the Cash has keyboard focus. Both are crops of the development seat's captures, without card art.
