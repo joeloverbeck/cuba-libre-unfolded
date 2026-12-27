@@ -2298,8 +2298,8 @@ fn profit_sides(view: &Observation) -> String {
 }
 
 /// What a paid Rally has done, in the order paid: each space, then its Cash moves, with
-/// Directorio's Subvert where it came. In Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
-/// Construct lists it.
+/// Directorio's Subvert where it came. In Syndicate's Rally what its committed Special
+/// Activity did follows (#556, #558, #559), as Construct lists it.
 pub(super) fn rally_done(
     view: &Observation,
     rally: &crate::PaidRallyView,
@@ -3107,9 +3107,10 @@ fn committed_done(view: &Observation) -> Vec<(String, String)> {
     items
 }
 
-/// Government's finished card-17 Operation as its ended panel lists it (#656): the
-/// Operation's `DONE` entries, as its open panel listed them, with its Transport, Air
-/// Strike or Reprisal once, after the last entry that committed before it (R 4.1).
+/// The finished Operation as the ended panel lists it: what [`committed_done`] gives, or for
+/// Government's (#656) the Operation's `DONE` entries, as its open panel listed them, with
+/// its Transport, Air Strike or Reprisal once, after the last entry that committed before it
+/// (R 4.1).
 pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
     let Some(finished) = &view.finished_operation else {
         return committed_done(view);

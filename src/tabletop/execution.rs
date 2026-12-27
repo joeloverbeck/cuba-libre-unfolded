@@ -3652,7 +3652,7 @@ mod tests {
     fn directorio_s_terror_says_all_it_did_in_each_space() {
         const HAVANA: (&str, &str) = (
             "directorio-terror-done:havana",
-            "Terror in Havana · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Passive Support",
+            "Havana · paid 1 · 1 Activated · marker · Passive Support",
         );
         let limited = submitted(dealt(40).game().unwrap(), &LIMITED_ON_40);
         let limited = submitted(
@@ -3680,7 +3680,7 @@ mod tests {
                 HAVANA,
                 (
                     "directorio-terror-done:camaguey-province",
-                    "Terror in Camagüey Province · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Neutral",
+                    "Camagüey Province · paid 1 · 1 Activated · marker · Neutral",
                 ),
             ])
         );
@@ -3692,9 +3692,9 @@ mod tests {
     fn terror_in_an_economic_center_speaks_of_sabotage() {
         const EC: &str = "ec-las-villas-camaguey";
         for (sabotaged, on_map, did) in [
-            (false, 0, "Sabotage marker placed"),
+            (false, 0, "Sabotage marker"),
             (true, 0, "already Sabotaged"),
-            (false, crate::MARKER_SUPPLY, "no marker left for Sabotage"),
+            (false, crate::MARKER_SUPPLY, "no marker"),
             (true, crate::MARKER_SUPPLY - 1, "already Sabotaged"),
         ] {
             let mut start = dealt(40);
@@ -3726,7 +3726,7 @@ mod tests {
                 ended_steps(&game),
                 [(
                     format!("directorio-terror-done:{EC}"),
-                    format!("Terror in {name} · paid 0 Resources · 1 Guerrilla Activated · {did}")
+                    format!("{name} · paid 0 · 1 Activated · {did}")
                 )],
                 "Sabotage {sabotaged}, {on_map} markers in Havana"
             );
@@ -3760,7 +3760,7 @@ mod tests {
         );
         const TERROR: (&str, &str) = (
             "directorio-terror-done:camaguey-province",
-            "Terror in Camagüey Province · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Neutral",
+            "Camagüey Province · paid 1 · 1 Activated · marker · Neutral",
         );
         const TROOP: (&str, &str) = (
             "assassinate-done",
@@ -3982,46 +3982,101 @@ mod tests {
         }
     }
 
-    /// #813: the ended panel grows for a long list as the decision panel does (the owner's
-    /// choice of 2026-12-27). Terror in all 13 spaces takes two lines in each, and the advance
-    /// stands 16 reference px below the last; the panel still ends inside the window. Nine
-    /// spaces fit, and that panel keeps its size.
+    /// #813: Directorio's Terror says all it did in a space on one drawn line (the owner's
+    /// choice of 2026-12-27), also with the longest level; with no marker left, one space needs
+    /// a second. So the longest list, Terror in all 13 spaces and then Assassinate with Cash,
+    /// whose transfers the open panel offers too, keeps that panel inside the window whoever
+    /// plays Directorio, and the ended panel keeps its size.
     #[test]
-    fn a_long_terror_grows_the_ended_panel_below_its_last_line() {
-        let terror_in = |count: usize| {
+    fn terror_in_every_space_takes_one_line_in_each_and_fits_the_window() {
+        const NO_MARKER: &str =
+            "Camagüey Province · paid 1 · 1 Activated · no marker ·\nPassive Opposition";
+        for (markers_left, broken) in [(true, &[][..]), (false, &[NO_MARKER])] {
             let mut start = crate::Start::prepared(5);
             start.resources[Faction::Directorio.index()] = 13;
-            let mut spaces: Vec<_> = start.spaces.iter_mut().collect();
-            spaces.sort_by_key(|space| space.terrain == crate::Terrain::EconomicCenter);
             let mut actions = vec!["directorio:terror".to_owned()];
-            for (at, space) in spaces.into_iter().enumerate() {
+            for space in &mut start.spaces {
+                let santiago = space.id == "santiago";
                 space.pieces.retain(|g| g.faction != Faction::Directorio);
-                if at < count {
-                    space.pieces.push(crate::Group {
-                        faction: Faction::Directorio,
-                        kind: crate::Kind::Guerrilla,
-                        state: crate::State::Underground,
-                        count: 1,
-                    });
-                    actions.push(format!("directorio:terror:{}", space.id));
+                space.pieces.push(crate::Group {
+                    faction: Faction::Directorio,
+                    kind: crate::Kind::Guerrilla,
+                    state: crate::State::Underground,
+                    count: 1 + u8::from(santiago),
+                });
+                if space.population > 0 {
+                    space.support = -2;
                 }
+                if santiago {
+                    space.cash = vec![crate::game::CashHolder {
+                        faction: Faction::Government,
+                        kind: crate::Kind::Troops,
+                        state: crate::State::Ordinary,
+                        cash: 2,
+                    }];
+                }
+                if space.id == "havana" && !markers_left {
+                    space.terror = crate::MARKER_SUPPLY;
+                }
+                actions.push(format!("directorio:terror:{}", space.id));
             }
-            actions.push("directorio:terror:finish".into());
+            actions.extend(
+                [
+                    "directorio:assassinate",
+                    "directorio:assassinate:space:santiago",
+                    "directorio:assassinate:target:government:troops:1",
+                    "directorio:assassinate:cash:remove",
+                    "directorio:assassinate:commandeer:directorio:active",
+                ]
+                .map(String::from),
+            );
             let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
             let game = submitted(start.game().unwrap(), &AFTER_EVENT);
-            submitted(game, &actions).observe()
-        };
-        let human = Interface::default();
-        assert_eq!(ended_growth(&terror_in(9), &human), 0.);
+            let game = submitted(game, &actions);
+            let view = game.observe();
+            let [done] = &choice::panel_lines(&view).lists[..] else {
+                panic!("one DONE list");
+            };
+            assert_eq!(done.items.len(), 15);
+            let words = done.items.iter().map(|item| item.words.as_str());
+            let two_lines: Vec<_> = words.filter(|words| words.contains('\n')).collect();
+            assert_eq!(two_lines, broken);
+            let human = Interface::default();
+            let mut agent = Interface::default();
+            agent.seats[Faction::Directorio.index()] = crate::faction_seats::SeatState::Thinking;
+            for ui in [&human, &agent] {
+                let extents = choice::panel_extents(&view, ui);
+                assert!(
+                    extents.bottom <= super::super::results::WINDOW_HEIGHT,
+                    "{extents:?}"
+                );
+            }
+            let ended = submitted(game, &["directorio:terror:finish"]).observe();
+            assert_eq!(ended_growth(&ended, &human), 0.);
+        }
+    }
 
-        let view = terror_in(13);
-        let ended = ending(&view).unwrap();
-        let terrors = read(&ended).0;
-        let terrors = terrors
-            .iter()
-            .filter(|(part, _)| part.starts_with("directorio-terror-done:"));
-        assert_eq!(terrors.count(), 13);
-        let last = ry(ended.column.bottom.unwrap());
+    /// #813: a list too long for the ended panel extends it downward, and the advance stands 16
+    /// reference px below the last line, as the decision panel's commit does (the owner's choice
+    /// of 2026-12-27). No March moves as many groups as this one is given here.
+    #[test]
+    fn a_long_list_grows_the_ended_panel_below_its_last_line() {
+        let game = submitted(dealt(40).game().unwrap(), &LIMITED_ON_40);
+        let march = [
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+            "march:quantity:0:1",
+            "march:group:1:0",
+            "march:finish",
+        ];
+        let mut view = submitted(game, &march).observe();
+        let human = Interface::default();
+        assert_eq!(ended_growth(&view, &human), 0.);
+
+        let moved = view.committed_steps.last().unwrap().clone();
+        view.committed_steps.extend(vec![moved; 24]);
+        let last = ry(ending(&view).unwrap().column.bottom.unwrap());
         let commit = ry(acb::COMMIT[1]);
         assert!(last > commit, "the list must pass the advance: {last}");
         let growth = ended_growth(&view, &human);
@@ -4030,9 +4085,6 @@ mod tests {
             "the advance at {} for a last line ending at {last}",
             commit + growth
         );
-        let [_, top, _, height] = PANEL;
-        let foot = (top + height).max(ry(acb::COMMIT[1] + acb::COMMIT[3])) + growth;
-        assert!(foot <= super::super::results::WINDOW_HEIGHT, "{foot}");
     }
 
     /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever

@@ -107,7 +107,7 @@ impl CommittedStep {
                 space(&group.destination).name,
                 march::faces(group.count)
             )),
-            Self::Terror(terror) => terror.done(space(&terror.space)),
+            Self::Terror(terror) => terror_done(terror, space(&terror.space)),
             Self::Rally(paid) => paid.paid_done(&space(&paid.space).name),
             Self::Subvert(done) => ResultItem::new(format!(
                 "Subvert in {} · gained {} · now Neutral",
@@ -117,4 +117,30 @@ impl CommittedStep {
             Self::Assassinate(done) => done.done(space(&done.space)),
         }
     }
+}
+
+/// Directorio's Terror in `space`, on one drawn line (the owner's choice for #813, 2026-12-27):
+/// what it paid, that it Activated 1 Guerrilla, its marker and the level now, such as "Sierra
+/// Maestra · paid 1 · 1 Activated · marker · Passive Opposition", or in an economic center what
+/// became of Sabotage: "Las Villas–Camagüey EC · paid 0 · 1 Activated · Sabotage marker"
+/// (R 3.3.4). Nothing after a Terror in its Operation moves the level or the Sabotage there.
+#[cfg(feature = "tabletop")]
+fn terror_done(terror: &Resolved, space: &Space) -> ResultItem {
+    let center = space.terrain == Terrain::EconomicCenter;
+    let marker = match terror.marker {
+        true if center => "Sabotage marker",
+        true => "marker",
+        // A Terror that places no marker leaves the space as it was.
+        false if center && space.sabotage => "already Sabotaged",
+        false => "no marker",
+    };
+    let level = if center {
+        String::new()
+    } else {
+        format!(" · {}", support_level(space.support))
+    };
+    let (name, paid) = (&space.name, terror.paid);
+    ResultItem::new(format!(
+        "{name} · paid {paid} · 1 Activated · {marker}{level}"
+    ))
 }
