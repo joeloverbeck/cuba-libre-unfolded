@@ -317,8 +317,9 @@ impl Game {
     }
 
     /// Each Cash owner's transfers, whichever faction decides now: one choice for each
-    /// piece that may receive a holder's Cash, or a refused one where no other Guerrilla
-    /// or cube is in its space.
+    /// position that they can leave, or a refused one for a holder with no other Guerrilla
+    /// or cube in its space, or only pieces like it. A holder whose every transfer repeats
+    /// another's has none.
     pub(super) fn cash_transfer_choices(&self) -> Vec<Choice> {
         if !self.cash_transfers_open() {
             return vec![];

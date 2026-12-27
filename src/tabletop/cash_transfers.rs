@@ -5,9 +5,9 @@
 //! Each piece that holds Cash has one line below the option rows: its space, the piece with
 //! its Cash, and the pieces that could receive it, each a button that pins its transfer as an
 //! option row pins its option. Transfers that leave the same position are offered once (#824), so
-//! a piece whose every transfer repeats another line's has no line. A heading says whose Cash its lines are: that of the faction
-//! that decides, then that of the human's other factions. An agent's Cash is not listed: only
-//! its seat may transfer it.
+//! a piece whose every transfer repeats another line's has no line. A heading says whose Cash its
+//! lines are: that of the faction that decides, then that of the human's other factions. An
+//! agent's Cash is not listed: only its seat may transfer it.
 //!
 //! The rules authority offers the transfers and says what each piece holds
 //! ([`cash_transfer::held`]). This module only arranges them.
@@ -590,8 +590,8 @@ pub(super) fn draw(
 
 /// Says which piece `option` would give the Cash to, on a plate beside its button
 /// ([`Block::words`]), unless it is `pinned`: then the button is inked and the commit names the
-/// piece. Marks the line where `option` is
-/// the refusal of a holder whose Cash nobody can receive. Returns what it drew.
+/// piece. Marks the line where `option` is the refusal of a holder whose Cash nobody can
+/// receive. Returns what it drew.
 #[allow(clippy::too_many_arguments)] // The block, its option and the shared layout.
 pub(super) fn say(
     commands: &mut Commands,
@@ -684,8 +684,8 @@ mod tests {
     type Board<'a> = &'a [Place<'a>];
 
     /// `card` dealt on the standard set-up, with the Guerrillas and cubes of the spaces of
-    /// `board` replaced, and one of each group but Syndicate's Guerrillas in the other spaces, so that the
-    /// game has enough.
+    /// `board` replaced, and one of each group but Syndicate's Guerrillas in the other spaces, so
+    /// that the game has enough.
     fn start(card: u8, board: Board) -> Start {
         let mut start = Start {
             current_card: card,
@@ -756,6 +756,8 @@ mod tests {
     /// Every kind and face, and the kinds of the two holders of a space.
     const BESIDE_CUBES: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, P];
     const BESIDE_BOTH: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, D];
+    const BESIDE_S: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, S];
+    const BESIDE_M: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, M];
     /// The tallest lines there can be, two owners' and one owner's: two holders in each of two
     /// Economic Centers, whose names have no room beside them.
     const TALLEST: [Board; 2] = [
@@ -766,6 +768,19 @@ mod tests {
         &[
             ("ec-pinar-la-habana", &BESIDE_CUBES, &[(T, 1), (P, 1)]),
             ("ec-oriente-sierra", &BESIDE_CUBES, &[(T, 1), (P, 1)]),
+        ],
+    ];
+
+    /// The same with Cash of Syndicate's and of 26July's, which has a heading of its own while
+    /// that faction decides.
+    const TALLEST_OF_OTHERS: [Board; 2] = [
+        &[
+            ("ec-pinar-la-habana", &BESIDE_S, &[(T, 1), (S, 1)]),
+            ("ec-oriente-sierra", &BESIDE_S, &[(T, 1), (S, 1)]),
+        ],
+        &[
+            ("ec-pinar-la-habana", &BESIDE_M, &[(T, 1), (M, 1)]),
+            ("ec-oriente-sierra", &BESIDE_M, &[(T, 1), (M, 1)]),
         ],
     ];
 
@@ -1024,6 +1039,11 @@ mod tests {
         for (most, drawn) in most.iter().zip([227.4, 178.5]) {
             assert!((most - drawn).abs() < 1.5, "{most} for {drawn}");
         }
+        let passes = ["government:pass", "directorio:pass", "syndicate:pass"];
+        for (board, passed) in TALLEST_OF_OTHERS.into_iter().zip([2, 3]) {
+            let height = height(&at(7, board, &passes[..passed]), &seated(&[]));
+            assert!((height - 227.4).abs() < 1.5, "{height} for {board:?}");
+        }
         for share in shares() {
             for givers in [[T, P, T, P], [T, P, D, S], [P, D, P, D], [M, MA, D, S]] {
                 let mut kinds = givers.iter().cycle();
@@ -1051,8 +1071,9 @@ mod tests {
     }
 
     /// The decisions at which the panel lists transfers under its rows, by the steps to each
-    /// on card 7: each faction's action menu, then each Operation with a panel of its own.
-    const DECISIONS: [&[&str]; 14] = [
+    /// on card 7: each faction's action menu, then each Operation as it opens. 26July's Terror
+    /// has a panel of its own, which lists none, and the shuffled games play no Attack yet.
+    const DECISIONS: [&[&str]; 15] = [
         &[],
         &["government:pass"],
         &["government:pass", "directorio:pass"],
@@ -1063,6 +1084,7 @@ mod tests {
         &["government:assault"],
         &["government:pass", "directorio:rally"],
         &["government:pass", "directorio:march"],
+        &["government:pass", "directorio:terror"],
         &["government:pass", "directorio:pass", "syndicate:rally"],
         &["government:pass", "directorio:pass", "syndicate:construct"],
         &[
@@ -1115,8 +1137,8 @@ mod tests {
     }
 
     /// #821: the panel ends above the seat cards with 1 to 4 holders, in the fullest space, and
-    /// with the tallest lines there can be, at each action menu, at each Operation as it opens
-    /// and at the question of Syndicate's Finish. A long DONE list is #822's.
+    /// with the tallest lines there can be, at each of [`DECISIONS`] and at the question of
+    /// Syndicate's Finish. A long DONE list is #822's.
     #[test]
     fn the_panel_ends_above_the_seat_cards_at_each_menu_operation_and_question() {
         let mut boards: Vec<(String, Board)> = (1..=4)
@@ -1124,6 +1146,7 @@ mod tests {
             .collect();
         boards.push(("the fullest space".into(), FULLEST));
         boards.extend(TALLEST.map(|board| ("the tallest lines".into(), board)));
+        boards.extend(TALLEST_OF_OTHERS.map(|board| ("the tallest lines".into(), board)));
         let mut wrong = vec![];
         for (name, board) in boards {
             for steps in DECISIONS {
