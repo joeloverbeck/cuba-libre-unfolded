@@ -721,7 +721,7 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     let remedies = |played: &Match, action: &str| offered(played, action).remedies.clone();
     assert_eq!(
         remedies(&assault, "assault:santiago:26july"),
-        ["Transfer the Cash there to another piece"]
+        ["26July transfers its Cash there"]
     );
     let handed_over = "cash-transfer:santiago:26july:active:1:to:government:police";
     assault.play(&[handed_over, "assault:santiago:26july", "end-assault"]);
@@ -739,7 +739,7 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     // Its only Guerrilla there marches, so the Cash can stay with the Police cube.
     assert_eq!(
         remedies(&march, "march:resolve-plan"),
-        ["Transfer the Cash there to another piece"]
+        ["26July transfers its Cash there"]
     );
     march.play(&["back-to-choice", "pass"]);
 
@@ -806,8 +806,9 @@ fn an_incomplete_deck_makes_no_claim_from_a_whole_one() {
     assert_eq!(deck.words.next_propaganda, "not known");
 }
 
-/// Attack removes up to two pieces (R 3.3.3). Where the only one left holds Cash, which this
-/// build cannot capture yet, 26July can still finish without waiting for the Cash's owner.
+/// Attack has to remove what it can (R 1.4.1, 3.3.3). Where the only piece left holds Cash, which
+/// this build cannot capture yet, 26July may still finish (local policy) and does not depend on
+/// the Cash's owner to go on.
 #[test]
 fn an_attack_finishes_where_only_a_cash_holder_is_left() {
     let mut start = santiago_holding(&[(State::Underground, 5, 0)]);
@@ -826,10 +827,7 @@ fn an_attack_finishes_where_only_a_cash_holder_is_left() {
         "{}",
         police.explanation
     );
-    assert_eq!(
-        police.remedies,
-        ["Transfer the Cash there to another piece"]
-    );
+    assert_eq!(police.remedies, ["Government transfers its Cash there"]);
     attack.play(&["attack:finish"]);
     assert_eq!(attack.now().spaces[SANTIAGO].cash.len(), 1);
     assert_eq!(attack.now().owner, Faction::Directorio);
@@ -902,4 +900,67 @@ fn assassinate_s_question_is_the_only_way_to_move_the_cash_it_asks_about() {
     let choices = &terror.now().choices;
     assert!(choices.iter().all(|choice| choice.action() != beside));
     assert!(choices.iter().any(|choice| choice.supported));
+}
+
+/// Infiltrate takes Police before Troops (R 4.3.1). Where that cube holds Cash, which this build
+/// does not commandeer yet, the space says so, and with no other cube in reach the offer does.
+#[test]
+fn infiltrate_says_when_cash_is_what_blocks_it() {
+    let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
+    start.spaces[SANTIAGO].cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    // Sierra Maestra, beside Santiago, has another cube to take.
+    let sierra = start.spaces.iter().position(|s| s.id == "sierra-maestra");
+    let troops = group(Faction::Government, Kind::Troops, State::Ordinary, 1);
+    start.spaces[sierra.unwrap()].pieces.push(troops);
+    let march = played(&start, &["march", "infiltrate"]);
+    let reasons = &march.now().space_reasons;
+    let santiago = reasons.iter().find(|r| r.space == "santiago").unwrap();
+    assert!(santiago.reason.contains("Cash"), "{}", santiago.reason);
+    assert!(offered(&march, "infiltrate:sierra-maestra:remove").supported);
+
+    for space in &mut start.spaces {
+        if space.id != "santiago" {
+            space.pieces.retain(|p| p.faction != Faction::Government);
+            space.pieces.retain(|p| p.faction != Faction::M26);
+        }
+    }
+    let march = played(&start, &["march"]);
+    let infiltrate = offered(&march, "infiltrate");
+    assert!(!infiltrate.supported);
+    assert!(
+        infiltrate.explanation.contains("holds Cash"),
+        "{}",
+        infiltrate.explanation
+    );
+}
+
+/// Where every Guerrilla left holds Cash that nobody beside it could take, March has no move at
+/// any price, so Infiltrate gives that reason and suggests no Resource transfer.
+#[test]
+fn infiltrate_asks_for_no_resources_where_cash_holds_march_back() {
+    let mut start = santiago_holding(&[(State::Underground, 1, 1)]);
+    start.spaces[SANTIAGO].pieces.remove(0);
+    for space in &mut start.spaces {
+        if space.id != "santiago" {
+            space.pieces.retain(|p| p.faction != Faction::M26);
+        }
+    }
+    let sierra = start.spaces.iter().position(|s| s.id == "sierra-maestra");
+    let police = group(Faction::Government, Kind::Police, State::Ordinary, 1);
+    start.spaces[sierra.unwrap()].pieces.push(police);
+    let mut march = played(&start, &["march"]);
+    let infiltrate = offered(&march, "infiltrate");
+    assert!(!infiltrate.supported);
+    assert!(
+        infiltrate.explanation.contains("holds Cash"),
+        "{}",
+        infiltrate.explanation
+    );
+    assert!(infiltrate.remedies.is_empty());
+    march.play(&["back-to-choice", "pass"]);
 }

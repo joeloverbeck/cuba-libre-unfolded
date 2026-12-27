@@ -5,6 +5,7 @@ use super::*;
 pub(super) const FINISH: &str = "march:finish";
 pub(super) const RESOLVE_PLAN: &str = "march:resolve-plan";
 const RULE: &str = "R 3.3.2";
+const NO_MOVE_WITH_CASH: &str = "March has no move to accompany: each Guerrilla left holds Cash that no other piece there could take, and this build does not March with Cash yet.";
 const FACES: [State; 2] = [State::Underground, State::Active];
 
 // Neighbor pairs from the printed map. A City touches its own Province, and
@@ -452,13 +453,26 @@ impl Game {
                     march.has_moved()
                         || minimum.is_some_and(|minimum| minimum <= balance.saturating_add(gain))
                 };
+                // Only a Guerrilla held back by its Cash stands on the map without a move, and no
+                // Resources give it one (#802).
+                let held_back = minimum.is_none() && !march.has_moved();
+                let unless_held_back = |offer: Option<Choice>| {
+                    offer.map(|mut offer| {
+                        if held_back {
+                            offer.explain("R 3.3.2, 4.5.2", Said::words(NO_MOVE_WITH_CASH));
+                            offer.remedies.clear();
+                            offer.refusal = Some(Refusal::NotBuilt);
+                        }
+                        offer
+                    })
+                };
                 let before = match march.faction {
                     Faction::M26 if !limited => {
-                        choices.extend(self.infiltrate_offer(can_move(0)));
+                        choices.extend(unless_held_back(self.infiltrate_offer(can_move(0))));
                         self.may_use_infiltrate().then_some("Infiltrate")
                     }
                     Faction::Directorio => {
-                        choices.extend(self.subvert_offer(limited, can_move));
+                        choices.extend(unless_held_back(self.subvert_offer(limited, can_move)));
                         (!limited && self.subvert_unused_on_card_17()).then_some("Subvert")
                     }
                     _ => None,

@@ -4,6 +4,8 @@ use super::*;
 pub(super) const OPEN: &str = "infiltrate";
 pub(super) const CANCEL: &str = "infiltrate:cancel";
 const RULE: &str = "R 4.1, 4.3.1";
+/// Short enough for the space tag's one-line reason row.
+const ONLY_HOLDERS: &str = "Cash blocks it; not built yet";
 
 fn cube_name(cube: Kind) -> &'static str {
     match cube {
@@ -55,9 +57,8 @@ impl Game {
             .filter(|holder| holder.faction == Faction::Government && holder.kind == cube)
             .count();
         if count == holders {
-            // No such holder is reachable on the prepared first turn. This case
-            // needs the Cash owner's R 4.5.2 decision before 26July commandeers.
-            return Err("Infiltrate against a Cash holder is outside this played route.");
+            // This needs the Cash owner's decision (R 4.5.2) before 26July commandeers (#804).
+            return Err(ONLY_HOLDERS);
         }
         Ok(cube)
     }
@@ -74,13 +75,20 @@ impl Game {
     }
 
     pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {
-        if !self.may_use_infiltrate()
-            || !self
-                .spaces
-                .iter()
-                .any(|space| self.infiltrate_cube(space).is_ok())
-        {
+        if !self.may_use_infiltrate() {
             return None;
+        }
+        let cubes = || self.spaces.iter().map(|space| self.infiltrate_cube(space));
+        if !cubes().any(|cube| cube.is_ok()) {
+            return cubes().any(|cube| cube == Err(ONLY_HOLDERS)).then(|| {
+                self.offer(
+                    OPEN,
+                    "Infiltrate",
+                    false,
+                    "R 4.3.1, 4.5.2",
+                    "Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.",
+                )
+            });
         }
         let mut choice = self.offer(
             OPEN,

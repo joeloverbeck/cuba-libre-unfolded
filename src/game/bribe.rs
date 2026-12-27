@@ -287,8 +287,8 @@ fn here(space: &Space, piece: &BribedPieces) -> u8 {
         .sum()
 }
 
-/// How many of them Bribe may affect: those holding no Cash. No card-17 route places Cash
-/// before Syndicate's action, so only a fixture has a holder; Contraband is #509's and #560's.
+/// How many of them Bribe may affect: those holding no Cash. Cash is on
+/// the map before Syndicate's action only where a save starts with it; Contraband is #804's.
 fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
     let holders = space
         .cash

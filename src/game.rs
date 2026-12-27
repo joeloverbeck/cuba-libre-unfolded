@@ -5554,16 +5554,7 @@ impl Game {
                 choice.needs_transfer();
             }
             choice
-        } else if self.terror_owes_space()
-            && !self.spaces.iter().any(|space| {
-                let underground = (Faction::M26, Kind::Guerrilla, State::Underground);
-                TERROR_SPACES.contains(&space.id.as_str())
-                    && space
-                        .pieces
-                        .iter()
-                        .any(|group| group.piece() == underground)
-            })
-        {
+        } else if self.terror_owes_space() && !self.terror_has_a_space_beside(None) {
             self.offer(
                 "remove",
                 "Remove own pieces",
@@ -6700,28 +6691,24 @@ impl Game {
     /// Whether removing this group's last piece would leave no Underground 26July
     /// Guerrilla in any Terror space while Terror owes its first space (#563).
     fn holds_last_terror_guerrilla(&self, id: &str, group: &Group) -> bool {
-        let underground_in = |space: &Space| {
-            space
-                .pieces
-                .iter()
-                .filter(|p| {
-                    p.faction == Faction::M26
-                        && p.kind == Kind::Guerrilla
-                        && p.state == State::Underground
-                })
-                .map(|p| p.count)
-                .sum::<u8>()
-        };
         self.terror_owes_space()
             && group.faction == Faction::M26
             && group.kind == Kind::Guerrilla
             && group.state == State::Underground
             && TERROR_SPACES.contains(&id)
-            && self
-                .spaces
-                .iter()
-                .filter(|s| TERROR_SPACES.contains(&s.id.as_str()) && s.id != id)
-                .all(|s| underground_in(s) == 0)
+            && !self.terror_has_a_space_beside(Some(id))
+    }
+    /// Whether an Underground 26July Guerrilla stands in a Terror space other than `beside`.
+    fn terror_has_a_space_beside(&self, beside: Option<&str>) -> bool {
+        let underground = (Faction::M26, Kind::Guerrilla, State::Underground);
+        self.spaces
+            .iter()
+            .filter(|s| TERROR_SPACES.contains(&s.id.as_str()) && Some(s.id.as_str()) != beside)
+            .any(|s| {
+                s.pieces
+                    .iter()
+                    .any(|p| p.piece() == underground && p.count > 0)
+            })
     }
     /// How many of the executing faction's group may be removed now.
     fn removable(&self, space: &Space, group: &Group) -> u8 {

@@ -5,7 +5,6 @@ use super::{results::pieces, *};
 
 const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";
-const TRANSFER_REMEDY: &str = "Transfer the Cash there to another piece";
 
 impl Game {
     /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
@@ -20,10 +19,10 @@ impl Game {
         if self.spaces.iter().all(|space| space.cash.is_empty()) {
             return;
         }
-        let transfers: Vec<String> = choices
+        let transfers: Vec<(Faction, String)> = choices
             .iter()
             .filter(|choice| choice.supported && cash_transfer::is_transfer(choice.action()))
-            .map(|choice| choice.action().to_owned())
+            .map(|choice| (choice.owner, choice.action().to_owned()))
             .collect();
         let untried = [ADVANCE_CARD, "attack:roll", "kidnap:roll"];
         let tried = |choice: &&mut Choice| choice.supported && !untried.contains(&choice.action());
@@ -34,13 +33,14 @@ impl Game {
             choice.supported = false;
             choice.explain(choice.rule, Said::words(reason));
             choice.refusal = Some(Refusal::NotBuilt);
-            let opens = |transfer: &String| {
+            let opens = |(_, transfer): &&(Faction, String)| {
                 let mut after = self.clone();
                 after.apply_decision(transfer, self.revision + 1).is_ok()
                     && after.blocked_by_cash(choice.action()).is_none()
             };
-            if transfers.iter().any(opens) {
-                choice.remedies.push(TRANSFER_REMEDY.to_owned());
+            if let Some((owner, _)) = transfers.iter().find(opens) {
+                let remedy = format!("{} transfers its Cash there", owner.name());
+                choice.remedies.push(remedy);
                 choice.refusal = Some(Refusal::EarlierStep);
             }
         }

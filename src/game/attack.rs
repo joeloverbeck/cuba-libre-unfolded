@@ -320,8 +320,8 @@ impl Game {
                         choices.push(self.offer(target.action, target.label, true, RULE, reason));
                     }
                 }
-                // Attack removes up to two pieces (R 3.3.3). Capturing the Cash of one is not
-                // built yet (#800), so holders alone do not keep the Attack open.
+                // The rules require the removal (R 1.4.1). Capturing Cash is not built yet
+                // (#800), so under local policy holders alone do not keep the Attack open.
                 let owed =
                     remaining > 0 && site.targets().iter().any(|target| target.removable(space));
                 let mut finish = self.offer(
@@ -330,7 +330,7 @@ impl Game {
                     !owed,
                     "R 1.4.1, 3.1, 3.3.3",
                     match remaining {
-                        1.. if !owed => "Every piece left to remove holds Cash, which this build does not capture yet (R 3.3.3, 4.5.2). Attack removes up to two pieces, so it can finish here.".into(),
+                        1.. if !owed => "Every piece left to remove holds Cash, and this build does not capture Cash yet (R 3.3.3, 4.5.2). Under local policy, the Attack may finish without them.".into(),
                         1 if site == AttackSite::CamagueyProvince => {
                             "Remove the 26July Guerrilla in Camagüey Province before finishing Attack.".into()
                         }
