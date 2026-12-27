@@ -3810,8 +3810,9 @@ mod tests {
     }
 
     /// #813: R 4.1 lets a Special Activity come "immediately before, during, or immediately
-    /// after" its Operation, and both panels list Subvert and Assassinate where they came. What
-    /// the open panel lists stands in the ended one as it was.
+    /// after" its Operation, and both panels list Subvert and Assassinate where they came. The
+    /// ended panel repeats what the open one listed, and Finish March adds the groups that it
+    /// moves and what they cost.
     #[test]
     fn directorio_s_special_activity_stands_where_it_was_taken() {
         const SUBVERT: (&str, &str) = (
