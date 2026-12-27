@@ -816,7 +816,8 @@ impl Game {
     /// The faction's voluntary removal in its open Rally, as each menu of the Rally offers it
     /// (R 1.4.1). Before Rally's first payment a removal commits the attempt, so it must leave
     /// the Resource that payment needs (Limited Construct's policy; #563 for every Rally),
-    /// with a Base exchange pending too (#757).
+    /// with a Base exchange pending too (#757). Where the faction has no space to Rally in, it
+    /// waits for Subvert to make one (#818).
     fn paid_rally_removal_choice(&self, rally: &PaidRally) -> Choice {
         let faction = rally.faction;
         let name = faction.name();
@@ -836,6 +837,7 @@ impl Game {
             return if !self.operations.limited() && self.subvert_gives_rally_a_space(faction) {
                 removal.after_step("Subvert a Province first")
             } else {
+                // Cards 19, 21 and 22 open Rally without asking for a space, and take no Subvert.
                 removal
             };
         }

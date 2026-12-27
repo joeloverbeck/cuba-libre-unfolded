@@ -877,11 +877,6 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
     let unavailable = |name: &str| ("UNAVAILABLE", format!("{name} is unavailable"));
     let of_limited = row.explanation.contains("A Limited Operation takes no");
     Some(match row.action() {
-        "rally" | "rally:infiltrate" | "directorio:rally" | "directorio:limited-operation"
-            if row.explanation.contains("no space to Rally in") =>
-        {
-            ("UNAVAILABLE", "No space to Rally in".into())
-        }
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct" => {
             ("PAY FIRST", "Pay for one space first".into())
         }

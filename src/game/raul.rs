@@ -169,6 +169,24 @@ mod tests {
         preview.notes.iter().map(|n| n.text.clone()).collect()
     }
 
+    /// Raúl still opens a Rally where every City and Province has Support (R 3.3.1). A removal
+    /// there would commit it with no space to pay for, so it is refused and Back stays (#818).
+    #[test]
+    fn a_rally_without_a_space_keeps_its_way_back() {
+        let mut game = at_raul();
+        for space in &mut game.spaces {
+            if space.terrain != crate::Terrain::EconomicCenter {
+                space.support = 1;
+            }
+        }
+        game.apply("rally").unwrap();
+        let view = game.observe();
+        let offered = |action| view.choices.iter().find(|c| c.action() == action).unwrap();
+        assert_eq!(offered("remove").refusal, Some(Refusal::NoSpace));
+        assert_eq!(offered("remove").remedies, [""; 0]);
+        assert!(offered("back-to-choice").supported);
+    }
+
     /// #510, defect 1: a Finish on Raúl that opens no Launder states paid Rally's own
     /// notes, never card 17's Terror removal note. Before a paid space Finish is
     /// refused (R 2.3.4, 3.1, 4.1; #563); after one it has no note.

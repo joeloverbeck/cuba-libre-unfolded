@@ -49,11 +49,17 @@ fn pass_until(played: &mut Match, faction: Faction) {
     }
 }
 
-/// Rally's row refuses for want of a space, with `rule`, and names no step that would open it.
-fn refused_for_want_of_a_space(played: &Match, row: &str, rule: &str) {
+const ALL_SUPPORT: &str =
+    "Every City and Province has Support, so 26July has no space to Rally in.";
+const ALL_ACTIVE: &str = "Every City and Province is at Active Support or Active Opposition, so Directorio has no space to Rally in.";
+
+/// `row` is refused for want of a space, says so with `rule` and `reason`, the words that a
+/// seat reads, and names no step that would open it.
+fn refused_for_want_of_a_space(played: &Match, row: &str, rule: &str, reason: &str) {
     let row = offered(played, row);
     assert_eq!(row.refusal, Some(Refusal::NoSpace), "{}", row.label);
-    assert!(!row.supported && row.rule.contains(rule), "{}", row.rule);
+    assert!(!row.supported);
+    assert_eq!(row.explanation, format!("{rule}. {reason}"));
     assert_eq!(row.remedies, [""; 0], "{}", row.label);
 }
 
@@ -66,27 +72,34 @@ fn m26_cannot_open_a_rally_where_every_city_and_province_has_support() {
     let first = all_at(board(&[14, 1], &[]), 1);
     let second = all_at(board(&[1, 2], &[]), 1);
     let played = playing(first.clone());
-    refused_for_want_of_a_space(&played, "rally", "3.3.1");
-    refused_for_want_of_a_space(&played, "rally:infiltrate", "4.1");
+    refused_for_want_of_a_space(&played, "rally", "R 3.3.1", ALL_SUPPORT);
+    refused_for_want_of_a_space(
+        &played,
+        "rally:infiltrate",
+        "R 4.1, 4.3.1",
+        "Infiltrate goes with a Rally, and 26July has no space to Rally in.",
+    );
     assert!(open(&played, "pass"));
     let mut limited = playing(second.clone());
     limited.play(&SWEEP);
-    refused_for_want_of_a_space(&limited, "rally", "3.3.1");
+    refused_for_want_of_a_space(&limited, "rally", "R 2.3.4–5, 3.3.1", ALL_SUPPORT);
     assert!(open(&limited, "pass"));
 
-    // One space without Support, whichever it is, is enough.
-    for id in CITIES_AND_PROVINCES {
+    // One space at Neutral or Opposition, whichever it is, is enough.
+    let levels = [0, -1, -2];
+    for (id, level) in (CITIES_AND_PROVINCES.iter()).flat_map(|id| levels.map(|level| (*id, level)))
+    {
         for (start, before, recorded) in [
             (&first, &[][..], "Operation Only"),
             (&second, &SWEEP, "Limited Operation"),
         ] {
             let mut start = start.clone();
-            space(&mut start, id).support = 0;
+            space(&mut start, id).support = level;
             let mut played = playing(start);
             played.play(before);
             played.play(&["rally", &format!("paid-rally:{id}:place:1")]);
             played.play(&["paid-rally:finish"]);
-            assert_eq!(box_of(&played, M26), Some(recorded), "{id}");
+            assert_eq!(box_of(&played, M26), Some(recorded), "{id} at {level}");
         }
     }
 }
@@ -106,9 +119,14 @@ fn directorio_cannot_open_a_rally_where_every_city_and_province_is_active() {
         "march:finish",
         "government:pass",
     ];
-    for (cards, before, row) in [
-        ([26, 1], &[][..], "directorio:rally"),
-        ([14, 1], &march, "directorio:limited-operation"),
+    for (cards, before, row, rule) in [
+        ([26, 1], &[][..], "directorio:rally", "R 3.3.1"),
+        (
+            [14, 1],
+            &march,
+            "directorio:limited-operation",
+            "R 2.3.4–5, 3.3.1",
+        ),
     ] {
         let mut start = all_at(board(&cards, &uncontrolled), 2);
         for id in ["matanzas", "oriente", "sierra-maestra"] {
@@ -116,7 +134,7 @@ fn directorio_cannot_open_a_rally_where_every_city_and_province_is_active() {
         }
         let mut played = playing(start.clone());
         played.play(before);
-        refused_for_want_of_a_space(&played, row, "3.3.1");
+        refused_for_want_of_a_space(&played, row, rule, ALL_ACTIVE);
         assert!(open(&played, "directorio:pass"));
 
         // One space at Neutral, Passive Support or Passive Opposition is enough.
@@ -167,7 +185,12 @@ fn subvert_makes_directorio_a_space_to_rally_in() {
     // As 2nd Eligible after Government's Sweep on Rolando Masferrer, in a Limited Operation.
     let mut limited = playing(all_at(board(&[5, 1], &held), 2));
     limited.play(&SWEEP);
-    refused_for_want_of_a_space(&limited, "directorio:limited-operation", "3.3.1");
+    refused_for_want_of_a_space(
+        &limited,
+        "directorio:limited-operation",
+        "R 2.3.4–5, 3.3.1",
+        ALL_ACTIVE,
+    );
 }
 
 /// An Infiltrate may place 26July's last Available Guerrilla and leave its Rally none to place.

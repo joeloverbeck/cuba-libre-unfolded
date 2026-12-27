@@ -27,7 +27,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 | `OtherOperation`: it goes with another Operation, and going back is still possible | UNAVAILABLE | the first remedy, "Go back and choose Garrison, Sweep or Assault" |
 | `Rules`: the rules refuse it here | UNAVAILABLE | "… is unavailable", from the label before its " · ", or the words below |
 | `NoGuerrilla`: a March of a faction with no Guerrilla on the map, or 26July's Infiltrate with it | UNAVAILABLE | "No Guerrilla on the map" |
-| `NoSpace`: a Rally of a faction that may not Rally in any City or Province, or 26July's Infiltrate with it (#818) | UNAVAILABLE | "No space to Rally in" |
+| `NoSpace`: a Rally of a faction that may not Rally in any City or Province, or 26July's Infiltrate with it; on cards 19, 21 and 22 a voluntary removal in that Rally (#818) | UNAVAILABLE | "No space to Rally in" |
 | `Chosen`: the side that Profit is on | CHOSEN | "Profit is on this side" |
 
 - **`EarlierStep`, more exactly:**

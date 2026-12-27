@@ -230,7 +230,7 @@ impl Game {
     }
 
     /// The row that opens `faction`'s Rally, which does what `does` says. It is refused while
-    /// the rules leave the faction no space to Rally in (R 3.3.1).
+    /// the rules leave the faction no space to Rally in (R 3.3.1), which they never do Syndicate.
     fn rally_offer(&self, id: &str, faction: Faction, limited: bool, does: Said) -> Choice {
         let refusal = self.rally_opening_refusal(faction, limited);
         let (label, rule) = if limited {
@@ -289,11 +289,10 @@ impl Game {
     /// Syndicate's Rally as 1st Eligible or after the Event (R 2.3.4, 3.3.1). Profit, Muscle
     /// and Bribe are offered inside it (R 4.1, 4.5.1, 4.5.3, 4.5.4).
     fn syndicate_rally_choice(&self, offered: Offered) -> Choice {
-        self.offer(
+        self.rally_offer(
             paid_rally::SYNDICATE_START,
-            "Rally · Operation",
-            true,
-            "R 3.3.1",
+            Faction::Syndicate,
+            false,
             Said::colon("pay 1 Resource in each selected City or Province, at any Support level, to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4).")
                 .then(format!("{}. While Syndicate executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).", Self::box_words(offered))),
         )
