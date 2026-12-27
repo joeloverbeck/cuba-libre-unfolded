@@ -4240,8 +4240,9 @@ mod tests {
 
     /// #791: the longest lists of 26July's March: 14 Guerrillas in as many groups (R 3.3.2),
     /// then an Infiltrate that places the last one (R 4.3.1), which leaves in a 15th group.
-    /// The open panel keeps its list and its rows inside the window whoever plays 26July, and
-    /// the ended one keeps its size.
+    /// With the moves committed, the open panel keeps its list and its rows inside the window
+    /// whoever plays 26July, and the ended one keeps its size. The rows of as many groups still
+    /// planned do not fit (#816).
     #[test]
     fn m26_s_longest_march_lists_every_step_inside_the_window() {
         let mut start = dealt(7);

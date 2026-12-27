@@ -397,7 +397,13 @@ fn an_early_infiltrate_may_place_the_guerrilla_that_marches() {
     }
     let mut funded = played.clone();
     funded.play(&["infiltrate:cancel", "transfer", "ask:3:1", "authorize:1"]);
-    funded.play(&["infiltrate", "infiltrate:matanzas:remove"]);
+    funded.play(&["infiltrate"]);
+    for space in ["las-villas", "matanzas"] {
+        for procedure in ["remove", "replace"] {
+            let choice = format!("infiltrate:{space}:{procedure}");
+            assert!(offered(&funded, &choice).supported, "{choice}");
+        }
+    }
 
     played.play(&["infiltrate:las-villas:replace"]);
     let center = "ec-las-villas-camaguey";
