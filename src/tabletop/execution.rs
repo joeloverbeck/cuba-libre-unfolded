@@ -1600,9 +1600,8 @@ fn event_effects(view: &Observation) -> (Named, Named) {
 /// The ended panel: what the action committed under DONE, in the rules authority's
 /// words (spec #353, #365), in the order it happened: each paid space or step, the
 /// Resources the recording moved, the box recorded, then Eligibility for the next card
-/// and any Event restriction. Status lines ("N left"), rule sentences and what the
-/// next faction may do (shown, not executed) follow as rule notes. `None` until the
-/// action is recorded.
+/// and any Event restriction. Status lines ("N left") and rule sentences follow as rule
+/// notes. `None` while a faction still has a decision on the card.
 pub(super) fn ending(view: &Observation) -> Option<Ended> {
     let e = &view.eligibility;
     let card = view.preview_card;

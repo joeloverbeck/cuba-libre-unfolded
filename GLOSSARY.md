@@ -96,6 +96,10 @@ _Avoid_: Plain Operation
 The Sequence of Play box, and the record in it, for a 1st Eligible faction's Operation with a Special Activity, the rules' "Op & Special Activity" (R 2.3.4). It also allows the 2nd Eligible faction the Event. A 2nd Eligible Operation that follows the 1st Eligible faction's Event has its own box, Operation after the Event.
 _Avoid_: Operation and Special Activity box, Operation with Special Activity (as the box's name)
 
+**Limited Operation or Event**:
+The Sequence of Play box, and the record in it, for whatever a 2nd Eligible faction executes after the 1st Eligible faction's Operation with a Special Activity: a Limited Operation, or the Event (R 2.3.4). It is the printed board's "2nd Faction LimOp or Event" box. A Limited Operation after an Operation without a Special Activity goes in the Limited Operation box.
+_Avoid_: Limited Operation, Event (as this box's name)
+
 **Operation after the Event**:
 The Sequence of Play box, and the record in it, for a 2nd Eligible faction's Operation that follows the 1st Eligible faction's Event, with or without a Special Activity. It is the printed board's "2nd Faction Op, May add Special Activity" box.
 _Avoid_: Operation + Special Activity, Operation Only (for this case)

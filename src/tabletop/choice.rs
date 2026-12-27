@@ -2516,7 +2516,7 @@ fn twelve_second_subtitle(view: &Observation) -> String {
         let operation = if view.profit.is_some() {
             "Operation with a Special Activity"
         } else {
-            // Recorded in the Operation + Special Activity box either way (local policy).
+            // Recorded in the box Operation after the Event either way (R 2.3.4).
             "Operation without a Special Activity"
         };
         return format!(

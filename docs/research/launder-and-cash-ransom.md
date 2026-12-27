@@ -32,7 +32,7 @@ R 4.3.3 introduces Kidnap as taking "Cash (4.5.2) from the Syndicate", but its p
 
 R 3.2.2 Activates "in each EC", then allows the free Assault. On Sweep, whose Activation has the same form, Ariander says that a Special Activity "may interrupt the accompanying Operation at any point", so that Troops can Activate Guerrillas in one space, be Transported to another selected space and Activate there too (21 Aug 2016, [thread 1624751](https://boardgamegeek.com/thread/1624751); again on 22 Jun 2019, [thread 1849404](https://boardgamegeek.com/thread/1849404)).
 
-**This project's reading** applies that to Garrison, which neither thread names: a Special Activity opens Activation again in each economic center that has not yet been resolved, until the free Assault is taken. An economic center is resolved once only. The app does this while Activation is under way, but not after its last economic center, where the next step opens by itself and the player had no chance to act first. The ticket that plays the Government's Operations in any role changes that.
+**This project's reading** applies that to Garrison, which neither thread names: a Special Activity opens Activation again in each economic center that has not yet been resolved, until the free Assault is taken. An economic center is resolved once only. The app does this since [#790](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/790).
 
 ## Cash on a piece that another faction removes
 

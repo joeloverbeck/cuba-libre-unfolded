@@ -223,8 +223,7 @@ pub(super) struct ActionRow {
     /// Optional second line (e.g. `"Unshaded Event"`, `"Shaded Event"`, `"Event"`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sublabel: Option<String>,
-    /// Full Sequence of Play category (`"Pass"`, `"Operation Only"`,
-    /// `"Operation + Special Activity"`, `"Limited Operation"`, `"Event"`).
+    /// Full Sequence of Play category, the box's name (`SequenceBox::name`).
     pub category: &'static str,
     /// Controlling Living Rules citation.
     pub rule: &'static str,
@@ -507,16 +506,6 @@ fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -
             let carry = carry_forward(later_pass);
             format!(
                 "Executing Rally without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
-            )
-        }
-        (20, kind @ CardActionKind::OperationWithSpecialActivity { .. }) => {
-            let activity = match kind.special_activity() {
-                Some(activity) => format!("with {}", activity.name()),
-                None => "without a Special Activity".into(),
-            };
-            format!(
-                "Syndicate executed Construct {activity} as 2nd Eligible after 26July's Event, recorded in Operation + Special Activity (local policy). Card {card} settled and Eligibility adjusted for card {} (R 2.3.7).",
-                card + 1
             )
         }
         (_, kind) => {

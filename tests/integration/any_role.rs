@@ -475,6 +475,7 @@ fn only_the_executing_faction_opens_a_transfer_on_any_card() {
     }
     assert_eq!(openers, [true; 4], "each faction opened one somewhere");
 }
+
 /// Cash moves with its piece (R 4.5.2), which this build's March does not play yet. So a March
 /// of both Directorio Guerrillas in Havana is refused, with that reason, on a card where
 /// Syndicate's Profit gave one of them Cash a moment before. Once Directorio hands the Cash to
@@ -512,4 +513,70 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card(
     let there = (Faction::Directorio, Kind::Guerrilla, State::Underground);
     assert_eq!(count(&played, "havana", there), 0);
     assert_eq!(count(&played, "la-habana", there), 2);
+}
+
+/// R 4.5.2: "The owner may transfer the Cash to another Guerrilla or cube in the same space at
+/// any time". So at every decision of a card, whichever faction takes it, each owner is offered
+/// each other group of cubes or Guerrillas beside its holder, and nobody else's Cash.
+#[test]
+fn an_owner_may_hand_over_its_cash_at_every_decision_on_any_card() {
+    let group = |faction: Faction, kind: Kind, state: State| {
+        let group = match (kind, state) {
+            (Kind::Troops, _) => "troops",
+            (Kind::Police, _) => "police",
+            (Kind::Guerrilla, State::Underground) => "underground",
+            (Kind::Guerrilla, State::Active) => "active",
+            _ => return None,
+        };
+        Some(format!("{}:{group}", faction.slug()))
+    };
+    let mut cards = BTreeSet::new();
+    for game in explore::shuffled() {
+        let view = game.observe();
+        if view.spaces.iter().all(|space| space.cash.is_empty()) {
+            continue;
+        }
+        let mut expected = BTreeSet::new();
+        let mut choices = view.choices.iter().filter(|c| c.supported);
+        let open = choices.any(|c| c.action() != "advance-card");
+        for space in view.spaces.iter().filter(|_| open) {
+            let to = |holder: &str| -> Vec<String> {
+                let groups = space.pieces.iter();
+                let groups = groups.filter_map(|p| group(p.faction, p.kind, p.state));
+                groups.filter(|to| to != holder).collect()
+            };
+            for held in &space.cash {
+                if view.cash_ask.is_some_and(|asked| asked != held.faction) {
+                    continue;
+                }
+                let from = group(held.faction, held.kind, held.state).unwrap();
+                for to in to(&from) {
+                    expected.insert((held.faction.name(), space.id.clone(), from.clone(), to));
+                }
+            }
+        }
+        let offered: BTreeSet<_> = (view.choices.iter())
+            .filter(|c| c.supported)
+            .filter_map(|c| {
+                let (from, to) = c
+                    .action()
+                    .strip_prefix("cash-transfer:")?
+                    .split_once(":to:")?;
+                let mut parts = from.split(':');
+                let mut next = || parts.next().unwrap();
+                let (space, faction, piece) = (next(), next(), next());
+                let from = format!("{faction}:{piece}");
+                Some((c.owner.name(), space.to_owned(), from, to.to_owned()))
+            })
+            .collect();
+        assert_eq!(
+            offered, expected,
+            "card {}: {}",
+            view.current_card, view.operation
+        );
+        if !offered.is_empty() {
+            cards.insert(view.current_card);
+        }
+    }
+    assert!(cards.len() > 10, "{cards:?}");
 }
