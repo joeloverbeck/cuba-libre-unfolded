@@ -1,0 +1,1169 @@
+//! The Cash that the factions the human plays may transfer (R 4.5.2, #560), as the decision
+//! panel lists it (#821): the selected design **D · Pieces to click, by owner**
+//! (`art/proposals/cash-transfers`, CHOICE.md).
+//!
+//! Each piece that holds Cash has one line below the option rows: its space, the piece with
+//! its Cash, and the pieces that could receive it, each a button that pins its transfer as an
+//! option row pins its option. Transfers that leave the same position are offered once (#824), so
+//! a piece whose every transfer repeats another line's has no line. A heading says whose Cash its
+//! lines are: that of the faction that decides, then that of the human's other factions. An
+//! agent's Cash is not listed: only its seat may transfer it.
+//!
+//! The rules authority offers the transfers and says what each piece holds
+//! ([`cash_transfer::held`]). This module only arranges them.
+use super::choice::{self, Part, fig, rect, rs};
+use super::lettering::{Face, line_width};
+use super::palette::{INK, PAPER, QUIET, RULE};
+use super::planned::{self, Piece};
+use super::*;
+use crate::game::cash_transfer::{self, Held};
+use crate::{CashPlacement, Choice, Observation};
+
+/// Sizes and places in the panel's frame units, from the node `D · Pieces to click, by owner`
+/// in `art/proposals/cash-transfers/cash-transfers.figcraft`. Places across are from the rows'
+/// left, and places down from the top of their line.
+mod at {
+    /// From the last option row to the first heading, from a heading to its first line, and
+    /// from one owner's last line to the next heading.
+    pub const BELOW_ROWS: f32 = 24.;
+    pub const HEADING: f32 = 40.;
+    pub const APART: f32 = 18.;
+    /// A receiver's button is as high as its line, and the space between two lines.
+    pub const LINE: f32 = 80.;
+    pub const LINES_GAP: f32 = 6.;
+    /// A space's name beside its lines: its top, its type size and the space after it.
+    pub const NAME: [f32; 3] = [17., 36.45, 24.];
+    /// The same above its lines: its top, and the height it adds.
+    pub const NAME_ABOVE: [f32; 2] = [-4., 40.];
+    /// A piece's top and height, and the widths of a cube and a Guerrilla.
+    pub const PIECE: [f32; 2] = [9., 62.];
+    pub const CUBE: f32 = 58.9;
+    pub const CYLINDER: f32 = 39.3;
+    /// The Cash of the piece that gives: its top, its size, its distance from the piece and
+    /// from the next Cash.
+    pub const CASH: [f32; 4] = [13., 54., 6., 4.];
+    /// "1 of 2": its distance from the Cash, its top and its type size.
+    pub const LIKE: [f32; 3] = [10., 22., 30.];
+    /// The arrow, from the widest giver's right: its left, its top, its type size and the left
+    /// of the first receiver.
+    pub const ARROW: [f32; 4] = [10., 14., 40.5, 58.];
+    /// Why nobody can receive the Cash, in the arrow's place: its left, top and type size.
+    pub const REASON: [f32; 3] = [14., 19., 35.1];
+    /// Between two receivers of one faction, and of two.
+    pub const RECEIVERS_GAP: [f32; 2] = [5., 14.];
+    /// A receiver's button: from its side to what it holds, its rule and its corners.
+    pub const BUTTON: [f32; 3] = [9., 2.7, 4.];
+    /// The Cash that a receiver has already stands behind it: its top, how far the first one
+    /// shows past the piece, and each other one past the one before.
+    pub const HELD: [f32; 3] = [20., 28., 15.];
+    /// The words of the receiver under the pointer: how far their plate reaches left of the
+    /// button and stands from it, its height, and the words' left, top and type size in it.
+    pub const WORDS: [f32; 6] = [10., 12., 58., 19., 8., 33.6];
+    /// How far the outline of a line that nobody can receive from reaches left of its giver.
+    pub const OUTLINE: f32 = 17.;
+}
+
+const NOBODY: &str = "no other Guerrilla or cube is there";
+const ONLY_ALIKE: &str = "only pieces like it are there";
+
+fn width(piece: Piece) -> f32 {
+    piece.either(at::CUBE, at::CYLINDER)
+}
+
+/// A piece that may receive the Cash of its line, as a button.
+#[derive(Debug)]
+pub(super) struct Receiver<'a> {
+    pub choice: &'a Choice,
+    pub piece: Piece,
+    faction: Faction,
+    /// The Cash it holds already.
+    pub holds: u8,
+    /// It in words: "Directorio Guerrilla · Underground".
+    words: String,
+}
+
+impl Receiver<'_> {
+    fn width(&self) -> f32 {
+        let [_, first, next] = at::HELD;
+        let held = match self.holds {
+            0 => 0.,
+            cash => first + f32::from(cash - 1) * next,
+        };
+        width(self.piece) + held + 2. * at::BUTTON[0]
+    }
+}
+
+/// What a line says after its giver.
+#[derive(Debug)]
+pub(super) enum To<'a> {
+    Receivers(Vec<Receiver<'a>>),
+    /// The refused choice, and why nobody there can receive the Cash.
+    Nobody(&'a Choice, &'static str),
+}
+
+/// A piece that holds Cash.
+#[derive(Debug)]
+pub(super) struct Line<'a> {
+    owner: Faction,
+    /// The holder as the choices name it: the start of each transfer's action.
+    holder: String,
+    pub space: &'a str,
+    pub giver: Piece,
+    pub cash: u8,
+    /// How many pieces like it there hold as much. They share its line.
+    pub like: usize,
+    pub to: To<'a>,
+}
+
+impl Line<'_> {
+    /// "1 of 2", where the line stands for several pieces.
+    fn like(&self) -> Option<String> {
+        (self.like > 1).then(|| format!("1 of {}", self.like))
+    }
+
+    fn giver_width(&self) -> f32 {
+        let [_, size, after, between] = at::CASH;
+        let cash = f32::from(self.cash);
+        let like = self.like().map_or(0., |words| {
+            at::LIKE[0] + line_width(Face::Regular, at::LIKE[2], &words)
+        });
+        width(self.giver) + after + cash * size + (cash - 1.) * between + like
+    }
+
+    /// Each receiver with its button's left, from the widest giver's right.
+    fn receivers(&self) -> Vec<(&Receiver<'_>, f32)> {
+        let To::Receivers(receivers) = &self.to else {
+            return vec![];
+        };
+        let [same, other] = at::RECEIVERS_GAP;
+        let mut left = at::ARROW[3];
+        let mut before = None;
+        let mut placed = vec![];
+        for receiver in receivers {
+            left += match before {
+                None => 0.,
+                Some(faction) if faction == receiver.faction => same,
+                Some(_) => other,
+            };
+            placed.push((receiver, left));
+            left += receiver.width();
+            before = Some(receiver.faction);
+        }
+        placed
+    }
+
+    /// How far what stands after the giver reaches, from the widest giver's right.
+    fn reach(&self) -> f32 {
+        match &self.to {
+            To::Receivers(_) => self
+                .receivers()
+                .last()
+                .map_or(0., |(receiver, left)| left + receiver.width()),
+            To::Nobody(_, why) => {
+                let [left, _, size] = at::REASON;
+                left + line_width(Face::Regular, size, why)
+            }
+        }
+    }
+}
+
+/// The pieces that hold Cash of one or more owners, under their heading.
+#[derive(Debug)]
+pub(super) struct Section<'a> {
+    part: &'static str,
+    pub heading: String,
+    pub lines: Vec<Line<'a>>,
+}
+
+/// The transfers as the panel lists them, and where they stand.
+#[derive(Debug)]
+pub(super) struct Block<'a> {
+    pub sections: Vec<Section<'a>>,
+    /// The first heading's top.
+    top: f32,
+    /// The left of the givers whose space's name stands beside them; the others' is the rows'.
+    beside: f32,
+    /// The spaces whose name stands beside their lines.
+    named_beside: Vec<&'a str>,
+    /// The width of the widest giver, after which every arrow stands.
+    givers: f32,
+}
+
+/// The lines of every faction the human plays, in the order drawn, with whose they are.
+fn lines<'a>(view: &'a Observation, ui: &Interface) -> Vec<Line<'a>> {
+    let offered: Vec<&Choice> = choice::panel_options(view, ui)
+        .filter(|choice| cash_transfer::is_transfer(choice.action()))
+        .collect();
+    let find = |action: String| {
+        let mut offered = offered.iter();
+        offered.find(|choice| choice.action() == action).copied()
+    };
+    // Pieces stand by faction, then Troops, Police, Underground and Active Guerrillas.
+    let order = |at: &CashPlacement| (at.faction.index(), at.kind as u8, at.state as u8);
+    let mut lines = vec![];
+    for space in &view.spaces {
+        let mut holders = cash_transfer::held(space);
+        holders.sort_by_key(|held| (order(&held.at), held.cash));
+        for held in holders {
+            let Some(to) = to(&held, &order, &find) else {
+                continue;
+            };
+            let alike = |other: &&crate::CashHolder| {
+                other.piece() == held.at.piece() && other.cash == held.cash
+            };
+            lines.push(Line {
+                owner: held.at.faction,
+                holder: held.action(None),
+                space: &space.name,
+                giver: Piece::of(&held.at),
+                cash: held.cash,
+                like: space.cash.iter().filter(alike).count(),
+                to,
+            });
+        }
+    }
+    lines
+}
+
+/// What the panel offers for the Cash of `held`, or `None` where it offers nothing for it.
+fn to<'a>(
+    held: &Held,
+    order: &impl Fn(&CashPlacement) -> (usize, u8, u8),
+    find: &impl Fn(String) -> Option<&'a Choice>,
+) -> Option<To<'a>> {
+    let mut receivers: Vec<_> = held.receivers.iter().collect();
+    receivers.sort_by_key(|receiver| order(&receiver.at));
+    let receivers: Vec<Receiver> = receivers
+        .into_iter()
+        .filter_map(|receiver| {
+            Some(Receiver {
+                choice: find(held.action(Some(receiver)))?,
+                piece: Piece::of(&receiver.at),
+                faction: receiver.at.faction,
+                holds: receiver.holds,
+                words: receiver.label(),
+            })
+        })
+        .collect();
+    if receivers.is_empty() {
+        let why = if held.alike { ONLY_ALIKE } else { NOBODY };
+        return Some(To::Nobody(find(held.action(None))?, why));
+    }
+    Some(To::Receivers(receivers))
+}
+
+/// The transfers of the factions the human plays at `view`, or `None` where they have none.
+/// They stand below the option rows, which end at `rows`, or at `first` where the panel has no
+/// row (frame units).
+pub(super) fn block<'a>(
+    view: &'a Observation,
+    ui: &Interface,
+    rows: Option<f32>,
+    first: f32,
+) -> Option<Block<'a>> {
+    let top = rows.map_or(first, |bottom| bottom + at::BELOW_ROWS);
+    let (own, others): (Vec<_>, Vec<_>) = lines(view, ui)
+        .into_iter()
+        .partition(|line| line.owner == view.owner);
+    let click = |lines: &[Line]| {
+        let any = |line: &Line| matches!(line.to, To::Receivers(_));
+        let some = lines.iter().any(any);
+        if some {
+            " · CLICK WHO RECEIVES IT"
+        } else {
+            ""
+        }
+    };
+    let of = |faction: Faction| format!("{}'S CASH", faction.name().to_uppercase());
+    let mut sections = vec![];
+    let deciding = !own.is_empty();
+    if deciding {
+        sections.push(Section {
+            part: "cash-transfers:deciding",
+            heading: of(view.owner) + click(&own),
+            lines: own,
+        });
+    }
+    if !others.is_empty() {
+        let mut played = Faction::ALL
+            .into_iter()
+            .filter(|&faction| faction != view.owner && ui.plays(faction));
+        let only = played.next().filter(|_| played.next().is_none());
+        let whose = match only {
+            Some(faction) => of(faction),
+            None if ui.plays(view.owner) => "YOUR OTHER FACTIONS' CASH".into(),
+            None => "YOUR FACTIONS' CASH".into(),
+        };
+        let what = match (deciding, only) {
+            (false, _) => click(&others),
+            (true, Some(_)) => " · IT MAY BE TRANSFERRED AT ANY TIME",
+            (true, None) => " · THEY MAY TRANSFER IT AT ANY TIME",
+        };
+        sections.push(Section {
+            part: "cash-transfers:others",
+            heading: whose + what,
+            lines: others,
+        });
+    }
+    if sections.is_empty() {
+        return None;
+    }
+    let every = || sections.iter().flat_map(|section| &section.lines);
+    let givers = every().map(Line::giver_width).fold(0., f32::max);
+    // A name stands beside its lines where all of them have the room after the widest such
+    // name, and above them elsewhere.
+    let [_, size, after] = at::NAME;
+    let mut spaces: Vec<(&str, [f32; 2])> = vec![];
+    for line in every() {
+        let reach = line.reach();
+        match spaces.iter_mut().find(|(space, _)| *space == line.space) {
+            Some((_, [_, most])) => *most = most.max(reach),
+            None => {
+                let name = line_width(Face::Bold, size, line.space);
+                spaces.push((line.space, [name, reach]));
+            }
+        }
+    }
+    let fits = |name: f32, reach: f32| name + after + givers + reach <= fig::ROW_W;
+    spaces.retain(|(_, [name, reach])| fits(*name, *reach));
+    let widest =
+        |spaces: &[(&str, [f32; 2])]| spaces.iter().map(|(_, [name, _])| *name).fold(0., f32::max);
+    while !spaces
+        .iter()
+        .all(|(_, [_, reach])| fits(widest(&spaces), *reach))
+    {
+        let longest = |(_, [name, reach]): &(&str, [f32; 2])| name + reach;
+        let most = spaces.iter().map(longest).fold(0., f32::max);
+        spaces.retain(|space| longest(space) < most);
+    }
+    Some(Block {
+        top,
+        beside: widest(&spaces) + after,
+        named_beside: spaces.into_iter().map(|(space, _)| space).collect(),
+        givers,
+        sections,
+    })
+}
+
+/// A line with its places: its top, and its giver's left.
+struct Placed<'a> {
+    line: &'a Line<'a>,
+    top: f32,
+    left: f32,
+}
+
+/// The lines of a [`Section`] with their places: the heading's top, and each space's name with
+/// its top.
+struct PlacedSection<'a> {
+    section: &'a Section<'a>,
+    top: f32,
+    names: Vec<(&'a str, f32)>,
+    lines: Vec<Placed<'a>>,
+}
+
+impl Block<'_> {
+    fn placed(&self) -> Vec<PlacedSection<'_>> {
+        let mut top = self.top;
+        let place = |section| {
+            let mut placed = PlacedSection {
+                section,
+                top,
+                names: vec![],
+                lines: vec![],
+            };
+            top += at::HEADING;
+            for line in &section.lines {
+                let beside = self.named_beside.contains(&line.space);
+                let [above, height] = at::NAME_ABOVE;
+                if placed
+                    .names
+                    .last()
+                    .is_none_or(|(name, _)| *name != line.space)
+                {
+                    let name = if beside { at::NAME[0] } else { above };
+                    placed.names.push((line.space, top + name));
+                    top += if beside { 0. } else { height };
+                }
+                let left = if beside { self.beside } else { 0. };
+                placed.lines.push(Placed { line, top, left });
+                top += at::LINE + at::LINES_GAP;
+            }
+            top += at::APART - at::LINES_GAP;
+            placed
+        };
+        self.sections.iter().map(place).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn top(&self) -> f32 {
+        self.top
+    }
+
+    /// What the plate of the receiver `option` says, and its place: below the receiver's button,
+    /// or above it on the last line, where the commit or the strip's hint stands beneath.
+    fn words(&self, option: &str) -> Option<(String, [f32; 4])> {
+        let lines: Vec<Placed> = self
+            .placed()
+            .into_iter()
+            .flat_map(|section| section.lines)
+            .collect();
+        let last = lines.len().checked_sub(1)?;
+        let mut buttons = lines.iter().enumerate().flat_map(|(at, line)| {
+            let buttons = self.buttons(line).into_iter();
+            buttons.map(move |button| (at == last, button))
+        });
+        let (above, (to, [x, y, _, height])) =
+            buttons.find(|(_, (to, _))| to.choice.action() == option)?;
+        let [back, apart, plate, inset, _, size] = at::WORDS;
+        let said = format!("to {}", to.words);
+        let wide = line_width(Face::Regular, size, &said) + 2. * inset;
+        let left = (x - back).min(fig::ROW_X + fig::ROW_W - wide);
+        let below = y + height + apart;
+        let top = if above { y - apart - plate } else { below };
+        Some((said, [left, top, wide, plate]))
+    }
+
+    /// The bottom of the last line.
+    pub(super) fn bottom(&self) -> f32 {
+        let placed = self.placed();
+        let last = placed.last().and_then(|section| section.lines.last());
+        last.map_or(self.top, |line| line.top + at::LINE)
+    }
+
+    /// The choices that the lines pin, in the order drawn.
+    pub(super) fn choices(&self) -> Vec<&Choice> {
+        let lines = self.sections.iter().flat_map(|section| &section.lines);
+        lines
+            .flat_map(|line| match &line.to {
+                To::Receivers(receivers) => receivers.iter().map(|to| to.choice).collect(),
+                To::Nobody(refused, _) => vec![*refused],
+            })
+            .collect()
+    }
+
+    /// The block's stops for Tab, in the order drawn.
+    pub(super) fn focusable(&self) -> Vec<(String, Action)> {
+        let choices = self.choices().into_iter().map(Choice::action);
+        choices
+            .map(|action| (format!("option:{action}"), Action::Pin(action.into())))
+            .collect()
+    }
+
+    /// Each receiver with its button's place.
+    fn buttons<'a>(&self, placed: &Placed<'a>) -> Vec<(&'a Receiver<'a>, [f32; 4])> {
+        let from = fig::ROW_X + placed.left + self.givers;
+        let receivers = placed.line.receivers().into_iter();
+        receivers
+            .map(|(to, left)| (to, [from + left, placed.top, to.width(), at::LINE]))
+            .collect()
+    }
+
+    /// The place of a line whose Cash nobody can receive, with room for the bar of its outline
+    /// before the giver.
+    fn refused_line(placed: &Placed) -> [f32; 4] {
+        let left = placed.left - at::OUTLINE;
+        let width = fig::ROW_W - left;
+        [fig::ROW_X + left, placed.top, width, at::LINE]
+    }
+
+    /// The lines wider than the panel's column.
+    #[cfg(test)]
+    pub(super) fn too_wide(&self) -> Vec<String> {
+        let mut wide = vec![];
+        for placed in self.placed() {
+            let size = (Face::Bold, fig::CAPS_SIZE);
+            let heading = &placed.section.heading;
+            let spaced = heading.chars().count() as f32 * fig::CAPS_SPACING;
+            let across = line_width(size.0, size.1, heading) + spaced;
+            if across > fig::ROW_W {
+                wide.push(format!("{heading} measures {across:.1}"));
+            }
+            for placed in &placed.lines {
+                let right = placed.left + self.givers + placed.line.reach();
+                if right > fig::ROW_W {
+                    wide.push(format!("{:?} ends at {right:.1}", placed.line));
+                }
+            }
+        }
+        wide
+    }
+}
+
+/// Draws the block.
+pub(super) fn draw(
+    commands: &mut Commands,
+    art: &Art,
+    block: &Block,
+    ui: &Interface,
+    s: f32,
+    o: Vec2,
+) {
+    let words = |commands: &mut Commands, content: &str, at, kind, part: String| {
+        planned::words(commands, art, content, at, kind, part, s, o)
+    };
+    // The first Cash stands over the next ones.
+    let cash = |commands: &mut Commands, n: u8, [x, y]: [f32; 2], layer: i32, part: &str| {
+        let size = at::CASH[1];
+        let place = rect(x, y, size, size);
+        let icon = picture(commands, art, "atlas-top-cash.png", place, s, o, layer);
+        let part = Part(format!("{part}-cash:{n}"));
+        commands.entity(icon).insert((part, ZIndex(-i32::from(n))));
+    };
+    let [piece_top, height] = at::PIECE;
+    for placed in block.placed() {
+        let section = placed.section;
+        let label = words(
+            commands,
+            &section.heading,
+            [0., placed.top, fig::CAPS_SIZE],
+            (Face::Bold, QUIET),
+            section.part.into(),
+        );
+        commands
+            .entity(label)
+            .insert(bevy::text::LetterSpacing::Px(rs(fig::CAPS_SPACING) * s));
+        for (name, top) in &placed.names {
+            let part = format!("{}:{name}", section.part);
+            let place = [0., *top, at::NAME[1]];
+            words(commands, name, place, (Face::Bold, INK), part);
+        }
+        for line in &placed.lines {
+            let Line { giver, .. } = *line.line;
+            let part = format!("option:{}", line.line.holder);
+            let x = fig::ROW_X + line.left;
+            let place = [x, line.top + piece_top, width(giver), height];
+            giver.draw(commands, art, place, format!("{part}-piece"), s, o);
+            let [below, size, after, between] = at::CASH;
+            let mut left = line.left + width(giver) + after;
+            for n in 1..=line.line.cash {
+                cash(commands, n, [fig::ROW_X + left, line.top + below], 5, &part);
+                left += size + between;
+            }
+            let quiet = (Face::Regular, QUIET);
+            if let Some(like) = line.line.like() {
+                let [after, below, size] = at::LIKE;
+                let place = [left - between + after, line.top + below, size];
+                words(commands, &like, place, quiet, format!("{part}-like"));
+            }
+            let from = line.left + block.givers;
+            if let To::Nobody(refused, why) = &line.line.to {
+                let [left, below, size] = at::REASON;
+                let place = [from + left, line.top + below, size];
+                words(commands, why, place, quiet, format!("{part}-label"));
+                let pin = Action::Pin(refused.action().into());
+                planned::area(commands, Block::refused_line(line), &part, pin, s, o);
+                continue;
+            }
+            let [left, below, size, _] = at::ARROW;
+            let place = [from + left, line.top + below, size];
+            words(commands, "→", place, quiet, format!("{part}-arrow"));
+            for (to, place) in block.buttons(line) {
+                let action = to.choice.action();
+                let part = format!("option:{action}");
+                let button =
+                    planned::area(commands, place, &part, Action::Pin(action.into()), s, o);
+                let pinned = ui.choice.pinned.as_deref() == Some(action);
+                let [side, border, corner] = at::BUTTON;
+                commands
+                    .entity(button)
+                    .insert(BackgroundColor(if pinned { INK } else { PAPER }))
+                    .insert(BorderColor::all(if pinned { INK } else { RULE }))
+                    .entry::<Node>()
+                    .and_modify(move |mut node| {
+                        node.border = UiRect::all(px(rs(border) * s));
+                        node.border_radius = BorderRadius::all(px(rs(corner) * s));
+                    });
+                let [x, y, ..] = place;
+                let [below, first, next] = at::HELD;
+                let right = x + side + width(to.piece) + first;
+                for n in 1..=to.holds {
+                    let left = right - at::CASH[1] + f32::from(n - 1) * next;
+                    cash(commands, n, [left, y + below], 4, &part);
+                }
+                let place = [x + side, y + piece_top, width(to.piece), height];
+                to.piece
+                    .draw(commands, art, place, format!("{part}-piece"), s, o);
+            }
+        }
+    }
+}
+
+/// Says which piece `option` would give the Cash to, on a plate beside its button
+/// ([`Block::words`]), unless it is `pinned`: then the button is inked and the commit names the
+/// piece. Marks the line where `option` is the refusal of a holder whose Cash nobody can
+/// receive. Returns what it drew.
+#[allow(clippy::too_many_arguments)] // The block, its option and the shared layout.
+pub(super) fn say(
+    commands: &mut Commands,
+    art: &Art,
+    block: &Block,
+    option: &str,
+    pinned: bool,
+    s: f32,
+    o: Vec2,
+) -> Option<Entity> {
+    let lines: Vec<Placed> = block
+        .placed()
+        .into_iter()
+        .flat_map(|section| section.lines)
+        .collect();
+    let refused = |line: &&Placed| matches!(&line.line.to, To::Nobody(choice, _) if choice.action() == option);
+    if let Some(line) = lines.iter().find(refused) {
+        return Some(planned::outline(commands, Block::refused_line(line), s, o));
+    }
+    if pinned {
+        return None;
+    }
+    let (said, [x, y, w, h]) = block.words(option)?;
+    let [x, y, w, h] = rect(x, y, w, h);
+    let [_, _, _, inset, down, size] = at::WORDS;
+    let label = words_in_plate(art, &said, [inset, down, size], s);
+    let plate = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(o.x + x * s),
+                top: px(o.y + y * s),
+                width: px(w * s),
+                height: px(h * s),
+                border_radius: BorderRadius::all(px(rs(at::BUTTON[2]) * s)),
+                ..default()
+            },
+            BackgroundColor(INK),
+            GlobalZIndex(7),
+            Pickable::IGNORE,
+            children![label],
+        ))
+        .id();
+    Some(plate)
+}
+
+/// The words of the receiver under the pointer, at their place in their plate.
+fn words_in_plate(art: &Art, said: &str, [left, top, size]: [f32; 3], s: f32) -> impl Bundle {
+    (
+        Text::new(said),
+        TextLayout::no_wrap(),
+        TextFont {
+            font: art.font.clone().into(),
+            font_size: FontSize::Px(rs(size) * s),
+            ..default()
+        },
+        TextColor(PAPER),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(rs(left) * s),
+            top: px(rs(top) * s),
+            ..default()
+        },
+        Part("cash-transfer-words".into()),
+        Pickable::IGNORE,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::faction_seats::SeatState;
+    use crate::{CashHolder, Group, Kind, Start, State};
+    use Faction::{Directorio, Government, M26, Syndicate};
+
+    type Kept = (Faction, Kind, State);
+    const T: Kept = (Government, Kind::Troops, State::Ordinary);
+    const P: Kept = (Government, Kind::Police, State::Ordinary);
+    const M: Kept = (M26, Kind::Guerrilla, State::Underground);
+    const D: Kept = (Directorio, Kind::Guerrilla, State::Underground);
+    const S: Kept = (Syndicate, Kind::Guerrilla, State::Underground);
+    const MA: Kept = (M26, Kind::Guerrilla, State::Active);
+    const DA: Kept = (Directorio, Kind::Guerrilla, State::Active);
+    const SA: Kept = (Syndicate, Kind::Guerrilla, State::Active);
+    /// Every kind and face of the pieces that can hold Cash.
+    const EVERY: [Kept; 8] = [T, P, M, MA, D, DA, S, SA];
+
+    /// A space, its Guerrillas and cubes, and the Cash that some of them hold.
+    type Place<'a> = (&'a str, &'a [Kept], &'a [(Kept, u8)]);
+    type Board<'a> = &'a [Place<'a>];
+
+    /// `card` dealt on the standard set-up, with the Guerrillas and cubes of the spaces of
+    /// `board` replaced, and one of each group but Syndicate's Guerrillas in the other spaces, so
+    /// that the game has enough.
+    fn start(card: u8, board: Board) -> Start {
+        let mut start = Start {
+            current_card: card,
+            draw_deck: vec![45],
+            resources: [40; 4],
+            ..Start::standard(1)
+        };
+        for space in &mut start.spaces {
+            let Some((_, pieces, held)) = board.iter().find(|(id, ..)| *id == space.id) else {
+                space.pieces.retain(|group| group.piece() != S);
+                space.pieces.iter_mut().for_each(|group| group.count = 1);
+                continue;
+            };
+            let stays = |group: &Group| matches!(group.kind, Kind::Base | Kind::Casino);
+            space.pieces.retain(stays);
+            for &(faction, kind, state) in *pieces {
+                let same = |group: &&mut Group| group.piece() == (faction, kind, state);
+                if let Some(group) = space.pieces.iter_mut().find(same) {
+                    group.count += 1;
+                } else {
+                    space.pieces.push(Group {
+                        faction,
+                        kind,
+                        state,
+                        count: 1,
+                    });
+                }
+            }
+            for &((faction, kind, state), cash) in *held {
+                space.cash.push(CashHolder {
+                    faction,
+                    kind,
+                    state,
+                    cash,
+                });
+            }
+        }
+        start
+    }
+
+    fn at(card: u8, board: Board, steps: &[&str]) -> Observation {
+        submitted(start(card, board).game().unwrap(), steps).observe()
+    }
+
+    /// The seats with an agent playing each of `agents`, and the human the others.
+    fn seated(agents: &[Faction]) -> Interface {
+        let mut ui = Interface::default();
+        for faction in agents {
+            ui.seats[faction.index()] = SeatState::Thinking;
+        }
+        ui
+    }
+
+    /// The four holders of the design's sheets 2 and 3, one in each of 4 spaces.
+    const FOUR: Board = &[
+        ("havana", &[T, P, M, D, S], &[(P, 1)]),
+        ("camaguey-province", &[T, P, M, D, SA], &[(SA, 1)]),
+        ("santiago", &[T, P, M, D, S], &[(D, 1)]),
+        ("ec-oriente-sierra", &[T, P, M, D, S], &[(M, 1)]),
+    ];
+    /// The design's sheet 4: 4 holders beside every other kind and face, 40 transfers.
+    const FULLEST: Board = &[(
+        "havana",
+        &[T, T, P, P, M, MA, D, D, DA, S, S, SA],
+        &[(T, 1), (P, 1), (D, 1), (S, 1)],
+    )];
+
+    /// Every kind and face, and the kinds of the two holders of a space.
+    const BESIDE_CUBES: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, P];
+    const BESIDE_BOTH: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, D];
+    const BESIDE_S: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, S];
+    const BESIDE_M: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, M];
+    /// The tallest lines there can be, two owners' and one owner's: two holders in each of two
+    /// Economic Centers, whose names have no room beside them.
+    const TALLEST: [Board; 2] = [
+        &[
+            ("ec-pinar-la-habana", &BESIDE_BOTH, &[(T, 1), (D, 1)]),
+            ("ec-oriente-sierra", &BESIDE_BOTH, &[(T, 1), (D, 1)]),
+        ],
+        &[
+            ("ec-pinar-la-habana", &BESIDE_CUBES, &[(T, 1), (P, 1)]),
+            ("ec-oriente-sierra", &BESIDE_CUBES, &[(T, 1), (P, 1)]),
+        ],
+    ];
+
+    /// The same with Cash of Syndicate's and of 26July's, which has a heading of its own while
+    /// that faction decides.
+    const TALLEST_OF_OTHERS: [Board; 2] = [
+        &[
+            ("ec-pinar-la-habana", &BESIDE_S, &[(T, 1), (S, 1)]),
+            ("ec-oriente-sierra", &BESIDE_S, &[(T, 1), (S, 1)]),
+        ],
+        &[
+            ("ec-pinar-la-habana", &BESIDE_M, &[(T, 1), (M, 1)]),
+            ("ec-oriente-sierra", &BESIDE_M, &[(T, 1), (M, 1)]),
+        ],
+    ];
+
+    /// The headings, and the spaces of the lines below each.
+    fn sections(view: &Observation, ui: &Interface) -> Vec<(String, Vec<String>)> {
+        let block = choice::transfers(view, ui);
+        let sections = block.into_iter().flat_map(|block| block.sections);
+        sections
+            .map(|section| {
+                let spaces = section.lines.iter().map(|line| line.space.to_owned());
+                (section.heading, spaces.collect())
+            })
+            .collect()
+    }
+
+    /// Only an owner may transfer Cash (R 4.5.2), so the panel lists that of the factions the
+    /// human plays, and its headings say whose it is.
+    #[test]
+    fn each_heading_says_whose_cash_stands_below_it() {
+        let view = at(7, FOUR, &[]);
+        assert_eq!(view.owner, Government);
+        let [havana, camaguey, santiago, center] = [
+            "Havana",
+            "Camagüey Province",
+            "Santiago de Cuba",
+            "Oriente–Sierra Maestra EC",
+        ];
+        for (agents, expected) in [
+            (
+                &[][..],
+                &[
+                    ("GOVERNMENT'S CASH · CLICK WHO RECEIVES IT", &[havana][..]),
+                    (
+                        "YOUR OTHER FACTIONS' CASH · THEY MAY TRANSFER IT AT ANY TIME",
+                        &[camaguey, center, santiago],
+                    ),
+                ][..],
+            ),
+            (
+                &[Government],
+                &[(
+                    "YOUR FACTIONS' CASH · CLICK WHO RECEIVES IT",
+                    &[camaguey, center, santiago],
+                )],
+            ),
+            (
+                &[M26, Directorio],
+                &[
+                    ("GOVERNMENT'S CASH · CLICK WHO RECEIVES IT", &[havana]),
+                    (
+                        "SYNDICATE'S CASH · IT MAY BE TRANSFERRED AT ANY TIME",
+                        &[camaguey],
+                    ),
+                ],
+            ),
+            (
+                &[Government, M26, Directorio],
+                &[("SYNDICATE'S CASH · CLICK WHO RECEIVES IT", &[camaguey])],
+            ),
+            (
+                &[M26, Directorio, Syndicate],
+                &[("GOVERNMENT'S CASH · CLICK WHO RECEIVES IT", &[havana])],
+            ),
+            (&[Government, M26, Directorio, Syndicate], &[]),
+        ] {
+            let listed = sections(&view, &seated(agents));
+            let mut listed: Vec<(&str, Vec<&str>)> = listed
+                .iter()
+                .map(|(heading, spaces)| (&**heading, spaces.iter().map(String::as_str).collect()))
+                .collect();
+            for (_, spaces) in &mut listed {
+                spaces.sort_unstable();
+            }
+            let expected: Vec<(&str, Vec<&str>)> = expected
+                .iter()
+                .map(|(heading, spaces)| (*heading, spaces.to_vec()))
+                .collect();
+            assert_eq!(listed, expected, "agents play {agents:?}");
+        }
+        // Without Cash of its own, the deciding faction has no heading.
+        let others = at(7, &FOUR[1..], &[]);
+        let headings: Vec<String> = sections(&others, &Interface::default())
+            .into_iter()
+            .map(|(heading, _)| heading)
+            .collect();
+        assert_eq!(
+            headings,
+            ["YOUR OTHER FACTIONS' CASH · CLICK WHO RECEIVES IT"]
+        );
+    }
+
+    /// A line as it reads: "Police 1 → Troops, Police+2".
+    fn read(line: &Line) -> String {
+        let to = match &line.to {
+            To::Nobody(_, why) => (*why).to_owned(),
+            To::Receivers(receivers) => {
+                let named = receivers.iter().map(|to| match to.holds {
+                    0 => format!("{:?}", to.piece),
+                    cash => format!("{:?}+{cash}", to.piece),
+                });
+                named.collect::<Vec<_>>().join(", ")
+            }
+        };
+        let like = line
+            .like()
+            .map_or(String::new(), |like| format!(" ({like})"));
+        format!("{:?} {}{like} → {to}", line.giver, line.cash)
+    }
+
+    fn lines_of(board: Board) -> Vec<String> {
+        lines(&at(7, board, &[]), &Interface::default())
+            .iter()
+            .map(read)
+            .collect()
+    }
+
+    /// Each holder with its Cash and its receivers by faction, bare before holding (#824's
+    /// transfers, each position once).
+    #[test]
+    fn a_line_draws_the_giver_its_cash_and_who_may_receive_it() {
+        // The pieces stand in the space in another order.
+        assert_eq!(
+            lines_of(&[("havana", &[D, P, P, P, T], &[(P, 2), (P, 1)])]),
+            [
+                "Police 1 → Troops, Underground(Directorio)",
+                "Police 2 → Troops, Police+1, Underground(Directorio)",
+            ]
+        );
+        assert_eq!(
+            lines_of(&[("havana", &[SA, T, P, P, M], &[(P, 1), (P, 1)])]),
+            ["Police 1 (1 of 2) → Troops, Police+1, Underground(M26), Active(Syndicate)"]
+        );
+        assert_eq!(
+            lines_of(&[
+                ("havana", &[P], &[(P, 1)]),
+                ("santiago", &[S, S, S], &[(S, 3)]),
+            ]),
+            [
+                "Police 1 → no other Guerrilla or cube is there",
+                "Underground(Syndicate) 3 → only pieces like it are there",
+            ]
+        );
+        // Whichever of the two gives, one of them holds 3, so the first offers it for both.
+        assert_eq!(
+            lines_of(&[("havana", &[P, P], &[(P, 1), (P, 2)])]),
+            ["Police 1 → Police+2"]
+        );
+    }
+
+    /// The panel ends where the accepted drawing's sheets end, in reference px.
+    #[test]
+    fn the_panel_ends_where_the_design_draws_it() {
+        let one: Board = &[("havana", &[T, P, D, S], &[(S, 1)])];
+        let others = &[Government, M26, Directorio][..];
+        for (sheet, board, agents, drawn) in [
+            (1, one, others, 956.1),
+            (2, FOUR, &[], 1016.7),
+            (3, FOUR, &[Government], 1019.8),
+            (4, FULLEST, &[], 1016.7),
+        ] {
+            let ends = choice::panel_extents(&at(7, board, &[]), &seated(agents)).bottom;
+            assert!(
+                (ends - drawn).abs() < 1.,
+                "sheet {sheet}: {ends} for {drawn}"
+            );
+        }
+    }
+
+    /// The plate that names a receiver stays in the lines' own width and room: it covers neither
+    /// the commit nor the strip's hint, which stand below the last line.
+    #[test]
+    fn the_plate_that_names_a_receiver_stays_above_what_stands_below_the_lines() {
+        let one: Board = &[("havana", &[T, P, D, S], &[(S, 1)])];
+        for board in [one, FOUR, FULLEST] {
+            let view = at(7, board, &[]);
+            let block = choice::transfers(&view, &seated(&[])).unwrap();
+            for option in block.choices() {
+                let (said, [left, top, wide, high]) = block.words(option.action()).unwrap();
+                assert!(
+                    top + high <= block.bottom(),
+                    "{said}: {top} and {high} high"
+                );
+                assert!(
+                    left >= fig::ROW_X && left + wide <= fig::ROW_X + fig::ROW_W + 0.1,
+                    "{said}: {left} and {wide} wide"
+                );
+            }
+        }
+    }
+
+    /// The spaces with the longest names, in which a name is least likely to stand beside its
+    /// lines.
+    const LONG: [&str; 4] = [
+        "ec-pinar-la-habana",
+        "ec-oriente-sierra",
+        "camaguey-province",
+        "santiago",
+    ];
+
+    /// Every way to hold the 4 Cash in up to 4 spaces, as the amounts in each space.
+    fn shares() -> Vec<Vec<Vec<u8>>> {
+        fn amounts(left: u8, most: u8) -> Vec<Vec<u8>> {
+            let mut all = vec![vec![]];
+            for first in 1..=left.min(most) {
+                for mut rest in amounts(left - first, first) {
+                    rest.insert(0, first);
+                    all.push(rest);
+                }
+            }
+            all
+        }
+        let mut found: Vec<Vec<Vec<u8>>> = vec![vec![]];
+        let mut all = vec![];
+        for _ in 0..4 {
+            let mut next = vec![];
+            for spaces in &found {
+                let used: u8 = spaces.iter().flatten().sum();
+                for held in amounts(4 - used, 4 - used) {
+                    if !held.is_empty() {
+                        next.push([spaces.clone(), vec![held]].concat());
+                    }
+                }
+            }
+            all.extend(next.clone());
+            found = next;
+        }
+        all.retain(|spaces| spaces.iter().flatten().sum::<u8>() == 4);
+        all
+    }
+
+    /// How tall the transfers stand below the last row, in reference px, or 0 without any.
+    fn height(view: &Observation, ui: &Interface) -> f32 {
+        let Some(block) = block(view, ui, Some(0.), 0.) else {
+            return 0.;
+        };
+        assert_eq!(block.too_wide(), [""; 0]);
+        rs(block.bottom())
+    }
+
+    /// Who decides for each of [`TALLEST`]: a person who plays every faction, and an agent. An
+    /// agent lists none of its own Cash, so all 4 can stand in its panel only while a faction
+    /// without any decides.
+    const DECIDERS: [(&[&str], &[Faction]); 2] =
+        [(&[], &[]), (&["government:pass"], &[Directorio])];
+
+    /// Every share of the Cash held by every kind in turn, in the spaces with the longest names,
+    /// beside a piece of every kind and face (Syndicate's 6 Guerrillas in the first two), fits
+    /// the panel and stands no taller than [`TALLEST`]. Those are as tall as the design's
+    /// calculation: 227.4 px with a person deciding and 178.5 with an agent.
+    #[test]
+    fn no_transfers_stand_taller_than_the_design_allows() {
+        let heights = |board: Board| {
+            DECIDERS.map(|(steps, agents)| height(&at(7, board, steps), &seated(agents)))
+        };
+        let most = [heights(TALLEST[0])[0], heights(TALLEST[1])[1]];
+        for (most, drawn) in most.iter().zip([227.4, 178.5]) {
+            assert!((most - drawn).abs() < 1.5, "{most} for {drawn}");
+        }
+        let passes = ["government:pass", "directorio:pass", "syndicate:pass"];
+        for (board, passed) in TALLEST_OF_OTHERS.into_iter().zip([2, 3]) {
+            let height = height(&at(7, board, &passes[..passed]), &seated(&[]));
+            assert!((height - 227.4).abs() < 1.5, "{height} for {board:?}");
+        }
+        for share in shares() {
+            for givers in [[T, P, T, P], [T, P, D, S], [P, D, P, D], [M, MA, D, S]] {
+                let mut kinds = givers.iter().cycle();
+                let spaces = LONG.into_iter().zip(&share).enumerate();
+                let board: Vec<_> = spaces
+                    .map(|(n, (space, held))| {
+                        let held = held.iter().map(|cash| (*kinds.next().unwrap(), *cash));
+                        let held: Vec<(Kept, u8)> = held.collect();
+                        let holders = held.iter().map(|(kept, _)| *kept);
+                        let beside = EVERY
+                            .into_iter()
+                            .filter(|kept| n < 2 || kept.0 != Syndicate);
+                        (space, beside.chain(holders).collect::<Vec<_>>(), held)
+                    })
+                    .collect();
+                let board: Vec<Place> = board
+                    .iter()
+                    .map(|(space, pieces, held)| (*space, &**pieces, &**held))
+                    .collect();
+                for (height, most) in heights(&board).into_iter().zip(most) {
+                    assert!(height <= most + 1e-3, "{height} over {most}: {board:?}");
+                }
+            }
+        }
+    }
+
+    /// The decisions at which the panel lists transfers under its rows, by the steps to each
+    /// on card 7: each faction's action menu, then each Operation as it opens. 26July's Terror
+    /// has a panel of its own, which lists none, and the shuffled games play no Attack yet.
+    const DECISIONS: [&[&str]; 15] = [
+        &[],
+        &["government:pass"],
+        &["government:pass", "directorio:pass"],
+        &["government:pass", "directorio:pass", "syndicate:pass"],
+        &["government:train"],
+        &["government:garrison"],
+        &["government:sweep"],
+        &["government:assault"],
+        &["government:pass", "directorio:rally"],
+        &["government:pass", "directorio:march"],
+        &["government:pass", "directorio:terror"],
+        &["government:pass", "directorio:pass", "syndicate:rally"],
+        &["government:pass", "directorio:pass", "syndicate:construct"],
+        &[
+            "government:pass",
+            "directorio:pass",
+            "syndicate:pass",
+            "rally",
+        ],
+        &[
+            "government:pass",
+            "directorio:pass",
+            "syndicate:pass",
+            "march",
+        ],
+    ];
+
+    /// The steps on card 7 to the question that Syndicate's Finish asks the other owners of Cash.
+    const ASKED: &[&str] = &[
+        "government:pass",
+        "directorio:pass",
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+    ];
+
+    /// What is wrong with the panel at `view` for the human deciding and for an agent: every
+    /// transfer has its place, its line fits, and the panel ends above the seat cards.
+    fn misplaced(what: &str, view: &Observation) -> Vec<String> {
+        let mut wrong = choice::check_panel_row_and_commit_fit(view);
+        let unlisted = choice::options_without_a_row(view);
+        wrong.extend(unlisted.iter().map(|act| format!("{act} has no place")));
+        for agents in [&[][..], &[view.owner]] {
+            let ui = seated(agents);
+            let stops = choice::panel_focusable(view, &ui);
+            for choice in &view.choices {
+                let transfers = cash_transfer::is_transfer(choice.action());
+                let stop = format!("option:{}", choice.action());
+                if transfers && ui.can_confirm(choice) && stops.iter().all(|(s, _)| *s != stop) {
+                    wrong.push(format!("agents {agents:?}: Tab does not reach {stop}"));
+                }
+            }
+            let crowded = choice::over_the_seat_cards(view, &ui);
+            wrong.extend(crowded.map(|extents| format!("agents {agents:?}: {extents}")));
+        }
+        wrong
+            .iter()
+            .map(|wrong| format!("{what}: {wrong}"))
+            .collect()
+    }
+
+    /// #821: the panel ends above the seat cards with 1 to 4 holders, in the fullest space, and
+    /// with the tallest lines there can be, at each of [`DECISIONS`] and at the question of
+    /// Syndicate's Finish. A long DONE list is #822's.
+    #[test]
+    fn the_panel_ends_above_the_seat_cards_at_each_menu_operation_and_question() {
+        let mut boards: Vec<(String, Board)> = (1..=4)
+            .map(|holders| (format!("{holders} holders"), &FOUR[..holders]))
+            .collect();
+        boards.push(("the fullest space".into(), FULLEST));
+        boards.extend(TALLEST.map(|board| ("the tallest lines".into(), board)));
+        boards.extend(TALLEST_OF_OTHERS.map(|board| ("the tallest lines".into(), board)));
+        let mut wrong = vec![];
+        for (name, board) in boards {
+            for steps in DECISIONS {
+                let what = format!("{name}, {}", steps.last().unwrap_or(&"the first menu"));
+                wrong.extend(misplaced(&what, &at(7, board, steps)));
+            }
+        }
+        for (name, board) in [
+            ("one in each of 4 spaces", FOUR),
+            ("the fullest space", FULLEST),
+            ("all 4 Government's", TALLEST[1]),
+        ] {
+            let view = at(7, board, ASKED);
+            let asked = view.cash_ask.is_some();
+            assert!(asked, "{name}: Syndicate's Finish asks about the Cash");
+            wrong.extend(misplaced(&format!("{name}, the question at Finish"), &view));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

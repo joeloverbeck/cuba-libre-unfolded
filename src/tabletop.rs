@@ -54,6 +54,7 @@ mod briefing;
 mod broadsheet;
 mod cards;
 mod cash;
+mod cash_transfers;
 mod choice;
 pub mod die;
 #[cfg(test)]

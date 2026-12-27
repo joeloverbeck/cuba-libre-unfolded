@@ -237,23 +237,25 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 /// - explicit subtitle and subtitle-note line counts (`lines().count()`) never
 ///   overlap the first panel line, result list, pending withdrawal or option row, with the
 ///   human playing every faction and with an agent deciding (#560);
-/// - every option of the panel has a row (`choice::options_without_a_row`), with the human
+/// - every option of the panel has a row, or for Cash transfers a place in their lines
+///   (`choice::options_without_a_row`), with the human
 ///   playing every faction, as in every check here that does not name another seating
 ///   (#560);
-/// - every option row in `choice::panel_rows` (supported and unsupported) of a
-///   briefing-tag choice panel resolves to `Some(briefing)`;
+/// - every option row in `choice::panel_rows` and every Cash transfer below them (supported and
+///   unsupported) of a briefing-tag choice panel resolves to `Some(briefing)`;
 /// - pending card 17 Events never emit Construct panel lines or Construct briefing
 ///   rules (`3.3.5`);
 /// - every emitted `space_reasons` entry fits strictly on one row of the space tag,
 ///   including one step past each choice `explore::pruned_openers` returns (#548's
 ///   retrospective);
-/// - a decision panel with no option rows (`choice::panel_rows`) never labels its
+/// - a decision panel with no option rows and no Cash transfers never labels its
 ///   unpinned commit "Click an option …" (#545 retrospective);
-/// - every non-multiline option row, offered or refused, fits on one line without
+/// - every option row, offered or refused, fits on one line without
 ///   overlapping its status pill, and so does the commit button that pinning it shows
 ///   (`choice::check_panel_row_and_commit_fit`, #550 retrospective, #755);
 /// - sibling choices in the same space (or both panel choices) never share an identical
-///   `(label, explanation)` pair (#550 retrospective);
+///   `(label, explanation)` pair (#550 retrospective), and two Cash transfers never share a
+///   label (#824);
 /// - every choosable space popover's subtitle and committing buttons fit inside the
 ///   popover card (`popover::check_card_fit`, #551 retro);
 /// - every named Operation and Limited Operation menu choice uses `<Name> · Operation` or
@@ -339,7 +341,14 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             } else {
                 (c.space(), None)
             };
-            if !seen_choices.insert((surface, c.label.as_str(), c.explanation.as_str())) {
+            // A transfer's row names both pieces and the Cash, so no two read alike without
+            // the briefing (#824).
+            let said = if crate::game::cash_transfer::is_transfer(c.action()) {
+                ""
+            } else {
+                c.explanation.as_str()
+            };
+            if !seen_choices.insert((surface, c.label.as_str(), said)) {
                 batch.violations.push(format!(
                         "{start} ({step}, card {}, owner {:?}, op {:?}): duplicate sibling choice text for `{}` ({:?})",
                         view.current_card,
@@ -440,7 +449,12 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     batch.subtitle_notes += 1;
                 }
                 let panel_text = choice::panel_lines(&view);
-                let rows: Vec<_> = choice::panel_rows(&view, &Interface::default()).collect();
+                // The option rows, and the Cash transfers below them (#821).
+                let block = choice::transfers(&view, &Interface::default());
+                let rows: Vec<&Choice> = choice::panel_rows(&view, &Interface::default())
+                    .map(|(row, _)| row)
+                    .chain(block.iter().flat_map(|block| block.choices()))
+                    .collect();
                 let dropped = choice::options_without_a_row(&view);
                 if !dropped.is_empty() {
                     batch.violations.push(format!(
@@ -560,7 +574,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                 }
 
                 if choice::uses_briefing_tag(&view) {
-                    for (option, _) in &rows {
+                    for option in &rows {
                         batch.briefings += 1;
                         match briefing::content(&view, option.action()) {
                             None => batch.violations.push(format!(
@@ -1245,6 +1259,71 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
     }
 }
 
+/// #821: in random games in which Syndicate places Cash three times in four that it can, the
+/// decision panel ends above the seat cards wherever it lists Cash transfers, with the human
+/// playing every faction and with an agent deciding. Nobody launders, which this build does not
+/// play yet.
+#[test]
+fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
+    let seeds: Vec<u64> = (0..64).collect();
+    let played = explore::parallel(&seeds, |_, &seed| {
+        let mut game = Start::standard(1000 + seed).game().unwrap();
+        let mut picks = explore::Picks(seed);
+        let (mut panels, mut wrong) = ([0; 5], vec![]);
+        for _ in 0..400 {
+            let view = game.observe();
+            let holders: usize = view.spaces.iter().map(|space| space.cash.len()).sum();
+            if execution::decision_panel(&view) {
+                for ui in [Interface::default(), agent_plays(view.owner)] {
+                    if choice::transfers(&view, &ui).is_none() {
+                        continue;
+                    }
+                    panels[holders] += 1;
+                    if let Some(extents) = choice::over_the_seat_cards(&view, &ui) {
+                        wrong.push(format!(
+                            "seed {seed}, revision {}, {:?}, {holders} holders: {extents}",
+                            view.revision, view.operation
+                        ));
+                    }
+                }
+            }
+            let offered = |start: &str| {
+                let choices = view.choices.iter().filter(|choice| choice.supported);
+                let starts = choices.filter(|choice| choice.action().starts_with(start));
+                let found: Vec<&str> = starts.map(Choice::action).collect();
+                (!found.is_empty()).then_some(found)
+            };
+            let wanted = [
+                "profit:place",
+                "profit",
+                "syndicate:construct",
+                "syndicate:rally",
+            ];
+            let places = wanted.iter().find_map(|start| offered(start));
+            let action = match places {
+                Some(places) if picks.below(4) > 0 => places[picks.below(places.len())].to_owned(),
+                _ => match explore::pick_any(&view, &mut picks) {
+                    Some(action) => action,
+                    None => break,
+                },
+            };
+            explore::choose(&mut game, &action);
+        }
+        (panels, wrong)
+    });
+    let mut listed = [0; 5];
+    let mut wrong = vec![];
+    for (panels, found) in played {
+        listed
+            .iter_mut()
+            .zip(panels)
+            .for_each(|(all, one)| *all += one);
+        wrong.extend(found);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(listed[4] > 0, "no game has 4 holders: {listed:?}");
+}
+
 /// The refused rows that this build plays, each with its pill and with whether a Resource
 /// transfer would pay for it, and a state's revision and card.
 type Payable = std::collections::BTreeMap<(String, Option<&'static str>, bool), (u64, u8)>;
@@ -1839,13 +1918,16 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         "profit:place:la-habana:syndicate:underground",
         "profit:commit",
     ]);
-    reads(
-        &game,
-        "Cash that nobody beside it can receive",
-        &[(
-            "cash-transfer:la-habana:syndicate:underground:1",
-            ("UNAVAILABLE", "Cash transfer is unavailable"),
-        )],
+    let alone = "cash-transfer:la-habana:syndicate:underground:1";
+    let view = game.observe();
+    let mut ui = Interface::default();
+    let block = choice::transfers(&view, &ui).expect("two Guerrillas hold Cash");
+    let refused = block.choices().into_iter().filter(|c| !c.supported);
+    assert_eq!(refused.map(Choice::action).collect::<Vec<_>>(), [alone]);
+    ui.choice.pinned = Some(alone.to_owned());
+    assert_eq!(
+        choice::commit_label(&view, &ui),
+        "Cash transfer is unavailable"
     );
 
     // Card 18: Government's Assault without the Resources for its space.
@@ -2559,7 +2641,7 @@ fn an_attack_left_with_a_cash_holder_is_told_to_finish() {
 
 /// #775: Government's Assault and Syndicate's Construct on card 17, Limited or not, draw no
 /// heading of the action menu, whether or not a request waits and whichever faction it asks.
-/// Rows of Cash that stay on the panel meanwhile stand in the same places for each.
+/// The Cash transfers that stay on the panel meanwhile stand in the same places for each.
 #[test]
 fn assault_and_construct_draw_no_heading_while_a_request_waits() {
     use Faction::{Directorio, Government, M26, Syndicate};
@@ -2581,7 +2663,7 @@ fn assault_and_construct_draw_no_heading_while_a_request_waits() {
         "profit:commit",
     ][..];
     // Who executes, the decisions that choose its Operation and those after it, and how many
-    // rows of Cash the panel has once a request waits.
+    // Cash transfers the panel has once a request waits.
     let cases = [
         (Government, &assault[..], &[][..], 0),
         (Government, &assault, pays, 0),
@@ -2614,13 +2696,18 @@ fn assault_and_construct_draw_no_heading_while_a_request_waits() {
                 }
             }
             let view = asked.observe();
-            let rows: Vec<_> = choice::panel_rows(&view, &Interface::default())
-                .map(|(row, top)| (row.action().to_owned(), top))
-                .collect();
-            assert_eq!(rows.len(), cash, "{route:?}: {rows:?}");
-            placed.push(rows);
+            let ui = Interface::default();
+            assert_eq!(choice::panel_rows(&view, &ui).count(), 0, "{route:?}");
+            let transfers = choice::transfers(&view, &ui).map(|block| {
+                let choices = block.choices().into_iter().map(Choice::action);
+                let named: Vec<String> = choices.map(str::to_owned).collect();
+                (named, block.top(), block.bottom())
+            });
+            let listed = transfers.as_ref().map_or(0, |(named, ..)| named.len());
+            assert_eq!(listed, cash, "{route:?}: {transfers:?}");
+            placed.push(transfers);
         }
-        if placed.iter().any(|rows| *rows != placed[0]) {
+        if placed.iter().any(|transfers| *transfers != placed[0]) {
             wrong.push(format!("{route:?}: {placed:#?}"));
         }
     }

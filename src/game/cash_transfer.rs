@@ -17,6 +17,7 @@ const RULE: &str = "R 1.5.1, 4.5.2";
 const NOT_THERE: &str =
     "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).";
 const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
+const REPEATS: &str = "Another transfer offered here leaves the same position: pieces of one kind and face are alike (R 4.5.2).";
 const CLOSED: &str = "This build plays Cash transfers until the card settles, and none on cards 18 to 22 (local policy; R 4.5.2).";
 const ASSASSINATE_ASKS: &str =
     "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
@@ -83,6 +84,17 @@ impl CashTransfer {
         )
     }
 
+    /// The transfer as its commit states it, beside the lines that draw both pieces:
+    /// "Transfer 2 Cash to Directorio Guerrilla".
+    pub fn commit_words(&self) -> String {
+        format!(
+            "Transfer {} to {} {}",
+            cash_words(self.cash),
+            self.to.faction.name(),
+            construct::holder_kind(self.to.kind)
+        )
+    }
+
     /// Who owns the Cash afterwards (R 4.5.2).
     pub fn ownership(&self) -> String {
         let owner = self.to.faction.name();
@@ -106,18 +118,63 @@ fn piece(at: &CashPlacement) -> String {
 
 /// A holder in `space`: where its Cash stands in `space.cash`, and the pieces that may
 /// receive it.
-struct Held {
-    at: CashPlacement,
+pub(crate) struct Held {
+    pub at: CashPlacement,
+    pub cash: u8,
     index: usize,
-    receivers: Vec<CashPlacement>,
+    pub receivers: Vec<Receiver>,
+    /// Receivers whose transfer would leave the position that an earlier one leaves.
+    repeats: Vec<CashPlacement>,
     /// Whether another piece of the holder's own group there holds no Cash.
-    alike: bool,
+    pub alike: bool,
+}
+
+impl Held {
+    /// The action that transfers this Cash to `to`, or without one the action that says why
+    /// no piece can receive it.
+    pub(crate) fn action(&self, to: Option<&Receiver>) -> String {
+        let from = format!("{PREFIX}{}:{}", self.at.space, self.at.slug());
+        match to {
+            Some(to) => format!("{from}{TO}{}", to.at.slug()),
+            None => from,
+        }
+    }
+}
+
+/// A piece that may receive a holder's Cash, with the Cash it holds already.
+pub(crate) struct Receiver {
+    pub at: CashPlacement,
+    pub holds: u8,
+}
+
+impl Receiver {
+    /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
+    /// alike but for their Cash, so the amount says which one is meant.
+    pub(crate) fn label(&self) -> String {
+        let piece = piece_label(&self.at);
+        match self.holds {
+            0 => piece,
+            holds => format!("{piece} · holding {}", cash_words(holds)),
+        }
+    }
+}
+
+/// A piece's faction, kind and face, whether it holds Cash or not: "Government Police",
+/// "Directorio Guerrilla · Underground".
+fn piece_label(at: &CashPlacement) -> String {
+    let bare = CashPlacement {
+        holder: None,
+        ..at.clone()
+    };
+    bare.row_label()
 }
 
 /// Every Cash holder in `space` with the pieces its Cash may go to: each other Guerrilla
 /// or cube there (R 4.5.2). A piece of the holder's own group that holds no Cash is left
-/// out: pieces of a group are alike, so that move would leave the position as it was.
-fn held(space: &Space) -> Vec<Held> {
+/// out: pieces of a group are alike, so that move would leave the position as it was. So is
+/// a transfer that leaves the same position as one before it (#824).
+pub(crate) fn held(space: &Space) -> Vec<Held> {
+    let mut left: Vec<Vec<CashHolder>> = vec![];
     cash_holders(space)
         .into_iter()
         .filter_map(|at| {
@@ -130,37 +187,73 @@ fn held(space: &Space) -> Vec<Held> {
                 .nth(nth)?
                 .0;
             let group = space.pieces.iter().find(|g| g.piece() == at.piece())?;
-            let (alike, receivers): (Vec<_>, Vec<_>) =
-                cash_holders(&without(space, group, 1, index))
-                    .into_iter()
-                    .partition(|to| to.holder.is_none() && to.piece() == at.piece());
+            let beside = without(space, group, 1, index);
+            let (alike, others): (Vec<_>, Vec<_>) = cash_holders(&beside)
+                .into_iter()
+                .partition(|to| to.holder.is_none() && to.piece() == at.piece());
+            let (receivers, repeats): (Vec<_>, Vec<_>) = others.into_iter().partition(|to| {
+                let after = holders_after(space, index, to);
+                let new = !left.contains(&after);
+                left.extend(new.then_some(after));
+                new
+            });
+            let receiver = |at| Receiver {
+                holds: held_by(&beside, &at),
+                at,
+            };
             Some(Held {
                 at,
+                cash: space.cash[index].cash,
                 index,
-                receivers,
+                receivers: receivers.into_iter().map(receiver).collect(),
+                repeats,
                 alike: !alike.is_empty(),
             })
         })
         .collect()
 }
 
+/// The Cash that the piece `at` holds in `space`.
+fn held_by(space: &Space, at: &CashPlacement) -> u8 {
+    let mut group = space.cash.iter().filter(|held| held.piece() == at.piece());
+    at.holder
+        .and_then(|n| group.nth(usize::from(n) - 1))
+        .map_or(0, |held| held.cash)
+}
+
+/// The holders in `space` once the Cash at `index` has gone to `to`. Holders of one group are
+/// alike but for their Cash, so they stand in an order that does not tell which was which.
+fn holders_after(space: &Space, index: usize, to: &CashPlacement) -> Vec<CashHolder> {
+    let mut after = space.clone();
+    let cash = after.cash.remove(index).cash;
+    after.give_cash(to, cash);
+    after.cash.sort_by_key(|held| {
+        let (faction, kind, state) = held.piece();
+        (faction.index(), kind as u8, state as u8, held.cash)
+    });
+    after.cash
+}
+
+/// The holder in `spaces` that `action` names, and the piece that it names to receive the Cash.
+fn pieces_named(spaces: &[Space], action: &str) -> Option<(Held, CashPlacement)> {
+    let (from, to) = action.strip_prefix(PREFIX)?.split_once(TO)?;
+    let (id, from) = from.split_once(':')?;
+    let from = CashPlacement::from_slug(id, from)?;
+    let to = CashPlacement::from_slug(id, to)?;
+    let space = spaces.iter().find(|s| s.id == id)?;
+    let held = held(space).into_iter().find(|held| held.at == from)?;
+    Some((held, to))
+}
+
 /// The transfer that `action` names in `spaces`, with the holder's index in its space's
 /// `cash`, or why the pieces there cannot make it.
 fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'static str> {
-    let pieces = || {
-        let (from, to) = action.strip_prefix(PREFIX)?.split_once(TO)?;
-        let (id, from) = from.split_once(':')?;
-        let from = CashPlacement::from_slug(id, from)?;
-        let to = CashPlacement::from_slug(id, to)?;
-        let space = spaces.iter().find(|s| s.id == id)?;
-        let held = held(space).into_iter().find(|held| held.at == from)?;
-        Some((space, held, to))
-    };
-    let (space, held, to) = pieces().ok_or(NOT_THERE)?;
-    if held.receivers.contains(&to) {
-        let cash = space.cash[held.index].cash;
-        let from = held.at;
+    let (held, to) = pieces_named(spaces, action).ok_or(NOT_THERE)?;
+    if held.receivers.iter().any(|receiver| receiver.at == to) {
+        let (from, cash) = (held.at, held.cash);
         Ok((held.index, CashTransfer { from, to, cash }))
+    } else if held.repeats.contains(&to) {
+        Err(REPEATS)
     } else if held.alike && to.holder.is_none() && to.piece() == held.at.piece() {
         Err(UNCHANGED)
     } else {
@@ -224,8 +317,9 @@ impl Game {
     }
 
     /// Each Cash owner's transfers, whichever faction decides now: one choice for each
-    /// piece that may receive a holder's Cash, or a refused one where no other Guerrilla
-    /// or cube is in its space.
+    /// position that they can leave, or a refused one for a holder with no other Guerrilla
+    /// or cube in its space, or only pieces like it. A holder whose every transfer repeats
+    /// another's has none.
     pub(super) fn cash_transfer_choices(&self) -> Vec<Choice> {
         if !self.cash_transfers_open() {
             return vec![];
@@ -245,43 +339,45 @@ impl Game {
                 if self.assassinate_asks_about(&held.at) {
                     continue;
                 }
-                let from = format!("{PREFIX}{}:{}", space.id, held.at.slug());
+                let cash = held.cash;
                 let label = format!(
-                    "Transfer {}'s Cash in {}",
-                    held.at.faction.name(),
-                    space.name
+                    "Transfer {} in {} from {}",
+                    cash_words(cash),
+                    space.name,
+                    piece_label(&held.at)
                 );
-                let mut offer = |id: &str, label: String, supported, said: Said| {
+                let mut offer = |to: Option<&Receiver>, label: String, said: Said| {
                     let mut choice = self
-                        .offer(id, label, supported, RULE, said)
+                        .offer(&held.action(to), label, to.is_some(), RULE, said)
                         .refused_as(Refusal::Rules);
                     choice.owner = held.at.faction;
                     choices.push(choice);
                 };
-                if held.receivers.is_empty() {
-                    offer(
-                        &from,
-                        label,
-                        false,
-                        Said::words(format!(
+                if held.receivers.is_empty() && held.repeats.is_empty() {
+                    let why = if held.alike {
+                        format!(
+                            "Only pieces like the one that holds the Cash are in {}, so a transfer would change nothing.",
+                            space.name
+                        )
+                    } else {
+                        format!(
                             "No other Guerrilla or cube is in {} to receive the Cash of {}.",
                             space.name,
                             piece(&held.at)
-                        ))
-                        .cites(),
-                    );
+                        )
+                    };
+                    offer(None, label, Said::words(why).cites());
                     continue;
                 }
                 for to in &held.receivers {
                     let transfer = CashTransfer {
                         from: held.at.clone(),
-                        to: to.clone(),
-                        cash: space.cash[held.index].cash,
+                        to: to.at.clone(),
+                        cash,
                     };
                     offer(
-                        &format!("{from}{TO}{}", to.slug()),
-                        format!("{label} to {}", to.row_label()),
-                        true,
+                        Some(to),
+                        format!("{label} to {}", to.label()),
                         Said::words(format!("{}.", transfer.sentence(&space.name)))
                             .cites()
                             .then(effect.clone()),
@@ -391,12 +487,18 @@ impl Game {
             if !self.cash_transfers_open() {
                 return Some(CLOSED.into());
             }
-            match named(&self.spaces, action) {
-                Err(why) => return Some(why.into()),
-                Ok((_, transfer)) if self.assassinate_asks_about(&transfer.from) => {
-                    return Some(ASSASSINATE_ASKS.into());
-                }
-                Ok(_) => {}
+            let refused = named(&self.spaces, action).err();
+            if let Some(why) = refused.filter(|why| *why != REPEATS) {
+                return Some(why.into());
+            }
+            // The transfer that a repeat repeats waits for the same answers as the repeat.
+            let (held, _) = pieces_named(&self.spaces, action)?;
+            if self.assassinate_asks_about(&held.at) {
+                return Some(ASSASSINATE_ASKS.into());
+            }
+            let asked = self.cash_asked();
+            if refused.is_some() && asked.is_none_or(|asked| asked == held.at.faction) {
+                return Some(REPEATS.into());
             }
         }
         self.cash_asked().map(|asked| {
