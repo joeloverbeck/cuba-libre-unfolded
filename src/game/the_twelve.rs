@@ -378,7 +378,6 @@ impl Game {
     /// Government's options once Syndicate Passes: it becomes 2nd Eligible (R 2.3.3),
     /// and this build stops at its decision.
     pub(super) fn twelve_government_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "Not built yet.";
         let balance = self.resources[Faction::Government.index()];
         let after_pass = Self::pass_balance(Faction::Government, balance);
         [
@@ -405,7 +404,7 @@ impl Game {
         ]
         .into_iter()
         .map(|(id, label, rule, what)| {
-            self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
+            self.offer(id, label, false, rule, Said::colon(what).then(NOT_BUILT))
                 .refused_as(Refusal::NotBuilt)
         })
         .collect()

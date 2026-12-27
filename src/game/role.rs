@@ -5,6 +5,12 @@
 //! Cards 18 to 22 still run their own menus until their tickets (#792, #793) bring them here.
 use super::*;
 
+/// Whether *Alberto Bayo* is on the table with card 18 next, as only the prepared test position
+/// has it.
+pub(super) fn is_prepared_position(current: u8, preview: Option<u8>) -> bool {
+    current == 17 && preview == Some(18)
+}
+
 /// What Finish does once the Operation in progress is recorded.
 pub(super) struct Finishing {
     /// The box it is recorded in (R 2.3.4).
@@ -24,18 +30,14 @@ impl Game {
     /// Terror with Kidnap and 26July's March stay open, for their rule tests, until #791 and
     /// stage 2 of #785 bring the real ones.
     pub(super) fn prepared_position(&self) -> bool {
-        self.current_card == 17 && self.preview_card() == Some(18)
+        is_prepared_position(self.current_card, self.preview_card())
     }
 
     /// The deciding faction's whole menu.
     pub(super) fn role_choices(&self) -> Vec<Choice> {
-        let offered = self.sequence.offered();
-        let (first, second) = self.sequence.roles(self.printed_order());
-        let faction = match offered {
-            Offered::First => first,
-            _ => second.expect("an unsettled 2nd Eligible decision has a faction"),
-        };
-        self.role_menu(faction, offered)
+        let faction = (self.sequence.deciding(self.printed_order()))
+            .expect("an unsettled 2nd Eligible decision has a faction");
+        self.role_menu(faction, self.sequence.offered())
     }
 
     /// What `faction` may choose where the Sequence of Play leaves it `offered` (R 2.3.3–2.3.5).
@@ -217,9 +219,9 @@ impl Game {
                 rule,
                 Said::colon(what)
                     .then("Limited to one space (R 2.3.5).")
-                    .then(INSPECTION_ONLY.1),
+                    .then(NOT_BUILT),
             )
-            .refused_as(INSPECTION_ONLY.0)
+            .refused_as(Refusal::NotBuilt)
         };
         [
             self.limited_rally_choice(Faction::M26),
@@ -344,6 +346,45 @@ impl Game {
         )
     }
 
+    /// The row that opens Government's Operation of `steps`, which costs and does what `does`
+    /// says: until when Government may go back from it (local policy), and what finishing it
+    /// leads to. `rules` cites the Operation, and the Limited one.
+    pub(super) fn government_opening(
+        &self,
+        steps: Steps,
+        open: &str,
+        rules: [&'static str; 2],
+        limited: bool,
+        does: String,
+        limited_policy: &str,
+    ) -> Choice {
+        let operation = steps.operation();
+        // Train and Assault pay for each space as they resolve it, and owe one before they
+        // finish; Garrison and Sweep pay once.
+        let (owes, until) = match operation {
+            Operation::Train | Operation::Assault => (
+                format!("Finish needs at least one paid space ({NEEDS_A_SPACE}). "),
+                "its first Operation effect, a paid space or a removal",
+            ),
+            _ => (String::new(), "payment or a voluntary removal"),
+        };
+        let (name, owes, policy) = if limited {
+            ("Limited Operation", String::new(), limited_policy)
+        } else {
+            ("Operation", owes, ORDINARY_POLICY)
+        };
+        let then = self.then_decides(steps);
+        self.offer(
+            open,
+            format!("{} · {name}", operation.name()),
+            true,
+            rules[usize::from(limited)],
+            format!(
+                "{does} {owes}Until {until}, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {policy}). {then}"
+            ),
+        )
+    }
+
     /// What finishing the Operation in progress records and hands over.
     pub(super) fn finishing(&self) -> Finishing {
         let faction = self
@@ -402,20 +443,6 @@ impl Finishing {
         match &self.next {
             Some(next) => format!(
                 "{records}. {} then decides as {} (R 2.3.4).",
-                next.faction.name(),
-                next.role
-            ),
-            None => format!("{records} and settles card {card} (R 2.3.7)."),
-        }
-    }
-
-    /// The same as the preview note of a Finish: "Records Operation Only. Syndicate becomes 2nd
-    /// Eligible (R 2.3.4–5)."
-    pub(super) fn note(&self, card: u8) -> String {
-        let records = self.box_taken.records();
-        match &self.next {
-            Some(next) => format!(
-                "{records}. {} becomes {} (R 2.3.4–5).",
                 next.faction.name(),
                 next.role
             ),

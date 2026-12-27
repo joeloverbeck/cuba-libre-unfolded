@@ -140,7 +140,7 @@ pub struct State {
     pub removal: Option<Removal>,
     pub transfer: Option<Transfer>,
     pub transfer_terms: Vec<TransferTerms>,
-    /// The Cash owner a Finish on card 17 asks now (R 4.5.2; local policy).
+    /// The Cash owner a Finish asks now (R 4.5.2; local policy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
@@ -402,16 +402,16 @@ impl Decision {
             }
             Stands::Open if yours && seen.cash_ask.is_some() => {
                 format!(
-                    "{}. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before card {} settles (local policy; R 4.5.2).",
+                    "{}. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, {} (local policy; R 4.5.2).",
                     crate::game::cash_transfer::has_finished(seen.executing),
-                    seen.current_card
+                    crate::game::cash_transfer::before_the_action_ends(seen.executing)
                 )
             }
             Stands::Open if let Some(asked) = seen.cash_ask => format!(
-                "{}. {} before card {} settles (local policy; R 4.5.2).",
+                "{}. {} {} (local policy; R 4.5.2).",
                 crate::game::cash_transfer::has_finished(seen.executing),
                 crate::game::cash_transfer::asks(asked),
-                seen.current_card
+                crate::game::cash_transfer::before_the_action_ends(seen.executing)
             ),
             Stands::Open if yours && construct_launder_pending => {
                 "Construct's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."

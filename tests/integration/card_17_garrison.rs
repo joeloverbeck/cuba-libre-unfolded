@@ -565,7 +565,7 @@ fn second_eligible_ordinary_garrison_after_event_zero_moves_settles_card_17() {
     act(&mut play, "directorio:pass");
 
     // Government is 2nd Eligible after Event: ordinary Garrison (0 moves allowed) recorded as
-    // OperationAfterEvent { operation: Garrison, special_activity: None } (local policy).
+    // OperationAfterEvent { operation: Garrison, special_activity: None } (R 2.3.4).
     let menu = play.observe();
     assert_eq!(menu.owner, Faction::Government);
     assert!(menu.choices.iter().any(|c| {

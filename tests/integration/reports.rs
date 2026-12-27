@@ -1322,14 +1322,7 @@ fn every_report_of_shuffled_games_says_what_was_committed() {
             &mut Match::at(shuffled_start(seed).game().unwrap()),
             &mut Picks(seed),
             SHUFFLED_DECISIONS,
-            // The reader does not replay these three.
-            |played, picks| {
-                pick_any(played.now(), picks, |action| {
-                    !(action.starts_with("cash-transfer:")
-                        || action == "directorio:assassinate"
-                        || action.starts_with("directorio:terror:ec-"))
-                })
-            },
+            |played, picks| pick_any(played.now(), picks),
             |played, _| {
                 let Some(report) = played.reports.all().pop() else {
                     return;
@@ -1860,6 +1853,67 @@ mod reader {
     /// Sabotage marker was left to place before it (R 3.3.4).
     type ReprisalDone = (String, Option<Relocated>, bool);
 
+    /// Directorio's Assassinate (R 4.4.3): its space, the piece it took, and the sentence that
+    /// says who owns that piece's Cash now, if it held some that stayed on the map.
+    type Assassinated = (String, (Faction, Kind, State), Option<String>);
+
+    /// The piece that a Cash choice's id names, `government:police` or, for its group's n-th
+    /// Cash holder, `government:police:<n>`.
+    struct CashPiece {
+        faction: Faction,
+        kind: Kind,
+        state: State,
+        holder: Option<usize>,
+    }
+
+    impl CashPiece {
+        fn named(parts: &[&str]) -> Self {
+            let (kind, state) = cuba_libre_unfolded::removal_piece(parts[1]).unwrap();
+            Self {
+                faction: (Faction::ALL.into_iter().find(|f| f.slug() == parts[0])).unwrap(),
+                kind,
+                state,
+                holder: parts.get(2).map(|n| n.parse().unwrap()),
+            }
+        }
+
+        /// The Cash it holds in `space`.
+        fn cash(&self, space: &Space) -> u8 {
+            let group = (self.faction, self.kind, self.state);
+            let mut held = (space.cash.iter()).filter(|c| (c.faction, c.kind, c.state) == group);
+            held.nth(self.holder.unwrap() - 1).unwrap().cash
+        }
+
+        fn noun(&self) -> &'static str {
+            match self.kind {
+                Kind::Troops => "Troops",
+                Kind::Police => "Police",
+                _ => "Guerrilla",
+            }
+        }
+
+        /// Where Cash given to it goes: "under Government's 2nd Troops holding Cash".
+        fn under(&self) -> String {
+            let nth = match self.holder {
+                None | Some(1) => "",
+                Some(2) => "2nd ",
+                Some(3) => "3rd ",
+                Some(n) => panic!("the {n}th holder of 4 Cash"),
+            };
+            let held = self.holder.map_or("", |_| " holding Cash");
+            format!("under {}'s {nth}{}{held}", self.faction.name(), self.noun())
+        }
+
+        fn whose(&self) -> String {
+            let face = match (self.kind, self.state) {
+                (Kind::Guerrilla, State::Active) => " (Active)",
+                (Kind::Guerrilla, _) => " (Underground)",
+                _ => "",
+            };
+            format!("{}'s {}{face}", self.faction.name(), self.noun())
+        }
+    }
+
     /// A position: what a report's sentences move.
     #[derive(Debug, PartialEq)]
     struct Position {
@@ -1867,6 +1921,8 @@ mod reader {
         pieces: Pieces,
         support: BTreeMap<String, i32>,
         terror: BTreeMap<String, i32>,
+        /// The economic centers with a Sabotage marker (R 3.3.4).
+        sabotaged: std::collections::BTreeSet<String>,
     }
 
     impl Position {
@@ -1891,6 +1947,10 @@ mod reader {
                     .spaces
                     .iter()
                     .map(|s| (s.name.clone(), i32::from(s.terror)))
+                    .collect(),
+                sabotaged: (seen.spaces.iter())
+                    .filter(|s| s.sabotage)
+                    .map(|s| s.name.clone())
                     .collect(),
             }
         }
@@ -2079,6 +2139,14 @@ mod reader {
         /// Reprisal (R 4.2.3): space name and any relocated Guerrilla's destination
         /// name, faction and face.
         reprisal: Option<ReprisalDone>,
+        /// The space and the piece that Assassinate has chosen, then what it did.
+        assassinate_space: Option<String>,
+        assassinate_target: Option<CashPiece>,
+        assassinated: Option<Assassinated>,
+        /// Each voluntary Cash transfer (R 4.5.2), in words.
+        cash_moved: Vec<String>,
+        /// Where the Cash of each holder that its own faction removed went, in words.
+        cash_returned: Vec<String>,
         attack_paid: bool,
         attack_city: Option<String>,
         attack_resolution: Option<(Option<u8>, i32)>,
@@ -2250,6 +2318,61 @@ mod reader {
                             target.support,
                             target.population,
                             seen.resources[Faction::Directorio.index()],
+                        ));
+                    }
+                    ("directorio", _)
+                        if let ["directorio", "assassinate", step, rest @ ..] =
+                            parts.as_slice() =>
+                    {
+                        match (*step, rest) {
+                            ("space", [id]) => done.assassinate_space = Some((*id).to_owned()),
+                            ("target", _) => done.assassinate_target = Some(CashPiece::named(rest)),
+                            _ => {}
+                        }
+                        // A piece that holds Cash leaves once its Cash has a place (R 4.5.2):
+                        // under another piece here, or, if its owner removes it, under one of
+                        // Directorio's Guerrillas (R 4.4.3).
+                        let receiver = matches!((*step, rest), ("cash" | "commandeer", [_, _, ..]))
+                            .then(|| CashPiece::named(rest));
+                        if let Some(target) = &done.assassinate_target
+                            && (receiver.is_some()
+                                || (*step == "target" && target.holder.is_none()))
+                        {
+                            let id = done.assassinate_space.as_ref().unwrap();
+                            let space = seen.spaces.iter().find(|s| s.id == *id).unwrap();
+                            let cash = receiver.map(|to| {
+                                format!(
+                                    "{} owns {} Cash. It goes {}.",
+                                    to.faction.name(),
+                                    target.cash(space),
+                                    to.under(),
+                                )
+                            });
+                            let piece = (target.faction, target.kind, target.state);
+                            done.assassinated = Some((space.name.clone(), piece, cash));
+                            done.at(&space.name);
+                        }
+                    }
+                    ("cash-transfer", _)
+                        if let ["cash-transfer", id, pieces @ ..] = parts.as_slice() =>
+                    {
+                        let to = pieces.iter().position(|part| *part == "to").unwrap();
+                        let space = seen.spaces.iter().find(|s| s.id == *id).unwrap();
+                        let from = CashPiece::named(&pieces[..to]);
+                        let to = CashPiece::named(&pieces[to + 1..]);
+                        let still = if from.faction == to.faction {
+                            "still "
+                        } else {
+                            ""
+                        };
+                        done.at(&space.name);
+                        done.cash_moved.push(format!(
+                            "{}: {} Cash goes from {} to {}, {} {still}owns it.",
+                            space.name,
+                            from.cash(space),
+                            from.whose(),
+                            to.whose(),
+                            to.faction.name(),
                         ));
                     }
                     ("transport", _)
@@ -2771,9 +2894,29 @@ mod reader {
                             effects: casino_words(seen, next, parts[1]),
                         });
                     }
-                    ("remove", _) if parts.len() == 4 => {
+                    ("remove", _) if parts.len() >= 4 => {
                         done.at(&name(parts[1]));
                         let remover = seen.executing.unwrap();
+                        // `remove:<space>:<group>:<n>:holder:<k>:cash:<destination>` returns the
+                        // group's k-th Cash holder, whose Cash goes there at once (R 4.5.2).
+                        if let ["holder", k, "cash", to @ ..] = &parts[4..] {
+                            let space = seen.spaces.iter().find(|s| s.id == parts[1]).unwrap();
+                            let from = CashPiece::named(&[remover.slug(), parts[2], *k]);
+                            let goes = match to {
+                                ["available"] => "back to Available".to_owned(),
+                                _ => {
+                                    let to = CashPiece::named(to);
+                                    format!("{}, {} owns it", to.under(), to.faction.name())
+                                }
+                            };
+                            done.cash_returned.push(format!(
+                                "{}: the {} Cash returned with {}'s {} goes {goes}.",
+                                space.name,
+                                from.cash(space),
+                                remover.name(),
+                                from.noun(),
+                            ));
+                        }
                         if !done.removers.contains(&remover) {
                             done.removers.push(remover);
                         }
@@ -2863,6 +3006,29 @@ mod reader {
         }
     }
 
+    /// The Finish of each Operation.
+    const FINISHES: [&str; 10] = [
+        "end-terror",
+        "directorio:terror:finish",
+        "attack:finish",
+        "march:finish",
+        "end-assault",
+        "train:finish",
+        "garrison:finish",
+        "sweep:finish",
+        "paid-rally:finish",
+        "end-construct",
+    ];
+
+    /// The Pass of each faction, and the refusal to Launder after a Finish.
+    const PASSES: [&str; 4] = [
+        "pass",
+        "government:pass",
+        "directorio:pass",
+        "syndicate:pass",
+    ];
+    const DECLINES: [&str; 2] = ["paid-rally:decline-launder", "construct:decline-launder"];
+
     /// Whether decision `i` ended the action it belongs to: a Pass, an Event resolved, or a
     /// Finish with nothing left to Launder and no other faction still to ask about its Cash.
     fn ends_action(played: &Match, i: usize) -> bool {
@@ -2870,25 +3036,11 @@ mod reader {
         let resolved = |seen: &Observation| {
             (seen.event.as_ref()).is_some_and(|event| event.outcome().is_some())
         };
-        let finished = matches!(
-            played.decisions[i].1.as_str(),
-            "pass"
-                | "government:pass"
-                | "directorio:pass"
-                | "syndicate:pass"
-                | "end-terror"
-                | "directorio:terror:finish"
-                | "attack:finish"
-                | "march:finish"
-                | "end-assault"
-                | "train:finish"
-                | "garrison:finish"
-                | "sweep:finish"
-                | "paid-rally:finish"
-                | "paid-rally:decline-launder"
-                | "end-construct"
-                | "construct:decline-launder"
-        ) && !after.construct_launder_pending
+        let action = played.decisions[i].1.as_str();
+        let finished = [&FINISHES[..], &PASSES, &DECLINES]
+            .concat()
+            .contains(&action)
+            && !after.construct_launder_pending
             && !(after.paid_rally.as_ref()).is_some_and(|rally| rally.launder_pending);
         let answered = before.cash_ask.is_some();
         after.cash_ask.is_none() && (finished || answered || (resolved(after) && !resolved(before)))
@@ -3158,23 +3310,11 @@ mod reader {
         let complete = if turned {
             ends.contains(&to)
         } else {
-            matches!(
-                last,
-                "pass"
-                    | "end-terror"
-                    | "directorio:terror:finish"
-                    | "attack:finish"
-                    | "march:finish"
-                    | "government:pass"
-                    | "end-assault"
-                    | "train:finish"
-                    | "garrison:finish"
-                    | "sweep:finish"
-                    | "syndicate:pass"
-                    | "directorio:pass"
-                    | "construct:decline-launder"
-                    | "paid-rally:decline-launder"
-            ) || (last == "end-construct" && !after.construct_launder_pending)
+            let ends =
+                FINISHES.contains(&last) && !matches!(last, "end-construct" | "paid-rally:finish");
+            ends || PASSES.contains(&last)
+                || DECLINES.contains(&last)
+                || (last == "end-construct" && !after.construct_launder_pending)
                 || (last == "paid-rally:finish"
                     && after.paid_rally.as_ref().is_none_or(|r| !r.launder_pending))
                 || manifesto_complete
@@ -3184,21 +3324,7 @@ mod reader {
         // The printed board's box for a recorded action (R 2.3.4), from this card's decisions:
         // the 1st Eligible's own, or what its Operation, with or without a Special Activity, or
         // its Event left the 2nd Eligible.
-        let finishes = |a: &str| {
-            matches!(
-                a,
-                "end-terror"
-                    | "directorio:terror:finish"
-                    | "attack:finish"
-                    | "march:finish"
-                    | "end-assault"
-                    | "train:finish"
-                    | "garrison:finish"
-                    | "sweep:finish"
-                    | "paid-rally:finish"
-                    | "end-construct"
-            )
-        };
+        let finishes = |a: &str| FINISHES.contains(&a);
         let special = |a: &str| {
             let resolved = [
                 "kidnap:roll",
@@ -3584,6 +3710,10 @@ mod reader {
         if let Some((space, ..)) = &done.subvert {
             due.push(format!("Subvert in {space}"));
         }
+        if let Some((space, ..)) = &done.assassinated {
+            due.push(format!("Assassinate in {space}"));
+        }
+        due.extend(done.cash_moved.iter().map(|_| "Cash transfer".to_owned()));
         if done.transport.is_some() {
             due.push("Transport".into());
         }
@@ -3953,6 +4083,44 @@ mod reader {
                 ],
             );
         }
+        if title == "Cash transfer" {
+            same("die", &article.die, &None)?;
+            // Cash moves no piece, and `Position` counts none. Each article is one transfer.
+            let told = done
+                .cash_moved
+                .iter()
+                .any(|line| article.lines == [line.as_str()]);
+            return (told.then_some(()))
+                .ok_or_else(|| format!("{:?} is none of {:?}", article.lines, done.cash_moved));
+        }
+        if let Some(space) = title.strip_prefix("Assassinate in ") {
+            let (target, (faction, kind, state), cash) = done
+                .assassinated
+                .as_ref()
+                .ok_or("no committed Assassinate")?;
+            same("Assassinate space", &space, &target.as_str())?;
+            same("die", &article.die, &None)?;
+            position.add(space, *faction, *kind, *state, -1);
+            let whose = faction.name();
+            let effect = match (kind, state) {
+                // R 1.4.5: an open Casino closes in place.
+                (Kind::Casino, _) => {
+                    position.add(space, *faction, Kind::Casino, State::Closed, 1);
+                    format!("The {whose} open Casino closes in place.")
+                }
+                (Kind::Guerrilla, State::Active) => {
+                    format!("The {whose} Active Guerrilla returns to Available Forces.")
+                }
+                (Kind::Guerrilla, _) => {
+                    format!("The {whose} Underground Guerrilla returns to Available Forces.")
+                }
+                (Kind::Troops, _) => format!("The {whose} Troop returns to Available Forces."),
+                (Kind::Police, _) => format!("The {whose} Police returns to Available Forces."),
+                (Kind::Base, _) => format!("The {whose} Base returns to Available Forces."),
+            };
+            let expected: Vec<String> = [effect].into_iter().chain(cash.clone()).collect();
+            return same("Assassinate lines", &article.lines, &expected);
+        }
         if title == "Air Strike" {
             let (space, faction, target) =
                 done.air_strike.as_ref().ok_or("no committed Air Strike")?;
@@ -4200,6 +4368,9 @@ mod reader {
                     let now = position.support.get_mut(space).unwrap();
                     same("level", &level(held[0])?, now)?;
                     *now = level(held[1])?;
+                } else if *line == "A Sabotage marker is placed." {
+                    let placed = position.sabotaged.insert(space.to_owned());
+                    same("a first Sabotage marker", &placed, &true)?;
                 } else {
                     let held = scan(line, "{} placed.").ok_or("not a sentence")?;
                     let n = number(held[0].split(' ').next().unwrap())?;
@@ -4691,6 +4862,13 @@ mod reader {
         }
         if let Some(held) = scan(title, "{} removes its own pieces") {
             let owner = faction(held[0])?;
+            let (cash, lines): (Vec<&str>, Vec<&str>) =
+                (lines.iter()).partition(|line| line.contains(" Cash returned with "));
+            same(
+                "returned Cash",
+                &cash,
+                &done.cash_returned.iter().map(String::as_str).collect(),
+            )?;
             for line in lines {
                 let held = scan(line, "{}: {}.").ok_or("not a sentence")?;
                 for one in held[1].split(", ").flat_map(|part| part.split(" and ")) {
@@ -4877,9 +5055,10 @@ mod reader {
             .filter(|(_, _, was, is)| was != is)
             .map(|(f, words, was, is)| format!("{} {words}: {was} → {is}.", f.name()))
             .collect();
-        // R 3.3.4: there are 20.
+        // R 3.3.4: there are 20, for Terror and Sabotage together.
         let supply = |seen: &Observation| -> i32 {
-            20 - seen.spaces.iter().map(|s| i32::from(s.terror)).sum::<i32>()
+            let placed = |s: &Space| i32::from(s.terror) + i32::from(s.sabotage);
+            20 - seen.spaces.iter().map(placed).sum::<i32>()
         };
         let (was, is) = (supply(before), supply(after));
         let markers = if was == is {
@@ -4911,7 +5090,7 @@ mod reader {
             && (executor != Faction::Syndicate || !matches!(before.current_card, 18 | 19 | 21))
         {
             eligibility.push(if recorded == "Limited Operation" {
-                // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
+                // The report words this box so (R 2.3.4–5).
                 format!("{} recorded Limited Operation.", executor.name())
             } else {
                 format!("{} is in the {recorded} box.", executor.name())

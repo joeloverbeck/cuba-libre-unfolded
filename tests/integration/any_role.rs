@@ -307,16 +307,19 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         expected.extend(texts);
     }
     assert_eq!(of(&|c| c.supported), expected, "{at}");
-    let refused = of(&|c| {
-        c.refusal == Some(Refusal::NotBuilt)
-            && c.accompanies.is_none()
-            && !c.label.contains("Special Activity")
-    });
-    let refused: BTreeSet<&str> = refused
+    // Ambush, Kidnap and 26July's Infiltrate with March wait for the Operation they accompany.
+    let activities: &[&str] = match faction {
+        _ if limited => &[],
+        Faction::M26 => &["march:infiltrate", "attack:ambush", "terror:kidnap"],
+        Faction::Directorio => &["directorio:ambush"],
+        Faction::Government | Faction::Syndicate => &[],
+    };
+    let refused: BTreeSet<&str> = of(&|c| c.refusal == Some(Refusal::NotBuilt))
         .into_iter()
         .filter(|action| !action.contains("event"))
         .collect();
-    assert_eq!(refused, unbuilt.into_iter().collect(), "{at}");
+    let unbuilt = unbuilt.iter().chain(activities).copied();
+    assert_eq!(refused, unbuilt.collect(), "{at}");
     // Card 17's Event apart, no card's is built: its rows stand there, refused.
     let has_event = seen.choices.iter().any(|c| c.action().starts_with("event"));
     assert_eq!(has_event, event, "{at}");
@@ -411,8 +414,8 @@ fn every_card_offers_each_faction_what_its_role_and_the_action_before_it_leave()
 
 /// The box that each 2nd Eligible action takes is the one beside the 1st Eligible's on the
 /// printed board, whoever acts: "2nd Faction LimOp" beside "Op Only", "2nd Faction LimOp or
-/// Event" beside "Op With Special Activity", and "2nd Faction Op & Special Activity" beside
-/// "Event", where a plain Operation goes too (R 2.3.4).
+/// Event" beside "Op With Special Activity", and "2nd Faction Op, May add Special Activity"
+/// beside "Event" (R 2.3.4).
 #[test]
 fn a_2nd_eligible_action_goes_in_the_box_beside_the_1st_eligible_s() {
     let start = |first: Faction, second: Faction| Start {
@@ -436,8 +439,8 @@ fn a_2nd_eligible_action_goes_in_the_box_beside_the_1st_eligible_s() {
                 assert_eq!(box_of(&whole, second), Some("Operation after the Event"));
             }
 
-            // Only 26July stands before Government in this order; its Infiltrate, and
-            // Directorio's Subvert, open the Event to the 2nd Eligible.
+            // 26July's Infiltrate and Directorio's Subvert open the Event to the 2nd Eligible.
+            // Government's Air Strike has no Active Guerrilla to remove in this position.
             if first != Faction::Government {
                 let [operation, activity, finish] = self::operation(first);
                 let mut after = Match::at(start(first, second).game().unwrap());
@@ -462,7 +465,7 @@ fn only_the_executing_faction_opens_a_transfer_on_any_card() {
             if !matches!(choice.action(), "transfer" | "executor:transfer") {
                 continue;
             }
-            let executors = [seen.executing, seen.also_executing, seen.event_executor];
+            let executors = [seen.executing, seen.also_executing];
             assert!(
                 executors.contains(&Some(choice.owner)),
                 "{:?} on card {}: {}",

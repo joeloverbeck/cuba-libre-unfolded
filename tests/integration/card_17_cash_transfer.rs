@@ -797,11 +797,11 @@ fn each_commit_states_the_pieces_the_owner_and_the_question() {
             "{to_directorio} (R 1.5.1, 4.5.2). It costs nothing, moves no piece and leaves the open decision as it is."
         )
     );
-    let asks = "Government transfers its Cash or keeps it before card 17 settles";
+    let asks = "Government transfers its Cash or keeps it before Syndicate's action ends";
     assert_eq!(on_commit(&view, "end-construct"), [asks]);
     assert!(
         offered(&view, "end-construct").explanation.ends_with(
-            " Before the card settles, Government transfers its Cash or keeps it (local policy; R 4.5.2)."
+            " Before the action ends, Government transfers its Cash or keeps it (local policy; R 4.5.2)."
         )
     );
 
@@ -813,7 +813,7 @@ fn each_commit_states_the_pieces_the_owner_and_the_question() {
         on_commit(&asked, &give(POLICE, DIRECTORIO)),
         [
             to_directorio,
-            "Directorio transfers its Cash or keeps it before card 17 settles",
+            "Directorio transfers its Cash or keeps it before Syndicate's action ends",
         ]
     );
     // It answers the question, whether or not another one follows.

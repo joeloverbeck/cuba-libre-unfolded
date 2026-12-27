@@ -1,4 +1,4 @@
-//! Syndicate's Muscle on Alberto Bayo (R 4.1, 4.5.3; #558).
+//! Syndicate's Muscle (R 4.1, 4.5.3; #558).
 //!
 //! Relocates 1 or 2 Government cubes from any spaces to one destination: Police to a City
 //! with an open Casino, Troops to a Province with an open Casino or to an economic center.

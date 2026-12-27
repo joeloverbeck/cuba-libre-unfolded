@@ -20,7 +20,8 @@ pub(super) const FANGIO_UNSHADED: &str = "Shift one City one level toward Active
 pub(super) const FANGIO_SHADED: &str = "In each of two spaces with Casinos, open a closed Casino or place one Cash marker with a Guerrilla or cube.";
 /// What an Event states whose play this build has not built. Its picture still shows a person
 /// the printed text.
-const NOT_BUILT: &str = "This build does not play this Event yet, so its text is not stated here.";
+const EVENT_NOT_PLAYED: &str =
+    "This build does not play this Event yet, so its text is not stated here.";
 use serde::{Deserialize, Serialize};
 
 /// What the Event's text offers its executing faction.
@@ -364,10 +365,10 @@ impl EventStatement {
                 ),
             ],
             _ => match printed(card).kind {
-                EventKind::Single => &[(None, NOT_BUILT, "R 5.1")],
+                EventKind::Single => &[(None, EVENT_NOT_PLAYED, "R 5.1")],
                 EventKind::DualUse => &[
-                    (Some(Unshaded), NOT_BUILT, "R 5.2"),
-                    (Some(Shaded), NOT_BUILT, "R 5.2"),
+                    (Some(Unshaded), EVENT_NOT_PLAYED, "R 5.2"),
+                    (Some(Shaded), EVENT_NOT_PLAYED, "R 5.2"),
                 ],
             },
         };

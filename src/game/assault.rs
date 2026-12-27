@@ -632,29 +632,13 @@ impl Game {
             }
             (true, false) => " and needs a Resource transfer to pay for its one space (R 2.3.5).",
         };
-        // Every Assault owes a paid space before it can finish, so one Government cannot
-        // pay for may go back to the action choice instead (local policy).
-        let policy = if limited {
-            format!(
-                "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            )
-        } else {
-            format!(
-                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
-            )
-        };
-        let label = if limited {
-            "Assault · Limited Operation"
-        } else {
-            "Assault · Operation"
-        };
-        let then = self.then_decides(Steps::Assault(Assault::default()));
-        self.offer(
+        self.government_opening(
+            Steps::Assault(Assault::default()),
             OPEN,
-            label,
-            true,
-            if limited { "R 2.3.5, 3.2.4" } else { "R 3.2.4" },
-            format!("{cost_line}{affordability} {policy} {then}"),
+            ["R 3.2.4", "R 2.3.5, 3.2.4"],
+            limited,
+            format!("{cost_line}{affordability}"),
+            LIMITED_POLICY,
         )
     }
 

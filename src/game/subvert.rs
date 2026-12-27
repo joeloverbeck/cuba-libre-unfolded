@@ -1,4 +1,4 @@
-//! Directorio's Subvert with Rally or March on Alberto Bayo (R 4.1, 4.4.1).
+//! Directorio's Subvert with Rally or March (R 4.1, 4.4.1).
 use super::*;
 
 pub(super) const OPEN: &str = "subvert";

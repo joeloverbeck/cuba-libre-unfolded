@@ -64,7 +64,7 @@ Every item is the rules authority's, in the order it happened:
 - Eligibility for the next card: the card's four adjustments (`eligibility-record:<faction>`, "Directorio · Ineligible for card 20 · executed Rally"), the subtitle citing R 2.3.7;
 - and the shaded Event's restriction (`restriction-record`).
 
-The rule notes (`ended-note:<slug>`) hold status lines and rule sentences: the Resources left, the free Rally's cost and penalty, card 20's local-policy box, 26July's adjustment after the card, what the next faction may do (shown, not executed) and whether card 17's Event follows. On card 19 the Manifesto's record (`manifesto-record:<faction>`), 26July's earlier Event, is a rule note, as in the decision panel (#359's Exception 1); on card 21 Government's earlier Fangio Event (`fangio-record`, `fangio-record:<n>`, `fangio-standing:*`) is likewise a rule note on both Pass and Rally ended panels. Syndicate's ended panel lists only its own Pass income, not Government's earlier Pass.
+The rule notes (`ended-note:<slug>`) hold status lines and rule sentences: the Resources left, the free Rally's cost and penalty, and what the 1st Eligible did. On card 19 the Manifesto's record (`manifesto-record:<faction>`), 26July's earlier Event, is a rule note, as in the decision panel (#359's Exception 1); on card 21 Government's earlier Fangio Event (`fangio-record`, `fangio-record:<n>`, `fangio-standing:*`) is likewise a rule note on both Pass and Rally ended panels. Syndicate's ended panel lists only its own Pass income, not Government's earlier Pass.
 
 ## Files
 

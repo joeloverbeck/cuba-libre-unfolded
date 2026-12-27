@@ -357,27 +357,13 @@ impl Game {
             }
             (true, false) => " and needs a Resource transfer to pay for Limited Sweep (R 2.3.5).",
         };
-        let policy = if limited {
-            format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            )
-        } else {
-            format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
-            )
-        };
-        let label = if limited {
-            "Sweep · Limited Operation"
-        } else {
-            "Sweep · Operation"
-        };
-        let then = self.then_decides(Steps::Sweep(Sweep::default()));
-        self.offer(
+        self.government_opening(
+            Steps::Sweep(Sweep::default()),
             OPEN,
-            label,
-            true,
-            if limited { "R 2.3.5, 3.2.3" } else { RULE },
-            format!("{cost_line}{details} {policy} {then}"),
+            [RULE, "R 2.3.5, 3.2.3"],
+            limited,
+            format!("{cost_line}{details}"),
+            LIMITED_POLICY,
         )
     }
 
@@ -996,7 +982,7 @@ impl Game {
             ]);
         }
         if action == FINISH {
-            return Some(vec![after.finished_by(FACTION).note(self.current_card)]);
+            return Some(vec![after.finished_by(FACTION).records(self.current_card)]);
         }
         if self.sweep_open() && action.starts_with("remove:") {
             return Some(vec![

@@ -44,6 +44,13 @@ pub(crate) fn asks(owner: Faction) -> String {
     format!("{} transfers its Cash or keeps it", owner.name())
 }
 
+/// When the faction whose Finish asks has its answers: the 2nd Eligible may still act after
+/// that, and ask again at its own Finish.
+pub(crate) fn before_the_action_ends(executing: Option<Faction>) -> String {
+    let name = executing.map_or("the executing faction", Faction::name);
+    format!("before {name}'s action ends")
+}
+
 /// Whether `action` transfers Cash, or names a holder whose Cash cannot be transferred.
 pub(crate) fn is_transfer(action: &str) -> bool {
     action.starts_with(PREFIX)
@@ -323,7 +330,7 @@ impl Game {
     pub(super) fn cash_ask_note(&self) -> String {
         self.next_cash_owner().map_or(String::new(), |owner| {
             format!(
-                " Before the card settles, {} (local policy; R 4.5.2).",
+                " Before the action ends, {} (local policy; R 4.5.2).",
                 asks(owner)
             )
         })
@@ -344,9 +351,9 @@ impl Game {
         }
         if let Some(asked) = after.cash_asked() {
             items.push(ResultItem::new(format!(
-                "{} before card {} settles",
+                "{} {}",
                 asks(asked),
-                self.current_card
+                before_the_action_ends(after.executing())
             )));
         }
         items

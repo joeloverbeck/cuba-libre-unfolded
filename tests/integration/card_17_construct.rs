@@ -1457,8 +1457,8 @@ fn a_limited_construct_after_directorio_s_rally_settles_the_card() {
 }
 
 /// K8: after 26July Passes and Directorio executes the unshaded Event as 1st Eligible,
-/// Government Passes and Syndicate's Construct (not Limited) records the Operation +
-/// Special Activity box (local policy) and settles with Directorio and Syndicate
+/// Government Passes and Syndicate's Construct (not Limited) records the Operation after
+/// the Event box (R 2.3.4) and settles with Directorio and Syndicate
 /// Ineligible.
 #[test]
 fn a_construct_after_directorio_s_event_records_the_after_event_box() {

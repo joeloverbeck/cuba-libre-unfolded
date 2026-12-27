@@ -16,6 +16,8 @@ pub(crate) use holder_return::{
 };
 #[cfg(feature = "tabletop")]
 pub(super) use profit::USE as PROFIT_USE;
+#[cfg(feature = "tabletop")]
+pub(crate) use profit::places_under_a_holder;
 pub(super) use profit::{
     COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, holder_kind, open_casino,
 };

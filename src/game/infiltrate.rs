@@ -1,4 +1,4 @@
-//! 26July's Infiltrate with paid Rally or March on Alberto Bayo (R 4.1, 4.3.1).
+//! 26July's Infiltrate with paid Rally or March (R 4.1, 4.3.1).
 use super::*;
 
 pub(super) const OPEN: &str = "infiltrate";

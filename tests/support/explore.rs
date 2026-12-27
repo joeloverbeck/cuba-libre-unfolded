@@ -871,7 +871,7 @@ pub fn shuffled() -> &'static [Game] {
             let mut played = vec![];
             for _ in 0..SHUFFLED_DECISIONS {
                 played.push(game.clone());
-                let Some(action) = pick_any(&game.observe(), &mut picks, |_| true) else {
+                let Some(action) = pick_any(&game.observe(), &mut picks) else {
                     break;
                 };
                 choose(&mut game, &action);
@@ -905,13 +905,9 @@ pub fn shuffled_start(seed: u64) -> Start {
     start
 }
 
-/// A choice for a random game, among those that `keep` allows: each Operation counts as a kind
-/// of its own, and what ends or leaves one is chosen less often.
-pub fn pick_any(
-    view: &Observation,
-    picks: &mut Picks,
-    keep: impl Fn(&str) -> bool,
-) -> Option<String> {
+/// A choice for a random game: each Operation counts as a kind of its own, and what ends or
+/// leaves one is chosen less often.
+pub fn pick_any(view: &Observation, picks: &mut Picks) -> Option<String> {
     let kind = |action: &str| {
         let named = Faction::ALL.iter().any(|f| action.starts_with(f.slug()));
         let parts = action.split(':').take(if named { 2 } else { 1 });
@@ -927,5 +923,5 @@ pub fn pick_any(
         "remove",
         "back",
     ];
-    pick_by_kind(view, picks, kind, keep, &rarely)
+    pick_by_kind(view, picks, kind, |_| true, &rarely)
 }

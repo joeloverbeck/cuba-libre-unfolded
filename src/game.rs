@@ -105,6 +105,8 @@ use cards::{FANGIO_SHADED, FANGIO_UNSHADED, THE_TWELVE_SHADED, THE_TWELVE_UNSHAD
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::DECLINE_LAUNDER as CONSTRUCT_DECLINE_LAUNDER;
 pub(crate) use construct::construct_name;
+#[cfg(feature = "tabletop")]
+pub(crate) use construct::places_under_a_holder;
 pub use construct::{
     CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructPlan,
     ConstructResolution, HolderRow, ProfitSide, ProfitView, Selection,
@@ -133,10 +135,9 @@ pub use rally::{Rally, RallyAction, RallyResolution};
 pub use refusal::Refusal;
 pub use results::{ResultItem, next_card_item};
 pub use said::{Gist, Lead, Note, NoteKind, Said};
-pub use sequence::{
-    CardAction, CardActionKind, Operation, SpecialActivity, rally_recorded, recorded_box,
-};
-use sequence::{EventEligibility, Offered, Sequence};
+pub(crate) use sequence::Offered;
+pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, recorded_box};
+use sequence::{EventEligibility, Sequence};
 pub use sweep::{SweepActivation, SweepMove, SweepPhaseView, SweepPlanning, SweepView};
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
@@ -616,7 +617,7 @@ pub struct Standing {
     pub extra: String,
     pub contributions: Vec<String>,
 }
-/// 26July's decision as 1st Eligible on Alberto Bayo or Raúl (R 2.3.2–2.3.4).
+/// 26July's decision as 1st Eligible on a turned card or Raúl (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
     /// At the action choice, or while a separately tracked Operation is open.
@@ -717,15 +718,14 @@ pub struct Eligibility {
     /// a Pass leaves it Eligible (R 2.3.3); an Operation makes it Ineligible when
     /// cylinders are adjusted after the card (R 2.3.7).
     pub m26_next_card: Option<bool>,
+    /// The same of each faction that has acted, in [`Faction::ALL`]'s order, for its Action
+    /// report.
+    #[serde(skip)]
+    pub(crate) after_acting: [Option<bool>; 4],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_card: Option<[CardEndEligibility; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event_restriction: Option<EligibilityRestriction>,
-    /// Whether the 2nd Eligible's response began: on card 17 its Event or Directorio's
-    /// Rally (#523), which ends the Kidnap handoff's presentation; on card 19 the
-    /// Manifesto.
-    #[serde(skip_serializing)]
-    event_started: bool,
 }
 impl Eligibility {
     /// Syndicate's Construct on this card, named as the Limited Operation that it is after
@@ -892,8 +892,8 @@ fn remedy_line(remedies: &[String]) -> String {
     }
     .into()
 }
-/// How a Syndicate row that this build has not built closes.
-const INSPECTION_ONLY: (Refusal, &str) = (Refusal::NotBuilt, "Not built yet.");
+/// How a row that this build has not built closes ([`Refusal::NotBuilt`]).
+const NOT_BUILT: &str = "Not built yet.";
 /// The choice that makes the next card current.
 pub(crate) const ADVANCE_CARD: &str = "advance-card";
 /// The random state of `Game::opening`.
@@ -968,7 +968,7 @@ pub struct Game {
     operations: Operations,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) transfer: Option<Transfer>,
-    /// The question a Finish on card 17 puts to each other Cash owner (R 4.5.2).
+    /// The question a Finish puts to each other Cash owner (R 4.5.2).
     #[serde(deserialize_with = "Option::deserialize")]
     cash_ask: Option<cash_transfer::CashAsk>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1504,7 +1504,7 @@ pub struct Observation {
     /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub construct_launder_pending: bool,
-    /// The Cash owner a Finish on card 17 asks now: it transfers its Cash or
+    /// The Cash owner a Finish asks now: it transfers its Cash or
     /// keeps it before the card settles (R 4.5.2; local policy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
@@ -1544,7 +1544,7 @@ pub struct Observation {
     /// committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
-    /// Government's finished Operation on card 17 and its Special Activity, from its
+    /// Government's finished Operation and its Special Activity, from its
     /// Finish until card 18 starts: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
@@ -1584,15 +1584,14 @@ pub struct Observation {
     /// nothing acts there. During Rally this also explains the map after the last
     /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
-    /// Profit in Syndicate's Construct with Profit on card 20, or its Construct or Rally on
-    /// card 17 unless that takes Muscle or Bribe (R 4.5.1): Profit mode and its selection, or
+    /// Profit in Syndicate's Construct or Rally unless that takes Muscle or Bribe (R 4.5.1): Profit mode and its selection, or
     /// what it committed, and where it can or cannot place Cash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
-    /// Muscle in Syndicate's open or finished Operation on card 17 (R 4.5.3): `None` where
+    /// Muscle in Syndicate's open or finished Operation (R 4.5.3): `None` where
     /// it may take no Special Activity or takes another.
     pub muscle: Option<MuscleView>,
-    /// Bribe in Syndicate's open or finished Operation on card 17 (R 4.5.4): `None` where
+    /// Bribe in Syndicate's open or finished Operation (R 4.5.4): `None` where
     /// it may take no Special Activity or takes another.
     pub bribe: Option<BribeView>,
 }
@@ -1653,14 +1652,14 @@ impl Observation {
     }
 
     /// Whether Government executes Assault: its one executing decision on card 18, and
-    /// on card 17 whenever neither Train nor an Event it executes is pending.
+    /// on a turned card whenever neither Train nor an Event it executes is pending.
     #[cfg(feature = "tabletop")]
     pub(crate) fn government_assaults(&self) -> bool {
         self.active_operation == Some(ActiveOperation::GovernmentAssault)
     }
 
     /// Whether Syndicate executes Construct: its one executing decision on cards 18,
-    /// 20 and 22, and on card 17 while its Construct is open (#525).
+    /// 20 and 22, and on a turned card while its Construct is open (#525).
     #[cfg(feature = "tabletop")]
     pub(crate) fn syndicate_constructs(&self) -> bool {
         self.active_operation == Some(ActiveOperation::SyndicateConstruct)
@@ -1721,6 +1720,12 @@ impl Observation {
     #[cfg(feature = "tabletop")]
     pub(crate) fn is_turned_card(&self) -> bool {
         !is_scripted(self.current_card)
+    }
+
+    /// Whether this is the prepared test position (`Game::prepared_position`).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn prepared_position(&self) -> bool {
+        role::is_prepared_position(self.current_card, self.preview_card)
     }
 
     /// Whether Syndicate's action ended the card: card 18, 20 or 22.
@@ -2454,9 +2459,9 @@ impl Game {
     fn status(&self) -> String {
         if let Some(asked) = self.cash_asked() {
             return format!(
-                "{} before card {} settles",
+                "{} {}",
                 cash_transfer::asks(asked),
-                self.current_card
+                cash_transfer::before_the_action_ends(self.executing())
             );
         }
         if self.is_turned_card() {
@@ -2817,12 +2822,8 @@ impl Game {
             return None;
         }
         let offered = self.sequence.offered();
-        let (first, second) = self.sequence.roles(self.printed_order());
         Some(Next {
-            faction: match offered {
-                Offered::First => first,
-                _ => second?,
-            },
+            faction: self.sequence.deciding(self.printed_order())?,
             role: offered.role().into(),
             options: offered.options(),
         })
@@ -3938,26 +3939,17 @@ impl Game {
                 self.sequence
                     .action_of(Faction::M26)
                     // Raúl's Rally states 26July's Eligibility only in the card-end
-                    // adjustment, which the Action report's wording relies on.
+                    // adjustment.
                     .filter(|kind| card != 22 || kind.is_pass())
-                    .map(|kind| {
-                        kind.is_pass()
-                            || (event == EventEligibility::RetainsExecutor
-                                && matches!(kind, CardActionKind::Event(_)))
-                    })
+                    .map(|_| self.eligible_next_card(Faction::M26))
             },
+            after_acting: Faction::ALL.map(|faction| {
+                self.sequence
+                    .action_of(faction)
+                    .map(|_| self.eligible_next_card(faction))
+            }),
             next_card,
             event_restriction,
-            event_started: match card {
-                17 => {
-                    self.event.is_some()
-                        || self
-                            .paid_rally_view()
-                            .is_some_and(|rally| rally.faction == Faction::Directorio)
-                }
-                19 => self.manifesto.is_some(),
-                _ => false,
-            },
         }
     }
     /// Local policy (#58): back to the action choice until the first effect, from the
@@ -4411,9 +4403,8 @@ impl Game {
     }
 
     pub(super) fn directorio_operations_and_activities(&self, rally: Choice) -> [Choice; 7] {
-        const INSPECT: &str = "Not built yet.";
         let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
-            self.offer(id, label, false, rule, Said::colon(what).then(INSPECT))
+            self.offer(id, label, false, rule, Said::colon(what).then(NOT_BUILT))
                 .refused_as(Refusal::NotBuilt)
         };
         let [march, attack, terror] = self.directorio_other_operations(false);
@@ -4502,7 +4493,7 @@ impl Game {
                 label,
                 false,
                 rule,
-                Said::colon(what).then(restriction).then("Not built yet."),
+                Said::colon(what).then(restriction).then(NOT_BUILT),
             )
             .refused_as(Refusal::NotBuilt)
         };
@@ -4611,7 +4602,7 @@ impl Game {
                 false,
                 Self::pass_rule(false),
                 Said::colon("26July gains 1 Resource, up to the limit, and stays Eligible.")
-                    .then(INSPECTION_ONLY.1),
+                    .then(NOT_BUILT),
             )
             .refused_as(Refusal::NotBuilt),
             self.offer(
@@ -4619,7 +4610,7 @@ impl Game {
                 "Event · unshaded",
                 false,
                 "R 2.3.4, 5.2",
-                format!("{THE_TWELVE_UNSHADED} {}", INSPECTION_ONLY.1),
+                format!("{THE_TWELVE_UNSHADED} {NOT_BUILT}"),
             )
             .refused_as(Refusal::NotBuilt),
             self.the_twelve_selection(THE_TWELVE_SHADED),
@@ -4669,9 +4660,9 @@ impl Game {
         };
         M26FirstRow {
             label: label.to_owned(),
-            refusal: Some(INSPECTION_ONLY.0),
+            refusal: Some(Refusal::NotBuilt),
             rule,
-            said: Said::colon(what).then(format!("{status}{}", INSPECTION_ONLY.1)),
+            said: Said::colon(what).then(format!("{status}{NOT_BUILT}")),
             remedies: vec![],
         }
     }
@@ -5157,7 +5148,7 @@ impl Game {
         rule: &'static str,
         said: impl Into<Said>,
     ) -> Choice {
-        self.offer(id, label, false, rule, said.into().then("Not built yet."))
+        self.offer(id, label, false, rule, said.into().then(NOT_BUILT))
             .refused_as(Refusal::NotBuilt)
     }
 
@@ -5464,6 +5455,7 @@ impl Game {
         self.syndicate_options(true)
     }
 
+    /// A Syndicate row that this build has not built.
     fn syndicate_inspection(
         &self,
         id: &str,
@@ -5471,19 +5463,6 @@ impl Game {
         rule: &'static str,
         what: impl Into<Said>,
         limited: bool,
-    ) -> Choice {
-        self.syndicate_refusal(id, label, rule, what, limited, INSPECTION_ONLY)
-    }
-
-    /// A Syndicate row this build refuses, closing with `why`: what stops it, and its gist.
-    fn syndicate_refusal(
-        &self,
-        id: &str,
-        label: &str,
-        rule: &'static str,
-        what: impl Into<Said>,
-        limited: bool,
-        (refusal, why): (Refusal, &str),
     ) -> Choice {
         let (label, restriction) = if limited && id != "pass" {
             (
@@ -5498,12 +5477,12 @@ impl Game {
             label,
             false,
             rule,
-            what.into().then(restriction).then(why),
+            what.into().then(restriction).then(NOT_BUILT),
         )
-        .refused_as(refusal)
+        .refused_as(Refusal::NotBuilt)
     }
 
-    /// A Special Activity at Syndicate's card-17 action choice: chosen from within Rally or
+    /// A Special Activity at Syndicate's action choice: chosen from within Rally or
     /// Construct (R 4.1; #558).
     fn syndicate_activity_preview(
         &self,
@@ -6485,7 +6464,7 @@ impl Game {
             _ if self.operations.rally().is_some() && Self::is_bribe_action(action) => {
                 self.apply_bribe(action)?
             }
-            // 26July's paid Rally as 1st Eligible on Alberto Bayo or Raúl (R 2.3.4, 3.3.1).
+            // 26July's paid Rally on a turned card or Raúl (R 2.3.4, 3.3.1).
             "rally" if self.is_turned_card() || self.current_card == 22 => {
                 self.begin_operation(Steps::Rally(PaidRally::new(Faction::M26)));
             }
@@ -8187,7 +8166,7 @@ mod operation_only_handoff_tests {
                 m26_next_card: None,
                 next_card: None,
                 event_restriction: None,
-                event_started: false,
+                after_acting: [None; 4],
             };
             match first {
                 Faction::Government => eligibility.government_box = recorded,

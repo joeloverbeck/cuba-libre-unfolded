@@ -1,8 +1,7 @@
 //! A report's words, fixed per kind of action. They state what changed and judge nothing.
 
 use super::{
-    Action, Article, Balance, CasinoEffects, FromTo, Item, Moment, Transfers, kind_name, recorded,
-    standings,
+    Action, Article, Balance, CasinoEffects, FromTo, Item, Moment, Transfers, kind_name, standings,
 };
 use crate::{
     Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, game::reprisal::face_word,
@@ -27,7 +26,7 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
     }
 }
 
-/// The question a Finish puts to `owner` before the card settles, under the
+/// The question a Finish puts to `owner` before the action ends, under the
 /// headline of the `finished` faction's Action report.
 pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
     format!(
@@ -1045,15 +1044,15 @@ fn totals(first: &Moment, last: &Moment) -> Vec<String> {
 fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     let (was, is) = (&first.eligibility, &last.eligibility);
     let mut lines = vec![];
-    if let Some(recorded) = recorded(last, faction)
+    if let Some(recorded) = is.recorded_box(faction)
         && !(last.card == 18 && is.next_card.is_some())
     {
-        let text = if recorded == crate::SequenceBox::Event.name() {
+        let text = if recorded == crate::SequenceBox::Event {
             format!("{} recorded the Event.", faction.name())
-        } else if recorded == crate::SequenceBox::LimitedOperation.name() {
+        } else if recorded == crate::SequenceBox::LimitedOperation {
             format!("{} recorded Limited Operation.", faction.name())
         } else {
-            format!("{} is in the {recorded} box.", faction.name())
+            format!("{} is in the {} box.", faction.name(), recorded.name())
         };
         lines.push(text);
     }
@@ -1061,13 +1060,8 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     // with the others'. The Manifesto alone keeps the faction that executed it Eligible.
     if last.preview_card.is_some()
         && is.next_card.is_none()
-        && let Some(recorded) = recorded(last, faction)
+        && let Some(eligible) = is.after_acting[faction.index()]
     {
-        let passed = recorded == crate::SequenceBox::Pass.name();
-        let eligible = match faction {
-            Faction::M26 => is.m26_next_card.unwrap_or(passed),
-            _ => passed,
-        };
         lines.push(format!(
             "{} is {} for the next card.",
             faction.name(),

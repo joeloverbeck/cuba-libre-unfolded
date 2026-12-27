@@ -99,23 +99,19 @@ pub struct CardAction {
     pub kind: CardActionKind,
 }
 
-/// Whether `faction`'s Rally is in `actions`, a card's action record, in any box and with
-/// or without a Special Activity. `Observation::paid_rally` shows a later faction's Rally in
-/// its place (#522).
-pub fn rally_recorded(actions: &[CardAction], faction: Faction) -> bool {
-    actions
-        .iter()
-        .any(|a| a.faction == faction && a.kind.operation() == Some(Operation::Rally))
-}
-
 /// Whether `faction`'s Operation follows another faction's 1st Eligible Operation in
 /// `actions`, a card's action record, and so is a Limited Operation (R 2.3.4–5): the
 /// first action that is not a Pass is another faction's, and is not the Event.
 pub(crate) fn follows_first_operation(actions: &[CardAction], faction: Faction) -> bool {
-    actions
-        .iter()
-        .find(|a| !a.kind.is_pass())
-        .is_some_and(|first| first.faction != faction && first.kind.operation().is_some())
+    left_to(actions, faction).is_some_and(Offered::limited)
+}
+
+/// What the 1st Eligible that executed first in `actions`, a card's action record, left
+/// `faction` (R 2.3.4), or `None` where nobody has executed or `faction` itself did first.
+fn left_to(actions: &[CardAction], faction: Faction) -> Option<Offered> {
+    (actions.iter().find(|a| !a.kind.is_pass()))
+        .filter(|first| first.faction != faction)
+        .map(|first| Offered::after(Some(first.kind)))
 }
 
 /// What the Sequence of Play offers the faction that decides next, besides its Pass (R 2.3.4).
@@ -179,6 +175,16 @@ impl Offered {
         }
         options
     }
+
+    /// The same options as a sentence lists them.
+    pub(crate) fn allows(self) -> &'static str {
+        match self {
+            Self::First => "Pass, an Operation (with or without a Special Activity), or the Event",
+            Self::AfterOperation => "Pass or a Limited Operation",
+            Self::AfterOperationWithActivity => "Pass, a Limited Operation, or the Event",
+            Self::AfterEvent => "Pass or an Operation (with or without a Special Activity)",
+        }
+    }
 }
 
 /// The box of the printed Sequence of Play track that `faction`'s action in `actions`, a card's
@@ -187,13 +193,7 @@ impl Offered {
 /// for its Operation after the Event.
 pub fn recorded_box(actions: &[CardAction], faction: Faction) -> Option<SequenceBox> {
     let action = actions.iter().find(|a| a.faction == faction)?;
-    // What the 1st Eligible left, for the 2nd Eligible that executed after it.
-    let after = actions
-        .iter()
-        .find(|a| !a.kind.is_pass())
-        .filter(|first| first.faction != faction)
-        .map(|first| Offered::after(Some(first.kind)));
-    Some(match (action.kind, after) {
+    Some(match (action.kind, left_to(actions, faction)) {
         (CardActionKind::Pass { .. }, _) => SequenceBox::Pass,
         (
             CardActionKind::Event(_) | CardActionKind::LimitedOperation(_),
@@ -410,6 +410,15 @@ impl Sequence {
     /// What the Sequence of Play offers the faction that decides next (R 2.3.4).
     pub(super) fn offered(&self) -> Offered {
         Offered::after(self.first_non_pass().map(|first| first.kind))
+    }
+
+    /// The faction that decides next, or `None` once nobody is left to take 2nd Eligible.
+    pub(super) fn deciding(&self, order: [Faction; 4]) -> Option<Faction> {
+        let (first, second) = self.roles(order);
+        match self.offered() {
+            Offered::First => Some(first),
+            _ => second,
+        }
     }
 
     /// What `operation`, executed now with `special_activity` or none, records (R 2.3.4–5).

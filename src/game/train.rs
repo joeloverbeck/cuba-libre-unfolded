@@ -801,7 +801,7 @@ impl Game {
             ]);
         }
         if action == FINISH {
-            return Some(vec![after.finished_by(FACTION).note(self.current_card)]);
+            return Some(vec![after.finished_by(FACTION).records(self.current_card)]);
         }
         if self.train_open() && action.starts_with("remove:") {
             return Some(vec![
@@ -851,27 +851,13 @@ impl Game {
             }
             (true, false) => " and needs a Resource transfer to pay for its one space (R 2.3.5).",
         };
-        let policy = if limited {
-            format!(
-                "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            )
-        } else {
-            format!(
-                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
-            )
-        };
-        let label = if limited {
-            "Train · Limited Operation"
-        } else {
-            "Train · Operation"
-        };
-        let then = self.then_decides(Steps::Train(Train::default()));
-        self.offer(
+        self.government_opening(
+            Steps::Train(Train::default()),
             OPEN,
-            label,
-            true,
-            if limited { "R 2.3.5, 3.2.1" } else { RULE },
-            format!("{cost_line}{affordability} {policy} {then}"),
+            [RULE, "R 2.3.5, 3.2.1"],
+            limited,
+            format!("{cost_line}{affordability}"),
+            LIMITED_POLICY,
         )
     }
 

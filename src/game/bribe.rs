@@ -1,4 +1,4 @@
-//! Syndicate's Bribe on Alberto Bayo (R 4.1, 4.5.4; #559).
+//! Syndicate's Bribe (R 4.1, 4.5.4; #559).
 //!
 //! For 3 Resources, in one space, it removes up to 2 Government cubes, removes or flips up
 //! to 2 Guerrillas of any faction, or removes another faction's Base. No Control, terrain,

@@ -258,7 +258,7 @@ struct Moment {
     went_back: bool,
     /// Where the Cash of a holder this decision returned went (R 4.5.2).
     returned_cash: Option<crate::ReturnedCash>,
-    /// The Cash transfer this decision made on card 17 (R 4.5.2).
+    /// The Cash transfer this decision made (R 4.5.2).
     cash_transfer: Option<crate::CashTransfer>,
     /// The Cash owner a Finish asks now.
     cash_ask: Option<Faction>,
@@ -586,7 +586,7 @@ enum Item {
         plan: ConstructPlan,
         effects: CasinoEffects,
     },
-    /// A Cash owner's transfer on card 17: the space, both pieces and the Cash (R 4.5.2).
+    /// A Cash owner's transfer: the space, both pieces and the Cash (R 4.5.2).
     CashTransfer {
         space: String,
         transfer: crate::CashTransfer,
@@ -767,7 +767,7 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
         } else {
             "2nd Eligible"
         },
-        recorded: recorded(last, faction),
+        recorded: (last.eligibility.recorded_box(faction)).map(crate::SequenceBox::name),
         construct: first.eligibility.construct_name(),
         from_revision: first.revision,
         to_revision: last.revision,
@@ -787,13 +787,6 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
         standings: standings(first, last),
         notes: words::notes(first, last, faction),
     })
-}
-
-/// The box of `faction`'s action on the Sequence of Play.
-fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
-    at.eligibility
-        .recorded_box(faction)
-        .map(crate::SequenceBox::name)
 }
 
 fn standings(first: &Moment, last: &Moment) -> Vec<Row> {

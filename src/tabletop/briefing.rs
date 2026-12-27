@@ -1,5 +1,5 @@
-//! Briefings for 26July's options as 1st Eligible on card 17, as the selected AC-B
-//! briefing tag shows them (`art/atlas/CHOICE.md`). Each says, in general terms, what
+//! Briefings of the options, as the selected AC-B briefing tag shows them
+//! (`art/atlas/CHOICE.md`), with 26July's own as 1st Eligible in the prepared test position. Each says, in general terms, what
 //! the option does in eligible spaces and why a faction takes it, its cost against
 //! current Resources, what the next Eligible faction may do, and the rules. They state facts
 //! and never recommend a move (#58 story 7).
@@ -126,8 +126,8 @@ fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
     view.choices.iter().find(|c| c.action() == action)
 }
 
-/// Shared briefing builder for Government's multi-step Operations (Train, Garrison, Sweep on
-/// card 17, and Assault on cards 17 and 18).
+/// Shared briefing builder for Government's multi-step Operations (Train, Garrison, Sweep
+/// and Assault).
 fn operation_briefing(
     view: &Observation,
     option: &str,
@@ -166,7 +166,7 @@ fn operation_briefing(
     }
 }
 
-/// The briefing of a step while Government executes Sweep on card 17 (#552).
+/// The briefing of a step while Government executes Sweep (#552).
 fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
     let done = view
         .sweep
@@ -189,7 +189,7 @@ fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
     )
 }
 
-/// The briefing of a step while Government executes Garrison on card 17 (#551).
+/// The briefing of a step while Government executes Garrison (#551).
 fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
     let done = view
         .garrison
@@ -212,7 +212,7 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
     )
 }
 
-/// The briefing of a step while Government executes Train on card 17 (#550).
+/// The briefing of a step while Government executes Train (#550).
 fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
     let done = view
         .train
@@ -235,7 +235,7 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
     )
 }
 
-/// The briefing of a step while Government executes Assault, on card 17 or 18.
+/// The briefing of a step while Government executes Assault.
 fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
@@ -848,8 +848,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    // What follows this is written for 26July's opening on Alberto Bayo.
-    if view.is_turned_card() && (view.current_card != 17 || view.owner != Faction::M26) {
+    // What follows this is written for 26July's opening in the prepared test position.
+    if view.is_turned_card() && !(view.prepared_position() && view.owner == Faction::M26) {
         let choice = listed(view, option)?;
         let (entries, mut rules) = option_entries(choice, "OPTION");
         // An Event's text is chosen before it resolves: what it will do is in its notes.
@@ -1120,6 +1120,34 @@ mod tests {
             assert!(
                 text(&b).contains("Directorio"),
                 "{option} names Directorio's options"
+            );
+        }
+    }
+
+    /// *Alberto Bayo* turned from a shuffled deck is a card like any other: 26July's briefing of
+    /// each action that this build has not built says so, and offers none of its steps.
+    #[test]
+    fn a_shuffled_card_17_briefs_26july_s_unbuilt_actions_as_not_built() {
+        let game = crate::Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        let view = game.observe();
+        let unbuilt: Vec<&Choice> = (view.choices.iter())
+            .filter(|c| c.refusal == Some(crate::Refusal::NotBuilt))
+            .collect();
+        // March, Attack and Terror, and the Special Activity listed under each.
+        assert_eq!(unbuilt.len(), 6);
+        for choice in unbuilt {
+            let briefing = content(&view, choice.action()).unwrap();
+            let said = format!("{:?} {}", briefing.entries, briefing.rules);
+            assert!(
+                said.contains("Not built yet."),
+                "{}: {said}",
+                choice.action()
             );
         }
     }

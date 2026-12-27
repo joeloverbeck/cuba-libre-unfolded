@@ -547,7 +547,7 @@ const BRIBE_FOOTER: &str = "Chosen here; commit Bribe in the panel.";
 const PROFIT_FOOTER: &str = "Chosen here; commit Profit in the panel.";
 const FANGIO_SHADED_FOOTER: &str = "Chosen here; commit Fangio in the panel.";
 
-/// Whether Syndicate executes Construct, on card 17, 18, 20 or 22.
+/// Whether Syndicate executes Construct.
 fn construct(view: &Observation) -> bool {
     view.syndicate_constructs()
 }
@@ -860,7 +860,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         .starts_with(crate::game::reprisal::SPACE_PREFIX)
                     {
                         "Reprisal here · choose the Guerrilla".into()
-                    } else if choice.label.contains(" holding ") {
+                    } else if crate::game::reprisal::moves_cash(choice.action()) {
                         // The row's head names the Guerrilla and its Cash.
                         "Move it here with its Cash".into()
                     } else {
@@ -873,7 +873,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         "Choose to remove".into()
                     }
-                } else if (profit || fangio_shaded) && choice.label.ends_with("holding Cash") {
+                } else if (profit || fangio_shaded)
+                    && crate::game::places_under_a_holder(choice.action())
+                {
                     // The row's head names the piece; with it the button would not fit.
                     "Choose this Cash holder".into()
                 } else if profit || fangio_shaded || muscle {
@@ -974,14 +976,16 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.action() == "kidnap" {
                     "Open Kidnap · nothing rolled yet".into()
-                } else if directorio_terror && place.terrain == Terrain::EconomicCenter {
-                    format!("Free · Terror in {}", place.name)
                 } else if m26_terror || directorio_terror {
-                    format!(
-                        "Terror in {} · pay {}",
-                        place.name,
-                        crate::resources(crate::TERROR_COST)
-                    )
+                    // What its preview pays: Directorio's Terror in an economic center is free.
+                    let paid = (choice.preview.iter().flat_map(|preview| &preview.resources))
+                        .find(|change| change.faction == choice.owner)
+                        .map_or(0, |change| change.from - change.to);
+                    if paid == 0 {
+                        format!("Free · Terror in {}", place.name)
+                    } else {
+                        format!("Terror in {} · pay {}", place.name, crate::resources(paid))
+                    }
                 } else {
                     choice.label.clone()
                 }

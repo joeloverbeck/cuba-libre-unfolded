@@ -4,17 +4,17 @@ use super::*;
 use crate::game::pile_facts::ordinal;
 
 pub(super) const START: &str = "directorio:rally";
-/// Directorio's one-space Limited Rally as 2nd Eligible on card 17 after 26July's
-/// Operation (R 2.3.4–5, 3.3.1). It opens the same paid Rally as [`START`].
+/// Directorio's one-space Limited Rally as 2nd Eligible after an Operation
+/// (R 2.3.4–5, 3.3.1). It opens the same paid Rally as [`START`].
 pub(crate) const LIMITED: &str = "directorio:limited-operation";
 /// The local policies that Limited Rally inherits from Limited Construct (#215), extended
 /// by #523: Back before the first committed effect, its one required payment, and
 /// partial funding.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #523, #530";
-/// Syndicate's ordinary paid Rally on card 17, which Profit, Muscle or Bribe may accompany
+/// Syndicate's ordinary paid Rally, which Profit, Muscle or Bribe may accompany
 /// (R 2.3.4, 3.3.1, 4.5.1, 4.5.3, 4.5.4; #556, #558, #559).
 pub(super) const SYNDICATE_START: &str = "syndicate:rally";
-/// Syndicate's one-space Limited Rally on card 17 (R 2.3.5, 3.3.1; #556). Limited
+/// Syndicate's one-space Limited Rally (R 2.3.5, 3.3.1; #556). Limited
 /// Construct holds `syndicate:limited-operation`.
 pub(crate) const SYNDICATE_LIMITED: &str = "syndicate:limited-rally";
 pub(super) const FINISH: &str = "paid-rally:finish";

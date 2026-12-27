@@ -1,4 +1,4 @@
-//! Government's Reprisal Special Activity on Alberto Bayo (R 4.1, 4.1.1, 4.2.3, 1.7).
+//! Government's Reprisal Special Activity (R 4.1, 4.1.1, 4.2.3, 1.7).
 //!
 //! In exactly 1 space Government Controls when Reprisal commits (a Province or City;
 //! Economic Centers are never Controlled, R 1.7), not necessarily one the Operation
@@ -158,6 +158,12 @@ fn relocation_action(
         faction.slug(),
         face_word(state).to_lowercase()
     )
+}
+
+/// Whether `action` moves a Guerrilla that holds Cash, which moves with it (R 4.5.2).
+#[cfg(feature = "tabletop")]
+pub(crate) fn moves_cash(action: &str) -> bool {
+    action.starts_with(MOVE_PREFIX) && action.contains(":cash:")
 }
 
 /// The Guerrillas of `faction` and face `state` in `space` Government may choose between:
@@ -344,7 +350,7 @@ impl Game {
         })
     }
 
-    /// The Reprisal row inside Government's Train, Garrison, Sweep or Assault on card 17.
+    /// The Reprisal row inside Government's Train, Garrison, Sweep or Assault.
     ///
     /// It stays listed and disabled, with its rule, where it cannot be taken: in Train
     /// (R 4.2.3), in a Limited Operation (R 2.3.5) or with no Government-Controlled space.

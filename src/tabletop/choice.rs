@@ -1296,8 +1296,8 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         text.notes(std::iter::once((
             "cash-ask-note".into(),
             format!(
-                "Each other faction holding Cash is asked once, before card {} settles (local policy; R 4.5.2).",
-                view.current_card
+                "Each other faction holding Cash is asked once, {} (local policy; R 4.5.2).",
+                crate::game::cash_transfer::before_the_action_ends(view.executing)
             ),
         )));
         return text;
@@ -2775,10 +2775,7 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
         }
         let detail = if let Some(activity) = &view.special_activity {
             format!("{activity} used")
-        } else if (view.is_turned_card() && faction == Faction::M26)
-            || (faction == Faction::Syndicate
-                && (view.profit.is_some() || view.muscle.is_some() || view.bribe.is_some()))
-        {
+        } else if view.is_turned_card() {
             "1 Resource per Rally space".into()
         } else {
             "Without a Special Activity".into()
@@ -6895,8 +6892,7 @@ mod tests {
     ///
     /// The expected items come from the printed text, "All 26July Guerrillas Active"
     /// (`CARD_17_SHADED`), and the position: every space holding Underground 26July
-    /// Guerrillas, in map order. 26July's box was recorded at End Terror, so the Event
-    /// records no box of its own here (the 0577 review's item 6).
+    /// Guerrillas, in map order.
     #[test]
     fn card_17_s_shaded_event_lists_its_activation_on_commit() {
         assert!(crate::CARD_17_SHADED.starts_with("All 26July Guerrillas Active."));
@@ -7149,7 +7145,7 @@ mod tests {
             (
                 vec!["pass", "directorio:rally"],
                 Faction::Directorio,
-                "Without a Special Activity",
+                "1 Resource per Rally space",
             ),
             (
                 vec![
@@ -7168,7 +7164,7 @@ mod tests {
                 ]
                 .concat(),
                 Faction::Directorio,
-                "Without a Special Activity",
+                "1 Resource per Rally space",
             ),
             (
                 [&syndicate[..], &profit[..1]].concat(),
@@ -8109,7 +8105,7 @@ mod tests {
             .collect();
         assert_eq!(
             words.join(" "),
-            "Each other faction holding Cash is asked once, before card 17 settles (local policy; R 4.5.2)."
+            "Each other faction holding Cash is asked once, before Syndicate's action ends (local policy; R 4.5.2)."
         );
         let mut ui = Interface::default();
         assert_eq!(

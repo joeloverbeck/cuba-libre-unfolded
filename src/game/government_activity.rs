@@ -1,4 +1,4 @@
-//! What Government's Special Activities on Alberto Bayo share (R 4.1): Transport
+//! What Government's Special Activities share (R 4.1): Transport
 //! (R 4.2.1), Air Strike (R 4.2.2) and Reprisal (R 4.2.3). An Operation takes 1 type of
 //! Special Activity, once, immediately before, during or immediately after it; none
 //! accompanies a Limited Operation (R 2.3.5). `special_activities::SPECIAL_ACTIVITIES`
@@ -23,7 +23,7 @@ pub struct OperationProgress {
     pub follow_up: bool,
 }
 
-/// Government's finished Operation on card 17 with its Special Activity, as
+/// Government's finished Operation with its Special Activity, as
 /// `Observation::finished_operation` publishes it from its Finish until the card turns, so that
 /// its ended panel can list what it did (#656). An Assault's paid spaces are in
 /// `Observation::assault_paid`.

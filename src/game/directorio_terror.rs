@@ -1,4 +1,4 @@
-//! Directorio's Terror on Alberto Bayo (R 2.3.4–5, 3.3.4).
+//! Directorio's Terror (R 2.3.4–5, 3.3.4).
 use super::*;
 
 mod assassinate;

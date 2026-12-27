@@ -416,27 +416,13 @@ impl Game {
                 " and needs a Resource transfer to pay for Limited Garrison (R 2.3.5)."
             }
         };
-        let policy = if limited {
-            format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            )
-        } else {
-            format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
-            )
-        };
-        let label = if limited {
-            "Garrison · Limited Operation"
-        } else {
-            "Garrison · Operation"
-        };
-        let then = self.then_decides(Steps::Garrison(Garrison::default()));
-        self.offer(
+        self.government_opening(
+            Steps::Garrison(Garrison::default()),
             OPEN,
-            label,
-            true,
-            if limited { "R 2.3.5, 3.2.2" } else { RULE },
-            format!("{cost_line}{details} {policy} {then}"),
+            [RULE, "R 2.3.5, 3.2.2"],
+            limited,
+            format!("{cost_line}{details}"),
+            LIMITED_POLICY,
         )
     }
 
@@ -1033,7 +1019,7 @@ impl Game {
             ]);
         }
         if action == FINISH {
-            return Some(vec![after.finished_by(FACTION).note(self.current_card)]);
+            return Some(vec![after.finished_by(FACTION).records(self.current_card)]);
         }
         if self.garrison_open() && action.starts_with("remove:") {
             return Some(vec![

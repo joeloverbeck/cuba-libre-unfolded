@@ -1,4 +1,4 @@
-//! Government's Transport Special Activity on Alberto Bayo (R 4.1, 4.1.1, 4.2.1).
+//! Government's Transport Special Activity (R 4.1, 4.1.1, 4.2.1).
 //!
 //! Moves 1 to 3 Government Troops (never Police) from 1 City or Province with a
 //! Government Base (no Government Control required on origin; Insurgent Bases and
@@ -139,7 +139,7 @@ impl Game {
         }
     }
 
-    /// Whether an ordinary Government Operation on card 17 may open Transport right now
+    /// Whether an ordinary Government Operation may open Transport right now
     /// (R 4.1, 4.2.1).
     fn transport_phase_allowed(&self) -> bool {
         self.government_activity_phase() && !self.operations.limited()

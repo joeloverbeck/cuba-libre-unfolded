@@ -29,7 +29,7 @@ use super::palette::{FRAME_RULE, INK, PAPER, QUIET};
 use super::*;
 use crate::{
     CardAction, CardActionKind, CardEndEligibility, EventText, Observation, Operation, SequenceBox,
-    SpecialActivity, resources,
+    resources,
 };
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
@@ -337,15 +337,7 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
         CardActionKind::Pass { from, to } => {
             let gain = pass_gain_text(from, to);
             if let Some(first_act) = earlier_non_pass {
-                let allowed = match first_act.kind {
-                    CardActionKind::OperationWithSpecialActivity { .. } => {
-                        "Pass, a Limited Operation, or the Event"
-                    }
-                    CardActionKind::Event(_) => {
-                        "Pass or an Operation (with or without a Special Activity)"
-                    }
-                    _ => "Pass or a Limited Operation",
-                };
+                let allowed = crate::game::Offered::after(Some(first_act.kind)).allows();
                 if let Some(next) = next {
                     format!(
                         "{} Passed as 2nd Eligible ({gain}) and stayed Eligible. {} became 2nd Eligible with {allowed}.",
@@ -360,9 +352,10 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
                 }
             } else if let Some(next) = next {
                 format!(
-                    "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.",
+                    "{} Passed as 1st Eligible ({gain}) and stayed Eligible. {} became 1st Eligible with {}.",
                     action.faction.name(),
                     next.name(),
+                    crate::game::Offered::First.allows(),
                 )
             } else {
                 let settled = match view.preview_card {
@@ -419,19 +412,7 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
                 action.faction.name()
             )
         }
-        kind if let Some(
-            activity @ (SpecialActivity::Kidnap
-            | SpecialActivity::Ambush
-            | SpecialActivity::Assassinate
-            | SpecialActivity::Infiltrate
-            | SpecialActivity::Subvert
-            | SpecialActivity::Transport
-            | SpecialActivity::AirStrike
-            | SpecialActivity::Reprisal
-            | SpecialActivity::Muscle
-            | SpecialActivity::Bribe),
-        ) = kind.special_activity() =>
-        {
+        kind if let Some(activity) = kind.special_activity() => {
             let carry = carry_forward(later_pass);
             format!(
                 "Using {} made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation.{carry}",
@@ -1563,6 +1544,34 @@ mod tests {
             [
                 "26July executed Terror as the last Eligible faction. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
             ]
+        );
+    }
+
+    /// Every Special Activity opens the Event to the 2nd Eligible (R 2.3.4), and the record says
+    /// so, whoever acted 1st: Syndicate does on *Anastasia*, with Profit.
+    #[test]
+    fn a_1st_eligible_operation_with_profit_says_that_it_opened_the_event() {
+        let mut game = crate::Start {
+            current_card: 45,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for action in [
+            "syndicate:construct",
+            "profit",
+            "profit:place:havana:directorio:underground",
+            "profit:commit",
+            "construct:havana:place",
+            "end-construct",
+            "keep-cash",
+        ] {
+            submit(&mut game, action);
+        }
+        assert_eq!(
+            track(&game.observe()).actions[0].detail,
+            "Using Profit made the Event available to the 2nd Eligible faction, alongside Pass and a Limited Operation."
         );
     }
 

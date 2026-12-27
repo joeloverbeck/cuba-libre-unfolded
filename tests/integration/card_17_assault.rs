@@ -601,8 +601,8 @@ fn a_short_limited_assault_keeps_directorios_transfer_and_passes_for_four() {
 }
 
 /// After 26July's Event and Directorio's Pass, Government is 2nd Eligible with a full
-/// Assault (R 2.3.4): two spaces, recorded in the Operation after the Event box (the
-/// box policy extended to card 17), and the card settles once.
+/// Assault (R 2.3.4): two spaces, recorded in the Operation after the Event box, and the
+/// card settles once.
 #[test]
 fn a_2nd_eligible_assault_after_the_event_takes_two_spaces_and_settles_the_card_once() {
     let dir = tempfile::tempdir().unwrap();
