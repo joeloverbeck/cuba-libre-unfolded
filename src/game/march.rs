@@ -857,26 +857,34 @@ mod tests {
             "march:resolve-plan",
             "infiltrate",
             "infiltrate:santiago:replace",
+            // 1 Resource to Directorio, 1 from Government, and a Guerrilla returned.
+            "transfer",
+            "give:2:1",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "remove",
+            "remove:sierra-maestra:underground:1",
+            "done-removal",
             "march:origin:sierra-maestra",
             "march:destination:oriente",
-            "march:group:2:0",
+            "march:group:1:0",
             "march:finish",
         ] {
             let seen = game.observe();
-            assert_eq!(seen.owner, Faction::M26, "{action}");
             let id = format!("{}:{action}", seen.revision);
             game.submit(seen.owner, seen.revision, &id)
                 .unwrap_or_else(|why| panic!("{action}: {why}"));
         }
         let seen = game.observe();
-        // 1 Resource for each of Matanzas and Oriente.
-        assert_eq!(seen.resources[Faction::M26.index()], 8);
+        // 26July paid 1 Resource for each of Matanzas and Oriente.
+        assert_eq!(seen.resources, [14, 8, 6, 15]);
         let held = |id: &str, faction, kind| {
             let space = seen.spaces.iter().find(|space| space.id == id).unwrap();
             total(&space.pieces, faction, kind)
         };
         assert_eq!(held("matanzas", Faction::M26, Kind::Guerrilla), 1);
-        assert_eq!(held("oriente", Faction::M26, Kind::Guerrilla), 2);
+        assert_eq!(held("oriente", Faction::M26, Kind::Guerrilla), 1);
         // Infiltrate took one of Santiago's 2 Police and placed a second Guerrilla.
         assert_eq!(held("santiago", Faction::Government, Kind::Police), 1);
         assert_eq!(held("santiago", Faction::M26, Kind::Guerrilla), 2);
