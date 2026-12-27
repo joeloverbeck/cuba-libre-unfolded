@@ -1028,3 +1028,39 @@ fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
             .any(|action| action.faction == Faction::Directorio)
     );
 }
+
+/// The map's space reasons speak of the Operation in progress, not of one finished before it
+/// on the card (#788). Government assaults Havana, and Syndicate then has 26July Rally free
+/// from its two Bases (R 3.3.1, 5.5).
+#[test]
+fn a_free_rally_after_an_assault_gives_rally_s_reasons() {
+    let mut start = Start::prepared(5);
+    start.eligible = [true, false, false, true];
+    let oriente = start.spaces.iter_mut().find(|space| space.id == "oriente");
+    let pieces = &mut oriente.unwrap().pieces;
+    pieces.push(group(Faction::M26, Kind::Base, State::Ordinary, 1));
+    let rally = played(
+        &start,
+        &[
+            "government:assault",
+            "transport",
+            "transport:origin:havana",
+            "transport:move:sierra-maestra:2",
+            "assault:havana:syndicate",
+            "end-assault",
+            "event:unshaded",
+            "rally:beneficiary:26july",
+        ],
+    );
+    let view = rally.now();
+    assert_eq!(view.executing, Some(Faction::M26));
+    for tag in &view.space_reasons {
+        let expected = match tag.space.as_str() {
+            "sierra-maestra" | "oriente" => "Free Rally · 0 Resources",
+            space if space.starts_with("ec-") => "EC · no Bases (R 1.4.2)",
+            _ => "No 26July Base here",
+        };
+        assert_eq!(tag.reason, expected, "{}", tag.space);
+    }
+    assert_eq!(view.space_reasons.len(), 13);
+}

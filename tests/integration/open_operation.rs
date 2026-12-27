@@ -360,3 +360,28 @@ fn a_free_rally_names_no_special_activity_of_the_terror_before_it() {
     }
     assert_eq!(played.now().executing, Some(M26));
 }
+
+/// Back from the second Operation on a card leaves the first as the card showed it (#788):
+/// 26July's finished Rally stays when Directorio opens a Limited Rally and goes back.
+#[test]
+fn back_from_a_second_rally_keeps_the_first_one_shown() {
+    let mut played = Match::played(
+        5,
+        &[
+            "rally",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "paid-rally:oriente:place:1",
+            "paid-rally:finish",
+        ],
+    );
+    let first = played.now().paid_rally.clone();
+    assert_eq!(first.as_ref().map(|rally| rally.faction), Some(M26));
+    played.play(&["directorio:limited-operation"]);
+    let second = played.now().paid_rally.as_ref();
+    assert_eq!(second.map(|rally| rally.faction), Some(Directorio));
+    played.play(&["back-to-choice"]);
+    assert_eq!(played.now().paid_rally, first);
+    assert!(played.now().effected);
+}
