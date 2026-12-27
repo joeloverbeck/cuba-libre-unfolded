@@ -84,6 +84,7 @@ mod piece_flips;
 mod piece_visuals;
 mod pile_tags;
 mod piles;
+mod planned;
 mod popover;
 mod proclamation_composer;
 mod proclamation_reader;
@@ -322,6 +323,8 @@ enum Action {
     Ribbon,
     /// A briefing tab during Terror: "terror" or "terror:kidnap".
     Tab(String),
+    /// Shows the page of a long plan that holds this line ([`planned`]).
+    Page(usize),
     /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
     Sequence(eligibility::ActionRef),
     Unsupported(String),
@@ -578,7 +581,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 (highlights::markers, highlights::animate_registration).chain(),
                 popover::hover_piece,
                 bind_spaces,
-                hover_disclosures,
+                (hover_disclosures, planned::wheel).chain(),
                 // A playing card advance takes Space and Enter before anything else
                 // reads them, but an open edition, which takes every key. The presented
                 // die takes them too, so the action choice and the modal read the
@@ -1472,6 +1475,7 @@ fn click(
         Action::Decision(owner, rev) | Action::Commit(owner, rev) => {
             decide(&mut play, &mut ui, *owner, *rev, &control.name);
         }
+        Action::Page(_) => choice::activate(&mut ui, &control.action),
         Action::Pin(_) | Action::Ribbon | Action::Tab(_) => {
             choice::activate(&mut ui, &control.action);
             // Whichever opened last wins: the tag opened from the ribbon, or a step's

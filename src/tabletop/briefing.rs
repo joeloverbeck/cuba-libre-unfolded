@@ -556,7 +556,7 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
     briefing.entries.sort_by_key(|entry| match entry.kind {
         LineKind::Instruction => 0,
         LineKind::DoneResult => 1,
-        LineKind::OnCommitResult(_) => 2,
+        LineKind::OnCommitResult(_) | LineKind::Planned => 2,
         LineKind::RuleNote => 3,
     });
     Some(briefing)

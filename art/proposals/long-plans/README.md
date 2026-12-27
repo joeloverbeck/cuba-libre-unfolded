@@ -68,4 +68,4 @@ So both merges keep the plan above the buttons, show pieces, and turn pages. Pag
 
 ## Selection
 
-Not selected yet. The owner leans to A's pages with B's pieces and away from C (2026-12-27). The choice will be recorded on #816.
+The owner chose **D · Moves as pieces** on 2026-12-27, for #816. Panel 4's pieces under DONE are a ticket of their own, #820.

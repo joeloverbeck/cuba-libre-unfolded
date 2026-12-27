@@ -129,6 +129,21 @@ impl March {
             .collect()
     }
 
+    /// The groups planned and not moved yet, in the order planned: origin, destination, and how
+    /// many Guerrillas arrive Underground and Active, as [`group_text`] words them.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn planned<'a>(
+        &'a self,
+        spaces: &'a [Space],
+    ) -> impl Iterator<Item = (&'a str, &'a str, [u8; 2])> {
+        self.groups.iter().map(|group| {
+            let destination = spaces.iter().find(|space| space.id == group.destination);
+            let destination = destination.expect("planned March space");
+            let arrived = arrival(destination, group.count);
+            (&*group.origin, &*group.destination, arrived)
+        })
+    }
+
     pub(crate) fn resolved_group_count(&self) -> usize {
         self.resolved.len()
     }

@@ -23,6 +23,8 @@ pub(super) enum LineKind {
     /// A change the offered commit will make. Only [`OnCommit::lines`] makes one, from
     /// an offered commit's own list.
     OnCommitResult(Offered),
+    /// A move that the player has planned and may still remove ([`planned`]).
+    Planned,
     /// An explanation or rule reference.
     RuleNote,
 }
@@ -39,6 +41,7 @@ impl serde::Serialize for LineKind {
             Self::Instruction => "instruction",
             Self::DoneResult => "done-result",
             Self::OnCommitResult(_) => "on-commit-result",
+            Self::Planned => "planned",
             Self::RuleNote => "rule-note",
         })
     }
@@ -80,11 +83,11 @@ impl<'a> OnCommit<'a> {
 }
 
 /// How a list of results is drawn: its heading, its word in part names, and the
-/// admitted VectorCraft mark before each item (`atlas-results.vectorcraft`, CHOICE.md).
+/// admitted VectorCraft mark before each item (`atlas-results.vectorcraft`, CHOICE.md), if any.
 struct ListStyle {
     heading: &'static str,
     slug: &'static str,
-    mark: &'static str,
+    mark: Option<&'static str>,
 }
 
 impl LineKind {
@@ -103,12 +106,17 @@ impl LineKind {
             Self::DoneResult => Some(ListStyle {
                 heading: "DONE",
                 slug: "done",
-                mark: "atlas-result-done.png",
+                mark: Some("atlas-result-done.png"),
             }),
             Self::OnCommitResult(_) => Some(ListStyle {
                 heading: "ON COMMIT",
                 slug: "on-commit",
-                mark: "atlas-result-on-commit.png",
+                mark: Some("atlas-result-on-commit.png"),
+            }),
+            Self::Planned => Some(ListStyle {
+                heading: "PLANNED",
+                slug: "planned",
+                mark: None,
             }),
             Self::Instruction | Self::RuleNote => None,
         }
@@ -128,13 +136,14 @@ impl LineKind {
     /// The mark drawn before each item's first line: the tick for DONE, the clock
     /// face for ON COMMIT.
     pub(super) fn mark(self) -> Option<&'static str> {
-        self.list().map(|l| l.mark)
+        self.list().and_then(|l| l.mark)
     }
 
     /// The image the list's rule repeats along its length in `faction`'s colour: none
-    /// for DONE's solid rule, and one authored dash per faction for ON COMMIT's.
+    /// for DONE's solid rule, and one authored dash per faction for what has not happened yet:
+    /// ON COMMIT's and PLANNED's.
     pub(super) fn dash(self, faction: Faction) -> Option<String> {
-        matches!(self, Self::OnCommitResult(_))
+        matches!(self, Self::OnCommitResult(_) | Self::Planned)
             .then(|| format!("atlas-result-on-commit-dash-{}.png", faction.slug()))
     }
 }
@@ -184,6 +193,7 @@ mod tests {
             (LineKind::Instruction, "instruction"),
             (LineKind::DoneResult, "done-result"),
             (LineKind::ON_COMMIT, "on-commit-result"),
+            (LineKind::Planned, "planned"),
             (LineKind::RuleNote, "rule-note"),
         ] {
             assert_eq!(serde_json::to_value(kind).unwrap(), word);
