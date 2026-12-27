@@ -1282,7 +1282,7 @@ impl Game {
         choices
     }
 
-    /// Limited Rally's Finish: it needs the one paid space, records Limited Operation
+    /// Limited Rally's Finish: it needs the one paid space, records the Limited Operation
     /// and settles the card (R 2.3.5, 2.3.7).
     /// Before the payment its remedy is that payment, while one of `offered`'s spaces
     /// is payable now or after a transfer (#523).
@@ -1298,7 +1298,8 @@ impl Game {
             Some(step) => (
                 true,
                 format!(
-                    "Record Limited Operation after paying in {}. {name} becomes Ineligible, and card {} settles (R 2.3.5, 2.3.7).",
+                    "{} after paying in {}. {name} becomes Ineligible, and card {} settles (R 2.3.5, 2.3.7).",
+                    self.finishing().box_taken.records(),
                     self.space_named(&step.space).name,
                     self.current_card
                 ),

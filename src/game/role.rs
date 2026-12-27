@@ -122,6 +122,18 @@ impl Game {
         }
     }
 
+    /// Which box a Limited Operation takes: "records Limited Operation", or "takes the Limited
+    /// Operation or Event box" after an Operation with a Special Activity (R 2.3.4).
+    fn limited_box_words(&self) -> String {
+        match self.sequence.offered() {
+            Offered::AfterOperationWithActivity => format!(
+                "takes the {} box",
+                SequenceBox::LimitedOperationOrEvent.name()
+            ),
+            _ => format!("records {}", SequenceBox::LimitedOperation.name()),
+        }
+    }
+
     /// 26July's four Operations as 1st Eligible or after the Event, each Special Activity under
     /// the Operations it may accompany (R 4.3.1–4.3.3).
     fn m26_operations_and_activities(&self) -> [Choice; 8] {
@@ -328,7 +340,7 @@ impl Game {
             "R 2.3.4–5, 3.3.1",
             Said::words(format!("{does} No Special Activity."))
                 .cites()
-                .then(format!("Finishing records Limited Operation and settles card {} (R 2.3.7). Going back before the first effect, the one required payment and partial funding follow Limited Construct ({}).", self.current_card, paid_rally::LIMITED_POLICY)),
+                .then(format!("Finishing {} and settles card {} (R 2.3.7). Going back before the first effect, the one required payment and partial funding follow Limited Construct ({}).", self.limited_box_words(), self.current_card, paid_rally::LIMITED_POLICY)),
         )
     }
 

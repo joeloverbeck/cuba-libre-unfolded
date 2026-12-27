@@ -161,7 +161,8 @@
    "edition-margin:syndicate": [2508.0, 965.0, 151.0, 30.0],
    "edition-block-0-title": [1180.0, 708.0, 453.0, 44.0],
    "edition-block-0-text-0": [1180.0, 760.0, 450.0, 36.0],
-   "edition-block-0-text-1": [1180.0, 810.0, 450.0, 36.0],
+   "edition-block-0-text-1": [1180.0, 810.0, 450.0, 72.0],
+   "edition-block-0-text-2": [1180.0, 896.0, 450.0, 36.0],
    "edition-source": [1180.0, 1052.0, 700.0, 26.0],
    "edition-away": [1920.0, 1052.0, 740.0, 26.0]
   },
@@ -189,7 +190,8 @@
    "edition-margin:syndicate": "−17",
    "edition-block-0-title": "Eligibility",
    "edition-block-0-text-0": "Government is in the Pass box.",
-   "edition-block-0-text-1": "Next: Syndicate, 1st Eligible.",
+   "edition-block-0-text-1": "Government is Eligible for the next card.",
+   "edition-block-0-text-2": "Next: Syndicate, 1st Eligible.",
    "edition-source": "Written from the committed result",
    "edition-away": "Click, Escape, Enter or Space puts it away"
   }

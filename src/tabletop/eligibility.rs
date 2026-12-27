@@ -259,10 +259,6 @@ pub(super) struct Shown {
     pub body: String,
 }
 
-/// R 2.3.7 adjusts Eligibility only after the card, so nobody becomes Ineligible here.
-pub(super) const AFTER_THE_CARD: &str =
-    "Nobody becomes Ineligible during this card: Eligibility is adjusted after it (R 2.3.7).";
-
 fn carry_forward(later_pass: bool) -> &'static str {
     if later_pass {
         " Each Pass carried those choices forward."

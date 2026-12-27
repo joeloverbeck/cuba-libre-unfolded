@@ -860,37 +860,58 @@ pub fn pick_by_kind(
     Some(actions[picks.below(actions.len())].clone())
 }
 
-/// The positions of random games of five cards from the standard set-up (R 2.1), of two
-/// decks in three without *Alberto Bayo* and with poor factions in one of three. They reach
-/// what the prepared position does not: any faction in any role, on any card (#790).
+/// The positions of random games ([`shuffled_start`]). They reach what the prepared position
+/// does not: any faction in any role, on any card (#790).
 pub fn shuffled() -> &'static [Game] {
     static PLAYED: LazyLock<Vec<Game>> = LazyLock::new(|| {
         let seeds: Vec<u64> = (0..SHUFFLED_GAMES).collect();
-        parallel(&seeds, |_, &seed| shuffled_game(seed)).concat()
+        parallel(&seeds, |_, &seed| {
+            let mut game = shuffled_start(seed).game().unwrap();
+            let mut picks = Picks(seed);
+            let mut played = vec![];
+            for _ in 0..SHUFFLED_DECISIONS {
+                played.push(game.clone());
+                let Some(action) = pick_any(&game.observe(), &mut picks, |_| true) else {
+                    break;
+                };
+                choose(&mut game, &action);
+            }
+            played
+        })
+        .concat()
     });
     &PLAYED
 }
 
-const SHUFFLED_GAMES: u64 = 60;
+/// How many random games are played, and for how many decisions each at most.
+pub const SHUFFLED_GAMES: u64 = 60;
+pub const SHUFFLED_DECISIONS: usize = 400;
 
-fn shuffled_game(seed: u64) -> Vec<Game> {
+/// The standard set-up with five cards. One deck in three has *Alberto Bayo*, and another
+/// starts with poor factions.
+pub fn shuffled_start(seed: u64) -> Start {
     let mut start = Start::standard(seed);
     let mut deck = vec![start.current_card];
     deck.append(&mut start.draw_deck);
     deck.retain(|card| *card != 17);
     deck.truncate(5);
-    if seed % 3 == 0 {
-        deck[seed as usize / 3 % 5] = 17;
+    match seed % 3 {
+        0 => deck[seed as usize / 3 % 5] = 17,
+        1 => start.resources = [2, 1, 1, 2],
+        _ => {}
     }
     start.current_card = deck.remove(0);
     start.draw_deck = deck;
-    if seed % 3 == 1 {
-        start.resources = [2, 1, 1, 2];
-    }
-    let mut game = start.game().unwrap();
-    let mut picks = Picks(seed);
-    let mut played = vec![];
-    // A faction's own actions under its name, so that each Operation counts as a kind.
+    start
+}
+
+/// A choice for a random game, among those that `keep` allows: each Operation counts as a kind
+/// of its own, and what ends or leaves one is chosen less often.
+pub fn pick_any(
+    view: &Observation,
+    picks: &mut Picks,
+    keep: impl Fn(&str) -> bool,
+) -> Option<String> {
     let kind = |action: &str| {
         let named = Faction::ALL.iter().any(|f| action.starts_with(f.slug()));
         let parts = action.split(':').take(if named { 2 } else { 1 });
@@ -906,13 +927,5 @@ fn shuffled_game(seed: u64) -> Vec<Game> {
         "remove",
         "back",
     ];
-    for _ in 0..400 {
-        let view = game.observe();
-        played.push(game.clone());
-        let Some(action) = pick_by_kind(&view, &mut picks, kind, |_| true, &rarely) else {
-            break;
-        };
-        choose(&mut game, &action);
-    }
-    played
+    pick_by_kind(view, picks, kind, keep, &rarely)
 }

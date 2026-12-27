@@ -3,10 +3,13 @@
 //! by hand from the Living Rules, the printed cards and the printed board, never taken from
 //! the game's own output.
 use super::{
+    explore,
     random_play::Match,
-    shuffled_deck::{dealt, order, pass},
+    reports::assert_report,
+    shuffled_deck::{deal, dealt, events, order, pass},
 };
-use cuba_libre_unfolded::{Faction, Kind, SequenceBox, State};
+use cuba_libre_unfolded::{Choice, Faction, Kind, Refusal, SequenceBox, Start, State};
+use std::collections::BTreeSet;
 
 /// How many of a faction's pieces of this kind and state stand in a space.
 fn count(played: &Match, space: &str, piece: (Faction, Kind, State)) -> u8 {
@@ -33,6 +36,11 @@ fn box_of(played: &Match, faction: Faction) -> Option<&'static str> {
 fn open(played: &Match, action: &str) -> bool {
     let choices = &played.now().choices;
     choices.iter().any(|c| c.action() == action && c.supported)
+}
+
+fn offered<'a>(played: &'a Match, action: &str) -> &'a Choice {
+    let mut choices = played.now().choices.iter();
+    choices.find(|c| c.action() == action).unwrap()
 }
 
 /// The spec's hard first slice (#785, `FID-2`): four cards that nobody prepared, on which
@@ -108,6 +116,20 @@ fn four_unprepared_cards_cross_roles_boxes_actions_and_eligibility() {
     // The board's "2nd Faction LimOp or Event" box, beside "1st Faction Op With Special
     // Activity".
     assert_eq!(box_of(&played, M26), Some("Limited Operation or Event"));
+    assert_report(
+        &played,
+        &played.last(),
+        "[M26 PaidRally, card 5 Rolando Masferrer, 2nd Eligible, recorded Limited Operation or Event, complete]
+        [Sierra Maestra]
+        26July executes Rally in Sierra Maestra
+        26July Rallies in Sierra Maestra: 4 Underground Guerrillas are placed from Available Forces. 26July pays 1 Resource, 10 → 9.
+        | Government | 13 | 16 | -2 |
+        | M26 | 10 → 9 | 7 | -8 |
+        | Directorio | 6 | 1 | -8 |
+        | Syndicate | 15 | 3 | -15 |
+        Available Forces: 26July Guerrillas: 12 → 8.
+        Eligibility: 26July is in the Limited Operation or Event box. Card 40: Directorio and Syndicate Eligible, Government and 26July Ineligible.",
+    );
     // Both executed, so both are Ineligible for the next card (R 2.3.7).
     assert_eq!(played.now().eligible, [false, false, true, true]);
 
@@ -228,4 +250,266 @@ fn four_unprepared_cards_cross_roles_boxes_actions_and_eligibility() {
         played.play(&[pass(faction)]);
     }
     assert!(played.now().ended);
+}
+
+/// Each faction's Operations: those of this build, as 1st Eligible or after the Event and as a
+/// Limited Operation, then those that wait for later tickets of #785 (R 3.2, 3.3).
+fn operations(faction: Faction, limited: bool) -> [Vec<&'static str>; 2] {
+    match (faction, limited) {
+        (Faction::Government, _) => [
+            vec![
+                "government:train",
+                "government:garrison",
+                "government:sweep",
+                "government:assault",
+            ],
+            vec![],
+        ],
+        (Faction::M26, _) => [vec!["rally"], vec!["march", "attack", "terror"]],
+        (Faction::Directorio, false) => [
+            vec!["directorio:rally", "directorio:march", "directorio:terror"],
+            vec!["directorio:attack"],
+        ],
+        (Faction::Directorio, true) => [
+            vec![
+                "directorio:limited-operation",
+                "directorio:march",
+                "directorio:terror",
+            ],
+            vec!["directorio:attack"],
+        ],
+        (Faction::Syndicate, false) => [
+            vec!["syndicate:rally", "syndicate:construct"],
+            vec!["syndicate:march", "syndicate:terror"],
+        ],
+        (Faction::Syndicate, true) => [
+            vec!["syndicate:limited-rally", "syndicate:limited-operation"],
+            vec!["syndicate:march", "syndicate:terror"],
+        ],
+    }
+}
+
+/// The menu holds what `faction` may do as R 2.3.4 leaves it: a Pass, the Event if `event`, and
+/// its Operations. What this build does not play is refused as not built.
+fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
+    let seen = played.now();
+    let at = format!("{:?} on card {}", played.decisions, seen.current_card);
+    assert_eq!(seen.owner, faction, "{at}");
+    let of = |keep: &dyn Fn(&&Choice) -> bool| -> BTreeSet<&str> {
+        let own = seen.choices.iter().filter(|c| c.owner == faction);
+        own.filter(keep).map(Choice::action).collect()
+    };
+    let [built, unbuilt] = operations(faction, limited);
+    let mut expected = BTreeSet::from([pass(faction)]);
+    expected.extend(&built);
+    let texts = ["event:unshaded", "event:shaded"];
+    if event && seen.current_card == 17 {
+        expected.extend(texts);
+    }
+    assert_eq!(of(&|c| c.supported), expected, "{at}");
+    let refused = of(&|c| {
+        c.refusal == Some(Refusal::NotBuilt)
+            && c.accompanies.is_none()
+            && !c.label.contains("Special Activity")
+    });
+    let refused: BTreeSet<&str> = refused
+        .into_iter()
+        .filter(|action| !action.contains("event"))
+        .collect();
+    assert_eq!(refused, unbuilt.into_iter().collect(), "{at}");
+    // Card 17's Event apart, no card's is built: its rows stand there, refused.
+    let has_event = seen.choices.iter().any(|c| c.action().starts_with("event"));
+    assert_eq!(has_event, event, "{at}");
+    // A Limited Operation has no Special Activity (R 2.3.5).
+    if limited {
+        assert!(seen.choices.iter().all(|c| c.accompanies.is_none()), "{at}");
+    }
+}
+
+/// An Operation of `faction` in the standard set-up, and a Special Activity for it. The Finish
+/// comes last.
+fn operation(faction: Faction) -> [Vec<&'static str>; 3] {
+    match faction {
+        // Troops sweep nothing: the space is paid for, and holds no enemy to Activate.
+        Faction::Government => [
+            vec![
+                "government:sweep",
+                "sweep:dest:add:las-villas",
+                "sweep:commit",
+            ],
+            vec![
+                "air-strike",
+                "air-strike:strike:sierra-maestra:26july:guerrilla",
+            ],
+            vec!["sweep:finish"],
+        ],
+        Faction::M26 => [
+            vec!["rally", "paid-rally:oriente:place:1"],
+            vec!["infiltrate", "infiltrate:santiago:replace"],
+            vec!["paid-rally:finish"],
+        ],
+        Faction::Directorio => [
+            vec!["directorio:rally", "paid-rally:camaguey-province:place:1"],
+            vec!["subvert", "subvert:camaguey-province"],
+            vec!["paid-rally:finish"],
+        ],
+        Faction::Syndicate => [
+            vec!["syndicate:rally", "paid-rally:havana:place:1"],
+            vec![
+                "bribe",
+                "bribe:remove:las-villas:troops",
+                "bribe:remove:las-villas:troops",
+                "bribe:commit",
+            ],
+            vec!["paid-rally:finish"],
+        ],
+    }
+}
+
+/// On every card any faction can be 1st or 2nd Eligible, as the printed order and the Passes
+/// before it make it (R 2.3.2, 2.3.3). What it may do comes from that role and from what the
+/// 1st Eligible did (R 2.3.4), and a faction that replaces one that Passed gets the same.
+#[test]
+fn every_card_offers_each_faction_what_its_role_and_the_action_before_it_leave() {
+    let cards: Vec<u8> = events().collect();
+    explore::parallel(&cards, |_, &card| {
+        let order = order(card);
+        for passed in 0..4 {
+            let mut first = dealt(&[card, if card == 1 { 2 } else { 1 }]);
+            for faction in &order[..passed] {
+                assert_menu(&first, *faction, false, true);
+                first.play(&[pass(*faction)]);
+            }
+            let executor = order[passed];
+            assert_menu(&first, executor, false, true);
+            let mut leads = vec![];
+            let [operation, activity, finish] = operation(executor);
+            leads.push((true, false, [&operation[..], &finish].concat()));
+            // Sierra Maestra has no Active Guerrilla for Government's Air Strike.
+            if executor != Faction::Government {
+                let whole = [&operation[..], &activity, &finish].concat();
+                leads.push((true, true, whole));
+            }
+            // After the Event, any Operation, and no Event.
+            if card == 17 {
+                leads.push((false, false, vec!["event:shaded", "resolve-shaded"]));
+            }
+            for (limited, event, lead) in leads {
+                let mut second = first.clone();
+                second.play(&lead);
+                for faction in &order[passed + 1..] {
+                    assert_menu(&second, *faction, limited, event);
+                    let role = &second.now().next.as_ref().unwrap().role;
+                    assert_eq!(role, "2nd Eligible");
+                    second.play(&[pass(*faction)]);
+                }
+                assert!(second.now().eligibility.next_card.is_some(), "{lead:?}");
+            }
+        }
+    });
+}
+
+/// The box that each 2nd Eligible action takes is the one beside the 1st Eligible's on the
+/// printed board, whoever acts: "2nd Faction LimOp" beside "Op Only", "2nd Faction LimOp or
+/// Event" beside "Op With Special Activity", and "2nd Faction Op & Special Activity" beside
+/// "Event", where a plain Operation goes too (R 2.3.4).
+#[test]
+fn a_2nd_eligible_action_goes_in_the_box_beside_the_1st_eligible_s() {
+    let start = |first: Faction, second: Faction| Start {
+        // The two act on *Alberto Bayo* alone: the others are Ineligible.
+        eligible: std::array::from_fn(|i| [first, second].map(Faction::index).contains(&i)),
+        ..deal(&[17, 1])
+    };
+    let printed = order(17);
+    for (i, &first) in printed.iter().enumerate() {
+        for &second in &printed[i + 1..] {
+            let mut event_first = Match::at(start(first, second).game().unwrap());
+            event_first.play(&["event:shaded", "resolve-shaded"]);
+            assert_eq!(box_of(&event_first, first), Some("Event"));
+            let [operation, activity, finish] = operation(second);
+            let mut plain = event_first.clone();
+            plain.play(&[&operation[..], &finish].concat());
+            assert_eq!(box_of(&plain, second), Some("Operation after the Event"));
+            if second != Faction::Government {
+                let mut whole = event_first.clone();
+                whole.play(&[&operation[..], &activity, &finish].concat());
+                assert_eq!(box_of(&whole, second), Some("Operation after the Event"));
+            }
+
+            // Only 26July stands before Government in this order; its Infiltrate, and
+            // Directorio's Subvert, open the Event to the 2nd Eligible.
+            if first != Faction::Government {
+                let [operation, activity, finish] = self::operation(first);
+                let mut after = Match::at(start(first, second).game().unwrap());
+                after.play(&[&operation[..], &activity, &finish].concat());
+                assert_eq!(box_of(&after, first), Some("Operation + Special Activity"));
+                after.play(&["event:shaded", "resolve-shaded"]);
+                assert_eq!(box_of(&after, second), Some("Limited Operation or Event"));
+            }
+        }
+    }
+}
+
+/// R 1.5.1: Resources move between factions only while one of them executes an Operation,
+/// Special Activity or Event, and that one opens the transfer (local policy, "Who opens a
+/// Resource transfer").
+#[test]
+fn only_the_executing_faction_opens_a_transfer_on_any_card() {
+    let mut openers = [false; 4];
+    for game in explore::shuffled() {
+        let seen = game.observe();
+        for choice in &seen.choices {
+            if !matches!(choice.action(), "transfer" | "executor:transfer") {
+                continue;
+            }
+            let executors = [seen.executing, seen.also_executing, seen.event_executor];
+            assert!(
+                executors.contains(&Some(choice.owner)),
+                "{:?} on card {}: {}",
+                choice.owner,
+                seen.current_card,
+                seen.operation
+            );
+            openers[choice.owner.index()] = true;
+        }
+    }
+    assert_eq!(openers, [true; 4], "each faction opened one somewhere");
+}
+/// Cash moves with its piece (R 4.5.2), which this build's March does not play yet. So a March
+/// of both Directorio Guerrillas in Havana is refused, with that reason, on a card where
+/// Syndicate's Profit gave one of them Cash a moment before. Once Directorio hands the Cash to
+/// a Police cube there, the same March is open.
+#[test]
+fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card() {
+    // Anastasia prints Syndicate, Directorio, Government, 26July.
+    let mut played = dealt(&[45, 1]);
+    played.play(&[
+        "syndicate:construct",
+        "profit",
+        "profit:place:havana:directorio:underground",
+        "profit:commit",
+        "construct:havana:place",
+        "end-construct",
+        "keep-cash",
+        "directorio:march",
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:2:0",
+    ]);
+    let finish = offered(&played, "march:finish");
+    assert!(!finish.supported);
+    assert!(
+        finish.explanation.contains("holds Cash, and this build")
+            && finish.explanation.contains("R 4.5.2"),
+        "{}",
+        finish.explanation
+    );
+    assert_eq!(finish.remedies, ["Directorio transfers its Cash there"]);
+    played.play(&[
+        "cash-transfer:havana:directorio:underground:1:to:government:police",
+        "march:finish",
+    ]);
+    let there = (Faction::Directorio, Kind::Guerrilla, State::Underground);
+    assert_eq!(count(&played, "havana", there), 0);
+    assert_eq!(count(&played, "la-habana", there), 2);
 }

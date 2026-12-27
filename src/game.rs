@@ -2392,7 +2392,8 @@ impl Game {
             train: self.train_view(),
             garrison: self.garrison_view(),
             sweep: self.sweep_view(),
-            construct_paid: if !matches!(current_card, 17 | 18 | 20 | 22) {
+            // Card 19 keeps card 18's Construct, and card 21 card 20's.
+            construct_paid: if matches!(current_card, 19 | 21) {
                 vec![]
             } else {
                 self.construct_paid().to_vec()
@@ -3866,10 +3867,6 @@ impl Game {
     /// one of cards 18 to 22, which are not turned cards and decide that for themselves.
     pub(crate) fn turned_play_over(&self) -> bool {
         is_scripted(self.current_card) || self.sequence.settled(self.printed_order())
-    }
-
-    pub(crate) fn card_17_complete(&self) -> bool {
-        self.current_card == 17 && self.turned_play_over()
     }
 
     /// Whether this build plays on from card 18's opening: card 17 settled after
@@ -6232,10 +6229,9 @@ impl Game {
                     }
                     let explanation = if let Some(refusal) = removal_refusal() {
                         refusal
-                    } else if self.current_card >= 18
-                        || self.event.is_some()
-                        || self.operations.attack().is_some()
-                        || self.operations.march().is_some()
+                    } else if self.event.is_some()
+                        || executor != Faction::M26
+                        || self.m26_terror().is_none()
                     {
                         Said::colon(format!(
                             "return {n} {pieces} in {} to Available Forces.",
@@ -7351,7 +7347,7 @@ mod pass_tests {
             );
             game.apply("syndicate:pass").unwrap();
             assert_eq!(game.resources[Faction::Syndicate.index()], to);
-            assert!(game.card_17_complete());
+            assert!(game.observe().card_complete());
         }
     }
 
@@ -7378,7 +7374,7 @@ mod pass_tests {
     #[test]
     fn the_advance_to_pact_clears_card_17_working_state() {
         let advance = |game: &mut Game| {
-            assert!(game.card_17_complete());
+            assert!(game.observe().card_complete());
             let view = game.observe();
             let [choice] = view.choices.as_slice() else {
                 panic!("{:?}", view.choices);

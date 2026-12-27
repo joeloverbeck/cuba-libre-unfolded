@@ -21,7 +21,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The Events of the deck in this build: cards 18 to 22 stay out until their own tickets.
-fn events() -> impl Iterator<Item = u8> {
+pub(super) fn events() -> impl Iterator<Item = u8> {
     (1..=48).filter(|card| !(18..=22).contains(card))
 }
 
@@ -80,7 +80,7 @@ const BOXES: [(u8, &str); 13] = [
     (48, "Shaded: Insurgent Capability"),
 ];
 
-const TITLES: [&str; 48] = [
+pub(super) const TITLES: [&str; 48] = [
     "Armored Cars",
     "Guantánamo Bay",
     "Eulogio Cantillo",

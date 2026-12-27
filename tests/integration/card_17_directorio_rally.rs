@@ -248,7 +248,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
     assert!(
         finish
             .explanation
-            .contains("Record Limited Operation after paying in Camagüey Province")
+            .contains("Records Limited Operation after paying in Camagüey Province")
     );
     act(&mut session, "paid-rally:finish");
     let settled = session.observe();

@@ -345,7 +345,7 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
         ),
     ]);
     if reserve_binds
-        || view.current_card == 17
+        || view.is_turned_card()
         || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
     {
         let caption = match terms.bound {

@@ -1701,6 +1701,13 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 if n == 1 { "piece" } else { "pieces" }
             );
         }
+        if after.action != crate::ActionChoice::Terror {
+            return format!(
+                "Returned {n} {} to Available Forces. Choose Done to return to {}. Saved.",
+                if n == 1 { "piece" } else { "pieces" },
+                transfer::activity(after)
+            );
+        }
         return format!(
             "Removed {n} own piece{} to Available. Removal stays open until Done; earlier Terror, support shifts and Kidnap results remain. Saved.",
             if n == 1 { "" } else { "s" }

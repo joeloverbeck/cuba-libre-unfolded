@@ -1,4 +1,4 @@
-//! Cash transfers on *Alberto Bayo* (card 17, #560). A Cash owner moves its Cash to another
+//! Cash transfers on every card but 18 to 22 (#560). A Cash owner moves its Cash to another
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
 //! decision until the card settles, and each other owner is asked once when a faction
@@ -24,7 +24,7 @@ const ASSASSINATE_ASKS: &str =
 pub(crate) const KEEP: &str = "keep-cash";
 
 /// The question a Finish puts to each other faction that could transfer Cash,
-/// before card 17 settles (R 4.5.2; local policy, “Voluntary Cash transfers”): the factions
+/// before the card settles (R 4.5.2; local policy, “Voluntary Cash transfers”): the factions
 /// asked so far, the last of them deciding now.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

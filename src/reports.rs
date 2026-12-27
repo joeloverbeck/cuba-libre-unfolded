@@ -153,9 +153,14 @@ impl Reports {
     pub fn record_decision(&mut self, seen: &Observation, action: &str) {
         let mut moment = Moment::of(seen);
         moment.withdrawn_request = action == crate::game::actions::WITHDRAW;
+        moment.went_back = action == crate::game::actions::BACK_TO_CHOICE;
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
         });
+        moment.subverted = action
+            .strip_prefix("subvert:")
+            .filter(|id| seen.spaces.iter().any(|space| space.id == *id))
+            .map(str::to_owned);
         moment.cash_transfer = self
             .moments
             .last()
@@ -249,6 +254,8 @@ struct Moment {
     /// The decision withdrew a request and nothing else, which the position alone does not
     /// tell from a decline.
     withdrawn_request: bool,
+    /// Whether the decision that led here left an Operation for the choice of action.
+    went_back: bool,
     /// Where the Cash of a holder this decision returned went (R 4.5.2).
     returned_cash: Option<crate::ReturnedCash>,
     /// The Cash transfer this decision made on card 17 (R 4.5.2).
@@ -260,7 +267,9 @@ struct Moment {
     kidnap_space: Option<String>,
     kidnap: Option<Kidnap>,
     infiltrated: bool,
-    subverted: bool,
+    /// The Province that Subvert set to Neutral in the decision that led here (R 4.4.1). It
+    /// may have been Neutral already, so the map alone does not tell.
+    subverted: Option<String>,
     transport_outcome: Option<crate::TransportOutcome>,
     air_strike_outcome: Option<crate::AirStrikeOutcome>,
     reprisal_outcome: Option<crate::ReprisalOutcome>,
@@ -322,6 +331,7 @@ impl Moment {
             standings: seen.standings.clone(),
             transfer: seen.transfer.clone(),
             withdrawn_request: false,
+            went_back: false,
             returned_cash: None,
             cash_transfer: None,
             cash_ask: seen.cash_ask,
@@ -329,7 +339,7 @@ impl Moment {
             kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
-            subverted: seen.special_activity.as_deref() == Some("Subvert"),
+            subverted: None,
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
             air_strike_outcome: seen.air_strike.as_ref().and_then(|a| a.outcome.clone()),
             reprisal_outcome: seen.reprisal.as_ref().and_then(|r| r.outcome.clone()),
@@ -813,42 +823,7 @@ fn standings(first: &Moment, last: &Moment) -> Vec<Row> {
 /// nothing.
 fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<Item>) {
     let name = |id: &str| after.space(id).name.clone();
-    let left_terror = before.action == ActionChoice::Terror && after.action == ActionChoice::Open;
-    let left_construct = before.executing == Some(Faction::Syndicate)
-        && after.executing.is_none()
-        && !after.construct_launder_pending
-        && after.actor == Some(Faction::Syndicate);
-    // Back from a Rally shows again what the card showed before it: nothing, or another
-    // faction's finished Rally (#788).
-    let left_rally = before.paid_rally.as_ref().is_some_and(|open| {
-        open.payment_open()
-            && after
-                .paid_rally
-                .as_ref()
-                .is_none_or(|shown| shown.faction != open.faction)
-    });
-    // A Limited Assault's Back on card 17 (#524): Government stops executing and
-    // nothing is recorded.
-    let left_assault = before.executing == Some(Faction::Government)
-        && after.executing.is_none()
-        && after.eligibility.card_actions.len() == before.eligibility.card_actions.len();
-    let left_attack = before.attack.is_some()
-        && after.attack.is_none()
-        && before.eligibility.card_actions == after.eligibility.card_actions;
-    let left_march = before.march.is_some()
-        && after.march.is_none()
-        && before.eligibility.card_actions == after.eligibility.card_actions;
-    let left_directorio_terror = before.directorio_terror.is_some()
-        && after.directorio_terror.is_none()
-        && before.eligibility.card_actions == after.eligibility.card_actions;
-    if left_march
-        || left_attack
-        || left_terror
-        || left_directorio_terror
-        || left_construct
-        || left_rally
-        || left_assault
-    {
+    if after.went_back {
         // Back is offered only before the first Operation effect. No Operation's
         // transfer is one (#530, #531), so a Resource that moved stays told: a
         // Resource transfer is never erased (R 1.5.1). Requests that moved nothing are
@@ -908,26 +883,16 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             }
         }
     }
-    if !before.subverted && after.subverted {
+    if let Some(id) = &after.subverted {
         let index = Faction::Directorio.index();
-        // Subvert sets one Province to Neutral, so the space whose level changed names
-        // it. Every Province Directorio can Control on card 17 starts at Support or
-        // Opposition; a Neutral target would shift nothing and report no item here.
-        if let Some((was, is)) = before
-            .spaces
-            .iter()
-            .zip(&after.spaces)
-            .find(|(was, is)| was.support != is.support)
-        {
-            items.push(Item::Subvert {
-                space: is.name.clone(),
-                level: was.support,
-                resources: FromTo {
-                    from: i16::from(before.resources[index]),
-                    to: i16::from(after.resources[index]),
-                },
-            });
-        }
+        items.push(Item::Subvert {
+            space: name(id),
+            level: before.space(id).support,
+            resources: FromTo {
+                from: i16::from(before.resources[index]),
+                to: i16::from(after.resources[index]),
+            },
+        });
     }
     if before.transport_outcome.is_none()
         && let Some(outcome) = &after.transport_outcome

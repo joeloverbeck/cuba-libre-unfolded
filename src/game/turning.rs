@@ -1,10 +1,6 @@
 //! The cards of a shuffled deck (#789): each opens with the play that this build has for any
-//! card, gives way to the next once it settles (R 2.3.7–8), and after the last one the game
-//! has ended.
-//!
-//! On a card other than *Alberto Bayo* that play is a Pass for each faction in turn (R 2.3.3).
-//! The menu still lists what the rules offer the 1st Eligible besides (R 2.3.4), refused as
-//! not built.
+//! card (#790, `role`), gives way to the next once it settles (R 2.3.7–8), and after the last
+//! one the game has ended.
 use super::*;
 
 /// The single text of an Event that this build does not play yet.

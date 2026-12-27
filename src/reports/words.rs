@@ -27,7 +27,7 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
     }
 }
 
-/// The question a Finish puts to `owner` before card 17 settles, under the
+/// The question a Finish puts to `owner` before the card settles, under the
 /// headline of the `finished` faction's Action report.
 pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
     format!(
@@ -399,7 +399,10 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         resources.from,
                         resources.to
                     ),
-                    format!("{} → Neutral.", crate::game::support_level(*level)),
+                    match level {
+                        0 => "The Province was Neutral already.".into(),
+                        _ => format!("{} → Neutral.", crate::game::support_level(*level)),
+                    },
                 ],
             )),
             Item::AirStrike { space, outcome } => {
@@ -1054,22 +1057,20 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         };
         lines.push(text);
     }
+    // What R 2.3.3 and 2.3.7 leave the faction that acted, which the card's end states below
+    // with the others'. The Manifesto alone keeps the faction that executed it Eligible.
     if last.preview_card.is_some()
         && is.next_card.is_none()
-        && faction != Faction::M26
-        && recorded(last, faction).is_some_and(|name| name != crate::SequenceBox::Pass.name())
+        && let Some(recorded) = recorded(last, faction)
     {
+        let passed = recorded == crate::SequenceBox::Pass.name();
+        let eligible = match faction {
+            Faction::M26 => is.m26_next_card.unwrap_or(passed),
+            _ => passed,
+        };
         lines.push(format!(
-            "{} is Ineligible for the next card.",
-            faction.name()
-        ));
-    }
-    if last.preview_card.is_some()
-        && was.m26_next_card != is.m26_next_card
-        && let Some(eligible) = is.m26_next_card
-    {
-        lines.push(format!(
-            "26July is {} for the next card.",
+            "{} is {} for the next card.",
+            faction.name(),
             if eligible { "Eligible" } else { "Ineligible" }
         ));
     }
