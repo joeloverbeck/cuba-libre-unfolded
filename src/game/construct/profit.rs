@@ -368,15 +368,29 @@ impl CloseItem {
         parts.next().is_none().then_some(Self { space, target, n })
     }
 
+    /// "Casino" or "Cash", and for its space's or its holder's 2nd or later one "2nd Casino"
+    /// or "2nd Cash".
+    fn piece(&self) -> String {
+        let piece = match self.target {
+            CloseTarget::Casino => "Casino",
+            CloseTarget::Cash { .. } => "Cash",
+        };
+        match self.n {
+            1 => piece.to_owned(),
+            n => format!("{} {piece}", ordinal(n)),
+        }
+    }
+
     /// What it does, as its panel row says: "close the Casino", "remove Syndicate's
     /// Cash", or, from a space's 2nd or later holder of one face, "remove the 2nd
     /// Underground holder's Cash".
     pub fn verb_phrase(&self) -> String {
+        let piece = self.piece();
         match self.target {
-            CloseTarget::Casino => "close the Casino".into(),
-            CloseTarget::Cash { holder: 1, .. } => "remove Syndicate's Cash".into(),
+            CloseTarget::Casino => format!("close the {piece}"),
+            CloseTarget::Cash { holder: 1, .. } => format!("remove Syndicate's {piece}"),
             CloseTarget::Cash { state, holder } => format!(
-                "remove the {} {} holder's Cash",
+                "remove the {} {} holder's {piece}",
                 ordinal(holder),
                 face(state)
             ),
@@ -386,11 +400,13 @@ impl CloseItem {
     /// What its +3 tag on the map names after the space: "Casino +3", "Cash +3", or
     /// "2nd Underground holder's Cash +3".
     pub fn tag_words(&self) -> String {
+        let piece = self.piece();
         match self.target {
-            CloseTarget::Casino => format!("Casino +{CLOSE_GAIN}"),
-            CloseTarget::Cash { holder: 1, .. } => format!("Cash +{CLOSE_GAIN}"),
+            CloseTarget::Casino | CloseTarget::Cash { holder: 1, .. } => {
+                format!("{piece} +{CLOSE_GAIN}")
+            }
             CloseTarget::Cash { state, holder } => format!(
-                "{} {} holder's Cash +{CLOSE_GAIN}",
+                "{} {} holder's {piece} +{CLOSE_GAIN}",
                 ordinal(holder),
                 face(state)
             ),
@@ -2403,6 +2419,49 @@ mod tests {
             ]
         );
         assert!(record.iter().all(|line| !line.contains("holder 2")));
+    }
+
+    /// #791: a space's 2nd open Casino, and one holder's 2nd Cash, each close or go by
+    /// themselves for +3 (R 4.5.1), so their tags and rows name them apart from the first.
+    #[test]
+    fn a_2nd_casino_and_a_2nd_cash_are_named_apart_from_the_first() {
+        let mut game = decision(SPLIT);
+        let guerrilla = (Faction::Syndicate, Kind::Guerrilla, State::Underground);
+        crate::game::cash::fixture::hold(&mut game, "havana", guerrilla, 2);
+        let casino = |pieces: &mut Vec<Group>, state, delta| {
+            rally::adjust(pieces, Faction::Syndicate, Kind::Casino, state, delta).unwrap();
+        };
+        casino(&mut game.available, State::Open, -1);
+        let mut spaces = game.spaces.iter_mut();
+        let havana = spaces.find(|space| space.id == "havana").unwrap();
+        casino(&mut havana.pieces, State::Open, 1);
+        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, USE);
+        ok(&mut game, CLOSE_SIDE);
+        let tags = game.observe().profit.unwrap().tags;
+        let tags = tags.iter().filter(|tag| tag.item.space == "havana");
+        let words: Vec<String> = tags.map(|tag| tag.item.tag_words()).collect();
+        assert_eq!(
+            words,
+            ["Casino +3", "2nd Casino +3", "Cash +3", "2nd Cash +3"]
+        );
+        for (action, label) in [
+            (HAVANA_CASINO, "Havana · close the Casino · +3"),
+            (
+                "profit:close:havana:casino:2",
+                "Havana · close the 2nd Casino · +3",
+            ),
+            (
+                "profit:close:havana:cash:underground:1:1",
+                "Havana · remove Syndicate's Cash · +3",
+            ),
+            (
+                "profit:close:havana:cash:underground:1:2",
+                "Havana · remove Syndicate's 2nd Cash · +3",
+            ),
+        ] {
+            assert_eq!(offered(&game, action).label, label);
+        }
     }
 
     /// The Close side's refusals: an item not there, a duplicate, a toggle that drops
