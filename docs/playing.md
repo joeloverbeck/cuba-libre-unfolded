@@ -83,7 +83,7 @@ Choose **March**, then choose an origin and an adjacent destination on the map. 
 
 ## Infiltrate with Rally or March
 
-Choose **Infiltrate** while 26July is executing Rally or March, but not as a Limited Operation (R 2.3.5). Choose a highlighted space on the map, then use its popover to remove or replace the eligible Government cube. The popover shows the change before confirmation. Infiltrate is available once. If used before the first Operation space, finish that space before ending the Operation. Fund a first paid Rally space before committing early Infiltrate.
+Choose **Infiltrate** while 26July is executing Rally or March. In a Limited Operation it is listed refused (R 2.3.5). Choose a highlighted space on the map, then use its popover to remove or replace the eligible Government cube. The popover shows the change before confirmation. Infiltrate is available once. If used before the first Operation space, finish that space before ending the Operation. Fund a first paid Rally space before committing early Infiltrate. An early Infiltrate must leave a March that 26July can pay for, which may be that of the Guerrilla it places.
 
 To move first during March, confirm **Move groups before Infiltrate**. The confirmed groups move and count against their destinations once. March stays open so you can choose Infiltrate on the changed board, plan any remaining groups, or finish. A Guerrilla that has already moved cannot move again. Finish after Infiltrate to leave the 2nd Eligible faction Pass, a Limited Operation or the Event.
 

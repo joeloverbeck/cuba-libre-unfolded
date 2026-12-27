@@ -493,7 +493,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     let action = c.action();
                     if action.starts_with("government:") || action.starts_with("syndicate:") {
                         if c.label.ends_with("· Special Activity")
-                            && !registry.iter().any(|a| a.menu == action)
+                            && !registry.iter().any(|a| a.menu == Some(action))
                         {
                             batch.violations.push(format!(
                                 "{start} (card {}): Special Activity row {action:?} is missing from special_activities::SPECIAL_ACTIVITIES",
@@ -912,6 +912,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "air-strike" => unavailable("Air Strike"),
         "reprisal" => unavailable("Reprisal"),
         "subvert" if of_limited => unavailable("Subvert"),
+        "infiltrate" if of_limited => unavailable("Infiltrate"),
         "muscle" => unavailable("Muscle"),
         "bribe" => unavailable("Bribe"),
         "profit" => ("UNAVAILABLE", "Profit is unavailable now".into()),
@@ -930,6 +931,9 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         }
         // The exact words that stood before #755.
         "rally:infiltrate" => ("DURING RALLY", "Choose Rally first".into()),
+        "march:infiltrate" if row.refusal == Some(crate::Refusal::NoGuerrilla) => {
+            ("UNAVAILABLE", "No Guerrilla on the map".into())
+        }
         "march:infiltrate" => ("DURING MARCH", "Choose March first".into()),
         "attack:ambush" => ("DURING ATTACK", "Select an Attack space first".into()),
         "terror:kidnap" => (
@@ -1421,7 +1425,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     reads(
         &without_guerrillas(&[], Faction::M26),
         "26July has no Guerrilla on the map",
-        &[("march", no_guerrilla)],
+        &[("march", no_guerrilla), ("march:infiltrate", no_guerrilla)],
     );
     reads(
         &without_guerrillas(&["pass"], Faction::Directorio),

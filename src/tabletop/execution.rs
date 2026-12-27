@@ -3809,6 +3809,33 @@ mod tests {
             .collect()
     }
 
+    type Steps<'a> = &'a [(&'a str, &'a str)];
+
+    /// An Operation played from `start`: what its open panel lists under DONE before `finish`,
+    /// and what the ended panel lists after it.
+    struct Route<'a> {
+        name: &'a str,
+        start: &'a crate::Start,
+        actions: &'a [&'a str],
+        open: Steps<'a>,
+        finish: &'a str,
+        ended: Steps<'a>,
+    }
+
+    impl Route<'_> {
+        /// Plays the route once the card has seen `before`, and checks both lists.
+        #[track_caller]
+        fn play_after(&self, before: &[&str]) -> Game {
+            let name = self.name;
+            let game = submitted(self.start.game().unwrap(), before);
+            let game = submitted(game, self.actions);
+            assert_eq!(open_steps(&game), pairs(self.open), "{name}, open");
+            let game = submitted(game, &[self.finish]);
+            assert_eq!(ended_steps(&game), pairs(self.ended), "{name}, ended");
+            game
+        }
+    }
+
     /// #813: R 4.1 lets a Special Activity come "immediately before, during, or immediately
     /// after" its Operation, and both panels list Subvert and Assassinate where they came. The
     /// ended panel repeats what the open one listed, and Finish March adds the groups that it
@@ -3832,15 +3859,6 @@ mod tests {
             "Assassinate in Camagüey Province · removed 1 Government Troop",
         );
         const TO_LA_HABANA: (&str, &str) = ("march-move:0", "Havana → La Habana · 2 Underground");
-        type Steps<'a> = &'a [(&'a str, &'a str)];
-        struct Route<'a> {
-            name: &'a str,
-            start: &'a crate::Start,
-            actions: &'a [&'a str],
-            open: Steps<'a>,
-            finish: &'a str,
-            ended: Steps<'a>,
-        }
         let prepared = crate::Start::prepared(5);
         // A Government Troop for Assassinate, which would end Directorio's Control (R 4.4.1).
         let mut guarded = prepared.clone();
@@ -3986,15 +4004,10 @@ mod tests {
             },
         ];
         for route in routes {
-            let name = route.name;
-            let game = submitted(route.start.game().unwrap(), &AFTER_EVENT);
-            let game = submitted(game, route.actions);
-            assert_eq!(open_steps(&game), pairs(route.open), "{name}, open");
-            let game = submitted(game, &[route.finish]);
-            assert_eq!(ended_steps(&game), pairs(route.ended), "{name}, ended");
+            let game = route.play_after(&AFTER_EVENT);
             // Card 18 says nothing of it.
             let game = submitted(game, &["advance-card"]);
-            assert_eq!(open_steps(&game), [], "{name}, card 18");
+            assert_eq!(open_steps(&game), [], "{}, card 18", route.name);
         }
     }
 
@@ -4047,56 +4060,58 @@ mod tests {
         let mut spaces = troops.spaces.iter_mut();
         let santiago = spaces.find(|space| space.id == "santiago").unwrap();
         santiago.pieces.retain(|g| g.kind != crate::Kind::Police);
-        type Steps<'a> = &'a [(&'a str, &'a str)];
-        // The set-up, the steps of the Operation, and what the open panel and the ended one list.
-        let routes: [(&crate::Start, &[&[&str]], Steps, Steps); 6] = [
-            (
-                &standard,
-                &[rally, &REPLACE, place],
-                &[REPLACED, RALLY],
-                &[REPLACED, RALLY],
-            ),
-            (
-                &standard,
-                &[rally, place, &REMOVE],
-                &[RALLY, REMOVED],
-                &[RALLY, REMOVED],
-            ),
-            (
-                &standard,
-                &[march, &REPLACE, &FROM_LA_HABANA],
-                &[REPLACED],
-                &[REPLACED, ONE, TO_MATANZAS],
-            ),
-            (
-                &standard,
-                &[march, &FROM_LA_HABANA, resolve, &REMOVE, to_oriente],
-                &[ONE, TO_MATANZAS, REMOVED],
-                &[TWO, TO_MATANZAS, REMOVED, TO_ORIENTE],
-            ),
-            (
-                &standard,
-                &[march, &FROM_LA_HABANA, to_oriente, resolve, &REPLACE],
-                &[TWO, TO_MATANZAS, TO_ORIENTE, REPLACED],
-                &[TWO, TO_MATANZAS, TO_ORIENTE, REPLACED],
-            ),
-            (
-                &troops,
-                &[march, &REMOVE, &FROM_LA_HABANA],
-                &[TROOP],
-                &[TROOP, ONE, TO_MATANZAS],
-            ),
+        let routes = [
+            Route {
+                name: "Rally after Infiltrate",
+                start: &standard,
+                actions: &[rally, &REPLACE, place].concat(),
+                open: &[REPLACED, RALLY],
+                finish: "paid-rally:finish",
+                ended: &[REPLACED, RALLY],
+            },
+            Route {
+                name: "Rally before Infiltrate",
+                start: &standard,
+                actions: &[rally, place, &REMOVE].concat(),
+                open: &[RALLY, REMOVED],
+                finish: "paid-rally:finish",
+                ended: &[RALLY, REMOVED],
+            },
+            Route {
+                name: "March after Infiltrate",
+                start: &standard,
+                actions: &[march, &REPLACE, &FROM_LA_HABANA].concat(),
+                open: &[REPLACED],
+                finish: "march:finish",
+                ended: &[REPLACED, ONE, TO_MATANZAS],
+            },
+            Route {
+                name: "Infiltrate between two moves",
+                start: &standard,
+                actions: &[march, &FROM_LA_HABANA, resolve, &REMOVE, to_oriente].concat(),
+                open: &[ONE, TO_MATANZAS, REMOVED],
+                finish: "march:finish",
+                ended: &[TWO, TO_MATANZAS, REMOVED, TO_ORIENTE],
+            },
+            Route {
+                name: "March before Infiltrate",
+                start: &standard,
+                actions: &[march, &FROM_LA_HABANA, to_oriente, resolve, &REPLACE].concat(),
+                open: &[TWO, TO_MATANZAS, TO_ORIENTE, REPLACED],
+                finish: "march:finish",
+                ended: &[TWO, TO_MATANZAS, TO_ORIENTE, REPLACED],
+            },
+            Route {
+                name: "a Troop",
+                start: &troops,
+                actions: &[march, &REMOVE, &FROM_LA_HABANA].concat(),
+                open: &[TROOP],
+                finish: "march:finish",
+                ended: &[TROOP, ONE, TO_MATANZAS],
+            },
         ];
-        for (start, steps, open, settled) in routes {
-            let actions = steps.concat();
-            let passes = ["government:pass", "directorio:pass", "syndicate:pass"];
-            let game = submitted(start.game().unwrap(), &passes);
-            let game = submitted(game, &actions);
-            assert_eq!(open_steps(&game), pairs(open), "{actions:?}, open");
-            let finish = ["paid-rally:finish", "march:finish"];
-            let finish = finish[usize::from(actions[0] == "march")];
-            let game = submitted(game, &[finish]);
-            assert_eq!(ended_steps(&game), pairs(settled), "{actions:?}, ended");
+        for route in routes {
+            route.play_after(&["government:pass", "directorio:pass", "syndicate:pass"]);
         }
     }
 

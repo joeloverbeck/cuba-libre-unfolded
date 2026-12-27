@@ -382,8 +382,9 @@ impl CloseItem {
     }
 
     /// What it does, as its panel row says: "close the Casino", "remove Syndicate's
-    /// Cash", or, from a space's 2nd or later holder of one face, "remove the 2nd
-    /// Underground holder's Cash".
+    /// Cash" ("close the 2nd Casino" and "remove Syndicate's 2nd Cash" for a further one), or,
+    /// from a space's 2nd or later holder of one face, "remove the 2nd Underground holder's
+    /// Cash".
     pub fn verb_phrase(&self) -> String {
         let piece = self.piece();
         match self.target {
@@ -397,8 +398,8 @@ impl CloseItem {
         }
     }
 
-    /// What its +3 tag on the map names after the space: "Casino +3", "Cash +3", or
-    /// "2nd Underground holder's Cash +3".
+    /// What its +3 tag on the map names after the space: "Casino +3", "Cash +3", "2nd Casino
+    /// +3", "2nd Cash +3", or "2nd Underground holder's Cash +3".
     pub fn tag_words(&self) -> String {
         let piece = self.piece();
         match self.target {

@@ -173,7 +173,11 @@ impl Game {
                 label: label.to_owned(),
                 refusal: Some(march.refusal.unwrap_or(Refusal::EarlierStep)),
                 rule: opening_row_rule("march:infiltrate"),
-                said: Said::stop("Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."),
+                said: Said::stop(if march.supported {
+                    "Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."
+                } else {
+                    "Infiltrate goes with a March, and 26July has no Guerrilla on the map to March."
+                }),
                 remedies: if march.supported {
                     vec!["Choose March".into()]
                 } else {

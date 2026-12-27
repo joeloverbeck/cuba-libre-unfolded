@@ -6,6 +6,7 @@ use super::{
     card_17_legal::beside,
     explore::{self, Picks},
     random_play::Match,
+    session::act,
     shuffled_deck::deal,
 };
 use cuba_libre_unfolded::{
@@ -45,8 +46,8 @@ fn playing(start: Start) -> Match {
     Match::at(start.game().unwrap())
 }
 
-/// Plans a group of `hidden` Underground and `up` Active Guerrillas, which are all that
-/// have not moved in `origin` unless `quantities` sets them.
+/// Plans a `group`, "2:1" for 2 Underground and 1 Active Guerrillas: all that have not moved in
+/// `origin`, unless `quantities` first sets fewer.
 fn plan(played: &mut Match, origin: &str, destination: &str, quantities: &[&str], group: &str) {
     played.play(&[
         &format!("march:origin:{origin}"),
@@ -120,9 +121,9 @@ fn a_march_as_1st_eligible_pays_by_destination_and_activates_by_group() {
     assert_eq!(box_of(&played, M26), Some("Operation Only"));
 }
 
-/// The spaces that a March step offers now, such as its origins for "march:origin:".
-fn spaces<'a>(played: &'a Match, step: &str) -> BTreeSet<&'a str> {
-    let choices = played.now().choices.iter().filter(|c| c.supported);
+/// The spaces that a March step offers in `seen`, such as its origins for "march:origin:".
+fn steps<'a>(seen: &'a Observation, step: &str) -> BTreeSet<&'a str> {
+    let choices = seen.choices.iter().filter(|c| c.supported);
     choices
         .filter_map(|c| c.action().strip_prefix(step))
         .collect()
@@ -180,15 +181,21 @@ fn a_limited_march_brings_several_origins_to_one_destination() {
             "oriente",
             "ec-las-villas-camaguey",
         ];
-        assert_eq!(spaces(&played, "march:destination:"), around.into());
+        assert_eq!(steps(played.now(), "march:destination:"), around.into());
         played.play(&["march:destination:oriente", "march:group:1:0"]);
         // From now on Oriente is the one destination. Santiago does not border it.
-        assert_eq!(spaces(&played, "march:origin:"), ["sierra-maestra"].into());
+        assert_eq!(
+            steps(played.now(), "march:origin:"),
+            ["sierra-maestra"].into()
+        );
         played.play(&["march:origin:sierra-maestra"]);
-        assert_eq!(spaces(&played, "march:destination:"), ["oriente"].into());
+        assert_eq!(
+            steps(played.now(), "march:destination:"),
+            ["oriente"].into()
+        );
         played.play(&["march:destination:oriente", "march:group:1:2"]);
-        let infiltrates = |c: &&Choice| c.action().starts_with("infiltrate");
-        assert_eq!(played.now().choices.iter().find(infiltrates), None);
+        let infiltrate = offered(&played, "infiltrate");
+        assert!(!infiltrate.supported && infiltrate.rule.contains("R 2.3.5"));
         played.play(&["march:finish"]);
 
         assert_eq!(played.now().resources[M26.index()], 9, "one destination");
@@ -227,8 +234,8 @@ fn a_limited_march_into_an_economic_center_needs_no_resources() {
     assert_eq!(box_of(&played, M26), Some("Limited Operation or Event"));
 }
 
-/// 26July becomes 1st Eligible where the faction before it Passes, and "may execute an
-/// Operation with or without a Special Activity" (R 2.3.3, 2.3.4). R 4.1 lets Infiltrate come
+/// 26July becomes 1st Eligible where the faction before it Passes, and may execute "An Operation
+/// (3.0)—with or without a Special Activity (4.0)" (R 2.3.3, 2.3.4). R 4.1 lets Infiltrate come
 /// immediately before, during or after the March, and R 4.3.1 in any space without Support
 /// that has or adjoins an Underground 26July Guerrilla, "including an EC", Police first.
 #[test]
@@ -353,6 +360,68 @@ fn a_march_takes_transfers_and_removals_in_either_role() {
     }
 }
 
+/// R 4.1 lets Infiltrate come "immediately before" the March, so it may place the very
+/// Guerrilla that Marches (R 4.3.1). 26July has no Resources, and its one Guerrilla borders no
+/// economic center, so no other March is free: each choice that leaves none is refused, since
+/// a Special Activity needs its Operation "in at least 1 space" (R 4.1).
+#[test]
+fn an_early_infiltrate_may_place_the_guerrilla_that_marches() {
+    let troops = (Government, Troops, Ordinary, 1);
+    let mut start = board(
+        &[14, 1],
+        &[
+            ("matanzas", -1, &[(M26, Guerrilla, Underground, 1), troops]),
+            ("las-villas", 0, &[troops]),
+            ("sierra-maestra", -2, &[(M26, Kind::Base, Ordinary, 1)]),
+            ("santiago", 0, &[]),
+            ("la-habana", 1, &[]),
+        ],
+    );
+    start.resources[M26.index()] = 0;
+    let mut played = playing(start);
+    played.play(&["march", "infiltrate"]);
+    for (choice, leaves_a_march) in [
+        ("infiltrate:las-villas:replace", true),
+        ("infiltrate:las-villas:remove", false),
+        // Matanzas borders La Habana and Las Villas, for 1 Resource each.
+        ("infiltrate:matanzas:replace", false),
+        ("infiltrate:matanzas:remove", false),
+    ] {
+        let row = offered(&played, choice);
+        assert_eq!(row.supported, leaves_a_march, "{choice}");
+        if !leaves_a_march {
+            // The other factions could give 26July that Resource before it (R 1.5.1).
+            assert_eq!(row.remedies, ["Go back and request a Resource transfer"]);
+        }
+    }
+    played.play(&["infiltrate:las-villas:replace"]);
+    let center = "ec-las-villas-camaguey";
+    plan(&mut played, "las-villas", center, &[], "1:0");
+    played.play(&["march:finish"]);
+    assert_eq!(count(&played, center, HIDDEN), 1);
+    assert_eq!(count(&played, "matanzas", HIDDEN), 1);
+    assert_eq!(played.now().resources[M26.index()], 0);
+    assert_eq!(box_of(&played, M26), Some("Operation + Special Activity"));
+}
+
+/// R 4.3.1 replaces a cube with an "available" Guerrilla, so with all 15 on the map Infiltrate
+/// only removes one (R 1.4.1).
+#[test]
+fn infiltrate_only_removes_where_no_guerrilla_is_available() {
+    let start = board(
+        &[14, 1],
+        &[
+            ("sierra-maestra", -2, &[(M26, Guerrilla, Underground, 15)]),
+            ("santiago", 0, &[(Government, Police, Ordinary, 1)]),
+            ("la-habana", 1, &[]),
+        ],
+    );
+    let mut played = playing(start);
+    played.play(&["march", "infiltrate"]);
+    assert!(offered(&played, "infiltrate:santiago:remove").supported);
+    assert!(!offered(&played, "infiltrate:santiago:replace").supported);
+}
+
 /// Without a Guerrilla on the map 26July has nothing to March (R 3.3.2), in either role, so no
 /// step of its decision opens an Infiltrate with March (R 4.3.1).
 #[test]
@@ -447,6 +516,15 @@ fn guerrillas(seen: &Observation) -> BTreeMap<&str, [u8; 2]> {
         .collect()
 }
 
+/// What one random March turned out to be.
+struct Played {
+    limited: bool,
+    affordable: bool,
+    /// Whether a Guerrilla turned Active.
+    turned: bool,
+    groups: usize,
+}
+
 /// R 3.3.2 "from any board": wherever 26July could choose March in the random games, it plans
 /// random groups. At each step the game offers the origins and the destinations that the rules
 /// leave, and its Finish takes the price and leaves the faces that they give.
@@ -456,13 +534,20 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
     let marches: Vec<usize> = (0..boards.len())
         .filter(|&at| {
             let seen = &boards[at];
-            let offered = |c: &Choice| c.action() == "march" && c.supported;
+            let Some(march) = seen.choices.iter().find(|c| c.action() == "march") else {
+                return false;
+            };
             // A March that would leave Cash behind is refused until #802.
             let mut held = seen.spaces.iter().flat_map(|space| &space.cash);
-            seen.choices.iter().any(offered) && held.all(|cash| cash.faction != M26)
+            if held.any(|cash| cash.faction == M26) {
+                return false;
+            }
+            // In every role it needs a Guerrilla, and no Resources yet (R 1.5.1).
+            let any = guerrillas(seen).values().any(|faces| *faces != [0, 0]);
+            assert_eq!(march.supported, any, "{seen:?}");
+            any
         })
         .collect();
-    // Whether each was Limited, affordable and turned a Guerrilla Active, and its groups.
     let played = explore::parallel(&marches, |_, &at| {
         let seen = &boards[at];
         let mut game = explore::shuffled()[at].clone();
@@ -479,14 +564,14 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
         explore::choose(&mut game, "march");
         for _ in 0..=picks.below(6) {
             let origins = worked.origins();
-            assert_eq!(steps(&game, "march:origin:"), owned(&origins));
+            assert_eq!(steps(&game.observe(), "march:origin:"), origins);
             if origins.is_empty() {
                 break;
             }
             let from = *origins.iter().nth(picks.below(origins.len())).unwrap();
             explore::choose(&mut game, &format!("march:origin:{from}"));
             let destinations = worked.destinations(from);
-            assert_eq!(steps(&game, "march:destination:"), owned(&destinations));
+            assert_eq!(steps(&game.observe(), "march:destination:"), destinations);
             let to = picks.below(destinations.len());
             let to = *destinations.iter().nth(to).unwrap();
             explore::choose(&mut game, &format!("march:destination:{to}"));
@@ -522,33 +607,22 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
             let active = |of: &BTreeMap<&str, [u8; 2]>| of.values().map(|f| f[1]).sum::<u8>();
             turned = active(&arrived) > active(&guerrillas(seen));
         }
-        (worked.limited, affordable, turned, worked.groups.len())
+        Played {
+            limited: worked.limited,
+            affordable,
+            turned,
+            groups: worked.groups.len(),
+        }
     });
-    let count = |case: &dyn Fn(&(bool, bool, bool, usize)) -> bool| {
-        played.iter().filter(|march| case(march)).count()
-    };
+    let count = |case: fn(&Played) -> bool| played.iter().filter(|march| case(march)).count();
     let reached = [
-        count(&|m| !m.0 && m.1 && m.3 > 1),
-        count(&|m| m.0 && m.1 && m.3 > 1),
-        count(&|m| !m.0 && m.2),
-        count(&|m| m.0 && m.2),
-        count(&|m| !m.1),
+        count(|m| !m.limited && m.affordable && m.groups > 1),
+        count(|m| m.limited && m.affordable && m.groups > 1),
+        count(|m| !m.limited && m.turned),
+        count(|m| m.limited && m.turned),
+        count(|m| !m.affordable),
     ];
     assert!(reached.iter().all(|n| *n >= 5), "{reached:?}");
-}
-
-/// The spaces that a March step offers in `game` now.
-fn steps(game: &Game, step: &str) -> BTreeSet<String> {
-    let seen = game.observe();
-    let choices = seen.choices.iter().filter(|c| c.supported);
-    choices
-        .filter_map(|c| c.action().strip_prefix(step))
-        .map(str::to_owned)
-        .collect()
-}
-
-fn owned(spaces: &BTreeSet<&str>) -> BTreeSet<String> {
-    spaces.iter().map(|space| (*space).to_owned()).collect()
 }
 
 /// A choice of `game`'s decision, offered or refused.
@@ -565,31 +639,22 @@ fn a_committed_infiltrate_reopens_as_it_was_and_a_format_55_save_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("infiltrate-in-march.json");
     let mut play = Session::create_from(&path, deal(&[14, 1])).unwrap();
-    let act = |play: &mut Session, actions: &[&str]| {
-        for action in actions {
-            let seen = play.observe();
-            let id = format!("{}:{action}", seen.revision);
-            play.submit(seen.owner, seen.revision, &id)
-                .unwrap_or_else(|why| panic!("{action}: {why}"));
-        }
-    };
-    act(
-        &mut play,
-        &[
-            "march",
-            "march:origin:la-habana",
-            "march:destination:matanzas",
-            "march:group:1:0",
-            "march:resolve-plan",
-            "infiltrate",
-            "infiltrate:santiago:replace",
-        ],
-    );
+    for action in [
+        "march",
+        "march:origin:la-habana",
+        "march:destination:matanzas",
+        "march:group:1:0",
+        "march:resolve-plan",
+        "infiltrate",
+        "infiltrate:santiago:replace",
+    ] {
+        act(&mut play, action);
+    }
     let open = play.observe();
     drop(play);
     let mut play = Session::open(&path, None).unwrap();
     assert_eq!(play.observe(), open);
-    act(&mut play, &["march:finish"]);
+    act(&mut play, "march:finish");
     let ended = play.observe();
     drop(play);
     assert_eq!(Session::open(&path, None).unwrap().observe(), ended);

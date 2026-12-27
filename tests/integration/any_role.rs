@@ -102,7 +102,8 @@ fn four_unprepared_cards_cross_roles_boxes_actions_and_eligibility() {
     // 26July answers with a Limited Rally in Sierra Maestra: up to twice its 1 Base plus
     // twice Population 1 is 4 Guerrillas, for 1 Resource (R 2.3.5, 3.3.1).
     played.play(&["rally", "paid-rally:sierra-maestra:place:4"]);
-    assert!(!open(&played, "infiltrate"), "none in a Limited Operation");
+    let infiltrate = offered(&played, "infiltrate");
+    assert!(!infiltrate.supported && infiltrate.rule.contains("R 2.3.5"));
     assert!(
         !open(&played, "paid-rally:oriente:place:1"),
         "in just 1 space"

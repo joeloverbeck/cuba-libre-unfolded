@@ -106,11 +106,8 @@ impl March {
     #[cfg(feature = "tabletop")]
     pub(crate) fn instruction(&self) -> &'static str {
         match self.selection {
-            MarchSelection::Origin if self.has_moved() && self.faction == Faction::Directorio => {
-                "Choose another March origin, Subvert if available, or finish March."
-            }
             MarchSelection::Origin if self.has_moved() => {
-                "Choose another March origin, Infiltrate if available, or finish March."
+                "Choose another March origin or finish March."
             }
             MarchSelection::Origin if self.groups.is_empty() => "Choose a March origin on the map.",
             MarchSelection::Origin => "Choose another origin or finish March.",
@@ -460,26 +457,25 @@ impl Game {
                     march.has_moved()
                         || minimum.is_some_and(|minimum| minimum <= balance.saturating_add(gain))
                 };
-                // Only a Guerrilla held back by its Cash stands on the map without a move, and no
-                // Resources give it one (#802).
-                let held_back = minimum.is_none() && !march.has_moved();
-                let unless_held_back = |offer: Option<Choice>| {
-                    offer.map(|mut offer| {
-                        if held_back {
+                let before = match march.faction {
+                    Faction::M26 => {
+                        choices.extend(self.infiltrate_offer());
+                        (!limited && self.may_use_infiltrate()).then_some("Infiltrate")
+                    }
+                    Faction::Directorio => {
+                        let mut subvert = self.subvert_offer(limited, can_move);
+                        // Only a Guerrilla held back by its Cash stands on the map without a
+                        // move, and no Resources give it one (#802). 26July's Infiltrate can
+                        // place a Guerrilla that March may move.
+                        if minimum.is_none()
+                            && !march.has_moved()
+                            && let Some(offer) = &mut subvert
+                        {
                             offer.explain("R 3.3.2, 4.5.2", Said::words(NO_MOVE_WITH_CASH));
                             offer.remedies.clear();
                             offer.refusal = Some(Refusal::NotBuilt);
                         }
-                        offer
-                    })
-                };
-                let before = match march.faction {
-                    Faction::M26 if !limited => {
-                        choices.extend(unless_held_back(self.infiltrate_offer(can_move(0))));
-                        self.may_use_infiltrate().then_some("Infiltrate")
-                    }
-                    Faction::Directorio => {
-                        choices.extend(unless_held_back(self.subvert_offer(limited, can_move)));
+                        choices.extend(subvert);
                         (!limited && self.may_use_subvert()).then_some("Subvert")
                     }
                     _ => None,
@@ -835,8 +831,8 @@ mod tests {
         }
     }
 
-    /// As 2nd Eligible after another faction's Event, 26July "may execute an Operation with or
-    /// without a Special Activity" (R 2.3.4). Play cannot bring this about yet: 26July is first
+    /// After another faction's Event, 26July as 2nd Eligible "may execute an Operation, with a
+    /// Special Activity if desired" (R 2.3.4). Play cannot bring this about yet: 26July is first
     /// on each card whose Event this build plays, so *Armored Cars* records Government's here.
     #[test]
     fn m26_marches_and_infiltrates_after_another_faction_s_event() {
