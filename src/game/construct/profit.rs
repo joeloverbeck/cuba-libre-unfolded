@@ -2447,13 +2447,8 @@ mod tests {
         ok(&mut game, CONSTRUCT_PROFIT);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
-        let tags = game.observe().profit.unwrap().tags;
-        let tags = tags.iter().filter(|tag| tag.item.space == "havana");
-        let words: Vec<String> = tags
-            .map(|tag| tag.item.tag_words(space(&game, "havana")))
-            .collect();
         assert_eq!(
-            words,
+            havana_tags(&game),
             ["Casino +3", "2nd Casino +3", "Cash +3", "2nd Cash +3"]
         );
         for (action, label) in [
