@@ -828,15 +828,24 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
-/// The lines of a label too long for one: the holder, space and receiver of a Cash transfer.
+/// The lines of a label too long for one: the space, the holder and the receiver of a Cash
+/// transfer, beside the pill where the transfer is refused.
 fn wrapped_label(choice: &Choice) -> Option<Vec<String>> {
-    (choice.supported && crate::game::cash_transfer::is_transfer(choice.action())).then(|| {
+    crate::game::cash_transfer::is_transfer(choice.action()).then(|| {
+        let (face, size, width) = if choice.supported {
+            let width = fig::ROW_W - 2. * fig::LABEL[0];
+            (lettering::Face::Bold, fig::LABEL_SIZE, width)
+        } else {
+            let pill_left = fig::PILL_RIGHT - fig::PILL_W - fig::PILL_TEXT[0];
+            let width = pill_left - fig::QUIET_LABEL[0];
+            (lettering::Face::Regular, fig::QUIET_SIZE, width)
+        };
         Column {
-            size: fig::LABEL_SIZE,
-            width: fig::ROW_W - 2. * fig::LABEL[0],
+            size,
+            width,
             naming: Naming::Names,
         }
-        .lines_in(lettering::Face::Bold, &choice.label, &[false; 4])
+        .lines_in(face, &choice.label, &[false; 4])
     })
 }
 
@@ -8028,7 +8037,7 @@ mod tests {
         assert_eq!(
             wrapped_label(choice).unwrap(),
             [
-                "Transfer Government's Cash in Havana to",
+                "Transfer 1 Cash in Havana from Government Police to",
                 "Directorio Guerrilla · Underground"
             ]
         );

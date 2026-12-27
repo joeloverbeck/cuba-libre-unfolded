@@ -96,7 +96,7 @@ The frame's mode band, its two-segment switch (drawn here as two rows), the "SEL
 
 From Profit's commit until card 17 settles, the accepted panel also lists each Cash transfer the human may make, whichever faction decides (#560, [local policy](../../docs/local-rule-policies.md#voluntary-cash-transfers)).
 
-- **The rows** follow the decision's own rows, at the pitch of rows within a section: "Transfer Government's Cash in Havana to Directorio Guerrilla · Underground". A label too long for one line takes two, and the rows below move down. Below a pending withdrawal, they start on the next row.
+- **The rows** follow the decision's own rows, at the pitch of rows within a section: "Transfer 1 Cash in Havana from Government Police to Directorio Guerrilla · Underground". A label too long for one line takes two, and the rows below move down. Below a pending withdrawal, they start on the next row.
 - **The commit** of a pinned transfer reads "Transfer the Cash". While an agent decides, it stands in the strip's place, as [SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides) says.
 - **While the human's own Resource transfer window is open** it covers the panel, which then lists none of them, until the human cancels it or sets it aside. While an agent composes or decides the Resource transfer, they stay listed.
 - **The subtitle while a Resource transfer is open,** where the previous action's note has line 2, is the transfer's line alone: "Government decides the Resource transfer" or "Syndicate composes the Resource transfer". Where no note stands, it is line 2, except in Attack and the Rally Operation:

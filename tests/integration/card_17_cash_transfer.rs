@@ -789,7 +789,7 @@ fn each_commit_states_the_pieces_the_owner_and_the_question() {
     let offer = offered(&view, &give(POLICE, DIRECTORIO)).clone();
     assert_eq!(
         offer.label,
-        "Transfer Government's Cash in Havana to Directorio Guerrilla · Underground"
+        "Transfer 1 Cash in Havana from Government Police to Directorio Guerrilla · Underground"
     );
     assert_eq!(
         offer.explanation,

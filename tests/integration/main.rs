@@ -74,6 +74,7 @@ mod card_17_worked;
 mod card_facts;
 mod card_scoped_state;
 mod cash_transfer;
+mod cash_transfer_offers;
 mod cash_wad;
 mod change_texts;
 mod construct_transfers;

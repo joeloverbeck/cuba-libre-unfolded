@@ -339,7 +339,14 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             } else {
                 (c.space(), None)
             };
-            if !seen_choices.insert((surface, c.label.as_str(), c.explanation.as_str())) {
+            // A transfer's row names both pieces and the Cash, so no two read alike without
+            // the briefing (#824).
+            let said = if crate::game::cash_transfer::is_transfer(c.action()) {
+                ""
+            } else {
+                c.explanation.as_str()
+            };
+            if !seen_choices.insert((surface, c.label.as_str(), said)) {
                 batch.violations.push(format!(
                         "{start} ({step}, card {}, owner {:?}, op {:?}): duplicate sibling choice text for `{}` ({:?})",
                         view.current_card,
