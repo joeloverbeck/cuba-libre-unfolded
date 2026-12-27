@@ -1746,7 +1746,7 @@ pub struct SpaceReason {
     pub reason: String,
 }
 /// A space where the open Operation's Terror resolved, the Resources it paid there, and
-/// whether a marker was left to place (R 3.3.4).
+/// whether it placed a marker, which takes one that is not on the map (R 3.3.4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Resolved {
@@ -4570,7 +4570,8 @@ impl Game {
                     refusal: None,
                     rule: opening_row_rule("terror"),
                     said: Said::colon(format!(
-                        "in each selected space pay 1 Resource, {TERROR_EFFECTS}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy)."
+                        "in each selected space pay 1 Resource, {}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
+                        self.terror_effects()
                     )),
                     remedies: vec![],
                 },
@@ -5553,6 +5554,26 @@ impl Game {
                 choice.needs_transfer();
             }
             choice
+        } else if self.terror_owes_space()
+            && !self.spaces.iter().any(|space| {
+                let underground = (Faction::M26, Kind::Guerrilla, State::Underground);
+                TERROR_SPACES.contains(&space.id.as_str())
+                    && space
+                        .pieces
+                        .iter()
+                        .any(|group| group.piece() == underground)
+            })
+        {
+            self.offer(
+                "remove",
+                "Remove own pieces",
+                false,
+                "R 1.4.1, 3.3.4",
+                format!(
+                    "A voluntary removal commits Terror, and Terror has no space to take place in ({ORDINARY_POLICY})."
+                ),
+            )
+            .refused_as(Refusal::Rules)
         } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
             let mut choice = self.offer(
                 "remove",
@@ -6533,22 +6554,6 @@ impl Game {
             (0, u) => format!("{u} Underground {}", noun(u)),
             (a, u) => format!("{guerrillas} Guerrillas ({a} Active, {u} Underground)"),
         };
-        if santiago
-            .cash
-            .iter()
-            .any(|held| held.faction == Faction::Government)
-        {
-            return self
-                .offer(
-                    "kidnap",
-                    "Kidnap · Santiago · Government",
-                    false,
-                    "R 4.1, 4.3.3",
-                    Said::words("Government holds Cash in Santiago, which Kidnap takes instead of rolling (R 4.3.3, 4.5.2). This build does not play that yet."),
-                )
-                .refused_as(Refusal::NotBuilt)
-                .at(KIDNAP_SPACE, true);
-        }
         let mut kidnap = self.offer(
             "kidnap",
             "Kidnap · Santiago · Government",
@@ -6569,6 +6574,24 @@ impl Game {
                 .gist(Gist::Guaranteed(feasible)),
         )
         .at(KIDNAP_SPACE, true);
+        if kidnap.supported
+            && santiago
+                .cash
+                .iter()
+                .any(|held| held.faction == Faction::Government)
+        {
+            // Government can always pass it on: Kidnap needs a 26July Guerrilla there.
+            return self
+                .offer(
+                    "kidnap",
+                    kidnap.label,
+                    false,
+                    "R 4.1, 4.3.3",
+                    Said::words("Government holds Cash in Santiago, which Kidnap takes instead of rolling (R 4.3.3, 4.5.2). This build does not play that yet."),
+                )
+                .after_step("Government transfers its Cash there to another faction")
+                .at(KIDNAP_SPACE, true);
+        }
         // Only payment can still change: nothing in this task places a Guerrilla,
         // removes Police or makes an Active Guerrilla Underground again. With
         // Government at 0, Kidnap takes nothing, so only a transfer to 26July funds it.

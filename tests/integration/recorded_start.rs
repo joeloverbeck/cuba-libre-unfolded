@@ -683,7 +683,7 @@ fn terror_places_the_last_marker_and_then_none() {
 }
 
 /// Attack Activates all of 26July's Guerrillas there (R 3.3.3), and Ambush one of them
-/// (R 4.3.1). Cash stays with its Guerrilla (R 4.5.2), and one without Cash turns first.
+/// (R 4.3.2). Cash stays with its Guerrilla (R 4.5.2), and one without Cash turns first.
 #[test]
 fn guerrillas_that_attack_keep_their_cash() {
     let start = santiago_holding(&[(State::Underground, 3, 1)]);
@@ -698,7 +698,8 @@ fn guerrillas_that_attack_keep_their_cash() {
 }
 
 /// What this build cannot yet do with Cash is refused where it is offered, with that reason,
-/// and leaves the faction another way on (#785, story 54). Assault would seize the Cash and
+/// and leaves the faction another way on (#785, story 54). Where handing the marker to another
+/// piece opens it (R 4.5.2), that is the remedy. Assault would seize the Cash and
 /// March would carry it (R 4.5.2), and Kidnap would take Government's marker instead of
 /// rolling (R 4.3.3, Cash Ransom).
 #[test]
@@ -717,7 +718,14 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     start.eligible = [true, false, false, true];
     let mut assault = played(&start, &["government:assault"]);
     refused(&assault, "assault:santiago:26july");
-    assault.play(&["back-to-choice", "government:pass"]);
+    let remedies = |played: &Match, action: &str| offered(played, action).remedies.clone();
+    assert_eq!(
+        remedies(&assault, "assault:santiago:26july"),
+        ["Transfer the Cash there to another piece"]
+    );
+    let handed_over = "cash-transfer:santiago:26july:active:1:to:government:police";
+    assault.play(&[handed_over, "assault:santiago:26july", "end-assault"]);
+    assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
 
     let start = santiago_holding(&[(State::Underground, 1, 1)]);
     let to_the_sierra = [
@@ -728,6 +736,11 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     ];
     let mut march = played(&start, &to_the_sierra);
     refused(&march, "march:resolve-plan");
+    // Its only Guerrilla there marches, so the Cash can stay with the Police cube.
+    assert_eq!(
+        remedies(&march, "march:resolve-plan"),
+        ["Transfer the Cash there to another piece"]
+    );
     march.play(&["back-to-choice", "pass"]);
 
     let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
@@ -739,7 +752,18 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     });
     let mut kidnap = played(&start, &["terror"]);
     refused(&kidnap, "kidnap");
-    kidnap.play(&["terror:santiago", "end-terror"]);
+    assert_eq!(
+        remedies(&kidnap, "kidnap"),
+        ["Government transfers its Cash there to another faction"]
+    );
+    let handed_over = "cash-transfer:santiago:government:police:1:to:26july:underground";
+    kidnap.play(&[
+        handed_over,
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+    ]);
 }
 
 /// A Guerrilla holding Cash may be removed at any time in its faction's Operation (R 1.4.1),
@@ -780,4 +804,102 @@ fn an_incomplete_deck_makes_no_claim_from_a_whole_one() {
     assert_eq!(deck.words.propaganda_left, "1 of 4");
     assert_eq!(deck.next_propaganda, None);
     assert_eq!(deck.words.next_propaganda, "not known");
+}
+
+/// Attack removes up to two pieces (R 3.3.3). Where the only one left holds Cash, which this
+/// build cannot capture yet, 26July can still finish without waiting for the Cash's owner.
+#[test]
+fn an_attack_finishes_where_only_a_cash_holder_is_left() {
+    let mut start = santiago_holding(&[(State::Underground, 5, 0)]);
+    start.spaces[SANTIAGO].cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    // Seed 5 rolls a 3, and 5 Guerrillas attack.
+    let mut attack = played(&start, &["attack", "attack:santiago", "attack:roll"]);
+    let police = offered(&attack, "attack:police");
+    assert!(!police.supported);
+    assert!(
+        police.explanation.contains("holds Cash"),
+        "{}",
+        police.explanation
+    );
+    assert_eq!(
+        police.remedies,
+        ["Transfer the Cash there to another piece"]
+    );
+    attack.play(&["attack:finish"]);
+    assert_eq!(attack.now().spaces[SANTIAGO].cash.len(), 1);
+    assert_eq!(attack.now().owner, Faction::Directorio);
+}
+
+/// A removal commits March, which then has to move a Guerrilla (local policy). One is refused
+/// where it would leave only a Guerrilla whose Cash nobody else there could take, since this
+/// build does not March with Cash yet.
+#[test]
+fn a_removal_never_leaves_march_without_a_move() {
+    let mut start = santiago_holding(&[(State::Underground, 1, 1)]);
+    start.spaces[SANTIAGO].pieces.remove(0);
+    let mut march = played(&start, &["march", "remove"]);
+    // Oriente holds 26July's only other Guerrilla.
+    let last = offered(&march, "remove:oriente:underground:1");
+    assert!(!last.supported);
+    march.play(&["remove:santiago:underground:1:holder:1:cash:available"]);
+    march.play(&["done-removal", "march:origin:oriente"]);
+}
+
+/// Terror likewise: without an Underground Guerrilla to turn in its spaces it cannot end, so a
+/// removal that would commit 26July to it is refused.
+#[test]
+fn a_terror_without_a_space_refuses_a_removal_and_goes_back() {
+    let mut start = santiago_holding(&[(State::Active, 2, 0)]);
+    let oriente = start.spaces.iter().position(|s| s.id == "oriente").unwrap();
+    start.spaces[oriente].pieces.clear();
+    let mut terror = played(&start, &["terror"]);
+    let remove = offered(&terror, "remove");
+    assert!(!remove.supported);
+    assert!(
+        remove.explanation.contains("Terror has no space"),
+        "{}",
+        remove.explanation
+    );
+    terror.play(&["back-to-choice", "pass"]);
+}
+
+/// Assassinate asks the owner of a removed piece's Cash where it goes (R 4.4.3, 4.5.2). The
+/// owner answers there, and not by a transfer beside the question that would leave it without
+/// its Cash.
+#[test]
+fn assassinate_s_question_is_the_only_way_to_move_the_cash_it_asks_about() {
+    let mut start = Start::prepared(5);
+    start.eligible = [false, false, true, true];
+    start.resources[2] = 3;
+    let las_villas = &mut start.spaces[LAS_VILLAS];
+    las_villas.pieces = vec![
+        group(Faction::Directorio, Kind::Guerrilla, State::Underground, 3),
+        group(Faction::Syndicate, Kind::Guerrilla, State::Active, 1),
+    ];
+    las_villas.cash = vec![CashHolder {
+        faction: Faction::Syndicate,
+        kind: Kind::Guerrilla,
+        state: State::Active,
+        cash: 1,
+    }];
+    let beside = "cash-transfer:las-villas:syndicate:active:1:to:directorio:underground";
+    let mut terror = played(
+        &start,
+        &[
+            "directorio:terror",
+            "directorio:assassinate",
+            "directorio:assassinate:space:las-villas",
+        ],
+    );
+    assert!(offered(&terror, beside).supported);
+    terror.play(&["directorio:assassinate:target:syndicate:active:1"]);
+    assert_eq!(terror.now().owner, Faction::Syndicate);
+    let choices = &terror.now().choices;
+    assert!(choices.iter().all(|choice| choice.action() != beside));
+    assert!(choices.iter().any(|choice| choice.supported));
 }

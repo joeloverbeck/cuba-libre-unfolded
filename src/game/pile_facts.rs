@@ -247,7 +247,7 @@ pub(crate) fn deck_facts(
     let preview = is_propaganda(preview);
     let whole = count + deck == DECK_CARDS;
     let next = next_propaganda(count, propaganda, preview).filter(|_| whole);
-    let (figure, note) = if whole || preview {
+    let (figure, note) = if whole {
         next_propaganda_words(count, propaganda, preview)
     } else if propaganda_left == 0 {
         let none = "No Propaganda card is in the deck.";

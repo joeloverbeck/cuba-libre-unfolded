@@ -195,6 +195,15 @@ impl Game {
         Some(target.faction)
     }
 
+    /// The removed piece whose Cash Assassinate asks about now: first its owner, then
+    /// Directorio (R 4.4.3, 4.5.2).
+    pub(in crate::game) fn assassinated_holder(&self) -> Option<&CashPlacement> {
+        match &self.directorio_terror.as_ref()?.assassinate {
+            Assassinate::Cash(target) | Assassinate::Commandeer(target) => Some(target),
+            _ => None,
+        }
+    }
+
     pub(in crate::game) fn assassination_choices(&self) -> Option<Vec<Choice>> {
         let terror = self.directorio_terror.as_ref()?;
         let mut choices = match &terror.assassinate {

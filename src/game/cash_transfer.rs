@@ -18,6 +18,8 @@ const NOT_THERE: &str =
     "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).";
 const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
 const CLOSED: &str = "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2).";
+const ASSASSINATE_ASKS: &str =
+    "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
 /// Keeps the Cash when Syndicate's Finish asks its owner.
 pub(crate) const KEEP: &str = "keep-cash";
 
@@ -198,6 +200,14 @@ impl Game {
         self.current_card == 17 && !self.card_17_settled()
     }
 
+    /// Whether Assassinate asks where this holder's Cash goes. Its answers are the transfer, and
+    /// one made beside them would leave the question without its Cash. Holders in one group are
+    /// told apart by their order alone, so it covers the group.
+    fn assassinate_asks_about(&self, held: &CashPlacement) -> bool {
+        self.assassinated_holder()
+            .is_some_and(|asked| asked.space == held.space && asked.piece() == held.piece())
+    }
+
     /// Each Cash owner's transfers, whichever faction decides now: one choice for each
     /// piece that may receive a holder's Cash, or a refused one where no other Guerrilla
     /// or cube is in its space.
@@ -213,6 +223,9 @@ impl Game {
         };
         for space in &self.spaces {
             for held in held(space) {
+                if self.assassinate_asks_about(&held.at) {
+                    continue;
+                }
                 let from = format!("{PREFIX}{}:{}", space.id, held.at.slug());
                 let label = format!(
                     "Transfer {}'s Cash in {}",
@@ -372,8 +385,12 @@ impl Game {
             if !self.cash_transfers_open() {
                 return Some(CLOSED.into());
             }
-            if let Err(why) = named(&self.spaces, action) {
-                return Some(why.into());
+            match named(&self.spaces, action) {
+                Err(why) => return Some(why.into()),
+                Ok((_, transfer)) if self.assassinate_asks_about(&transfer.from) => {
+                    return Some(ASSASSINATE_ASKS.into());
+                }
+                Ok(_) => {}
             }
         }
         self.cash_asked().map(|asked| {

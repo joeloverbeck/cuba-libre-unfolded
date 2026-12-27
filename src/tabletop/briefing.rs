@@ -358,7 +358,14 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
             ),
             entry(
                 "STEPS",
-                "Select spaces with an Underground 26July Guerrilla, each once. In each: pay, flip 1 Underground Guerrilla there to Active, place a Terror marker, shift 1 level toward Active Opposition. Each space's result is previewed before it commits.",
+                format!(
+                    "Select spaces with an Underground 26July Guerrilla, each once. In each: pay, flip 1 Underground Guerrilla there to Active, {}, shift 1 level toward Active Opposition. Each space's result is previewed before it commits.",
+                    if view.marker_supply.available > 0 {
+                        "place a Terror marker"
+                    } else {
+                        "place no Terror marker while all 20 markers are on the map"
+                    }
+                ),
             ),
             entry(
                 "NEXT",

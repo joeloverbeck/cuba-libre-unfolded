@@ -295,7 +295,9 @@ impl Game {
             .min()
     }
 
-    /// The cheapest move still available, ignoring any uncommitted plan.
+    /// The cheapest move still available, ignoring any uncommitted plan. A Guerrilla whose
+    /// Cash no other Guerrilla or cube in its space could take has none, since March does not
+    /// carry Cash yet (#802).
     pub(super) fn march_minimum_cost(
         &self,
         faction: Faction,
@@ -304,12 +306,21 @@ impl Game {
         self.spaces
             .iter()
             .filter(|space| {
-                let removed_count = removed
+                let removed = removed
                     .filter(|(origin, group)| {
                         origin.id == space.id && group.kind == Kind::Guerrilla
                     })
-                    .map_or(0, |(_, group)| group.count);
-                total(&space.pieces, faction, Kind::Guerrilla) > removed_count
+                    .map(|(_, group)| group);
+                let removed_count = removed.map_or(0, |group| group.count);
+                let could_hold = |group: &&Group| !matches!(group.kind, Kind::Base | Kind::Casino);
+                let holders = space.pieces.iter().filter(could_hold);
+                let left = holders.map(|group| group.count).sum::<u8>() - removed_count;
+                let cash_stays = left == 1
+                    && space
+                        .cash
+                        .iter()
+                        .any(|held| removed.is_none_or(|group| group.piece() != held.piece()));
+                total(&space.pieces, faction, Kind::Guerrilla) > removed_count && !cash_stays
             })
             .flat_map(|origin| {
                 self.spaces
@@ -318,6 +329,17 @@ impl Game {
             })
             .map(|destination| u8::from(destination.terrain != Terrain::EconomicCenter))
             .min()
+    }
+
+    /// Whether March has committed to a move and no Guerrilla can make one.
+    pub(super) fn march_stranded(&self) -> bool {
+        self.march.as_ref().is_some_and(|march| {
+            march.committed()
+                && !march.has_moved()
+                && self
+                    .march_minimum_cost(march.faction, None)
+                    .is_none_or(|cost| cost > self.resources[march.faction.index()])
+        })
     }
 
     pub(super) fn clear_march_plan_after_removal(&mut self, selection: &str) {

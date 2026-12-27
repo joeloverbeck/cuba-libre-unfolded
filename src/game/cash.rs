@@ -3,35 +3,63 @@
 //! are recorded in each space's `cash`, so a save records them with the position.
 use super::{results::pieces, *};
 
-const LEFT_BEHIND: &str = "This would move, turn or remove a piece that holds Cash without its Cash, and this build does not play that with this action yet (R 4.5.2).";
+const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
+const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";
+const TRANSFER_REMEDY: &str = "Transfer the Cash there to another piece";
 
 impl Game {
     /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
     /// (#785, story 54). Not every action carries, hands over or seizes Cash yet; one that
     /// would leave a marker behind, or that is refused once taken, is found by taking it on a
-    /// copy. A choice that rolls is left alone, since what it would do is not to be known
-    /// before the roll: Attack keeps Cash with its Guerrillas, and Kidnap refuses for itself.
+    /// copy. A choice that rolls is left alone, since a roll is never tried on a copy: Attack
+    /// keeps Cash with its Guerrillas, and Kidnap refuses for itself.
     /// Turning the card is left alone too: it moves no piece, and it reads a face-down card.
+    ///
+    /// Where a Cash transfer offered now would open the choice, that is its remedy.
     pub(in crate::game) fn refuse_what_cash_blocks(&self, choices: &mut [Choice]) {
         if self.spaces.iter().all(|space| space.cash.is_empty()) {
             return;
         }
-        let tried = |choice: &&mut Choice| choice.supported && choice.action() != ADVANCE_CARD;
+        let transfers: Vec<String> = choices
+            .iter()
+            .filter(|choice| choice.supported && cash_transfer::is_transfer(choice.action()))
+            .map(|choice| choice.action().to_owned())
+            .collect();
+        let untried = [ADVANCE_CARD, "attack:roll", "kidnap:roll"];
+        let tried = |choice: &&mut Choice| choice.supported && !untried.contains(&choice.action());
         for choice in choices.iter_mut().filter(tried) {
-            let mut after = self.clone();
-            let taken = after.apply_decision(choice.action(), self.revision + 1);
-            if after.random != self.random {
+            let Some(reason) = self.blocked_by_cash(choice.action()) else {
                 continue;
-            }
-            let reason = match taken {
-                Err(reason) => reason,
-                Ok(()) if after.cash_violation().is_some() => LEFT_BEHIND.to_owned(),
-                Ok(()) => continue,
             };
             choice.supported = false;
-            choice.said = Said::words(reason);
-            choice.explanation = choice.said.compose(choice.rule);
+            choice.explain(choice.rule, Said::words(reason));
             choice.refusal = Some(Refusal::NotBuilt);
+            let opens = |transfer: &String| {
+                let mut after = self.clone();
+                after.apply_decision(transfer, self.revision + 1).is_ok()
+                    && after.blocked_by_cash(choice.action()).is_none()
+            };
+            if transfers.iter().any(opens) {
+                choice.remedies.push(TRANSFER_REMEDY.to_owned());
+                choice.refusal = Some(Refusal::EarlierStep);
+            }
+        }
+    }
+
+    /// Why `action`, which must not roll, cannot be carried out with the Cash as it lies.
+    fn blocked_by_cash(&self, action: &str) -> Option<String> {
+        let mut after = self.clone();
+        let taken = after.apply_decision(action, self.revision + 1);
+        debug_assert_eq!(after.random, self.random, "{action} rolls");
+        match taken {
+            // An Attack asks nobody where the Cash of a piece it removes goes (R 3.3.3).
+            Err(reason) if reason == construct::CHOOSE_DESTINATION => Some(LEFT_BEHIND.into()),
+            Err(reason) => Some(reason),
+            Ok(()) if after.cash_violation().is_some() => Some(LEFT_BEHIND.into()),
+            Ok(()) if after.march_stranded() && !self.march_stranded() => {
+                Some(MARCH_STRANDED.into())
+            }
+            Ok(()) => None,
         }
     }
 
