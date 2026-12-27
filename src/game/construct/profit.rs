@@ -381,36 +381,43 @@ impl CloseItem {
         }
     }
 
-    /// What it does, as its panel row says: "close the Casino", "remove Syndicate's
-    /// Cash" ("close the 2nd Casino" and "remove Syndicate's 2nd Cash" for a further one), or,
-    /// from a space's 2nd or later holder of one face, "remove the 2nd Underground holder's
-    /// Cash".
-    pub fn verb_phrase(&self) -> String {
+    /// Whose Cash it removes, where its row and tag must say so among the Cash in `space`:
+    /// "Underground holder's" where both faces of Syndicate's Guerrillas there hold Cash,
+    /// and "2nd Underground holder's" for a face's 2nd or later holder.
+    fn whose(&self, space: &Space) -> Option<String> {
+        debug_assert_eq!(self.space, space.id, "an item is named by its own space");
+        let CloseTarget::Cash { state, holder } = self.target else {
+            return None;
+        };
+        let holds = |state| {
+            let guerrilla = (SYNDICATE, Kind::Guerrilla, state);
+            space.cash.iter().any(|held| held.piece() == guerrilla)
+        };
+        let both_faces = holds(State::Underground) && holds(State::Active);
+        (holder > 1 || both_faces).then(|| format!("{}{} holder's", nth(holder), face(state)))
+    }
+
+    /// What it does in `space`, its own, as its panel row says: "close the Casino", "remove
+    /// Syndicate's Cash" ("close the 2nd Casino" and "remove Syndicate's 2nd Cash" for a
+    /// further one), or, where [`Self::whose`] names the holder, "remove the Underground
+    /// holder's Cash".
+    pub fn verb_phrase(&self, space: &Space) -> String {
         let piece = self.piece();
-        match self.target {
-            CloseTarget::Casino => format!("close the {piece}"),
-            CloseTarget::Cash { holder: 1, .. } => format!("remove Syndicate's {piece}"),
-            CloseTarget::Cash { state, holder } => format!(
-                "remove the {} {} holder's {piece}",
-                ordinal(holder),
-                face(state)
-            ),
+        match (self.target, self.whose(space)) {
+            (CloseTarget::Casino, _) => format!("close the {piece}"),
+            (_, None) => format!("remove Syndicate's {piece}"),
+            (_, Some(whose)) => format!("remove the {whose} {piece}"),
         }
     }
 
-    /// What its +3 tag on the map names after the space: "Casino +3", "Cash +3", "2nd Casino
-    /// +3", "2nd Cash +3", or "2nd Underground holder's Cash +3".
-    pub fn tag_words(&self) -> String {
+    /// What its +3 tag on the map names after `space`, its own: "Casino +3", "Cash +3", "2nd
+    /// Casino +3", "2nd Cash +3", or, where [`Self::whose`] names the holder, "Underground
+    /// holder's Cash +3".
+    pub fn tag_words(&self, space: &Space) -> String {
         let piece = self.piece();
-        match self.target {
-            CloseTarget::Casino | CloseTarget::Cash { holder: 1, .. } => {
-                format!("{piece} +{CLOSE_GAIN}")
-            }
-            CloseTarget::Cash { state, holder } => format!(
-                "{} {} holder's {piece} +{CLOSE_GAIN}",
-                ordinal(holder),
-                face(state)
-            ),
+        match self.whose(space) {
+            None => format!("{piece} +{CLOSE_GAIN}"),
+            Some(whose) => format!("{whose} {piece} +{CLOSE_GAIN}"),
         }
     }
 
@@ -1005,20 +1012,21 @@ impl Game {
                 // Each +3 tag toggles its item (B+); the map draws them, and the panel
                 // lists the selected ones, each removable.
                 for item in self.closable() {
-                    let name = &self.space_named(&item.space).name;
+                    let space = self.space_named(&item.space);
+                    let name = &space.name;
+                    let does = item.verb_phrase(space);
                     let selected = items.contains(&item);
                     let (label, explanation) = if selected {
                         (
-                            format!("{name} · {} · +{CLOSE_GAIN} ×", item.verb_phrase()),
+                            format!("{name} · {does} · +{CLOSE_GAIN} ×"),
                             "Drop it from Profit's selection. Nothing closes until the commit."
                                 .to_owned(),
                         )
                     } else {
                         (
-                            format!("{name} · {} · +{CLOSE_GAIN}", item.verb_phrase()),
+                            format!("{name} · {does} · +{CLOSE_GAIN}"),
                             format!(
-                                "Add it to Profit's selection: {} for +{CLOSE_GAIN} Resources, to at most {RESOURCE_CAP} (R 4.5.1). Commit Profit in the panel.",
-                                item.verb_phrase()
+                                "Add it to Profit's selection: {does} for +{CLOSE_GAIN} Resources, to at most {RESOURCE_CAP} (R 4.5.1). Commit Profit in the panel."
                             ),
                         )
                     };
@@ -2399,7 +2407,7 @@ mod tests {
             .tags
             .iter()
             .filter(|t| t.item.target != CloseTarget::Casino)
-            .map(|t| t.item.tag_words())
+            .map(|t| t.item.tag_words(space(&game, "havana")))
             .collect();
         assert_eq!(tags, ["Cash +3", "2nd Underground holder's Cash +3"]);
         assert_eq!(
@@ -2439,11 +2447,8 @@ mod tests {
         ok(&mut game, CONSTRUCT_PROFIT);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
-        let tags = game.observe().profit.unwrap().tags;
-        let tags = tags.iter().filter(|tag| tag.item.space == "havana");
-        let words: Vec<String> = tags.map(|tag| tag.item.tag_words()).collect();
         assert_eq!(
-            words,
+            havana_tags(&game),
             ["Casino +3", "2nd Casino +3", "Cash +3", "2nd Cash +3"]
         );
         for (action, label) in [
@@ -2463,6 +2468,198 @@ mod tests {
         ] {
             assert_eq!(offered(&game, action).label, label);
         }
+    }
+
+    /// Adds `delta` of `faction`'s Guerrillas of `state` to `pieces`.
+    fn guerrillas(pieces: &mut Vec<Group>, faction: Faction, state: State, delta: i16) {
+        rally::adjust(pieces, faction, Kind::Guerrilla, state, delta).unwrap();
+    }
+
+    /// Rule fixture: Profit's Close side on card 20 with Syndicate's Guerrillas in Havana
+    /// holding this much Cash each, one entry per holder. One more of each face there
+    /// holds none.
+    fn close_side(underground: &[u8], active: &[u8]) -> Game {
+        let mut game = decision("the-twelve:remove:havana:directorio-underground-2");
+        let syndicate = Faction::Syndicate;
+        let on_map = crate::game::garrison::count(
+            space(&game, "havana"),
+            Faction::Syndicate,
+            Kind::Guerrilla,
+            State::Underground,
+        ) as i16;
+        let faces = [(State::Underground, underground), (State::Active, active)];
+        let wanted: i16 = faces.iter().map(|(_, held)| held.len() as i16 + 1).sum();
+        guerrillas(
+            &mut game.available,
+            syndicate,
+            State::Underground,
+            on_map - wanted,
+        );
+        let havana = game.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        guerrillas(&mut havana.pieces, syndicate, State::Underground, -on_map);
+        for (state, held) in faces {
+            guerrillas(&mut havana.pieces, syndicate, state, held.len() as i16 + 1);
+        }
+        for (state, held) in faces {
+            for cash in held {
+                let holder = (Faction::Syndicate, Kind::Guerrilla, state);
+                crate::game::cash::fixture::hold(&mut game, "havana", holder, *cash);
+            }
+        }
+        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, USE);
+        // With no Cash Available, Profit opens on the Close side.
+        if game.observe().profit.unwrap().side == Some(ProfitSide::Place) {
+            ok(&mut game, CLOSE_SIDE);
+        }
+        game
+    }
+
+    /// The words of Havana's +3 tags, as the table takes them from the position.
+    fn havana_tags(game: &Game) -> Vec<String> {
+        let tags = game.observe().profit.unwrap().tags;
+        tags.iter()
+            .filter(|tag| tag.item.space == "havana")
+            .map(|tag| tag.item.tag_words(space(game, "havana")))
+            .collect()
+    }
+
+    /// What Syndicate's Guerrillas of `state` in Havana hold, one entry per holder.
+    fn havana_cash(game: &Game, state: State) -> Vec<u8> {
+        let holders = space(game, "havana").cash.iter();
+        holders
+            .filter(|held| held.piece() == (Faction::Syndicate, Kind::Guerrilla, state))
+            .map(|held| held.cash)
+            .collect()
+    }
+
+    /// #817: where Syndicate's Underground and Active Guerrillas in one space both hold
+    /// Cash, each row, its explanation and its tag say whose Cash goes, the row and tag
+    /// whichever one of them is selected, and the item takes the Cash of the holder it
+    /// names (R 4.5.1, 4.5.2).
+    #[test]
+    fn both_faces_cash_in_one_space_is_named_by_its_holders_face() {
+        // Each item, its words, and what the Underground and the Active holders keep.
+        type Item = (&'static str, &'static str, &'static [u8], &'static [u8]);
+        let positions: [(&[u8], &[u8], &[Item]); 4] = [
+            (
+                &[1],
+                &[1],
+                &[
+                    ("underground:1:1", "Underground holder's Cash", &[], &[1]),
+                    ("active:1:1", "Active holder's Cash", &[1], &[]),
+                ],
+            ),
+            (
+                &[1],
+                &[2],
+                &[
+                    ("underground:1:1", "Underground holder's Cash", &[], &[2]),
+                    ("active:1:1", "Active holder's Cash", &[1], &[1]),
+                    ("active:1:2", "Active holder's 2nd Cash", &[1], &[1]),
+                ],
+            ),
+            (
+                &[2, 1],
+                &[1],
+                &[
+                    (
+                        "underground:1:1",
+                        "Underground holder's Cash",
+                        &[1, 1],
+                        &[1],
+                    ),
+                    (
+                        "underground:1:2",
+                        "Underground holder's 2nd Cash",
+                        &[1, 1],
+                        &[1],
+                    ),
+                    (
+                        "underground:2:1",
+                        "2nd Underground holder's Cash",
+                        &[2],
+                        &[1],
+                    ),
+                    ("active:1:1", "Active holder's Cash", &[2, 1], &[]),
+                ],
+            ),
+            (
+                &[1],
+                &[1, 2],
+                &[
+                    ("underground:1:1", "Underground holder's Cash", &[], &[1, 2]),
+                    ("active:1:1", "Active holder's Cash", &[1], &[2]),
+                    ("active:2:1", "2nd Active holder's Cash", &[1], &[1, 1]),
+                    ("active:2:2", "2nd Active holder's 2nd Cash", &[1], &[1, 1]),
+                ],
+            ),
+        ];
+        let action = |item: &str| format!("profit:close:havana:cash:{item}");
+        for (underground, active, items) in positions {
+            let game = close_side(underground, active);
+            let tags = game.observe().profit.unwrap().tags;
+            for (item, words, underground_left, active_left) in items {
+                let row = offered(&game, &action(item));
+                assert_eq!(row.label, format!("Havana · remove the {words} · +3"));
+                assert_eq!(
+                    row.explanation,
+                    format!(
+                        "Add it to Profit's selection: remove the {words} for +3 Resources, to at most 49 (R 4.5.1). Commit Profit in the panel."
+                    )
+                );
+                let tag = tags.iter().find(|tag| tag.action == action(item));
+                assert_eq!(
+                    tag.unwrap().item.tag_words(space(&game, "havana")),
+                    format!("{words} +3")
+                );
+                let mut chosen = game.clone();
+                ok(&mut chosen, &action(item));
+                for (other, words, ..) in items {
+                    let dropped = if other == item { " ×" } else { "" };
+                    assert_eq!(
+                        offered(&chosen, &action(other)).label,
+                        format!("Havana · remove the {words} · +3{dropped}")
+                    );
+                }
+                assert_eq!(havana_tags(&chosen), havana_tags(&game));
+                ok(&mut chosen, COMMIT);
+                assert_eq!(havana_cash(&chosen, State::Underground), *underground_left);
+                assert_eq!(havana_cash(&chosen, State::Active), *active_left);
+            }
+        }
+    }
+
+    /// #817: a space's only face holding Syndicate's Cash goes unnamed, whether the other
+    /// face stands beside it with none, or holds Cash in another space, or holds another
+    /// faction's Cash there.
+    #[test]
+    fn one_faces_cash_in_a_space_is_named_plainly() {
+        let mut game = close_side(&[], &[1]);
+        let plain = |game: &Game, space_id: &str, name: &str, face: &str| {
+            let action = format!("profit:close:{space_id}:cash:{face}:1:1");
+            assert_eq!(
+                offered(game, &action).label,
+                format!("{name} · remove Syndicate's Cash · +3")
+            );
+            let tags = game.observe().profit.unwrap().tags;
+            let tag = tags.iter().find(|tag| tag.action == action).unwrap();
+            assert_eq!(tag.item.tag_words(space(game, space_id)), "Cash +3");
+        };
+        plain(&game, "havana", "Havana", "active");
+
+        for (faction, id) in [
+            (Faction::Syndicate, "la-habana"),
+            (Faction::Directorio, "havana"),
+        ] {
+            guerrillas(&mut game.available, faction, State::Underground, -1);
+            let there = game.spaces.iter_mut().find(|s| s.id == id).unwrap();
+            guerrillas(&mut there.pieces, faction, State::Underground, 1);
+            let holder = (faction, Kind::Guerrilla, State::Underground);
+            crate::game::cash::fixture::hold(&mut game, id, holder, 1);
+        }
+        plain(&game, "havana", "Havana", "active");
+        plain(&game, "la-habana", "La Habana", "underground");
     }
 
     /// The Close side's refusals: an item not there, a duplicate, a toggle that drops

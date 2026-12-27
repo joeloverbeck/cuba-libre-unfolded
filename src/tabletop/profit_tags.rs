@@ -35,12 +35,11 @@ pub(super) fn name(tag: &CloseTag) -> String {
 /// neighbour's label, and what it takes: "Havana · Casino +3", "Havana · Cash +3" (see
 /// `CloseItem::tag_words`).
 fn text(view: &Observation, tag: &CloseTag) -> String {
-    let space = view
-        .spaces
-        .iter()
+    let mut spaces = view.spaces.iter();
+    let space = spaces
         .find(|space| space.id == tag.item.space)
-        .map_or(tag.item.space.as_str(), |space| space.name.as_str());
-    format!("{space} · {}", tag.item.tag_words())
+        .expect("the tag's space");
+    format!("{} · {}", space.name, tag.item.tag_words(space))
 }
 
 /// The tags the map shows now: Profit mode on its Close side, outside removal mode and

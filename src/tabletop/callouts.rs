@@ -10,10 +10,8 @@
 //!
 //! The shared `LabelAnchor` keeps each over its space as the camera moves. Where on the
 //! screen they fall follows the table's camera: the frames' map crops are placement
-//! context only. The anchor centres a node by its measured width. Keep these boxes'
-//! layout unrounded so moving a box to centre it cannot change its width by rounding
-//! its edges differently. Each callout holds the table unsettled until its width is
-//! unchanged over a layout ([`Measured`]).
+//! context only. The anchor centres a node by its measured width, and each callout holds
+//! the table unsettled until that width is unchanged over a layout ([`Measured`]).
 use super::palette::{INK, PAPER};
 use super::*;
 use bevy::ui::LayoutConfig;
@@ -92,8 +90,10 @@ pub(super) struct Shown {
 pub(super) struct Callout(Shown);
 
 /// A node centred on its anchor by its measured width: the width the last layout gave
-/// it, and whether that layout left it unchanged.
+/// it, and whether that layout left it unchanged. Its layout is unrounded, so moving it to
+/// centre it cannot change its width by rounding its edges differently (#409, #817).
 #[derive(Component, Default)]
+#[require(LayoutConfig { use_rounding: false })]
 pub(super) struct Measured {
     width: f32,
     steady: bool,
@@ -220,9 +220,6 @@ pub(super) fn draw(
                 Measured::default(),
                 InScene,
                 LabelAnchor::point(at).within_viewport(),
-                LayoutConfig {
-                    use_rounding: false,
-                },
                 Node {
                     position_type: PositionType::Absolute,
                     margin: UiRect::top(px(gap * s)),
