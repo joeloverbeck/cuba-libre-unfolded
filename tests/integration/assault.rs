@@ -638,7 +638,7 @@ fn syndicate_pass_finishes_card_18_after_havana_assault() {
         [false, true, true, true]
     );
     assert!(after.eligibility.event_restriction.is_none());
-    assert_eq!((after.current_card, after.preview_card), (18, 19));
+    assert_eq!((after.current_card, after.preview_card), (18, Some(19)));
     assert_eq!(after.deck, before.deck);
     assert_eq!(after.played_pile, before.played_pile);
     assert!(after.capabilities.is_empty());
@@ -771,7 +771,7 @@ fn operation_only_construct_pays_for_distinct_spaces_in_the_chosen_order() {
     let after = game.observe();
     reports.record(&after);
     assert_eq!(after.eligible, [true, true, true, false]);
-    assert_eq!((after.current_card, after.preview_card), (18, 19));
+    assert_eq!((after.current_card, after.preview_card), (18, Some(19)));
     assert!(
         matches!(after.choices.as_slice(), [choice] if choice.turns_the_card())
             && after.capabilities.is_empty()
@@ -953,7 +953,10 @@ fn limited_construct_pays_once_and_distinguishes_the_two_havana_plans() {
         choose(&mut branch, "end-construct");
         let finished = branch.observe();
         assert_eq!(finished.eligible, [false, true, true, false]);
-        assert_eq!((finished.current_card, finished.preview_card), (18, 19));
+        assert_eq!(
+            (finished.current_card, finished.preview_card),
+            (18, Some(19))
+        );
         assert_eq!(finished.resources, paid.resources);
         assert_eq!(
             finished.eligibility.card_actions.last(),

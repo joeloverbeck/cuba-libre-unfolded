@@ -310,14 +310,28 @@ fn event_side(text: Option<EventText>) -> (&'static str, &'static str) {
     }
 }
 
-/// What a card 17 action did and allowed next (R 2.3.3–2.3.4, 2.3.7).
-fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
+/// What an action on any card but 18 to 22 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
+fn common_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
     let action = actions[index];
     let earlier_non_pass = actions[..index].iter().find(|a| !a.kind.is_pass());
     let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
     // Who had the card next: whoever acted next, or on an open card whoever it now waits for.
     // Nobody once this action settled it.
     let open = &view.eligibility;
+    let card = view.current_card;
+    let settled_by = |rules: &str| match view.preview_card {
+        Some(next) => {
+            format!("Card {card} settled and Eligibility adjusted for card {next} ({rules}).")
+        }
+        None => format!("Card {card} settled, and the game ended."),
+    };
+    let settled = settled_by("R 2.3.7");
+    let completed = match view.preview_card {
+        Some(next) => {
+            format!("completed card {card} and adjusted Eligibility for card {next} (R 2.3.7).")
+        }
+        None => format!("completed card {card}, and the game ended."),
+    };
     let next = match actions.get(index + 1) {
         Some(later) => Some(later.faction),
         None if open.next_card.is_some() => None,
@@ -345,7 +359,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                     )
                 } else {
                     format!(
-                        "{} Passed as the last Eligible faction ({gain}) and stayed Eligible. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
+                        "{} Passed as the last Eligible faction ({gain}) and stayed Eligible. {settled}",
                         action.faction.name(),
                     )
                 }
@@ -356,18 +370,25 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                     next.name(),
                 )
             } else {
+                let settled = match view.preview_card {
+                    Some(next) => format!(
+                        "Card {card} settled with no Event; all four factions are Eligible for card {next} (R 2.3.7)."
+                    ),
+                    None => format!("Card {card} settled with no Event, and the game ended."),
+                };
                 format!(
-                    "{} Passed as the last Eligible faction ({gain}). Card 17 settled with no Event; all four factions are Eligible for card 18 (R 2.3.7).",
+                    "{} Passed as the last Eligible faction ({gain}). {settled}",
                     action.faction.name(),
                 )
             }
         }
         CardActionKind::Event(text) => {
             let (_, side_word) = event_side(text);
-            let shaded_note = if text == Some(EventText::Shaded) {
-                " Shaded also keeps 26July Ineligible through card 18."
-            } else {
-                ""
+            let shaded_note = match view.preview_card {
+                Some(next) if text == Some(EventText::Shaded) => {
+                    format!(" Shaded also keeps 26July Ineligible through card {next}.")
+                }
+                _ => String::new(),
             };
             if earlier_non_pass.is_none() && next.is_some() {
                 let carry = carry_forward(later_pass);
@@ -375,23 +396,21 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
                     "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
                 )
             } else {
-                format!(
-                    "Executing the {side_word} Event completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).{shaded_note}"
-                )
+                format!("Executing the {side_word} Event {completed}{shaded_note}")
             }
         }
         // A 2nd Eligible Operation completes card 17 (#443 review E7, #524): Limited
         // after the 1st Eligible's Operation, in the Operation + Special Activity box
         // after its Event.
         CardActionKind::LimitedOperation(operation) => format!(
-            "Executing Limited {} as 2nd Eligible completed card 17 and adjusted Eligibility for card 18 (R 2.3.7).",
+            "Executing Limited {} as 2nd Eligible {completed}",
             operation.name()
         ),
         CardActionKind::OperationWithSpecialActivity {
             operation,
             special_activity: None,
         } if let Some(first) = earlier_non_pass => format!(
-            "{} executed {} without a Special Activity as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
+            "{} executed {} without a Special Activity as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). {settled}",
             action.faction.name(),
             operation.name(),
             first.faction.name()
@@ -402,11 +421,12 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             operation,
             special_activity: Some(activity),
         } if let Some(first) = earlier_non_pass => format!(
-            "{} executed {} with {} as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). Card 17 settled and Eligibility adjusted for card 18 (R 2.3.4, 2.3.7).",
+            "{} executed {} with {} as 2nd Eligible after {}'s Event, recorded in Operation + Special Activity (local policy). {}",
             action.faction.name(),
             operation.name(),
             activity.name(),
-            first.faction.name()
+            first.faction.name(),
+            settled_by("R 2.3.4, 2.3.7")
         ),
         // The Operation of the last Eligible faction opens no 2nd Eligible turn (#525, #556).
         kind if earlier_non_pass.is_none()
@@ -414,7 +434,7 @@ fn card_17_detail(view: &Observation, actions: &[CardAction], index: usize) -> S
             && let Some(operation) = kind.operation_label() =>
         {
             format!(
-                "{} executed {operation} as the last Eligible faction. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7).",
+                "{} executed {operation} as the last Eligible faction. {settled}",
                 action.faction.name()
             )
         }
@@ -543,8 +563,8 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
             ),
             kind => (kind.operation_label().unwrap_or_default(), None),
         };
-        let detail = if view.current_card == 17 {
-            card_17_detail(view, actions, index)
+        let detail = if view.common_play() {
+            common_detail(view, actions, index)
         } else {
             later_card_detail(view, actions, index)
         };
@@ -564,10 +584,9 @@ pub(super) fn track(view: &Observation) -> Track {
     let e = &view.eligibility;
     let adjusted = e.next_card.is_some();
     let actions = card_actions(view);
-    let order = if adjusted {
-        view.cards.preview.order
-    } else {
-        e.order
+    let order = match &view.cards.preview {
+        Some(next) if adjusted => next.order,
+        _ => e.order,
     };
     let rows = order
         .iter()
@@ -607,17 +626,20 @@ pub(super) fn track(view: &Observation) -> Track {
 /// The card's four adjustments for `card` as the ended panel's DONE items (spec #353,
 /// #365), one per faction in the authority's words ([`CardEndEligibility::item`]),
 /// each with its part name `eligibility-record:<faction>`. A Finish or Pass briefing
-/// lists the same items ON COMMIT, from `Preview::on_commit`.
+/// lists the same items ON COMMIT, from `Preview::on_commit`. None where no card follows.
 pub(super) fn done(
-    card: u8,
+    card: Option<u8>,
     results: [CardEndEligibility; 4],
 ) -> impl Iterator<Item = (String, String)> {
-    results.into_iter().map(move |r| {
-        (
-            format!("eligibility-record:{}", r.faction.slug()),
-            r.item(card).text,
-        )
-    })
+    let items = move |card| {
+        results.into_iter().map(move |r| {
+            (
+                format!("eligibility-record:{}", r.faction.slug()),
+                r.item(card).text,
+            )
+        })
+    };
+    card.into_iter().flat_map(items)
 }
 
 /// Detail tag content for completed action `index`, if present.
@@ -922,10 +944,10 @@ pub(super) fn indicator(commands: &mut Commands, art: &Art, view: &Observation, 
         ink: INK,
         face: Face::Bold,
     };
-    let roster_heading = if track.adjusted {
-        format!("CARD {} · STARTING ELIGIBILITY", view.preview_card)
-    } else {
-        "CARD ORDER · STARTING ELIGIBILITY".to_owned()
+    let roster_heading = match view.preview_card {
+        Some(next) if track.adjusted => format!("CARD {next} · STARTING ELIGIBILITY"),
+        None if track.adjusted => "THE GAME HAS ENDED · ELIGIBILITY".to_owned(),
+        _ => "CARD ORDER · STARTING ELIGIBILITY".to_owned(),
     };
     let eligible_label = label(
         commands,

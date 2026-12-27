@@ -47,7 +47,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
 
     let opening = session.game().observe();
     assert_eq!(opening.current_card, 17);
-    assert_eq!(opening.preview_card, 18);
+    assert_eq!(opening.preview_card, Some(18));
     assert_eq!(opening.resources, [6, 0, 5, 15]);
     assert_eq!(opening.owner, M26);
     assert_eq!(opening.eligibility.order, CARD_17_ORDER);
@@ -231,11 +231,11 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
     let settled = session.game().observe();
     assert_eq!(settled.revision, 4);
     assert_eq!(settled.current_card, 17);
-    assert_eq!(settled.preview_card, 18);
+    assert_eq!(settled.preview_card, Some(18));
     assert_eq!(settled.resources, [9, 1, 6, 16]);
     assert_eq!(settled.event, None);
     assert_eq!(settled.cards.current.status, EventStatus::Unexecuted);
-    assert_eq!(settled.cards.preview.order, CARD_17_ORDER);
+    assert_eq!(settled.cards.preview.as_ref().unwrap().order, CARD_17_ORDER);
     assert_eq!(settled.eligible, [true; 4]);
     assert_eq!(settled.eligibility.eligible, [true; 4]);
     assert_eq!(settled.passed, [true; 4]);

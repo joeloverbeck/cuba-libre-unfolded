@@ -861,8 +861,7 @@ fn header(
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
         && (matches!(view.current_card, 18 | 22)
-            || (view.current_card == 17
-                && !(view.action == ActionChoice::Terror && !view.finished))
+            || (view.common_play() && !(view.action == ActionChoice::Terror && !view.finished))
             || view.eligibility.directorio_handoff()
             || view
                 .event
@@ -1299,7 +1298,7 @@ fn note(slug: &str, words: impl Into<String>) -> (String, String) {
 fn paid_rally_ended(
     view: &Observation,
     rally: &crate::PaidRallyView,
-    card: u8,
+    card: Option<u8>,
     next_card: [crate::CardEndEligibility; 4],
     record: Option<SequenceBox>,
     subtitle: impl Into<String>,
@@ -1363,28 +1362,39 @@ fn card_17_first_action_words(view: &Observation) -> String {
 }
 
 /// For a settled card 17 whose advance stops at Pact of Caracas's opening decision
-/// (#545): the faction that decides there. No panel that pushes it ends the route the
-/// build plays on, 26July's Terror with Kidnap and Directorio's Event.
-fn card_17_boundary_note(view: &Observation, e: &crate::Eligibility) -> (String, String) {
-    let first_next = view
-        .cards
-        .preview
+/// (#545): the faction that decides there. `None` where the build plays the next card,
+/// or none follows.
+fn card_17_boundary_note(view: &Observation, e: &crate::Eligibility) -> Option<(String, String)> {
+    let stops = view.current_card == 17 && !view.pact_plays_on;
+    let next = view.cards.preview.as_ref().filter(|_| stops)?;
+    let first_next = next
         .order
         .into_iter()
         .find(|f| e.eligible[f.index()])
         .unwrap_or(Faction::M26);
-    note(
+    Some(note(
         "boundary",
         format!(
-            "Pact of Caracas opens with {} as 1st Eligible. This build stops at that decision.",
+            "{} opens with {} as 1st Eligible. This build stops at that decision.",
+            next.title,
             first_next.name()
         ),
-    )
+    ))
 }
 
-/// The subtitle of every panel that ends card 17.
-const CARD_17_COMPLETE: &str =
-    "Card 17 complete · Eligibility adjusted (R 2.3.7)\nCard 18 remains the preview";
+/// The subtitle of every panel that ends a card other than 18 to 22: the card in preview, or
+/// that the game has ended with this one.
+fn card_complete(view: &Observation) -> String {
+    let card = view.current_card;
+    match view.preview_card {
+        Some(next) => format!(
+            "Card {card} complete · Eligibility adjusted (R 2.3.7)\nCard {next} remains the preview"
+        ),
+        None => format!(
+            "Card {card} complete · The game has ended\nNo card is left to play. This build names no winner."
+        ),
+    }
+}
 
 /// The Resources that recording `faction`'s own action moved, as DONE items. Another faction's
 /// are a record of an earlier action (#359, Exception 1).
@@ -1417,9 +1427,9 @@ fn pass_at_the_cap(view: &Observation, faction: Faction) -> Option<(String, Stri
         })
 }
 
-/// The panel of a card 17 that `last` settled, where no panel of [`ending`] is that
-/// action's own: a Pass, a faction Eligible alone, or a 2nd Eligible Terror.
-fn card_17_ended(
+/// The panel of a card that `last` settled, where no panel of [`ending`] is that action's
+/// own: a Pass, a faction Eligible alone, or a 2nd Eligible Terror.
+fn settled_by(
     view: &Observation,
     last: crate::CardAction,
     results: [crate::CardEndEligibility; 4],
@@ -1432,14 +1442,13 @@ fn card_17_ended(
     if first.is_some_and(|first| first.faction != last.faction) {
         notes.push(note("earlier-action", card_17_first_action_words(view)));
     }
-    if !view.pact_plays_on {
-        notes.push(card_17_boundary_note(view, e));
-    }
+    notes.extend(card_17_boundary_note(view, e));
     if let Some(rally) = view.paid_rally.as_ref()
         && last.kind.operation() == Some(crate::Operation::Rally)
     {
         let record = Some(last.kind.sequence_box());
-        return paid_rally_ended(view, rally, card, results, record, CARD_17_COMPLETE, notes);
+        let complete = card_complete(view);
+        return paid_rally_ended(view, rally, card, results, record, complete, notes);
     }
     let m26_terror =
         last.faction == Faction::M26 && last.kind.operation() == Some(crate::Operation::Terror);
@@ -1458,7 +1467,7 @@ fn card_17_ended(
             Some(operation) => format!("{name} · {operation} ended"),
             None => format!("{name} · passed"),
         },
-        CARD_17_COMPLETE,
+        card_complete(view),
         last.faction,
         spaces
             .into_iter()
@@ -1481,7 +1490,7 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     if view.card_21_complete() {
         let subtitle = format!(
             "Card 21 complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
-            view.cards.preview.title
+            view.cards.preview.as_ref().unwrap().title
         );
         if let Some(record) = e.directorio_box {
             let done = recorded_resources(view, Faction::Directorio)
@@ -1544,7 +1553,8 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         let subtitle = if matches!(view.current_card, 20 | 22) {
             format!(
                 "Card {} complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
-                view.current_card, view.cards.preview.title
+                view.current_card,
+                view.cards.preview.as_ref().unwrap().title
             )
         } else {
             "Card 18 complete · Eligibility adjusted (R 2.3.7)\nCard 19 remains the preview".into()
@@ -1652,13 +1662,13 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         } else {
             notes.push(note("earlier-action", card_17_first_action_words(view)));
         }
-        notes.push(card_17_boundary_note(view, e));
+        notes.extend(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!(
                 "Government · {} ended",
                 choice::operation_heading(view, Faction::Government, op_name)
             ),
-            CARD_17_COMPLETE,
+            card_complete(view),
             Faction::Government,
             done,
             notes,
@@ -1695,13 +1705,13 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 ),
             ));
         }
-        notes.push(card_17_boundary_note(view, e));
+        notes.extend(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!(
                 "Government · {} ended",
                 choice::operation_heading(view, Faction::Government, "Assault")
             ),
-            CARD_17_COMPLETE,
+            card_complete(view),
             Faction::Government,
             done,
             notes,
@@ -1735,10 +1745,10 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 resources(view.resources[Faction::Syndicate.index()])
             ),
         ));
-        notes.push(card_17_boundary_note(view, e));
+        notes.extend(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!("Syndicate · {}", e.construct_name()),
-            CARD_17_COMPLETE,
+            card_complete(view),
             Faction::Syndicate,
             done,
             notes,
@@ -1808,15 +1818,18 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         } else if e.card_actions.iter().any(|a| !a.kind.is_pass()) {
             notes.push(note("earlier-action", card_17_first_action_words(view)));
         } else {
+            let eligible = view.cards.preview.as_ref().map_or(String::new(), |next| {
+                format!("; all four factions are Eligible for {}", next.title)
+            });
             notes.push(note(
                 "no-event",
-                format!("Card 17 settled without an Event after {passes}; all four factions are Eligible for Pact of Caracas."),
+                format!("Card 17 settled without an Event after {passes}{eligible}."),
             ));
         }
-        notes.push(card_17_boundary_note(view, e));
+        notes.extend(card_17_boundary_note(view, e));
         return Some(Ended::new(
             "Syndicate · passed",
-            CARD_17_COMPLETE,
+            card_complete(view),
             Faction::Syndicate,
             done,
             notes,
@@ -1835,13 +1848,13 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         .chain(super::eligibility::done(card, results));
         return Some(Ended::new(
             format!("{} · {operation} ended", last.faction.name()),
-            CARD_17_COMPLETE,
+            card_complete(view),
             last.faction,
             done,
-            vec![
-                note("earlier-action", card_17_first_action_words(view)),
-                card_17_boundary_note(view, e),
-            ],
+            [note("earlier-action", card_17_first_action_words(view))]
+                .into_iter()
+                .chain(card_17_boundary_note(view, e))
+                .collect(),
         ));
     }
     // A 2nd Eligible Directorio Attack ends the card after either the first
@@ -1852,7 +1865,8 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         && last.kind.operation() == Some(crate::Operation::Attack)
         && let Some(operation) = last.kind.operation_label()
     {
-        let eligibility = results.into_iter().map(|result| {
+        let of = |card| results.into_iter().map(move |result| (card, result));
+        let eligibility = card.into_iter().flat_map(of).map(|(card, result)| {
             let item = if result.reason == crate::EligibilityReason::ExecutedOperation
                 && e.card_actions.iter().any(|action| {
                     action.faction == result.faction
@@ -1875,13 +1889,13 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         .chain(eligibility);
         return Some(Ended::new(
             format!("Directorio · {operation} ended"),
-            CARD_17_COMPLETE,
+            card_complete(view),
             Faction::Directorio,
             done,
-            vec![
-                note("earlier-action", card_17_first_action_words(view)),
-                card_17_boundary_note(view, e),
-            ],
+            [note("earlier-action", card_17_first_action_words(view))]
+                .into_iter()
+                .chain(card_17_boundary_note(view, e))
+                .collect(),
         ));
     }
     // Directorio's Rally as 2nd Eligible settles card 17: after 26July's Operation, a
@@ -1899,14 +1913,14 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         if e.directorio_box == Some(SequenceBox::OperationWithSpecialActivity) {
             notes.push(note("box", crate::CARD_17_RALLY_BOX));
         }
-        notes.push(card_17_boundary_note(view, e));
+        notes.extend(card_17_boundary_note(view, e));
         return Some(paid_rally_ended(
             view,
             rally,
             card,
             results,
             e.directorio_box,
-            CARD_17_COMPLETE,
+            card_complete(view),
             notes,
         ));
     }
@@ -1924,14 +1938,14 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
         if first.is_some_and(|first| matches!(first.kind, crate::CardActionKind::Event(_))) {
             notes.push(note("box", crate::CARD_17_SYNDICATE_RALLY_BOX));
         }
-        notes.push(card_17_boundary_note(view, e));
+        notes.extend(card_17_boundary_note(view, e));
         return Some(paid_rally_ended(
             view,
             rally,
             card,
             results,
             e.syndicate_box,
-            CARD_17_COMPLETE,
+            card_complete(view),
             notes,
         ));
     }
@@ -2003,12 +2017,10 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
                 restriction.item(view.current_card).text,
             )
         });
-        if !view.pact_plays_on {
-            notes.push(card_17_boundary_note(view, e));
-        }
+        notes.extend(card_17_boundary_note(view, e));
         return Some(Ended::new(
             format!("{} · Event complete", executor.name()),
-            CARD_17_COMPLETE,
+            card_complete(view),
             executor,
             effects
                 .into_iter()
@@ -2017,11 +2029,12 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
             notes,
         ));
     }
-    if view.card_17_complete()
+    if view.common_play()
         && let (Some(&last), Some(results)) = (e.card_actions.last(), e.next_card)
     {
-        return Some(card_17_ended(view, last, results));
+        return Some(settled_by(view, last, results));
     }
+    // On an open card, 26July's action is the one that leaves its panel standing.
     let record = e.m26_box?;
     let pass = record == SequenceBox::Pass;
     let mut done: Vec<(String, String)> = if pass {
@@ -2045,10 +2058,12 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     }
     match e.m26_next_card {
         Some(eligible) => {
-            done.push((
-                "eligibility-record:26july".to_owned(),
-                crate::next_card_item(Faction::M26, eligible, card).text,
-            ));
+            done.extend(card.map(|card| {
+                (
+                    "eligibility-record:26july".to_owned(),
+                    crate::next_card_item(Faction::M26, eligible, card).text,
+                )
+            }));
             if !eligible {
                 notes.push(note("eligibility", super::eligibility::AFTER_THE_CARD));
             }
@@ -2169,6 +2184,25 @@ fn ended(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface,
             &advance.label,
             true,
             "advance-card",
+            0.,
+            s,
+            o,
+        );
+    } else if view.ended {
+        // In the advance's place, as the panel of a decision this build stops at says so.
+        choice::primary(
+            commands,
+            art,
+            Control {
+                name: "choice-commit".into(),
+                choice: false,
+                action: Action::Unsupported(
+                    "No card is left to play. This build names no winner.".into(),
+                ),
+            },
+            "The game has ended",
+            false,
+            "choice-commit",
             0.,
             s,
             o,
@@ -4655,5 +4689,74 @@ mod tests {
             let first = names(&notes).contains(&"ended-note:earlier-action");
             assert_eq!(first, eligible == ALL, "{notes:?}");
         }
+    }
+
+    /// The last Pass settles any card of a shuffled deck, and its panel names the card that
+    /// follows. After the last card it says that the game has ended and that this build names
+    /// no winner, and no Eligibility for a card that never comes.
+    #[test]
+    fn a_turned_card_ends_with_the_next_one_or_with_the_game() {
+        let mut game = crate::Start {
+            current_card: 23,
+            draw_deck: vec![40],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for pass in [
+            "pass",
+            "syndicate:pass",
+            "directorio:pass",
+            "government:pass",
+        ] {
+            assert!(decision_panel(&game.observe()));
+            game.apply(pass).unwrap();
+        }
+        let ended = ending(&game.observe()).unwrap();
+        assert_eq!(ended.heading, "Government · passed");
+        assert_eq!(
+            ended.subtitle,
+            "Card 23 complete · Eligibility adjusted (R 2.3.7)\nCard 40 remains the preview"
+        );
+        let (done, notes) = read(&ended);
+        let done: Vec<_> = done.iter().map(|(_, words)| words.as_str()).collect();
+        assert_eq!(
+            done,
+            [
+                "Government Resources 15 → 18",
+                "Recorded Pass (R 2.3.3)",
+                "Government · Eligible for card 40 · Passed",
+                "26July · Eligible for card 40 · Passed",
+                "Directorio · Eligible for card 40 · Passed",
+                "Syndicate · Eligible for card 40 · Passed",
+            ]
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+
+        game.apply("advance-card").unwrap();
+        for pass in [
+            "syndicate:pass",
+            "government:pass",
+            "directorio:pass",
+            "pass",
+        ] {
+            game.apply(pass).unwrap();
+        }
+        let view = game.observe();
+        assert!(!decision_panel(&view));
+        let ended = ending(&view).unwrap();
+        assert_eq!(ended.heading, "26July · passed");
+        assert_eq!(
+            ended.subtitle,
+            "Card 40 complete · The game has ended\nNo card is left to play. This build names no winner."
+        );
+        let (done, notes) = read(&ended);
+        let done: Vec<_> = done.iter().map(|(_, words)| words.as_str()).collect();
+        assert_eq!(
+            done,
+            ["26July Resources 11 → 12", "Recorded Pass (R 2.3.3)",]
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(choice::panel_focusable(&view, &Interface::default()).is_empty());
     }
 }

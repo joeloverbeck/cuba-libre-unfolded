@@ -265,7 +265,10 @@ fn native_card_advance_moves_the_cards_and_lands_saved() {
     assert_eq!(fs::read(previous_path(&app.save)).unwrap(), saved);
     let committed = Session::open(&app.save, None).unwrap().observe();
     assert_eq!(committed.revision, revision + 1);
-    assert_eq!((committed.current_card, committed.preview_card), (18, 19));
+    assert_eq!(
+        (committed.current_card, committed.preview_card),
+        (18, Some(19))
+    );
     let leaving = app.observe();
     let after = leaving["observation"].clone();
     assert_eq!(after, serde_json::to_value(&committed).unwrap());

@@ -436,7 +436,7 @@ mod tests {
                 .unwrap();
             let after = game.observe();
             assert_eq!(after.current_card, 22);
-            assert_eq!(after.preview_card, 23);
+            assert_eq!(after.preview_card, Some(23));
             assert_eq!(after.resources[Faction::Syndicate.index()], RESOURCE_CAP);
             assert!(after.passed[Faction::Syndicate.index()]);
             assert_eq!(after.eligibility.m26_box, Some(SequenceBox::OperationOnly));
@@ -739,7 +739,7 @@ mod tests {
         stacked.apply("end-construct").unwrap();
         let settled = stacked.observe();
         assert_eq!(settled.current_card, 22);
-        assert_eq!(settled.preview_card, 23);
+        assert_eq!(settled.preview_card, Some(23));
         assert_eq!(
             settled.eligibility.syndicate_box,
             Some(SequenceBox::LimitedOperation)
@@ -908,7 +908,7 @@ mod tests {
         last_space.apply("end-construct").unwrap();
         let finished = last_space.observe();
         assert_eq!(finished.current_card, 22);
-        assert_eq!(finished.preview_card, 23);
+        assert_eq!(finished.preview_card, Some(23));
         assert_eq!(
             finished.eligibility.syndicate_box,
             Some(SequenceBox::LimitedOperation)

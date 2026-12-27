@@ -473,7 +473,7 @@ fn delegated_directorio_and_government_unshaded_preserve_eligibility_and_no_rest
     let settled = session.game().observe();
     assert!(settled.eligibility.next_card.is_some());
     assert_eq!(settled.current_card, 17);
-    assert_eq!(settled.preview_card, 18);
+    assert_eq!(settled.preview_card, Some(18));
     assert_eq!(settled.resources, [9, 1, 5, 16]);
     assert_eq!(settled.eligibility.event_restriction, None);
     assert_eq!(
@@ -604,7 +604,7 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
     act(&mut s_a, "rally:sierra-maestra:place:4");
     let settled_a = s_a.game().observe();
     assert_eq!(settled_a.current_card, 17);
-    assert_eq!(settled_a.preview_card, 18);
+    assert_eq!(settled_a.preview_card, Some(18));
     assert_eq!(settled_a.eligibility.event_restriction, None);
     assert_eq!(settled_a.eligibility.card_actions.len(), 3);
     assert_eq!(settled_a.eligibility.card_actions[2].faction, Government);

@@ -4,12 +4,7 @@ use super::*;
 const PLACE: &str = "manifesto:place:";
 
 /// Card 19's printed order (third-printing Playbook, p. 33).
-pub(super) const CARD_19_ORDER: [Faction; 4] = [
-    Faction::M26,
-    Faction::Directorio,
-    Faction::Syndicate,
-    Faction::Government,
-];
+pub(super) const CARD_19_ORDER: [Faction; 4] = printed_order(19);
 
 /// 26July is 1st Eligible in the supported continuation to card 19.
 pub(super) const EXECUTOR: Faction = CARD_19_ORDER[0];

@@ -232,7 +232,7 @@ pub(crate) fn played_pile(played_before: &[u8], current: u8) -> PlayedPile {
 
 /// The draw deck's facts from the played pile, the number of cards in the deck (the
 /// preview among them), how many of those are Propaganda cards, and the preview, the only
-/// one of them face up.
+/// one of them face up, or `None` where the deck is empty.
 ///
 /// A game may start without some of the cards. Its deck is then no deck of equal piles, so
 /// how soon the next Propaganda card can come is not worked out.
@@ -240,11 +240,11 @@ pub(crate) fn deck_facts(
     played: &PlayedPile,
     deck: u8,
     propaganda_left: u8,
-    preview: u8,
+    preview: Option<u8>,
 ) -> DeckFacts {
     let count = played.cards.len() as u8;
     let propaganda = played.cards.iter().filter(|c| c.propaganda).count() as u8;
-    let preview = is_propaganda(preview);
+    let preview = preview.is_some_and(is_propaganda);
     let whole = count + deck == DECK_CARDS;
     let next = next_propaganda(count, propaganda, preview).filter(|_| whole);
     let (figure, note) = if whole {
@@ -261,7 +261,11 @@ pub(crate) fn deck_facts(
         propaganda_left,
         next_propaganda: next,
         words: DeckWords {
-            cards: format!("{deck} · counts the preview"),
+            cards: if deck == 0 {
+                "0 · the deck is empty".into()
+            } else {
+                format!("{deck} · counts the preview")
+            },
             face_down: face_down.to_string(),
             propaganda_left: format!("{propaganda_left} of {PROPAGANDA_CARDS}"),
             next_propaganda: figure,

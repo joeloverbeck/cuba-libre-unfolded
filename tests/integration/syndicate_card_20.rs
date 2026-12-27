@@ -380,7 +380,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
         ended.eligibility.syndicate_box,
         Some(SequenceBox::OperationWithSpecialActivity)
     );
-    assert_eq!((ended.current_card, ended.preview_card), (20, 21));
+    assert_eq!((ended.current_card, ended.preview_card), (20, Some(21)));
     assert_eq!(ended.executing, None);
     assert_eq!(ended.next, None);
     assert_eq!(ended.choices.len(), 1);

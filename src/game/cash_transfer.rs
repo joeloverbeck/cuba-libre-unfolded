@@ -193,7 +193,7 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
         format!("{opened}{}.", asks(asked))
     });
     let settled = (before.cash_ask.is_some() && after.eligibility.next_card.is_some())
-        .then(|| "Eligibility for card 18 recorded.".to_owned());
+        .then(|| after.settled_words());
     let said: Vec<String> = [moved.or_else(kept), next, settled]
         .into_iter()
         .flatten()
@@ -204,7 +204,7 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
 impl Game {
     /// Whether Cash owners may transfer their Cash now: on card 17 until it settles.
     pub(super) fn cash_transfers_open(&self) -> bool {
-        self.current_card == 17 && !self.card_17_settled()
+        self.current_card == 17 && !self.card_settled()
     }
 
     /// Whether Assassinate asks where this holder's Cash goes. Its answers are the transfer, and

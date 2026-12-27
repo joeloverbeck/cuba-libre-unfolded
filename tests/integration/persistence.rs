@@ -77,7 +77,7 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
                 resolved.preview_card,
                 resolved.draw_count
             ),
-            (17, 18, 34)
+            (17, Some(18), 34)
         );
         assert!(!resolved.played_cards.contains(&17));
 
@@ -90,7 +90,7 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
                 opening.preview_card,
                 opening.draw_count
             ),
-            (18, 19, 33)
+            (18, Some(19), 33)
         );
         let mut history = resolved.played_cards.clone();
         history.push(17);
@@ -187,7 +187,7 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
         );
         assert_eq!(handoff.eligible, opening.eligible);
         assert_eq!(handoff.current_card, 18);
-        assert_eq!(handoff.preview_card, 19);
+        assert_eq!(handoff.preview_card, Some(19));
         assert_eq!(handoff.draw_count, 33);
         assert_eq!(handoff.played_cards, opening.played_cards);
         assert_eq!(handoff.kidnap, opening.kidnap);
@@ -983,7 +983,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "52", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "53", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1867,10 +1867,13 @@ fn card_18_finishes_reach_the_manifesto_endpoint_with_their_actual_consequences(
         let random = session.game().random_state();
         let advance = act(&mut session, "advance-card");
         let after = session.observe();
-        assert_eq!((after.current_card, after.preview_card), (19, 20));
+        assert_eq!((after.current_card, after.preview_card), (19, Some(20)));
         assert_eq!((after.piles.played, after.piles.deck), (20, 32));
         assert_eq!(
-            (after.cards.current.title, after.cards.preview.title),
+            (
+                after.cards.current.title,
+                after.cards.preview.as_ref().unwrap().title
+            ),
             ("Sierra Maestra Manifesto", "The Twelve")
         );
         assert_eq!(
@@ -2136,7 +2139,11 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
     }
     let end = session.observe();
     assert_eq!(end.revision, opening.revision + 5, "{route}");
-    assert_eq!((end.current_card, end.preview_card), (19, 20), "{route}");
+    assert_eq!(
+        (end.current_card, end.preview_card),
+        (19, Some(20)),
+        "{route}"
+    );
     assert_eq!((end.piles.played, end.piles.deck), (20, 32), "{route}");
     assert_eq!(end.eligible, opening.eligible, "{route}");
     assert_eq!(end.resources, opening.resources, "{route}");
@@ -2323,7 +2330,9 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
         ("random_before", u64::MAX),
     ] {
         let mut record = rolled.clone();
-        record["payload"]["position"]["kidnap"][field] = value.into();
+        *record["payload"]["position"]
+            .pointer_mut(&format!("/operations/0/steps/M26Terror/kidnap/{field}"))
+            .unwrap() = value.into();
         cases.push(record);
     }
     let mut record = rolled.clone();
@@ -3351,7 +3360,7 @@ fn directorio_recruits_two_in_camaguey_after_its_manifesto_placement() {
     let before = session.observe();
     assert_eq!(before.owner, Directorio);
     assert_eq!(before.executing, Some(Directorio));
-    assert_eq!((before.current_card, before.preview_card), (19, 20));
+    assert_eq!((before.current_card, before.preview_card), (19, Some(20)));
     let position = |view: &cuba_libre_unfolded::Observation| {
         let province = view
             .spaces
@@ -3951,7 +3960,7 @@ fn directorio_cannot_finish_card_19_without_paying_for_a_space() {
         before.resources[Directorio.index()] - 1
     );
     assert_eq!(result.paid_rally.as_ref().unwrap().resolutions.len(), 1);
-    assert_eq!((result.current_card, result.preview_card), (19, 20));
+    assert_eq!((result.current_card, result.preview_card), (19, Some(20)));
     assert_eq!(result.executing, None);
     assert!(
         paid.choices
@@ -4143,15 +4152,15 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         act(&mut session, "advance-card");
         let opening = session.observe();
         assert_eq!(opening.revision, finished.revision + 1);
-        assert_eq!((opening.current_card, opening.preview_card), (20, 21));
+        assert_eq!((opening.current_card, opening.preview_card), (20, Some(21)));
         assert_eq!(
             (opening.played_cards.len() + 1, opening.draw_count),
             (21, 31)
         );
         assert_eq!(opening.cards.current.title, "The Twelve");
-        assert_eq!(opening.cards.preview.title, "Fangio");
+        assert_eq!(opening.cards.preview.as_ref().unwrap().title, "Fangio");
         assert_eq!(
-            opening.cards.preview.order,
+            opening.cards.preview.as_ref().unwrap().order,
             [M26, Syndicate, Government, Directorio]
         );
         assert_eq!(opening.eligibility.eligible, [true, true, false, true]);

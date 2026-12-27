@@ -109,7 +109,7 @@ pub(super) fn entry_available(
 ) -> bool {
     !ui.composer.is_open()
         && writing_window(view, ui, roll, flying)
-        && Stands::among(&view.choices)
+        && Stands::among(&view.choices, view.ended)
             .permits_proclamation(view.current_card, view.card_complete())
 }
 

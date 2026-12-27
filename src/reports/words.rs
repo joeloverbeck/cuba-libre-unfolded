@@ -1062,6 +1062,7 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         lines.push(text);
     }
     if last.card == 17
+        && last.next_card.is_some()
         && is.next_card.is_none()
         && faction != Faction::M26
         && recorded(last, faction) == Some(crate::SequenceBox::Event.name())
@@ -1071,7 +1072,8 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
             faction.name()
         ));
     }
-    if was.m26_next_card != is.m26_next_card
+    if last.next_card.is_some()
+        && was.m26_next_card != is.m26_next_card
         && let Some(eligible) = is.m26_next_card
     {
         lines.push(format!(
@@ -1079,7 +1081,10 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
             if eligible { "Eligible" } else { "Ineligible" }
         ));
     }
-    if was.eligible != is.eligible || (was.next_card.is_none() && is.next_card.is_some()) {
+    // After the last card nothing is left to be Eligible for.
+    if let Some(card) = last.next_card
+        && (was.eligible != is.eligible || (was.next_card.is_none() && is.next_card.is_some()))
+    {
         let those = |eligible: bool| {
             let names: Vec<String> = Faction::ALL
                 .into_iter()
@@ -1090,14 +1095,10 @@ fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
         };
         let ineligible = those(false);
         if ineligible.is_empty() {
-            lines.push(format!(
-                "All four factions are Eligible for card {}.",
-                last.next_card
-            ));
+            lines.push(format!("All four factions are Eligible for card {card}."));
         } else {
             lines.push(format!(
-                "Card {}: {} Eligible, {ineligible} Ineligible.",
-                last.next_card,
+                "Card {card}: {} Eligible, {ineligible} Ineligible.",
                 those(true),
             ));
         }

@@ -19,7 +19,7 @@ pub(super) const REMOVE_NONE: &str = "the-twelve:remove-none";
 /// The note on every mix's preview: the Event's own return, not a voluntary one.
 pub(crate) const RETURN_NOTE: &str = "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. 26July's voluntary removals do not count toward it.";
 /// The executing faction: 26July is 1st Eligible on card 20.
-pub(super) const EXECUTOR: Faction = CARD_20_ORDER[0];
+pub(super) const EXECUTOR: Faction = printed_order(20)[0];
 
 /// The shaded Event once 26July selects it. Until a mix is committed it is open, and
 /// 26July owns the decision; afterwards it records what returned.

@@ -34,10 +34,11 @@ impl Slot {
             _ => None,
         }
     }
-    fn facts(self, view: &Observation) -> &CardFacts {
+    /// The card that lies there: no preview once the last card is current.
+    pub(super) fn facts(self, view: &Observation) -> Option<&CardFacts> {
         match self {
-            Self::Current => &view.cards.current,
-            Self::Preview => &view.cards.preview,
+            Self::Current => Some(&view.cards.current),
+            Self::Preview => view.cards.preview.as_ref(),
         }
     }
     /// The mark beside the title, and its plate.
@@ -172,9 +173,10 @@ pub(super) struct Shown {
     pub bounds: [f32; 4],
 }
 
-fn content(view: &Observation, slot: Slot, pinned: bool) -> Shown {
-    let facts = slot.facts(view);
-    Shown {
+/// What the tag of `slot` shows, if a card lies there.
+fn content(view: &Observation, slot: Slot, pinned: bool) -> Option<Shown> {
+    let facts = slot.facts(view)?;
+    Some(Shown {
         card: slot,
         pinned,
         number: facts.number,
@@ -186,7 +188,7 @@ fn content(view: &Observation, slot: Slot, pinned: bool) -> Shown {
         lasting: facts.words.lasting.clone(),
         rules: facts.words.rules.clone(),
         bounds: [0.; 4],
-    }
+    })
 }
 
 /// Spawns one tag text: its face, colour, size and line height in frame units.
@@ -290,13 +292,13 @@ pub(super) fn draw(
     // played card is in the air: as a pile's tag, it shows again as the cards land, on
     // the card that then lies there, and a pin holds through the motion.
     let open = shown(&ui).filter(|_| !advance.in_the_air(&view, time.elapsed_secs_f64()));
-    let shown = play.session.as_ref().and(open).map(|slot| {
-        let mut shown = content(&view, slot, ui.card.pinned == Some(slot));
+    let shown = play.session.as_ref().and(open).and_then(|slot| {
+        let mut shown = content(&view, slot, ui.card.pinned == Some(slot))?;
         let [w, h] = fig::PLATE.map(r);
         let x = left.x + TAG_LEFT * s;
         let y = left.y + (TAG_BOTTOM - h) * s;
         shown.bounds = [x, y, x + w * s, y + h * s];
-        shown
+        Some(shown)
     });
     if *previous == shown {
         return;
@@ -305,7 +307,7 @@ pub(super) fn draw(
         commands.entity(root).despawn();
     }
     previous.clone_from(&shown);
-    let Some(shown) = shown else {
+    let Some((shown, facts)) = shown.zip(open.and_then(|slot| slot.facts(&view))) else {
         return;
     };
     let [x, y, ..] = shown.bounds;
@@ -389,11 +391,7 @@ pub(super) fn draw(
         "title",
     );
     commands.entity(title).insert((ZIndex(22), ChildOf(layer)));
-    let number = if slot == Slot::Current {
-        view.current_card
-    } else {
-        view.preview_card
-    };
+
     let [fx, fy, fw, fh] = fig::FACE;
     let mut face_node = absolute(fx, fy, fw, Some(fh));
     face_node.border_radius = BorderRadius::all(px(r(fig::FACE_RADIUS) * s));
@@ -401,7 +399,7 @@ pub(super) fn draw(
         &mut commands,
         &art,
         layer,
-        assets::card_face(number).name,
+        assets::card_face(shown.number).name,
         face_node,
         21,
         "face",
@@ -444,7 +442,7 @@ pub(super) fn draw(
         ))
         .id();
     const EMBLEMS: [&str; 4] = ["emblem-0", "emblem-1", "emblem-2", "emblem-3"];
-    for (part, faction) in EMBLEMS.into_iter().zip(slot.facts(&view).order) {
+    for (part, faction) in EMBLEMS.into_iter().zip(facts.order) {
         let emblem = image(
             &mut commands,
             &art,
@@ -612,7 +610,7 @@ mod tests {
     #[test]
     fn the_tag_states_the_model_s_facts() {
         let view = crate::Game::opening().observe();
-        let shown = content(&view, Slot::Current, false);
+        let shown = content(&view, Slot::Current, false).unwrap();
         assert_eq!(shown.title, "17 · Alberto Bayo");
         assert_eq!(shown.mark, "CURRENT CARD");
         assert_eq!(
@@ -623,11 +621,11 @@ mod tests {
         assert_eq!(shown.status, view.cards.current.words.status);
         assert_eq!(shown.lasting, "None");
         assert_eq!(shown.rules, "R 2.3.4 · R 5.2");
-        let preview = content(&view, Slot::Preview, true);
+        let preview = content(&view, Slot::Preview, true).unwrap();
         assert_eq!(preview.title, "18 · Pact of Caracas");
         assert_eq!(preview.mark, "PREVIEW");
         assert!(preview.pinned);
-        assert_eq!(preview.status, view.cards.preview.words.status);
+        assert_eq!(preview.status, view.cards.preview.unwrap().words.status);
     }
 
     #[test]

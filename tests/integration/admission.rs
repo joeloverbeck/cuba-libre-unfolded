@@ -84,6 +84,25 @@ fn launch_refuses_any_missing_or_changed_admitted_file() {
     });
 }
 
+/// Every Event picture is required at launch, and one refusal names each that is missing or is
+/// another file, with its Event's title.
+#[test]
+fn launch_names_every_event_picture_that_is_missing_or_wrong() {
+    let cards = tempfile::tempdir().unwrap();
+    std::fs::write(cards.path().join("card-09.png"), b"not the face").unwrap();
+    let refused = refusal(Path::new("art/atlas"), cards.path());
+    assert!(refused.contains("Required private card"), "{refused}");
+    for card in 1..=48 {
+        let named = format!("card-{card:02}.png ({}", cuba_libre_unfolded::title(card));
+        let state = if card == 9 { "another file" } else { "missing" };
+        let line = refused.lines().find(|line| line.contains(&named));
+        assert!(line.unwrap().contains(state), "{refused}");
+    }
+    assert!(refused.contains("cuba-libre-card-back.png"), "{refused}");
+    // No Propaganda card is played yet, so none of their pictures is asked for.
+    assert!(!refused.contains("card-49.png"), "{refused}");
+}
+
 #[test]
 fn file_backed_glb_recheck_verifies_all_four_glbs_without_requiring_pngs() {
     assert_eq!(

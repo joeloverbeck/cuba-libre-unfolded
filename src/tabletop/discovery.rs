@@ -16,7 +16,7 @@ use crate::routes;
 use crate::waiting_requests::{self, Asking};
 use crate::{
     ActionChoice, ActiveOperation, Attack, Choice, EventProgress, Faction, Game, Observation,
-    Operation, Transfer, TransferChoice, targets,
+    Operation, Start, Transfer, TransferChoice, targets,
 };
 
 /// Where `choice` is presented in `view`, or `None` when no surface offers it. The step
@@ -852,8 +852,9 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
 }
 
 /// How the rules word a choice that this build does not play, in every place they do.
-const NOT_PLAYED: [&str; 5] = [
+const NOT_PLAYED: [&str; 6] = [
     "This build offers inspection only.",
+    "This build does not play",
     "not in this task, so it cannot be chosen here",
     "outside this continuation",
     "not executable in this build",
@@ -1012,9 +1013,9 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
     }
 }
 
-/// Reads every state of `explore::all_explored()`; and on cards 18 to 22, where that graph
-/// stops, the states along the named routes and up to two offered choices off them. Returns
-/// what each reader found.
+/// Reads every state of `explore::all_explored()`; on cards 18 to 22, where that graph stops,
+/// the states along the named routes and up to two offered choices off them; and every card
+/// of a shuffled deck while each faction Passes (#789). Returns what each reader found.
 fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> Vec<T> {
     let mut found: Vec<T> = explore::all_explored()
         .flat_map(|explored| {
@@ -1060,6 +1061,22 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
                 reached = next;
             }
         }
+    }
+    for seed in 0..2 {
+        let mut game = Start::standard(seed).game().unwrap();
+        while !game.ended() {
+            read(&mut later, &game);
+            let view = game.observe();
+            let choice = view.choices.iter().find(|choice| choice.supported).unwrap();
+            let choice = view
+                .choices
+                .iter()
+                .find(|choice| Faction::from_pass_action(choice.action()).is_some())
+                .unwrap_or(choice);
+            game.submit(choice.owner, view.revision, &choice.id)
+                .unwrap();
+        }
+        read(&mut later, &game);
     }
     found.push(later);
     found

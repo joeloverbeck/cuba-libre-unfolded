@@ -75,7 +75,7 @@ fn a_game_plays_on_from_its_recorded_start_and_reopens_where_it_stood() {
     assert_eq!(opened.eligible, [true, true, false, true]);
     assert_eq!(opened.owner, Faction::M26);
     assert_eq!(opened.played_cards, [44, 2, 50, 31]);
-    assert_eq!((opened.current_card, opened.preview_card), (17, 18));
+    assert_eq!((opened.current_card, opened.preview_card), (17, Some(18)));
     assert_eq!(opened.draw_count, 10);
     let available = |faction, kind| {
         opened
@@ -179,6 +179,9 @@ fn holder(faction: &str, kind: &str, state: &str, cash: u8) -> Value {
     json!({"faction": faction, "kind": kind, "state": state, "cash": cash})
 }
 
+/// What a start that this build cannot play to its end is refused with.
+const UNPLAYED: &str = "This build plays cards 18 to 22 only in that order, from card 17 to card 23, and no Propaganda card, and this start still has such a card to play.";
+
 /// Each start breaks a rule on the pieces, stacking, Cash, the tracks, the markers or the
 /// cards, or is one this build cannot play. The refusal comes before replay, says what is wrong and where, and leaves the save and its `.previous` alone.
 #[test]
@@ -192,7 +195,7 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
     let previous = fs::read(previous_path(&path)).unwrap();
 
     type Edit = fn(&mut Value);
-    let cases: [(&str, Edit); 30] = [
+    let cases: [(&str, Edit); 32] = [
         // R 1.4.1 and the chart: 15 Troops. Havana's 6, Camagüey City's 1 and 11 here.
         (
             "18 Government Troops are on the map, and the game has 15 (R 1.4.1).",
@@ -372,17 +375,17 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
             },
         ),
         // What this build cannot play yet, said as such.
-        (
-            "This build starts a game only on card 17 with cards 18 to 23 next in the draw deck, in that order, and this start does not.",
-            |start| start["draw_deck"][5] = 24.into(),
-        ),
-        (
-            "This build starts a game only on card 17 with cards 18 to 23 next in the draw deck, in that order, and this start does not.",
-            |start| {
-                start["current_card"] = 18.into();
-                start["draw_deck"] = json!([19, 20, 21, 22, 23]);
-            },
-        ),
+        // Nothing here tells which of the cards that lie face down it is.
+        (UNPLAYED, |start| start["draw_deck"][5] = 24.into()),
+        (UNPLAYED, |start| {
+            start["current_card"] = 18.into();
+            start["draw_deck"] = json!([19, 20, 21, 22, 23]);
+        }),
+        (UNPLAYED, |start| start["draw_deck"] = json!([3, 52])),
+        (UNPLAYED, |start| {
+            start["current_card"] = 52.into();
+            start["draw_deck"] = json!([3]);
+        }),
         // Every fault is named at once, so that one correction can mend them all.
         (
             "Havana holds 4 Casinos, and a City or Province holds at most 2 of each (R 1.4.2). \
@@ -541,7 +544,7 @@ fn the_cards_turn_in_the_recorded_order() {
     turning.play(CARDS_17_TO_22.decisions);
     let now = turning.now();
     assert_eq!(now.played_cards, [44, 2, 50, 31, 17, 18, 19, 20, 21]);
-    assert_eq!((now.current_card, now.preview_card), (22, 23));
+    assert_eq!((now.current_card, now.preview_card), (22, Some(23)));
     assert_eq!(now.draw_count, 3);
 }
 

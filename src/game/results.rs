@@ -205,15 +205,19 @@ impl Game {
     /// faction's: Eligible after a Pass or an Event that keeps its executor Eligible,
     /// Ineligible after an Operation or another Event.
     fn eligibility_items(&self, after: &Game, preview: &Preview) -> Vec<ResultItem> {
+        // After the last card nothing is left to be Eligible for.
+        let Some(card) = self.next_card() else {
+            return vec![];
+        };
         if let Some(results) = preview.next_card {
-            return results.iter().map(|r| r.item(self.draw_deck[0])).collect();
+            return results.iter().map(|r| r.item(card)).collect();
         }
         self.completed_action(after)
             .map(|done| {
                 vec![next_card_item(
                     done.faction,
                     after.eligible_next_card(done.faction),
-                    self.current_card + 1,
+                    card,
                 )]
             })
             .unwrap_or_default()
@@ -269,7 +273,7 @@ impl Game {
                 .map(|(i, (eligible, why, names))| {
                     let status = if *eligible { "Eligible" } else { "Ineligible" };
                     let card = if i == 0 {
-                        format!(" for card {}", self.draw_deck[0])
+                        self.for_next_card()
                     } else {
                         String::new()
                     };
@@ -284,9 +288,9 @@ impl Game {
         } else if let Some(next) = &preview.next {
             let executor = opened.executing().unwrap_or(self.owner());
             then.push(format!(
-                "makes {} Ineligible for card {} (R 2.3.7) and leaves {} as {} (Pass or Operation with or without a Special Activity; R 2.3.4)",
+                "makes {} Ineligible{} (R 2.3.7) and leaves {} as {} (Pass or Operation with or without a Special Activity; R 2.3.4)",
                 executor.name(),
-                self.draw_deck[0],
+                self.for_next_card(),
                 next.faction.name(),
                 next.role
             ));

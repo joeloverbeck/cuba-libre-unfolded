@@ -33,7 +33,7 @@ fn current(game: &Game) -> CardFacts {
     game.observe().cards.current
 }
 fn preview(game: &Game) -> CardFacts {
-    game.observe().cards.preview
+    game.observe().cards.preview.expect("a card in preview")
 }
 
 /// 26July's Terror with Kidnap, funded as #130 funds it (seed 2), up to the moment

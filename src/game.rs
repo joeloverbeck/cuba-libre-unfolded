@@ -58,6 +58,7 @@ pub use reprisal::{Relocation, ReprisalOutcome, ReprisalPhaseView, ReprisalView}
 pub(crate) mod government_activity;
 #[cfg(feature = "tabletop")]
 pub(crate) mod special_activities;
+mod turning;
 pub use government_activity::{FinishedOperationView, OperationProgress};
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
@@ -94,14 +95,12 @@ pub(crate) mod actions {
     pub(crate) const CASH_TRANSFER: &str = "cash-transfer";
 }
 pub use assault::AssaultResolution;
-use cards::{
-    CARD_20_ORDER, CARD_21_ORDER, FANGIO_SHADED, FANGIO_UNSHADED, THE_TWELVE_SHADED,
-    THE_TWELVE_UNSHADED,
-};
 pub use cards::{
-    CardFacts, CardWords, DECK_CARDS, EventKind, EventStatement, EventStatus, EventText,
-    LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
+    CardFacts, CardWords, DECK_CARDS, EVENT_CARDS, EventKind, EventStatement, EventStatus,
+    EventText, LastingBox, LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
+    printed_order,
 };
+use cards::{FANGIO_SHADED, FANGIO_UNSHADED, THE_TWELVE_SHADED, THE_TWELVE_UNSHADED, is_scripted};
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::DECLINE_LAUNDER as CONSTRUCT_DECLINE_LAUNDER;
 pub(crate) use construct::construct_name;
@@ -117,7 +116,6 @@ pub use garrison::{
     GarrisonActivation, GarrisonAssaultOutcome, GarrisonMove, GarrisonPhaseView, GarrisonPlanning,
     GarrisonView,
 };
-use manifesto::CARD_19_ORDER;
 pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
@@ -923,12 +921,7 @@ pub(crate) const ADVANCE_CARD: &str = "advance-card";
 /// The random state of `Game::opening`.
 const OPENING_SEED: u64 = 17;
 /// Card 17's order: 26July, Directorio, Government, Syndicate (rules baseline).
-pub const CARD_17_ORDER: [Faction; 4] = [
-    Faction::M26,
-    Faction::Directorio,
-    Faction::Government,
-    Faction::Syndicate,
-];
+pub const CARD_17_ORDER: [Faction; 4] = printed_order(17);
 /// How far card 17's Event has come. The shaded text carries the applied effect so its result
 /// and printed eligibility restriction survive restart. The unshaded text's free Rally is an
 /// Operation, so its steps are in the match's [`Operations`] ([`Game::event_progress`]).
@@ -979,6 +972,10 @@ pub struct Game {
     pub(crate) available: Vec<Group>,
     pub(crate) m26_action_ended: bool,
     pub(crate) random: u64,
+    /// The faction that the last card's Event keeps Ineligible on this one: 26July, after
+    /// *Alberto Bayo*'s shaded text (R 5.2).
+    #[serde(deserialize_with = "Option::deserialize")]
+    held_ineligible: Option<Faction>,
     /// The cards played before the current one, in play order.
     played: Vec<u8>,
     /// The draw deck from its top.
@@ -1070,6 +1067,42 @@ pub struct Kidnap {
     /// The match revision this roll created (#74). The die presentation chooses its
     /// tumble from it, independently of the die.
     pub revision: u64,
+}
+
+/// A Kidnap as the seats and the table receive it: without the random state before its roll,
+/// from which a reader could work back to the shuffle and the order of the draw deck.
+fn kidnap_without_random_state<S: serde::Serializer>(
+    kidnap: &Option<Kidnap>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Shown {
+        die: u8,
+        proceeds: u8,
+        government_before: u8,
+        m26_before: u8,
+        revision: u64,
+    }
+    kidnap
+        .as_ref()
+        .map(|kidnap| {
+            let Kidnap {
+                die,
+                proceeds,
+                government_before,
+                m26_before,
+                random_before: _,
+                revision,
+            } = *kidnap;
+            Shown {
+                die,
+                proceeds,
+                government_before,
+                m26_before,
+                revision,
+            }
+        })
+        .serialize(serializer)
 }
 impl Kidnap {
     /// Government's Resources after it paid the proceeds.
@@ -1440,7 +1473,8 @@ pub struct Observation {
     pub available_piece_count: u16,
     pub standings: Vec<Standing>,
     pub current_card: u8,
-    pub preview_card: u8,
+    /// The draw deck's top card, or `None` once the last card is current.
+    pub preview_card: Option<u8>,
     pub played_cards: Vec<u8>,
     pub draw_count: usize,
     /// The current and the preview card: their printed facts and where each Event
@@ -1500,6 +1534,10 @@ pub struct Observation {
     /// plays on from Pact of Caracas's opening rather than stopping at it (#545).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pact_plays_on: bool,
+    /// The last card has settled and the draw deck is empty, so the game has ended. This
+    /// build names no winner.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ended: bool,
     /// The Special Activity the executing faction has committed in its Operation (R 4.1), from
     /// the commit until `eligibility.card_actions` records that Operation and names it there.
     pub special_activity: Option<String>,
@@ -1509,6 +1547,7 @@ pub struct Observation {
     /// transfer modal is open, the pending request's while it awaits its giver, and
     /// none otherwise.
     pub transfer_terms: Vec<TransferTerms>,
+    #[serde(serialize_with = "kidnap_without_random_state")]
     pub kidnap: Option<Kidnap>,
     /// Kidnap is opened: its stakes are shown and it awaits the roll or a cancel.
     pub kidnap_open: bool,
@@ -1641,6 +1680,7 @@ impl Observation {
         self.active_operation == Some(ActiveOperation::GovernmentAssault)
     }
 
+    #[cfg(feature = "tabletop")]
     pub(crate) fn card_17_complete(&self) -> bool {
         self.current_card == 17 && self.eligibility.next_card.is_some()
     }
@@ -1661,15 +1701,18 @@ impl Observation {
             || self.bribe.as_ref().is_some_and(|bribe| bribe.mode)
     }
 
+    #[cfg(any(test, feature = "tabletop"))]
     pub(crate) fn card_18_complete(&self) -> bool {
         self.current_card == 18 && self.eligibility.next_card.is_some()
     }
 
+    #[cfg(feature = "tabletop")]
     pub(crate) fn card_19_complete(&self) -> bool {
         self.current_card == 19 && self.eligibility.next_card.is_some()
     }
 
     /// Card 20 ends at Syndicate's Construct, offering the advance to Fangio.
+    #[cfg(any(test, feature = "tabletop"))]
     pub(crate) fn card_20_complete(&self) -> bool {
         self.current_card == 20 && self.eligibility.next_card.is_some()
     }
@@ -1685,15 +1728,26 @@ impl Observation {
         self.current_card == 22 && self.eligibility.next_card.is_some()
     }
 
-    /// Whether card 17, 18, 19, 20, 21 or 22 has ended: its Eligibility is adjusted and the next
-    /// card is in preview.
+    /// Whether the current card has ended: its Eligibility is adjusted.
     pub(crate) fn card_complete(&self) -> bool {
-        self.card_17_complete()
-            || self.card_18_complete()
-            || self.card_19_complete()
-            || self.card_20_complete()
-            || self.card_21_complete()
-            || self.card_22_complete()
+        self.eligibility.next_card.is_some()
+    }
+
+    /// What a notice says once the card has settled: "Eligibility for card 18 recorded."
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn settled_words(&self) -> String {
+        match self.preview_card {
+            Some(next) => format!("Eligibility for card {next} recorded."),
+            None => turning::LAST_CARD.to_owned(),
+        }
+    }
+
+    /// Whether the current card's play is the one that any card opens with: card 17's, and
+    /// that of every card turned from a shuffled deck. Cards 18 to 22 each have their own
+    /// (`cards::is_scripted`).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn common_play(&self) -> bool {
+        !is_scripted(self.current_card)
     }
 
     /// Whether Syndicate's action ended the card: card 18, 20 or 22.
@@ -1886,7 +1940,7 @@ impl Choice {
         match self.action() {
             "event:unshaded" => Some(Some(EventText::Unshaded)),
             "event:shaded" => Some(Some(EventText::Shaded)),
-            "government:event" | "syndicate:event" | MANIFESTO_EVENT => Some(None),
+            "government:event" | "syndicate:event" | MANIFESTO_EVENT | turning::EVENT => Some(None),
             _ => None,
         }
     }
@@ -2248,7 +2302,7 @@ impl Game {
             );
         }
         let current_card = self.current_card();
-        let after_card_18 = current_card >= 19;
+        let after_card_18 = is_scripted(current_card) && current_card != 18;
         let show_m26_action = !after_card_18 || current_card == 22;
         let eligibility = self.eligibility();
         let manifesto = self.manifesto.as_ref().filter(|_| current_card == 19);
@@ -2265,7 +2319,7 @@ impl Game {
                 .iter()
                 .filter(|card| is_propaganda(**card))
                 .count() as u8,
-            self.draw_deck[0],
+            self.next_card(),
         );
         // No Capability or Momentum is in effect in this build.
         let capabilities: Vec<String> = vec![];
@@ -2324,7 +2378,7 @@ impl Game {
                 )),
                 Some(_)
                     if !self.event_pending()
-                        && !self.card_17_settled()
+                        && !self.card_settled()
                         && !self.non_m26_passed_last() =>
                 {
                     let executor = self
@@ -2353,6 +2407,7 @@ impl Game {
                 eligibility.first.name()
             )
         });
+        let turned_card_status = self.turned_card_status();
         Observation {
             revision: self.revision,
             owner: self.owner(),
@@ -2397,10 +2452,10 @@ impl Game {
             available_piece_count: self.available.iter().map(|p| p.count as u16).sum(),
             standings,
             current_card,
-            preview_card: self.draw_deck[0],
+            preview_card: self.next_card(),
             played_cards: self.played.clone(),
             draw_count: self.draw_deck.len(),
-            cards: self.shown_cards(current_card, self.draw_deck[0], &capabilities, &momentum),
+            cards: self.shown_cards(current_card, self.next_card(), &capabilities, &momentum),
             piles,
             played_pile,
             deck,
@@ -2419,6 +2474,7 @@ impl Game {
             next: self.next(),
             operation: match self.action {
                 _ if let Some(status) = cash_ask_status.as_deref() => status,
+                _ if let Some(status) = turned_card_status.as_deref() => status,
                 _ if self.operations.directorio_terror().is_some() => "Directorio executes Terror",
                 _ if let Some(status) = pact_stop_status.as_deref() => status,
                 _ if current_card == 22 && self.sequence.passed(Faction::M26) => {
@@ -2529,7 +2585,7 @@ impl Game {
                     }
                     None => "Directorio executes Attack",
                 },
-                _ if self.card_17_settled()
+                _ if self.card_settled()
                     && self
                         .sequence
                         .last()
@@ -2539,7 +2595,7 @@ impl Game {
                 }
                 _ if let Some(status) = card_17_event_status.as_deref() => status,
                 _ if self.operations.event_rally().is_some() => "executing free Rally",
-                _ if self.card_17_settled() => "Card 17 ended: Eligibility adjusted",
+                _ if self.card_settled() => "Card 17 ended: Eligibility adjusted",
                 _ if self.non_m26_passed_last() => "Passed: stays Eligible",
                 _ if self
                     .sequence
@@ -2649,6 +2705,7 @@ impl Game {
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             construct_launder_pending: self.construct_launder_pending(),
             pact_plays_on: self.pact_plays_on(),
+            ended: self.ended(),
             special_activity: self
                 .executing_operation()
                 .and_then(OperationInProgress::special_activity)
@@ -2689,7 +2746,7 @@ impl Game {
             recorded_resources: self.recorded_resources(),
             recorded_standings: self.recorded_standings(),
             resolved: m26_terror.map_or_else(Vec::new, |terror| terror.resolved.clone()),
-            kidnap_stakes: (!after_card_18
+            kidnap_stakes: (matches!(current_card, 17 | 18)
                 && self.event.is_none()
                 && !self.kidnapped()
                 && !self.m26_action_ended)
@@ -2886,7 +2943,7 @@ impl Game {
     fn operation_only_handoff(&self) -> Option<Next> {
         if self.executing().is_some()
             || (self.current_card == 18 && self.syndicate_responded())
-            || (self.current_card == 17 && (self.event.is_some() || self.card_17_settled()))
+            || (self.current_card == 17 && (self.event.is_some() || self.card_settled()))
             || (self.current_card == 22
                 && (self.operations.current().is_some() || self.card_22_complete()))
         {
@@ -2974,7 +3031,7 @@ impl Game {
                 options: Self::first_eligible_options(),
             });
         }
-        if self.card_17_settled() || self.sequence.actions().is_empty() {
+        if self.card_settled() || self.sequence.actions().is_empty() {
             return None;
         }
         let e = self.eligibility();
@@ -3640,9 +3697,12 @@ impl Game {
                 next.role
             ));
         } else {
-            notes.push(
-                "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card 18 stays in preview.".into(),
-            );
+            notes.push(match self.next_card() {
+                Some(next) => format!(
+                    "The Event costs 0 Resources. After eligibility is adjusted (R 2.3.7), card {next} stays in preview."
+                ),
+                None => format!("The Event costs 0 Resources. {}", turning::LAST_CARD),
+            });
         }
         notes
     }
@@ -3856,7 +3916,7 @@ impl Game {
     }
     /// The order the current card prints (R 2.3.2).
     fn printed_order(&self) -> [Faction; 4] {
-        cards::printed_order(self.current_card)
+        printed_order(self.current_card)
     }
 
     /// How the current card's Event changes the R 2.3.7 adjustment: card 19's Manifesto
@@ -4050,13 +4110,20 @@ impl Game {
         self.pass_successor(Faction::Syndicate)
     }
 
-    /// Whether card 17 has settled. Later cards keep card 17 settled.
-    pub(crate) fn card_17_settled(&self) -> bool {
-        self.current_card > 17 || self.sequence.settled(CARD_17_ORDER)
+    /// Whether nothing is left to decide in the play that any card opens with: the current
+    /// card has settled, or is one of cards 18 to 22, whose own play decides that.
+    pub(crate) fn card_settled(&self) -> bool {
+        is_scripted(self.current_card) || self.sequence.settled(self.printed_order())
+    }
+
+    /// [`Observation::common_play`] of the game as it stands.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn common_play(&self) -> bool {
+        !is_scripted(self.current_card)
     }
 
     pub(crate) fn card_17_complete(&self) -> bool {
-        self.current_card == 17 && self.card_17_settled()
+        self.current_card == 17 && self.card_settled()
     }
 
     /// Whether `faction`'s Rally is in card 17's action record ([`rally_recorded`]).
@@ -4069,8 +4136,12 @@ impl Game {
     /// Government 1st Eligible and Syndicate 2nd Eligible. Every other settled card 17
     /// advances to card 18's opening decision, where this build stops (#545). Card 17's
     /// action, Kidnap and Event stay recorded through card 18, so this reads the same
-    /// before and after the advance.
+    /// before and after the advance. Where another card than 18 follows card 17, or none,
+    /// nothing stops the build there and this holds.
     pub(crate) fn pact_plays_on(&self) -> bool {
+        if self.current_card == 17 && self.next_card() != Some(18) {
+            return true;
+        }
         let pact_opening = match self.current_card {
             17 => self
                 .card_adjustment()
@@ -4096,13 +4167,21 @@ impl Game {
         let next_card = self.card_adjustment();
         let event = self.event_eligibility();
         let box_of = |faction| self.sequence.sequence_box(faction);
-        // Card 17's shaded text keeps 26July Ineligible through card 18 (R 5.2).
-        let event_restriction = (self.card_17_shaded()
-            && (card == 17 || (card == 18 && next_card.is_none())))
-        .then_some(EligibilityRestriction {
-            faction: Faction::M26,
-            through_card: 18,
-        });
+        // Card 17's shaded text keeps 26July Ineligible through the next card (R 5.2), if
+        // there is one, and that card shows it until it settles.
+        let event_restriction = if card == 17 && self.card_17_shaded() {
+            self.next_card().map(|next| EligibilityRestriction {
+                faction: Faction::M26,
+                through_card: next,
+            })
+        } else {
+            self.held_ineligible
+                .filter(|_| next_card.is_none())
+                .map(|faction| EligibilityRestriction {
+                    faction,
+                    through_card: card,
+                })
+        };
         Eligibility {
             order,
             eligible: next_card.map_or(self.sequence.opening(), |results| {
@@ -4494,7 +4573,7 @@ impl Game {
                     "26July gains 1 Resource up to the cap of 49 and stays Eligible (R 1.8, 2.3.3). {}",
                     match self.eligibility().second {
                         Some(next) => format!("{} becomes 1st Eligible.", next.name()),
-                        None => "No Eligible faction follows, so card 17 ends.".to_owned(),
+                        None => format!("No Eligible faction follows, so card {} ends.", self.current_card),
                     }
                 ),
             ),
@@ -4659,7 +4738,11 @@ impl Game {
         choices
     }
 
-    fn card_17_pass_choice(&self, faction: Faction, role: &str, next: Option<Faction>) -> Choice {
+    /// `faction`'s Pass, which hands `role` to the next Eligible faction or ends the card
+    /// (R 1.8, 2.3.3, 2.3.7).
+    fn pass_choice(&self, faction: Faction, role: &str) -> Choice {
+        let next = self.pass_successor(faction);
+        let card = self.current_card;
         let balance = self.resources[faction.index()];
         let after_pass = Self::pass_balance(faction, balance);
         let gain = if faction == Faction::Government {
@@ -4670,12 +4753,19 @@ impl Game {
         let id = faction.pass_action();
         let then = match next {
             Some(successor) => format!("{} becomes {role}.", successor.name()),
-            None if self.event.is_some() => {
-                "Card 17 ends and Eligibility is adjusted for Pact of Caracas.".into()
-            }
             None => {
-                "Card 17 ends without an Event and Eligibility is adjusted for Pact of Caracas."
-                    .into()
+                let without = if self.event.is_some() {
+                    ""
+                } else {
+                    " without an Event"
+                };
+                match self.next_card() {
+                    Some(next) => format!(
+                        "Card {card} ends{without} and Eligibility is adjusted for {}.",
+                        titles::title(next)
+                    ),
+                    None => format!("Card {card} ends{without}. {}", turning::LAST_CARD),
+                }
             }
         };
         self.offer(
@@ -4790,13 +4880,7 @@ impl Game {
         if faction == Faction::M26 {
             return self.opening_choices();
         }
-        let next = match faction {
-            Faction::Directorio => Some(Faction::Government),
-            Faction::Government => Some(Faction::Syndicate),
-            Faction::Syndicate => None,
-            Faction::M26 => unreachable!(),
-        };
-        let mut choices = vec![self.card_17_pass_choice(faction, "1st Eligible", next)];
+        let mut choices = vec![self.pass_choice(faction, "1st Eligible")];
         choices.extend(self.card_17_event_choices(faction, "1st Eligible"));
         choices.extend(self.card_17_operations_and_activities(faction));
         choices
@@ -4958,9 +5042,8 @@ impl Game {
     }
 
     fn card_17_second_choices(&self, faction: Faction, first_kind: CardActionKind) -> Vec<Choice> {
-        let next = self.pass_successor(faction);
         if matches!(first_kind, CardActionKind::Event(_)) {
-            let mut choices = vec![self.card_17_pass_choice(faction, "2nd Eligible", next)];
+            let mut choices = vec![self.pass_choice(faction, "2nd Eligible")];
             choices.extend(self.card_17_operations_and_activities(faction));
             return choices;
         }
@@ -4968,7 +5051,7 @@ impl Game {
         if faction == Faction::Directorio {
             return self.directorio_choices(allow_event);
         }
-        let mut choices = vec![self.card_17_pass_choice(faction, "2nd Eligible", next)];
+        let mut choices = vec![self.pass_choice(faction, "2nd Eligible")];
         if allow_event {
             choices.extend(self.card_17_event_choices(faction, "2nd Eligible"));
         }
@@ -5026,11 +5109,7 @@ impl Game {
     /// the Event when that Operation had a Special Activity, and its Limited Rally, March,
     /// Attack and Terror.
     pub(super) fn directorio_choices(&self, allow_event: bool) -> Vec<Choice> {
-        let mut choices = vec![self.card_17_pass_choice(
-            Faction::Directorio,
-            "2nd Eligible",
-            self.pass_successor(Faction::Directorio),
-        )];
+        let mut choices = vec![self.pass_choice(Faction::Directorio, "2nd Eligible")];
         if allow_event {
             choices.extend(self.directorio_event_choices());
         }
@@ -5065,7 +5144,6 @@ impl Game {
             .collect()
     }
     fn the_twelve_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
         let underground = |space: &Space| {
             space.pieces.iter().any(|piece| {
                 piece.faction == Faction::M26
@@ -5104,6 +5182,21 @@ impl Game {
                     && count(Faction::M26, Kind::Guerrilla)
                         > count(Faction::Government, Kind::Police)
             });
+        let status = |action| match action {
+            M26FirstAction::MarchInfiltrate if !has_underground => {
+                "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. "
+            }
+            M26FirstAction::AttackAmbush if !ambush_space => {
+                "Unavailable here. No Attack space has an Underground 26July Guerrilla. "
+            }
+            M26FirstAction::Terror if !has_underground => {
+                "Unavailable here. No Terror space has an Underground 26July Guerrilla. "
+            }
+            M26FirstAction::TerrorKidnap if !kidnap_space => {
+                "Unavailable here. No Terror space meets all Kidnap conditions. "
+            }
+            _ => "",
+        };
         let mut choices = vec![
             self.offer(
                 "pass",
@@ -5111,7 +5204,7 @@ impl Game {
                 false,
                 Self::pass_rule(false),
                 Said::colon("26July gains 1 Resource, up to the limit, and stays Eligible.")
-                    .then(INSPECT),
+                    .then(INSPECTION_ONLY.1),
             )
             .refused_as(Refusal::NotBuilt),
             self.offer(
@@ -5119,91 +5212,81 @@ impl Game {
                 "Event · unshaded",
                 false,
                 "R 2.3.4, 5.2",
-                format!("{THE_TWELVE_UNSHADED} {INSPECT}"),
+                format!("{THE_TWELVE_UNSHADED} {}", INSPECTION_ONLY.1),
             )
             .refused_as(Refusal::NotBuilt),
             self.the_twelve_selection(THE_TWELVE_SHADED),
         ];
-        choices.extend(self.m26_first_operations_and_activities(|action, label| {
-            let (rule, what, status) = match action {
+        choices.extend(self.m26_inspections(status));
+        choices
+    }
+
+    /// 26July's eight rows for a card on which this build plays none of them. `status` says
+    /// what stops one here besides the build, with a space after it, or nothing.
+    fn m26_inspections(&self, status: impl Fn(M26FirstAction) -> &'static str) -> [Choice; 8] {
+        self.m26_first_operations_and_activities(|action, label| {
+            let (rule, what) = match action {
                 M26FirstAction::Rally => (
                     "R 3.3.1",
                     "pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.",
-                    "",
                 ),
                 M26FirstAction::RallyInfiltrate => (
                     "R 4.1, 4.3.1",
                     "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.",
-                    "",
                 ),
                 M26FirstAction::March => (
                     "R 3.3.2",
                     "move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.",
-                    "",
                 ),
                 M26FirstAction::MarchInfiltrate => (
                     "R 4.1, 4.3.1",
                     "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.",
-                    if has_underground {
-                        ""
-                    } else {
-                        "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. "
-                    },
                 ),
                 M26FirstAction::Attack => (
                     "R 3.3.3",
                     "pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.",
-                    "",
                 ),
                 M26FirstAction::AttackAmbush => (
                     "R 4.1, 4.3.2",
                     "Ambush needs an Underground 26July Guerrilla in an Attack space before the Attack there resolves.",
-                    if ambush_space {
-                        ""
-                    } else {
-                        "Unavailable here. No Attack space has an Underground 26July Guerrilla. "
-                    },
                 ),
                 M26FirstAction::Terror => (
                     "R 3.3.4",
                     "select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.",
-                    if has_underground {
-                        ""
-                    } else {
-                        "Unavailable here. No Terror space has an Underground 26July Guerrilla. "
-                    },
                 ),
                 M26FirstAction::TerrorKidnap => (
                     "R 4.1, 4.3.3",
                     "select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
-                    if kidnap_space {
-                        ""
-                    } else {
-                        "Unavailable here. No Terror space meets all Kidnap conditions. "
-                    },
                 ),
             };
             M26FirstRow {
                 label: label.to_owned(),
                 refusal: Some(Refusal::NotBuilt),
                 rule,
-                said: Said::colon(what).then(format!("{status}{INSPECT}")),
+                said: Said::colon(what).then(format!("{}{}", status(action), INSPECTION_ONLY.1)),
                 remedies: vec![],
             }
-        }));
-        choices
+        })
     }
 
+    /// Turning the next card, which a settled card with one after it offers. Cards 18 to 22
+    /// always have one.
     fn advance_choice(&self) -> Choice {
-        let title = titles::title(self.draw_deck[0]);
+        let title = titles::title(self.next_card().expect("a card follows"));
         self.offer(
             ADVANCE_CARD,
             format!("Advance to {title}"),
             true,
             "R 2.3.8",
-            Said::words(format!(
-                "Make {title} current and reveal the draw deck's top card as the new preview."
-            ))
+            Said::words(if self.draw_deck.len() > 1 {
+                format!(
+                    "Make {title} current and reveal the draw deck's top card as the new preview."
+                )
+            } else {
+                format!(
+                    "Make {title} current. It is the last card, so the draw deck is then empty."
+                )
+            })
             .cites(),
         )
     }
@@ -5392,8 +5475,12 @@ impl Game {
             }
             return self.government_choices();
         }
-        if self.card_17_settled() {
-            return vec![self.advance_choice()];
+        if self.card_settled() {
+            let turns = self.next_card().is_some();
+            return turns.then(|| self.advance_choice()).into_iter().collect();
+        }
+        if self.current_card != 17 {
+            return self.turned_card_choices();
         }
         if self.executing().is_none() {
             let e = self.eligibility();
@@ -5412,7 +5499,12 @@ impl Game {
                 "Resolve shaded Event",
                 true,
                 "R 5.1, 5.2",
-                "Activate the remaining Underground 26July Guerrillas and record 26July's restriction through card 18 (R 5.1).",
+                match self.next_card() {
+                    Some(next) => format!(
+                        "Activate the remaining Underground 26July Guerrillas and record 26July's restriction through card {next} (R 5.1)."
+                    ),
+                    None => "Activate the remaining Underground 26July Guerrillas (R 5.1).".into(),
+                },
             )],
             Some(EventStep::ChooseRallyBeneficiary) => self.rally_beneficiary_choices(),
             Some(EventStep::Shaded { .. } | EventStep::Rally) | None => vec![],
@@ -5985,8 +6077,9 @@ impl Game {
             format!("{} becomes 2nd Eligible.", faction.name())
         } else {
             format!(
-                "Finish card {} and adjust Eligibility for card {}.",
-                self.current_card, self.draw_deck[0]
+                "Finish card {} and adjust Eligibility{}.",
+                self.current_card,
+                self.for_next_card()
             )
         };
         self.offer(
@@ -6862,7 +6955,10 @@ impl Game {
             true,
             self.executing().map_or("R 1.4.1", Self::removal_rule),
             if rally_exhausted && event_settles {
-                "No legal Rally choices remain. The removed pieces stay in Available and card 18's eligibility is recorded (R 2.3.7, 5.1.3).".to_owned()
+                let recorded = self
+                    .next_card()
+                    .map_or(String::new(), |next| format!(" and card {next}'s eligibility is recorded"));
+                format!("No legal Rally choices remain. The removed pieces stay in Available{recorded} (R 2.3.7, 5.1.3).")
             } else if rally_exhausted {
                 "No legal Rally choices remain. The removed pieces stay in Available and the unshaded Event ends (R 2.3.4, 5.1.3).".to_owned()
             } else if self.also_executing().is_some()
@@ -7017,45 +7113,7 @@ impl Game {
             return Ok(());
         }
         match action {
-            ADVANCE_CARD => {
-                let next = self.current_card + 1;
-                if !self.draw_deck.starts_with(&[next, next + 1]) {
-                    return Err(format!(
-                        "The prepared deck must begin with cards {next} and {}.",
-                        next + 1
-                    ));
-                }
-                let adjustment = self.card_adjustment().ok_or(match next {
-                    18 => "Complete card 17 before advancing to Pact of Caracas.",
-                    19 => "Complete card 18 before advancing to card 19.",
-                    20 => "Complete card 19 before advancing to card 20.",
-                    21 => "Complete card 20 before advancing to Fangio.",
-                    _ => "Complete Fangio before advancing to Raúl.",
-                })?;
-                // The adjustment becomes the opening Eligibility of the card now turned
-                // up, and its action record starts empty (R 2.3.7).
-                self.sequence.advance(adjustment);
-                // The card's Operations end with it: none may open, own or describe a decision
-                // on the next (#545).
-                self.operations.turn_card(next);
-                if next == 18 {
-                    // Card 17's action and Event stay recorded: card 18 reads the Event's
-                    // restriction and whether this build plays on (`pact_plays_on`).
-                    self.transfer = None;
-                    self.removal = None;
-                }
-                if next == 22 {
-                    self.fangio = None;
-                    self.fangio_shaded = None;
-                    self.the_twelve = None;
-                    self.action = ActionChoice::Open;
-                    self.m26_action_ended = false;
-                    self.effect = false;
-                }
-                self.draw_deck.remove(0);
-                self.played.push(self.current_card);
-                self.current_card = next;
-            }
+            ADVANCE_CARD => self.turn_card()?,
             // Card 17's shaded Event shares this action; card 20's opens The Twelve;
             // card 21's opens shaded Fangio.
             "event:shaded" if self.current_card == 21 => {

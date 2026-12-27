@@ -11,9 +11,6 @@ use super::{
     *,
 };
 
-/// The prepared position's Resources, indexed like `Faction::ALL`.
-const PREPARED_RESOURCES: [u8; 4] = [6, 0, 5, 15];
-
 /// A game's starting position, deck included: what a save records and replays from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,149 +34,51 @@ pub struct Start {
 }
 
 impl Start {
+    /// The printed standard set-up (Standard Deployment, p. 20) with the deck of this build
+    /// shuffled from `seed`. The first card dealt opens the game, and the shuffle leaves the
+    /// random state the game starts with.
+    ///
+    /// The deck holds the 43 Events whose play turns onto any other. Cards 18 to 22 still run
+    /// on older code and stay out until their own tickets (#792, #793), and the four
+    /// Propaganda cards until their rounds are played.
+    pub fn standard(seed: u64) -> Self {
+        let mut random = SeededRandom::new(seed);
+        let mut deck: Vec<u8> = (1..=EVENT_CARDS).filter(|&card| turns(card)).collect();
+        random.shuffle(&mut deck);
+        let current_card = deck.remove(0);
+        Self {
+            random: random.state(),
+            played: vec![],
+            current_card,
+            draw_deck: deck,
+            eligible: [true; 4],
+            resources: [15, 10, 5, 15],
+            alliance: UsAlliance::Firm,
+            aid: 15,
+            spaces: standard_map(),
+        }
+    }
+
     /// The start that this build's app opens a new match with: the accepted prepared
-    /// position on card 17, with the random state `random`.
+    /// position on card 17, with the random state `random`. The 26July forces have moved
+    /// since the standard set-up, and Santiago has lost a Police.
     pub fn prepared(random: u64) -> Self {
         use Faction::*;
         use Kind::*;
-        use Terrain::*;
-        let rows = [
-            (
-                "havana",
-                "Havana",
-                City,
-                6,
-                0,
-                2,
-                vec![
-                    group(Government, Troops, 6),
-                    group(Government, Police, 4),
-                    group(Directorio, Guerrilla, 2),
-                    group(Syndicate, Casino, 1),
-                ],
-            ),
-            (
-                "camaguey-city",
-                "Camagüey City",
-                City,
-                1,
-                0,
-                1,
-                vec![group(Government, Troops, 1), group(Government, Police, 2)],
-            ),
-            (
-                "santiago",
-                "Santiago de Cuba",
-                City,
-                1,
-                0,
-                0,
-                vec![
+        let mut spaces = standard_map();
+        for space in &mut spaces {
+            space.pieces = match space.id.as_str() {
+                "santiago" => vec![
                     group(Government, Troops, 2),
                     group(Government, Police, 1),
                     group(M26, Guerrilla, 2),
                 ],
-            ),
-            (
-                "pinar-del-rio",
-                "Pinar del Río",
-                Forest,
-                1,
-                0,
-                2,
-                vec![group(Syndicate, Casino, 1)],
-            ),
-            (
-                "la-habana",
-                "La Habana",
-                Grassland,
-                1,
-                0,
-                1,
-                vec![group(Syndicate, Casino, 1)],
-            ),
-            ("matanzas", "Matanzas", Grassland, 1, 0, -1, vec![]),
-            (
-                "las-villas",
-                "Las Villas",
-                Mountain,
-                2,
-                0,
-                0,
-                vec![group(Government, Troops, 3)],
-            ),
-            (
-                "camaguey-province",
-                "Camagüey Province",
-                Forest,
-                1,
-                0,
-                -1,
-                vec![group(Directorio, Guerrilla, 1)],
-            ),
-            (
-                "oriente",
-                "Oriente",
-                Forest,
-                2,
-                0,
-                -1,
-                vec![group(M26, Guerrilla, 1)],
-            ),
-            (
-                "sierra-maestra",
-                "Sierra Maestra",
-                Mountain,
-                1,
-                0,
-                -2,
-                vec![group(M26, Base, 1)],
-            ),
-            (
-                "ec-pinar-la-habana",
-                "Pinar del Río–La Habana EC",
-                EconomicCenter,
-                0,
-                3,
-                0,
-                vec![],
-            ),
-            (
-                "ec-las-villas-camaguey",
-                "Las Villas–Camagüey EC",
-                EconomicCenter,
-                0,
-                3,
-                0,
-                vec![],
-            ),
-            (
-                "ec-oriente-sierra",
-                "Oriente–Sierra Maestra EC",
-                EconomicCenter,
-                0,
-                2,
-                0,
-                vec![],
-            ),
-        ];
-        let spaces: Vec<Space> = rows
-            .into_iter()
-            .map(
-                |(id, name, terrain, population, economy, support, pieces)| Space {
-                    id: id.into(),
-                    name: name.into(),
-                    terrain,
-                    population,
-                    economy,
-                    support,
-                    pieces,
-                    terror: 0,
-                    sabotage: false,
-                    cash: vec![],
-                },
-            )
-            .collect();
+                "la-habana" => vec![group(Syndicate, Casino, 1)],
+                "oriente" => vec![group(M26, Guerrilla, 1)],
+                "sierra-maestra" => vec![group(M26, Base, 1)],
+                _ => continue,
+            };
+        }
         let mut draw_deck: Vec<u8> = (18..=24).collect();
         draw_deck.push(50);
         draw_deck.extend(25..=36);
@@ -195,7 +94,7 @@ impl Start {
             current_card: 17,
             draw_deck,
             eligible: [true; 4],
-            resources: PREPARED_RESOURCES,
+            resources: [6, 0, 5, 15],
             alliance: UsAlliance::Firm,
             aid: 15,
             spaces,
@@ -223,6 +122,7 @@ impl Start {
             spaces: self.spaces.clone(),
             m26_action_ended: false,
             random: self.random,
+            held_ineligible: None,
             played: self.played.clone(),
             draw_deck: self.draw_deck.clone(),
             current_card: self.current_card,
@@ -270,18 +170,23 @@ impl Start {
             breaches
                 .push("No faction is Eligible, so nobody can act on the card (R 2.3.2).".into());
         }
-        // Cards 18 to 22 still run on code that expects the play before them, and each turns
-        // only onto the next (#789, #790, #792 and #793 replace it). The deck is checked here,
-        // once: a refusal at a later card would tell the players what lies face down.
-        if self.current_card != 17 || !self.draw_deck.starts_with(&[18, 19, 20, 21, 22, 23]) {
-            breaches.push("This build starts a game only on card 17 with cards 18 to 23 next in the draw deck, in that order, and this start does not.".into());
-        }
+        breaches.extend(self.unplayed_breach());
         breaches
+    }
+
+    /// The cards still to play that this build cannot turn. Cards 18 to 22 run on code that
+    /// expects the play before them, and each turns only onto the next, from card 17 (#792
+    /// and #793 replace it). The deck is checked here, once: a refusal at a later card would
+    /// tell the players what lies face down, and so this one names no card of the deck.
+    fn unplayed_breach(&self) -> Option<String> {
+        let line = self.current_card == 17 && self.draw_deck.starts_with(&[18, 19, 20, 21, 22, 23]);
+        let mut unplayed = self.draw_deck.iter().chain([&self.current_card]);
+        (!line && unplayed.any(|&card| !turns(card))).then(|| "This build plays cards 18 to 22 only in that order, from card 17 to card 23, and no Propaganda card, and this start still has such a card to play.".into())
     }
 
     /// The 13 spaces stand in the map's order with what the map prints on them.
     fn map_breach(&self) -> Option<String> {
-        let printed = Self::prepared(0).spaces;
+        let printed = standard_map();
         if self.spaces.len() != printed.len() {
             return Some(format!(
                 "The recorded map has {} spaces, and the map has {}.",
@@ -384,6 +289,147 @@ impl Start {
             })
             .collect()
     }
+}
+
+/// Whether `card` turns onto any other card, and any other onto it.
+fn turns(card: u8) -> bool {
+    !is_scripted(card) && !is_propaganda(card)
+}
+
+/// The map as the Standard Deployment sets it up (p. 20): what each space prints, its
+/// Support or Opposition and its pieces.
+fn standard_map() -> Vec<Space> {
+    use Faction::*;
+    use Kind::*;
+    use Terrain::*;
+    let rows = [
+        (
+            "havana",
+            "Havana",
+            City,
+            6,
+            0,
+            2,
+            vec![
+                group(Government, Troops, 6),
+                group(Government, Police, 4),
+                group(Directorio, Guerrilla, 2),
+                group(Syndicate, Casino, 1),
+            ],
+        ),
+        (
+            "camaguey-city",
+            "Camagüey City",
+            City,
+            1,
+            0,
+            1,
+            vec![group(Government, Troops, 1), group(Government, Police, 2)],
+        ),
+        (
+            "santiago",
+            "Santiago de Cuba",
+            City,
+            1,
+            0,
+            0,
+            vec![
+                group(Government, Troops, 2),
+                group(Government, Police, 2),
+                group(M26, Guerrilla, 1),
+            ],
+        ),
+        (
+            "pinar-del-rio",
+            "Pinar del Río",
+            Forest,
+            1,
+            0,
+            2,
+            vec![group(Syndicate, Casino, 1)],
+        ),
+        (
+            "la-habana",
+            "La Habana",
+            Grassland,
+            1,
+            0,
+            1,
+            vec![group(M26, Guerrilla, 1), group(Syndicate, Casino, 1)],
+        ),
+        ("matanzas", "Matanzas", Grassland, 1, 0, -1, vec![]),
+        (
+            "las-villas",
+            "Las Villas",
+            Mountain,
+            2,
+            0,
+            0,
+            vec![group(Government, Troops, 3)],
+        ),
+        (
+            "camaguey-province",
+            "Camagüey Province",
+            Forest,
+            1,
+            0,
+            -1,
+            vec![group(Directorio, Guerrilla, 1)],
+        ),
+        ("oriente", "Oriente", Forest, 2, 0, -1, vec![]),
+        (
+            "sierra-maestra",
+            "Sierra Maestra",
+            Mountain,
+            1,
+            0,
+            -2,
+            vec![group(M26, Guerrilla, 2), group(M26, Base, 1)],
+        ),
+        (
+            "ec-pinar-la-habana",
+            "Pinar del Río–La Habana EC",
+            EconomicCenter,
+            0,
+            3,
+            0,
+            vec![],
+        ),
+        (
+            "ec-las-villas-camaguey",
+            "Las Villas–Camagüey EC",
+            EconomicCenter,
+            0,
+            3,
+            0,
+            vec![],
+        ),
+        (
+            "ec-oriente-sierra",
+            "Oriente–Sierra Maestra EC",
+            EconomicCenter,
+            0,
+            2,
+            0,
+            vec![],
+        ),
+    ];
+    rows.into_iter()
+        .map(
+            |(id, name, terrain, population, economy, support, pieces)| Space {
+                id: id.into(),
+                name: name.into(),
+                terrain,
+                population,
+                economy,
+                support,
+                pieces,
+                terror: 0,
+                sabotage: false,
+                cash: vec![],
+            },
+        )
+        .collect()
 }
 
 /// Groups that stand for no pieces, that are listed twice, or whose pieces cannot lie that way

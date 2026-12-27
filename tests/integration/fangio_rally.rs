@@ -610,9 +610,9 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
     act(&mut session, "paid-rally:finish");
     let settled = session.observe();
     assert_eq!(settled.current_card, 21);
-    assert_eq!(settled.preview_card, 22);
+    assert_eq!(settled.preview_card, Some(22));
     assert_eq!(settled.cards.current.title, "Fangio");
-    assert_eq!(settled.cards.preview.title, "Raúl");
+    assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
     assert_eq!(settled.resources[Directorio.index()], 2);
     assert_eq!(settled.eligibility.government_box, Some(SequenceBox::Event));
     assert_eq!(settled.eligibility.directorio_box, None);
@@ -1836,8 +1836,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     let settled = reopened_pending.observe();
     assert_eq!(settled.revision, pending.revision + 1);
     assert_eq!(settled.current_card, 21);
-    assert_eq!(settled.preview_card, 22);
-    assert_eq!(settled.cards.preview.title, "Raúl");
+    assert_eq!(settled.preview_card, Some(22));
+    assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
     super::raul::assert_only_advance(&settled);
     assert!(
         settled
@@ -2160,8 +2160,8 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     act(&mut a, "paid-rally:decline-launder");
     let settled = a.observe();
     assert_eq!(settled.current_card, 21);
-    assert_eq!(settled.preview_card, 22);
-    assert_eq!(settled.cards.preview.title, "Raúl");
+    assert_eq!(settled.preview_card, Some(22));
+    assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
     super::raul::assert_only_advance(&settled);
     assert_eq!(settled.cash_available, 2);
     assert_eq!(settled.eligibility.directorio_box, None);
@@ -2499,7 +2499,7 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
     act(&mut s, "paid-rally:decline-launder");
     let settled = s.observe();
     super::raul::assert_only_advance(&settled);
-    assert_eq!(settled.preview_card, 22);
+    assert_eq!(settled.preview_card, Some(22));
     assert!(settled.eligibility.next_card.is_some());
 
     // 7. Card 20 opens with the Eligibility that card 19's Rally left, and without the Rally.

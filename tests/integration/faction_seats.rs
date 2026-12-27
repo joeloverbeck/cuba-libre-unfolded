@@ -295,20 +295,31 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
 
 // --- What is hidden -----------------------------------------------------------------
 
-/// Perturbs the hidden fields of a serialized game record (`random`, `kidnap.random_before`,
+/// Perturbs the hidden fields of a serialized game record (`random`, a Kidnap's `random_before`,
 /// and the face-down deck order `draw_deck[1..]`).
 fn perturb_hidden(record: &mut Value) {
     let other = |state: &Value| json!(state.as_u64().unwrap() ^ 0x5a5a_5a5a_5a5a);
     record["random"] = other(&record["random"]);
-    if !record["kidnap"].is_null() {
-        record["kidnap"]["random_before"] = other(&record["kidnap"]["random_before"]);
+    for kidnap in kidnaps(record) {
+        kidnap["random_before"] = other(&kidnap["random_before"]);
     }
-    record["draw_deck"].as_array_mut().unwrap()[1..].reverse();
+    if let [_, face_down @ ..] = &mut record["draw_deck"].as_array_mut().unwrap()[..] {
+        face_down.reverse();
+    }
+}
+
+/// The rolled Kidnaps of a serialized game record, each in its Terror.
+fn kidnaps(record: &mut Value) -> impl Iterator<Item = &mut Value> {
+    let operations = record["operations"].as_array_mut().unwrap();
+    operations
+        .iter_mut()
+        .filter_map(|operation| operation.pointer_mut("/steps/M26Terror/kidnap"))
+        .filter(|kidnap| !kidnap.is_null())
 }
 
 /// The same match with another generator's state and another order of the cards under
 /// the preview: what nobody at the table may know.
-fn unseen_changed(game: &Game) -> Game {
+pub(super) fn unseen_changed(game: &Game) -> Game {
     let mut record = serde_json::to_value(game).unwrap();
     perturb_hidden(&mut record);
     serde_json::from_value(record).unwrap()
@@ -638,7 +649,10 @@ struct Hidden<'a> {
 impl<'a> Hidden<'a> {
     fn from_record(record: &Value, decks: &'a mut DeckCache) -> Self {
         let mut raw_secrets = vec![record["random"].as_u64().unwrap()];
-        raw_secrets.extend(record["kidnap"]["random_before"].as_u64());
+        let mut operations = json!({"operations": record["operations"]});
+        raw_secrets.extend(
+            kidnaps(&mut operations).map(|kidnap| kidnap["random_before"].as_u64().unwrap()),
+        );
         // A seed as small as a test's would be found in any list of numbers; the states
         // after a roll are large.
         let mut secrets = Vec::new();
@@ -648,7 +662,7 @@ impl<'a> Hidden<'a> {
             secrets.push(secret.to_string());
         }
         let deck_arr = record["draw_deck"].as_array().unwrap();
-        let deck = decks.get(&deck_arr[1..]);
+        let deck = decks.get(deck_arr.get(1..).unwrap_or_default());
         Self {
             secrets,
             min_secret,

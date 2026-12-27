@@ -2036,7 +2036,7 @@ impl Reader {
         check("the advance alone is offered", choices == ["advance-card"]);
         check(
             "card 18 is open",
-            (opening.current_card, opening.preview_card) == (18, 19),
+            (opening.current_card, opening.preview_card) == (18, Some(19)),
         );
         check(
             "the deck gave one card",

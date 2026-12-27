@@ -8,7 +8,9 @@ use std::{
 };
 use unfolded_assets::{read_bounded, read_verified, regular_file};
 
+mod faces;
 mod play;
+use faces::CARD_FACES;
 pub use play::prepare_play_cards;
 
 pub const MANIFEST: &str = include_str!("../art/atlas/runtime.sha256");
@@ -90,58 +92,6 @@ pub(crate) struct CardFace {
     hash: &'static str,
 }
 
-const CARD_FACES: [CardFace; 7] = [
-    CardFace {
-        name: "card-17.png",
-        number: 17,
-        size: (572, 820),
-        length: 1138467,
-        hash: "141f592b5dee5a8c7a6d26651410b0ee1171a7dcf2c2b5331a63b48407cec9ab",
-    },
-    CardFace {
-        name: "card-18.png",
-        number: 18,
-        size: (573, 820),
-        length: 1159661,
-        hash: "50df7058e660bb4dc620096823945eeb095fe4123e0aead68fec6244ab097c4e",
-    },
-    CardFace {
-        name: "card-19.png",
-        number: 19,
-        size: (573, 819),
-        length: 1089575,
-        hash: "10bf73402f7fbb79d14aad0b928bc8ea20949ea5bd888799a869a6f4e270bc3b",
-    },
-    CardFace {
-        name: "card-20.png",
-        number: 20,
-        size: (572, 819),
-        length: 1145167,
-        hash: "84ecf6fadc70e7dea17c7033c3e99c9945a6caf4b8f3b9d933cfd82f212e3e3b",
-    },
-    CardFace {
-        name: "card-21.png",
-        number: 21,
-        size: (573, 819),
-        length: 1145992,
-        hash: "a9c773165bc8eec1872c94411c21adfe42976f6b39c8ca2fdef6c27bd110a61f",
-    },
-    CardFace {
-        name: "card-22.png",
-        number: 22,
-        size: (573, 819),
-        length: 1155209,
-        hash: "47a38691445a10764f6f06f505239369ed206d450268e605510392c03ec2e941",
-    },
-    CardFace {
-        name: "card-23.png",
-        number: 23,
-        size: (572, 819),
-        length: 1139506,
-        hash: "0ca2e763be35aaad57843f720dc757e5416b2b6ba778ffbec36f1230e5255ba5",
-    },
-];
-
 /// The original shared card back (foundation 4's exception, #136): a private input
 /// beside the faces, shown while a card lies or turns face down (#145).
 pub(crate) struct CardBack {
@@ -160,7 +110,7 @@ pub(crate) const CARD_BACK: CardBack = CardBack {
 
 #[cfg(feature = "tabletop")]
 pub(crate) fn card_face(number: u8) -> &'static CardFace {
-    &CARD_FACES[usize::from(number - 17)]
+    &CARD_FACES[usize::from(number - 1)]
 }
 
 /// File-backed scene `.glb` assets loaded from disk by Bevy's `AssetServer`
@@ -249,6 +199,66 @@ pub fn inspect_with_images(root: &Path, cards: &Path) -> Result<VerifiedWithImag
         .map(|(verified, images)| VerifiedWithImages { verified, images })
 }
 
+/// A private picture that every launch needs, as `inspect` checks it and `scripts/play`
+/// installs it.
+struct PrivateCard {
+    name: &'static str,
+    /// What the picture shows, for a refusal.
+    shows: &'static str,
+    /// Where the owner's collection keeps it.
+    collection_dir: &'static str,
+    size: (u32, u32),
+    length: u64,
+    hash: &'static str,
+}
+
+/// The 48 Event faces and the shared back.
+fn private_cards() -> impl Iterator<Item = PrivateCard> {
+    let faces = CARD_FACES.iter().map(|face| PrivateCard {
+        name: face.name,
+        shows: crate::title(face.number),
+        collection_dir: "images/cards",
+        size: face.size,
+        length: face.length,
+        hash: face.hash,
+    });
+    faces.chain([PrivateCard {
+        name: CARD_BACK.name,
+        shows: "the shared card back",
+        collection_dir: "images/card-backs",
+        size: CARD_BACK.size,
+        length: CARD_BACK.length,
+        hash: CARD_BACK.hash,
+    }])
+}
+
+/// The bytes of every private picture in `cards`, or a refusal that names each one that is
+/// missing or is another file, so that one repair can mend them all.
+fn read_cards(cards: &Path) -> Result<Vec<(PrivateCard, Vec<u8>)>> {
+    let mut read = vec![];
+    let mut refused = vec![];
+    for card in private_cards() {
+        match read_verified(cards, card.name, card.length, card.hash) {
+            Ok(bytes) => read.push((card, bytes)),
+            Err(_) => {
+                let state = match cards.join(card.name).symlink_metadata() {
+                    Ok(_) => format!("is another file; expected SHA-256 {}", card.hash),
+                    Err(_) => "is missing".to_owned(),
+                };
+                refused.push(format!("  {} ({}) {state}", card.name, card.shows));
+            }
+        }
+    }
+    if !refused.is_empty() {
+        bail!(
+            "Required private cards are not all in {}:\n{}\nRestore them with scripts/play --card-source DIRECTORY, or set --cards to a directory that holds the matching originals.",
+            cards.display(),
+            refused.join("\n")
+        );
+    }
+    Ok(read)
+}
+
 fn inspect_inner(
     root: &Path,
     cards: &Path,
@@ -267,33 +277,13 @@ fn inspect_inner(
         }
         files.insert(local.to_owned(), bytes);
     }
-    for face in &CARD_FACES {
-        let bytes = read_verified(cards, face.name, face.length, face.hash).with_context(|| {
-            format!(
-                "Required private card {} missing or incompatible. Restore {} ({}, SHA-256 {}) or set --cards to a directory with the selected faces.",
-                cards.join(face.name).display(), face.name, crate::title(face.number), face.hash,
-            )
-        })?;
-        let decoded = decode_png(&bytes, face.name, Some(face.size))?;
+    for (card, bytes) in read_cards(cards)? {
+        let decoded = decode_png(&bytes, card.name, Some(card.size))?;
         if retain_images {
-            images.insert(face.name.into(), decoded);
+            images.insert(card.name.into(), decoded);
         }
-        files.insert(face.name.into(), bytes);
+        files.insert(card.name.into(), bytes);
     }
-    let back = &CARD_BACK;
-    let bytes = read_verified(cards, back.name, back.length, back.hash).with_context(|| {
-        format!(
-            "Required private card back {} missing or incompatible. Restore {} (the original shared card back, SHA-256 {}) or set --cards to a directory with it and the selected faces.",
-            cards.join(back.name).display(),
-            back.name,
-            back.hash,
-        )
-    })?;
-    let decoded = decode_png(&bytes, back.name, Some(back.size))?;
-    if retain_images {
-        images.insert(back.name.into(), decoded);
-    }
-    files.insert(back.name.into(), bytes);
     Ok((
         Verified {
             root: root.canonicalize()?,

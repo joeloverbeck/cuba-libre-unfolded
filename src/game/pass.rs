@@ -21,7 +21,13 @@ impl Game {
     fn pass_handoff(&self, faction: Faction, next: Option<Next>) -> String {
         let card = self.current_card;
         let name = faction.name();
-        let previewed = title(self.draw_deck[0]);
+        let ends = match self.next_card() {
+            Some(next) => format!(
+                "Card {card} ends after Eligibility is adjusted. {} stays in preview",
+                title(next)
+            ),
+            None => format!("Card {card} ends, and no card is left to play: the game ends"),
+        };
         match (faction, card) {
             (Faction::Syndicate, 20 | 22) => match self.syndicate_pass_successor() {
                 Some(successor) => format!(
@@ -29,7 +35,7 @@ impl Game {
                     successor.name()
                 ),
                 None => format!(
-                    "Syndicate stays Eligible. Card {card} ends after Eligibility is adjusted. {previewed} stays in preview (R 2.3.3, 2.3.7)."
+                    "Syndicate stays Eligible. {ends} (R 2.3.3, 2.3.7)."
                 ),
             },
             (Faction::Syndicate, 18) => "Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into(),
@@ -45,7 +51,7 @@ impl Game {
                     next.role,
                 ),
                 None => format!(
-                    "{name} stays Eligible. Card {card} ends after Eligibility is adjusted. {previewed} stays in preview (R 1.8, 2.3.3, 2.3.7)."
+                    "{name} stays Eligible. {ends} (R 1.8, 2.3.3, 2.3.7)."
                 ),
             },
         }
@@ -68,8 +74,13 @@ impl Game {
                 next.role
             ),
             None => format!(
-                "Pass gains {income}, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and Eligibility is adjusted (R 2.3.7).",
-                self.current_card
+                "Pass gains {income}, up to {RESOURCE_CAP} (R 1.8, 2.3.3). Card {} then ends and {} (R 2.3.7).",
+                self.current_card,
+                if self.next_card().is_some() {
+                    "Eligibility is adjusted"
+                } else {
+                    "the game with it: no card is left to play"
+                }
             ),
         });
         notes
