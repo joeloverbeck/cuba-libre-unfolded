@@ -177,6 +177,7 @@ impl Offered {
     }
 
     /// The same options as a sentence lists them.
+    #[cfg(feature = "tabletop")]
     pub(crate) fn allows(self) -> String {
         let operation = if self.limited() {
             "a Limited Operation"

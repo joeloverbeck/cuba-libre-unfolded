@@ -1717,7 +1717,6 @@ impl Observation {
 
     /// Whether the current card is a turned card: one whose play does not depend on the cards
     /// before it. Cards 18 to 22 are not (`cards::is_scripted`).
-    #[cfg(feature = "tabletop")]
     pub(crate) fn is_turned_card(&self) -> bool {
         !is_scripted(self.current_card)
     }
