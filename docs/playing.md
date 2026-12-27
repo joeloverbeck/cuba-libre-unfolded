@@ -16,17 +16,17 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 | Faction | Operations | Special Activities |
 | --- | --- | --- |
 | Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
-| 26July | [Rally](#26julys-rally) | [Infiltrate](#infiltrate-with-rally-or-march) |
+| 26July | [Rally](#26julys-rally), [March](#march) | [Infiltrate](#infiltrate-with-rally-or-march) |
 | Directorio | [Rally](#directorios-rally), [March](#march), [Terror](#directorios-terror) | [Subvert](#subvert-with-directorios-rally-or-march), Assassinate |
 | Syndicate | [Rally](#syndicates-rally), [Construct](#syndicates-construct) | Profit, [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. Both Event texts of *Alberto Bayo* (card 17) are playable wherever a faction may take the Event. Its shaded text keeps 26July Ineligible through the next card, even if 26July Passed.
 
-**Not built yet,** and refused in those words: every other Event of the deck, 26July's March, Attack, Ambush, Terror and Kidnap, Directorio's Attack and Ambush, and [Syndicate's March and Terror](#syndicates-march-and-terror).
+**Not built yet,** and refused in those words: every other Event of the deck, 26July's Attack, Ambush, Terror and Kidnap, Directorio's Attack and Ambush, and [Syndicate's March and Terror](#syndicates-march-and-terror).
 
 ### The prepared test position
 
-Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's [March](#march), Attack with Ambush and [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), and [Directorio's Attack](#directorios-attack-in-the-prepared-position), at fixed spaces, and goes on from [Pact of Caracas](#advancing-to-pact-of-caracas) to card 22. The app never opens it by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it. The sections below that name *Alberto Bayo*, *Pact of Caracas*, *El Che*, *The Twelve*, *Fangio* or *Raúl* describe that position.
+Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's Attack with Ambush and [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), and [Directorio's Attack](#directorios-attack-in-the-prepared-position), at fixed spaces, and goes on from [Pact of Caracas](#advancing-to-pact-of-caracas) to card 22. The app never opens it by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it. The sections below that name *Alberto Bayo*, *Pact of Caracas*, *El Che*, *The Twelve*, *Fangio* or *Raúl* describe that position.
 
 - **26July's Attack in Santiago.** Choose Attack, request 1 Resource, then select Santiago on the map and pay. Ordinary Attack Activates both Guerrillas and succeeds on a 1 or 2. Ambush Activates one and succeeds without rolling. On either success, remove two Government cubes. Choose both Troops or one Troop and one Police. After the removals, a roll of 1 or an Ambush places one Available Guerrilla Underground in Santiago.
   Finish Attack to give Directorio its choice. A failed roll still executes the paid Operation. If funding is refused, you can reconsider before your first Operation effect. The [voluntary-removal policy](local-rule-policies.md#committing-a-voluntary-removal-before-26july-pays-for-attack-on-alberto-bayo) explains which choices change when you pay.
@@ -75,7 +75,7 @@ Before the first paid space or removal, **Back to the action choice** returns to
 
 ## March
 
-Directorio Marches on any card; 26July's March is built in [the prepared test position](#the-prepared-test-position) only.
+26July and Directorio March on any card, in any role (R 3.3.2).
 
 Choose **March**, then choose an origin and an adjacent destination on the map. In the destination popover, adjust the numbers of Underground and Active Guerrillas and confirm **Plan**. The row shows the group's faces on arrival. Choose another origin or finish, or remove a planned group and select it again. A Limited March can move Guerrillas from several origins into one destination.
 
@@ -83,7 +83,7 @@ Choose **March**, then choose an origin and an adjacent destination on the map. 
 
 ## Infiltrate with Rally or March
 
-Choose **Infiltrate** while 26July is executing Rally or March. Choose a highlighted space on the map, then use its popover to remove or replace the eligible Government cube. The popover shows the change before confirmation. Infiltrate is available once. If used before the first Operation space, finish that space before ending the Operation. Fund a first paid Rally space before committing early Infiltrate.
+Choose **Infiltrate** while 26July is executing Rally or March, but not as a Limited Operation (R 2.3.5). Choose a highlighted space on the map, then use its popover to remove or replace the eligible Government cube. The popover shows the change before confirmation. Infiltrate is available once. If used before the first Operation space, finish that space before ending the Operation. Fund a first paid Rally space before committing early Infiltrate.
 
 To move first during March, confirm **Move groups before Infiltrate**. The confirmed groups move and count against their destinations once. March stays open so you can choose Infiltrate on the changed board, plan any remaining groups, or finish. A Guerrilla that has already moved cannot move again. Finish after Infiltrate to leave the 2nd Eligible faction Pass, a Limited Operation or the Event.
 

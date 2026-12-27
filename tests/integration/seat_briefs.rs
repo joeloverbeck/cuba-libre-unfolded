@@ -431,7 +431,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         M26,
         [
             ("Rally", "R 3.3.1", M26_RALLY),
-            ("March", "R 3.3.2", NOT),
+            ("March", "R 3.3.2", EVERY_ROLE),
             ("Attack", "R 3.3.3", NOT),
             ("Terror", "R 3.3.4", NOT),
         ],
@@ -979,7 +979,6 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     // The prepared position alone opens these fixed actions, for their rule tests, and no game
     // that a player starts does (#790).
     for (faction, name) in [
-        (M26, "March"),
         (M26, "Attack"),
         (M26, "Ambush"),
         (M26, "Terror"),

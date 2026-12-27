@@ -834,4 +834,55 @@ mod tests {
             assert_eq!(after.available, game.available, "{commit}");
         }
     }
+
+    /// As 2nd Eligible after another faction's Event, 26July "may execute an Operation with or
+    /// without a Special Activity" (R 2.3.4). Play cannot bring this about yet: 26July is first
+    /// on each card whose Event this build plays, so *Armored Cars* records Government's here.
+    #[test]
+    fn m26_marches_and_infiltrates_after_another_faction_s_event() {
+        let mut game = crate::Start {
+            current_card: 1,
+            draw_deck: vec![2],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        game.sequence
+            .record(Faction::Government, CardActionKind::Event(None));
+        for action in [
+            "march",
+            "march:origin:la-habana",
+            "march:destination:matanzas",
+            "march:group:1:0",
+            "march:resolve-plan",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "march:origin:sierra-maestra",
+            "march:destination:oriente",
+            "march:group:2:0",
+            "march:finish",
+        ] {
+            let seen = game.observe();
+            assert_eq!(seen.owner, Faction::M26, "{action}");
+            let id = format!("{}:{action}", seen.revision);
+            game.submit(seen.owner, seen.revision, &id)
+                .unwrap_or_else(|why| panic!("{action}: {why}"));
+        }
+        let seen = game.observe();
+        // 1 Resource for each of Matanzas and Oriente.
+        assert_eq!(seen.resources[Faction::M26.index()], 8);
+        let held = |id: &str, faction, kind| {
+            let space = seen.spaces.iter().find(|space| space.id == id).unwrap();
+            total(&space.pieces, faction, kind)
+        };
+        assert_eq!(held("matanzas", Faction::M26, Kind::Guerrilla), 1);
+        assert_eq!(held("oriente", Faction::M26, Kind::Guerrilla), 2);
+        // Infiltrate took one of Santiago's 2 Police and placed a second Guerrilla.
+        assert_eq!(held("santiago", Faction::Government, Kind::Police), 1);
+        assert_eq!(held("santiago", Faction::M26, Kind::Guerrilla), 2);
+        assert_eq!(
+            seen.eligibility.recorded_box(Faction::M26),
+            Some(SequenceBox::OperationAfterEvent)
+        );
+    }
 }

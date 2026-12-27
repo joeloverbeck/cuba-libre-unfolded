@@ -240,9 +240,9 @@ mod tests {
                 &[(18, None)][..],
                 None,
             ),
-            // Not built yet: stage 2 of #785 brings Attack, and #791 brings 26July's March.
+            (Faction::M26, "March", &EVERY[..], &[][..], None),
+            // Not built yet: stage 2 of #785 brings Attack.
             (Faction::M26, "Attack", &[][..], &[][..], None),
-            (Faction::M26, "March", &[][..], &[][..], None),
         ] {
             assert_eq!(
                 Played::of(faction, name),

@@ -26,9 +26,9 @@ impl Game {
     }
 
     /// Whether this is the prepared test position: *Alberto Bayo* with the cards after it in
-    /// their fixed order, which no shuffled deck deals. Only there do the fixed Attack, Ambush,
-    /// Terror with Kidnap and 26July's March stay open, for their rule tests, until #791 and
-    /// stage 2 of #785 bring the real ones.
+    /// their fixed order, which no shuffled deck deals. Only there do the fixed Attack, Ambush
+    /// and Terror with Kidnap stay open, for their rule tests, until stage 2 of #785 brings the
+    /// real ones.
     pub(super) fn prepared_position(&self) -> bool {
         is_prepared_position(self.current_card, self.preview_card())
     }
@@ -140,6 +140,7 @@ impl Game {
     /// the Operations it may accompany (R 4.3.1–4.3.3).
     fn m26_operations_and_activities(&self) -> [Choice; 8] {
         let prepared = self.prepared_position();
+        let march = self.march_offer(Faction::M26, false);
         self.m26_first_operations_and_activities(|action, label| match action {
             M26FirstAction::Rally => M26FirstRow {
                 label: label.to_owned(),
@@ -157,9 +158,8 @@ impl Game {
                 said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
                 remedies: vec!["Choose Rally and fund its first space".into()],
             },
-            _ if !prepared => Self::m26_inspection(action, label, ""),
             M26FirstAction::March => {
-                let offer = self.march_offer(Faction::M26, false);
+                let offer = march.clone();
                 M26FirstRow {
                     label: offer.label,
                     refusal: offer.refusal,
@@ -168,13 +168,19 @@ impl Game {
                     remedies: offer.remedies,
                 }
             }
+            // Without a Guerrilla for March, no step opens it.
             M26FirstAction::MarchInfiltrate => M26FirstRow {
                 label: label.to_owned(),
-                refusal: Some(Refusal::EarlierStep),
+                refusal: Some(march.refusal.unwrap_or(Refusal::EarlierStep)),
                 rule: opening_row_rule("march:infiltrate"),
                 said: Said::stop("Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."),
-                remedies: vec!["Choose March".into()],
+                remedies: if march.supported {
+                    vec!["Choose March".into()]
+                } else {
+                    vec![]
+                },
             },
+            _ if !prepared => Self::m26_inspection(action, label, ""),
             M26FirstAction::Attack => M26FirstRow {
                 label: label.to_owned(),
                 refusal: None,
@@ -225,12 +231,7 @@ impl Game {
         };
         [
             self.limited_rally_choice(Faction::M26),
-            unbuilt(
-                "march",
-                "March",
-                "R 2.3.5, 3.3.2",
-                "move 26July Guerrillas from adjacent spaces into one destination. Pay 1 Resource for a City or Province, or 0 for an economic center.",
-            ),
+            self.march_offer(Faction::M26, true),
             unbuilt(
                 "attack",
                 "Attack",

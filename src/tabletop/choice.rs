@@ -3091,6 +3091,7 @@ pub(super) fn committed_done(view: &Observation) -> Vec<(String, String)> {
                     moved.map(|(n, item)| (part(n), item.text)).collect(),
                 )
             }
+            CommittedStep::Infiltrate(_) => ("infiltrate-done".to_owned(), vec![]),
             CommittedStep::Subvert(_) => ("subvert-done".to_owned(), vec![]),
             CommittedStep::Assassinate(done) => {
                 let cash = done.cash_effect().into_iter();

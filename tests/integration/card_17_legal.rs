@@ -62,7 +62,7 @@ const ADJACENT: [(&str, &str); 15] = [
     ("ec-oriente-sierra", "sierra-maestra"),
 ];
 
-fn beside(a: &str, b: &str) -> bool {
+pub(super) fn beside(a: &str, b: &str) -> bool {
     ADJACENT.contains(&(a, b)) || ADJACENT.contains(&(b, a))
 }
 

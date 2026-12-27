@@ -13,11 +13,37 @@ fn cube_name(cube: Kind) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Infiltrate {
     Selecting,
-    Used,
+    Used(Infiltrated),
+}
+
+/// What a committed Infiltrate did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Infiltrated {
+    pub(super) space: String,
+    /// The Government cube that returned to Available Forces.
+    pub(super) cube: Kind,
+    /// Whether an Available 26July Guerrilla took its place, Underground.
+    pub(super) replaced: bool,
+}
+
+#[cfg(feature = "tabletop")]
+impl Infiltrated {
+    /// Infiltrate as a DONE item, `space` being where it acted: "Infiltrate in Santiago de Cuba
+    /// · replaced 1 Police cube with 1 Guerrilla" (R 4.3.1).
+    pub(super) fn done(&self, space: &Space) -> ResultItem {
+        let cube = cube_name(self.cube);
+        let did = if self.replaced {
+            format!("replaced 1 {cube} with 1 Guerrilla")
+        } else {
+            format!("removed 1 {cube}")
+        };
+        ResultItem::new(format!("Infiltrate in {} · {did}", space.name))
+    }
 }
 
 impl Game {
@@ -26,7 +52,7 @@ impl Game {
     }
 
     pub(super) fn infiltrated(&self) -> bool {
-        self.operations.infiltrate() == Some(&Infiltrate::Used)
+        matches!(self.operations.infiltrate(), Some(Infiltrate::Used(_)))
     }
 
     fn infiltrate_cube(&self, space: &Space) -> Result<Kind, &'static str> {
@@ -177,7 +203,8 @@ impl Game {
             State::Ordinary,
             1,
         )?;
-        if procedure == "replace" {
+        let replaced = procedure == "replace";
+        if replaced {
             rally::adjust(
                 &mut self.available,
                 Faction::M26,
@@ -194,8 +221,14 @@ impl Game {
             )?;
         }
         space.pieces.retain(|group| group.count > 0);
+        let done = Infiltrated {
+            space: target.to_owned(),
+            cube,
+            replaced,
+        };
         self.operations
-            .set_activity(Activity::Infiltrate(Infiltrate::Used));
+            .set_activity(Activity::Infiltrate(Infiltrate::Used(done)));
+        self.operations.place_activity_after_its_steps();
         self.operations.mark_side_effect();
         Ok(())
     }

@@ -1139,8 +1139,8 @@ mod tests {
         let unbuilt: Vec<&Choice> = (view.choices.iter())
             .filter(|c| c.refusal == Some(crate::Refusal::NotBuilt))
             .collect();
-        // March, Attack and Terror, and the Special Activity listed under each.
-        assert_eq!(unbuilt.len(), 6);
+        // Attack and Terror, and the Special Activity listed under each.
+        assert_eq!(unbuilt.len(), 4);
         for choice in unbuilt {
             let briefing = content(&view, choice.action()).unwrap();
             let said = format!("{:?} {}", briefing.entries, briefing.rules);
