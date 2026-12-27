@@ -86,7 +86,7 @@ _Avoid_: Partial Operation, cheap Operation
 
 **Operation in progress**:
 The Operation whose faction has begun it and not yet finished it. At most one other Operation, of the same faction, waits for it (R 2.3.6).
-_Avoid_: Active Operation, current action
+_Avoid_: current action
 
 **Operation Only**:
 The record that the 1st Eligible faction executed an Operation without a Special Activity, which limits the 2nd Eligible faction to Pass or a Limited Operation.

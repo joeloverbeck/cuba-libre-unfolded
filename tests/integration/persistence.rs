@@ -1219,13 +1219,13 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
         (kidnap.as_str(), "revision"),
         ("/payload/position/transfer/Authorizing", "waited"),
         (assault, "paid"),
-        (assault, "side_effect_committed"),
         (&paid, "detail"),
         ("/payload/position/operations/1", "steps"),
         ("/payload/position/operations/1", "limited"),
         ("/payload/position/operations/1", "free"),
         ("/payload/position/operations/1", "paid"),
         ("/payload/position/operations/1", "finished"),
+        ("/payload/position/operations/1", "side_effect"),
         ("/payload/position/operations/1", "activity"),
         ("/payload/position/operations/1", "activity_after"),
     ] {
@@ -1575,7 +1575,7 @@ fn a_save_written_in_the_middle_of_an_assault_resumes_with_its_paid_spaces() {
     let stored = &record(&path)["payload"]["position"]["operations"][1]["steps"]["Assault"];
     assert_eq!(
         stored.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["paid", "side_effect_committed"]
+        ["paid"]
     );
 
     let mut session = Session::open(&path, None).unwrap();
@@ -1658,7 +1658,7 @@ fn a_save_an_earlier_build_wrote_in_an_assault_is_refused_with_every_file_unchan
     let previous = std::fs::read(previous_path(&path)).unwrap();
     assert_eq!(
         valid["payload"]["position"]["operations"][1]["steps"]["Assault"],
-        serde_json::json!({ "paid": [], "side_effect_committed": false })
+        serde_json::json!({ "paid": [] })
     );
 
     // The earlier build's open Assault: the paid spaces' ids, the latest result and
@@ -5604,8 +5604,8 @@ fn card_18_empty_assault_and_construct_refusals_leave_both_save_records() {
     assert_eq!(reopened.observe(), session.observe());
 }
 
-/// #788: a save reopens after every decision of each kind of Operation, whichever faction
-/// executes it, and the Operation then plays on to its record in the Sequence of Play
+/// #788: a save reopens after every decision of each kind of Operation, by each faction that
+/// may execute it on card 17 in this build, and the Operation then plays on to its record in the Sequence of Play
 /// (R 2.3.4). Each route goes through the reopened match, so a step that a save dropped would
 /// close the next one. The unshaded Event's free Rally is the Event's (R 5.5).
 #[test]
@@ -5619,7 +5619,7 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
     let to_government = ["pass", "directorio:pass"];
     let to_syndicate = ["pass", "directorio:pass", "government:pass"];
     let funded = ["transfer", "ask:3:1", "authorize:1"];
-    let routes: [(&[&str], &[&str], Faction, CardActionKind); 13] = [
+    let routes: [(&[&str], &[&str], Faction, CardActionKind); 15] = [
         (
             &[],
             &[
@@ -5712,6 +5712,31 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
             ],
             Directorio,
             OperationOnly(Operation::Terror),
+        ),
+        (
+            &["pass"],
+            &[
+                "directorio:march",
+                "march:origin:camaguey-province",
+                "march:destination:oriente",
+                "march:group:1:0",
+                "march:finish",
+            ],
+            Directorio,
+            OperationOnly(Operation::March),
+        ),
+        (
+            &["pass"],
+            &[
+                "directorio:attack",
+                "attack:havana",
+                "attack:ambush",
+                "attack:troop",
+                "attack:police",
+                "attack:finish",
+            ],
+            Directorio,
+            with(Operation::Attack, SpecialActivity::Ambush),
         ),
         (
             &to_government,

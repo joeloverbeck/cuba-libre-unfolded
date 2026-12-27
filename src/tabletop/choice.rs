@@ -2657,7 +2657,8 @@ pub(super) fn panel_subtitle(
 ) -> String {
     if let Some(asked) = view.cash_ask {
         return format!(
-            "Syndicate has finished its Operation.\n{}.",
+            "{} has finished its Operation.\n{}.",
+            view.executing.map_or("", Faction::name),
             crate::game::cash_transfer::asks(asked)
         );
     }
@@ -4555,7 +4556,7 @@ pub(super) fn keys(
     // does a presented Kidnap die: Space or Enter skips it, then continues (#74).
     let game = play.game();
     if super::transfer::shown(game.transfer.as_ref(), game.owner(), &ui)
-        || super::die::presented(game.revision, game.kidnap.as_ref(), game.attack, &roll).is_some()
+        || super::die::presented(game.revision, game.kidnap(), game.attack(), &roll).is_some()
     {
         return;
     }

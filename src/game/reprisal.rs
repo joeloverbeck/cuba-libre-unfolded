@@ -259,10 +259,6 @@ impl ReprisalOutcome {
 }
 
 impl Game {
-    pub(super) fn reprisal_used(&self) -> bool {
-        matches!(self.operations.reprisal(), Some(Reprisal::Used(_)))
-    }
-
     pub(super) fn reprisal_outcome(&self) -> Option<&ReprisalOutcome> {
         match self.operations.reprisal() {
             Some(Reprisal::Used(outcome)) => Some(outcome),
@@ -1228,7 +1224,7 @@ mod tests {
 
         game.apply(OPEN).unwrap();
         game.apply(&format!("{HERE_PREFIX}las-villas")).unwrap();
-        assert!(game.operations.sweep().unwrap().side_effect_committed);
+        assert!(game.operations.current().unwrap().side_effect());
         assert!(
             !game
                 .choices()

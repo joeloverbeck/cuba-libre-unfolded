@@ -26,7 +26,6 @@ pub(crate) enum TerrorPhase {
 #[serde(deny_unknown_fields)]
 pub(super) struct DirectorioTerror {
     resolved: Vec<Resolved>,
-    pub(super) removal_committed: bool,
     assassinate: assassinate::Assassinate,
 }
 
@@ -38,7 +37,7 @@ impl DirectorioTerror {
         self.assassinate.used()
     }
     pub(super) fn committed(&self) -> bool {
-        self.removal_committed || !self.resolved.is_empty() || self.assassinate.used()
+        !self.resolved.is_empty() || self.assassinate.used()
     }
 }
 
@@ -132,7 +131,7 @@ impl Game {
 
     pub(super) fn directorio_terror_choices(&self, terror: &DirectorioTerror) -> Vec<Choice> {
         let mut choices = Vec::new();
-        if !terror.committed() {
+        if !self.operations.committed() {
             choices.push(self.directorio_terror_back_choice());
         }
         let limited = self.operations.limited();
@@ -210,11 +209,12 @@ impl Game {
     }
 
     pub(super) fn directorio_terror_resource_reserve(&self) -> Option<u8> {
+        let side_effect = self.operations.current()?.side_effect();
         let terror = self.operations.directorio_terror()?;
         self.directorio_terror_reserve(terror)
             .map(|(_, cost)| cost)
             .or_else(|| {
-                (terror.removal_committed && terror.resolved.is_empty())
+                (side_effect && terror.resolved.is_empty())
                     .then(|| self.directorio_terror_minimum(None))
                     .flatten()
             })

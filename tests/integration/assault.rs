@@ -1028,11 +1028,12 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
     assert_eq!(
         saved["operations"].as_array().unwrap().last().unwrap(),
         &serde_json::json!({
-            "steps": { "Assault": { "paid": [], "side_effect_committed": false } },
+            "steps": { "Assault": { "paid": [] } },
             "limited": false,
             "free": false,
             "paid": 0,
             "finished": false,
+            "side_effect": false,
             "activity": null,
             "activity_after": null,
         })

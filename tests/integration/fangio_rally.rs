@@ -2354,8 +2354,8 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
 ///   after effect), voluntary removal (single `cash-transfer` plus holder Cash destinations),
 ///   pending Launder (`executing == None`, single `cash-transfer`, no `remove`/`transfer`), and
 ///   settled completion (only Advance offered, Raúl in preview).
-/// - Card 20 retains card 19's finished `paid_rally` record for opening Eligibility without
-///   reopening paid Rally.
+/// - Card 20 takes opening Eligibility from card 19's record of Eligibility, and keeps nothing
+///   of its paid Rally.
 #[test]
 fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
     let dir = tempfile::tempdir().unwrap();
@@ -2502,8 +2502,7 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
     assert_eq!(settled.preview_card, 22);
     assert!(settled.eligibility.next_card.is_some());
 
-    // 7. Card 20 derives opening Eligibility from card 19's retained finished `paid_rally`
-    // record without exposing or reopening paid Rally.
+    // 7. Card 20 opens with the Eligibility that card 19's Rally left, and without the Rally.
     let card20_path = dir.path().join("card-20-retained-rally.json");
     let card20 = havana_tie(&card20_path).observe();
     assert_eq!(card20.current_card, 20);

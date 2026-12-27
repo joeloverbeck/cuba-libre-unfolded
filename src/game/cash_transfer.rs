@@ -2,8 +2,8 @@
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
 //! decision until the card settles, and each other owner is asked once when a faction
-//! finishes (local policy, “Voluntary Cash transfers”). Cards 20 to 22 list one
-//! inspection-only row instead (`Game::voluntary_cash_transfer_choice`).
+//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”). Cards 20 to
+//! 22 list one inspection-only row instead (`Game::voluntary_cash_transfer_choice`).
 //!
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
 //! names a receiving piece. The receiver's ordinal among its group's holders is counted
@@ -178,14 +178,13 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
         Some(format!("{} keeps its Cash.", asked.name()))
     };
     let next = after.cash_ask.map(|asked| {
-        let opened = if before.cash_ask.is_none() {
-            "Syndicate has finished. "
-        } else {
-            ""
+        let opened = match after.executing.filter(|_| before.cash_ask.is_none()) {
+            Some(finished) => format!("{} has finished. ", finished.name()),
+            None => String::new(),
         };
         format!("{opened}{}.", asks(asked))
     });
-    let settled = (before.cash_ask.is_some() && after.cash_ask.is_none())
+    let settled = (before.cash_ask.is_some() && after.eligibility.next_card.is_some())
         .then(|| "Eligibility for card 18 recorded.".to_owned());
     let said: Vec<String> = [moved.or_else(kept), next, settled]
         .into_iter()
@@ -363,8 +362,9 @@ impl Game {
         commits(action).then(|| self.syndicate_box_note(preview).into_iter().collect())
     }
 
-    /// Ends the finished Operation: asks the next other faction that could transfer Cash and
-    /// has not been asked, or records the Operation. Only card 17 asks.
+    /// Ends the finished paid Rally or Construct: asks the next other faction that could
+    /// transfer Cash and has not been asked, or records the Operation. Only card 17 asks, and
+    /// the other Operations' Finish asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();
         let ask = self.cash_ask.take();
@@ -392,12 +392,12 @@ impl Game {
                 Ok(_) => {}
             }
         }
-        self.cash_asked().map(|asked| {
-            format!(
-                "Syndicate has finished. First, {} (local policy; R 4.5.2).",
-                asks(asked)
-            )
-        })
+        let (asked, finished) = (self.cash_asked()?, self.executing()?);
+        Some(format!(
+            "{} has finished. First, {} (local policy; R 4.5.2).",
+            finished.name(),
+            asks(asked)
+        ))
     }
 
     /// Moves the Cash the checked transfer `action` names. Nothing else changes, except

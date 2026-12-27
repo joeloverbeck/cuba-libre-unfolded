@@ -5,8 +5,11 @@
 use super::{card_17_seats::Seats, persistence::reseal, random_play::Match, session::act};
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
-    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, Start, State, UsAlliance,
-    save::Session, title,
+    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Start, State,
+    UsAlliance,
+    faction_seats::{Player, View},
+    save::Session,
+    title,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -972,14 +975,9 @@ fn infiltrate_asks_for_no_resources_where_cash_holds_march_back() {
     march.play(&["back-to-choice", "pass"]);
 }
 
-/// Every faction holding Cash that it could transfer is asked once when another finishes
-/// (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio finishes here, so 26July
-/// and Syndicate are asked in turn, and Directorio, which could transfer before it finished,
-/// is not.
-#[test]
-fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
+/// Las Villas holds one Active Guerrilla of each Insurgent faction, each with Cash.
+fn three_cash_owners() -> Start {
     let mut start = Start::prepared(5);
-    start.eligible = [false, false, true, true];
     start.resources[2] = 3;
     let las_villas = &mut start.spaces[LAS_VILLAS];
     let owners = [Faction::M26, Faction::Directorio, Faction::Syndicate];
@@ -994,6 +992,17 @@ fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
             cash: 1,
         })
         .to_vec();
+    start
+}
+
+/// Every faction holding Cash that it could transfer is asked once when another finishes
+/// (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio finishes here, so 26July
+/// and Syndicate are asked in turn, and Directorio, which could transfer before it finished,
+/// is not.
+#[test]
+fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
+    let mut start = three_cash_owners();
+    start.eligible = [false, false, true, true];
     let mut rally = played(
         &start,
         &[
@@ -1016,6 +1025,12 @@ fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
             "{:?}",
             asked.choices
         );
+        for seat in [Faction::M26, Faction::Government] {
+            let told = View::of(asked, rally.reports.all(), &[], seat, [Player::Agent; 4]);
+            let stand = serde_json::to_string(&told).unwrap();
+            assert!(stand.contains("Directorio has finished."), "{stand}");
+            assert!(!stand.contains("Syndicate has finished"), "{stand}");
+        }
         rally.play(&["keep-cash"]);
     }
     let recorded = rally.now();
@@ -1026,6 +1041,42 @@ fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
             .card_actions
             .iter()
             .any(|action| action.faction == Faction::Directorio)
+    );
+}
+
+/// The note on why Syndicate's Operation after an Event takes its box is Syndicate's alone:
+/// Directorio's Rally after 26July's Event does not give it (#788).
+#[test]
+fn directorio_s_rally_after_the_event_does_not_give_syndicate_s_box_note() {
+    let mut start = three_cash_owners();
+    start.eligible = [false, true, true, false];
+    let mut rally = played(
+        &start,
+        &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:rally",
+            "subvert",
+            "subvert:camaguey-province",
+            "paid-rally:las-villas:place:1",
+            "paid-rally:finish",
+        ],
+    );
+    rally.play(&["keep-cash"]);
+    // Syndicate, the last asked, records Directorio's Operation with its answer.
+    let keep = offered(&rally, "keep-cash");
+    let preview = keep.preview.as_ref().unwrap();
+    assert_eq!(keep.owner, Faction::Syndicate);
+    assert_eq!(
+        preview.records,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+    assert!(
+        keep.rule_notes
+            .iter()
+            .all(|note| !note.contains("Syndicate's Rally")),
+        "{:?}",
+        keep.rule_notes
     );
 }
 

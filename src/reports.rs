@@ -881,7 +881,15 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         && after.executing.is_none()
         && !after.construct_launder_pending
         && after.actor == Some(Faction::Syndicate);
-    let left_rally = before.paid_rally.is_some() && after.paid_rally.is_none();
+    // Back from a Rally shows again what the card showed before it: nothing, or another
+    // faction's finished Rally (#788).
+    let left_rally = before.paid_rally.as_ref().is_some_and(|open| {
+        open.payment_open()
+            && after
+                .paid_rally
+                .as_ref()
+                .is_none_or(|shown| shown.faction != open.faction)
+    });
     // A Limited Assault's Back on card 17 (#524): Government stops executing and
     // nothing is recorded.
     let left_assault = before.executing == Some(Faction::Government)
@@ -1389,7 +1397,8 @@ fn lost(was: &Space, is: &Space) -> Vec<Group> {
         .collect()
 }
 
-/// What the free Rally of the Event's unshaded text or the ordinary paid Rally did.
+/// What the ordinary paid Rally and the free Rally of the Event's unshaded text did. A card can
+/// have had both.
 fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     if let Some(rally) = &after.paid_rally {
         let faction = rally.faction;
@@ -1410,7 +1419,6 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
                 cash_available: (before.cash_available, after.cash_available),
             });
         }
-        return;
     }
     let Some(rally) = after.rally() else {
         return;

@@ -1000,8 +1000,8 @@ pub struct Game {
     pub(crate) removal: Option<Removal>,
     pub(crate) action: ActionChoice,
     /// Set by the first real effect: 26July's Pass, a resolved Terror, a Kidnap roll or
-    /// a removal. A Resource transfer is not one (R 1.5.1; #531). It is what `effected` says
-    /// while no Operation is in progress.
+    /// a removal. A Resource transfer is not one (R 1.5.1; #531). `effected` reads it while no
+    /// Operation but the Event's free Rally is in progress and no paid Rally is shown.
     pub(crate) effect: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) event: Option<EventStep>,
@@ -1595,6 +1595,24 @@ pub(crate) enum ActiveOperation {
     GovernmentSweep,
     GovernmentAssault,
     SyndicateConstruct,
+}
+
+#[cfg(feature = "tabletop")]
+impl ActiveOperation {
+    /// The Operation of R 3 that it is, whichever faction executes it.
+    pub(crate) fn operation(self) -> Operation {
+        match self {
+            Self::Terror26July | Self::DirectorioTerror => Operation::Terror,
+            Self::Attack => Operation::Attack,
+            Self::March => Operation::March,
+            Self::PaidRally => Operation::Rally,
+            Self::GovernmentTrain => Operation::Train,
+            Self::GovernmentGarrison => Operation::Garrison,
+            Self::GovernmentSweep => Operation::Sweep,
+            Self::GovernmentAssault => Operation::Assault,
+            Self::SyndicateConstruct => Operation::Construct,
+        }
+    }
 }
 
 impl Observation {
@@ -2362,7 +2380,7 @@ impl Game {
             fangio_shaded: self.fangio_shaded_view(),
             fangio: self.fangio_view(),
             paid_rally: paid_rally.clone(),
-            attack: self.operations.attack().copied(),
+            attack: self.attack(),
             march: self.operations.march().cloned(),
             eligible: eligibility.eligible,
             eligibility,
@@ -2673,7 +2691,7 @@ impl Game {
             resolved: m26_terror.map_or_else(Vec::new, |terror| terror.resolved.clone()),
             kidnap_stakes: (!after_card_18
                 && self.event.is_none()
-                && m26_terror.is_none_or(|terror| terror.kidnap.is_none())
+                && !self.kidnapped()
                 && !self.m26_action_ended)
                 .then(|| self.stakes()),
             space_reasons,
@@ -2869,7 +2887,8 @@ impl Game {
         if self.executing().is_some()
             || (self.current_card == 18 && self.syndicate_responded())
             || (self.current_card == 17 && (self.event.is_some() || self.card_17_settled()))
-            || (self.current_card == 22 && (self.construct_is_open() || self.card_22_complete()))
+            || (self.current_card == 22
+                && (self.operations.current().is_some() || self.card_22_complete()))
         {
             return None;
         }
@@ -2884,8 +2903,7 @@ impl Game {
         if let Some(handoff) = self.operation_only_handoff() {
             return Some(handoff);
         }
-        // The record holds completed actions; an action still open (a paid Rally or
-        // Construct) is read from its own module.
+        // The Sequence of Play holds completed actions; an open one is in `operations`.
         let first_executed = self.sequence.first_non_pass().is_some();
         if self.current_card == 22 {
             return self.sequence.passed(Faction::M26).then(|| Next {
@@ -3924,25 +3942,32 @@ impl Game {
         self.transfer = None;
     }
 
-    /// The match as finishing would leave it, read before Finish: the Operation in progress,
-    /// or before it opens one with these `steps`, is recorded where the current card's Sequence
-    /// of Play puts it. Its [`Game::next`] is the decision that Finish hands over.
-    fn as_finished(&self, steps: Steps) -> Game {
+    /// The match as finishing the Operation in progress would leave it, recorded where the
+    /// current card's Sequence of Play puts it. Its [`Game::next`] is the decision that Finish
+    /// hands over.
+    fn as_finished(&self) -> Game {
         let mut after = self.clone();
-        if after.operations.current().is_none() {
-            after.begin_operation(steps);
-        }
         after.finish_operation();
         after
     }
 
+    /// The same for an Operation not yet opened, with the steps that it opens with.
+    fn as_begun_and_finished(&self, opened: Steps) -> Game {
+        let mut after = self.clone();
+        after.begin_operation(opened);
+        after.as_finished()
+    }
+
     /// The paid Rally that the card shows: the open one, or the last one finished.
     fn paid_rally_view(&self) -> Option<PaidRallyView> {
-        let open = self.operations.rally().is_some();
-        self.operations.latest(|steps| match steps {
-            Steps::Rally(rally) => Some(rally.view(!open)),
-            _ => None,
-        })
+        self.operations
+            .newest_first()
+            .find_map(|operation| match operation.steps() {
+                Steps::Rally(rally) => {
+                    Some(rally.view(operation.side_effect(), operation.is_finished()))
+                }
+                _ => None,
+            })
     }
 
     /// 26July's Terror, in progress or finished. Card 18 still reads the finished one
@@ -5504,7 +5529,7 @@ impl Game {
         } else if self
             .operations
             .directorio_terror()
-            .is_some_and(|terror| !terror.committed())
+            .is_some_and(|_| !self.operations.committed())
             && self
                 .directorio_terror_minimum(None)
                 .is_none_or(|cost| cost > self.resources[executor.index()])
@@ -6251,10 +6276,7 @@ impl Game {
         // Before a resolved space, paying for one is the remedy while a Terror space can
         // be paid now or after a remedy of its own (#563).
         if owes_space {
-            let kidnap = self
-                .m26_terror()
-                .is_none_or(|terror| terror.kidnap.is_none())
-                .then(|| self.kidnap_offer());
+            let kidnap = (!self.kidnapped()).then(|| self.kidnap_offer());
             if TERROR_SPACES
                 .map(|id| self.terror_target(id, kidnap.as_ref()))
                 .iter()
@@ -6477,10 +6499,7 @@ impl Game {
 
     fn terror_choices(&self) -> Vec<Choice> {
         let mut choices = vec![self.end_terror_choice()];
-        let kidnap = self
-            .m26_terror()
-            .is_none_or(|terror| terror.kidnap.is_none())
-            .then(|| self.kidnap_offer());
+        let kidnap = (!self.kidnapped()).then(|| self.kidnap_offer());
         choices.extend(TERROR_SPACES.map(|id| self.terror_target(id, kidnap.as_ref())));
         choices.extend(kidnap);
         if self.may_go_back() {
@@ -6879,10 +6898,17 @@ impl Game {
     fn owes_santiago(&self) -> bool {
         self.kidnapped() && !self.terror_used(KIDNAP_SPACE)
     }
+    /// The Kidnap that 26July's Terror has rolled (R 4.3.3), as long as the Terror is recorded.
+    pub(crate) fn kidnap(&self) -> Option<&Kidnap> {
+        self.m26_terror()?.kidnap.as_ref()
+    }
+    /// The Attack in progress.
+    pub(crate) fn attack(&self) -> Option<Attack> {
+        self.operations.attack().copied()
+    }
     /// Whether 26July's Terror has rolled for Kidnap.
     fn kidnapped(&self) -> bool {
-        self.m26_terror()
-            .is_some_and(|terror| terror.kidnap.is_some())
+        self.kidnap().is_some()
     }
     /// Whether 26July's Terror has resolved in the space `id` in this Operation. A Terror
     /// marker there does not say so: an earlier card may have left it (R 3.1, 3.3.4).
@@ -7407,9 +7433,8 @@ impl Game {
         // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of
         // 2026-12-10, #530 for Limited Operations and #531 for the others).
     }
-    /// The Operation currently executing on `Game`, if any. Published to
-    /// [`Observation::active_operation`] so game logic (`operation_may_go_back`,
-    /// pending-transfer withdrawal) and tabletop surfaces share one authority (#550 retro).
+    /// The kind of [`Self::open_operation`], which [`Observation::active_operation`] publishes
+    /// to the tabletop surfaces (#550 retro).
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
         Some(match self.open_operation()?.steps() {
             Steps::M26Terror(_) => ActiveOperation::Terror26July,
@@ -7513,7 +7538,17 @@ impl Game {
                 },
                 activity_owed().unwrap_or(Bound::ConstructPayment { limited }),
             ),
-            _ => return None,
+            Steps::M26Terror(_)
+            | Steps::Attack(_)
+            | Steps::March(_)
+            | Steps::Rally(_)
+            | Steps::Train(_)
+            | Steps::Garrison(_)
+            | Steps::Sweep(_)
+            | Steps::Assault(_)
+            | Steps::Construct(_) => return None,
+            // The Event's Rally is free.
+            Steps::EventRally(_) => return None,
         })
     }
     /// What `giver` may transfer to `recipient` while one of them executes (R 1.5.1).
@@ -7952,7 +7987,7 @@ mod pass_tests {
 
     /// #545: the paid Rally, Assault and Construct still held when card 17 settles are
     /// cleared by the advance to Pact of Caracas, so none reaches card 18 (R 2.3.8: the
-    /// next card starts a new Sequence of Play). Attack ends its own state at Finish.
+    /// next card starts a new Sequence of Play). Its finished Operations stay until then.
     #[test]
     fn the_advance_to_pact_clears_card_17_working_state() {
         let advance = |game: &mut Game| {

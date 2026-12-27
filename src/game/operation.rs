@@ -3,8 +3,8 @@
 //! its Special Activity have gone.
 //!
 //! Who decides, what may be chosen and what is still open are read from here, whichever
-//! faction and Operation it is. A new Operation adds a [`Steps`], and the compiler names each
-//! place that must say something about it.
+//! faction and Operation it is. A new Operation adds a [`Steps`], and the compiler names the
+//! places that must answer for every Operation.
 use super::*;
 use air_strike::AirStrike;
 use infiltrate::Infiltrate;
@@ -30,6 +30,9 @@ pub(super) struct OperationInProgress {
     /// The Resources it has paid (R 3.1), not those that its Special Activity cost.
     paid: u8,
     finished: bool,
+    /// Whether something beside its own steps has had an effect: a removal, or a Special
+    /// Activity. A Resource transfer has none (R 1.5.1; #530, #531).
+    side_effect: bool,
     /// Its own steps, which say the Operation and its faction.
     steps: Steps,
     /// The Special Activity beside its steps, from its opening (R 4.1).
@@ -81,12 +84,31 @@ pub(super) struct M26Terror {
     pub(super) kidnap_open: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) kidnap: Option<Kidnap>,
-    pub(super) removal_committed: bool,
 }
 
 impl M26Terror {
     fn committed(&self) -> bool {
-        self.removal_committed || self.kidnap.is_some() || !self.resolved.is_empty()
+        self.kidnap.is_some() || !self.resolved.is_empty()
+    }
+}
+
+impl Steps {
+    /// Whether these steps have had an effect of their own.
+    fn committed(&self) -> bool {
+        match self {
+            Steps::M26Terror(terror) => terror.committed(),
+            Steps::DirectorioTerror(terror) => terror.committed(),
+            Steps::Attack(attack) => !attack.selecting(),
+            Steps::March(march) => march.has_moved(),
+            Steps::Rally(rally) => rally.committed(),
+            // Choosing the Event is not taken back (`event:unshaded`).
+            Steps::EventRally(_) => true,
+            Steps::Train(train) => train.committed(),
+            Steps::Garrison(garrison) => garrison.committed(),
+            Steps::Sweep(sweep) => sweep.committed(),
+            Steps::Assault(assault) => assault.committed(),
+            Steps::Construct(construct) => construct.committed(),
+        }
     }
 }
 
@@ -148,20 +170,15 @@ impl OperationInProgress {
     /// Whether it has had a first effect. Its faction may go back to the action choice until
     /// then (local policy, #58, #215, #563).
     pub(super) fn committed(&self) -> bool {
-        match &self.steps {
-            Steps::M26Terror(terror) => terror.committed(),
-            Steps::DirectorioTerror(terror) => terror.committed(),
-            Steps::Attack(attack) => attack.committed(),
-            Steps::March(march) => march.committed(),
-            Steps::Rally(rally) => rally.committed(),
-            // Choosing the Event is not taken back (`event:unshaded`).
-            Steps::EventRally(_) => true,
-            Steps::Train(train) => train.committed(),
-            Steps::Garrison(garrison) => garrison.committed(),
-            Steps::Sweep(sweep) => sweep.committed(),
-            Steps::Assault(assault) => assault.committed(),
-            Steps::Construct(construct) => construct.committed(),
-        }
+        self.side_effect || self.steps.committed()
+    }
+
+    pub(super) fn side_effect(&self) -> bool {
+        self.side_effect
+    }
+
+    pub(super) fn is_finished(&self) -> bool {
+        self.finished
     }
 
     /// Whether its payments are over and its faction decides whether to Launder Cash
@@ -170,7 +187,16 @@ impl OperationInProgress {
         match &self.steps {
             Steps::Rally(rally) => rally.launder_pending,
             Steps::Construct(construct) => construct.launder_pending,
-            _ => false,
+            // This build offers the decision after those two only.
+            Steps::M26Terror(_)
+            | Steps::DirectorioTerror(_)
+            | Steps::Attack(_)
+            | Steps::March(_)
+            | Steps::EventRally(_)
+            | Steps::Train(_)
+            | Steps::Garrison(_)
+            | Steps::Sweep(_)
+            | Steps::Assault(_) => false,
         }
     }
 
@@ -246,6 +272,7 @@ impl Operations {
             free,
             paid: 0,
             finished: false,
+            side_effect: false,
             steps,
             activity: None,
             activity_after: None,
@@ -354,36 +381,20 @@ impl Operations {
     /// Marks an effect beside the steps of the Operation in progress, if any: a voluntary
     /// removal or its Special Activity. It commits the Operation, so Back closes.
     pub(super) fn mark_side_effect(&mut self) {
-        let Some(operation) = self.current_mut() else {
-            return;
-        };
-        match &mut operation.steps {
-            Steps::M26Terror(terror) => terror.removal_committed = true,
-            Steps::DirectorioTerror(terror) => terror.removal_committed = true,
-            Steps::Attack(Attack::Selecting {
-                removal_committed, ..
-            }) => *removal_committed = true,
-            // Its space is paid, which commits it.
-            Steps::Attack(_) => {}
-            Steps::March(march) => march.committed_side_effect = true,
-            Steps::Rally(rally) => rally.committed_side_effect = true,
-            Steps::EventRally(_) => {}
-            Steps::Train(train) => train.side_effect_committed = true,
-            Steps::Garrison(garrison) => garrison.side_effect_committed = true,
-            Steps::Sweep(sweep) => sweep.side_effect_committed = true,
-            Steps::Assault(assault) => assault.side_effect_committed = true,
-            Steps::Construct(construct) => construct.side_effect_committed = true,
+        if let Some(operation) = self.current_mut() {
+            operation.side_effect = true;
         }
     }
 
     /// Pays `cost` for the Operation in progress from its faction's Resources (R 3.1), or
-    /// nothing if it is free (R 3.1.2). Returns what it paid.
-    pub(super) fn pay(&mut self, cost: u8, resources: &mut [u8; 4]) -> u8 {
+    /// nothing if it is free (R 3.1.2).
+    pub(super) fn pay(&mut self, cost: u8, resources: &mut [u8; 4]) {
         let operation = self.current_mut().expect("an Operation pays");
-        let cost = if operation.free { 0 } else { cost };
+        if operation.free {
+            return;
+        }
         operation.paid += cost;
         resources[operation.faction().index()] -= cost;
-        cost
     }
 
     /// Ends the Operation in progress. One that waited goes on where it stopped.
@@ -481,8 +492,10 @@ mod tests {
         let mut resources = [10; 4];
         let mut operations = Operations::default();
         operations.open(false, Steps::Rally(PaidRally::new(Faction::Directorio)));
-        assert_eq!(operations.pay(1, &mut resources), 1);
-        assert_eq!(operations.pay(1, &mut resources), 1);
+        operations.pay(1, &mut resources);
+        operations.pay(1, &mut resources);
+        operations.set_activity(Activity::Subvert(Subvert::Used));
+        operations.mark_side_effect();
         let rally = operations.current().unwrap().clone();
         let known = |operation: &OperationInProgress| {
             (
@@ -491,32 +504,44 @@ mod tests {
                 operation.limited(),
                 operation.free(),
                 operation.paid(),
+                operation.special_activity(),
             )
         };
+        let subvert = Some(SpecialActivity::Subvert);
         assert_eq!(
             known(&rally),
-            (Faction::Directorio, Operation::Rally, false, false, 2)
+            (
+                Faction::Directorio,
+                Operation::Rally,
+                false,
+                false,
+                2,
+                subvert
+            )
         );
 
-        operations.open_free(true, Steps::March(March::open(Faction::Directorio)));
-        assert_eq!(operations.pay(1, &mut resources), 0);
-        let march = operations.current().unwrap().clone();
+        // The second may be of the first's type (R 2.3.6), and neither writes into the other.
+        operations.open_free(true, Steps::Rally(PaidRally::new(Faction::Directorio)));
+        assert!(!operations.committed());
+        operations.pay(1, &mut resources);
+        operations.rally_mut().unwrap().launder_pending = true;
+        let free = operations.current().unwrap().clone();
         assert_eq!(
-            known(&march),
-            (Faction::Directorio, Operation::March, true, true, 0)
+            known(&free),
+            (Faction::Directorio, Operation::Rally, true, true, 0, None)
         );
         assert_eq!(operations.waiting(), Some(&rally));
 
         // A save between the two holds both.
         let saved = serde_json::to_string(&operations).unwrap();
         let mut operations: Operations = serde_json::from_str(&saved).unwrap();
-        assert_eq!(operations.current(), Some(&march));
+        assert_eq!(operations.current(), Some(&free));
         assert_eq!(operations.waiting(), Some(&rally));
 
         operations.finish();
         assert_eq!(operations.current(), Some(&rally));
         assert_eq!(operations.waiting(), None);
-        assert_eq!(operations.pay(1, &mut resources), 1);
+        operations.pay(1, &mut resources);
         assert_eq!(operations.current().unwrap().paid(), 3);
         assert_eq!(resources, [10, 10, 7, 10]);
         operations.finish();

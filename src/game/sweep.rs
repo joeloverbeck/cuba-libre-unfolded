@@ -128,12 +128,11 @@ pub(super) struct Sweep {
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) paid: Option<u8>,
     pub(super) activations: Vec<SweepActivation>,
-    pub(super) side_effect_committed: bool,
 }
 
 impl Sweep {
     pub(super) fn committed(&self) -> bool {
-        self.paid.is_some() || self.side_effect_committed
+        self.paid.is_some()
     }
 
     pub(super) fn view(&self) -> SweepView {
@@ -275,11 +274,10 @@ impl Game {
             return;
         };
         if sweep.paid.is_none() {
-            // Prepayment voluntary removal commits Sweep and clears any uncommitted plan.
+            // Prepayment voluntary removal clears any uncommitted plan.
             sweep.destinations.clear();
             sweep.moves.clear();
             sweep.phase = SweepPhase::Planning;
-            sweep.side_effect_committed = true;
         } else if let SweepPhase::Activating {
             ref mut pending_spaces,
         } = sweep.phase
@@ -301,14 +299,12 @@ impl Game {
             return;
         };
         if sweep.paid.is_none() {
-            // An early Special Activity commits Sweep. Transport also clears the stale
-            // uncommitted Troop move plans, keeping selected Sweep destinations; Air
-            // Strike moves no cube and keeps them.
+            // Transport clears the stale uncommitted Troop move plans, keeping selected Sweep
+            // destinations; Air Strike moves no cube and keeps them.
             if moved_troops {
                 sweep.moves.clear();
                 sweep.phase = SweepPhase::Planning;
             }
-            sweep.side_effect_committed = true;
         } else {
             // Recompute unresolved selected destinations from both `Activating` and `Done`
             // (supporting Oerjan BGG #1849404/#1624751 and #2239116 mid-Sweep Transport).
@@ -383,7 +379,10 @@ impl Game {
         } else {
             "Sweep · Operation"
         };
-        let then = match self.as_finished(Steps::Sweep(Sweep::default())).next() {
+        let then = match self
+            .as_begun_and_finished(Steps::Sweep(Sweep::default()))
+            .next()
+        {
             Some(next) => format!(
                 "{} then decides as {} (R 2.3.4).",
                 next.faction.name(),
@@ -860,7 +859,7 @@ impl Game {
     fn sweep_finish_choice(&self, sweep: &Sweep) -> Choice {
         let limited = self.operations.limited();
         let balance = self.resources[FACTION.index()];
-        let finished = self.as_finished(Steps::Sweep(Sweep::default()));
+        let finished = self.as_finished();
         let recorded = finished
             .sequence
             .action_of(FACTION)

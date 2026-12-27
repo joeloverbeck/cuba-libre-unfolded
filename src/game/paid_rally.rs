@@ -166,7 +166,6 @@ impl PendingExchange {
 pub struct PaidRally {
     pub faction: Faction,
     pub resolutions: Vec<RallyResolution>,
-    pub(super) committed_side_effect: bool,
     pub launder_pending: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub pending_exchange: Option<PendingExchange>,
@@ -181,7 +180,6 @@ impl PaidRally {
         Self {
             faction,
             resolutions: Vec::new(),
-            committed_side_effect: false,
             launder_pending: false,
             pending_exchange: None,
             activity: None,
@@ -199,15 +197,15 @@ impl PaidRally {
     }
 
     pub(super) fn committed(&self) -> bool {
-        self.committed_side_effect || !self.resolutions.is_empty()
+        !self.resolutions.is_empty()
     }
 
     /// This Rally as [`Observation::paid_rally`] publishes it.
-    pub(super) fn view(&self, finished: bool) -> PaidRallyView {
+    pub(super) fn view(&self, side_effect: bool, finished: bool) -> PaidRallyView {
         PaidRallyView {
             faction: self.faction,
             resolutions: self.resolutions.clone(),
-            committed_side_effect: self.committed_side_effect,
+            committed_side_effect: side_effect,
             launder_pending: self.launder_pending,
             finished,
             pending_exchange: self.pending_exchange.clone(),
@@ -1207,7 +1205,7 @@ impl Game {
             format!("{name} may give or ask for Resources. Only their giver can authorize them (R 1.5.1)."),
         ));
         choices.push(self.paid_rally_removal_choice(rally));
-        if !rally.committed() {
+        if !self.operations.committed() {
             choices.push(self.paid_rally_back_choice(rally));
         }
         if self.operations.limited() {
@@ -1988,7 +1986,8 @@ impl Game {
 
     #[cfg(all(test, feature = "tabletop"))]
     pub(crate) fn paid_rally_for_test(&mut self, faction: Faction) {
-        self.begin_operation(Steps::Rally(PaidRally::new(faction)));
+        self.operations
+            .set_steps(Steps::Rally(PaidRally::new(faction)));
     }
 
     pub(super) fn paid_rally_placement(

@@ -20,18 +20,11 @@ pub(super) struct Assault {
     /// there, in the order paid. A space may be selected once (R 3.1), so a paid
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     paid: Vec<AssaultResolution>,
-    /// Whether a side decision has committed an effect: a removal. A Resource transfer
-    /// commits no Assault, and a Limited Assault may go back to the action choice until
-    /// its first Operation effect (R 1.5.1; local policy, "Leaving Limited Construct"
-    /// extended; owner's decisions of 2026-12-10, #530, #531).
-    pub(super) side_effect_committed: bool,
 }
 
 impl Assault {
-    /// Whether it has committed an effect: a paid space or a removal. A Resource transfer is
-    /// not one (R 1.5.1; #530, #531).
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty() || self.side_effect_committed
+        !self.paid.is_empty()
     }
 }
 
@@ -664,7 +657,10 @@ impl Game {
         } else {
             "Assault · Operation"
         };
-        let then = match self.as_finished(Steps::Assault(Assault::default())).next() {
+        let then = match self
+            .as_begun_and_finished(Steps::Assault(Assault::default()))
+            .next()
+        {
             Some(next) => format!(
                 "{} then decides as {} (R 2.3.4).",
                 next.faction.name(),
@@ -778,7 +774,7 @@ impl Game {
                 resources(balance),
             )
         };
-        let after = self.as_finished(Steps::Assault(Assault::default()));
+        let after = self.as_finished();
         let recorded = after
             .sequence
             .action_of(Faction::Government)

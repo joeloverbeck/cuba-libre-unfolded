@@ -111,10 +111,6 @@ impl Game {
         )
     }
 
-    pub(super) fn transported(&self) -> bool {
-        matches!(self.operations.transport(), Some(Transport::Used(_)))
-    }
-
     pub(super) fn transport_outcome(&self) -> Option<&TransportOutcome> {
         match self.operations.transport() {
             Some(Transport::Used(outcome)) => Some(outcome),

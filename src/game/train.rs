@@ -194,7 +194,6 @@ pub(super) struct Train {
     pub(super) paid: Vec<TrainResolution>,
     pub(super) phase: TrainPhase,
     pub(super) follow_up: TrainFollowUp,
-    pub(super) side_effect_committed: bool,
 }
 
 /// Public observation view of an open Train Operation.
@@ -234,7 +233,7 @@ pub struct TrainPlacing {
 
 impl Train {
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty() || self.side_effect_committed
+        !self.paid.is_empty()
     }
 
     pub(super) fn follow_up_used(&self) -> bool {
@@ -890,7 +889,10 @@ impl Game {
         } else {
             "Train · Operation"
         };
-        let then = match self.as_finished(Steps::Train(Train::default())).next() {
+        let then = match self
+            .as_begun_and_finished(Steps::Train(Train::default()))
+            .next()
+        {
             Some(next) => format!(
                 "{} then decides as {} (R 2.3.4).",
                 next.faction.name(),
@@ -1465,7 +1467,7 @@ impl Game {
         }
 
         // Finish Train
-        let after = self.as_finished(Steps::Train(Train::default()));
+        let after = self.as_finished();
         let recorded = after
             .sequence
             .action_of(FACTION)

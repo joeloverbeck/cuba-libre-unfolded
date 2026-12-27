@@ -71,7 +71,6 @@ pub struct March {
     groups: Vec<MovingGroup>,
     resolved: Vec<ResolvedGroup>,
     selection: MarchSelection,
-    pub(super) committed_side_effect: bool,
 }
 
 impl March {
@@ -81,7 +80,6 @@ impl March {
             groups: Vec::new(),
             resolved: Vec::new(),
             selection: MarchSelection::Origin,
-            committed_side_effect: false,
         }
     }
 
@@ -91,10 +89,6 @@ impl March {
 
     pub(super) fn has_moved(&self) -> bool {
         !self.resolved.is_empty()
-    }
-
-    pub(super) fn committed(&self) -> bool {
-        self.committed_side_effect || self.has_moved()
     }
 
     fn moved_to(&self, destination: &str) -> bool {
@@ -328,7 +322,7 @@ impl Game {
     /// Whether March has committed to a move and no Guerrilla can make one.
     pub(super) fn march_stranded(&self) -> bool {
         self.operations.march().is_some_and(|march| {
-            march.committed()
+            self.operations.committed()
                 && !march.has_moved()
                 && self
                     .march_minimum_cost(march.faction, None)
@@ -358,7 +352,6 @@ impl Game {
             }
             march.groups.clear();
             march.selection = MarchSelection::Origin;
-            march.committed_side_effect = true;
         }
     }
 
@@ -582,7 +575,7 @@ impl Game {
                 "Return to choosing an origin. Planned groups stay selected.",
             ));
         }
-        if !march.committed() {
+        if !self.operations.committed() {
             choices.push(self.march_back_choice(march));
         }
         choices

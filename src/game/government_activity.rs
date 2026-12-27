@@ -167,27 +167,17 @@ impl Game {
 
     /// Whether the currently open Government Operation has already paid for a space.
     pub(super) fn government_operation_paid(&self) -> bool {
-        if let Some(train) = self.operations.train() {
-            return !train.paid.is_empty();
-        }
-        if let Some(garrison) = self.operations.garrison() {
-            return garrison.paid.is_some();
-        }
-        if let Some(sweep) = self.operations.sweep() {
-            return sweep.paid.is_some();
-        }
-        if self.assault_open() {
-            return !self.assault_payment_owed();
-        }
-        false
+        self.operations
+            .current()
+            .is_some_and(|operation| operation.paid() > 0)
     }
 
     /// Updates the accompanying Government Operation after Transport, Air Strike or Reprisal
     /// commits:
     /// - Records how far the Operation had gone ([`OperationProgress`]), for its ended
     ///   panel (#656).
-    /// - Marks `side_effect_committed = true` when the Operation has not yet paid,
-    ///   closing `Back` and reserving `coin_cost()` in outgoing transfers.
+    /// - Marks the effect, which closes `Back` and keeps `coin_cost()` from outgoing transfers
+    ///   until the Operation has paid.
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in
     ///   Garrison and Sweep (preserving selected Sweep destinations). Air Strike and
     ///   Reprisal move no cube, so their plans stand.
@@ -200,34 +190,17 @@ impl Game {
     pub(super) fn after_government_activity_commit(&mut self, moved_troops: bool) {
         let progress = self.government_operation_progress();
         self.operations.set_activity_after(progress);
-        if let Some(train) = self.operations.train_mut() {
-            train.side_effect_committed |= train.paid.is_empty();
-            return;
-        }
-        if self.operations.garrison().is_some() {
-            self.update_garrison_after_activity(moved_troops);
-            return;
-        }
-        if self.operations.sweep().is_some() {
-            self.update_sweep_after_activity(moved_troops);
-            return;
-        }
-        if self.assault_open() {
-            self.operations.mark_side_effect();
-        }
+        self.operations.mark_side_effect();
+        self.update_garrison_after_activity(moved_troops);
+        self.update_sweep_after_activity(moved_troops);
     }
 
     /// The Special Activity Government committed in its open Operation, if any.
     pub(super) fn government_special_activity(&self) -> Option<SpecialActivity> {
-        if self.transported() {
-            Some(SpecialActivity::Transport)
-        } else if self.air_struck() {
-            Some(SpecialActivity::AirStrike)
-        } else if self.reprisal_used() {
-            Some(SpecialActivity::Reprisal)
-        } else {
-            None
-        }
+        self.operations
+            .current()
+            .filter(|operation| operation.faction() == Faction::Government)?
+            .special_activity()
     }
 
     /// The committed Special Activity's line in a Finish summary: "Transport · Havana →

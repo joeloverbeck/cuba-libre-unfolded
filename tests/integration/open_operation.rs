@@ -378,10 +378,35 @@ fn back_from_a_second_rally_keeps_the_first_one_shown() {
     );
     let first = played.now().paid_rally.clone();
     assert_eq!(first.as_ref().map(|rally| rally.faction), Some(M26));
+    let told = format!("{:?}", played.last());
     played.play(&["directorio:limited-operation"]);
+    let opened = played.revision();
     let second = played.now().paid_rally.as_ref();
     assert_eq!(second.map(|rally| rally.faction), Some(Directorio));
     played.play(&["back-to-choice"]);
     assert_eq!(played.now().paid_rally, first);
     assert!(played.now().effected);
+    // Directorio has done nothing, so the last action told is still 26July's.
+    assert_eq!(format!("{:?}", played.last()), told);
+    let back = played.last_since(opened);
+    assert_eq!(back.headline, "Directorio goes back to its action choice");
+}
+
+/// The report of the Event's free Rally tells it also where the card has had a paid Rally
+/// (#788). 26July's Rally with Infiltrate leaves Directorio the Event (R 2.3.4, 2.3.5).
+#[test]
+fn the_event_s_free_rally_is_told_after_a_paid_rally() {
+    let mut played = Match::opening(5);
+    played.play(&["rally", "transfer", "ask:3:1", "authorize:1"]);
+    played.play(&["infiltrate", "infiltrate:santiago:replace"]);
+    played.play(&["paid-rally:oriente:place:1", "paid-rally:finish"]);
+    let event = played.revision();
+    played.play(&["event:unshaded", "rally:beneficiary:26july"]);
+    played.play(&["rally:sierra-maestra:place:4"]);
+    let told = format!("{:?}", played.last_since(event));
+    assert!(
+        told.contains("Directorio grants the free Rally to 26July."),
+        "{told}"
+    );
+    assert!(told.contains("26July Rallies in Sierra Maestra"), "{told}");
 }

@@ -1,4 +1,5 @@
-//! An Operation's record ends with its card on every played route (#666, #788). In #656,
+//! An Operation's record ends with its card on every played route, except the two that card 18
+//! still reads (#666, #788). In #656,
 //! card 18's Government Assault wrote card 17's finished-Operation record, and every later
 //! observation and save kept it. This test plays each route in `routes::ROUTES` one decision at
 //! a time through a `Session` and, after each decision that leaves the match off card 17, reads
@@ -21,7 +22,7 @@ fn saved_position(path: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn no_operation_outlasts_its_card_on_any_played_route() {
+fn only_what_card_18_reads_outlasts_its_card_on_any_played_route() {
     for route in &routes::ROUTES {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("{}.json", route.name));

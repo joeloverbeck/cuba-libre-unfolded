@@ -241,10 +241,6 @@ impl Game {
         self.operations.air_strike() == Some(&AirStrike::Selecting)
     }
 
-    pub(super) fn air_struck(&self) -> bool {
-        matches!(self.operations.air_strike(), Some(AirStrike::Used(_)))
-    }
-
     pub(super) fn air_strike_outcome(&self) -> Option<&AirStrikeOutcome> {
         match self.operations.air_strike() {
             Some(AirStrike::Used(outcome)) => Some(outcome),
@@ -970,7 +966,7 @@ mod tests {
         game.apply(OPEN).unwrap();
         game.apply(&strike("sierra-maestra", Faction::M26, "base"))
             .unwrap();
-        assert!(game.operations.sweep().unwrap().side_effect_committed);
+        assert!(game.operations.current().unwrap().side_effect());
         assert!(
             !game
                 .choices()
@@ -1186,7 +1182,7 @@ mod tests {
         assert_eq!(sweep.moves, planned.moves);
         assert_eq!(sweep.destinations, planned.destinations);
         assert_eq!(sweep.phase, planned.phase);
-        assert!(sweep.side_effect_committed);
+        assert!(game.operations.current().unwrap().side_effect());
         assert!(
             !game
                 .choices()

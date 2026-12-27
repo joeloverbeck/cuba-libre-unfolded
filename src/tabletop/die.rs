@@ -563,7 +563,7 @@ pub(super) fn present(
         roll.commit(revision, time.elapsed_secs_f64());
     }
     let game = play.session.as_ref().map(Session::game);
-    let shown = game.and_then(|g| presented(g.revision, g.kidnap.as_ref(), g.attack, &roll));
+    let shown = game.and_then(|g| presented(g.revision, g.kidnap(), g.attack(), &roll));
     let revision = game.map_or(0, |g| g.revision);
     let mut spawned = false;
     for (entity, stage) in &stages {
@@ -781,8 +781,8 @@ pub(super) fn shown(world: &World) -> bool {
         let game = s.game();
         presented(
             game.revision,
-            game.kidnap.as_ref(),
-            game.attack,
+            game.kidnap(),
+            game.attack(),
             world.resource::<Roll>(),
         )
         .is_some()

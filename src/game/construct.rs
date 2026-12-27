@@ -63,10 +63,6 @@ pub(super) fn limited_policy_for_card(current_card: u8) -> &'static str {
 #[serde(deny_unknown_fields)]
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
-    /// Whether a side decision has committed an effect: managing Syndicate's own
-    /// pieces, Profit, Muscle or Bribe. A Resource transfer commits no Construct (R 1.5.1; owner's
-    /// decisions of 2026-12-10, #530, #531).
-    pub(super) side_effect_committed: bool,
     /// The Special Activity this Construct may take, or `None` for a Construct without
     /// one (R 2.3.4–5, 4.1).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -76,7 +72,7 @@ pub(super) struct Construct {
 
 impl Construct {
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty() || self.side_effect_committed
+        !self.paid.is_empty()
     }
 }
 
@@ -329,6 +325,7 @@ impl Game {
     /// Eligible Operation with a Special Activity on card 17 (#525, #558, #559).
     pub(super) fn syndicate_box_note(&self, preview: &Preview) -> Option<String> {
         let noted = preview.records == Some(SequenceBox::OperationWithSpecialActivity)
+            && self.executing() == Some(SYNDICATE)
             && self.syndicate_follows_event();
         let note = match self.current_card {
             17 if self.construct_is_open() => CARD_17_CONSTRUCT_BOX,
@@ -800,7 +797,6 @@ impl Game {
             CONSTRUCT_PLAIN | LIMITED | CONSTRUCT_PROFIT => {
                 self.begin_operation(Steps::Construct(Construct {
                     paid: vec![],
-                    side_effect_committed: false,
                     // Card 17 offers its Special Activities inside its one Construct (#558).
                     activity: (action == CONSTRUCT_PROFIT
                         || action == CONSTRUCT_PLAIN && self.current_card == 17)

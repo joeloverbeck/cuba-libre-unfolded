@@ -130,12 +130,11 @@ pub(super) struct Garrison {
     pub(super) activations: Vec<GarrisonActivation>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) assault_outcome: Option<GarrisonAssaultOutcome>,
-    pub(super) side_effect_committed: bool,
 }
 
 impl Garrison {
     pub(super) fn committed(&self) -> bool {
-        self.paid.is_some() || self.side_effect_committed
+        self.paid.is_some()
     }
 
     pub(super) fn view(&self) -> GarrisonView {
@@ -338,10 +337,9 @@ impl Game {
             return;
         };
         if garrison.paid.is_none() {
-            // Prepayment voluntary removal commits Garrison and clears any uncommitted plan.
+            // Prepayment voluntary removal clears any uncommitted plan.
             garrison.moves.clear();
             garrison.phase = GarrisonPhase::PlanningOrigin;
-            garrison.side_effect_committed = true;
         } else if let GarrisonPhase::Activating {
             ref mut pending_ecs,
         } = garrison.phase
@@ -363,13 +361,12 @@ impl Game {
             return;
         };
         if garrison.paid.is_none() {
-            // An early Special Activity commits Garrison. Transport also clears the
-            // uncommitted move plans its Troop move made stale; Air Strike moves no cube.
+            // Transport clears the uncommitted move plans its Troop move made stale; Air
+            // Strike moves no cube.
             if moved_troops {
                 garrison.moves.clear();
                 garrison.phase = GarrisonPhase::PlanningOrigin;
             }
-            garrison.side_effect_committed = true;
         } else if let GarrisonPhase::Activating {
             ref mut pending_ecs,
         } = garrison.phase
@@ -449,7 +446,7 @@ impl Game {
             "Garrison · Operation"
         };
         let then = match self
-            .as_finished(Steps::Garrison(Garrison::default()))
+            .as_begun_and_finished(Steps::Garrison(Garrison::default()))
             .next()
         {
             Some(next) => format!(
@@ -884,7 +881,7 @@ impl Game {
     fn garrison_finish_choice(&self, garrison: &Garrison, assault_done: bool) -> Choice {
         let limited = self.operations.limited();
         let balance = self.resources[FACTION.index()];
-        let finished = self.as_finished(Steps::Garrison(Garrison::default()));
+        let finished = self.as_finished();
         let recorded = finished
             .sequence
             .action_of(FACTION)

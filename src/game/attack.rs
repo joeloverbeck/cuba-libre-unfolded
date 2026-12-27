@@ -113,7 +113,6 @@ impl AttackTarget {
 pub enum Attack {
     Selecting {
         faction: Faction,
-        removal_committed: bool,
     },
     Paid(AttackSite),
     Resolved {
@@ -147,20 +146,7 @@ impl Attack {
     }
 
     pub(super) fn open(faction: Faction) -> Self {
-        Self::Selecting {
-            faction,
-            removal_committed: false,
-        }
-    }
-
-    pub(super) fn committed(self) -> bool {
-        !matches!(
-            self,
-            Self::Selecting {
-                removal_committed: false,
-                ..
-            }
-        )
+        Self::Selecting { faction }
     }
 }
 
@@ -239,7 +225,7 @@ impl Game {
                 }
                 choices.push(pay);
             }
-            if !attack.committed() {
+            if !self.operations.committed() {
                 choices.push(self.attack_back_choice(attack));
             }
             return choices;
