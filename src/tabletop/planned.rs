@@ -69,7 +69,8 @@ pub(super) fn removes(action: &str) -> bool {
     UNDO.iter().any(|undo| action.starts_with(undo))
 }
 
-/// A piece that a group moves, as the Available Forces ledger draws it.
+/// A piece that a group moves, or that holds or may receive Cash, as the Available Forces ledger
+/// draws it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Piece {
     Underground(Faction),
@@ -121,9 +122,14 @@ impl Piece {
     }
 
     fn width(self) -> f32 {
+        self.either(at::CUBE, at::CYLINDER)
+    }
+
+    /// `cube` for Troops and Police, `cylinder` for a Guerrilla.
+    pub(super) fn either(self, cube: f32, cylinder: f32) -> f32 {
         match self {
-            Self::Underground(_) | Self::Active(_) => at::CYLINDER,
-            Self::Troops | Self::Police => at::CUBE,
+            Self::Underground(_) | Self::Active(_) => cylinder,
+            Self::Troops | Self::Police => cube,
         }
     }
 }
@@ -709,15 +715,6 @@ mod tests {
     use super::*;
     use crate::{Group, Kind, Start, faction_seats::SeatState};
 
-    /// The top of the seat cards and Save · quit on a 16:9 window, in reference px.
-    fn seat_cards_top() -> f32 {
-        let layout: serde_json::Value =
-            serde_json::from_str(include_str!("../../art/atlas/atlas-main-view.layout.json"))
-                .unwrap();
-        let top = layout["areas"]["seats"]["bounds"][1].as_f64().unwrap();
-        top as f32 * results::WINDOW_HEIGHT / 2160.
-    }
-
     /// `card` dealt on the standard set-up, with `faction`'s pieces of `kinds` replaced by one of
     /// each in every space and three in La Habana, which adjoins three Cities and Provinces: 15
     /// of each.
@@ -780,7 +777,12 @@ mod tests {
                 for fewer in ["march:quantity:0:2", "march:quantity:0:1"] {
                     next = stepped(&next, &[fewer]).unwrap_or(next);
                 }
-                game = submitted(next, &["march:group:1:0"]);
+                // One Guerrilla: an Underground one alone, or the Active one that is left.
+                let alone = stepped(&next, &["march:quantity:1:0"]);
+                let alone = alone.and_then(|next| stepped(&next, &["march:group:1:0"]));
+                game = alone
+                    .or_else(|| stepped(&next, &["march:group:1:0", "march:group:0:1"]))
+                    .expect("one Guerrilla to plan");
             } else {
                 let adds = ["troops", "police"].map(|c| format!("{operation}:quantity:{c}:add"));
                 next = stepped(&next, &[&adds[0], &adds[1]]).expect("a cube to add");
@@ -919,12 +921,8 @@ mod tests {
                 wrong.push(format!("{plan}: {} groups, not {groups}", removable(&view)));
             }
             for (who, ui) in seatings(&view) {
-                let extents = choice::panel_extents(&view, &ui);
-                // As `results`' check of every panel asks: 16 reference px below the last row.
-                let last = extents.last_row.expect("the options have rows");
-                if extents.bottom > seat_cards_top() || last + 16. > extents.beneath + 1e-3 {
-                    wrong.push(format!("{plan}, {who}: {extents:?}"));
-                }
+                let crowded = choice::over_the_seat_cards(&view, &ui);
+                wrong.extend(crowded.map(|extents| format!("{plan}, {who}: {extents}")));
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -1288,52 +1286,73 @@ mod tests {
     }
 
     /// Beside the tallest lines of Cash transfers a page keeps 5 groups, and the panel still ends
-    /// above the seat cards (#821).
+    /// above the seat cards (#821). A person has the most below the plan where both the faction
+    /// that decides and another one hold Cash, and an agent where only other factions do.
+    /// From the first heading, those lines are as tall as the design's calculation, 227.4 and
+    /// 178.5 px, less the 8.9 px between it and the last row. While Government decides, an agent's
+    /// panel lists only Guerrillas' lines. Those are narrower, so that a name stands above them
+    /// (14.8 px) only in a space with three of the holders.
     #[test]
     fn a_page_keeps_five_groups_beside_the_cash_transfers() {
+        use crate::State::{Active, Ordinary, Underground};
+        use Faction::{Directorio, Government, M26, Syndicate};
+        let troops = (Government, Kind::Troops, Ordinary);
+        let police = (Government, Kind::Police, Ordinary);
+        let guerrilla = |faction, face| (faction, Kind::Guerrilla, face);
+        let [m26, directorio, syndicate] =
+            [M26, Directorio, Syndicate].map(|faction| guerrilla(faction, Underground));
+        let (person, agent) = (0, 1);
+        let both = &[troops, directorio][..];
+        let others = [&[m26, directorio, syndicate][..], &[directorio]];
+        let cubes = &[troops, police][..];
         let mut wrong = vec![];
-        for operation in ["garrison", "sweep", "march"] {
+        for (operation, held, seating, tall) in [
+            ("garrison", [both, both], person, 218.5),
+            ("garrison", others, agent, 154.8),
+            ("sweep", [both, both], person, 218.5),
+            ("sweep", others, agent, 154.8),
+            ("march", [both, both], person, 218.5),
+            ("march", [cubes, cubes], agent, 169.6),
+        ] {
             let march = operation == "march";
             let mut start = if march {
-                position(7, Faction::Directorio, &[Kind::Guerrilla])
+                position(7, Directorio, &[Kind::Guerrilla])
             } else {
-                position(7, Faction::Government, &[Kind::Troops, Kind::Police])
+                position(7, Government, &[Kind::Troops, Kind::Police])
             };
-            // A cube and a Guerrilla with Cash in each of two Economic Centers with long names,
-            // beside other kinds.
+            // The holders in two Economic Centers with long names, beside a piece of every kind and
+            // face. The other spaces have fewer pieces, for the game's limits.
+            let centers = ["ec-pinar-la-habana", "ec-oriente-sierra"];
             for space in &mut start.spaces {
-                if !["ec-pinar-la-habana", "ec-oriente-sierra"].contains(&space.id.as_str()) {
-                    continue;
-                }
-                let mut add = |faction, kind, state| {
-                    let same = |group: &&mut Group| group.piece() == (faction, kind, state);
-                    if space.pieces.iter_mut().find(same).is_none() {
-                        space.pieces.push(Group {
-                            faction,
-                            kind,
-                            state,
-                            count: 1,
-                        });
+                if let Some(center) = centers.iter().position(|id| *id == space.id) {
+                    let holders = held[center];
+                    let mut pieces = vec![troops, police];
+                    for faction in [M26, Directorio, Syndicate] {
+                        pieces.extend([Underground, Active].map(|face| guerrilla(faction, face)));
                     }
-                };
-                let faces = [crate::State::Underground, crate::State::Active];
-                add(Faction::Government, Kind::Troops, crate::State::Ordinary);
-                add(Faction::Government, Kind::Police, crate::State::Ordinary);
-                for state in faces {
-                    add(Faction::M26, Kind::Guerrilla, state);
-                    add(Faction::Syndicate, Kind::Guerrilla, state);
-                }
-                for (faction, kind, state) in [
-                    (Faction::Government, Kind::Troops, crate::State::Ordinary),
-                    (Faction::Syndicate, Kind::Guerrilla, faces[0]),
-                ] {
-                    space.cash.push(crate::CashHolder {
+                    let group = |(faction, kind, state)| Group {
+                        faction,
+                        kind,
+                        state,
+                        count: 1 + u8::from(holders.contains(&(faction, kind, state))),
+                    };
+                    space.pieces = pieces.into_iter().map(group).collect();
+                    let holder = |(faction, kind, state)| crate::CashHolder {
                         faction,
                         kind,
                         state,
                         cash: 1,
-                    });
+                    };
+                    space.cash = holders.iter().copied().map(holder).collect();
+                    continue;
                 }
+                let few = ["matanzas", "pinar-del-rio"].contains(&space.id.as_str());
+                space.pieces.retain(|group| match group.faction {
+                    Government => true,
+                    Directorio => march && !few,
+                    M26 | Syndicate => group.kind != Kind::Guerrilla,
+                });
+                space.pieces.iter_mut().for_each(|group| group.count = 1);
             }
             let mut game = start.game().unwrap();
             let open = match operation {
@@ -1346,18 +1365,20 @@ mod tests {
                 game = next;
             }
             let view = with_plan(game, operation, 12).observe();
-            for (who, ui) in seatings(&view) {
-                let list = list(&view, &ui).expect("a plan");
-                let transfers = choice::transfers(&view, &ui).expect("Cash to transfer");
-                assert!(!transfers.choices().is_empty());
-                let extents = choice::panel_extents(&view, &ui);
-                let (shown, planned) = (list.shown().len(), list.groups.len());
-                if shown < planned.min(5) || extents.bottom > seat_cards_top() {
-                    wrong.push(format!(
-                        "{operation}, {who}: {shown} of {planned} groups, {extents:?}"
-                    ));
-                }
+            let (who, ui) = &seatings(&view)[seating];
+            let transfers = choice::transfers(&view, ui).expect("Cash to transfer");
+            let height = rs(transfers.bottom() - transfers.top());
+            assert!(
+                (height - tall).abs() < 1.5,
+                "{operation}, {who}: {height} for {tall}"
+            );
+            let list = list(&view, ui).expect("a plan");
+            let (shown, planned) = (list.shown().len(), list.groups.len());
+            if shown < 5 {
+                wrong.push(format!("{operation}, {who}: {shown} of {planned} groups"));
             }
+            let crowded = choice::over_the_seat_cards(&view, ui);
+            wrong.extend(crowded.map(|extents| format!("{operation}, {who}: {extents}")));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }

@@ -250,11 +250,12 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
 ///   retrospective);
 /// - a decision panel with no option rows and no Cash transfers never labels its
 ///   unpinned commit "Click an option …" (#545 retrospective);
-/// - every non-multiline option row, offered or refused, fits on one line without
+/// - every option row, offered or refused, fits on one line without
 ///   overlapping its status pill, and so does the commit button that pinning it shows
 ///   (`choice::check_panel_row_and_commit_fit`, #550 retrospective, #755);
 /// - sibling choices in the same space (or both panel choices) never share an identical
-///   `(label, explanation)` pair (#550 retrospective);
+///   `(label, explanation)` pair (#550 retrospective), and two Cash transfers never share a
+///   label (#824);
 /// - every choosable space popover's subtitle and committing buttons fit inside the
 ///   popover card (`popover::check_card_fit`, #551 retro);
 /// - every named Operation and Limited Operation menu choice uses `<Name> · Operation` or
@@ -1258,20 +1259,17 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
     }
 }
 
-/// #821: in random games in which Syndicate places Cash whenever it can and launders none, the
+/// #821: in random games in which Syndicate places Cash three times in four that it can, the
 /// decision panel ends above the seat cards wherever it lists Cash transfers, with the human
-/// playing every faction and with an agent deciding.
+/// playing every faction and with an agent deciding. Nobody launders, which this build does not
+/// play yet.
 #[test]
 fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
-    let layout: serde_json::Value =
-        serde_json::from_str(include_str!("../../art/atlas/atlas-main-view.layout.json")).unwrap();
-    let seat_cards = layout["areas"]["seats"]["bounds"][1].as_f64().unwrap() as f32;
-    let seat_cards = seat_cards * super::results::WINDOW_HEIGHT / 2160.;
     let seeds: Vec<u64> = (0..64).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let mut game = Start::standard(1000 + seed).game().unwrap();
         let mut picks = explore::Picks(seed);
-        let (mut most, mut wrong) = ([0; 5], vec![]);
+        let (mut panels, mut wrong) = ([0; 5], vec![]);
         for _ in 0..400 {
             let view = game.observe();
             let holders: usize = view.spaces.iter().map(|space| space.cash.len()).sum();
@@ -1280,11 +1278,10 @@ fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
                     if choice::transfers(&view, &ui).is_none() {
                         continue;
                     }
-                    most[holders] += 1;
-                    let extents = choice::panel_extents(&view, &ui);
-                    if extents.bottom > seat_cards {
+                    panels[holders] += 1;
+                    if let Some(extents) = choice::over_the_seat_cards(&view, &ui) {
                         wrong.push(format!(
-                            "seed {seed}, revision {}, {:?}, {holders} holders: {extents:?}",
+                            "seed {seed}, revision {}, {:?}, {holders} holders: {extents}",
                             view.revision, view.operation
                         ));
                     }
@@ -1306,21 +1303,20 @@ fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
             let action = match places {
                 Some(places) if picks.below(4) > 0 => places[picks.below(places.len())].to_owned(),
                 _ => match explore::pick_any(&view, &mut picks) {
-                    Some(action) if action.contains("launder") => continue,
                     Some(action) => action,
                     None => break,
                 },
             };
             explore::choose(&mut game, &action);
         }
-        (most, wrong)
+        (panels, wrong)
     });
     let mut listed = [0; 5];
     let mut wrong = vec![];
-    for (most, found) in played {
+    for (panels, found) in played {
         listed
             .iter_mut()
-            .zip(most)
+            .zip(panels)
             .for_each(|(all, one)| *all += one);
         wrong.extend(found);
     }

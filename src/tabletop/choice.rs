@@ -1028,6 +1028,25 @@ pub(super) fn panel_extents(view: &Observation, ui: &Interface) -> PanelExtents 
     }
 }
 
+/// The top of the seat cards and Save · quit on a 16:9 window, in reference px.
+#[cfg(test)]
+pub(super) fn seat_cards_top() -> f32 {
+    let layout: serde_json::Value =
+        serde_json::from_str(include_str!("../../art/atlas/atlas-main-view.layout.json")).unwrap();
+    let top = layout["areas"]["seats"]["bounds"][1].as_f64().unwrap();
+    top as f32 * super::results::WINDOW_HEIGHT / 2160.
+}
+
+/// The panel's extents at `view` with `ui`, where it reaches the seat cards or, as `results`'
+/// check of every panel asks, leaves less than 16 reference px below its last row.
+#[cfg(test)]
+pub(super) fn over_the_seat_cards(view: &Observation, ui: &Interface) -> Option<String> {
+    let extents = panel_extents(view, ui);
+    let last = extents.last_row.expect("the options have rows");
+    let crowded = extents.bottom > seat_cards_top() || last + 16. > extents.beneath + 1e-3;
+    crowded.then(|| format!("{extents:?}"))
+}
+
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
 /// a Resource transfer nor removal mode holds the panel.
 fn assault_open(view: &Observation) -> bool {

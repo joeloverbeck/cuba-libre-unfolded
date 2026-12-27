@@ -234,19 +234,21 @@ fn holders_after(space: &Space, index: usize, to: &CashPlacement) -> Vec<CashHol
     after.cash
 }
 
+/// The holder in `spaces` that `action` names, and the piece that it names to receive the Cash.
+fn pieces_named(spaces: &[Space], action: &str) -> Option<(Held, CashPlacement)> {
+    let (from, to) = action.strip_prefix(PREFIX)?.split_once(TO)?;
+    let (id, from) = from.split_once(':')?;
+    let from = CashPlacement::from_slug(id, from)?;
+    let to = CashPlacement::from_slug(id, to)?;
+    let space = spaces.iter().find(|s| s.id == id)?;
+    let held = held(space).into_iter().find(|held| held.at == from)?;
+    Some((held, to))
+}
+
 /// The transfer that `action` names in `spaces`, with the holder's index in its space's
 /// `cash`, or why the pieces there cannot make it.
 fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'static str> {
-    let pieces = || {
-        let (from, to) = action.strip_prefix(PREFIX)?.split_once(TO)?;
-        let (id, from) = from.split_once(':')?;
-        let from = CashPlacement::from_slug(id, from)?;
-        let to = CashPlacement::from_slug(id, to)?;
-        let space = spaces.iter().find(|s| s.id == id)?;
-        let held = held(space).into_iter().find(|held| held.at == from)?;
-        Some((held, to))
-    };
-    let (held, to) = pieces().ok_or(NOT_THERE)?;
+    let (held, to) = pieces_named(spaces, action).ok_or(NOT_THERE)?;
     if held.receivers.iter().any(|receiver| receiver.at == to) {
         let (from, cash) = (held.at, held.cash);
         Ok((held.index, CashTransfer { from, to, cash }))
@@ -484,12 +486,18 @@ impl Game {
             if !self.cash_transfers_open() {
                 return Some(CLOSED.into());
             }
-            match named(&self.spaces, action) {
-                Err(why) => return Some(why.into()),
-                Ok((_, transfer)) if self.assassinate_asks_about(&transfer.from) => {
-                    return Some(ASSASSINATE_ASKS.into());
-                }
-                Ok(_) => {}
+            let refused = named(&self.spaces, action).err();
+            if let Some(why) = refused.filter(|why| *why != REPEATS) {
+                return Some(why.into());
+            }
+            // The transfer that a repeat repeats waits for the same answers as the repeat.
+            let (held, _) = pieces_named(&self.spaces, action)?;
+            if self.assassinate_asks_about(&held.at) {
+                return Some(ASSASSINATE_ASKS.into());
+            }
+            let asked = self.cash_asked();
+            if refused.is_some() && asked.is_none_or(|asked| asked == held.at.faction) {
+                return Some(REPEATS.into());
             }
         }
         self.cash_asked().map(|asked| {

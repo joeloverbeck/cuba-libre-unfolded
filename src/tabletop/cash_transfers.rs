@@ -3,8 +3,9 @@
 //! (`art/proposals/cash-transfers`, CHOICE.md).
 //!
 //! Each piece that holds Cash has one line below the option rows: its space, the piece with
-//! its Cash, and every piece that could receive it, each a button that pins its transfer as an
-//! option row pins its option. A heading says whose Cash its lines are: that of the faction
+//! its Cash, and the pieces that could receive it, each a button that pins its transfer as an
+//! option row pins its option. Transfers that leave the same position are offered once (#824), so
+//! a piece whose every transfer repeats another line's has no line. A heading says whose Cash its lines are: that of the faction
 //! that decides, then that of the human's other factions. An agent's Cash is not listed: only
 //! its seat may transfer it.
 //!
@@ -66,10 +67,7 @@ const NOBODY: &str = "no other Guerrilla or cube is there";
 const ONLY_ALIKE: &str = "only pieces like it are there";
 
 fn width(piece: Piece) -> f32 {
-    match piece {
-        Piece::Troops | Piece::Police => at::CUBE,
-        Piece::Underground(_) | Piece::Active(_) => at::CYLINDER,
-    }
+    piece.either(at::CUBE, at::CYLINDER)
 }
 
 /// A piece that may receive the Cash of its line, as a button.
@@ -171,7 +169,7 @@ impl Line<'_> {
 
 /// The pieces that hold Cash of one or more owners, under their heading.
 #[derive(Debug)]
-pub(super) struct Owners<'a> {
+pub(super) struct Section<'a> {
     part: &'static str,
     pub heading: String,
     pub lines: Vec<Line<'a>>,
@@ -180,7 +178,7 @@ pub(super) struct Owners<'a> {
 /// The transfers as the panel lists them, and where they stand.
 #[derive(Debug)]
 pub(super) struct Block<'a> {
-    pub owners: Vec<Owners<'a>>,
+    pub sections: Vec<Section<'a>>,
     /// The first heading's top.
     top: f32,
     /// The left of the givers whose space's name stands beside them; the others' is the rows'.
@@ -277,10 +275,10 @@ pub(super) fn block<'a>(
         }
     };
     let of = |faction: Faction| format!("{}'S CASH", faction.name().to_uppercase());
-    let mut owners = vec![];
+    let mut sections = vec![];
     let deciding = !own.is_empty();
     if deciding {
-        owners.push(Owners {
+        sections.push(Section {
             part: "cash-transfers:deciding",
             heading: of(view.owner) + click(&own),
             lines: own,
@@ -301,16 +299,16 @@ pub(super) fn block<'a>(
             (true, Some(_)) => " · IT MAY BE TRANSFERRED AT ANY TIME",
             (true, None) => " · THEY MAY TRANSFER IT AT ANY TIME",
         };
-        owners.push(Owners {
+        sections.push(Section {
             part: "cash-transfers:others",
             heading: whose + what,
             lines: others,
         });
     }
-    if owners.is_empty() {
+    if sections.is_empty() {
         return None;
     }
-    let every = || owners.iter().flat_map(|owners| &owners.lines);
+    let every = || sections.iter().flat_map(|section| &section.lines);
     let givers = every().map(Line::giver_width).fold(0., f32::max);
     // A name stands beside its lines where all of them have the room after the widest such
     // name, and above them elsewhere.
@@ -343,7 +341,7 @@ pub(super) fn block<'a>(
         beside: widest(&spaces) + after,
         named_beside: spaces.into_iter().map(|(space, _)| space).collect(),
         givers,
-        owners,
+        sections,
     })
 }
 
@@ -354,27 +352,27 @@ struct Placed<'a> {
     left: f32,
 }
 
-/// The lines of an [`Owners`] with their places: the heading's top, and each space's name with
+/// The lines of a [`Section`] with their places: the heading's top, and each space's name with
 /// its top.
-struct PlacedOwners<'a> {
-    owners: &'a Owners<'a>,
+struct PlacedSection<'a> {
+    section: &'a Section<'a>,
     top: f32,
     names: Vec<(&'a str, f32)>,
     lines: Vec<Placed<'a>>,
 }
 
 impl Block<'_> {
-    fn placed(&self) -> Vec<PlacedOwners<'_>> {
+    fn placed(&self) -> Vec<PlacedSection<'_>> {
         let mut top = self.top;
-        let place = |owners| {
-            let mut placed = PlacedOwners {
-                owners,
+        let place = |section| {
+            let mut placed = PlacedSection {
+                section,
                 top,
                 names: vec![],
                 lines: vec![],
             };
             top += at::HEADING;
-            for line in &owners.lines {
+            for line in &section.lines {
                 let beside = self.named_beside.contains(&line.space);
                 let [above, height] = at::NAME_ABOVE;
                 if placed
@@ -393,7 +391,7 @@ impl Block<'_> {
             top += at::APART - at::LINES_GAP;
             placed
         };
-        self.owners.iter().map(place).collect()
+        self.sections.iter().map(place).collect()
     }
 
     #[cfg(test)]
@@ -404,7 +402,11 @@ impl Block<'_> {
     /// What the plate of the receiver `option` says, and its place: below the receiver's button,
     /// or above it on the last line, where the commit or the strip's hint stands beneath.
     fn words(&self, option: &str) -> Option<(String, [f32; 4])> {
-        let lines: Vec<Placed> = self.placed().into_iter().flat_map(|o| o.lines).collect();
+        let lines: Vec<Placed> = self
+            .placed()
+            .into_iter()
+            .flat_map(|section| section.lines)
+            .collect();
         let last = lines.len().checked_sub(1)?;
         let mut buttons = lines.iter().enumerate().flat_map(|(at, line)| {
             let buttons = self.buttons(line).into_iter();
@@ -424,13 +426,13 @@ impl Block<'_> {
     /// The bottom of the last line.
     pub(super) fn bottom(&self) -> f32 {
         let placed = self.placed();
-        let last = placed.last().and_then(|owners| owners.lines.last());
+        let last = placed.last().and_then(|section| section.lines.last());
         last.map_or(self.top, |line| line.top + at::LINE)
     }
 
     /// The choices that the lines pin, in the order drawn.
     pub(super) fn choices(&self) -> Vec<&Choice> {
-        let lines = self.owners.iter().flat_map(|owners| &owners.lines);
+        let lines = self.sections.iter().flat_map(|section| &section.lines);
         lines
             .flat_map(|line| match &line.to {
                 To::Receivers(receivers) => receivers.iter().map(|to| to.choice).collect(),
@@ -468,14 +470,15 @@ impl Block<'_> {
     #[cfg(test)]
     pub(super) fn too_wide(&self) -> Vec<String> {
         let mut wide = vec![];
-        for owners in self.placed() {
+        for placed in self.placed() {
             let size = (Face::Bold, fig::CAPS_SIZE);
-            let spaced = owners.owners.heading.chars().count() as f32 * fig::CAPS_SPACING;
-            let heading = line_width(size.0, size.1, &owners.owners.heading) + spaced;
-            if heading > fig::ROW_W {
-                wide.push(format!("{} measures {heading:.1}", owners.owners.heading));
+            let heading = &placed.section.heading;
+            let spaced = heading.chars().count() as f32 * fig::CAPS_SPACING;
+            let across = line_width(size.0, size.1, heading) + spaced;
+            if across > fig::ROW_W {
+                wide.push(format!("{heading} measures {across:.1}"));
             }
-            for placed in &owners.lines {
+            for placed in &placed.lines {
                 let right = placed.left + self.givers + placed.line.reach();
                 if right > fig::ROW_W {
                     wide.push(format!("{:?} ends at {right:.1}", placed.line));
@@ -508,19 +511,19 @@ pub(super) fn draw(
     };
     let [piece_top, height] = at::PIECE;
     for placed in block.placed() {
-        let owners = placed.owners;
+        let section = placed.section;
         let label = words(
             commands,
-            &owners.heading,
+            &section.heading,
             [0., placed.top, fig::CAPS_SIZE],
             (Face::Bold, QUIET),
-            owners.part.into(),
+            section.part.into(),
         );
         commands
             .entity(label)
             .insert(bevy::text::LetterSpacing::Px(rs(fig::CAPS_SPACING) * s));
         for (name, top) in &placed.names {
-            let part = format!("{}:{name}", owners.part);
+            let part = format!("{}:{name}", section.part);
             let place = [0., *top, at::NAME[1]];
             words(commands, name, place, (Face::Bold, INK), part);
         }
@@ -585,8 +588,9 @@ pub(super) fn draw(
     }
 }
 
-/// Says which piece `option` would give the Cash to, below its button, unless it is `pinned`:
-/// then the button is inked and the commit names the piece. Marks the line where `option` is
+/// Says which piece `option` would give the Cash to, on a plate beside its button
+/// ([`Block::words`]), unless it is `pinned`: then the button is inked and the commit names the
+/// piece. Marks the line where `option` is
 /// the refusal of a holder whose Cash nobody can receive. Returns what it drew.
 #[allow(clippy::too_many_arguments)] // The block, its option and the shared layout.
 pub(super) fn say(
@@ -598,7 +602,11 @@ pub(super) fn say(
     s: f32,
     o: Vec2,
 ) -> Option<Entity> {
-    let lines: Vec<Placed> = block.placed().into_iter().flat_map(|o| o.lines).collect();
+    let lines: Vec<Placed> = block
+        .placed()
+        .into_iter()
+        .flat_map(|section| section.lines)
+        .collect();
     let refused = |line: &&Placed| matches!(&line.line.to, To::Nobody(choice, _) if choice.action() == option);
     if let Some(line) = lines.iter().find(refused) {
         return Some(planned::outline(commands, Block::refused_line(line), s, o));
@@ -762,13 +770,13 @@ mod tests {
     ];
 
     /// The headings, and the spaces of the lines below each.
-    fn owners(view: &Observation, ui: &Interface) -> Vec<(String, Vec<String>)> {
+    fn sections(view: &Observation, ui: &Interface) -> Vec<(String, Vec<String>)> {
         let block = choice::transfers(view, ui);
-        let owners = block.into_iter().flat_map(|block| block.owners);
-        owners
-            .map(|owners| {
-                let spaces = owners.lines.iter().map(|line| line.space.to_owned());
-                (owners.heading, spaces.collect())
+        let sections = block.into_iter().flat_map(|block| block.sections);
+        sections
+            .map(|section| {
+                let spaces = section.lines.iter().map(|line| line.space.to_owned());
+                (section.heading, spaces.collect())
             })
             .collect()
     }
@@ -823,7 +831,7 @@ mod tests {
             ),
             (&[Government, M26, Directorio, Syndicate], &[]),
         ] {
-            let listed = owners(&view, &seated(agents));
+            let listed = sections(&view, &seated(agents));
             let mut listed: Vec<(&str, Vec<&str>)> = listed
                 .iter()
                 .map(|(heading, spaces)| (&**heading, spaces.iter().map(String::as_str).collect()))
@@ -839,7 +847,7 @@ mod tests {
         }
         // Without Cash of its own, the deciding faction has no heading.
         let others = at(7, &FOUR[1..], &[]);
-        let headings: Vec<String> = owners(&others, &Interface::default())
+        let headings: Vec<String> = sections(&others, &Interface::default())
             .into_iter()
             .map(|(heading, _)| heading)
             .collect();
@@ -899,6 +907,11 @@ mod tests {
                 "Police 1 → no other Guerrilla or cube is there",
                 "Underground(Syndicate) 3 → only pieces like it are there",
             ]
+        );
+        // Whichever of the two gives, one of them holds 3, so the first offers it for both.
+        assert_eq!(
+            lines_of(&[("havana", &[P, P], &[(P, 1), (P, 2)])]),
+            ["Police 1 → Police+2"]
         );
     }
 
@@ -1079,11 +1092,6 @@ mod tests {
     /// What is wrong with the panel at `view` for the human deciding and for an agent: every
     /// transfer has its place, its line fits, and the panel ends above the seat cards.
     fn misplaced(what: &str, view: &Observation) -> Vec<String> {
-        let layout: serde_json::Value =
-            serde_json::from_str(include_str!("../../art/atlas/atlas-main-view.layout.json"))
-                .unwrap();
-        let top = layout["areas"]["seats"]["bounds"][1].as_f64().unwrap();
-        let seat_cards = top as f32 * results::WINDOW_HEIGHT / 2160.;
         let mut wrong = choice::check_panel_row_and_commit_fit(view);
         let unlisted = choice::options_without_a_row(view);
         wrong.extend(unlisted.iter().map(|act| format!("{act} has no place")));
@@ -1097,11 +1105,8 @@ mod tests {
                     wrong.push(format!("agents {agents:?}: Tab does not reach {stop}"));
                 }
             }
-            let extents = choice::panel_extents(view, &ui);
-            let last = extents.last_row.expect("the decision has options");
-            if extents.bottom > seat_cards || last + 16. > extents.beneath + 1e-3 {
-                wrong.push(format!("agents {agents:?}: {extents:?}"));
-            }
+            let crowded = choice::over_the_seat_cards(view, &ui);
+            wrong.extend(crowded.map(|extents| format!("agents {agents:?}: {extents}")));
         }
         wrong
             .iter()
@@ -1110,9 +1115,10 @@ mod tests {
     }
 
     /// #821: the panel ends above the seat cards with 1 to 4 holders, in the fullest space, and
-    /// with the tallest lines there can be, whatever the decision.
+    /// with the tallest lines there can be, at each action menu, at each Operation as it opens
+    /// and at the question of Syndicate's Finish. A long DONE list is #822's.
     #[test]
-    fn the_panel_ends_above_the_seat_cards_at_every_decision() {
+    fn the_panel_ends_above_the_seat_cards_at_each_menu_operation_and_question() {
         let mut boards: Vec<(String, Board)> = (1..=4)
             .map(|holders| (format!("{holders} holders"), &FOUR[..holders]))
             .collect();
@@ -1128,6 +1134,7 @@ mod tests {
         for (name, board) in [
             ("one in each of 4 spaces", FOUR),
             ("the fullest space", FULLEST),
+            ("all 4 Government's", TALLEST[1]),
         ] {
             let view = at(7, board, ASKED);
             let asked = view.cash_ask.is_some();

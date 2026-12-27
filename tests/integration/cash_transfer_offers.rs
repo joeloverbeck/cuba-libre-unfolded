@@ -151,6 +151,78 @@ fn a_transfer_that_repeats_another_is_refused_with_its_reason() {
     assert_eq!(refused_rows(&pair), []);
 }
 
+/// While a question about Cash is open, the transfer that a repeat repeats may wait for its
+/// answer too. The refusal then says what comes first, not that another transfer is offered.
+#[test]
+fn a_repeat_says_which_question_comes_first() {
+    let syndicate = |state| (Faction::Syndicate, Kind::Guerrilla, state);
+    let group = |((faction, kind, state), count)| Group {
+        faction,
+        kind,
+        state,
+        count,
+    };
+    let refused = |mut game: Game, steps: &[&str], action: &str| {
+        for step in steps {
+            explore::choose(&mut game, step);
+        }
+        let revision = game.observe().revision;
+        let id = format!("{revision}:{action}");
+        game.submit(Faction::Syndicate, revision, &id).unwrap_err()
+    };
+
+    // Assassinate asks about the first of two like Guerrillas in Las Villas.
+    let active = syndicate(State::Active);
+    let mut start = Start::prepared(5);
+    start.eligible = [false, false, true, true];
+    start.resources[2] = 3;
+    let las_villas = start.spaces.iter_mut().find(|s| s.id == "las-villas");
+    let las_villas = las_villas.unwrap();
+    las_villas.pieces = [(DIRECTORIO, 3), (active, 2)].map(group).to_vec();
+    let holder = CashHolder {
+        faction: active.0,
+        kind: active.1,
+        state: active.2,
+        cash: 1,
+    };
+    las_villas.cash = vec![holder.clone(), holder];
+    assert_eq!(
+        refused(
+            start.game().unwrap(),
+            &[
+                "directorio:terror",
+                "directorio:assassinate",
+                "directorio:assassinate:space:las-villas",
+                "directorio:assassinate:target:syndicate:active:1",
+            ],
+            "cash-transfer:las-villas:syndicate:active:2:to:directorio:underground",
+        ),
+        "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2)."
+    );
+
+    // Syndicate's Finish asks Government about its Police in Havana.
+    let hidden = syndicate(State::Underground);
+    let board = havana(
+        &[(POLICE, 1), (DIRECTORIO, 1), (hidden, 2)],
+        &[(POLICE, 1), (hidden, 1), (hidden, 1)],
+    );
+    assert_eq!(
+        refused(
+            board.now,
+            &[
+                "government:pass",
+                "directorio:pass",
+                "syndicate:rally",
+                "paid-rally:havana:place:1",
+                "paid-rally:finish",
+                "paid-rally:decline-launder",
+            ],
+            "cash-transfer:havana:syndicate:underground:2:to:directorio:underground",
+        ),
+        "Syndicate has finished. First, Government transfers its Cash or keeps it (local policy; R 4.5.2)."
+    );
+}
+
 fn labels(played: &Match) -> Vec<&str> {
     let offered = transfers(played.now()).into_iter();
     offered.map(|c| c.label.as_str()).collect()
