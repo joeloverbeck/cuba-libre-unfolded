@@ -50,13 +50,14 @@ enum MarchSelection {
 /// A March group is the combination of one origin and one final destination.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MovingGroup {
-    origin: String,
-    destination: String,
-    count: [u8; 2],
+pub(crate) struct MovingGroup {
+    pub(super) origin: String,
+    pub(super) destination: String,
+    pub(super) count: [u8; 2],
 }
 
-/// One resolved origin/destination group. Its survivors have spent their move.
+/// One resolved origin/destination group, `moved` with the faces it arrived with. Its
+/// survivors have spent their move.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ResolvedGroup {
@@ -89,6 +90,11 @@ impl March {
 
     pub(super) fn has_moved(&self) -> bool {
         !self.resolved.is_empty()
+    }
+
+    /// The groups that have moved, in the order they did, with the faces they arrived with.
+    pub(super) fn moved(&self) -> impl Iterator<Item = &MovingGroup> {
+        self.resolved.iter().map(|group| &group.moved)
     }
 
     fn moved_to(&self, destination: &str) -> bool {
@@ -177,16 +183,31 @@ impl March {
 }
 
 fn group_text(origin: &Space, destination: &Space, count: [u8; 2]) -> String {
-    let faces = if activates(destination, count) {
-        format!("{} Active", count[0] + count[1])
+    let arrived = arrival(destination, count);
+    format!(
+        "{} → {} · {}",
+        origin.name,
+        destination.name,
+        faces(arrived)
+    )
+}
+
+/// A group's Guerrillas by face, such as "2 Underground, 1 Active".
+pub(super) fn faces(count: [u8; 2]) -> String {
+    match count {
+        [underground, 0] => format!("{underground} Underground"),
+        [0, active] => format!("{active} Active"),
+        [underground, active] => format!("{underground} Underground, {active} Active"),
+    }
+}
+
+/// The faces with which a group of `count` enters `destination` (R 3.3.2).
+fn arrival(destination: &Space, count: [u8; 2]) -> [u8; 2] {
+    if activates(destination, count) {
+        [0, count[0] + count[1]]
     } else {
-        match count {
-            [underground, 0] => format!("{underground} Underground"),
-            [0, active] => format!("{active} Active"),
-            [underground, active] => format!("{underground} Underground, {active} Active"),
-        }
-    };
-    format!("{} → {} · {faces}", origin.name, destination.name)
+        count
+    }
 }
 
 fn activates(destination: &Space, count: [u8; 2]) -> bool {
@@ -693,11 +714,7 @@ impl Game {
                 .iter_mut()
                 .find(|space| space.id == group.destination)
                 .unwrap();
-            let arrived = if activates(destination, group.count) {
-                [0, group.count.iter().sum()]
-            } else {
-                group.count
-            };
+            let arrived = arrival(destination, group.count);
             for (face, amount) in FACES.into_iter().zip(arrived).filter(|(_, n)| *n > 0) {
                 rally::adjust(
                     &mut destination.pieces,
@@ -708,7 +725,10 @@ impl Game {
                 )?;
             }
             march.resolved.push(ResolvedGroup {
-                moved: group,
+                moved: MovingGroup {
+                    count: arrived,
+                    ..group
+                },
                 remaining_at_destination: arrived,
             });
         }

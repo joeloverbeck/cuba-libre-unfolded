@@ -22,6 +22,7 @@ use super::palette::{INK, PAPER, QUIET};
 use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit};
 use super::*;
+use crate::game::CommittedStep;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{ActionChoice, Choice, EventProgress, Observation, Refusal, Transfer, resources};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
@@ -1701,10 +1702,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if let Some(resolved) = &view.directorio_terror
-        && view.removal.is_none()
-        && view.transfer.is_none()
-    {
+    if view.directorio_terror.is_some() && view.removal.is_none() && view.transfer.is_none() {
         use crate::game::TerrorPhase;
         let instructions = match view.directorio_terror_phase {
             Some(TerrorPhase::AssassinateSpace) => "Choose an Assassinate space on the map.",
@@ -1740,30 +1738,16 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             _ => "Resolve a Terror space before finishing.",
         };
         let mut text = PanelText::instructed("directorio-terror-map-line", instructions.into());
-        text.done(resolved.iter().filter_map(|step| {
-            let space = view.spaces.iter().find(|space| space.id == step.space)?;
-            Some((
-                format!("directorio-terror-done:{}", space.id),
-                format!(
-                    "Terror in {} · paid {} · 1 Guerrilla Activated",
-                    space.name,
-                    resources(step.paid)
-                ),
-            ))
-        }));
-        if let Some(outcome) = &view.assassination {
-            text.done([("assassinate-done".into(), outcome.effect())]);
-            if let Some(cash) = outcome.cash_effect() {
-                text.done([("assassinate-cash-done".into(), cash)]);
-            }
-        }
+        text.done(committed_done(view));
         return text;
     }
     if let Some(march) = &view.march
         && view.removal.is_none()
         && view.transfer.is_none()
     {
-        return PanelText::instructed("march instruction", march.instruction().into());
+        let mut text = PanelText::instructed("march instruction", march.instruction().into());
+        text.done(committed_done(view));
+        return text;
     }
     if let Some(attack) = view.attack {
         let site = attack.site();
@@ -2306,31 +2290,14 @@ fn profit_sides(view: &Observation) -> String {
     )
 }
 
-/// What a paid Rally has done, in the order paid: each space, then its Cash moves. In
-/// Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
+/// What a paid Rally has done, in the order paid: each space, then its Cash moves, with
+/// Directorio's Subvert where it came. In Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
 /// Construct lists it.
 pub(super) fn rally_done(
     view: &Observation,
     rally: &crate::PaidRallyView,
 ) -> Vec<(String, String)> {
-    let mut items = vec![];
-    for step in &rally.resolutions {
-        let space = view
-            .spaces
-            .iter()
-            .find(|space| space.id == step.space)
-            .expect("A committed Rally uses a map space");
-        items.push((
-            format!("rally-record:{}", step.space),
-            step.paid_done(&space.name).text,
-        ));
-        for (idx, cash_item) in step.paid_cash_done().into_iter().enumerate() {
-            items.push((
-                format!("rally-cash:{}:{}", step.space, idx + 1),
-                cash_item.text,
-            ));
-        }
-    }
+    let mut items = committed_done(view);
     if rally.faction == Faction::Syndicate {
         items.extend(syndicate_activity_done(view));
     }
@@ -3093,12 +3060,52 @@ pub(super) fn assault_done_items(view: &Observation) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What the card's newest Operation has done, as DONE items in the order it happened: each step
+/// is an item, and Cash that moved with it follows as its own. The open panel and the ended one
+/// list the same items (#813).
+fn committed_done(view: &Observation) -> Vec<(String, String)> {
+    let mut items = vec![];
+    let mut moves = 0;
+    for step in &view.committed_steps {
+        let (part, cash) = match step {
+            CommittedStep::MarchPaid(_) => ("march-paid".to_owned(), vec![]),
+            CommittedStep::MarchMove(_) => {
+                moves += 1;
+                (format!("march-move:{}", moves - 1), vec![])
+            }
+            CommittedStep::Terror(terror) => {
+                (format!("directorio-terror-done:{}", terror.space), vec![])
+            }
+            CommittedStep::Rally(paid) => {
+                let moved = paid.paid_cash_done().into_iter().enumerate();
+                let part = |n| format!("rally-cash:{}:{}", paid.space, n + 1);
+                (
+                    format!("rally-record:{}", paid.space),
+                    moved.map(|(n, item)| (part(n), item.text)).collect(),
+                )
+            }
+            CommittedStep::Subvert(_) => ("subvert-done".to_owned(), vec![]),
+            CommittedStep::Assassinate(done) => {
+                let cash = done.cash_effect().into_iter();
+                (
+                    "assassinate-done".to_owned(),
+                    cash.map(|said| ("assassinate-cash-done".to_owned(), said))
+                        .collect(),
+                )
+            }
+        };
+        items.push((part, step.done(&view.spaces).text));
+        items.extend(cash);
+    }
+    items
+}
+
 /// Government's finished card-17 Operation as its ended panel lists it (#656): the
 /// Operation's `DONE` entries, as its open panel listed them, with its Transport, Air
 /// Strike or Reprisal once, after the last entry that committed before it (R 4.1).
 pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
     let Some(finished) = &view.finished_operation else {
-        return vec![];
+        return committed_done(view);
     };
     let mut done = match finished.operation {
         crate::Operation::Train => finished

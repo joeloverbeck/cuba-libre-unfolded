@@ -12,6 +12,8 @@ pub(crate) mod cash;
 pub(crate) mod cash_transfer;
 pub use cash_transfer::CashTransfer;
 pub(crate) use cash_transfer::transferred_cash;
+mod committed;
+pub(crate) use committed::CommittedStep;
 mod construct;
 mod counts;
 mod directorio_terror;
@@ -1550,6 +1552,11 @@ pub struct Observation {
     pub finished_operation: Option<FinishedOperationView>,
     /// Terror spaces paid by Directorio, present only while that Operation is open.
     pub directorio_terror: Option<Vec<Resolved>>,
+    /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
+    /// is open or finished: what the panels list under DONE for a March and for Directorio's
+    /// Terror (#813).
+    #[serde(skip_serializing)]
+    pub(crate) committed_steps: Vec<CommittedStep>,
     #[serde(skip_serializing)]
     pub(crate) directorio_terror_phase: Option<TerrorPhase>,
     #[serde(skip_serializing)]
@@ -1751,13 +1758,28 @@ pub struct Resolved {
 impl Resolved {
     /// The resolved Terror as a DONE item in the step form of a paid space (spec #353,
     /// corrections item 12): what it paid and what the authority's Terror does in a
-    /// City or Province (R 3.3.4, `resolve_terror`): it Activates 1 Underground
-    /// Guerrilla, places a Terror marker if one is left and shifts 1 level toward Active Opposition,
+    /// City or Province (R 3.3.4): it Activates 1 Underground
+    /// Guerrilla, places a Terror marker if one is left and shifts 1 level, toward Active
+    /// Opposition for 26July and toward Neutral for Directorio,
     /// such as "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror
     /// marker placed · now Active Opposition". The level is the space's now, which
     /// nothing else in the Terror task moves; the match does not keep the level before
     /// (a save would have to), so a space already at Active Opposition reads the same.
+    /// In an economic center it says what became of Sabotage, and no level.
     pub fn done(&self, space: &Space) -> ResultItem {
+        if space.terrain == Terrain::EconomicCenter {
+            // A Terror that places no marker leaves the space as it was.
+            let sabotage = match (self.marker, space.sabotage) {
+                (true, _) => "Sabotage marker placed",
+                (false, true) => "already Sabotaged",
+                (false, false) => "no marker left for Sabotage",
+            };
+            return ResultItem::new(format!(
+                "Terror in {} · paid {} · 1 Guerrilla Activated · {sabotage}",
+                space.name,
+                resources(self.paid)
+            ));
+        }
         let marker = if self.marker {
             "Terror marker placed"
         } else {
@@ -2423,6 +2445,7 @@ impl Game {
             kidnap_open: m26_terror.is_some_and(|terror| terror.kidnap_open),
             infiltrate_open: self.selecting_infiltrate(),
             directorio_terror: self.directorio_terror_progress(),
+            committed_steps: self.committed_steps(),
             directorio_terror_phase: self.directorio_terror_phase(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),

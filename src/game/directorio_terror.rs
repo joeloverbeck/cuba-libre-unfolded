@@ -30,8 +30,14 @@ pub(super) struct DirectorioTerror {
 }
 
 impl DirectorioTerror {
+    pub(super) fn resolved(&self) -> &[Resolved] {
+        &self.resolved
+    }
     fn used(&self, id: &str) -> bool {
         self.resolved.iter().any(|terror| terror.space == id)
+    }
+    pub(super) fn assassination(&self) -> Option<&Assassination> {
+        self.assassinate.outcome()
     }
     pub(super) fn assassinated(&self) -> bool {
         self.assassinate.used()
@@ -65,7 +71,7 @@ impl Game {
     }
 
     pub(super) fn assassination(&self) -> Option<&Assassination> {
-        self.operations.directorio_terror()?.assassinate.outcome()
+        self.operations.directorio_terror()?.assassination()
     }
 
     pub(super) fn directorio_terror_phase(&self) -> Option<TerrorPhase> {

@@ -552,3 +552,52 @@ fn directorio_subverts_before_march_as_2nd_eligible_after_the_shaded_event() {
     );
     assert_eq!(result.eligibility.card_actions.len(), 2);
 }
+
+/// #813: a save keeps what Subvert did and where it came in its March, which the panels list,
+/// also once the March has ended. A format-54 save, which kept only that Subvert was used, is
+/// refused, and it and its `.previous` stay as they were (ADR 0003).
+#[test]
+fn a_committed_subvert_reopens_as_it_was_and_a_format_54_save_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("subvert-in-march.json");
+    let mut play = session(
+        &dir,
+        "subvert-in-march.json",
+        &[
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+            "march:group:2:0",
+            "march:resolve-plan",
+            "subvert",
+            "subvert:camaguey-province",
+        ],
+    );
+    let open = play.observe();
+    drop(play);
+    play = Session::open(&path, None).unwrap();
+    assert_eq!(play.observe(), open);
+    act(&mut play, "march:finish");
+    let settled = play.observe();
+    drop(play);
+    assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
+
+    let previous = unfolded_record_replacement::previous_path(&path);
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["identity"]["format"] = serde_json::json!("54");
+    std::fs::write(&path, super::persistence::reseal(&record)).unwrap();
+    let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
+    let before = files();
+    let Err(error) = Session::open(&path, None) else {
+        panic!("a format-54 save must be refused");
+    };
+    let error = error.to_string();
+    assert!(
+        error.contains("in format 54; this build reads format 55"),
+        "{error}"
+    );
+    assert_eq!(files(), before);
+}

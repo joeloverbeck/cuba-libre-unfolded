@@ -3557,6 +3557,413 @@ mod tests {
         }
     }
 
+    /// The standard set-up with `card` up and one more card in the deck.
+    fn dealt(card: u8) -> crate::Start {
+        crate::Start {
+            current_card: card,
+            draw_deck: vec![45],
+            ..crate::Start::standard(1)
+        }
+    }
+
+    /// Submits each of `actions` for whoever decides.
+    fn submitted(mut game: Game, actions: &[&str]) -> Game {
+        for action in actions {
+            let view = game.observe();
+            let id = format!("{}:{action}", view.revision);
+            game.submit(view.owner, view.revision, &id)
+                .unwrap_or_else(|e| {
+                    let offered: Vec<&str> = view.choices.iter().map(|c| c.action()).collect();
+                    panic!("{action}: {e}; offered {offered:?}")
+                });
+        }
+        game
+    }
+
+    /// What the settled card's ended panel lists before the box: what the Operation did.
+    fn ended_steps(game: &Game) -> Vec<Named> {
+        let ended = ending(&game.observe()).expect("the card settled");
+        let (mut done, _) = read(&ended);
+        let at = done.iter().position(|(part, _)| part == "box-record");
+        done.truncate(at.unwrap_or_else(|| panic!("a box: {done:?}")));
+        done
+    }
+
+    /// Syndicate's Rally on *Ambassador Smith*, then Government's Pass: Directorio is 2nd
+    /// Eligible for a Limited Operation (R 2.3.4).
+    const LIMITED_ON_40: [&str; 4] = [
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "paid-rally:finish",
+        "government:pass",
+    ];
+
+    /// 26July's shaded Event on card 17: Directorio is 2nd Eligible for an Operation with a
+    /// Special Activity (R 2.3.4).
+    const AFTER_EVENT: [&str; 2] = ["event:shaded", "resolve-shaded"];
+
+    /// #813: a Limited March that settles a card says what it paid and moved. Havana and La
+    /// Habana adjoin, and La Habana costs 1 Resource as a Province (R 3.3.2).
+    #[test]
+    fn a_limited_march_s_ended_panel_lists_its_payment_and_its_move() {
+        let game = submitted(dealt(40).game().unwrap(), &LIMITED_ON_40);
+        let game = submitted(
+            game,
+            &[
+                "directorio:march",
+                "march:origin:havana",
+                "march:destination:la-habana",
+                "march:quantity:0:1",
+                "march:group:1:0",
+                "march:finish",
+            ],
+        );
+        assert_eq!(
+            ended_steps(&game),
+            pairs(&[
+                ("march-paid", "Paid 1 Resource total"),
+                ("march-move:0", "Havana → La Habana · 1 Underground"),
+            ])
+        );
+    }
+
+    /// #813: Directorio's Terror says all it did in each space, in the order resolved (R 3.3.4).
+    /// Havana goes from Active to Passive Support and Camagüey Province from Passive Opposition
+    /// to Neutral.
+    #[test]
+    fn directorio_s_terror_says_all_it_did_in_each_space() {
+        const HAVANA: (&str, &str) = (
+            "directorio-terror-done:havana",
+            "Terror in Havana · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Passive Support",
+        );
+        let limited = submitted(dealt(40).game().unwrap(), &LIMITED_ON_40);
+        let limited = submitted(
+            limited,
+            &[
+                "directorio:terror",
+                "directorio:terror:havana",
+                "directorio:terror:finish",
+            ],
+        );
+        assert_eq!(ended_steps(&limited), pairs(&[HAVANA]));
+        let two = submitted(Game::opening(), &AFTER_EVENT);
+        let two = submitted(
+            two,
+            &[
+                "directorio:terror",
+                "directorio:terror:havana",
+                "directorio:terror:camaguey-province",
+                "directorio:terror:finish",
+            ],
+        );
+        assert_eq!(
+            ended_steps(&two),
+            pairs(&[
+                HAVANA,
+                (
+                    "directorio-terror-done:camaguey-province",
+                    "Terror in Camagüey Province · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Neutral",
+                ),
+            ])
+        );
+    }
+
+    /// #813: Terror in an economic center costs nothing and places Sabotage unless it has one
+    /// or no marker is left (R 3.3.4). It moves no Support.
+    #[test]
+    fn terror_in_an_economic_center_speaks_of_sabotage() {
+        const EC: &str = "ec-las-villas-camaguey";
+        for (sabotaged, on_map, did) in [
+            (false, 0, "Sabotage marker placed"),
+            (true, 0, "already Sabotaged"),
+            (false, crate::MARKER_SUPPLY, "no marker left for Sabotage"),
+            (true, crate::MARKER_SUPPLY - 1, "already Sabotaged"),
+        ] {
+            let mut start = dealt(40);
+            for space in &mut start.spaces {
+                if space.id == EC {
+                    space.sabotage = sabotaged;
+                    space.pieces.push(crate::Group {
+                        faction: Faction::Directorio,
+                        kind: crate::Kind::Guerrilla,
+                        state: crate::State::Underground,
+                        count: 1,
+                    });
+                } else if space.id == "havana" {
+                    space.terror = on_map;
+                }
+            }
+            let game = submitted(start.game().unwrap(), &LIMITED_ON_40);
+            let game = submitted(
+                game,
+                &[
+                    "directorio:terror",
+                    "directorio:terror:ec-las-villas-camaguey",
+                    "directorio:terror:finish",
+                ],
+            );
+            let view = game.observe();
+            let name = space_name(&view, EC);
+            assert_eq!(
+                ended_steps(&game),
+                [(
+                    format!("directorio-terror-done:{EC}"),
+                    format!("Terror in {name} · paid 0 Resources · 1 Guerrilla Activated · {did}")
+                )],
+                "Sabotage {sabotaged}, {on_map} markers in Havana"
+            );
+        }
+    }
+
+    /// What the open panel lists under DONE.
+    fn open_steps(game: &Game) -> Vec<Named> {
+        let text = choice::panel_lines(&game.observe());
+        let done = text
+            .lists
+            .iter()
+            .filter(|list| list.kind == LineKind::DoneResult);
+        done.flat_map(|list| list.items.iter().zip(&list.said))
+            .map(|(item, said)| (item.name.clone(), said.clone()))
+            .collect()
+    }
+
+    /// #813: R 4.1 lets a Special Activity come "immediately before, during, or immediately
+    /// after" its Operation, and both panels list Subvert and Assassinate where they came. What
+    /// the open panel lists stands in the ended one as it was.
+    #[test]
+    fn directorio_s_special_activity_stands_where_it_was_taken() {
+        const SUBVERT: (&str, &str) = (
+            "subvert-done",
+            "Subvert in Camagüey Province · gained 1 Resource · now Neutral",
+        );
+        const RALLY: (&str, &str) = (
+            "rally-record:la-habana",
+            "La Habana · paid 1 Resource · placed 1 Underground Guerrilla",
+        );
+        const TERROR: (&str, &str) = (
+            "directorio-terror-done:camaguey-province",
+            "Terror in Camagüey Province · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Neutral",
+        );
+        const TROOP: (&str, &str) = (
+            "assassinate-done",
+            "Assassinate in Camagüey Province · removed 1 Government Troop",
+        );
+        const TO_LA_HABANA: (&str, &str) = ("march-move:0", "Havana → La Habana · 2 Underground");
+        type Steps<'a> = &'a [(&'a str, &'a str)];
+        struct Route<'a> {
+            name: &'a str,
+            start: &'a crate::Start,
+            actions: &'a [&'a str],
+            open: Steps<'a>,
+            finish: &'a str,
+            ended: Steps<'a>,
+        }
+        let prepared = crate::Start::prepared(5);
+        // A Government Troop for Assassinate, which would end Directorio's Control (R 4.4.1).
+        let mut guarded = prepared.clone();
+        guarded
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == "camaguey-province")
+            .unwrap()
+            .pieces
+            .push(crate::Group {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: crate::State::Ordinary,
+                count: 1,
+            });
+        let assassinate = [
+            "directorio:assassinate",
+            "directorio:assassinate:space:camaguey-province",
+            "directorio:assassinate:target:government:troops",
+        ];
+        let [open, at, target] = assassinate;
+        let routes = [
+            Route {
+                name: "Rally after Subvert",
+                start: &prepared,
+                actions: &[
+                    "directorio:rally",
+                    "subvert",
+                    "subvert:camaguey-province",
+                    "paid-rally:la-habana:place:1",
+                ],
+                open: &[SUBVERT, RALLY],
+                finish: "paid-rally:finish",
+                ended: &[SUBVERT, RALLY],
+            },
+            Route {
+                name: "Rally before Subvert",
+                start: &prepared,
+                actions: &[
+                    "directorio:rally",
+                    "paid-rally:la-habana:place:1",
+                    "subvert",
+                    "subvert:camaguey-province",
+                ],
+                open: &[RALLY, SUBVERT],
+                finish: "paid-rally:finish",
+                ended: &[RALLY, SUBVERT],
+            },
+            Route {
+                name: "March after Subvert",
+                start: &prepared,
+                actions: &[
+                    "directorio:march",
+                    "subvert",
+                    "subvert:camaguey-province",
+                    "march:origin:havana",
+                    "march:destination:la-habana",
+                    "march:group:2:0",
+                ],
+                open: &[SUBVERT],
+                finish: "march:finish",
+                ended: &[
+                    SUBVERT,
+                    ("march-paid", "Paid 1 Resource total"),
+                    TO_LA_HABANA,
+                ],
+            },
+            Route {
+                name: "Subvert between two moves",
+                start: &prepared,
+                actions: &[
+                    "directorio:march",
+                    "march:origin:havana",
+                    "march:destination:la-habana",
+                    "march:group:2:0",
+                    "march:resolve-plan",
+                    "subvert",
+                    "subvert:camaguey-province",
+                    "march:origin:camaguey-province",
+                    "march:destination:oriente",
+                    "march:group:1:0",
+                ],
+                open: &[
+                    ("march-paid", "Paid 1 Resource total"),
+                    TO_LA_HABANA,
+                    SUBVERT,
+                ],
+                finish: "march:finish",
+                ended: &[
+                    ("march-paid", "Paid 2 Resources total"),
+                    TO_LA_HABANA,
+                    SUBVERT,
+                    (
+                        "march-move:1",
+                        "Camagüey Province → Oriente · 1 Underground",
+                    ),
+                ],
+            },
+            Route {
+                name: "a moved Guerrilla returned to Available",
+                start: &prepared,
+                actions: &[
+                    "directorio:march",
+                    "march:origin:havana",
+                    "march:destination:la-habana",
+                    "march:group:2:0",
+                    "march:resolve-plan",
+                    "remove",
+                    "remove:la-habana:underground:1",
+                    "done-removal",
+                ],
+                open: &[("march-paid", "Paid 1 Resource total"), TO_LA_HABANA],
+                finish: "march:finish",
+                ended: &[("march-paid", "Paid 1 Resource total"), TO_LA_HABANA],
+            },
+            Route {
+                name: "Terror after Assassinate",
+                start: &guarded,
+                actions: &[
+                    "directorio:terror",
+                    open,
+                    at,
+                    target,
+                    "directorio:terror:camaguey-province",
+                ],
+                open: &[TROOP, TERROR],
+                finish: "directorio:terror:finish",
+                ended: &[TROOP, TERROR],
+            },
+            Route {
+                name: "Terror before Assassinate",
+                start: &guarded,
+                actions: &[
+                    "directorio:terror",
+                    "directorio:terror:camaguey-province",
+                    open,
+                    at,
+                    target,
+                ],
+                open: &[TERROR, TROOP],
+                finish: "directorio:terror:finish",
+                ended: &[TERROR, TROOP],
+            },
+        ];
+        for route in routes {
+            let name = route.name;
+            let game = submitted(route.start.game().unwrap(), &AFTER_EVENT);
+            let game = submitted(game, route.actions);
+            assert_eq!(open_steps(&game), pairs(route.open), "{name}, open");
+            let game = submitted(game, &[route.finish]);
+            assert_eq!(ended_steps(&game), pairs(route.ended), "{name}, ended");
+            // Card 18 says nothing of it.
+            let game = submitted(game, &["advance-card"]);
+            assert_eq!(open_steps(&game), [], "{name}, card 18");
+        }
+    }
+
+    /// #813: Assassinate says that it closed a Casino, and who holds the Cash it commandeered
+    /// (R 4.4.3).
+    #[test]
+    fn assassinate_says_what_it_closed_and_where_the_cash_went() {
+        for (target, did) in [
+            (
+                &["directorio:assassinate:target:syndicate:open-casino"][..],
+                pairs(&[(
+                    "assassinate-done",
+                    "Assassinate in Camagüey Province · closed 1 Syndicate Casino",
+                )]),
+            ),
+            (
+                &[
+                    "directorio:assassinate:target:government:troops:1",
+                    "directorio:assassinate:cash:remove",
+                    "directorio:assassinate:commandeer:directorio:active",
+                ],
+                pairs(&[
+                    (
+                        "assassinate-done",
+                        "Assassinate in Camagüey Province · removed 1 Government Troop",
+                    ),
+                    (
+                        "assassinate-cash-done",
+                        "Directorio owns 2 Cash. It goes under Directorio's Guerrilla.",
+                    ),
+                ]),
+            ),
+        ] {
+            let mut game = Game::opening();
+            crate::game::prepare_cash_and_casinos(&mut game);
+            let game = submitted(game, &AFTER_EVENT);
+            let game = submitted(
+                game,
+                &[
+                    "directorio:terror",
+                    "directorio:terror:camaguey-province",
+                    "directorio:assassinate",
+                    "directorio:assassinate:space:camaguey-province",
+                ],
+            );
+            let game = submitted(game, target);
+            assert_eq!(open_steps(&game)[1..], did, "open");
+            let game = submitted(game, &["directorio:terror:finish"]);
+            assert_eq!(ended_steps(&game)[1..], did, "ended");
+        }
+    }
+
     /// Card 17 settled by Government's 2nd Eligible Assault shows that Assault, whatever
     /// the 1st Eligible did (#524): a Limited Assault after 26July's Terror, named
     /// Limited in the heading (repair C of #521), and an ordinary Assault in the Operation +
