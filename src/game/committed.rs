@@ -2,9 +2,9 @@
 //! under DONE while it is open and once it has ended (#813).
 use super::*;
 
-/// One step that a paid Rally, a March or Directorio's Terror has committed, or Directorio's
-/// Subvert or Assassinate in it. 26July's Infiltrate is not among them yet (#791); the panels
-/// list Syndicate's Profit, Muscle and Bribe after its Rally's spaces themselves.
+/// One step that a paid Rally, a March or Directorio's Terror has committed, or 26July's
+/// Infiltrate or Directorio's Subvert or Assassinate in it. The panels list Syndicate's Profit,
+/// Muscle and Bribe after its Rally's spaces themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CommittedStep {
     /// What March has paid for all its destinations so far (R 3.3.2).
@@ -12,6 +12,7 @@ pub(crate) enum CommittedStep {
     MarchMove(march::MovingGroup),
     Terror(Resolved),
     Rally(RallyResolution),
+    Infiltrate(infiltrate::Infiltrated),
     Subvert(subvert::Subverted),
     Assassinate(Assassination),
 }
@@ -49,22 +50,22 @@ impl OperationInProgress {
         self.own_steps().len()
     }
 
-    /// Directorio's committed Subvert or Assassinate.
+    /// 26July's committed Infiltrate, or Directorio's Subvert or Assassinate.
     fn activity_step(&self) -> Option<CommittedStep> {
         if let Steps::DirectorioTerror(terror) = self.steps() {
             let done = terror.assassination().cloned();
             return done.map(CommittedStep::Assassinate);
         }
         match self.activity()? {
+            Activity::Infiltrate(infiltrate::Infiltrate::Used(done)) => {
+                Some(CommittedStep::Infiltrate(done.clone()))
+            }
             Activity::Subvert(subvert::Subvert::Used(done)) => {
                 Some(CommittedStep::Subvert(done.clone()))
             }
             // Its space is still to be chosen.
-            Activity::Subvert(_) => None,
-            Activity::Infiltrate(_)
-            | Activity::Transport(_)
-            | Activity::AirStrike(_)
-            | Activity::Reprisal(_) => None,
+            Activity::Infiltrate(_) | Activity::Subvert(_) => None,
+            Activity::Transport(_) | Activity::AirStrike(_) | Activity::Reprisal(_) => None,
         }
     }
 
@@ -116,6 +117,7 @@ impl CommittedStep {
             )),
             Self::Terror(terror) => terror_done(terror, space(&terror.space)),
             Self::Rally(paid) => paid.paid_done(&space(&paid.space).name),
+            Self::Infiltrate(done) => done.done(space(&done.space)),
             Self::Subvert(done) => ResultItem::new(format!(
                 "Subvert in {} · gained {} · now Neutral",
                 space(&done.space).name,

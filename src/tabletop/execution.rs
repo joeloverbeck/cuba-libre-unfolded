@@ -3809,6 +3809,33 @@ mod tests {
             .collect()
     }
 
+    type Steps<'a> = &'a [(&'a str, &'a str)];
+
+    /// An Operation played from `start`: what its open panel lists under DONE before `finish`,
+    /// and what the ended panel lists after it.
+    struct Route<'a> {
+        name: &'a str,
+        start: &'a crate::Start,
+        actions: &'a [&'a str],
+        open: Steps<'a>,
+        finish: &'a str,
+        ended: Steps<'a>,
+    }
+
+    impl Route<'_> {
+        /// Plays the route once the card has seen `before`, and checks both lists.
+        #[track_caller]
+        fn play_after(&self, before: &[&str]) -> Game {
+            let name = self.name;
+            let game = submitted(self.start.game().unwrap(), before);
+            let game = submitted(game, self.actions);
+            assert_eq!(open_steps(&game), pairs(self.open), "{name}, open");
+            let game = submitted(game, &[self.finish]);
+            assert_eq!(ended_steps(&game), pairs(self.ended), "{name}, ended");
+            game
+        }
+    }
+
     /// #813: R 4.1 lets a Special Activity come "immediately before, during, or immediately
     /// after" its Operation, and both panels list Subvert and Assassinate where they came. The
     /// ended panel repeats what the open one listed, and Finish March adds the groups that it
@@ -3832,15 +3859,6 @@ mod tests {
             "Assassinate in Camagüey Province · removed 1 Government Troop",
         );
         const TO_LA_HABANA: (&str, &str) = ("march-move:0", "Havana → La Habana · 2 Underground");
-        type Steps<'a> = &'a [(&'a str, &'a str)];
-        struct Route<'a> {
-            name: &'a str,
-            start: &'a crate::Start,
-            actions: &'a [&'a str],
-            open: Steps<'a>,
-            finish: &'a str,
-            ended: Steps<'a>,
-        }
         let prepared = crate::Start::prepared(5);
         // A Government Troop for Assassinate, which would end Directorio's Control (R 4.4.1).
         let mut guarded = prepared.clone();
@@ -3986,15 +4004,114 @@ mod tests {
             },
         ];
         for route in routes {
-            let name = route.name;
-            let game = submitted(route.start.game().unwrap(), &AFTER_EVENT);
-            let game = submitted(game, route.actions);
-            assert_eq!(open_steps(&game), pairs(route.open), "{name}, open");
-            let game = submitted(game, &[route.finish]);
-            assert_eq!(ended_steps(&game), pairs(route.ended), "{name}, ended");
+            let game = route.play_after(&AFTER_EVENT);
             // Card 18 says nothing of it.
             let game = submitted(game, &["advance-card"]);
-            assert_eq!(open_steps(&game), [], "{name}, card 18");
+            assert_eq!(open_steps(&game), [], "{}, card 18", route.name);
+        }
+    }
+
+    /// #791: both panels of 26July's March and Rally list Infiltrate where it came: "immediately
+    /// before, during, or immediately after" its Operation (R 4.1), and whether its cube was
+    /// removed or replaced (R 4.3.1). *Election* prints 26July last, so its Operation
+    /// settles the card once the others have Passed.
+    #[test]
+    fn m26_s_infiltrate_stands_where_it_was_taken() {
+        const REMOVED: (&str, &str) = (
+            "infiltrate-done",
+            "Infiltrate in Santiago de Cuba · removed 1 Police cube",
+        );
+        const REPLACED: (&str, &str) = (
+            "infiltrate-done",
+            "Infiltrate in Santiago de Cuba · replaced 1 Police cube with 1 Guerrilla",
+        );
+        const TROOP: (&str, &str) = (
+            "infiltrate-done",
+            "Infiltrate in Santiago de Cuba · removed 1 Troop",
+        );
+        const RALLY: (&str, &str) = (
+            "rally-record:matanzas",
+            "Matanzas · paid 1 Resource · placed 1 Underground Guerrilla",
+        );
+        const ONE: (&str, &str) = ("march-paid", "Paid 1 Resource total");
+        const TWO: (&str, &str) = ("march-paid", "Paid 2 Resources total");
+        const TO_MATANZAS: (&str, &str) = ("march-move:0", "La Habana → Matanzas · 1 Underground");
+        const TO_ORIENTE: (&str, &str) =
+            ("march-move:1", "Sierra Maestra → Oriente · 2 Underground");
+        const FROM_LA_HABANA: [&str; 3] = [
+            "march:origin:la-habana",
+            "march:destination:matanzas",
+            "march:group:1:0",
+        ];
+        const REMOVE: [&str; 2] = ["infiltrate", "infiltrate:santiago:remove"];
+        const REPLACE: [&str; 2] = ["infiltrate", "infiltrate:santiago:replace"];
+        let rally: &[&str] = &["rally"];
+        let place: &[&str] = &["paid-rally:matanzas:place:1"];
+        let march: &[&str] = &["march"];
+        let resolve: &[&str] = &["march:resolve-plan"];
+        let to_oriente: &[&str] = &[
+            "march:origin:sierra-maestra",
+            "march:destination:oriente",
+            "march:group:2:0",
+        ];
+        let standard = dealt(7);
+        // Without Police there, Infiltrate takes a Troop.
+        let mut troops = standard.clone();
+        let mut spaces = troops.spaces.iter_mut();
+        let santiago = spaces.find(|space| space.id == "santiago").unwrap();
+        santiago.pieces.retain(|g| g.kind != crate::Kind::Police);
+        let routes = [
+            Route {
+                name: "Rally after Infiltrate",
+                start: &standard,
+                actions: &[rally, &REPLACE, place].concat(),
+                open: &[REPLACED, RALLY],
+                finish: "paid-rally:finish",
+                ended: &[REPLACED, RALLY],
+            },
+            Route {
+                name: "Rally before Infiltrate",
+                start: &standard,
+                actions: &[rally, place, &REMOVE].concat(),
+                open: &[RALLY, REMOVED],
+                finish: "paid-rally:finish",
+                ended: &[RALLY, REMOVED],
+            },
+            Route {
+                name: "March after Infiltrate",
+                start: &standard,
+                actions: &[march, &REPLACE, &FROM_LA_HABANA].concat(),
+                open: &[REPLACED],
+                finish: "march:finish",
+                ended: &[REPLACED, ONE, TO_MATANZAS],
+            },
+            Route {
+                name: "Infiltrate between two moves",
+                start: &standard,
+                actions: &[march, &FROM_LA_HABANA, resolve, &REMOVE, to_oriente].concat(),
+                open: &[ONE, TO_MATANZAS, REMOVED],
+                finish: "march:finish",
+                ended: &[TWO, TO_MATANZAS, REMOVED, TO_ORIENTE],
+            },
+            Route {
+                name: "March before Infiltrate",
+                start: &standard,
+                actions: &[march, &FROM_LA_HABANA, to_oriente, resolve, &REPLACE].concat(),
+                open: &[TWO, TO_MATANZAS, TO_ORIENTE, REPLACED],
+                finish: "march:finish",
+                ended: &[TWO, TO_MATANZAS, TO_ORIENTE, REPLACED],
+            },
+            Route {
+                name: "a Troop",
+                start: &troops,
+                actions: &[march, &REMOVE, &FROM_LA_HABANA].concat(),
+                open: &[TROOP],
+                finish: "march:finish",
+                ended: &[TROOP, ONE, TO_MATANZAS],
+            },
+        ];
+        for route in routes {
+            route.play_after(&["government:pass", "directorio:pass", "syndicate:pass"]);
         }
     }
 
@@ -4119,6 +4236,89 @@ mod tests {
             let ended = submitted(game, &["directorio:terror:finish"]).observe();
             assert_eq!(ended_growth(&ended, &human), 0.);
         }
+    }
+
+    /// #791: the longest lists of 26July's March: 14 Guerrillas in as many groups (R 3.3.2),
+    /// then an Infiltrate that places the last one (R 4.3.1), which leaves in a 15th group.
+    /// With the moves committed, the open panel keeps its list and its rows inside the window
+    /// whoever plays 26July, and the ended one keeps its size. The rows of as many groups still
+    /// planned do not fit (#816).
+    #[test]
+    fn m26_s_longest_march_lists_every_step_inside_the_window() {
+        let mut start = dealt(7);
+        start.resources[Faction::M26.index()] = 49;
+        for space in &mut start.spaces {
+            space.support = 0;
+            space.pieces.retain(|g| g.faction != Faction::M26);
+            // Santiago adjoins one space, where its new Guerrilla goes.
+            let count = match space.id.as_str() {
+                "santiago" => continue,
+                "las-villas" => 3,
+                _ => 1,
+            };
+            space.pieces.push(crate::Group {
+                faction: Faction::M26,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Underground,
+                count,
+            });
+        }
+        let mut game = submitted(
+            start.game().unwrap(),
+            &[
+                "government:pass",
+                "directorio:pass",
+                "syndicate:pass",
+                "march",
+            ],
+        );
+        let first = |game: &Game, step: &str| {
+            let choices = game.observe().choices;
+            let mut offered = choices.iter().filter(|c| c.supported);
+            let choice = offered.find(|c| c.action().starts_with(step));
+            choice.map(|c| c.action().to_owned())
+        };
+        for _ in 0..14 {
+            for step in ["march:origin:", "march:destination:"] {
+                let choice = first(&game, step).expect(step);
+                game = submitted(game, &[&choice]);
+            }
+            // One Guerrilla to a group, also from Las Villas.
+            for fewer in ["march:quantity:0:2", "march:quantity:0:1"] {
+                if first(&game, fewer).is_some() {
+                    game = submitted(game, &[fewer]);
+                }
+            }
+            game = submitted(game, &["march:group:1:0"]);
+        }
+        let infiltrate = [
+            "march:resolve-plan",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+        ];
+        let game = submitted(game, &infiltrate);
+        // What it paid, the groups and Infiltrate.
+        assert_eq!(open_steps(&game).len(), 16);
+        let view = game.observe();
+        let mut agent = Interface::default();
+        agent.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
+        let human = Interface::default();
+        for ui in [&human, &agent] {
+            let extents = choice::panel_extents(&view, ui);
+            assert!(
+                extents.bottom <= super::super::results::WINDOW_HEIGHT,
+                "{extents:?}"
+            );
+        }
+        let last = [
+            "march:origin:santiago",
+            "march:destination:sierra-maestra",
+            "march:group:1:0",
+            "march:finish",
+        ];
+        let game = submitted(game, &last);
+        assert_eq!(ended_steps(&game).len(), 17);
+        assert_eq!(ended_growth(&game.observe(), &human), 0.);
     }
 
     /// #813: a list too long for the ended panel extends it downward, and the advance stands 16

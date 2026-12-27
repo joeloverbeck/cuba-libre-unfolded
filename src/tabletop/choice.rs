@@ -1217,7 +1217,7 @@ fn note_lines(column: Italic, words: &str) -> Vec<String> {
         .collect()
 }
 
-/// Government's or Syndicate's Special Activities offered now inside the open Operation, in
+/// The Special Activities offered now inside the open Operation, in
 /// the words its instructions use (CODING_STANDARDS.md, "Special Activity instruction
 /// parity"), from [`crate::game::special_activities::SPECIAL_ACTIVITIES`]: "Transport",
 /// "Transport or Air Strike", and with three "A, B or C".
@@ -1752,7 +1752,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         && view.removal.is_none()
         && view.transfer.is_none()
     {
-        let mut text = PanelText::instructed("march instruction", march.instruction().into());
+        let mut text = PanelText::instructed(
+            "march-map-line",
+            also_special_activities(view, march.instruction().into()),
+        );
         text.done(committed_done(view));
         return text;
     }
@@ -2298,8 +2301,9 @@ fn profit_sides(view: &Observation) -> String {
 }
 
 /// What a paid Rally, the card's newest Operation, has done, in the order paid: each space,
-/// then its Cash moves, with Directorio's Subvert where it came. In Syndicate's Rally what its
-/// committed Special Activity did follows (#556, #558, #559), as Construct lists it.
+/// then its Cash moves, with 26July's Infiltrate or Directorio's Subvert where it came. In
+/// Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
+/// Construct lists it.
 pub(super) fn rally_done(
     view: &Observation,
     rally: &crate::PaidRallyView,
@@ -3091,6 +3095,7 @@ pub(super) fn committed_done(view: &Observation) -> Vec<(String, String)> {
                     moved.map(|(n, item)| (part(n), item.text)).collect(),
                 )
             }
+            CommittedStep::Infiltrate(_) => ("infiltrate-done".to_owned(), vec![]),
             CommittedStep::Subvert(_) => ("subvert-done".to_owned(), vec![]),
             CommittedStep::Assassinate(done) => {
                 let cash = done.cash_effect().into_iter();
@@ -3523,7 +3528,7 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
         "directorio:ambush" => ("WITH ATTACK", None),
         act if special_activities::SPECIAL_ACTIVITIES
             .iter()
-            .any(|activity| activity.menu == act) =>
+            .any(|activity| activity.menu == Some(act)) =>
         {
             ("NOT YET", Some("Choose an Operation first"))
         }

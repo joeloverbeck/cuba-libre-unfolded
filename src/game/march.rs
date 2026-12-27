@@ -106,11 +106,8 @@ impl March {
     #[cfg(feature = "tabletop")]
     pub(crate) fn instruction(&self) -> &'static str {
         match self.selection {
-            MarchSelection::Origin if self.has_moved() && self.faction == Faction::Directorio => {
-                "Choose another March origin, Subvert if available, or finish March."
-            }
             MarchSelection::Origin if self.has_moved() => {
-                "Choose another March origin, Infiltrate if available, or finish March."
+                "Choose another March origin or finish March."
             }
             MarchSelection::Origin if self.groups.is_empty() => "Choose a March origin on the map.",
             MarchSelection::Origin => "Choose another origin or finish March.",
@@ -460,26 +457,25 @@ impl Game {
                     march.has_moved()
                         || minimum.is_some_and(|minimum| minimum <= balance.saturating_add(gain))
                 };
-                // Only a Guerrilla held back by its Cash stands on the map without a move, and no
-                // Resources give it one (#802).
-                let held_back = minimum.is_none() && !march.has_moved();
-                let unless_held_back = |offer: Option<Choice>| {
-                    offer.map(|mut offer| {
-                        if held_back {
+                let before = match march.faction {
+                    Faction::M26 => {
+                        choices.extend(self.infiltrate_offer());
+                        (!limited && self.may_use_infiltrate()).then_some("Infiltrate")
+                    }
+                    Faction::Directorio => {
+                        let mut subvert = self.subvert_offer(limited, can_move);
+                        // Only a Guerrilla held back by its Cash stands on the map without a
+                        // move, and no Resources give it one (#802). 26July's Infiltrate can
+                        // place a Guerrilla that March may move.
+                        if minimum.is_none()
+                            && !march.has_moved()
+                            && let Some(offer) = &mut subvert
+                        {
                             offer.explain("R 3.3.2, 4.5.2", Said::words(NO_MOVE_WITH_CASH));
                             offer.remedies.clear();
                             offer.refusal = Some(Refusal::NotBuilt);
                         }
-                        offer
-                    })
-                };
-                let before = match march.faction {
-                    Faction::M26 if !limited => {
-                        choices.extend(unless_held_back(self.infiltrate_offer(can_move(0))));
-                        self.may_use_infiltrate().then_some("Infiltrate")
-                    }
-                    Faction::Directorio => {
-                        choices.extend(unless_held_back(self.subvert_offer(limited, can_move)));
+                        choices.extend(subvert);
                         (!limited && self.may_use_subvert()).then_some("Subvert")
                     }
                     _ => None,
@@ -833,5 +829,64 @@ mod tests {
             }
             assert_eq!(after.available, game.available, "{commit}");
         }
+    }
+
+    /// After another faction's Event, 26July as 2nd Eligible "may execute an Operation, with a
+    /// Special Activity if desired" (R 2.3.4). Play cannot bring this about yet: 26July is first
+    /// on each card whose Event this build plays, so *Armored Cars* records Government's here.
+    #[test]
+    fn m26_marches_and_infiltrates_after_another_faction_s_event() {
+        let mut game = crate::Start {
+            current_card: 1,
+            draw_deck: vec![2],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        game.sequence
+            .record(Faction::Government, CardActionKind::Event(None));
+        for action in [
+            "march",
+            "march:origin:la-habana",
+            "march:destination:matanzas",
+            "march:group:1:0",
+            "march:resolve-plan",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            // 1 Resource to Directorio, 1 from Government, and a Guerrilla returned.
+            "transfer",
+            "give:2:1",
+            "transfer",
+            "ask:0:1",
+            "authorize:1",
+            "remove",
+            "remove:sierra-maestra:underground:1",
+            "done-removal",
+            "march:origin:sierra-maestra",
+            "march:destination:oriente",
+            "march:group:1:0",
+            "march:finish",
+        ] {
+            let seen = game.observe();
+            let id = format!("{}:{action}", seen.revision);
+            game.submit(seen.owner, seen.revision, &id)
+                .unwrap_or_else(|why| panic!("{action}: {why}"));
+        }
+        let seen = game.observe();
+        // 26July paid 1 Resource for each of Matanzas and Oriente.
+        assert_eq!(seen.resources, [14, 8, 6, 15]);
+        let held = |id: &str, faction, kind| {
+            let space = seen.spaces.iter().find(|space| space.id == id).unwrap();
+            total(&space.pieces, faction, kind)
+        };
+        assert_eq!(held("matanzas", Faction::M26, Kind::Guerrilla), 1);
+        assert_eq!(held("oriente", Faction::M26, Kind::Guerrilla), 1);
+        // Infiltrate took one of Santiago's 2 Police and placed a second Guerrilla.
+        assert_eq!(held("santiago", Faction::Government, Kind::Police), 1);
+        assert_eq!(held("santiago", Faction::M26, Kind::Guerrilla), 2);
+        assert_eq!(
+            seen.eligibility.recorded_box(Faction::M26),
+            Some(SequenceBox::OperationAfterEvent)
+        );
     }
 }

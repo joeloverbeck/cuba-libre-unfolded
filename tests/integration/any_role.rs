@@ -12,7 +12,7 @@ use cuba_libre_unfolded::{Choice, Faction, Kind, Refusal, SequenceBox, Start, St
 use std::collections::BTreeSet;
 
 /// How many of a faction's pieces of this kind and state stand in a space.
-fn count(played: &Match, space: &str, piece: (Faction, Kind, State)) -> u8 {
+pub(super) fn count(played: &Match, space: &str, piece: (Faction, Kind, State)) -> u8 {
     let space = played.now().spaces.iter().find(|s| s.id == space).unwrap();
     let alike = space
         .pieces
@@ -21,7 +21,7 @@ fn count(played: &Match, space: &str, piece: (Faction, Kind, State)) -> u8 {
     alike.map(|group| group.count).sum()
 }
 
-fn box_of(played: &Match, faction: Faction) -> Option<&'static str> {
+pub(super) fn box_of(played: &Match, faction: Faction) -> Option<&'static str> {
     let eligibility = &played.now().eligibility;
     let recorded = match faction {
         Faction::Government => eligibility.government_box,
@@ -33,12 +33,12 @@ fn box_of(played: &Match, faction: Faction) -> Option<&'static str> {
 }
 
 /// Whether `action` is offered now, and may be taken.
-fn open(played: &Match, action: &str) -> bool {
+pub(super) fn open(played: &Match, action: &str) -> bool {
     let choices = &played.now().choices;
     choices.iter().any(|c| c.action() == action && c.supported)
 }
 
-fn offered<'a>(played: &'a Match, action: &str) -> &'a Choice {
+pub(super) fn offered<'a>(played: &'a Match, action: &str) -> &'a Choice {
     let mut choices = played.now().choices.iter();
     choices.find(|c| c.action() == action).unwrap()
 }
@@ -102,7 +102,8 @@ fn four_unprepared_cards_cross_roles_boxes_actions_and_eligibility() {
     // 26July answers with a Limited Rally in Sierra Maestra: up to twice its 1 Base plus
     // twice Population 1 is 4 Guerrillas, for 1 Resource (R 2.3.5, 3.3.1).
     played.play(&["rally", "paid-rally:sierra-maestra:place:4"]);
-    assert!(!open(&played, "infiltrate"), "none in a Limited Operation");
+    let infiltrate = offered(&played, "infiltrate");
+    assert!(!infiltrate.supported && infiltrate.rule.contains("R 2.3.5"));
     assert!(
         !open(&played, "paid-rally:oriente:place:1"),
         "in just 1 space"
@@ -265,7 +266,7 @@ fn operations(faction: Faction, limited: bool) -> [Vec<&'static str>; 2] {
             ],
             vec![],
         ],
-        (Faction::M26, _) => [vec!["rally"], vec!["march", "attack", "terror"]],
+        (Faction::M26, _) => [vec!["rally", "march"], vec!["attack", "terror"]],
         (Faction::Directorio, false) => [
             vec!["directorio:rally", "directorio:march", "directorio:terror"],
             vec!["directorio:attack"],
@@ -307,10 +308,10 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         expected.extend(texts);
     }
     assert_eq!(of(&|c| c.supported), expected, "{at}");
-    // Ambush, Kidnap and 26July's Infiltrate with March wait for the Operation they accompany.
+    // Ambush and Kidnap wait for the Operation they accompany.
     let activities: &[&str] = match faction {
         _ if limited => &[],
-        Faction::M26 => &["march:infiltrate", "attack:ambush", "terror:kidnap"],
+        Faction::M26 => &["attack:ambush", "terror:kidnap"],
         Faction::Directorio => &["directorio:ambush"],
         Faction::Government | Faction::Syndicate => &[],
     };

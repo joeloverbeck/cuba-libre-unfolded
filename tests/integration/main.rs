@@ -92,6 +92,7 @@ mod highlights;
 mod honest_hints;
 mod kidnap;
 mod kidnap_die;
+mod m26_march;
 mod main_view;
 mod map_targets;
 mod marker_supply;

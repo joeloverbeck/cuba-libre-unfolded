@@ -949,10 +949,11 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
     );
 }
 
-/// Where every Guerrilla left holds Cash that nobody beside it could take, March has no move at
-/// any price, so Infiltrate gives that reason and suggests no Resource transfer.
+/// Where every Guerrilla left holds Cash that nobody beside it could take, no March can go with
+/// an Infiltrate that removes a cube, and this build says that Cash is why. One that replaces
+/// the cube places a Guerrilla that can March (R 4.1, 4.3.1).
 #[test]
-fn infiltrate_asks_for_no_resources_where_cash_holds_march_back() {
+fn an_infiltrate_places_the_guerrilla_that_marches_where_cash_holds_the_others_back() {
     let mut start = santiago_holding(&[(State::Underground, 1, 1)]);
     start.spaces[SANTIAGO].pieces.remove(0);
     for space in &mut start.spaces {
@@ -963,16 +964,46 @@ fn infiltrate_asks_for_no_resources_where_cash_holds_march_back() {
     let sierra = start.spaces.iter().position(|s| s.id == "sierra-maestra");
     let police = group(Faction::Government, Kind::Police, State::Ordinary, 1);
     start.spaces[sierra.unwrap()].pieces.push(police);
-    let mut march = played(&start, &["march"]);
-    let infiltrate = offered(&march, "infiltrate");
-    assert!(!infiltrate.supported);
-    assert!(
-        infiltrate.explanation.contains("holds Cash"),
-        "{}",
-        infiltrate.explanation
-    );
-    assert!(infiltrate.remedies.is_empty());
-    march.play(&["back-to-choice", "pass"]);
+    let mut march = played(&start, &["march", "infiltrate"]);
+    let remove = offered(&march, "infiltrate:sierra-maestra:remove");
+    assert!(!remove.supported && remove.explanation.contains("Cash"));
+    assert_eq!(remove.refusal, Some(Refusal::NotBuilt));
+    assert!(remove.remedies.is_empty());
+    march.play(&[
+        "infiltrate:sierra-maestra:replace",
+        "march:origin:sierra-maestra",
+        "march:destination:oriente",
+        "march:group:1:0",
+        "march:finish",
+    ]);
+    assert_eq!(march.now().spaces[SANTIAGO].cash.len(), 1);
+}
+
+/// Directorio's Subvert places nothing, so where its one Guerrilla holds Cash that nobody beside
+/// it could take, the March it would go with has no move at any price. Subvert says so, and
+/// suggests no Resource transfer.
+#[test]
+fn subvert_asks_for_no_resources_where_cash_holds_march_back() {
+    let mut start = Start::prepared(5);
+    for space in &mut start.spaces {
+        space.pieces.retain(|p| p.faction != Faction::Directorio);
+    }
+    let mut spaces = start.spaces.iter_mut();
+    let camaguey = spaces.find(|s| s.id == "camaguey-province").unwrap();
+    let alone = group(Faction::Directorio, Kind::Guerrilla, State::Underground, 1);
+    camaguey.pieces = vec![alone];
+    camaguey.cash = vec![CashHolder {
+        faction: Faction::Directorio,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        cash: 1,
+    }];
+    let march = played(&start, &["pass", "directorio:march"]);
+    let subvert = offered(&march, "subvert");
+    assert!(!subvert.supported);
+    assert_eq!(subvert.refusal, Some(Refusal::NotBuilt));
+    assert!(subvert.explanation.contains("holds Cash"));
+    assert!(subvert.remedies.is_empty());
 }
 
 /// Las Villas holds one Active Guerrilla of each Insurgent faction, each with Cash.

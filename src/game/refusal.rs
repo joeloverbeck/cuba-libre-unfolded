@@ -20,9 +20,9 @@ pub enum Refusal {
     OtherOperation,
     /// The rules refuse it here, and no step of this decision changes that.
     Rules,
-    /// The faction has no Guerrilla on the map, so the rules, and not this build, refuse
-    /// March, or Syndicate's Terror (R 3.3.2, 3.3.4). Directorio's Terror, which its offer
-    /// refuses for want of an Underground Guerrilla, states `Rules`.
+    /// The faction has no Guerrilla on the map, so the rules, and not this build, refuse March,
+    /// 26July's Infiltrate with it, or Syndicate's Terror (R 3.3.2, 3.3.4). Directorio's Terror,
+    /// which its offer refuses for want of an Underground Guerrilla, states `Rules`.
     NoGuerrilla,
     /// It is the one already chosen, as the side that Profit is on.
     Chosen,

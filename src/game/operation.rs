@@ -40,7 +40,8 @@ pub(super) struct OperationInProgress {
     #[serde(deserialize_with = "Option::deserialize")]
     activity: Option<Activity>,
     /// How far it had gone when its Special Activity committed: Government's Transport, Air
-    /// Strike or Reprisal (#656), or Directorio's Subvert or Assassinate (#813).
+    /// Strike or Reprisal (#656), 26July's Infiltrate (#791), or Directorio's Subvert or
+    /// Assassinate (#813).
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<OperationProgress>,
 }
@@ -248,7 +249,7 @@ impl OperationInProgress {
 impl Activity {
     fn committed(&self) -> Option<SpecialActivity> {
         match self {
-            Self::Infiltrate(Infiltrate::Used) => Some(SpecialActivity::Infiltrate),
+            Self::Infiltrate(Infiltrate::Used(_)) => Some(SpecialActivity::Infiltrate),
             Self::Subvert(Subvert::Used(_)) => Some(SpecialActivity::Subvert),
             Self::Transport(Transport::Used(_)) => Some(SpecialActivity::Transport),
             Self::AirStrike(AirStrike::Used(_)) => Some(SpecialActivity::AirStrike),

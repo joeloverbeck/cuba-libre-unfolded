@@ -17,7 +17,7 @@ fn funded_open_operation(app: &Native, operation: &str) {
 
 fn assert_march_panel(view: &Value, actions: &[&str]) {
     let parts = view["table"]["choice_parts"].as_array().unwrap();
-    let instruction = choice_part(view, "march instruction");
+    let instruction = choice_part(view, "march-map-line");
     for action in actions {
         let choice = view["observation"]["choices"]
             .as_array()
@@ -66,7 +66,7 @@ fn assert_caption_fits(caption: &Value, control: &Value) {
 
 fn assert_human_march_panel(view: &Value, actions: &[&str]) {
     assert_march_panel(view, actions);
-    let mut bottom = choice_part(view, "march instruction")["bounds"][3]
+    let mut bottom = choice_part(view, "march-map-line")["bounds"][3]
         .as_f64()
         .unwrap();
     for action in actions {

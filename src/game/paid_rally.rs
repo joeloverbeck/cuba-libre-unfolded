@@ -889,13 +889,8 @@ impl Game {
         choices.extend(self.use_profit_choice());
         choices.extend(self.use_muscle_choice());
         choices.extend(self.use_bribe_choice());
-        if rally.faction == Faction::M26
-            && !self.operations.limited()
-            && rally.pending_exchange.is_none()
-        {
-            choices.extend(self.infiltrate_offer(
-                !self.rally_payment_owed() || self.resources[Faction::M26.index()] >= COST,
-            ));
+        if rally.faction == Faction::M26 && rally.pending_exchange.is_none() {
+            choices.extend(self.infiltrate_offer());
         }
         if rally.faction == Faction::Directorio && rally.pending_exchange.is_none() {
             let balance = self.resources[Faction::Directorio.index()];

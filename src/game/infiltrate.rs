@@ -4,6 +4,10 @@ use super::*;
 pub(super) const OPEN: &str = "infiltrate";
 pub(super) const CANCEL: &str = "infiltrate:cancel";
 const RULE: &str = "R 4.1, 4.3.1";
+const REMOVE: &str = "remove";
+const REPLACE: &str = "replace";
+/// What Infiltrate may do with the cube (R 4.3.1), as its choices name it.
+const PROCEDURES: [&str; 2] = [REMOVE, REPLACE];
 
 fn cube_name(cube: Kind) -> &'static str {
     match cube {
@@ -13,11 +17,37 @@ fn cube_name(cube: Kind) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Infiltrate {
     Selecting,
-    Used,
+    Used(Infiltrated),
+}
+
+/// What a committed Infiltrate did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Infiltrated {
+    pub(super) space: String,
+    /// The Government cube that returned to Available Forces.
+    pub(super) cube: Kind,
+    /// Whether an Available 26July Guerrilla took its place, Underground.
+    pub(super) replaced: bool,
+}
+
+#[cfg(feature = "tabletop")]
+impl Infiltrated {
+    /// Infiltrate as a DONE item, `space` being where it acted: "Infiltrate in Santiago de Cuba
+    /// · replaced 1 Police cube with 1 Guerrilla" (R 4.3.1).
+    pub(super) fn done(&self, space: &Space) -> ResultItem {
+        let cube = cube_name(self.cube);
+        let did = if self.replaced {
+            format!("replaced 1 {cube} with 1 Guerrilla")
+        } else {
+            format!("removed 1 {cube}")
+        };
+        ResultItem::new(format!("Infiltrate in {} · {did}", space.name))
+    }
 }
 
 impl Game {
@@ -26,7 +56,7 @@ impl Game {
     }
 
     pub(super) fn infiltrated(&self) -> bool {
-        self.operations.infiltrate() == Some(&Infiltrate::Used)
+        matches!(self.operations.infiltrate(), Some(Infiltrate::Used(_)))
     }
 
     fn infiltrate_cube(&self, space: &Space) -> Result<Kind, &'static str> {
@@ -62,7 +92,9 @@ impl Game {
     }
 
     pub(super) fn infiltrate_reason(&self, space: &Space) -> String {
+        let open = |procedure| self.unpayable_space_after(space, procedure).is_none();
         match self.infiltrate_cube(space) {
+            Ok(_) if !PROCEDURES.into_iter().any(open) => "No affordable March after it".into(),
             Ok(cube) => format!("Infiltrate · {} first", cube_name(cube)),
             Err(reason) => reason.to_owned(),
         }
@@ -72,9 +104,53 @@ impl Game {
         self.is_turned_card() && self.operations.infiltrate().is_none()
     }
 
-    pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {
+    /// What the open Rally or March still has to pay for its cheapest first space once
+    /// Infiltrate has acted in `space` by `procedure`: 0 where it has executed one. Before a
+    /// March's first move it is `None` where no Guerrilla could March after the choice, or none
+    /// is Available for it to place.
+    fn first_space_cost_after(&self, space: &Space, procedure: &str) -> Option<u8> {
+        if self.operations.rally().is_some() {
+            return Some(if self.rally_payment_owed() {
+                paid_rally::COST
+            } else {
+                0
+            });
+        }
+        if self.operations.march().is_some_and(march::March::has_moved) {
+            return Some(0);
+        }
+        let mut after = self.clone();
+        let action = format!("infiltrate:{}:{procedure}", space.id);
+        after.apply_infiltrate(&action).ok()?;
+        after.march_minimum_cost(Faction::M26, None)
+    }
+
+    /// What the Operation's cheapest first space would cost where an Infiltrate would leave it
+    /// none that 26July can pay for, though a Special Activity needs that Operation "in at least
+    /// 1 space" (R 4.1). A March that only Cash holds back is `Game::blocked_by_cash`'s to refuse.
+    fn unpayable_space_after(&self, space: &Space, procedure: &str) -> Option<u8> {
+        let balance = self.resources[Faction::M26.index()];
+        self.first_space_cost_after(space, procedure)
+            .filter(|&cost| cost > balance)
+    }
+
+    /// The Infiltrate offer inside 26July's Rally or March. A Limited Operation takes no Special
+    /// Activity (R 2.3.5), so there the offer states its refusal, as Subvert's does.
+    pub(super) fn infiltrate_offer(&self) -> Option<Choice> {
         if !self.may_use_infiltrate() {
             return None;
+        }
+        if self.operations.limited() {
+            return Some(
+                self.offer(
+                    OPEN,
+                    "Infiltrate",
+                    false,
+                    "R 2.3.5, 4.1, 4.3.1",
+                    "A Limited Operation takes no Special Activity.",
+                )
+                .refused_as(Refusal::Rules),
+            );
         }
         let cubes = || self.spaces.iter().map(|space| self.infiltrate_cube(space));
         if !cubes().any(|cube| cube.is_ok()) {
@@ -89,19 +165,27 @@ impl Game {
                 .refused_as(Refusal::NotBuilt)
             });
         }
+        let balance = self.resources[Faction::M26.index()];
+        let possible = self.spaces.iter().any(|space| {
+            self.infiltrate_cube(space).is_ok()
+                && PROCEDURES.into_iter().any(|procedure| {
+                    self.first_space_cost_after(space, procedure)
+                        .is_some_and(|cost| cost <= balance)
+                })
+        });
         let mut choice = self.offer(
             OPEN,
             "Infiltrate",
-            accompanying_space_possible,
+            possible,
             RULE,
-            if accompanying_space_possible {
+            if possible {
                 "Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla."
             } else {
                 "Keep an affordable accompanying Operation space before committing Infiltrate."
             },
         )
         .refused_as(Refusal::Rules);
-        if !accompanying_space_possible && self.balance_after_transfers(Faction::M26) > 0 {
+        if !possible && self.balance_after_transfers(Faction::M26) > 0 {
             choice.needs_transfer();
         }
         Some(choice)
@@ -110,35 +194,45 @@ impl Game {
     pub(super) fn infiltrate_choices(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
         let available = total(&self.available, Faction::M26, Kind::Guerrilla) > 0;
+        let reach = self.balance_after_transfers(Faction::M26);
         for space in &self.spaces {
             let Ok(cube) = self.infiltrate_cube(space) else {
                 continue;
             };
             let cube = cube_name(cube);
-            choices.push(
-                self.offer(
-                    &format!("infiltrate:{}:remove", space.id),
-                    format!("Remove one {cube}"),
-                    true,
-                    RULE,
-                    "Return the Government cube to Available Forces.",
-                )
-                .at(&space.id, true),
-            );
-            choices.push(
-                self.offer(
-                    &format!("infiltrate:{}:replace", space.id),
-                    format!("Replace one {cube} with a Guerrilla"),
-                    available,
-                    RULE,
-                    if available {
-                        "Return the cube and place one Available Underground 26July Guerrilla here."
-                    } else {
-                        "No 26July Guerrilla is Available."
-                    },
-                )
-                .at(&space.id, true),
-            );
+            for procedure in PROCEDURES {
+                let (label, effect) = if procedure == REMOVE {
+                    (
+                        format!("Remove one {cube}"),
+                        "Return the Government cube to Available Forces.",
+                    )
+                } else {
+                    (
+                        format!("Replace one {cube} with a Guerrilla"),
+                        "Return the cube and place one Available Underground 26July Guerrilla here.",
+                    )
+                };
+                let unpayable = self.unpayable_space_after(space, procedure);
+                let refusal = if procedure == REPLACE && !available {
+                    Some("No 26July Guerrilla is Available.")
+                } else {
+                    unpayable.map(|_| "It would leave no March that 26July can pay for, and Infiltrate accompanies a March in at least 1 space.")
+                };
+                let mut choice = self
+                    .offer(
+                        &format!("infiltrate:{}:{procedure}", space.id),
+                        label,
+                        refusal.is_none(),
+                        RULE,
+                        refusal.unwrap_or(effect),
+                    )
+                    .refused_as(Refusal::Rules)
+                    .at(&space.id, true);
+                if unpayable.is_some_and(|cost| cost <= reach) {
+                    choice = choice.after_step("Go back and request a Resource transfer");
+                }
+                choices.push(choice);
+            }
         }
         choices.push(self.offer(
             CANCEL,
@@ -154,7 +248,7 @@ impl Game {
         let (target, procedure) = action
             .strip_prefix("infiltrate:")
             .and_then(|tail| tail.rsplit_once(':'))
-            .filter(|(_, procedure)| matches!(*procedure, "remove" | "replace"))
+            .filter(|(_, procedure)| PROCEDURES.contains(procedure))
             .ok_or("Unknown Infiltrate choice.")?;
         let index = self
             .spaces
@@ -177,7 +271,8 @@ impl Game {
             State::Ordinary,
             1,
         )?;
-        if procedure == "replace" {
+        let replaced = procedure == REPLACE;
+        if replaced {
             rally::adjust(
                 &mut self.available,
                 Faction::M26,
@@ -194,8 +289,14 @@ impl Game {
             )?;
         }
         space.pieces.retain(|group| group.count > 0);
+        let done = Infiltrated {
+            space: target.to_owned(),
+            cube,
+            replaced,
+        };
         self.operations
-            .set_activity(Activity::Infiltrate(Infiltrate::Used));
+            .set_activity(Activity::Infiltrate(Infiltrate::Used(done)));
+        self.operations.place_activity_after_its_steps();
         self.operations.mark_side_effect();
         Ok(())
     }

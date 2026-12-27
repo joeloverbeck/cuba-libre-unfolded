@@ -1346,7 +1346,7 @@ fn every_report_of_shuffled_games_says_what_was_committed() {
             Faction::Government,
             &["Train", "Garrison", "Sweep", "Assault"][..],
         ),
-        (Faction::M26, &["PaidRally"]),
+        (Faction::M26, &["PaidRally", "March"]),
         (Faction::Directorio, &["PaidRally", "March", "Terror"]),
         (Faction::Syndicate, &["PaidRally", "Construct"]),
     ] {
@@ -2909,13 +2909,25 @@ mod reader {
                                     format!("{}, {} owns it", to.under(), to.faction.name())
                                 }
                             };
+                            // One piece returns, named as the reports name one piece.
+                            let noun = match from.kind {
+                                Kind::Police => "Police cube",
+                                Kind::Troops => "Troop",
+                                _ => from.noun(),
+                            };
+                            let cash = from.cash(space);
                             done.cash_returned.push(format!(
-                                "{}: the {} Cash returned with {}'s {} goes {goes}.",
+                                "{}: the {cash} Cash returned with {}'s {noun} goes {goes}.",
                                 space.name,
-                                from.cash(space),
                                 remover.name(),
-                                from.noun(),
                             ));
+                            if *to == ["available"] {
+                                done.cash_returned.push(format!(
+                                    "Cash Available {} → {}.",
+                                    seen.cash_available,
+                                    seen.cash_available + cash
+                                ));
+                            }
                         }
                         if !done.removers.contains(&remover) {
                             done.removers.push(remover);
@@ -4859,8 +4871,9 @@ mod reader {
         }
         if let Some(held) = scan(title, "{} removes its own pieces") {
             let owner = faction(held[0])?;
-            let (cash, lines): (Vec<&str>, Vec<&str>) =
-                (lines.iter()).partition(|line| line.contains(" Cash returned with "));
+            let (cash, lines): (Vec<&str>, Vec<&str>) = (lines.iter()).partition(|line| {
+                line.contains(" Cash returned with ") || line.starts_with("Cash Available ")
+            });
             same(
                 "returned Cash",
                 &cash,
