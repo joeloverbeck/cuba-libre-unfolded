@@ -101,8 +101,6 @@ fn reopens(session: &Session, path: &Path) {
     assert_eq!(reopened.game().observe(), session.game().observe());
 }
 
-const CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4).";
-const RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy, #556; R 2.3.4).";
 const CARD_ENDS: &str =
     "Card 17 ends after Eligibility is adjusted. Pact of Caracas stays in preview (R 2.3.7).";
 
@@ -578,7 +576,7 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
             revision,
             &give(POLICE, TROOPS)
         ),
-        "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2)."
+        "This build plays Cash transfers until the card settles, and none on cards 18 to 22 (local policy; R 4.5.2)."
     );
 }
 
@@ -656,34 +654,32 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("match.json");
         let mut session = open(&path, opening, POLICE);
-        // The answer that settles the card says what Finish says when nobody is asked:
-        // why the 2nd Eligible's Operation takes its box, and that the card ends.
+        // The answer that settles the card says what Finish says when nobody is asked: that
+        // the card ends.
         let steps: Vec<_> = before.iter().chain([finish]).chain(*asked).collect();
         let (last, earlier) = steps.split_last().unwrap();
         let said = |session: &Session, action: &str| {
             let view = session.observe();
             let choice = offered(&view, action);
             let notes = &choice.preview.as_ref().unwrap().notes;
-            let ends = notes.iter().any(|note| note.text == CARD_ENDS);
-            (choice.rule_notes.clone(), ends)
+            notes.iter().any(|note| note.text == CARD_ENDS)
         };
         for action in earlier {
-            assert_eq!(said(&session, action), (vec![], false), "{at}: {action}");
+            assert!(!said(&session, action), "{at}: {action}");
             act(&mut session, action);
         }
-        let box_note = match (*role, *operation) {
-            ("three Passes", _) => vec![],
-            (_, "Construct") => vec![CONSTRUCT_BOX.to_owned()],
-            _ => vec![RALLY_BOX.to_owned()],
-        };
-        assert_eq!(said(&session, last), (box_note, true), "{at}: {last}");
+        assert!(said(&session, last), "{at}: {last}");
         act(&mut session, last);
         let settled = session.game().observe();
         assert_eq!(cash(&settled), havana(*owner, *kind), "{at}");
         assert_eq!(settled.cash_ask, None, "{at}");
         assert_eq!(
             settled.eligibility.syndicate_box,
-            Some(SequenceBox::OperationWithSpecialActivity),
+            Some(if *role == "three Passes" {
+                SequenceBox::OperationWithSpecialActivity
+            } else {
+                SequenceBox::OperationAfterEvent
+            }),
             "{at}"
         );
         let card_18 = advance_to_pact(&mut session, &path, eligible);

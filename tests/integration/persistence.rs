@@ -7,7 +7,7 @@ use super::session::{Submitted, act};
 use crate::routes::HAVANA_TIE_DECISIONS;
 use cuba_libre_unfolded::{
     ActionChoice, CardActionKind, EventText, Faction, Game, Kind, Observation, Operation,
-    SpecialActivity, Start, State, Transfer, save::Session,
+    SpecialActivity, Start, State, Transfer, recorded_box, save::Session,
 };
 use std::path::Path;
 use unfolded_record_replacement::{previous_path, save};
@@ -53,7 +53,7 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
         ("unshaded", "rally:beneficiary:directorio", false),
     ] {
         let path = dir.path().join(format!("{text}.json"));
-        let mut session = Session::open(&path, None).unwrap();
+        let mut session = Session::create_seeded(&path, 5).unwrap();
         for action in [
             "terror",
             "kidnap",
@@ -308,12 +308,7 @@ pub(super) fn assert_first_eligible_government_inspections(opening: &Observation
             "{action}: {}",
             choice.explanation
         );
-        assert!(
-            choice
-                .explanation
-                .ends_with("This build offers inspection only."),
-            "{action}"
-        );
+        assert!(choice.explanation.ends_with("Not built yet."), "{action}");
     }
 }
 
@@ -651,7 +646,7 @@ fn assault_menu_loops_preserve_revision_and_the_live_giver_decision() {
 fn event_transfer_refuses_the_executors_authorization_and_unrecorded_effects() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("event.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for action in [
         "terror",
         "kidnap",
@@ -704,7 +699,7 @@ fn event_transfer_refuses_the_executors_authorization_and_unrecorded_effects() {
 fn pending_removal_and_owed_piece_survive_restart_without_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("removal.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for action in [
         "terror",
         "kidnap",
@@ -750,7 +745,7 @@ fn pending_removal_and_owed_piece_survive_restart_without_duplicates() {
 fn removal_mode_and_a_quantity_removal_resume_exactly_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("quantity.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     // A removal waits for the Resource Terror's first space needs (#563).
     for action in [
         "terror",
@@ -796,7 +791,7 @@ fn removal_mode_and_a_quantity_removal_resume_exactly_once() {
 fn removal_admission_refuses_foreign_changes_wrong_supply_and_impossible_obligation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("admission.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for action in [
         "terror",
         "kidnap",
@@ -849,7 +844,7 @@ fn removal_admission_refuses_foreign_changes_wrong_supply_and_impossible_obligat
 fn committed_roll_and_terror_resume_without_reroll_or_duplicate_effect() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kidnap.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
     let initial_rng = session.game().random_state();
     session.submit(Faction::M26, 1, "1:kidnap").unwrap();
@@ -983,7 +978,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "53", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "54", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -2311,7 +2306,7 @@ fn every_decision_of_the_free_rally_and_government_s_pass_resumes_exactly_once()
 fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replacing_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("effects.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
     session.submit(Faction::M26, 1, "1:kidnap").unwrap();
     session.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
@@ -2364,7 +2359,7 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
 fn failed_record_replacement_does_not_consume_the_roll_or_publish_its_effect() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("roll.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
     act(&mut session, "kidnap");
     std::fs::remove_file(previous_path(&path)).unwrap();
@@ -2379,7 +2374,7 @@ fn failed_record_replacement_does_not_consume_the_roll_or_publish_its_effect() {
 fn real_record_replacement_resumes_both_states_and_preserves_previous() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     assert_eq!(session.observe().resources, [6, 0, 5, 15]);
     // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
@@ -2412,7 +2407,7 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
 fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("refused.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
     let before = session.observe();
     let bytes = std::fs::read(&path).unwrap();
@@ -2443,7 +2438,7 @@ fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record(
 fn stale_writer_and_failed_replacement_do_not_publish_an_effect() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut first = Session::open(&path, None).unwrap();
+    let mut first = Session::create_seeded(&path, 5).unwrap();
     let mut stale = Session::open(&path, None).unwrap();
     let opening = stale.observe();
     first.submit(Faction::M26, 0, "0:terror").unwrap();
@@ -2485,7 +2480,7 @@ fn stale_writer_and_failed_replacement_do_not_publish_an_effect() {
 fn corrupt_incompatible_and_semantically_wrong_records_preserve_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     let initial = std::fs::read(&path).unwrap();
     session.submit(Faction::M26, 0, "0:pass").unwrap();
     let finished = std::fs::read(&path).unwrap();
@@ -2537,7 +2532,7 @@ fn corrupt_incompatible_and_semantically_wrong_records_preserve_recovery() {
 fn missing_main_with_recovery_history_is_not_a_fresh_task() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     session.submit(Faction::M26, 0, "0:pass").unwrap();
     let previous = previous_path(&dir.path().join("task.json"));
     let recovery = std::fs::read(&previous).unwrap();
@@ -2559,7 +2554,7 @@ fn missing_main_with_recovery_history_is_not_a_fresh_task() {
 fn a_previous_record_that_does_not_replay_refuses_the_next_write_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
     let main = std::fs::read(&path).unwrap();
     // The kept opening position, now claiming a decision it does not hold.
@@ -2588,7 +2583,7 @@ fn a_previous_record_that_does_not_replay_refuses_the_next_write_unchanged() {
 fn pending_giver_choice_and_accepted_transfer_resume_without_duplicate_or_failed_effects() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("transfer.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for (owner, rev, action) in [
         (Faction::M26, 0, "terror"),
         (Faction::M26, 1, "transfer"),
@@ -2637,17 +2632,33 @@ fn pending_giver_choice_and_accepted_transfer_resume_without_duplicate_or_failed
     assert_eq!(recovered.observe(), waited);
 }
 
+/// A new game is the printed standard set-up with a shuffled deck (R 2.1), at the first
+/// card's 1st Eligible.
 #[test]
-fn a_new_save_starts_at_the_action_choice() {
+fn a_new_save_starts_at_the_action_choice_of_the_standard_set_up() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
     let session = Session::open(&path, None).unwrap();
     let view = session.observe();
     assert_eq!(view.action, ActionChoice::Open);
-    assert_eq!((view.revision, view.owner), (0, Faction::M26));
-    assert_eq!(view.executing, None);
-    let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!((view.revision, view.executing), (0, None));
+    assert_eq!(view.owner, view.eligibility.order[0]);
+    assert_eq!(view.eligible, [true; 4]);
+    let record = record(&path);
     assert_eq!(record["payload"]["position"]["action"], "Open");
+
+    let drawn: Start = serde_json::from_value(record["payload"]["start"].clone()).unwrap();
+    let mut standard = Start::standard(5);
+    let deck = |start: &Start| {
+        let mut deck = [&[start.current_card], &start.draw_deck[..]].concat();
+        deck.sort_unstable();
+        deck
+    };
+    assert_eq!(deck(&drawn), deck(&standard));
+    standard.random = drawn.random;
+    standard.current_card = drawn.current_card;
+    standard.draw_deck.clone_from(&drawn.draw_deck);
+    assert_eq!(drawn, standard);
 }
 
 /// Each new decision state saves before it is published and resumes exactly once:
@@ -2656,7 +2667,7 @@ fn a_new_save_starts_at_the_action_choice() {
 fn action_choice_pending_request_and_pass_survive_restart_exactly_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     for action in [
         "terror",
         "transfer",
@@ -5271,7 +5282,7 @@ fn the_twelve_resolves_at_zero_after_26july_returns_the_last_guerrillas() {
 fn santiago_attack_can_be_funded_and_replayed_before_resolution() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("attack.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "attack");
     let opening = session.observe();
     let path_bytes = std::fs::read(&path).unwrap();
@@ -5536,12 +5547,12 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         let kind = done.eligibility.card_actions[0].kind;
         assert_eq!(kind.operation(), Some(Operation::Attack));
         assert_eq!(
-            kind.sequence_box(),
-            if face.is_some() {
+            recorded_box(&done.eligibility.card_actions, Faction::M26),
+            Some(if face.is_some() {
                 SequenceBox::OperationOnly
             } else {
                 SequenceBox::OperationWithSpecialActivity
-            }
+            })
         );
         for text in ["event:shaded", "event:unshaded"] {
             assert_eq!(offered(&session, text), face.is_none());
@@ -5623,7 +5634,7 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
     use Faction::{Directorio, Government, M26, Syndicate};
     let with = |operation, activity| OperationWithSpecialActivity {
         operation,
-        special_activity: Some(activity),
+        special_activity: activity,
     };
     let to_government = ["pass", "directorio:pass"];
     let to_syndicate = ["pass", "directorio:pass", "government:pass"];
@@ -5833,7 +5844,7 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
     for (before, during, faction, recorded) in routes {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("operation.json");
-        let mut session = Session::open(&path, None).unwrap();
+        let mut session = Session::create_seeded(&path, 5).unwrap();
         for action in before {
             act(&mut session, action);
         }

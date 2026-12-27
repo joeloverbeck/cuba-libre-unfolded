@@ -271,8 +271,10 @@ fn syndicate_s_seat_is_told_it_has_no_guerrilla_for_march_or_terror() {
             .unwrap_or_else(|| panic!("the seat lists `{action}`: {woke}"));
         assert_eq!(row["supported"], false, "{row}");
         let explanation = row["explanation"].as_str().unwrap();
-        assert!(explanation.ends_with(reason), "{explanation}");
-        assert!(!explanation.contains("inspection only"), "{explanation}");
+        assert!(
+            explanation.ends_with(&format!("{reason} Not built yet.")),
+            "{explanation}"
+        );
 
         let player = seats.players[&Syndicate].clone();
         let req = seats.send(

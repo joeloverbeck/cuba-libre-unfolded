@@ -241,7 +241,7 @@ fn early_transport_before_assault_opens_event_and_reserves_cost() {
         recorded.kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::Assault,
-            special_activity: Some(SpecialActivity::Transport),
+            special_activity: SpecialActivity::Transport,
         }
     );
     assert!(offered(&handed, "event:unshaded").supported);
@@ -390,7 +390,7 @@ fn train_with_transport_volko_base_combo_and_govt_base_origin_to_ec() {
             .unwrap();
         assert_eq!(
             recorded.kind,
-            CardActionKind::OperationWithSpecialActivity {
+            CardActionKind::OperationAfterEvent {
                 operation: Operation::Train,
                 special_activity: Some(SpecialActivity::Transport),
             }
@@ -492,7 +492,7 @@ fn garrison_with_transport_flips_origin_control_to_ec_and_finishes() {
         recorded.kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::Garrison,
-            special_activity: Some(SpecialActivity::Transport),
+            special_activity: SpecialActivity::Transport,
         }
     );
     assert!(offered(&handed, "event:unshaded").supported);
@@ -610,7 +610,7 @@ fn format_41_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 41 save must be refused"),
     };
     assert!(
-        err.contains("in format 41; this build reads format 53"),
+        err.contains("in format 41; this build reads format 54"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

@@ -113,7 +113,7 @@ fn previous_record(path: &Path) -> Option<Vec<u8>> {
 fn refusals_leave_the_match_and_its_records_with_and_without_a_previous_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     assert!(!previous_path(&path).exists());
     let wrong_seat = refused(&mut session, &path, Faction::Government, 0, "0:terror");
     assert!(!wrong_seat.is_empty());
@@ -134,7 +134,7 @@ fn submission_diagnostics_include_context_and_reason() {
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("task.json");
-    let mut session = Session::open(&path, None).unwrap();
+    let mut session = Session::create_seeded(&path, 5).unwrap();
     let mut stale = Session::open(&path, None).unwrap();
 
     let missing = try_act(&mut session, "missing-action")

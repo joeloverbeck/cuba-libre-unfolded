@@ -31,8 +31,8 @@ use std::path::Path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
 
-/// Card 17's after-Event box note (`CARD_17_CONSTRUCT_BOX`).
-const AFTER_EVENT_NOTE: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4).";
+/// The box that the printed board gives the 2nd Eligible after the Event.
+const AFTER_EVENT: &str = "Operation after the Event";
 
 fn act_without_launder(session: &mut Session, action: &str) {
     act(session, action);
@@ -252,12 +252,6 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
 
     let finish = offered(&placed, "end-construct");
     assert!(finish.supported);
-    // The after-Event box note is not a 1st Eligible Construct's (corrections item 12).
-    assert!(
-        finish.rule_notes.iter().all(|n| n != AFTER_EVENT_NOTE),
-        "{:?}",
-        finish.rule_notes
-    );
     act_without_launder(&mut session, "end-construct");
     let asked = session.game().observe();
     assert_eq!(asked.owner, Government);
@@ -543,7 +537,7 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
         next_card(&settled),
         [
             (Government, true, EligibilityReason::Passed),
-            (M26, false, EligibilityReason::ExecutedOperation),
+            (M26, false, EligibilityReason::ExecutedTerror),
             (Directorio, true, EligibilityReason::Passed),
             (Syndicate, false, EligibilityReason::ExecutedConstruct),
         ]
@@ -743,9 +737,9 @@ fn after_terror_with_kidnap_syndicate_may_take_limited_construct_or_the_event() 
 
 /// After 26July's shaded Event and Directorio's and Government's Passes, Syndicate is
 /// 2nd Eligible with Construct, with or without Profit. Construct without Profit is
-/// recorded in the Operation + Special Activity box (local policy) and settles the card.
+/// recorded in the Operation after the Event box and settles the card.
 #[test]
-fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_box() {
+fn after_the_event_syndicate_constructs_in_the_box_after_the_event() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("event.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -763,7 +757,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
     assert!(plain.supported);
     assert_eq!(plain.label, "Construct · Operation");
     assert!(
-        plain.explanation.contains("after 26July's Event"),
+        plain.explanation.contains(AFTER_EVENT),
         "{}",
         plain.explanation
     );
@@ -777,25 +771,22 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
     let open = session.game().observe();
     assert_eq!(open.operation, "Syndicate executes Construct");
     assert!(offered(&open, "profit").supported);
-    assert_eq!(
-        open.construct_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
-    );
+    assert_eq!(open.construct_box, Some(SequenceBox::OperationAfterEvent));
     act_without_launder(&mut session, "construct:las-villas:place");
     act_without_launder(&mut session, "construct:santiago:place");
     let paid = session.game().observe();
     let finish = offered(&paid, "end-construct");
     assert!(
-        finish.rule_notes.iter().any(|n| n == AFTER_EVENT_NOTE),
-        "{:?}",
-        finish.rule_notes
+        finish.explanation.contains(AFTER_EVENT),
+        "{}",
+        finish.explanation
     );
     act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(settled.resources[Syndicate.index()], 5);
     assert_eq!(
         settled.eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!(
         next_card(&settled)[3],
@@ -803,12 +794,7 @@ fn after_the_event_syndicate_constructs_in_the_operation_and_special_activity_bo
     );
     assert_eq!(
         syndicate_report(&session),
-        (
-            Action::Construct,
-            "2nd Eligible",
-            Some("Operation + Special Activity (local policy)"),
-            true
-        )
+        (Action::Construct, "2nd Eligible", Some(AFTER_EVENT), true)
     );
     assert_eq!(reopen(&path).game().observe(), settled);
     // The shaded Event keeps 26July Ineligible through card 18; Directorio and
@@ -882,7 +868,7 @@ fn profit_before_construct_without_funds_accepts_only_a_close_that_pays_for_a_sp
         assert_eq!(settled.resources[Syndicate.index()], left + 4);
         assert_eq!(
             settled.eligibility.syndicate_box,
-            Some(SequenceBox::OperationWithSpecialActivity)
+            Some(SequenceBox::OperationAfterEvent)
         );
     }
 }
@@ -1007,7 +993,7 @@ fn after_the_shaded_event(path: &Path) -> Session {
 /// After the Event, Syndicate's Construct also needs a paid space (#563): the empty
 /// Finish is refused with nothing changed, and Back returns to its 2nd Eligible choice,
 /// where Pass earns +1. On a copy of the save, a paid Havana space records the
-/// Operation + Special Activity box (local policy) and settles the card.
+/// Operation after the Event box and settles the card.
 #[test]
 fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_space() {
     let dir = tempfile::tempdir().unwrap();
@@ -1034,7 +1020,11 @@ fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_spa
     act_without_launder(&mut paid, "construct:havana:place");
     let finish = offered(&paid.game().observe(), "end-construct").clone();
     assert!(finish.supported, "{}", finish.explanation);
-    assert!(finish.rule_notes.iter().any(|n| n == AFTER_EVENT_NOTE));
+    assert!(
+        finish.explanation.contains(AFTER_EVENT),
+        "{}",
+        finish.explanation
+    );
     act_without_launder(&mut paid, "end-construct");
     let settled = paid.game().observe();
     assert_eq!(
@@ -1043,7 +1033,7 @@ fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_spa
     );
     assert_eq!(
         settled.eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!(
         next_card(&settled)[3],
@@ -1051,18 +1041,13 @@ fn after_the_event_a_construct_records_the_after_event_box_only_after_a_paid_spa
     );
     assert_eq!(
         syndicate_report(&paid),
-        (
-            Action::Construct,
-            "2nd Eligible",
-            Some("Operation + Special Activity (local policy)"),
-            true
-        )
+        (Action::Construct, "2nd Eligible", Some(AFTER_EVENT), true)
     );
     assert_eq!(reopen(&copy).game().observe(), settled);
 }
 
 /// After the Event, Construct with Profit: one paid space, Profit places Cash in Havana
-/// and the Construct is recorded in the Operation + Special Activity box.
+/// and the Construct is recorded in the Operation after the Event box.
 #[test]
 fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event_box() {
     let dir = tempfile::tempdir().unwrap();
@@ -1093,7 +1078,7 @@ fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event
     assert_eq!(settled.resources[Syndicate.index()], before - 5);
     assert_eq!(
         settled.eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     let held: u8 = settled
         .spaces
@@ -1107,12 +1092,7 @@ fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event
     assert!(held >= 1, "Havana holds the placed Cash");
     assert_eq!(
         syndicate_report(&session),
-        (
-            Action::Construct,
-            "2nd Eligible",
-            Some("Operation + Special Activity (local policy)"),
-            true
-        )
+        (Action::Construct, "2nd Eligible", Some(AFTER_EVENT), true)
     );
     assert_eq!(reopen(&path).game().observe(), settled);
 }
@@ -1385,7 +1365,7 @@ fn a_limited_construct_after_kidnap_settles_with_both_executors_ineligible() {
     let settled = construct_havana(
         &mut session,
         "syndicate:limited-operation",
-        SequenceBox::LimitedOperation,
+        SequenceBox::LimitedOperationOrEvent,
     );
     assert_eq!(
         eligible_next(&settled),
@@ -1497,7 +1477,7 @@ fn a_construct_after_directorio_s_event_records_the_after_event_box() {
     let settled = construct_havana(
         &mut session,
         "syndicate:construct",
-        SequenceBox::OperationWithSpecialActivity,
+        SequenceBox::OperationAfterEvent,
     );
     assert_eq!(
         eligible_next(&settled),
@@ -1530,7 +1510,7 @@ fn a_construct_after_government_s_event_records_the_after_event_box() {
     let settled = construct_havana(
         &mut session,
         "syndicate:construct",
-        SequenceBox::OperationWithSpecialActivity,
+        SequenceBox::OperationAfterEvent,
     );
     assert_eq!(
         eligible_next(&settled),
@@ -1566,7 +1546,7 @@ fn construct_finishes_with_profit_unused_after_the_unshaded_event() {
     let settled = construct_havana(
         &mut session,
         "syndicate:construct",
-        SequenceBox::OperationWithSpecialActivity,
+        SequenceBox::OperationAfterEvent,
     );
     assert_eq!(
         eligible_next(&settled),

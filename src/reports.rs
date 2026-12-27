@@ -26,7 +26,7 @@ use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructPlan, ConstructResolution, Eligibility,
     EventOutcome, EventProgress, EventText, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
     Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
-    Resolved, SequenceBox, Space, Standing, State, Transfer, title,
+    Resolved, Space, Standing, State, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -50,6 +50,22 @@ pub enum Action {
     Sweep,
     Assault,
     Construct,
+}
+impl From<crate::Operation> for Action {
+    fn from(operation: crate::Operation) -> Self {
+        use crate::Operation;
+        match operation {
+            Operation::Attack => Self::Attack,
+            Operation::March => Self::March,
+            Operation::Terror => Self::Terror,
+            Operation::Train => Self::Train,
+            Operation::Garrison => Self::Garrison,
+            Operation::Sweep => Self::Sweep,
+            Operation::Assault => Self::Assault,
+            Operation::Rally => Self::PaidRally,
+            Operation::Construct => Self::Construct,
+        }
+    }
 }
 
 /// What one faction's action did between two revisions of the match.
@@ -367,91 +383,35 @@ impl Moment {
                 Some(_) => Action::EventUnshaded,
             };
         }
-        // A completed Rally is read from the card's action record (#522).
-        let recorded_rally = crate::rally_recorded(&self.eligibility.card_actions, faction);
+        // A completed Operation is read from the card's action record (#522).
+        let mut done = self.eligibility.card_actions.iter();
+        let done = done.find(|action| action.faction == faction);
+        if let Some(operation) = done.and_then(|action| action.kind.operation()) {
+            return operation.into();
+        }
         match faction {
-            _ if recorded_rally => Action::PaidRally,
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
-            _ if self
-                .attack
-                .is_some_and(|attack| attack.faction() == faction)
-                || self.eligibility.card_actions.iter().any(|a| {
-                    a.faction == faction && a.kind.operation() == Some(crate::Operation::Attack)
-                }) =>
-            {
-                Action::Attack
-            }
-            _ if self
-                .march
-                .as_ref()
-                .is_some_and(|march| march.faction() == faction)
-                || self.eligibility.card_actions.iter().any(|a| {
-                    a.faction == faction && a.kind.operation() == Some(crate::Operation::March)
-                }) =>
-            {
-                Action::March
-            }
+            f if self.attack.is_some_and(|attack| attack.faction() == f) => Action::Attack,
+            f if self.march.as_ref().is_some_and(|m| m.faction() == f) => Action::March,
             Faction::M26 => match self.action {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
                 ActionChoice::Terror => Action::Terror,
             },
-            Faction::Directorio
-                if self.directorio_terror.is_some()
-                    || self.eligibility.card_actions.iter().any(|a| {
-                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Terror)
-                    }) =>
-            {
-                Action::Terror
-            }
+            Faction::Directorio if self.directorio_terror.is_some() => Action::Terror,
             Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
             Faction::Government if let Some(fangio) = &self.fangio => match fangio.text {
                 EventText::Unshaded => Action::EventUnshaded,
                 EventText::Shaded => Action::EventShaded,
             },
-            Faction::Government
-                if self.train.is_some()
-                    || self.eligibility.card_actions.iter().any(|a| {
-                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Train)
-                    }) =>
-            {
-                Action::Train
-            }
-            Faction::Government
-                if self.garrison.is_some()
-                    || self.eligibility.card_actions.iter().any(|a| {
-                        a.faction == faction
-                            && a.kind.operation() == Some(crate::Operation::Garrison)
-                    }) =>
-            {
-                Action::Garrison
-            }
-            Faction::Government
-                if self.sweep.is_some()
-                    || self.eligibility.card_actions.iter().any(|a| {
-                        a.faction == faction && a.kind.operation() == Some(crate::Operation::Sweep)
-                    }) =>
-            {
-                Action::Sweep
-            }
-            Faction::Government
-                if self.executing == Some(faction) || self.eligibility.government_box.is_some() =>
-            {
-                Action::Assault
-            }
+            Faction::Government if self.train.is_some() => Action::Train,
+            Faction::Government if self.garrison.is_some() => Action::Garrison,
+            Faction::Government if self.sweep.is_some() => Action::Sweep,
+            Faction::Government if self.executing == Some(faction) => Action::Assault,
             Faction::Syndicate
-                if self.executing == Some(faction)
-                    || self.construct_launder_pending
-                    || matches!(
-                        self.eligibility.syndicate_box,
-                        Some(
-                            SequenceBox::OperationOnly
-                                | SequenceBox::LimitedOperation
-                                | SequenceBox::OperationWithSpecialActivity
-                        )
-                    ) =>
+                if self.executing == Some(faction) || self.construct_launder_pending =>
             {
                 Action::Construct
             }
@@ -819,34 +779,11 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     })
 }
 
-/// The record of a 2nd Eligible Operation after the 1st Eligible's Event, on card 20 and
-/// on card 17 (#521): the rules name no box for it, so the glossary's name with its
-/// local-policy label.
-pub const AFTER_EVENT_BOX: &str = "Operation + Special Activity (local policy)";
-
-/// The record of `faction`'s action on the Sequence of Play.
+/// The box of `faction`'s action on the Sequence of Play.
 fn recorded(at: &Moment, faction: Faction) -> Option<&'static str> {
-    let record = match faction {
-        Faction::M26 => at.eligibility.m26_box,
-        Faction::Government => at.eligibility.government_box,
-        Faction::Syndicate => at.eligibility.syndicate_box,
-        Faction::Directorio => at.eligibility.directorio_box,
-    }?;
-    let after_event = at
-        .eligibility
-        .card_actions
-        .iter()
-        .find(|action| !action.kind.is_pass())
-        .is_some_and(|first| {
-            first.faction != faction && matches!(first.kind, crate::CardActionKind::Event(_))
-        });
-    Some(
-        if after_event && record == crate::SequenceBox::OperationWithSpecialActivity {
-            AFTER_EVENT_BOX
-        } else {
-            record.name()
-        },
-    )
+    at.eligibility
+        .recorded_box(faction)
+        .map(crate::SequenceBox::name)
 }
 
 fn standings(first: &Moment, last: &Moment) -> Vec<Row> {

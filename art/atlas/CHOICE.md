@@ -20,7 +20,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 
 | Reason | Pill | Commit |
 |---|---|---|
-| `NotBuilt`: this build does not play it | INSPECT, on the ordinary plate for Kidnap too, or CONDITIONAL on cards 20 and 21 for a Special Activity listed with the Operation it accompanies | "Inspection only" |
+| `NotBuilt`: this build does not play it | INSPECT, on the ordinary plate for Kidnap too, or CONDITIONAL on cards 20 and 21 for a Special Activity listed with the Operation it accompanies | "Not built yet" |
 | `NeedsTransfer`: a Resource transfer would pay for it | NEED FUNDS | "Request a Resource transfer" |
 | `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first" |
 | `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |

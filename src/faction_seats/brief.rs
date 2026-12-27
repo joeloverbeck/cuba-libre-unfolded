@@ -79,9 +79,8 @@ pub struct Action {
     pub played: String,
 }
 
-/// Static per-faction Operation and Special Activity entries: `Played::of` and
-/// `Played::card_17_roles` depend only on the faction and action name, never on the
-/// current match observation.
+/// Static per-faction Operation and Special Activity entries: `Played::of` depends only on
+/// the faction and action name, never on the current match observation.
 fn faction_actions(faction: Faction) -> &'static (Vec<Action>, Vec<Action>) {
     static ACTIONS_BY_FACTION: LazyLock<[(Vec<Action>, Vec<Action>); 4]> = LazyLock::new(|| {
         Faction::ALL.map(|f| {
@@ -186,16 +185,13 @@ impl Action {
             rule,
             purpose,
             accompanies,
-            played: format_played(
-                Played::of(faction, name),
-                &Played::card_17_roles(faction, name),
-            ),
+            played: format_played(Played::of(faction, name)),
         }
     }
 }
 
-fn format_played(played: Played, card_17_roles: &[&str]) -> String {
-    let cards = format_cards(&played.on_cards, card_17_roles);
+fn format_played(played: Played) -> String {
+    let cards = format_cards(&played);
     let free = played.free_rally.map(|card| {
         format!(
             "on card {card}, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
@@ -209,74 +205,32 @@ fn format_played(played: Played, card_17_roles: &[&str]) -> String {
     }
 }
 
-/// Card 17's entry for an action with an optional Special Activity: the activity goes
-/// with the roles that allow it, and a Limited Operation has none (R 2.3.5).
-fn card_17_with_activity(card_17_roles: &[&str], activity: &str) -> String {
-    let (limited, others): (Vec<&str>, Vec<&str>) = card_17_roles
-        .iter()
-        .partition(|role| role.starts_with("a Limited Operation"));
-    let with = |roles: &[&str]| format!("{} (with or without {activity})", roles.join(" or "));
-    let without = |roles: &[&str]| format!("{} (without {activity})", roles.join(" or "));
-    match (others.is_empty(), limited.is_empty()) {
-        (false, false) => format!("on card 17 as {} or {}", with(&others), without(&limited)),
-        (false, true) => format!("on card 17 as {}", with(&others)),
-        (true, _) => format!("on card 17 as {}", without(&limited)),
+/// The roles in which every card but 18 to 22 offers an action, then those of these cards that
+/// do.
+fn format_cards(played: &Played) -> Option<String> {
+    let any = match played.roles.as_slice() {
+        [] => None,
+        [role] => Some((*role).to_owned()),
+        [roles @ .., last] => Some(format!("{} or {last}", roles.join(", "))),
     }
-}
-
-/// The cards on which an action is played; card 17's entry names the roles in which
-/// that card offers it, when `card_17_roles` gives them.
-fn format_cards(on_cards: &[PlayedOn], card_17_roles: &[&str]) -> Option<String> {
-    if on_cards.is_empty() {
-        return None;
-    }
-    let roles = |card: u8| match card_17_roles {
-        _ if card != 17 => String::new(),
-        [] => String::new(),
-        roles => format!(" as {}", roles.join(" or ")),
-    };
-    let listed = if on_cards
-        .iter()
-        .any(|entry| entry.optional_activity.is_some() || !roles(entry.card).is_empty())
-    {
-        let parts: Vec<String> = on_cards
-            .iter()
-            .map(|entry| match entry.optional_activity {
-                Some(activity) if entry.card == 17 && !card_17_roles.is_empty() => {
-                    card_17_with_activity(card_17_roles, activity)
-                }
-                Some(activity) => format!(
-                    "on card {} (with or without {activity}){}",
-                    entry.card,
-                    roles(entry.card)
-                ),
-                None => format!("on card {}{}", entry.card, roles(entry.card)),
-            })
-            .collect();
-        match parts.as_slice() {
-            [only] => only.clone(),
-            [first, second] => format!("{first}, and {second}"),
-            many => format!(
-                "{}, and {}",
-                many[..many.len() - 1].join(", "),
-                many.last().unwrap()
-            ),
-        }
-    } else {
-        match on_cards {
-            [only] => format!("on card {}", only.card),
-            [first, second] => format!("on cards {} and {}", first.card, second.card),
-            many => {
-                let head = many[..many.len() - 1]
-                    .iter()
-                    .map(|entry| entry.card.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("on cards {head} and {}", many.last().unwrap().card)
+    .map(|roles| format!("on every card but 18 to 22 {roles}"));
+    let on = played.on_cards.iter().map(
+        |PlayedOn {
+             card,
+             optional_activity,
+         }| {
+            match optional_activity {
+                Some(activity) => format!("on card {card} (with or without {activity})"),
+                None => format!("on card {card}"),
             }
-        }
-    };
-    Some(listed)
+        },
+    );
+    let clauses: Vec<String> = any.into_iter().chain(on).collect();
+    match clauses.as_slice() {
+        [] => None,
+        [only] => Some(only.clone()),
+        [clauses @ .., last] => Some(format!("{}, and {last}", clauses.join(", "))),
+    }
 }
 
 fn who(faction: Faction) -> &'static str {
@@ -326,7 +280,7 @@ const RANKING: &str = "Victory is checked at the start of each Propaganda Round:
 
 const ACTIONS: &str = "A faction that executes an Operation chooses 1 of these 4 (R 3.1). When it executes one in its turn on an Event card (R 2.3), in at least 1 space, it may also execute 1 type of Special Activity, at any one time immediately before, during or immediately after it; a Limited Operation, in 1 space, has none, and neither has a free Operation that an Event grants unless the Event says so (R 2.3.5, 3.1.2, 4.1). A faction that executes the Event, or an Operation that is not free, is Ineligible for the next card unless the Event says otherwise, and after the 1st Eligible's Operation with a Special Activity the 2nd Eligible may execute the Event instead of a Limited Operation (R 2.3.4, 2.3.7, 5.5). \"played\" says where this build plays each. Pass (R 2.3.3) and a card's Event (R 5.1) are neither: your view lists them when they are yours to choose.";
 
-const DEALINGS: &str = "A faction may give another only Resources or Cash, and Resources only while the giver or the receiver executes an Operation, Special Activity or Event. In a transfer, the giver decides. Negotiations are open and agreements bind nobody (R 1.5.1). While it executes one, a faction may remove its own pieces from the map to its Available Forces (R 1.4.1). This build plays Resource transfers and such removal while 26July executes March, Attack, Terror, an Event, the Event's free Rally, or paid Rally on cards 17 and 22, while Directorio executes the Event, its paid Rally, March, Attack or Terror, and while the Government executes Train, Assault or an Event. While the Syndicate executes Construct or an Event, it may transfer Resources, return its own pieces or voluntarily close an open Casino in place (R 1.5.1, 1.4.1, 1.4.5). While 26July makes the free Rally that another faction's Event grants it, both are executing (R 3.1.2, 5.5): each has these choices of its own, and the Event executor's end with the Rally. Its view lists them while 26July decides, but its session is not called for them. Returning a Cash holder moves its Cash under R 4.5.2; on card 17, once Profit has placed Cash, its owner may also transfer it to another Guerrilla or cube in the same space, of any faction, whichever faction decides; the receiver cannot refuse it; and when the Syndicate finishes, each other faction that could transfer Cash is asked once to transfer it or keep it (local policy, #560). On later cards such voluntary Cash transfers remain inspection-only (local policy). A transfer stands once made: it commits no Operation, and a faction that goes back from one (Terror, a paid Rally or a Limited Operation) keeps what it received, so a Resource transfer is not refunded if the receiver goes back (R 1.5.1; #530, #531). Before an owed Limited Construct payment, Syndicate must keep an affordable legal space to manage its pieces, and once that has committed it, when it gives Resources (local policy, #215, #477, #530); before an owed Limited Rally, Limited Train or Limited Assault payment, Directorio or Government must hold its cost to remove pieces, and once a removal has committed it, keep that cost when it gives (local policy, #215, #521, #523, #530, #550).";
+const DEALINGS: &str = "A faction may give another only Resources or Cash, and Resources only while the giver or the receiver executes an Operation, Special Activity or Event. In a transfer, the giver decides. Negotiations are open and agreements bind nobody (R 1.5.1). While it executes one, a faction may remove its own pieces from the map to its Available Forces (R 1.4.1). This build plays both for the faction that executes an Operation or an Event, and only that faction opens a Resource transfer (local policy). While the Syndicate executes, it may also voluntarily close an open Casino in place (R 1.4.5). While 26July makes the free Rally that another faction's Event grants it, both are executing (R 3.1.2, 5.5): each has these choices of its own, and the Event executor's end with the Rally. Its view lists them while 26July decides, but its session is not called for them. Returning a Cash holder moves its Cash under R 4.5.2. Until the card settles, the owner of Cash may also transfer it to another Guerrilla or cube in the same space, of any faction, whichever faction decides; the receiver cannot refuse it; and when the Syndicate finishes, each other faction that could transfer Cash is asked once to transfer it or keep it (local policy, #560). On cards 18 to 22 such voluntary Cash transfers are not played (local policy). A transfer stands once made: it commits no Operation, and a faction that goes back from one (Terror, a paid Rally or a Limited Operation) keeps what it received, so a Resource transfer is not refunded if the receiver goes back (R 1.5.1; #530, #531). Before an owed Limited Construct payment, Syndicate must keep an affordable legal space to manage its pieces, and once that has committed it, when it gives Resources (local policy, #215, #477, #530); before an owed Limited Rally, Limited Train or Limited Assault payment, the faction that executes it must hold its cost to remove pieces, and once a removal has committed it, keep that cost when it gives (local policy, #215, #521, #523, #530, #550).";
 
 /// A name, its section and its purpose.
 type Operation = (&'static str, &'static str, &'static str);
@@ -354,17 +308,17 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Train",
                 "R 3.2.1",
-                "In Cities and Provinces (costing the US Alliance rate per space): places up to 4 Available Troops and Police in Cities and Provinces with a Government Base; then, in up to 1 selected space, replaces 2 cubes with 1 Available Government Base (within stacking) or conducts Civic Action at 4 Resources per step. On card 17, Government may take it as 1st Eligible (Operation Only), as 2nd Eligible after the 1st Eligible's Event (Operation + Special Activity box, local policy), or as a Limited Operation in 1 space after the 1st Eligible's Operation (follow-up still allowed in that space).",
+                "In Cities and Provinces (costing the US Alliance rate per space): places up to 4 Available Troops and Police in Cities and Provinces with a Government Base; then, in up to 1 selected space, replaces 2 cubes with 1 Available Government Base (within stacking) or conducts Civic Action at 4 Resources per step. As a Limited Operation it takes 1 space, with the follow-up still allowed there.",
             ),
             (
                 "Garrison",
                 "R 3.2.2",
-                "Pays the US Alliance rate once total: moves any number of Troops and Police from any spaces to any Cities or Economic Centers (including 0 cubes), Activates 1 Guerrilla per cube in every Economic Center (even during a Limited Operation, exhausting each targeted faction before spillover), and optionally Assaults in 1 Economic Center at no added cost. On card 17, Government may take it as 1st Eligible (Operation Only), as 2nd Eligible after the 1st Eligible's Event (Operation + Special Activity box, local policy), or as a Limited Operation after the 1st Eligible's Operation (single destination space; Assault restricted to the destination EC).",
+                "Pays the US Alliance rate once total: moves any number of Troops and Police from any spaces to any Cities or Economic Centers (including 0 cubes), Activates 1 Guerrilla per cube in every Economic Center (even during a Limited Operation, exhausting each targeted faction before spillover), and optionally Assaults in 1 Economic Center at no added cost. As a Limited Operation it has a single destination space, and the Assault is restricted to it.",
             ),
             (
                 "Sweep",
                 "R 3.2.3",
-                "Pays the US Alliance rate per selected City or Province: moves any desired adjacent Troops into selected destinations (Police stay and count; Troops may move from adjacent Cities, Provinces or Economic Centers, and eligible Troops may stay in place), then Activates 1 Guerrilla per cube outside Forest or 1 per 2 cubes rounded down in Forest (exhausting each targeted faction before spillover). On card 17, Government may take it as 1st Eligible (Operation Only), as 2nd Eligible after the 1st Eligible's Event (Operation + Special Activity box, local policy), or as a Limited Operation after the 1st Eligible's Operation (1 destination space, with adjacent Troops from one or more spaces).",
+                "Pays the US Alliance rate per selected City or Province: moves any desired adjacent Troops into selected destinations (Police stay and count; Troops may move from adjacent Cities, Provinces or Economic Centers, and eligible Troops may stay in place), then Activates 1 Guerrilla per cube outside Forest or 1 per 2 cubes rounded down in Forest (exhausting each targeted faction before spillover). As a Limited Operation it has 1 destination space, with adjacent Troops from one or more spaces.",
             ),
             (
                 "Assault",
@@ -390,7 +344,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Rally",
                 "R 3.3.1",
-                "In Provinces and Cities at Neutral, Passive Support or Passive Opposition: places Guerrillas or replaces 2 with a Base; where it has a Base, may instead flip all its Guerrillas there Underground. On card 17, Directorio may take it as 1st Eligible after 26July Passes (Operation Only), as 2nd Eligible after 26July's Event (recorded in the Operation + Special Activity box, local policy), or as a Limited Operation in 1 space after 26July's Operation, beside the Event if 26July used a Special Activity (R 2.3.4–5).",
+                "In Provinces and Cities at Neutral, Passive Support or Passive Opposition: places Guerrillas or replaces 2 with a Base; where it has a Base, may instead flip all its Guerrillas there Underground.",
             ),
             MARCH,
             ATTACK,
@@ -400,14 +354,14 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Rally",
                 "R 3.3.1",
-                "In Provinces and Cities: places a Guerrilla; where it has an open Casino, may instead flip all its Guerrillas there Underground. Any Support level allows it. On card 17, Syndicate acts last: as 1st Eligible after the other three Pass, with or without Profit, Muscle or Bribe; as 2nd Eligible after the 1st Eligible's Event, with or without Profit, Muscle or Bribe, in the Operation + Special Activity box (local policy); after the 1st Eligible's Operation, as a Limited Operation (R 2.3.4–5).",
+                "In Provinces and Cities: places a Guerrilla; where it has an open Casino, may instead flip all its Guerrillas there Underground. Any Support level allows it.",
             ),
             MARCH,
             TERROR_TO_NEUTRAL,
             (
                 "Construct",
                 "R 3.3.5",
-                "In Cities and Provinces that the Government or the Syndicate Controls: places a closed Casino or opens a closed one. A closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7). On card 18 after Government Assault and on card 22 after 26July's Rally, Syndicate may take it as a Limited Operation (R 2.3.5); on card 20 after 26July's Event, as an Operation with or without Profit (R 2.3.4, 4.1), recorded in the Operation + Special Activity box (local policy). On card 17, Syndicate acts last: as 1st Eligible after the other three Pass, with or without Profit, Muscle or Bribe; as 2nd Eligible after the 1st Eligible's Event, with or without Profit, Muscle or Bribe, in the Operation + Special Activity box (local policy); after the 1st Eligible's Operation, as a Limited Operation (R 2.3.4–5).",
+                "In Cities and Provinces that the Government or the Syndicate Controls: places a closed Casino or opens a closed one. A closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).",
             ),
         ],
     }

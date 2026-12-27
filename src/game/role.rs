@@ -1,0 +1,413 @@
+//! What a faction may do on any card of the deck (#790): its Pass, the Event, its Operations
+//! and its Special Activities. They come from its role, which the card's Sequence of Play gives
+//! it (R 2.3.2–2.3.3), and from what was done before it (R 2.3.4), never from the card's number.
+//!
+//! Cards 18 to 22 still run their own menus until their tickets (#792, #793) bring them here.
+use super::*;
+
+/// What Finish does once the Operation in progress is recorded.
+pub(super) struct Finishing {
+    /// The box it is recorded in (R 2.3.4).
+    pub(super) box_taken: SequenceBox,
+    /// The decision it hands over, or `None` where it settles the card (R 2.3.7).
+    pub(super) next: Option<Next>,
+}
+
+impl Game {
+    /// Whether the current card takes its play from here: any but cards 18 to 22.
+    pub(crate) fn is_turned_card(&self) -> bool {
+        !is_scripted(self.current_card)
+    }
+
+    /// Whether this is the prepared test position: *Alberto Bayo* with the cards after it in
+    /// their fixed order, which no shuffled deck deals. Only there do the fixed Attack, Ambush,
+    /// Terror with Kidnap and 26July's March stay open, for their rule tests, until #791 and
+    /// stage 2 of #785 bring the real ones.
+    pub(super) fn prepared_position(&self) -> bool {
+        self.current_card == 17 && self.preview_card() == Some(18)
+    }
+
+    /// The deciding faction's whole menu.
+    pub(super) fn role_choices(&self) -> Vec<Choice> {
+        let offered = self.sequence.offered();
+        let (first, second) = self.sequence.roles(self.printed_order());
+        let faction = match offered {
+            Offered::First => first,
+            _ => second.expect("an unsettled 2nd Eligible decision has a faction"),
+        };
+        self.role_menu(faction, offered)
+    }
+
+    /// What `faction` may choose where the Sequence of Play leaves it `offered` (R 2.3.3–2.3.5).
+    /// A Limited Operation takes no Special Activity, so its menu lists none.
+    pub(super) fn role_menu(&self, faction: Faction, offered: Offered) -> Vec<Choice> {
+        let mut choices = vec![self.pass_choice(faction, offered.role())];
+        if offered.event() {
+            choices.extend(self.event_choices_as(faction, offered.role()));
+        }
+        let limited = offered.limited();
+        choices.extend(match faction {
+            Faction::Government if limited => self.government_limited_operations().to_vec(),
+            Faction::Government => self
+                .government_first_operations_and_activities(
+                    self.train_opening(false),
+                    self.garrison_opening(false),
+                    self.sweep_opening(false),
+                    self.assault_opening(),
+                )
+                .to_vec(),
+            Faction::M26 if limited => self.m26_limited_operations().to_vec(),
+            Faction::M26 => self.m26_operations_and_activities().to_vec(),
+            Faction::Directorio if limited => {
+                let mut choices = vec![self.limited_rally_choice(faction)];
+                choices.extend(self.directorio_other_operations(true));
+                choices
+            }
+            Faction::Directorio => self
+                .directorio_operations_and_activities(self.directorio_rally_choice(offered))
+                .to_vec(),
+            Faction::Syndicate if limited => self
+                .syndicate_operations(
+                    true,
+                    self.limited_rally_choice(faction),
+                    self.limited_construct_choice(),
+                )
+                .to_vec(),
+            Faction::Syndicate => self.syndicate_operations_and_activities(offered),
+        });
+        choices
+    }
+
+    /// The current card's Event, one row for each of its texts: *Alberto Bayo*'s are played, and
+    /// every other card's are refused as not built.
+    fn event_choices_as(&self, faction: Faction, role: &str) -> Vec<Choice> {
+        if self.current_card != 17 {
+            return self.unbuilt_event_choices();
+        }
+        let name = faction.name();
+        vec![
+            self.offer(
+                "event:unshaded",
+                "Event · unshaded",
+                true,
+                "R 2.3.4, 5.2",
+                Said::words(format!("{name} may execute the unshaded Event as {role}."))
+                    .cites()
+                    .then(format!(
+                        "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
+                    )),
+            ),
+            self.offer(
+                "event:shaded",
+                "Event · shaded",
+                true,
+                "R 2.3.4, 5.2",
+                Said::words(format!("{name} may execute the shaded Event as {role}."))
+                    .cites()
+                    .then(format!(
+                        "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
+                    )),
+            ),
+        ]
+    }
+
+    /// Which box an Operation takes, as the last clause of its row: "Without a Special Activity
+    /// it is recorded as Operation Only", or after the Event that its box is the same with one.
+    fn box_words(offered: Offered) -> &'static str {
+        match offered {
+            Offered::First => "Without a Special Activity it is recorded as Operation Only",
+            _ => {
+                "It is recorded in the Operation after the Event box, with or without a Special Activity (R 2.3.4)"
+            }
+        }
+    }
+
+    /// 26July's four Operations as 1st Eligible or after the Event, each Special Activity under
+    /// the Operations it may accompany (R 4.3.1–4.3.3).
+    fn m26_operations_and_activities(&self) -> [Choice; 8] {
+        let prepared = self.prepared_position();
+        self.m26_first_operations_and_activities(|action, label| match action {
+            M26FirstAction::Rally => M26FirstRow {
+                label: label.to_owned(),
+                refusal: None,
+                rule: opening_row_rule("rally"),
+                said: Said::colon(
+                    "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Choose Infiltrate during Rally if its conditions are met. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
+                ),
+                remedies: vec![],
+            },
+            M26FirstAction::RallyInfiltrate => M26FirstRow {
+                label: label.to_owned(),
+                refusal: Some(Refusal::EarlierStep),
+                rule: opening_row_rule("rally:infiltrate"),
+                said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
+                remedies: vec!["Choose Rally and fund its first space".into()],
+            },
+            _ if !prepared => Self::m26_inspection(action, label, ""),
+            M26FirstAction::March => {
+                let offer = self.march_offer(Faction::M26, false);
+                M26FirstRow {
+                    label: offer.label,
+                    refusal: offer.refusal,
+                    rule: offer.rule,
+                    said: offer.said,
+                    remedies: offer.remedies,
+                }
+            }
+            M26FirstAction::MarchInfiltrate => M26FirstRow {
+                label: label.to_owned(),
+                refusal: Some(Refusal::EarlierStep),
+                rule: opening_row_rule("march:infiltrate"),
+                said: Said::stop("Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."),
+                remedies: vec!["Choose March".into()],
+            },
+            M26FirstAction::Attack => M26FirstRow {
+                label: label.to_owned(),
+                refusal: None,
+                rule: opening_row_rule("attack"),
+                said: Said::stop("Pay 1 Resource per selected space. Roll for Attack or choose Ambush. On success, remove or close two targeted enemy pieces if possible. Funding is available during execution."),
+                remedies: vec![],
+            },
+            M26FirstAction::AttackAmbush => M26FirstRow {
+                label: format!("{label} · offered once chosen"),
+                refusal: Some(Refusal::EarlierStep),
+                rule: opening_row_rule("attack:ambush"),
+                said: Said::stop("Choose Attack and select a space with an Underground 26July Guerrilla to use Ambush there before resolution."),
+                remedies: vec!["Choose Attack and pay for Santiago".into()],
+            },
+            M26FirstAction::Terror => M26FirstRow {
+                label: label.to_owned(),
+                refusal: None,
+                rule: opening_row_rule("terror"),
+                said: Said::colon(format!(
+                    "in each selected space pay 1 Resource, {}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
+                    self.terror_effects()
+                )),
+                remedies: vec![],
+            },
+            M26FirstAction::TerrorKidnap => M26FirstRow {
+                label: format!("{label} · offered once chosen"),
+                refusal: Some(Refusal::EarlierStep),
+                rule: opening_row_rule("terror:kidnap"),
+                said: Said::colon("Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered."),
+                remedies: vec!["Choose Terror".to_owned()],
+            },
+        })
+    }
+
+    /// 26July's Limited Operations as 2nd Eligible after an Operation (R 2.3.4–5).
+    fn m26_limited_operations(&self) -> [Choice; 4] {
+        let unbuilt = |id: &str, name: &str, rule, what: &str| {
+            self.offer(
+                id,
+                format!("{name} · Limited Operation"),
+                false,
+                rule,
+                Said::colon(what)
+                    .then("Limited to one space (R 2.3.5).")
+                    .then(INSPECTION_ONLY.1),
+            )
+            .refused_as(INSPECTION_ONLY.0)
+        };
+        [
+            self.limited_rally_choice(Faction::M26),
+            unbuilt(
+                "march",
+                "March",
+                "R 2.3.5, 3.3.2",
+                "move 26July Guerrillas from adjacent spaces into one destination. Pay 1 Resource for a City or Province, or 0 for an economic center.",
+            ),
+            unbuilt(
+                "attack",
+                "Attack",
+                "R 2.3.5, 3.3.3",
+                "pay 1 Resource in a space with a 26July Guerrilla and an enemy piece to roll for removals.",
+            ),
+            unbuilt(
+                "terror",
+                "Terror",
+                "R 2.3.5, 3.3.4",
+                "select a space with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an economic center.",
+            ),
+        ]
+    }
+
+    /// Directorio's Rally as 1st Eligible or after the Event, with Subvert if desired
+    /// (R 2.3.4, 3.3.1, 4.4.1).
+    fn directorio_rally_choice(&self, offered: Offered) -> Choice {
+        self.offer(
+            paid_rally::START,
+            "Rally · Operation",
+            true,
+            "R 3.3.1",
+            Said::colon("pay 1 Resource in each selected Neutral or Passive City or Province (not Active Support or Active Opposition) to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base. Subvert may accompany it (R 4.4.1).")
+                .then(format!("{}. While Directorio executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).", Self::box_words(offered))),
+        )
+    }
+
+    /// Syndicate's Rally as 1st Eligible or after the Event (R 2.3.4, 3.3.1). Profit, Muscle
+    /// and Bribe are offered inside it (R 4.1, 4.5.1, 4.5.3, 4.5.4).
+    fn syndicate_rally_choice(&self, offered: Offered) -> Choice {
+        self.offer(
+            paid_rally::SYNDICATE_START,
+            "Rally · Operation",
+            true,
+            "R 3.3.1",
+            Said::colon("pay 1 Resource in each selected City or Province, at any Support level, to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino. Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4).")
+                .then(format!("{}. While Syndicate executes Rally, Resource transfers are open (R 1.5.1). Going back to this choice is allowed until the first effect (local policy, #284).", Self::box_words(offered))),
+        )
+    }
+
+    /// Syndicate's Construct as 1st Eligible or after the Event (R 2.3.4, 3.3.5), with the
+    /// Special Activities that its Rally takes.
+    fn syndicate_construct_choice(&self, offered: Offered) -> Choice {
+        self.offer(
+            construct::CONSTRUCT_PLAIN,
+            "Construct · Operation",
+            true,
+            "R 3.3.5",
+            Said::words("Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4).")
+                .cites()
+                .then(format!("{}.", Self::box_words(offered))),
+        )
+    }
+
+    /// Syndicate's Operations, then the Special Activities that Rally and Construct open.
+    fn syndicate_operations_and_activities(&self, offered: Offered) -> Vec<Choice> {
+        let mut choices = self
+            .syndicate_operations(
+                false,
+                self.syndicate_rally_choice(offered),
+                self.syndicate_construct_choice(offered),
+            )
+            .to_vec();
+        choices.extend([
+            self.syndicate_activity_preview(
+                "profit",
+                "Profit · Special Activity",
+                "R 4.1, 4.5.1",
+                "choose Rally or Construct, then use Profit before, between or after its paid spaces to place Cash at open Casinos, or to gain Resources by closing Casinos or removing Syndicate Cash.",
+            ),
+            self.syndicate_activity_preview(
+                "muscle",
+                "Muscle · Special Activity",
+                "R 4.1, 4.5.3",
+                "choose Rally or Construct, then use Muscle before, between or after its paid spaces to move 1 or 2 Police to a City with an open Casino, or 1 or 2 Troops to a Province with an open Casino or to an economic center.",
+            ),
+            self.syndicate_activity_preview(
+                "bribe",
+                "Bribe · Special Activity",
+                "R 4.1, 4.5.4",
+                "choose Rally or Construct, then use Bribe before, between or after its paid spaces. In 1 space, for 3 Resources, it removes up to 2 cubes, removes or flips up to 2 Guerrillas, or removes another faction's Base.",
+            ),
+        ]);
+        choices
+    }
+
+    /// An insurgent's Limited Rally after another faction's Operation (R 2.3.4–5, 3.3.1).
+    fn limited_rally_choice(&self, faction: Faction) -> Choice {
+        let (id, does) = match faction {
+            Faction::M26 => (
+                "rally",
+                "Choose one Neutral or Opposition City or Province on the map and pay 1 Resource to place 26July forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base.",
+            ),
+            Faction::Directorio => (
+                paid_rally::LIMITED,
+                "Choose one Neutral or Passive City or Province on the map and pay 1 Resource to place Directorio forces, replace 2 Guerrillas with a Base, or flip its Guerrillas Underground where it has a Base.",
+            ),
+            Faction::Syndicate => (
+                paid_rally::SYNDICATE_LIMITED,
+                "Choose one City or Province on the map and pay 1 Resource to place 1 Syndicate Guerrilla, or to flip all its Guerrillas there Underground where it has an open Casino.",
+            ),
+            Faction::Government => unreachable!("Government has no Rally (R 3.2)"),
+        };
+        self.offer(
+            id,
+            "Rally · Limited Operation",
+            true,
+            "R 2.3.4–5, 3.3.1",
+            Said::words(format!("{does} No Special Activity."))
+                .cites()
+                .then(format!("Finishing records Limited Operation and settles card {} (R 2.3.7). Going back before the first effect, the one required payment and partial funding follow Limited Construct ({}).", self.current_card, paid_rally::LIMITED_POLICY)),
+        )
+    }
+
+    /// What finishing the Operation in progress records and hands over.
+    pub(super) fn finishing(&self) -> Finishing {
+        let faction = self
+            .operations
+            .current()
+            .expect("an Operation is in progress")
+            .faction();
+        self.as_finished().finished_by(faction)
+    }
+
+    /// The same of an Operation that `faction` has just finished in this match.
+    pub(super) fn finished_by(&self, faction: Faction) -> Finishing {
+        Finishing {
+            box_taken: self
+                .sequence
+                .sequence_box(faction)
+                .expect("Finish records the Operation"),
+            next: self.next(),
+        }
+    }
+
+    /// What opening an Operation with `steps` and finishing it leads to, as the last sentence
+    /// of its row: "Directorio then decides as 2nd Eligible (R 2.3.4)."
+    pub(super) fn then_decides(&self, steps: Steps) -> String {
+        match self.as_begun_and_finished(steps).next() {
+            Some(next) => format!(
+                "{} then decides as {} (R 2.3.4).",
+                next.faction.name(),
+                next.role
+            ),
+            None => "Finishing it settles the card (R 2.3.7).".into(),
+        }
+    }
+}
+
+impl Finishing {
+    /// "Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd
+    /// Eligible (R 2.3.4)."
+    pub(super) fn to_record(&self) -> String {
+        let record = self.box_taken.record_words();
+        let rule = self.box_taken.rule();
+        match &self.next {
+            Some(next) => format!(
+                "Finish to record {record} and give {} {} as {} ({rule}).",
+                next.faction.name(),
+                next.options.join(" or "),
+                next.role
+            ),
+            None => format!("Finish to record {record}; the card then settles ({rule}, 2.3.7)."),
+        }
+    }
+
+    /// "Records Operation Only. Syndicate then decides as 2nd Eligible (R 2.3.4)."
+    pub(super) fn records(&self, card: u8) -> String {
+        let records = self.box_taken.records();
+        match &self.next {
+            Some(next) => format!(
+                "{records}. {} then decides as {} (R 2.3.4).",
+                next.faction.name(),
+                next.role
+            ),
+            None => format!("{records} and settles card {card} (R 2.3.7)."),
+        }
+    }
+
+    /// The same as the preview note of a Finish: "Records Operation Only. Syndicate becomes 2nd
+    /// Eligible (R 2.3.4–5)."
+    pub(super) fn note(&self, card: u8) -> String {
+        let records = self.box_taken.records();
+        match &self.next {
+            Some(next) => format!(
+                "{records}. {} becomes {} (R 2.3.4–5).",
+                next.faction.name(),
+                next.role
+            ),
+            None => format!("{records} and settles card {card} (R 2.3.7)."),
+        }
+    }
+}

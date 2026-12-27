@@ -352,7 +352,7 @@ fn the_shaded_event_with_a_removal() {
         "done-removal",
         "resolve-shaded",
     ]);
-    let expected = "[Directorio EventShaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+    let expected = "[Directorio EventShaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
         [Camagüey Province; Santiago de Cuba; Oriente]
         Directorio executes the Event, shaded text
         Directorio removes its own pieces: Camagüey Province: 1 Underground Guerrilla.
@@ -364,7 +364,7 @@ fn the_shaded_event_with_a_removal() {
         Control: Camagüey Province: Directorio → none.
         Available Forces: Directorio Guerrillas: 12 → 13.
         Victory totals: Directorio Controlled Population + Bases: 1 → 0.
-        Eligibility: Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible. The Event keeps 26July Ineligible through card 18.";
+        Eligibility: Directorio is in the Limited Operation or Event box. Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible. The Event keeps 26July Ineligible through card 18.";
     assert_report(&played, &played.last(), expected);
     // Turning the card is in no action.
     played.play(&["advance-card"]);
@@ -458,7 +458,7 @@ fn the_unshaded_event_with_26julys_rally() {
     assert_report(
         &played,
         &played.last(),
-        "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+        "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
         [Santiago de Cuba; Sierra Maestra]
         Directorio executes the Event, unshaded text
         Directorio grants the free Rally to 26July.
@@ -469,7 +469,7 @@ fn the_unshaded_event_with_26julys_rally() {
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 3 | -15 |
         Available Forces: 26July Guerrillas: 12 → 9.
-        Eligibility: Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.",
+        Eligibility: Directorio is in the Limited Operation or Event box. Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.",
     );
 }
 
@@ -481,14 +481,14 @@ fn the_unshaded_event_with_no_rally_and_with_none_placed() {
         | M26 | 2 | 8 | -7 |
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 3 | -15 |
-        Eligibility: Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.";
+        Eligibility: Directorio is in the Limited Operation or Event box. Card 18: Government and Syndicate Eligible, 26July and Directorio Ineligible.";
     let mut played = Match::played(5, &HANDOFF);
     played.play(&["event:unshaded", "rally:beneficiary:directorio"]);
     assert_report(
         &played,
         &played.last(),
         &format!(
-            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
             []
             Directorio executes the Event, unshaded text
             Directorio grants the free Rally to Directorio.
@@ -506,7 +506,7 @@ fn the_unshaded_event_with_no_rally_and_with_none_placed() {
         &played,
         &played.last(),
         &format!(
-            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded nothing, complete]
+            "[Directorio EventUnshaded, card 17 Alberto Bayo, 2nd Eligible, recorded Limited Operation or Event, complete]
             [Sierra Maestra]
             Directorio executes the Event, unshaded text
             Directorio grants the free Rally to 26July.
@@ -559,7 +559,7 @@ fn an_assault_in_several_spaces_with_a_transfer_and_a_removal() {
         Control: Camagüey City: Government → none.
         Available Forces: Government Troops: 3 → 4. Government Police cubes: 8 → 10. 26July Guerrillas: 12 → 14.
         Victory totals: Syndicate open Casinos: 3 → 2.
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
+        Eligibility: Government is in the Operation Only box. Government is Ineligible for the next card. Next: Syndicate, 2nd Eligible.",
     );
 }
 
@@ -592,7 +592,7 @@ fn an_assault_in_spaces_without_enemies() {
         | M26 | 2 | 8 | -7 |
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 → 10 | 3 | -15 → -20 |
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
+        Eligibility: Government is in the Operation Only box. Government is Ineligible for the next card. Next: Syndicate, 2nd Eligible.",
     );
 }
 
@@ -643,7 +643,7 @@ fn a_report_starts_where_the_previous_one_ended() {
         | Directorio | 5 | 1 | -8 |
         | Syndicate | 15 | 2 | -15 |
         Available Forces: 26July Guerrillas: 12 → 14.
-        Eligibility: Government is in the Operation Only box. Next: Syndicate, 2nd Eligible.",
+        Eligibility: Government is in the Operation Only box. Government is Ineligible for the next card. Next: Syndicate, 2nd Eligible.",
     );
     // Nothing is left to report after it.
     assert_eq!(played.reports.since(rest.to_revision), []);
@@ -1452,9 +1452,9 @@ fn the_longest_and_the_shortest_reports() {
         found,
         [
             (Action::Terror, (1679, 10, 5)),
-            (Action::EventShaded, (1189, 8, 4)),
-            (Action::EventUnshaded, (1835, 13, 4)),
-            (Action::Assault, (1725, 10, 4)),
+            (Action::EventShaded, (1241, 8, 4)),
+            (Action::EventUnshaded, (1887, 13, 4)),
+            (Action::Assault, (1768, 10, 4)),
         ]
     );
     let mut passed = at_card_18();
@@ -1464,7 +1464,7 @@ fn the_longest_and_the_shortest_reports() {
     // cannot finish (#563).
     let mut quiet = at_card_18();
     quiet.play(&["government:assault", "assault:matanzas:none", "end-assault"]);
-    assert_eq!(length(&quiet.last()), (204, 1, 1));
+    assert_eq!(length(&quiet.last()), (247, 1, 1));
 }
 
 /// A match's reports are in no save and follow from its decisions: a reopened one has the
@@ -2873,18 +2873,6 @@ mod reader {
             .flatten();
         let fangio = card == 21 && fangio_resolved.is_none();
         let fangio_directorio = fangio_resolved.is_some();
-        // After 26July's Operation on card 17: its ended Terror or finished Rally.
-        let card_17_after_terror = card == 17
-            && played.decisions[..from].iter().any(|(_, a)| {
-                matches!(
-                    a.as_str(),
-                    "end-terror"
-                        | "march:finish"
-                        | "attack:finish"
-                        | "paid-rally:finish"
-                        | "directorio:terror:finish"
-                )
-            });
         // #524, #550, #551, #552: Government's finished 1st Eligible Assault, Train, Garrison
         // or Sweep hands Syndicate the card as its Pass does.
         let card_17_gov_passed = card == 17
@@ -3195,132 +3183,83 @@ mod reader {
             || manifesto_complete
             || (twelve && last.starts_with("the-twelve:remove"))
             || (fangio && (last == "fangio:shaded:commit" || last.starts_with("fangio:shift:")));
-        let kidnapped = all().any(|a| a == "kidnap:roll");
-        let infiltrated = executor == Faction::M26
-            && all().any(|a| a.starts_with("infiltrate:") && a != "infiltrate:cancel");
-        let subverted = executor == Faction::Directorio
-            && all().any(|a| a.starts_with("subvert:") && a != "subvert:cancel");
-        let with_activity = executor == Faction::Government
-            && all().any(|a| {
-                a.starts_with("transport:move:")
-                    || a.starts_with("air-strike:strike:")
-                    || a.starts_with("reprisal:here:")
-                    || a.starts_with("reprisal:move:")
-            });
-        // R 2.3.4: the box of a recorded action. A 1st Eligible Event records `Event`
-        // (cards 17, 19, 20, 21); a 2nd Eligible Event settles card 17 without a box.
-        let card_17_first_event = card == 17
-            && complete
-            && !card_17_after_terror
-            && after.event_executor == Some(executor);
-        let card_17_after_first = card_17_after_terror
-            || (card == 17
-                && before.event_executor.is_some()
-                && before.event_executor != Some(executor)
-                && before.event.as_ref().is_some_and(|e| e.outcome().is_some()));
-        let recorded = match last {
-            "pass" | "government:pass" | "syndicate:pass" | "directorio:pass" => Some("Pass"),
-            // After another faction's Event the rules name no box, Subvert or not.
-            "march:finish" | "paid-rally:finish"
-                if infiltrated || (subverted && !card_17_after_first) =>
-            {
-                Some("Operation + Special Activity")
+        // The printed board's box for a recorded action (R 2.3.4), from this card's decisions:
+        // the 1st Eligible's own, or what its Operation, with or without a Special Activity, or
+        // its Event left the 2nd Eligible.
+        let finishes = |a: &str| {
+            matches!(
+                a,
+                "end-terror"
+                    | "directorio:terror:finish"
+                    | "attack:finish"
+                    | "march:finish"
+                    | "end-assault"
+                    | "train:finish"
+                    | "garrison:finish"
+                    | "sweep:finish"
+                    | "paid-rally:finish"
+                    | "end-construct"
+            )
+        };
+        let special = |a: &str| {
+            let resolved = [
+                "kidnap:roll",
+                "attack:ambush",
+                "profit:commit",
+                "muscle:commit",
+                "bribe:commit",
+            ];
+            let commits = [
+                "infiltrate:",
+                "subvert:",
+                "directorio:assassinate:target:",
+                "transport:move:",
+                "air-strike:strike:",
+                "reprisal:here:",
+                "reprisal:move:",
+            ];
+            let cancels = ["infiltrate:cancel", "subvert:cancel"];
+            resolved.contains(&a)
+                || (commits.iter().any(|commit| a.starts_with(commit)) && !cancels.contains(&a))
+        };
+        let within = |range: std::ops::Range<usize>, what: &dyn Fn(&str) -> bool| {
+            played.decisions[range].iter().any(|(_, a)| what(a))
+        };
+        let begins = began.max(card_start);
+        let with_activity = within(begins..to, &special);
+        let after_operation = within(card_start..begins, &finishes);
+        let after_event = match card {
+            17 => {
+                before.event_executor.is_some()
+                    && before.event_executor != Some(executor)
+                    && before.event.as_ref().is_some_and(|e| e.outcome().is_some())
             }
-            "march:finish" | "attack:finish" if card_17_after_terror => Some("Limited Operation"),
-            "march:finish" | "attack:finish" if card_17_after_first => {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "attack:finish" if all().any(|a| a == "attack:ambush") => {
-                Some("Operation + Special Activity")
-            }
-            "march:finish" | "attack:finish" => Some("Operation Only"),
-            "end-terror" if kidnapped => Some("Operation + Special Activity"),
-            // R 2.3.4–5: card 17's Assault, Train, Garrison and Sweep after 26July's Operation are
-            // Limited Operations; after another faction's Event they take the
-            // Operation + Special Activity box (local policy, #521).
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                if card_17_after_terror =>
-            {
-                Some("Limited Operation")
-            }
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                if card_17_after_first =>
-            {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                if with_activity =>
-            {
-                Some("Operation + Special Activity")
-            }
-            "directorio:terror:finish" if card_17_after_terror => Some("Limited Operation"),
-            "directorio:terror:finish" if card_17_after_first => {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "end-terror"
-            | "end-assault"
-            | "train:finish"
-            | "garrison:finish"
-            | "sweep:finish"
-            | "directorio:terror:finish" => Some("Operation Only"),
-            // Directorio's Rally on card 17 (#523): after 26July's Event, the box policy;
-            // after its Operation, a Limited Operation; as 1st Eligible, Operation Only.
-            "paid-rally:finish"
-                if card == 17
-                    && complete
-                    && after.event_executor.is_some_and(|e| e != executor) =>
-            {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "paid-rally:finish" if card == 17 && complete && card_17_after_terror => {
-                Some("Limited Operation")
-            }
-            "paid-rally:finish" if matches!(card, 17 | 22) && complete => Some("Operation Only"),
-            "paid-rally:decline-launder" if card == 22 => Some("Operation Only"),
-            // R 2.3.4: the 2nd Eligible after 26July's Event executes an Operation,
-            // with a Special Activity if desired.
-            "end-construct" if !complete => None,
-            // #525: card 17's Construct after the 1st Eligible's Operation is Limited;
-            // after its Event, it takes the Operation + Special Activity box (local
-            // policy); as 1st Eligible, its own box, with Profit once committed.
-            "end-construct"
-                if card == 17
-                    && all().any(|a| {
-                        matches!(
-                            a,
-                            "end-terror"
-                                | "march:finish"
-                                | "attack:finish"
-                                | "paid-rally:finish"
-                                | "end-assault"
-                                | "train:finish"
-                                | "garrison:finish"
-                                | "sweep:finish"
-                        )
-                    }) =>
-            {
-                Some("Limited Operation")
-            }
-            "end-construct" if card_17_after_first => {
-                Some("Operation + Special Activity (local policy)")
-            }
-            "end-construct"
-                if card == 17
-                    && all().any(|a| {
-                        matches!(a, "profit:commit" | "muscle:commit" | "bribe:commit")
-                    }) =>
-            {
-                Some("Operation + Special Activity")
-            }
-            "end-construct" if card == 17 => Some("Operation Only"),
-            "end-construct" if card == 20 => Some("Operation + Special Activity (local policy)"),
-            "end-construct" if all().any(|a| a == "government:pass") => Some("Operation Only"),
-            "end-construct" | "construct:decline-launder" => Some("Limited Operation"),
-            _ if card_17_first_event => Some("Event"),
-            _ if manifesto_complete => Some("Event"),
-            _ if twelve && complete => Some("Event"),
-            _ if fangio && complete => Some("Event"),
-            _ => None,
+            19 | 21 => executor == Faction::Directorio,
+            20 => executor == Faction::Syndicate,
+            _ => false,
+        };
+        let passed = matches!(
+            last,
+            "pass" | "government:pass" | "syndicate:pass" | "directorio:pass"
+        );
+        let executes_event =
+            (card == 17 && after.event_executor == Some(executor)) || manifesto || twelve || fangio;
+        let recorded = if !complete {
+            None
+        } else if passed {
+            Some("Pass")
+        } else if after_operation && within(card_start..begins, &special) {
+            Some("Limited Operation or Event")
+        } else if after_operation {
+            Some("Limited Operation")
+        } else if after_event {
+            Some("Operation after the Event")
+        } else if executes_event {
+            Some("Event")
+        } else if with_activity {
+            Some("Operation + Special Activity")
+        } else {
+            Some("Operation Only")
         };
         same("faction", &report.faction, &executor)?;
         same("card", &report.card, &card)?;
@@ -3335,14 +3274,7 @@ mod reader {
         };
         same("card title", &report.card_title, &title)?;
         let role = if card == 17 {
-            // #524, #550, #551: Syndicate after Government's finished 1st Eligible Operation.
-            let after_gov_op = played.decisions[..from].iter().any(|(_, a)| {
-                matches!(
-                    a.as_str(),
-                    "end-assault" | "train:finish" | "garrison:finish" | "sweep:finish"
-                )
-            });
-            if card_17_after_first || after_gov_op {
+            if after_event || after_operation {
                 "2nd Eligible"
             } else {
                 "1st Eligible"
@@ -4921,12 +4853,6 @@ mod reader {
             eligibility.push(if recorded == "Limited Operation" {
                 // R 2.3.4–5: Limited Operation has no box on the Sequence of Play track.
                 format!("{} recorded Limited Operation.", executor.name())
-            } else if recorded == "Operation + Special Activity (local policy)" {
-                // Card 20's box is local policy; the glossary names it.
-                format!(
-                    "{} is in the Operation + Special Activity box (local policy).",
-                    executor.name()
-                )
             } else {
                 format!("{} is in the {recorded} box.", executor.name())
             });
@@ -4971,6 +4897,7 @@ mod reader {
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::Government, Some("Event")) if before.current_card == 21 => {
+                say("Government is Ineligible for the next card.");
                 say("Next: Directorio, 2nd Eligible.");
             }
             (_, Faction::M26, Some("Pass")) => {
@@ -5041,7 +4968,7 @@ mod reader {
             (_, _, _) if before.current_card == 17 => {
                 if after.eligibility.next_card.is_none()
                     && executor != Faction::M26
-                    && recorded == Some("Event")
+                    && recorded.is_some_and(|name| name != "Pass")
                 {
                     say(&format!(
                         "{} is Ineligible for the next card.",
@@ -5124,7 +5051,13 @@ mod reader {
                 }
             }
             (_, _, Some("Pass")) => say("Next: Syndicate, 1st Eligible."),
-            _ => say("Next: Syndicate, 2nd Eligible."),
+            _ => {
+                say(&format!(
+                    "{} is Ineligible for the next card.",
+                    executor.name()
+                ));
+                say("Next: Syndicate, 2nd Eligible.");
+            }
         }
         [
             ("Control", control),

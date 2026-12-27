@@ -97,10 +97,18 @@ fn recorded(view: &Observation) -> CardActionKind {
         .kind
 }
 
+/// The same as 2nd Eligible after the Event (R 2.3.4).
+fn after_event_with_air_strike(operation: Operation) -> CardActionKind {
+    CardActionKind::OperationAfterEvent {
+        operation,
+        special_activity: Some(SpecialActivity::AirStrike),
+    }
+}
+
 fn with_air_strike(operation: Operation) -> CardActionKind {
     CardActionKind::OperationWithSpecialActivity {
         operation,
-        special_activity: Some(SpecialActivity::AirStrike),
+        special_activity: SpecialActivity::AirStrike,
     }
 }
 
@@ -302,7 +310,7 @@ fn garrison_with_an_early_air_strike_closes_a_casino_and_finishes() {
 
 /// 2nd Eligible after 26July's shaded Event (all its Guerrillas Active) and Directorio's
 /// Pass: Assault Santiago, then Air Strike Oriente's now-Active 26July Guerrilla. Finish
-/// records the Operation + Special Activity and settles card 17 (R 2.3.4).
+/// records the Operation after the Event and settles card 17 (R 2.3.4).
 #[test]
 fn assault_after_the_shaded_event_air_strikes_oriente_and_settles_the_card() {
     let (_dir, path, mut session) = open();
@@ -324,7 +332,10 @@ fn assault_after_the_shaded_event_air_strikes_oriente_and_settles_the_card() {
     assert_eq!(available(&struck, M26, Kind::Guerrilla), m26_available + 1);
     act(&mut session, "end-assault");
     let settled = session.observe();
-    assert_eq!(recorded(&settled), with_air_strike(Operation::Assault));
+    assert_eq!(
+        recorded(&settled),
+        after_event_with_air_strike(Operation::Assault)
+    );
     assert!(settled.eligibility.next_card.is_some());
     assert!(offered(&settled, "advance-card").supported);
     assert!(reported(
@@ -593,7 +604,7 @@ fn format_42_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 42 save must be refused"),
     };
     assert!(
-        err.contains("in format 42; this build reads format 53"),
+        err.contains("in format 42; this build reads format 54"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);
@@ -651,7 +662,7 @@ fn the_finished_operation_survives_reopen_and_a_format_43_save_is_refused() {
         Ok(_) => panic!("Format 43 save must be refused"),
     };
     assert!(
-        err.contains("in format 43; this build reads format 53"),
+        err.contains("in format 43; this build reads format 54"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);
@@ -659,8 +670,8 @@ fn the_finished_operation_survives_reopen_and_a_format_43_save_is_refused() {
 }
 
 /// Garrison and Sweep in the other earned role: 2nd Eligible after 26July's shaded Event.
-/// Each takes an Air Strike on Oriente's now-Active 26July Guerrilla, records Operation +
-/// Special Activity and settles card 17.
+/// Each takes an Air Strike on Oriente's now-Active 26July Guerrilla, records Operation
+/// after the Event and settles card 17.
 #[test]
 fn garrison_and_sweep_as_second_eligible_after_the_event_settle_the_card() {
     for (operation, steps, record) in [
@@ -701,7 +712,11 @@ fn garrison_and_sweep_as_second_eligible_after_the_event_settle_the_card() {
             act(&mut session, step);
         }
         let settled = session.observe();
-        assert_eq!(recorded(&settled), with_air_strike(record), "{operation}");
+        assert_eq!(
+            recorded(&settled),
+            after_event_with_air_strike(record),
+            "{operation}"
+        );
         assert!(settled.eligibility.next_card.is_some(), "{operation}");
         assert!(offered(&settled, "advance-card").supported, "{operation}");
         assert_eq!(reopen(&path).observe(), settled, "{operation}");

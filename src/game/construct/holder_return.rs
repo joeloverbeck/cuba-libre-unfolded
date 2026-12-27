@@ -451,10 +451,10 @@ impl Game {
         notes
     }
 
-    /// A voluntary Cash transfer, for inspection only, while any Cash is held. Card 17
-    /// offers its owners' transfers instead (`Game::cash_transfer_choices`).
+    /// A voluntary Cash transfer, for inspection only, while any Cash is held. A turned
+    /// card offers its owners' transfers instead (`Game::cash_transfer_choices`).
     pub(in crate::game) fn voluntary_cash_transfer_choice(&self) -> Option<Choice> {
-        (self.current_card != 17 && self.cash_available() < CASH_MARKERS).then(|| {
+        (!self.is_turned_card() && self.cash_available() < CASH_MARKERS).then(|| {
             self.offer(
                 VOLUNTARY,
                 "Transfer Cash",

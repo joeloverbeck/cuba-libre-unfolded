@@ -1,6 +1,7 @@
 //! Which Operations, Special Activities and Events this build plays. Ordinary coverage
-//! comes from the offered menus across cards 17–22. The free Rally and the Manifesto
-//! Event use their own declarations of the factions that can execute them.
+//! comes from the menus offered: by role on every card but 18 to 22, which have their own.
+//! The free Rally and the Manifesto Event use their own declarations of the factions that can
+//! execute them.
 use super::*;
 use std::sync::LazyLock;
 
@@ -18,8 +19,11 @@ pub struct PlayedOn {
 /// Where this build lets a faction take an Operation or a Special Activity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Played {
-    /// Cards whose offered menu lets the faction take this Operation or Special Activity
-    /// in its turn, or via another option of that menu as Terror opens Kidnap.
+    /// The roles in which every card but 18 to 22 offers it (R 2.3.4–5): "as 1st Eligible",
+    /// "as 2nd Eligible after the Event" and "as a Limited Operation after an Operation".
+    pub roles: Vec<&'static str>,
+    /// Those of cards 18 to 22 whose offered menu lets the faction take this Operation or
+    /// Special Activity in its turn.
     pub on_cards: Vec<PlayedOn>,
     /// Card whose unshaded Event conditionally grants this faction a free Rally in each
     /// space where it has a Base (R 5.1, 5.5).
@@ -32,15 +36,29 @@ fn opening_at_card(card: u8) -> Game {
     game
 }
 
-/// Every offered action menu of this build paired with its faction and card number, in
-/// card order. Read from `Game::opening()`'s own menu builders on a `Game` whose
-/// `current_card` matches each menu's card, so `Played::of` stays derived from the rules
-/// authority's choices without leaking card-17 state onto later cards.
+/// What each faction is offered in each role on a card of the deck, at the opening. The card is
+/// not *Alberto Bayo*, whose prepared position also opens the fixed Attack and Terror.
+static ROLE_MENUS: LazyLock<Vec<(Faction, &'static str, Vec<Choice>)>> = LazyLock::new(|| {
+    let game = opening_at_card(23);
+    let roles = [
+        ("as 1st Eligible", Offered::First),
+        ("as 2nd Eligible after the Event", Offered::AfterEvent),
+        (
+            "as a Limited Operation after an Operation",
+            Offered::AfterOperation,
+        ),
+    ];
+    let menu = |faction| {
+        let game = &game;
+        roles.map(move |(role, offered)| (faction, role, game.role_menu(faction, offered)))
+    };
+    Faction::ALL.into_iter().flat_map(menu).collect()
+});
+
+/// The action menus of cards 18 to 22, each paired with its faction and card number, in card
+/// order. Read from `Game::opening()`'s own menu builders on a `Game` whose `current_card`
+/// matches each menu's card, so `Played::of` stays derived from the rules authority's choices.
 static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|| {
-    let card_17 = opening_at_card(17);
-    // Directorio's card-17 roles: 1st Eligible, and 2nd Eligible after Kidnap (#523).
-    let mut card_17_directorio = card_17.card_17_first_choices(Faction::Directorio);
-    card_17_directorio.extend(card_17.directorio_choices(true));
     let card_18 = opening_at_card(18);
     let mut card_18_syndicate = card_18.syndicate_choices();
     card_18_syndicate.push(card_18.limited_construct_choice());
@@ -50,18 +68,6 @@ static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|
     let mut card_22 = opening_at_card(22);
     card_22.sequence.set_opening([false, true, true, true]);
     vec![
-        (Faction::M26, 17, card_17.opening_choices()),
-        (Faction::Directorio, 17, card_17_directorio),
-        (
-            Faction::Government,
-            17,
-            card_17.card_17_first_choices(Faction::Government),
-        ),
-        (
-            Faction::Syndicate,
-            17,
-            card_17.card_17_first_choices(Faction::Syndicate),
-        ),
         (Faction::Government, 18, card_18.government_choices()),
         (Faction::Syndicate, 18, card_18_syndicate),
         (Faction::M26, 19, card_19.manifesto_choices()),
@@ -95,22 +101,30 @@ fn paired_activity_name(option: &Choice) -> Option<&'static str> {
     (option.action() == construct::CONSTRUCT_PROFIT).then_some("Profit")
 }
 
+/// Whether `menu` has `action` in a row that this build plays, though the rules may refuse it
+/// where the pieces stand now, as they refuse Assassinate where Police are too many.
+fn offers(menu: &[Choice], action: &str) -> bool {
+    menu.iter().any(|option| {
+        option_matches_action(option, action) && option.refusal != Some(Refusal::NotBuilt)
+    })
+}
+
 impl Played {
-    /// Where this build plays `name`, an Operation or Special Activity of `faction`: an
-    /// option that can be chosen, or that another of the menu opens, as Terror opens Kidnap,
-    /// plus card 17's conditional free Rally grant when applicable.
+    /// Where this build plays `name`, an Operation or Special Activity of `faction`, plus card
+    /// 17's conditional free Rally grant when applicable.
     pub fn of(faction: Faction, name: &str) -> Self {
         let action = name.to_lowercase().replace(' ', "-");
+        let roles = ROLE_MENUS
+            .iter()
+            .filter(|(of, _, menu)| *of == faction && offers(menu, &action))
+            .map(|(_, role, _)| *role)
+            .collect();
         let mut on_cards = Vec::new();
         for (menu_faction, card, options) in ACTION_MENUS.iter() {
             if *menu_faction != faction {
                 continue;
             }
-            let playable = options.iter().any(|option| {
-                option_matches_action(option, &action)
-                    && (option.supported || !option.remedies.is_empty())
-            });
-            if playable {
+            if offers(options, &action) {
                 let optional_activity = options.iter().find_map(|option| {
                     let accompanies_this = option
                         .accompanies
@@ -129,44 +143,10 @@ impl Played {
         let free_rally =
             (action == "rally" && rally::BENEFICIARIES.contains(&faction)).then_some(17);
         Self {
+            roles,
             on_cards,
             free_rally,
         }
-    }
-
-    /// The roles in which card 17 (*Alberto Bayo*) offers `name` to `faction`, read from
-    /// that card's menu for each role at the opening (R 2.3.4–5): "1st Eligible", "2nd
-    /// Eligible after an Event" and "a Limited Operation after an Operation". An option
-    /// counts when it is supported there or refused with a remedy that can make it so,
-    /// such as a Resource transfer. Empty for 26July, which is 1st Eligible on card 17
-    /// by the card's order.
-    pub fn card_17_roles(faction: Faction, name: &str) -> Vec<&'static str> {
-        if faction == Faction::M26 {
-            return vec![];
-        }
-        let action = name.to_lowercase().replace(' ', "-");
-        let game = Game::opening();
-        let after_operation = CardActionKind::OperationOnly(Operation::Terror);
-        [
-            ("1st Eligible", game.card_17_first_choices(faction)),
-            (
-                "2nd Eligible after an Event",
-                game.card_17_second_choices(faction, CardActionKind::Event(None)),
-            ),
-            (
-                "a Limited Operation after an Operation",
-                game.card_17_second_choices(faction, after_operation),
-            ),
-        ]
-        .into_iter()
-        .filter(|(_, menu)| {
-            menu.iter().any(|option| {
-                option_matches_action(option, &action)
-                    && (option.supported || !option.remedies.is_empty())
-            })
-        })
-        .map(|(role, _)| role)
-        .collect()
     }
 }
 
@@ -176,7 +156,11 @@ pub(super) fn event_by(card: u8, text: Option<EventText>) -> Vec<Faction> {
     if card == 19 {
         return vec![manifesto::EXECUTOR];
     }
-    if !matches!(card, 17 | 18 | 21) {
+    if card == 17 {
+        // Whichever faction the card's roles leave it to (R 2.3.4).
+        return Faction::ALL.to_vec();
+    }
+    if !matches!(card, 18 | 21) {
         return Vec::new();
     }
     Faction::ALL
@@ -197,103 +181,79 @@ pub(super) fn event_by(card: u8, text: Option<EventText>) -> Vec<Faction> {
 mod tests {
     use super::*;
 
+    /// An action is played in the roles in which the rules let its faction take it (R 2.3.4–5)
+    /// on any card, a Special Activity in none that is Limited; and on those of cards 18 to 22
+    /// whose own menus offer it.
     #[test]
-    fn played_of_reports_paid_rally_construct_with_optional_profit_and_negative_controls() {
-        assert_eq!(
-            Played::of(Faction::Directorio, "Rally"),
-            Played {
-                on_cards: vec![
-                    PlayedOn {
-                        card: 17,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 19,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 21,
-                        optional_activity: None,
-                    },
-                ],
-                free_rally: Some(17),
-            }
-        );
-        assert_eq!(
-            Played::of(Faction::M26, "Rally"),
-            Played {
-                on_cards: vec![
-                    PlayedOn {
-                        card: 17,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 22,
-                        optional_activity: None,
-                    },
-                ],
-                free_rally: Some(17),
-            }
-        );
-        assert_eq!(
-            Played::of(Faction::Syndicate, "Construct"),
-            Played {
-                on_cards: vec![
-                    // Card 17's 1st Eligible menu (#525).
-                    PlayedOn {
-                        card: 17,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 18,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 20,
-                        optional_activity: Some("Profit"),
-                    },
-                    PlayedOn {
-                        card: 22,
-                        optional_activity: None,
-                    },
-                ],
-                free_rally: None,
-            }
-        );
-        assert_eq!(
-            Played::of(Faction::Syndicate, "Profit"),
-            Played {
-                on_cards: vec![
-                    PlayedOn {
-                        card: 17,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 20,
-                        optional_activity: None,
-                    },
-                ],
-                free_rally: None,
-            }
-        );
-        // Card 17 (#524) and card 18 play Government's Assault. Negative control: Fangio
-        // (card 21) lists it as inspection-only.
-        assert_eq!(
-            Played::of(Faction::Government, "Assault"),
-            Played {
-                on_cards: vec![
-                    PlayedOn {
-                        card: 17,
-                        optional_activity: None,
-                    },
-                    PlayedOn {
-                        card: 18,
-                        optional_activity: None,
-                    },
-                ],
-                free_rally: None,
-            }
-        );
+    fn an_action_is_played_by_role_and_on_the_cards_with_a_menu_of_their_own() {
+        const FULL: [&str; 2] = ["as 1st Eligible", "as 2nd Eligible after the Event"];
+        const EVERY: [&str; 3] = [
+            "as 1st Eligible",
+            "as 2nd Eligible after the Event",
+            "as a Limited Operation after an Operation",
+        ];
+        let on = |cards: &[(u8, Option<&'static str>)]| -> Vec<PlayedOn> {
+            cards
+                .iter()
+                .map(|&(card, optional_activity)| PlayedOn {
+                    card,
+                    optional_activity,
+                })
+                .collect()
+        };
+        for (faction, name, roles, cards, free_rally) in [
+            (
+                Faction::Directorio,
+                "Rally",
+                &EVERY[..],
+                &[(19, None), (21, None)][..],
+                Some(17),
+            ),
+            (
+                Faction::M26,
+                "Rally",
+                &EVERY[..],
+                &[(22, None)][..],
+                Some(17),
+            ),
+            (
+                Faction::Syndicate,
+                "Construct",
+                &EVERY[..],
+                &[(18, None), (20, Some("Profit")), (22, None)][..],
+                None,
+            ),
+            (
+                Faction::Syndicate,
+                "Profit",
+                &FULL[..],
+                &[(20, None)][..],
+                None,
+            ),
+            (Faction::M26, "Infiltrate", &FULL[..], &[][..], None),
+            (Faction::Government, "Transport", &FULL[..], &[][..], None),
+            // Fangio (card 21) lists Assault to inspect only.
+            (
+                Faction::Government,
+                "Assault",
+                &EVERY[..],
+                &[(18, None)][..],
+                None,
+            ),
+            // Not built yet: stage 2 of #785 brings Attack, and #791 brings 26July's March.
+            (Faction::M26, "Attack", &[][..], &[][..], None),
+            (Faction::M26, "March", &[][..], &[][..], None),
+        ] {
+            assert_eq!(
+                Played::of(faction, name),
+                Played {
+                    roles: roles.to_vec(),
+                    on_cards: on(cards),
+                    free_rally,
+                },
+                "{faction:?} {name}"
+            );
+        }
     }
 
     #[test]

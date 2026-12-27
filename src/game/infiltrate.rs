@@ -69,7 +69,7 @@ impl Game {
     }
 
     pub(super) fn may_use_infiltrate(&self) -> bool {
-        self.current_card == 17 && self.operations.infiltrate().is_none()
+        self.is_turned_card() && self.operations.infiltrate().is_none()
     }
 
     pub(super) fn infiltrate_offer(&self, accompanying_space_possible: bool) -> Option<Choice> {

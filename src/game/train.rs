@@ -801,23 +801,7 @@ impl Game {
             ]);
         }
         if action == FINISH {
-            let recorded = after
-                .sequence
-                .action_of(FACTION)
-                .expect("Finish records Government's Train")
-                .sequence_box();
-            let term = recorded.name();
-            return Some(match after.next() {
-                Some(next) => vec![format!(
-                    "Records {term}. {} becomes {} (R 2.3.4–5).",
-                    next.faction.name(),
-                    next.role
-                )],
-                None => vec![format!(
-                    "Records {term} and settles card {} (R 2.3.7).",
-                    after.current_card
-                )],
-            });
+            return Some(vec![after.finished_by(FACTION).note(self.current_card)]);
         }
         if self.train_open() && action.starts_with("remove:") {
             return Some(vec![
@@ -857,10 +841,6 @@ impl Game {
             resources(cost),
             resources(balance)
         );
-        let recorded = self
-            .sequence
-            .operation_without_activity(Operation::Train)
-            .sequence_box();
         let affordability = match (limited, balance >= cost) {
             (false, true) => {
                 ". Select Cities or Provinces on the map, place up to 4 Available cubes in Cities and Provinces with a Government Base, then in up to 1 selected space replace 2 cubes with a Base or conduct Civic Action."
@@ -871,35 +851,21 @@ impl Game {
             }
             (true, false) => " and needs a Resource transfer to pay for its one space (R 2.3.5).",
         };
-        let policy = match recorded {
-            SequenceBox::LimitedOperation => format!(
+        let policy = if limited {
+            format!(
                 "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            ),
-            other => format!(
-                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY}).{}",
-                if other == SequenceBox::OperationWithSpecialActivity {
-                    " Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy)."
-                } else {
-                    ""
-                }
-            ),
+            )
+        } else {
+            format!(
+                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
+            )
         };
         let label = if limited {
             "Train · Limited Operation"
         } else {
             "Train · Operation"
         };
-        let then = match self
-            .as_begun_and_finished(Steps::Train(Train::default()))
-            .next()
-        {
-            Some(next) => format!(
-                "{} then decides as {} (R 2.3.4).",
-                next.faction.name(),
-                next.role
-            ),
-            None => "Finishing it settles the card (R 2.3.7).".into(),
-        };
+        let then = self.then_decides(Steps::Train(Train::default()));
         self.offer(
             OPEN,
             label,
@@ -1467,23 +1433,8 @@ impl Game {
         }
 
         // Finish Train
-        let after = self.as_finished();
-        let recorded = after
-            .sequence
-            .action_of(FACTION)
-            .expect("Finish records Government's Train")
-            .sequence_box();
-        let record = recorded.record_words();
-        let rule = recorded.rule();
-        let handoff = match after.next() {
-            Some(next) => format!(
-                "Finish to record {record} and give {} {} as {} ({rule}).",
-                next.faction.name(),
-                next.options.join(" or "),
-                next.role
-            ),
-            None => format!("Finish to record {record}; the card then settles ({rule}, 2.3.7)."),
-        };
+        let finishing = self.finishing();
+        let handoff = finishing.to_record();
         let result = if owed && limited {
             "Pay for one space on the map before finishing Limited Train (R 2.3.5).".to_owned()
         } else if owed {
@@ -1523,7 +1474,7 @@ impl Game {
                 if owed && !limited {
                     NEEDS_A_SPACE_RULE
                 } else {
-                    rule
+                    finishing.box_taken.rule()
                 },
                 format!("{result} {handoff}"),
             )

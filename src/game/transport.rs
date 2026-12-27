@@ -740,11 +740,11 @@ mod tests {
         }
     }
 
-    /// Rule fixture: Mid-Garrison `Activating` refreshes pending ECs when Transport adds Troops
-    /// to an EC with Underground Guerrillas, and `OptionalAssault` boosts free Assault capacity
-    /// immediately without re-running Activation.
+    /// Rule fixture: when Transport adds Troops to an EC with Underground Guerrillas that has
+    /// had no Activation, Garrison opens it, also after the last pending one and until the
+    /// free Assault is taken (R 3.2.2, 4.1; Ariander on Sweep, BGG #1849404).
     #[test]
-    fn mid_garrison_activating_and_optional_assault_update_immediately_after_transport() {
+    fn transport_opens_garrison_s_activation_in_each_unresolved_ec_until_the_free_assault() {
         // Case A: Mid-Garrison Activating — put Underground M26 in two ECs, Garrison 1 cube to
         // EC-1 only (enters Activating with pending_ecs = [EC-1]), then Transport 2 Troops from
         // Havana to EC-2 -> EC-2 enters pending_ecs!
@@ -784,46 +784,66 @@ mod tests {
             .clone();
         assert_eq!(pending, vec![ec1.to_owned(), ec2.to_owned()]);
 
-        // Case B: Mid-Garrison OptionalAssault — EC-2 has 2 Active M26 Guerrillas and 1 Underground;
-        // Garrison commits with 0 cubes in ECs -> skips directly to OptionalAssault -> Transport
-        // 2 Troops Havana -> EC-2 -> stays in OptionalAssault (no re-Activation) and now offers
-        // free Assault removing 2 Active M26 Guerrillas!
+        // Case B: EC-2 has 2 Active and 1 Underground M26 Guerrillas and no cube, so Garrison with
+        // 0 cubes goes straight to its free Assault. Transport of 2 Troops there opens its
+        // Activation, and the free Assault then has 3 Active Guerrillas for 2 cubes.
         let mut game2 = reach_1st_eligible_govt();
-        move_supply(
-            &mut game2,
-            ec2,
-            Faction::M26,
-            Kind::Guerrilla,
-            State::Active,
-            2,
-        );
-        move_supply(
-            &mut game2,
-            ec2,
-            Faction::M26,
-            Kind::Guerrilla,
-            State::Underground,
-            1,
-        );
+        for (state, count) in [(State::Active, 2), (State::Underground, 1)] {
+            move_supply(&mut game2, ec2, Faction::M26, Kind::Guerrilla, state, count);
+        }
+        let phase = |game: &Game| game.observe().garrison.unwrap().phase;
         game2.apply("government:garrison").unwrap();
         game2.apply("garrison:commit-moves").unwrap();
-        assert_eq!(
-            game2.observe().garrison.as_ref().unwrap().phase,
-            GarrisonPhaseView::OptionalAssault
-        );
-        game2.apply(OPEN).unwrap();
-        game2.apply("transport:origin:havana").unwrap();
-        game2.apply(&format!("transport:move:{ec2}:2")).unwrap();
-        assert_eq!(
-            game2.observe().garrison.as_ref().unwrap().phase,
-            GarrisonPhaseView::OptionalAssault
-        );
+        assert_eq!(phase(&game2), GarrisonPhaseView::OptionalAssault);
+        let mut assaulted = game2.clone();
+        for action in [
+            OPEN.to_owned(),
+            "transport:origin:havana".to_owned(),
+            format!("transport:move:{ec2}:2"),
+        ] {
+            game2.apply(&action).unwrap();
+        }
+        assert_eq!(phase(&game2), GarrisonPhaseView::Activating);
+        assert_eq!(game2.observe().garrison.unwrap().pending_ecs, [ec2]);
+        game2
+            .apply(&format!("garrison:activate:{ec2}:m26=1"))
+            .unwrap();
+        assert_eq!(phase(&game2), GarrisonPhaseView::OptionalAssault);
         assert!(
             game2
                 .choices()
                 .iter()
                 .any(|c| c.action() == format!("garrison:assault:{ec2}:m26=2") && c.supported)
         );
+
+        // Case C: EC-1's Activation is done and EC-2 has had none. More Troops in EC-1 open
+        // nothing there, and once the free Assault is taken nothing opens in EC-2 either.
+        move_supply(
+            &mut assaulted,
+            ec1,
+            Faction::M26,
+            Kind::Guerrilla,
+            State::Underground,
+            2,
+        );
+        assaulted
+            .operations
+            .garrison_mut()
+            .unwrap()
+            .activations
+            .push(garrison::GarrisonActivation {
+                space: ec1.to_owned(),
+                activated: vec![(Faction::M26, 1)],
+            });
+        for action in ["transport", "transport:origin:havana"] {
+            assaulted.apply(action).unwrap();
+        }
+        let mut taken = assaulted.clone();
+        assaulted.apply(&format!("transport:move:{ec1}:2")).unwrap();
+        assert_eq!(phase(&assaulted), GarrisonPhaseView::OptionalAssault);
+        taken.operations.garrison_mut().unwrap().phase = garrison::GarrisonPhase::AssaultDone;
+        taken.apply(&format!("transport:move:{ec2}:2")).unwrap();
+        assert_eq!(phase(&taken), GarrisonPhaseView::AssaultDone);
     }
 
     /// Rule fixture: Mid-Sweep Activating drops a pending City when all its Troops leave and it
@@ -1036,7 +1056,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Train,
-                special_activity: Some(SpecialActivity::Transport),
+                special_activity: SpecialActivity::Transport,
             })
         );
 
@@ -1115,7 +1135,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Garrison,
-                special_activity: Some(SpecialActivity::Transport),
+                special_activity: SpecialActivity::Transport,
             })
         );
     }

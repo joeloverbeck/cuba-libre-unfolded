@@ -2273,12 +2273,12 @@ fn draw_ui(
     );
 }
 
-/// A table whose match is open on a fresh save at `save`, for unit tests of what a
+/// A table whose match is open on a fresh save of the prepared position at `save`, for unit tests of what a
 /// decision writes.
 #[cfg(test)]
 fn test_play(save: PathBuf) -> Play {
     Play {
-        session: Some(Session::open(&save, None).unwrap()),
+        session: Some(Session::create_seeded(&save, 5).unwrap()),
         options: Options {
             art: PathBuf::new(),
             cards: PathBuf::new(),

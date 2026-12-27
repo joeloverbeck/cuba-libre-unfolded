@@ -23,18 +23,15 @@ impl CardEndEligibility {
     /// one item: "Syndicate · Ineligible for card 19 · executed Construct". The card's
     /// completion preview lists the four on commit, and its ended panel as done.
     pub fn item(&self, card: u8) -> ResultItem {
-        self.item_with_reason(card, self.reason.text())
-    }
-
-    pub(crate) fn item_with_reason(&self, card: u8, reason: &str) -> ResultItem {
         let status = if self.eligible {
             "Eligible"
         } else {
             "Ineligible"
         };
         ResultItem::new(format!(
-            "{} · {status} for card {card} · {reason}",
-            self.faction.name()
+            "{} · {status} for card {card} · {}",
+            self.faction.name(),
+            self.reason.text()
         ))
     }
 }
@@ -53,31 +50,31 @@ fn resources_item(change: &ResourceChange) -> ResultItem {
 /// box: "Records Operation Only (R 2.3.4)", "Records Operation + Special Activity
 /// (R 2.3.4)".
 fn record_item(record: SequenceBox) -> ResultItem {
-    ResultItem::new(format!("Records {} ({})", record.name(), record.rule()))
+    ResultItem::new(format!("{} ({})", record.records(), record.rule()))
 }
 
-/// Syndicate's Rally as 2nd Eligible after the Event on card 17 (#556): the same box
-/// policy as [`CARD_17_RALLY_BOX`].
-pub const CARD_17_SYNDICATE_RALLY_BOX: &str = "Syndicate's Rally after the Event takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy, #556; R 2.3.4).";
-
-/// Directorio's Rally as 2nd Eligible after 26July's Event on card 17 (#523): the card-20
-/// box policy, extended by spec #521 with no owner ruling.
-pub const CARD_17_RALLY_BOX: &str = "Directorio's Rally after the Event takes the Operation + Special Activity box, without a Special Activity (local policy, #523; R 2.3.4).";
-
-/// Card 20's 2nd Eligible Construct names no box in the rules: the rule note its
-/// Finish and its ended panel state.
-pub const CARD_20_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit (local policy; R 2.3.4).";
-
-/// Card 17's 2nd Eligible Construct after an Event (#525): the same box policy as
-/// [`CARD_20_CONSTRUCT_BOX`], where Muscle and Bribe may accompany it too (#558, #559).
-pub const CARD_17_CONSTRUCT_BOX: &str = "The 2nd Eligible's Construct takes the Operation + Special Activity box, with or without Profit, Muscle or Bribe (local policy; R 2.3.4).";
-
 impl SequenceBox {
+    /// What a commit does with the box, without its rule: "Records Operation Only", or for a
+    /// box of the 2nd Eligible that names no action of its own "Takes the Limited Operation or
+    /// Event box".
+    pub(super) fn records(self) -> String {
+        if self.is_named_as_a_box() {
+            format!("Takes the {} box", self.name())
+        } else {
+            format!("Records {}", self.name())
+        }
+    }
+
     /// The box an action was recorded in, as one done item, the past of what its
     /// commit says it records: "Recorded Operation Only (R 2.3.4)", the box named as
     /// `GLOSSARY.md` names it. The ended panel lists it (#365).
     pub fn recorded(self) -> ResultItem {
-        ResultItem::new(format!("Recorded {} ({})", self.name(), self.rule()))
+        let recorded = if self.is_named_as_a_box() {
+            format!("Took the {} box", self.name())
+        } else {
+            format!("Recorded {}", self.name())
+        };
+        ResultItem::new(format!("{recorded} ({})", self.rule()))
     }
 }
 
@@ -342,9 +339,7 @@ impl Game {
             notes = self.assault_rule_notes(preview);
         } else if let Some(rally) = self.paid_rally_rule_notes(action) {
             notes = rally;
-        } else if let Some(cash) = self.cash_transfer_rule_notes(action, preview) {
-            notes = cash;
-        } else if let Some(construct) = self.construct_rule_notes(action, preview) {
+        } else if let Some(construct) = self.construct_rule_notes(action) {
             notes = construct;
         } else if let Some(manifesto) = Self::manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;

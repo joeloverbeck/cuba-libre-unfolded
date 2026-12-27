@@ -1053,7 +1053,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Assault,
-                special_activity: Some(SpecialActivity::AirStrike),
+                special_activity: SpecialActivity::AirStrike,
             })
         );
         assert!(game.operations.air_strike().is_none());
@@ -1206,7 +1206,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Sweep,
-                special_activity: Some(SpecialActivity::AirStrike),
+                special_activity: SpecialActivity::AirStrike,
             })
         );
         assert_eq!(

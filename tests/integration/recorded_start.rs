@@ -576,7 +576,7 @@ fn texts_name_the_faction_that_follows_26july_from_this_start() {
     };
 
     let [pass, plain_end, roll, end] = words([true, true, false, true]);
-    assert!(pass.contains("Government becomes 1st Eligible."), "{pass}");
+    assert!(pass.contains("Government becomes 1st Eligible"), "{pass}");
     assert!(plain_end.contains("No Event for Government"), "{plain_end}");
     assert!(
         roll.contains("Government may execute card 17's Event"),
@@ -588,10 +588,7 @@ fn texts_name_the_faction_that_follows_26july_from_this_start() {
     );
 
     let [pass, plain_end, roll, end] = words([false, true, false, false]);
-    assert!(
-        pass.contains("No Eligible faction follows, so card 17 ends."),
-        "{pass}"
-    );
+    assert!(pass.contains("Card 17 ends without an Event"), "{pass}");
     for text in [plain_end, roll, end] {
         assert!(
             text.contains("No Event: no Eligible faction follows 26July (R 2.3.4)."),
@@ -1070,10 +1067,7 @@ fn directorio_s_rally_after_the_event_does_not_give_syndicate_s_box_note() {
     let keep = offered(&rally, "keep-cash");
     let preview = keep.preview.as_ref().unwrap();
     assert_eq!(keep.owner, Faction::Syndicate);
-    assert_eq!(
-        preview.records,
-        Some(SequenceBox::OperationWithSpecialActivity)
-    );
+    assert_eq!(preview.records, Some(SequenceBox::OperationAfterEvent));
     assert!(
         keep.rule_notes
             .iter()

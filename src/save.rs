@@ -35,7 +35,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "53";
+const FORMAT: &str = "54";
 /// Marks a refusal of the recorded start, before replay.
 const START: &str = "cuba-start:";
 /// Marks a refusal from exact-replay admission.
@@ -367,8 +367,9 @@ pub struct Session {
 }
 impl Session {
     /// Opens the save at `path`, recovers `recover_from`'s previous record into it,
-    /// or creates a new save seeded once from OS entropy. Native callers invoke this
-    /// only after art decoding and render admission.
+    /// or creates a new save of the standard set-up, shuffled and seeded once from OS
+    /// entropy (R 2.1). Native callers invoke this only after art decoding and render
+    /// admission.
     pub fn open(path: &Path, recover_from: Option<&Path>) -> Result<Self> {
         if let Some(source) = recover_from {
             let (payload, baseline) =
@@ -379,15 +380,14 @@ impl Session {
         match save::load(&Cuba, path).map_err(|error| words(error, Action::Continue))? {
             Some((payload, baseline)) => Ok(Self::new(path, baseline, payload)),
             // Draw OS entropy once. Reopening any existing save never reseeds it.
-            None => Self::create_seeded(path, unfolded_random::fresh_seed()?),
+            None => Self::create_from(path, Start::standard(unfolded_random::fresh_seed()?)),
         }
     }
     /// A seed whose first Kidnap roll is 1, which leaves 26July the fewest Resources.
     pub const KIDNAP_ROLLS_1: u64 = 19;
-    /// Creates a new save at `path` whose match opens with `seed`, at 26July's
-    /// action choice. A file or recovery history already there is refused. For
-    /// tests and verification runs that need a known die roll; the app's launch
-    /// never calls it and always draws OS entropy.
+    /// Creates a new save at `path` of the prepared card 17 position with `seed`, at
+    /// 26July's action choice. A file or recovery history already there is refused. That
+    /// position is for tests and verification runs, and the app never opens a game on it.
     pub fn create_seeded(path: &Path, seed: u64) -> Result<Self> {
         Self::create_from(path, Start::prepared(seed))
     }

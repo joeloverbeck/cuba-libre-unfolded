@@ -61,7 +61,7 @@ impl Game {
             label: label.to_owned(),
             refusal: Some(Refusal::NotBuilt),
             rule,
-            said: Said::words(what).cites().then("This build offers inspection only."),
+            said: Said::words(what).cites().then("Not built yet."),
             remedies: vec![],
             }
         }));
@@ -79,7 +79,7 @@ impl Game {
     /// Directorio's inspection-only 2nd Eligible options on Raúl after 26July's
     /// Operation Only Rally and Syndicate's Pass (R 2.3.3–2.3.5).
     fn raul_directorio_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
+        const INSPECT: &str = "Not built yet.";
         let balance = self.resources[Faction::Directorio.index()];
         let after_pass = Self::pass_balance(Faction::Directorio, balance);
         let mut choices = vec![
@@ -120,7 +120,7 @@ impl Game {
                 label,
                 false,
                 "R 2.3.4, 5.2",
-                format!("{} This build offers inspection only.", statement.statement),
+                format!("{} Not built yet.", statement.statement),
             )
             .refused_as(Refusal::NotBuilt)
         })

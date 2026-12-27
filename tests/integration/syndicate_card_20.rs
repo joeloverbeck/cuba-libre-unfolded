@@ -79,8 +79,7 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
     );
     for c in decision.choices.iter().filter(|c| !c.supported) {
         assert!(
-            c.explanation
-                .ends_with("This build offers inspection only."),
+            c.explanation.ends_with("Not built yet."),
             "{}",
             c.explanation
         );
@@ -94,7 +93,7 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
         pass.explanation
     );
 
-    // Muscle is refused as not supported, and a wrong seat, a stale or an unknown
+    // Muscle is refused as not built, and a wrong seat, a stale or an unknown
     // identity changes nothing.
     let at = decision.revision;
     let muscle = refused(
@@ -104,7 +103,7 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
         at,
         &format!("{at}:syndicate:muscle"),
     );
-    assert!(muscle.contains("inspection only"), "{muscle}");
+    assert!(muscle.contains("Not built yet"), "{muscle}");
     refused(
         &mut session,
         &path,
@@ -352,10 +351,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
         finish.explanation
     );
     let preview = finish.preview.clone().unwrap();
-    assert_eq!(
-        preview.records,
-        Some(SequenceBox::OperationWithSpecialActivity)
-    );
+    assert_eq!(preview.records, Some(SequenceBox::OperationAfterEvent));
     assert!(
         preview
             .notes
@@ -378,7 +374,7 @@ fn construct_pays_in_qualifying_spaces_once_each_and_ends_card_20() {
     assert_eq!(ended.eligible, [true, false, true, false]);
     assert_eq!(
         ended.eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!((ended.current_card, ended.preview_card), (20, Some(21)));
     assert_eq!(ended.executing, None);
@@ -618,14 +614,11 @@ fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
     assert_eq!(ended.eligible, [true, false, true, false]);
     assert_eq!(
         ended.eligibility.syndicate_box,
-        Some(SequenceBox::OperationWithSpecialActivity)
+        Some(SequenceBox::OperationAfterEvent)
     );
     assert_eq!(ended.cash_available, 3);
     let report = session.reports().into_iter().last().unwrap();
-    assert_eq!(
-        report.recorded,
-        Some("Operation + Special Activity (local policy)")
-    );
+    assert_eq!(report.recorded, Some("Operation after the Event"));
     drop(session);
     let resumed = Session::open(&path, None).unwrap();
     assert_eq!(resumed.observe(), ended);

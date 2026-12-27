@@ -598,11 +598,10 @@ impl Game {
     /// The status once Assault is finished and the Sequence of Play hands a decision to
     /// another faction: "Operation Only recorded. Syndicate is 2nd Eligible" on card 18.
     pub(super) fn assault_handoff_status(&self) -> Option<String> {
-        let recorded = self
-            .sequence
+        self.sequence
             .action_of(Faction::Government)
-            .filter(|kind| kind.operation() == Some(Operation::Assault))?
-            .sequence_box();
+            .filter(|kind| kind.operation() == Some(Operation::Assault))?;
+        let recorded = self.sequence.sequence_box(Faction::Government)?;
         let next = self.next()?;
         Some(format!(
             "{} recorded. {} is {}",
@@ -622,11 +621,7 @@ impl Game {
             resources(cost),
             resources(balance)
         );
-        let recorded = self
-            .sequence
-            .operation_without_activity(Operation::Assault)
-            .sequence_box();
-        let limited = recorded == SequenceBox::LimitedOperation;
+        let limited = self.sequence.next_is_limited();
         let affordability = match (limited, balance >= cost) {
             (false, true) => {
                 ". Choose each space on the map; its popover shows the plans before paying."
@@ -639,35 +634,21 @@ impl Game {
         };
         // Every Assault owes a paid space before it can finish, so one Government cannot
         // pay for may go back to the action choice instead (local policy).
-        let policy = match recorded {
-            SequenceBox::LimitedOperation => format!(
+        let policy = if limited {
+            format!(
                 "Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            ),
-            other => format!(
-                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY}).{}",
-                if other == SequenceBox::OperationWithSpecialActivity {
-                    " Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy)."
-                } else {
-                    ""
-                }
-            ),
+            )
+        } else {
+            format!(
+                "Finish needs at least one paid space ({NEEDS_A_SPACE}). Until its first Operation effect, a paid space or a removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
+            )
         };
         let label = if limited {
             "Assault · Limited Operation"
         } else {
             "Assault · Operation"
         };
-        let then = match self
-            .as_begun_and_finished(Steps::Assault(Assault::default()))
-            .next()
-        {
-            Some(next) => format!(
-                "{} then decides as {} (R 2.3.4).",
-                next.faction.name(),
-                next.role
-            ),
-            None => "Finishing it settles the card (R 2.3.7).".into(),
-        };
+        let then = self.then_decides(Steps::Assault(Assault::default()));
         self.offer(
             OPEN,
             label,
@@ -774,23 +755,8 @@ impl Game {
                 resources(balance),
             )
         };
-        let after = self.as_finished();
-        let recorded = after
-            .sequence
-            .action_of(Faction::Government)
-            .expect("Finish records Government's Assault")
-            .sequence_box();
-        let record = recorded.record_words();
-        let rule = recorded.rule();
-        let handoff = match after.next() {
-            Some(next) => format!(
-                "Finish to record {record} and give {} {} as {} ({rule}).",
-                next.faction.name(),
-                next.options.join(" or "),
-                next.role
-            ),
-            None => format!("Finish to record {record}; the card then settles ({rule}, 2.3.7)."),
-        };
+        let finishing = self.finishing();
+        let handoff = finishing.to_record();
         let mut finish = self
             .offer(
                 FINISH,
@@ -799,7 +765,7 @@ impl Game {
                 if owed && !limited {
                     NEEDS_A_SPACE_RULE
                 } else {
-                    rule
+                    finishing.box_taken.rule()
                 },
                 format!("{result} {handoff}"),
             )
@@ -994,21 +960,17 @@ impl Game {
             return Some(Self::assault_preview_notes(after));
         }
         if action == FINISH {
-            let recorded = after
-                .sequence
-                .action_of(Faction::Government)
-                .expect("Finish records Government's Assault")
-                .sequence_box();
-            let term = recorded.name();
-            return Some(match after.next() {
-                Some(next) => vec![format!(
-                    "Records {term}. {} may {} as {} (R 2.3.4–5).",
+            let done = after.finished_by(Faction::Government);
+            let records = done.box_taken.records();
+            return Some(vec![match done.next {
+                Some(next) => format!(
+                    "{records}. {} may {} as {} (R 2.3.4–5).",
                     next.faction.name(),
                     may(&next.options),
                     next.role
-                )],
-                None => vec![format!("Records {term} ({}).", recorded.rule())],
-            });
+                ),
+                None => format!("{records} ({}).", done.box_taken.rule()),
+            }]);
         }
         (self.assault_open() && action.starts_with("remove:"))
             .then(|| vec!["R 1.4.1: after Done, Assault uses the remaining cubes.".into()])
@@ -1838,7 +1800,7 @@ mod handoff_tests {
                 .map(|c| (c.action().to_owned(), c.supported))
                 .collect::<Vec<_>>(),
             // Syndicate's Limited Rally (#556) and Limited Construct (#525) are playable on
-            // card 17; its March and Terror are refused for want of a Guerrilla (#557).
+            // card 17; its March and Terror are not built yet.
             [
                 ("syndicate:pass".to_owned(), true),
                 ("syndicate:limited-rally".to_owned(), true),
@@ -1849,7 +1811,7 @@ mod handoff_tests {
         );
         assert_eq!(
             game.observe().operation,
-            "Operation Only recorded. Syndicate is 2nd Eligible"
+            "Government finished Assault: Syndicate is 2nd Eligible on card 17"
         );
     }
 

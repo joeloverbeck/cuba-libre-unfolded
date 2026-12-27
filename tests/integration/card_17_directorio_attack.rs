@@ -178,7 +178,7 @@ fn directorio_attacks_after_either_event_and_settles() {
         assert!(done.eligibility.next_card.is_some());
         assert_eq!(
             done.eligibility.directorio_box,
-            Some(SequenceBox::OperationWithSpecialActivity)
+            Some(SequenceBox::OperationAfterEvent)
         );
         assert_eq!(Session::open(&path, None).unwrap().observe(), done);
         // 26July's Event and Directorio's Attack: Government opens Pact of Caracas on a
@@ -242,7 +242,12 @@ fn limited_attack_has_one_space_and_refuses_ambush() {
         assert_eq!(done.resources[Directorio.index()], 4);
         assert_eq!(
             done.eligibility.directorio_box,
-            Some(SequenceBox::LimitedOperation)
+            // The box beside "Operation Only", or beside "Operation + Special Activity".
+            Some(if first_ambush {
+                SequenceBox::LimitedOperationOrEvent
+            } else {
+                SequenceBox::LimitedOperation
+            })
         );
         assert!(done.eligibility.next_card.is_some());
         assert_eq!(havana(&done, Syndicate, Kind::Casino, State::Open), 1);

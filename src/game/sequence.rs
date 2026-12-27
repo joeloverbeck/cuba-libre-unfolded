@@ -44,7 +44,8 @@ impl Operation {
     /// Why executing this Operation makes its faction Ineligible (R 2.3.7).
     fn reason(self) -> EligibilityReason {
         match self {
-            Self::Attack | Self::Terror => EligibilityReason::ExecutedOperation,
+            Self::Attack => EligibilityReason::ExecutedAttack,
+            Self::Terror => EligibilityReason::ExecutedTerror,
             Self::March => EligibilityReason::ExecutedMarch,
             Self::Train => EligibilityReason::ExecutedTrain,
             Self::Garrison => EligibilityReason::ExecutedGarrison,
@@ -117,20 +118,114 @@ pub(crate) fn follows_first_operation(actions: &[CardAction], faction: Faction) 
         .is_some_and(|first| first.faction != faction && first.kind.operation().is_some())
 }
 
+/// What the Sequence of Play offers the faction that decides next, besides its Pass (R 2.3.4).
+/// It comes from what the 1st Eligible executed and from nothing else, so a faction that takes
+/// over a role after a Pass is offered the same (R 2.3.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Offered {
+    /// The 1st Eligible: an Operation, with a Special Activity if desired, or the Event.
+    First,
+    /// The 2nd Eligible after an Operation without a Special Activity: a Limited Operation.
+    AfterOperation,
+    /// The 2nd Eligible after an Operation with one: a Limited Operation or the Event.
+    AfterOperationWithActivity,
+    /// The 2nd Eligible after the Event: an Operation, with a Special Activity if desired.
+    AfterEvent,
+}
+
+impl Offered {
+    /// What the 1st Eligible left with its executed action, or `None` while nobody has executed.
+    pub(crate) fn after(first: Option<CardActionKind>) -> Self {
+        match first {
+            None | Some(CardActionKind::Pass { .. }) => Self::First,
+            Some(CardActionKind::Event(_)) => Self::AfterEvent,
+            Some(kind) if kind.special_activity().is_some() => Self::AfterOperationWithActivity,
+            Some(_) => Self::AfterOperation,
+        }
+    }
+
+    pub(crate) fn role(self) -> &'static str {
+        match self {
+            Self::First => "1st Eligible",
+            Self::AfterOperation | Self::AfterOperationWithActivity | Self::AfterEvent => {
+                "2nd Eligible"
+            }
+        }
+    }
+
+    /// Whether the Operation offered is a Limited Operation (R 2.3.5).
+    pub(crate) fn limited(self) -> bool {
+        matches!(
+            self,
+            Self::AfterOperation | Self::AfterOperationWithActivity
+        )
+    }
+
+    /// Whether the Event is offered.
+    pub(crate) fn event(self) -> bool {
+        matches!(self, Self::First | Self::AfterOperationWithActivity)
+    }
+
+    /// Everything offered, the Pass first.
+    pub(crate) fn options(self) -> Vec<String> {
+        let mut options = vec!["Pass".to_owned()];
+        options.push(if self.limited() {
+            "Limited Operation".into()
+        } else {
+            "Operation (with or without a Special Activity)".into()
+        });
+        if self.event() {
+            options.push("Event".into());
+        }
+        options
+    }
+}
+
+/// The box of the printed Sequence of Play track that `faction`'s action in `actions`, a card's
+/// action record, takes, once it is recorded (R 2.3.4). The board prints one box for the 2nd
+/// Eligible's Limited Operation or Event after an Operation with a Special Activity, and one
+/// for its Operation after the Event.
+pub fn recorded_box(actions: &[CardAction], faction: Faction) -> Option<SequenceBox> {
+    let action = actions.iter().find(|a| a.faction == faction)?;
+    // What the 1st Eligible left, for the 2nd Eligible that executed after it.
+    let after = actions
+        .iter()
+        .find(|a| !a.kind.is_pass())
+        .filter(|first| first.faction != faction)
+        .map(|first| Offered::after(Some(first.kind)));
+    Some(match (action.kind, after) {
+        (CardActionKind::Pass { .. }, _) => SequenceBox::Pass,
+        (
+            CardActionKind::Event(_) | CardActionKind::LimitedOperation(_),
+            Some(Offered::AfterOperationWithActivity),
+        ) => SequenceBox::LimitedOperationOrEvent,
+        (CardActionKind::Event(_), _) => SequenceBox::Event,
+        (CardActionKind::OperationOnly(_), _) => SequenceBox::OperationOnly,
+        (CardActionKind::LimitedOperation(_), _) => SequenceBox::LimitedOperation,
+        (CardActionKind::OperationWithSpecialActivity { .. }, _) => {
+            SequenceBox::OperationWithSpecialActivity
+        }
+        (CardActionKind::OperationAfterEvent { .. }, _) => SequenceBox::OperationAfterEvent,
+    })
+}
+
 /// What a faction completed (R 2.3.3–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum CardActionKind {
     /// The committed balances before and after Pass income and the cap (R 1.8, 2.3.3).
-    Pass {
-        from: u8,
-        to: u8,
-    },
+    Pass { from: u8, to: u8 },
+    /// The 1st Eligible's Operation without a Special Activity.
     OperationOnly(Operation),
+    /// The 2nd Eligible's Operation after an Operation (R 2.3.5).
     LimitedOperation(Operation),
-    /// The Operation + Special Activity box. Card 20's 2nd Eligible Construct takes it
-    /// with or without Profit (local policy), so the activity is optional.
+    /// The 1st Eligible's Operation with a Special Activity.
     OperationWithSpecialActivity {
+        operation: Operation,
+        special_activity: SpecialActivity,
+    },
+    /// The 2nd Eligible's Operation after the Event, with a Special Activity if desired.
+    OperationAfterEvent {
         operation: Operation,
         special_activity: Option<SpecialActivity>,
     },
@@ -142,23 +237,13 @@ impl CardActionKind {
         matches!(self, Self::Pass { .. })
     }
 
-    /// The Sequence of Play box this kind of action takes (R 2.3.4).
-    pub fn sequence_box(self) -> SequenceBox {
-        match self {
-            Self::Pass { .. } => SequenceBox::Pass,
-            Self::OperationOnly(_) => SequenceBox::OperationOnly,
-            Self::LimitedOperation(_) => SequenceBox::LimitedOperation,
-            Self::OperationWithSpecialActivity { .. } => SequenceBox::OperationWithSpecialActivity,
-            Self::Event(_) => SequenceBox::Event,
-        }
-    }
-
     /// The completed Operation, if any.
     pub fn operation(self) -> Option<Operation> {
         match self {
             Self::OperationOnly(operation)
             | Self::LimitedOperation(operation)
-            | Self::OperationWithSpecialActivity { operation, .. } => Some(operation),
+            | Self::OperationWithSpecialActivity { operation, .. }
+            | Self::OperationAfterEvent { operation, .. } => Some(operation),
             Self::Pass { .. } | Self::Event(_) => None,
         }
     }
@@ -167,6 +252,9 @@ impl CardActionKind {
     pub fn special_activity(self) -> Option<SpecialActivity> {
         match self {
             Self::OperationWithSpecialActivity {
+                special_activity, ..
+            } => Some(special_activity),
+            Self::OperationAfterEvent {
                 special_activity, ..
             } => special_activity,
             _ => None,
@@ -319,29 +407,40 @@ impl Sequence {
         }
     }
 
-    /// What an Operation executed now without a Special Activity records (R 2.3.4–5):
-    /// Operation Only for the 1st Eligible faction; after the 1st Eligible's Operation,
-    /// a Limited Operation; after its Event, the Operation + Special Activity box, the
-    /// local policy card 20 adopted and spec #521 extends to card 17
-    /// (`docs/local-rule-policies.md`, "The Operation + Special Activity box after an
-    /// Event", which also names the cards 19 and 21 divergence: their paid Rally keeps
-    /// its own Operation Only record).
-    pub(super) fn operation_without_activity(&self, operation: Operation) -> CardActionKind {
-        match self.first_non_pass().map(|first| first.kind) {
-            None => CardActionKind::OperationOnly(operation),
-            Some(CardActionKind::Event(_)) => CardActionKind::OperationWithSpecialActivity {
+    /// What the Sequence of Play offers the faction that decides next (R 2.3.4).
+    pub(super) fn offered(&self) -> Offered {
+        Offered::after(self.first_non_pass().map(|first| first.kind))
+    }
+
+    /// What `operation`, executed now with `special_activity` or none, records (R 2.3.4–5).
+    pub(super) fn completed(
+        &self,
+        operation: Operation,
+        special_activity: Option<SpecialActivity>,
+    ) -> CardActionKind {
+        match (self.offered(), special_activity) {
+            (Offered::First, None) => CardActionKind::OperationOnly(operation),
+            (Offered::First, Some(special_activity)) => {
+                CardActionKind::OperationWithSpecialActivity {
+                    operation,
+                    special_activity,
+                }
+            }
+            (Offered::AfterEvent, special_activity) => CardActionKind::OperationAfterEvent {
                 operation,
-                special_activity: None,
+                special_activity,
             },
-            Some(_) => CardActionKind::LimitedOperation(operation),
+            (Offered::AfterOperation | Offered::AfterOperationWithActivity, activity) => {
+                debug_assert!(activity.is_none(), "a Limited Operation takes none");
+                CardActionKind::LimitedOperation(operation)
+            }
         }
     }
 
     /// Whether an Operation executed now is a Limited Operation: it follows the 1st Eligible
     /// faction's Operation (R 2.3.4–5).
     pub(super) fn next_is_limited(&self) -> bool {
-        self.first_non_pass()
-            .is_some_and(|first| first.kind.operation().is_some())
+        self.offered().limited()
     }
 
     /// The card is settled once two factions executed an Operation or Event, or every
@@ -350,19 +449,9 @@ impl Sequence {
         self.second_non_pass().is_some() || self.remaining(order).next().is_none()
     }
 
-    /// The box `faction`'s recorded action occupies. A 2nd Eligible Event follows the
-    /// 1st Eligible's Operation + Special Activity; this build's track draws no box for
-    /// it.
+    /// The box `faction`'s recorded action occupies ([`recorded_box`]).
     pub(super) fn sequence_box(&self, faction: Faction) -> Option<SequenceBox> {
-        let kind = self.action_of(faction)?;
-        match kind {
-            CardActionKind::Event(_)
-                if self.first_non_pass().map(|a| a.faction) != Some(faction) =>
-            {
-                None
-            }
-            _ => Some(kind.sequence_box()),
-        }
+        recorded_box(&self.actions, faction)
     }
 
     /// The R 2.3.7 adjustment once the card is settled.
@@ -536,43 +625,60 @@ mod tests {
         );
     }
 
-    /// R 2.3.4–5 on card 17's order: the 1st Eligible faction's Operation without a
-    /// Special Activity is Operation Only; after the 1st Eligible's Operation the 2nd
-    /// Eligible takes a Limited Operation; after its Event, an Operation (the Operation
-    /// + Special Activity box, local policy). Passes before it give no role.
+    /// The boxes of the printed board (R 2.3.4): for the "1st Faction" Op only, Op With
+    /// Special Activity and Event, and beside each for the "2nd Faction" LimOp, LimOp or
+    /// Event, and Op, May add Special Activity. A Pass before them gives no role.
     #[test]
-    fn an_operation_without_a_special_activity_takes_its_role_s_box() {
+    fn each_action_takes_the_box_that_the_printed_board_gives_it() {
         let assault = Operation::Assault;
-        let mut sequence = Sequence::opened([true; 4]);
-        sequence.record(M26, pass(0, 1));
-        sequence.record(Directorio, pass(5, 6));
-        assert_eq!(
-            sequence.operation_without_activity(assault),
-            CardActionKind::OperationOnly(assault)
-        );
-        for first in [
-            CardActionKind::OperationOnly(Operation::Terror),
-            CardActionKind::OperationWithSpecialActivity {
-                operation: Operation::Terror,
-                special_activity: Some(SpecialActivity::Kidnap),
-            },
-        ] {
+        let terror = Operation::Terror;
+        let event = CardActionKind::Event(Some(EventText::Shaded));
+        let kidnap = CardActionKind::OperationWithSpecialActivity {
+            operation: terror,
+            special_activity: SpecialActivity::Kidnap,
+        };
+        // Government as 2nd Eligible after 26July's action and Directorio's Pass.
+        let after = |first: Option<CardActionKind>| {
             let mut sequence = Sequence::opened([true; 4]);
-            sequence.record(M26, first);
+            sequence.record(M26, first.unwrap_or(pass(0, 1)));
             sequence.record(Directorio, pass(5, 6));
-            assert_eq!(
-                sequence.operation_without_activity(assault),
-                CardActionKind::LimitedOperation(assault)
-            );
+            sequence
+        };
+        let boxed = |mut sequence: Sequence, kind| {
+            sequence.record(Government, kind);
+            assert_eq!(sequence.sequence_box(Directorio), Some(SequenceBox::Pass));
+            assert_eq!(sequence.sequence_box(Syndicate), None);
+            sequence.sequence_box(Government).unwrap().name()
+        };
+        for (first, activity, expected) in [
+            (None, None, "Operation Only"),
+            (
+                None,
+                Some(SpecialActivity::Transport),
+                "Operation + Special Activity",
+            ),
+            (
+                Some(CardActionKind::OperationOnly(terror)),
+                None,
+                "Limited Operation",
+            ),
+            (Some(kidnap), None, "Limited Operation or Event"),
+            (Some(event), None, "Operation after the Event"),
+            (
+                Some(event),
+                Some(SpecialActivity::Transport),
+                "Operation after the Event",
+            ),
+        ] {
+            let sequence = after(first);
+            let done = sequence.completed(assault, activity);
+            assert_eq!(done.special_activity(), activity);
+            assert_eq!(boxed(sequence, done), expected);
         }
-        let mut sequence = Sequence::opened([true; 4]);
-        sequence.record(M26, CardActionKind::Event(Some(EventText::Shaded)));
+        assert_eq!(boxed(after(None), event), "Event");
         assert_eq!(
-            sequence.operation_without_activity(assault),
-            CardActionKind::OperationWithSpecialActivity {
-                operation: assault,
-                special_activity: None,
-            }
+            boxed(after(Some(kidnap)), event),
+            "Limited Operation or Event"
         );
     }
 
@@ -582,12 +688,12 @@ mod tests {
         assert_eq!(
             label(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Terror,
-                special_activity: Some(SpecialActivity::Kidnap),
+                special_activity: SpecialActivity::Kidnap,
             }),
             Some("Terror with Kidnap".into())
         );
         assert_eq!(
-            label(CardActionKind::OperationWithSpecialActivity {
+            label(CardActionKind::OperationAfterEvent {
                 operation: Operation::Construct,
                 special_activity: None,
             }),

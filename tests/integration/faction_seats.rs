@@ -340,6 +340,7 @@ const TOLD: &[&str] = &[
     "LimitedOperation",
     "Muscle",
     "Open",
+    "OperationAfterEvent",
     "OperationOnly",
     "OperationWithSpecialActivity",
     "Pass",
@@ -3112,7 +3113,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
 
     // Its brief says that it may.
     let brief = json!(Brief::of(&s.room.session.observe(), Government)).to_string();
-    let said = "on card 17, once Profit has placed Cash, its owner may also transfer it";
+    let said = "Until the card settles, the owner of Cash may also transfer it";
     assert!(brief.contains(said), "{brief}");
 
     // Syndicate finishes: Government is asked, and only it wakes.

@@ -347,10 +347,6 @@ impl Game {
             resources(cost),
             resources(balance)
         );
-        let recorded = self
-            .sequence
-            .operation_without_activity(Operation::Sweep)
-            .sequence_box();
         let details = match (limited, balance >= cost) {
             (false, true) => {
                 ". Select Cities or Provinces, move any desired adjacent Troops into them (Police stay and count), then Activate 1 Guerrilla per cube outside Forest or 1 per 2 cubes rounded down in Forest."
@@ -361,35 +357,21 @@ impl Game {
             }
             (true, false) => " and needs a Resource transfer to pay for Limited Sweep (R 2.3.5).",
         };
-        let policy = match recorded {
-            SequenceBox::LimitedOperation => format!(
+        let policy = if limited {
+            format!(
                 "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {LIMITED_POLICY})."
-            ),
-            other => format!(
-                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY}).{}",
-                if other == SequenceBox::OperationWithSpecialActivity {
-                    " Without a Special Activity, it is recorded in the Operation + Special Activity box (local policy)."
-                } else {
-                    ""
-                }
-            ),
+            )
+        } else {
+            format!(
+                "Until payment or a voluntary removal, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {ORDINARY_POLICY})."
+            )
         };
         let label = if limited {
             "Sweep · Limited Operation"
         } else {
             "Sweep · Operation"
         };
-        let then = match self
-            .as_begun_and_finished(Steps::Sweep(Sweep::default()))
-            .next()
-        {
-            Some(next) => format!(
-                "{} then decides as {} (R 2.3.4).",
-                next.faction.name(),
-                next.role
-            ),
-            None => "Finishing it settles the card (R 2.3.7).".into(),
-        };
+        let then = self.then_decides(Steps::Sweep(Sweep::default()));
         self.offer(
             OPEN,
             label,
@@ -859,21 +841,7 @@ impl Game {
     fn sweep_finish_choice(&self, sweep: &Sweep) -> Choice {
         let limited = self.operations.limited();
         let balance = self.resources[FACTION.index()];
-        let finished = self.as_finished();
-        let recorded = finished
-            .sequence
-            .action_of(FACTION)
-            .expect("Finish records Government's Sweep")
-            .sequence_box();
-        let handoff = match finished.next() {
-            Some(next) => format!(
-                "Records {}. {} then decides as {} (R 2.3.4).",
-                recorded.name(),
-                next.faction.name(),
-                next.role
-            ),
-            None => format!("Records {} and settles card 17 (R 2.3.7).", recorded.name()),
-        };
+        let handoff = self.finishing().records(self.current_card);
         let mut summary = vec![];
         if let Some(paid) = sweep.paid {
             let dest_names: Vec<&str> = sweep
@@ -1028,23 +996,7 @@ impl Game {
             ]);
         }
         if action == FINISH {
-            let recorded = after
-                .sequence
-                .action_of(FACTION)
-                .expect("Finish records Government's Sweep")
-                .sequence_box();
-            let term = recorded.name();
-            return Some(match after.next() {
-                Some(next) => vec![format!(
-                    "Records {term}. {} becomes {} (R 2.3.4–5).",
-                    next.faction.name(),
-                    next.role
-                )],
-                None => vec![format!(
-                    "Records {term} and settles card {} (R 2.3.7).",
-                    after.current_card
-                )],
-            });
+            return Some(vec![after.finished_by(FACTION).note(self.current_card)]);
         }
         if self.sweep_open() && action.starts_with("remove:") {
             return Some(vec![

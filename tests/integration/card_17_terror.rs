@@ -124,7 +124,7 @@ fn an_event_earns_full_terror_and_an_operation_earns_only_one_space() {
         let kind = if limited {
             CardActionKind::LimitedOperation(Operation::Terror)
         } else {
-            CardActionKind::OperationWithSpecialActivity {
+            CardActionKind::OperationAfterEvent {
                 operation: Operation::Terror,
                 special_activity: None,
             }

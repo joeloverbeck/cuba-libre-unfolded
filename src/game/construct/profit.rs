@@ -1730,7 +1730,7 @@ mod tests {
         assert!(seen.card_20_complete());
         assert_eq!(
             seen.eligibility.syndicate_box,
-            Some(SequenceBox::OperationWithSpecialActivity)
+            Some(SequenceBox::OperationAfterEvent)
         );
         let next = seen.eligibility.next_card.unwrap();
         let eligible: Vec<(Faction, bool)> = next.iter().map(|r| (r.faction, r.eligible)).collect();

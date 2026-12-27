@@ -1055,7 +1055,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Sweep,
-                special_activity: Some(SpecialActivity::Reprisal),
+                special_activity: SpecialActivity::Reprisal,
             })
         );
         assert!(game.operations.reprisal().is_none());
@@ -1349,7 +1349,7 @@ mod tests {
             game.sequence.action_of(Faction::Government),
             Some(CardActionKind::OperationWithSpecialActivity {
                 operation: Operation::Assault,
-                special_activity: Some(SpecialActivity::Reprisal),
+                special_activity: SpecialActivity::Reprisal,
             })
         );
     }

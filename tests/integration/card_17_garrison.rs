@@ -481,7 +481,7 @@ fn second_eligible_ordinary_garrison_after_directorios_event_reopens_and_settles
             .map(|a| (a.faction, a.kind)),
         Some((
             Faction::Government,
-            CardActionKind::OperationWithSpecialActivity {
+            CardActionKind::OperationAfterEvent {
                 operation: Operation::Garrison,
                 special_activity: None,
             }
@@ -565,7 +565,7 @@ fn second_eligible_ordinary_garrison_after_event_zero_moves_settles_card_17() {
     act(&mut play, "directorio:pass");
 
     // Government is 2nd Eligible after Event: ordinary Garrison (0 moves allowed) recorded as
-    // OperationWithSpecialActivity { operation: Garrison, special_activity: None } (local policy).
+    // OperationAfterEvent { operation: Garrison, special_activity: None } (local policy).
     let menu = play.observe();
     assert_eq!(menu.owner, Faction::Government);
     assert!(menu.choices.iter().any(|c| {
@@ -595,7 +595,7 @@ fn second_eligible_ordinary_garrison_after_event_zero_moves_settles_card_17() {
             .map(|a| (a.faction, a.kind)),
         Some((
             Faction::Government,
-            CardActionKind::OperationWithSpecialActivity {
+            CardActionKind::OperationAfterEvent {
                 operation: Operation::Garrison,
                 special_activity: None,
             }

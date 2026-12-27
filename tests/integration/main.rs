@@ -36,6 +36,7 @@ const SEED: u64 = 5;
 
 mod action_choice;
 mod admission;
+mod any_role;
 mod assault;
 mod assault_side;
 mod available_forces;

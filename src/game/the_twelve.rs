@@ -378,7 +378,7 @@ impl Game {
     /// Government's options once Syndicate Passes: it becomes 2nd Eligible (R 2.3.3),
     /// and this build stops at its decision.
     pub(super) fn twelve_government_choices(&self) -> Vec<Choice> {
-        const INSPECT: &str = "This build offers inspection only.";
+        const INSPECT: &str = "Not built yet.";
         let balance = self.resources[Faction::Government.index()];
         let after_pass = Self::pass_balance(Faction::Government, balance);
         [

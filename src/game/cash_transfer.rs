@@ -17,7 +17,7 @@ const RULE: &str = "R 1.5.1, 4.5.2";
 const NOT_THERE: &str =
     "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).";
 const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
-const CLOSED: &str = "This build plays Cash transfers on card 17 only, until the card settles (local policy; R 4.5.2).";
+const CLOSED: &str = "This build plays Cash transfers until the card settles, and none on cards 18 to 22 (local policy; R 4.5.2).";
 const ASSASSINATE_ASKS: &str =
     "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
 /// Keeps the Cash when a Finish asks its owner.
@@ -202,9 +202,10 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
 }
 
 impl Game {
-    /// Whether Cash owners may transfer their Cash now: on card 17 until it settles.
+    /// Whether Cash owners may transfer their Cash now: on any turned card until it
+    /// settles.
     pub(super) fn cash_transfers_open(&self) -> bool {
-        self.current_card == 17 && !self.turned_play_over()
+        self.is_turned_card() && !self.turned_play_over()
     }
 
     /// Whether Assassinate asks where this holder's Cash goes. Its answers are the transfer, and
@@ -343,8 +344,9 @@ impl Game {
         }
         if let Some(asked) = after.cash_asked() {
             items.push(ResultItem::new(format!(
-                "{} before card 17 settles",
-                asks(asked)
+                "{} before card {} settles",
+                asks(asked),
+                self.current_card
             )));
         }
         items
@@ -360,18 +362,8 @@ impl Game {
         Some(settles.then(|| self.card_ends_note()).into_iter().collect())
     }
 
-    /// The rule notes under a Cash owner's ON COMMIT list: why the Operation that the last
-    /// answer records takes its box after an Event. `None` for any other action.
-    pub(super) fn cash_transfer_rule_notes(
-        &self,
-        action: &str,
-        preview: &Preview,
-    ) -> Option<Vec<String>> {
-        commits(action).then(|| self.syndicate_box_note(preview).into_iter().collect())
-    }
-
     /// Ends the finished paid Rally or Construct: asks the next other faction that could
-    /// transfer Cash and has not been asked, or records the Operation. Only card 17 asks, and
+    /// transfer Cash and has not been asked, or records the Operation. Cards 18 to 22 ask nobody, and
     /// the other Operations' Finish asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();

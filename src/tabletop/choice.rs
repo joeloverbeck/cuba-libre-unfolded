@@ -1894,7 +1894,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 } else {
                     "Choose a space on the map.".into()
                 }
-            } else if view.operation == crate::game::paid_rally::limited_status(rally.faction)
+            } else if view.eligibility.follows_first_operation(rally.faction)
                 && !rally.resolutions.is_empty()
             {
                 "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
@@ -2584,11 +2584,11 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
                 last.faction.name(),
                 to.saturating_sub(from),
             )),
-            kind @ (crate::CardActionKind::OperationOnly(_)
-            | crate::CardActionKind::LimitedOperation(_)) => Some(format!(
+            crate::CardActionKind::OperationOnly(_)
+            | crate::CardActionKind::LimitedOperation(_) => Some(format!(
                 "{} recorded {} (R 2.3.4)",
                 last.faction.name(),
-                kind.sequence_box().name()
+                view.eligibility.recorded_box(last.faction)?.name()
             )),
             crate::CardActionKind::Event(text) => {
                 let side = match text {
@@ -2601,7 +2601,8 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
                     last.faction.name()
                 ))
             }
-            crate::CardActionKind::OperationWithSpecialActivity { .. } => None,
+            crate::CardActionKind::OperationWithSpecialActivity { .. }
+            | crate::CardActionKind::OperationAfterEvent { .. } => None,
         };
     }
     if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
@@ -3268,12 +3269,11 @@ pub(super) fn sweep_done_items(
     done
 }
 
-/// The name of `faction`'s Rally or Assault in a panel heading: "Limited Rally" or
-/// "Limited Assault" when it follows another faction's 1st Eligible Operation on card 17
-/// (R 2.3.4–5), as Syndicate's heading names "Limited Construct". Card 17 is the only
-/// card of this build with a Limited Rally or Limited Assault.
+/// The name of `faction`'s Operation in a panel heading: "Limited Rally" when it follows
+/// another faction's 1st Eligible Operation (R 2.3.4–5), as Syndicate's heading names
+/// "Limited Construct".
 pub(super) fn operation_heading(view: &Observation, faction: Faction, operation: &str) -> String {
-    if view.current_card == 17 && view.eligibility.follows_first_operation(faction) {
+    if view.eligibility.follows_first_operation(faction) {
         format!("Limited {operation}")
     } else {
         operation.to_owned()
@@ -3486,7 +3486,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
             .unwrap_or_else(|| unavailable(view, choice))
     };
     match refusal(choice) {
-        Refusal::NotBuilt => "Inspection only".into(),
+        Refusal::NotBuilt => "Not built yet".into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         // Only Profit has a side in use.
@@ -6930,6 +6930,7 @@ mod tests {
             .collect();
         assert!(!expected.is_empty());
         // The Event resolved completes card 17 (the final review's W1): after the flips, the
+        // board's box for the 2nd Eligible after an Operation with a Special Activity, the
         // Eligibility R 2.3.7 adjusts for card 18 (26July executed Terror and
         // Directorio the Event, so both are Ineligible; Government and Syndicate took
         // no Operation or Event, so both are Eligible), then the card's own "26July
@@ -6937,6 +6938,7 @@ mod tests {
         let mut on_resolve = expected.clone();
         on_resolve.extend(
             [
+                "Takes the Limited Operation or Event box (R 2.3.4)",
                 "Government · Eligible for card 18 · took no Operation or Event",
                 "26July · Ineligible for card 18 · executed Terror",
                 "Directorio · Ineligible for card 18 · executed the Event",
@@ -7393,6 +7395,7 @@ mod tests {
         assert_eq!(
             finish[0].3,
             [
+                "Takes the Operation after the Event box (R 2.3.4)",
                 "Government · Eligible for card 20 · took no Operation or Event",
                 "26July · Eligible for card 20 · the Manifesto keeps its executor Eligible",
                 "Directorio · Ineligible for card 20 · executed Rally",
@@ -7589,8 +7592,8 @@ mod tests {
             // 1 Resource is left, so no space can be paid for, but closing Casinos is free.
             (
                 &[first, second, third],
-                "Finish to record it in the Operation + Special Activity box (local policy).",
-                "Finish to record it in the Operation + Special Activity box (local policy).",
+                "Finish to record it in the Operation after the Event box.",
+                "Finish to record it in the Operation after the Event box.",
             ),
         ] {
             assert_eq!(
@@ -7674,18 +7677,12 @@ mod tests {
         assert_eq!(
             finish[1].3,
             [
-                "Records Operation + Special Activity (R 2.3.4)",
+                "Takes the Operation after the Event box (R 2.3.4)",
                 "Government · Eligible for card 21 · took no Operation or Event",
                 "26July · Ineligible for card 21 · executed the Event",
                 "Directorio · Eligible for card 21 · took no Operation or Event",
                 "Syndicate · Ineligible for card 21 · executed Construct",
             ]
-        );
-        // The 2nd Eligible's box on card 20 is the local policy's, which the note says.
-        let rules = briefing::content(&view, "end-construct").unwrap().rules;
-        assert!(
-            rules.contains("with or without Profit (local policy"),
-            "{rules}"
         );
     }
 
@@ -8403,7 +8400,7 @@ mod tests {
         }
         game.finish_rally_placing_nothing();
 
-        // 1. Syndicate 2nd Eligible inspection-only options use "Inspection only".
+        // 1. Syndicate 2nd Eligible inspection-only options use "Not built yet".
         let handoff = game.observe();
         for action in [
             "syndicate:rally",
@@ -8415,7 +8412,7 @@ mod tests {
             ui.choice.pinned = Some(action.to_owned());
             let button = commit(&handoff, &ui);
             assert!(!button.enabled, "{action} should stay disabled");
-            assert_eq!(button.label, "Inspection only", "{action}");
+            assert_eq!(button.label, "Not built yet", "{action}");
         }
 
         // 2. Unpaid Limited Construct `end-construct` says "Pay for one space first".
@@ -8442,7 +8439,7 @@ mod tests {
         assert!(!blocked_button.enabled);
         assert_eq!(blocked_button.label, "Finish Construct is unavailable");
 
-        // 4. Pending Construct Launder inspection options use "Inspection only".
+        // 4. Pending Construct Launder inspection options use "Not built yet".
         game.apply("end-construct").unwrap();
         let launder = game.observe();
         for action in [
@@ -8454,71 +8451,29 @@ mod tests {
             ui.choice.pinned = Some(action.to_owned());
             let button = commit(&launder, &ui);
             assert!(!button.enabled, "{action} should stay disabled");
-            assert_eq!(button.label, "Inspection only", "{action}");
+            assert_eq!(button.label, "Not built yet", "{action}");
         }
     }
 
-    /// #557: on card 17 the confirmation button for Syndicate's March and Terror names the
-    /// Guerrilla it lacks, on one line. The label follows the pieces: in a fixture that puts
-    /// a Syndicate Guerrilla on the map, which no route from the opening does before Syndicate acts,
-    /// the refusal is this build's again. Cards 18, 20 and 22 keep "Inspection only" along
-    /// the two named routes.
+    /// The confirmation button for Syndicate's March and Terror says "Not built yet" on every
+    /// card, whether or not Syndicate has a Guerrilla there (#790).
     #[test]
-    fn syndicate_s_march_and_terror_buttons_name_the_missing_guerrilla_on_card_17() {
+    fn syndicate_s_march_and_terror_buttons_say_not_built_yet() {
         const ROWS: [&str; 2] = ["syndicate:march", "syndicate:terror"];
-        let label = |view: &Observation, action: &str| {
-            let mut ui = Interface::default();
-            ui.choice.pinned = Some(action.to_owned());
-            let button = commit(view, &ui);
-            assert!(!button.enabled, "{action}");
-            button.label
-        };
-        let mut game = Game::opening_with_seed(5);
-        for action in ["pass", "directorio:pass", "government:pass"] {
-            game.apply(action).unwrap();
-        }
-        let column = Column {
-            size: fig::COMMIT_SIZE,
-            width: fig::COMMIT[2] - fig::LABEL[0] * 2.,
-            naming: Naming::Names,
-        };
-        for action in ROWS {
-            let label = label(&game.observe(), action);
-            assert_eq!(label, "No Guerrilla on the map", "{action}");
-            let width = column.width_in(lettering::Face::Bold, &label, &[false; 4]);
-            assert!(width <= column.width, "{width} > {}", column.width);
-        }
-
-        for state in [crate::State::Underground, crate::State::Active] {
-            let mut fixture = game.clone();
-            fixture
-                .available
-                .iter_mut()
-                .find(|p| p.faction == Faction::Syndicate && p.kind == Kind::Guerrilla)
-                .unwrap()
-                .count -= 1;
-            let havana = fixture.spaces.iter_mut().find(|s| s.id == "havana");
-            havana.unwrap().pieces.push(crate::Group {
-                faction: Faction::Syndicate,
-                kind: Kind::Guerrilla,
-                state,
-                count: 1,
-            });
-            let view = fixture.observe();
-            for action in ROWS {
-                let row = view.choices.iter().find(|c| c.action() == action).unwrap();
-                assert!(!row.supported, "{action}");
-                assert!(
-                    row.explanation
-                        .ends_with("This build offers inspection only."),
-                    "{action}: {}",
-                    row.explanation
-                );
-                assert_eq!(label(&view, action), "Inspection only", "{action}");
+        let mut cards = std::collections::BTreeSet::new();
+        let mut reads = |view: &Observation| {
+            if !view.choices.iter().any(|c| c.action() == ROWS[0]) {
+                return;
             }
-        }
-
-        let mut later = std::collections::BTreeSet::new();
+            for action in ROWS {
+                let mut ui = Interface::default();
+                ui.choice.pinned = Some(action.to_owned());
+                let button = commit(view, &ui);
+                assert!(!button.enabled, "{action}");
+                assert_eq!(button.label, "Not built yet", "{action}");
+            }
+            cards.insert(view.current_card);
+        };
         for route in [
             crate::routes::CARDS_17_TO_22,
             crate::routes::CARD_18_ASSAULT,
@@ -8526,17 +8481,15 @@ mod tests {
             let mut game = Game::opening_with_seed(route.seed);
             for action in route.decisions {
                 game.apply(action).unwrap();
-                let view = game.observe();
-                if view.current_card == 17 || !view.choices.iter().any(|c| c.action() == ROWS[0]) {
-                    continue;
-                }
-                for action in ROWS {
-                    assert_eq!(label(&view, action), "Inspection only", "{action}");
-                }
-                later.insert(view.current_card);
+                reads(&game.observe());
             }
         }
-        assert_eq!(later.into_iter().collect::<Vec<_>>(), [18, 20, 22]);
+        let mut game = Game::opening_with_seed(5);
+        for action in ["pass", "directorio:pass", "government:pass"] {
+            game.apply(action).unwrap();
+        }
+        reads(&game.observe());
+        assert_eq!(cards.into_iter().collect::<Vec<_>>(), [17, 18, 20, 22]);
     }
 
     /// Syndicate's Rally on card 17 (#556): the panel lists each paid space under DONE,

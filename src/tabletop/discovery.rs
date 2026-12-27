@@ -853,7 +853,7 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
 
 /// How the rules word a choice that this build does not play, in every place they do.
 const NOT_PLAYED: [&str; 6] = [
-    "This build offers inspection only.",
+    "Not built yet.",
     "This build does not play",
     "not in this task, so it cannot be chosen here",
     "outside this continuation",
@@ -862,8 +862,7 @@ const NOT_PLAYED: [&str; 6] = [
 ];
 
 /// The pill and the button that `CHOICE.md` ("Refused rows") gives the refused row of a
-/// choice that this build plays, or of Syndicate's March or Terror on card 17, which the
-/// rules refuse besides (#557); `None` for a choice it does not list. It reads what the rules
+/// choice that this build plays; `None` for a choice it does not list. It reads what the rules
 /// publish in words, and never the reason they publish beside them.
 fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'static str, String)> {
     let remedy = || row.remedies.first().cloned().unwrap_or_default();
@@ -912,7 +911,6 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "train:followup:civic-action" => unavailable("Conduct Civic Action"),
         "train:civic:step" => unavailable("Civic Action step"),
         "train:followup:base" => unavailable("Replace 2 cubes for Base"),
-        "syndicate:march" | "syndicate:terror" => ("UNAVAILABLE", "No Guerrilla on the map".into()),
         side if side.starts_with("profit:side:") => {
             let current = view.profit.as_ref()?.side?;
             if side == current.action() {
@@ -1002,7 +1000,7 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
             } else {
                 "INSPECT"
             };
-            pill == Some(right) && button == "Inspection only"
+            pill == Some(right) && button == "Not built yet"
         };
         let key = (view.current_card, row.action().to_owned(), played, drawn);
         let wrong = (!right).then(|| format!("{} {:?}", row.explanation, row.remedies));
@@ -1083,7 +1081,7 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
 }
 
 /// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT,
-/// CONDITIONAL and "Inspection only" exactly where this build does not play the choice,
+/// CONDITIONAL and "Not built yet" exactly where this build does not play the choice,
 /// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
 /// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
 /// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
@@ -1176,10 +1174,8 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
                 ("sweep:commit", "Request a Resource transfer"),
                 ("sweep:commit", "Select a space first"),
                 ("syndicate:bribe", "Choose an Operation first"),
-                ("syndicate:march", "No Guerrilla on the map"),
                 ("syndicate:muscle", "Choose an Operation first"),
                 ("syndicate:profit", "Choose an Operation first"),
-                ("syndicate:terror", "No Guerrilla on the map"),
                 ("terror:kidnap", "Kidnap is offered once Terror is chosen"),
                 ("train:finish", "Pay for one space first"),
                 (

@@ -125,7 +125,7 @@ fn subvert_before_rally_reopens_with_the_rally_owed_and_hands_government_the_eve
         directorio.kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::Rally,
-            special_activity: Some(SpecialActivity::Subvert),
+            special_activity: SpecialActivity::Subvert,
         }
     );
     assert_eq!(result.owner, Faction::Government);
@@ -208,7 +208,7 @@ fn subvert_before_march_keeps_camaguey_as_the_target_the_march_would_remove() {
             .kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::March,
-            special_activity: Some(SpecialActivity::Subvert),
+            special_activity: SpecialActivity::Subvert,
         }
     );
     assert_eq!(result.owner, Faction::Government);
@@ -323,7 +323,7 @@ fn march_continues_after_subvert_between_its_moves() {
             .kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::March,
-            special_activity: Some(SpecialActivity::Subvert),
+            special_activity: SpecialActivity::Subvert,
         }
     );
     assert_eq!(result.owner, Faction::Government);
@@ -400,7 +400,7 @@ fn subvert_before_rally_pays_for_one_more_space_than_5_resources_allow() {
             .kind,
         CardActionKind::OperationWithSpecialActivity {
             operation: Operation::Rally,
-            special_activity: Some(SpecialActivity::Subvert),
+            special_activity: SpecialActivity::Subvert,
         }
     );
 }
@@ -501,7 +501,7 @@ fn directorio_subverts_as_2nd_eligible_after_the_unshaded_event() {
             .find(|a| a.faction == Faction::Directorio)
             .unwrap()
             .kind,
-        CardActionKind::OperationWithSpecialActivity {
+        CardActionKind::OperationAfterEvent {
             operation: Operation::Rally,
             special_activity: Some(SpecialActivity::Subvert),
         }
@@ -545,7 +545,7 @@ fn directorio_subverts_before_march_as_2nd_eligible_after_the_shaded_event() {
             .find(|a| a.faction == Faction::Directorio)
             .unwrap()
             .kind,
-        CardActionKind::OperationWithSpecialActivity {
+        CardActionKind::OperationAfterEvent {
             operation: Operation::March,
             special_activity: Some(SpecialActivity::Subvert),
         }

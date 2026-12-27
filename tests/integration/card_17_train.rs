@@ -276,7 +276,7 @@ fn second_eligible_after_event_gets_ordinary_train_and_after_operation_gets_limi
     assert!(settled.eligibility.card_actions.iter().any(|a| {
         a.faction == Faction::Government
             && a.kind
-                == CardActionKind::OperationWithSpecialActivity {
+                == CardActionKind::OperationAfterEvent {
                     operation: Operation::Train,
                     special_activity: None,
                 }

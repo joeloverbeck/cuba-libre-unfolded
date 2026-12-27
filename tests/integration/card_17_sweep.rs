@@ -331,7 +331,7 @@ fn second_eligible_ordinary_sweep_after_event_in_place_havana_settles_card_17() 
     assert!(settled.eligibility.card_actions.iter().any(|a| {
         a.faction == Government
             && a.kind
-                == CardActionKind::OperationWithSpecialActivity {
+                == CardActionKind::OperationAfterEvent {
                     operation: Operation::Sweep,
                     special_activity: None,
                 }
@@ -561,7 +561,7 @@ fn format_40_save_is_refused_preserving_save_and_previous() {
         Ok(_) => panic!("Format 40 save must be refused"),
     };
     assert!(
-        err.contains("in format 40; this build reads format 53"),
+        err.contains("in format 40; this build reads format 54"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

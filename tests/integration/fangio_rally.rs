@@ -17,7 +17,7 @@
 //!   Recruiting 2 pays 1 Resource (4 → 3), local Guerrillas 4 → 6, Available 10 → 8,
 //!   Directorio retains Control.
 //! - On the two-Casino no-Cash shaded Fangio route (`cash_available == 4`), paid Rally
-//!   finishes card 21 directly with card 19's Rally treatment (`directorio_box == None`,
+//!   finishes card 21 directly in the box "Operation after the Event" (R 2.3.4;
 //!   Government & Directorio Ineligible, 26July & Syndicate Eligible, Raúl in preview),
 //!   closes proclamations, clears `decision.faction`, leaves held seats at `AtTable` /
 //!   `Awaiting`, preserves `.previous` as the exact pre-Finish save, and supports reopen.
@@ -600,7 +600,7 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
         .unwrap();
     assert!(finish.supported);
     let preview = finish.preview.as_ref().expect("Finish Rally preview");
-    assert_eq!(preview.records, None);
+    assert_eq!(preview.records, Some(SequenceBox::OperationAfterEvent));
     assert_eq!(
         preview.next_card,
         Some(expected_card_22_rally_eligibility())
@@ -615,7 +615,10 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
     assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
     assert_eq!(settled.resources[Directorio.index()], 2);
     assert_eq!(settled.eligibility.government_box, Some(SequenceBox::Event));
-    assert_eq!(settled.eligibility.directorio_box, None);
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::OperationAfterEvent)
+    );
     assert_directorio_rally_recorded(&settled);
     assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
     assert_eq!(
@@ -682,7 +685,7 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
     assert_eq!(report.card, 21);
     assert_eq!(report.faction, Directorio);
     assert_eq!(report.action, Action::PaidRally);
-    assert_eq!(report.recorded, None);
+    assert_eq!(report.recorded, Some("Operation after the Event"));
     assert!(report.complete);
     let elig_note = report
         .notes
@@ -776,7 +779,10 @@ fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rall
         );
         act(&mut s, "paid-rally:finish");
         let done = s.observe();
-        assert_eq!(done.eligibility.directorio_box, None);
+        assert_eq!(
+            done.eligibility.directorio_box,
+            Some(SequenceBox::OperationAfterEvent)
+        );
         assert_eq!(done.eligibility.eligible, [false, true, false, true]);
     }
 
@@ -1845,7 +1851,10 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
             .as_ref()
             .is_some_and(|r| !r.launder_pending)
     );
-    assert_eq!(settled.eligibility.directorio_box, None);
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::OperationAfterEvent)
+    );
     assert_directorio_rally_recorded(&settled);
     assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
     let next_card = settled.eligibility.next_card.expect("adjusted once");
@@ -1877,7 +1886,10 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
         .collect();
     assert_eq!(card_21_dr_reports.len(), 1);
     assert!(card_21_dr_reports[0].complete);
-    assert_eq!(card_21_dr_reports[0].recorded, None);
+    assert_eq!(
+        card_21_dr_reports[0].recorded,
+        Some("Operation after the Event")
+    );
     human_editions.decided(
         &settled,
         Directorio,
@@ -2164,7 +2176,10 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
     super::raul::assert_only_advance(&settled);
     assert_eq!(settled.cash_available, 2);
-    assert_eq!(settled.eligibility.directorio_box, None);
+    assert_eq!(
+        settled.eligibility.directorio_box,
+        Some(SequenceBox::OperationAfterEvent)
+    );
     assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
     assert_eq!(
         settled.eligibility.next_card,
@@ -2519,7 +2534,7 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
 }
 
 /// #507: Directorio's finished paid Rally on card 21 is the record's last entry, after
-/// Government's Fangio Event, recorded as Operation Only like card 19's.
+/// Government's Fangio Event, as an Operation after the Event (R 2.3.4).
 fn assert_directorio_rally_recorded(settled: &cuba_libre_unfolded::Observation) {
     use cuba_libre_unfolded::{CardAction, CardActionKind, Operation};
     let actions = &settled.eligibility.card_actions;
@@ -2530,7 +2545,10 @@ fn assert_directorio_rally_recorded(settled: &cuba_libre_unfolded::Observation) 
         actions[1],
         CardAction {
             faction: Directorio,
-            kind: CardActionKind::OperationOnly(Operation::Rally),
+            kind: CardActionKind::OperationAfterEvent {
+                operation: Operation::Rally,
+                special_activity: None,
+            },
         }
     );
 }

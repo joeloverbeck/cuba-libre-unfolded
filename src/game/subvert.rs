@@ -52,10 +52,10 @@ impl Game {
         }
     }
 
-    /// On card 17, this action has not used Subvert yet. Callers check the Operation,
-    /// Limited status and targets.
-    pub(super) fn subvert_unused_on_card_17(&self) -> bool {
-        self.current_card == 17 && self.operations.subvert().is_none()
+    /// Whether this action may still use Subvert. Callers check the Operation, Limited status
+    /// and targets.
+    pub(super) fn may_use_subvert(&self) -> bool {
+        self.is_turned_card() && self.operations.subvert().is_none()
     }
 
     fn subvert_gain(&self, space: &Space) -> u8 {
@@ -72,7 +72,7 @@ impl Game {
         limited: bool,
         space_possible: impl Fn(u8) -> bool,
     ) -> Option<Choice> {
-        if !self.subvert_unused_on_card_17() {
+        if !self.may_use_subvert() {
             return None;
         }
         if limited {
