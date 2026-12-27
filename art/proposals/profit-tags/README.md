@@ -78,7 +78,7 @@ One line, with a button for each kind: Casinos, Cash under Underground Guerrilla
 
 D answers what is wrong with A and keeps what is right: one click, everything in view, and pieces that match the map. It is narrower than A and E at their fullest, and it loses no choice. E is the pick if the lowest strip matters more than choosing each holder's Cash. B and C stand as drawn: B if a calm map is worth a second click, C if words matter more than room. Before the merges were drawn, the recommendation was A.
 
-**Not shown yet:** only the drawn boards were checked for clearances. The build checks every space with 2 Casinos and 4 Cash, as #825 asks, and moves a form down or aside where two would meet. By calculation, the widest tray (2 Casinos and 4 holders) is 564 px, which leaves 7 px beside the decision panel in Santiago, so it would move left a little.
+**Not shown yet:** only the drawn boards were checked for clearances. The build checks every space with 2 Casinos and 4 Cash, as #825 asks, and moves a form down or aside where two would meet.
 
 ## Sources and exports
 
@@ -86,3 +86,7 @@ D answers what is wrong with A and keeps what is right: one click, everything in
 - **Graphics:** only accepted Atlas exports: `atlas-casino-open.png`, `atlas-top-cash.png`, `atlas-available-syndicate-guerrilla.png` and `atlas-active-star.png`. The focus line is drawn as a plain outline that stands for the accepted focus mark, and B's popover as a plain card that stands for the accepted plate.
 - **Map:** crops of the development seat's captures at `901f49f2`, opening camera, on boards made for these drawings. They show the map and an edge of the decision panel. No card art is embedded.
 - **Tool:** FigCraft CLI 0.20.0, rebuilt on 2026-12-11 from `storytold/figcraft@18a522e059` (reflog and timestamp evidence, not a recorded build).
+
+## Selection
+
+The owner chose **D · Tray of pieces** on 2026-12-27, for #825. [CHOICE.md](../../atlas/CHOICE.md#syndicates-construct-with-profit) describes it as built. Matanzas's tray stands 16 px lower than drawn and Las Villas's 33 px, and a wide one in Camagüey City or Santiago a little further left, so that the widest trays, 568 px, stay apart. The words under the pointer keep #817's form, "Active holder's 2nd Cash +3", without the drawn dot. Economic Centers, which were not drawn, have their trays beside their boards.
