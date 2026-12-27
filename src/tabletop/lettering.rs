@@ -210,6 +210,11 @@ pub(super) fn width(words: &str, size: f32, naming: Naming, seen: &[bool; 4]) ->
     measured(Face::Regular, words, size, naming, seen)
 }
 
+/// How wide `words` draw on one line in `face` at `size`, with every faction by its name.
+pub(super) fn line_width(face: Face, size: f32, words: &str) -> f32 {
+    measured(face, words, size, Naming::Names, &[false; 4])
+}
+
 /// Breaks `words` at spaces alone (without gluing multi-word card titles or
 /// running-prose units) into lines no wider than `width` in `face` at `size`.
 pub(super) fn broken_plain(face: Face, size: f32, width: f32, words: &str) -> Vec<String> {

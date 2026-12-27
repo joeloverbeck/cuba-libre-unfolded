@@ -326,7 +326,7 @@ const FIELD_OF_VIEW: f32 = std::f32::consts::FRAC_PI_4;
 
 /// Where a world point falls in a window seen from a framing's Home pose, in logical
 /// pixels. `None` behind the camera.
-fn project(point: Vec3, framing: Framing, window: Vec2) -> Option<Vec2> {
+pub(super) fn project(point: Vec3, framing: Framing, window: Vec2) -> Option<Vec2> {
     let camera = Pose::at(framing).transform();
     let local = camera.rotation.inverse() * (point - camera.translation);
     let depth = -local.z;

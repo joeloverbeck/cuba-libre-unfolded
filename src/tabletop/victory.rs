@@ -257,7 +257,8 @@ pub(super) fn draw(
         | Target::Choice(_)
         | Target::Sequence(_)
         | Target::Card(_)
-        | Target::Pile(_) => None,
+        | Target::Pile(_)
+        | Target::ProfitTag(_) => None,
     });
     let shown = standing.map(|faction| {
         let mut shown = content(&play.game().observe(), *faction);

@@ -332,6 +332,9 @@ pub struct CloseItem {
 }
 
 impl CloseItem {
+    /// The Resources that each item adds, before the cap (R 4.5.1).
+    pub const GAIN: u8 = CLOSE_GAIN;
+
     /// The action that toggles it: `profit:close:la-habana:casino:1`, or
     /// `profit:close:havana:cash:underground:<holder>:<n>`.
     pub fn action(&self) -> String {
@@ -410,7 +413,7 @@ impl CloseItem {
         }
     }
 
-    /// What its +3 tag on the map names after `space`, its own: "Casino +3", "Cash +3", "2nd
+    /// What its +3 tag on the map says it takes in `space`, its own: "Casino +3", "Cash +3", "2nd
     /// Casino +3", "2nd Cash +3", or, where [`Self::whose`] names the holder, "Underground
     /// holder's Cash +3".
     pub fn tag_words(&self, space: &Space) -> String {

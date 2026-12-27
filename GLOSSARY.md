@@ -169,7 +169,7 @@ Removing one Cash marker, during or right after an Operation that a 1st or 2nd E
 _Avoid_: Cash transfer, Profit, free Operation (for the act of removing the Cash)
 
 **Cash holder**:
-The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order: "holder 1", "holder 2" in seat ids, while player-facing text names the first plainly and a later one by its ordinal ("the 2nd Guerrilla holding Cash", "the 2nd Underground holder's Cash"). In the rows and map tags of Profit's Close side, each face's first is named by its face where Syndicate's Underground and Active Guerrillas in the space both hold Cash ("the Underground holder's Cash", "the Active holder's Cash"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2). Reprisal's relocation instead names a holder by the Cash it holds (`cash:<n>`), since holders of equal Cash moved away leave the same position.
+The cube or Guerrilla holding a Cash marker. Holders of one faction, kind and face in a space are told apart by their order: "holder 1", "holder 2" in seat ids, while player-facing text names the first plainly and a later one by its ordinal ("the 2nd Guerrilla holding Cash", "the 2nd Underground holder's Cash"). In the rows of Profit's Close side and the words of its +3 tags, each face's first is named by its face where Syndicate's Underground and Active Guerrillas in the space both hold Cash ("the Underground holder's Cash", "the Active holder's Cash"). Returning a holder moves its Cash to another Guerrilla or cube in the space, or to Available (R 4.5.2). Reprisal's relocation instead names a holder by the Cash it holds (`cash:<n>`), since holders of equal Cash moved away leave the same position.
 _Avoid_: carrier, Cash piece
 
 **Profit mode**:
@@ -185,7 +185,7 @@ The state of Syndicate's Construct or Rally while Syndicate chooses Bribe on the
 _Avoid_: Bribe screen, Bribe dialog
 
 **+3 tag**:
-The map tag the Close side of Profit mode draws on each open Casino and each Syndicate Cash, naming its space ("Havana · Casino +3"); selecting it toggles that item in the selection.
+The button that the Close side of Profit mode draws on the map for each open Casino and each Syndicate Cash; selecting it toggles that item in the selection. A space's +3 tags stand together in its **tray**, which names the space. A tag shows its piece, and its words ("Casino +3", "Active holder's Cash +3") under the pointer or the keyboard focus.
 _Avoid_: Profit button, Close marker
 
 **Aid**:
