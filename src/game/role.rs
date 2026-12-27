@@ -2,14 +2,8 @@
 //! and its Special Activities. They come from its role, which the card's Sequence of Play gives
 //! it (R 2.3.2–2.3.3), and from what was done before it (R 2.3.4), never from the card's number.
 //!
-//! Cards 18 to 22 still run their own menus until their tickets (#792, #793) bring them here.
+//! Cards 20 and 21 still run their own menus until #793 brings them here.
 use super::*;
-
-/// Whether *Alberto Bayo* is on the table with card 18 next, as only the prepared test position
-/// has it.
-pub(super) fn is_prepared_position(current: u8, preview: Option<u8>) -> bool {
-    current == 17 && preview == Some(18)
-}
 
 /// What Finish does once the Operation in progress is recorded.
 pub(super) struct Finishing {
@@ -20,17 +14,16 @@ pub(super) struct Finishing {
 }
 
 impl Game {
-    /// Whether the current card takes its play from here: any but cards 18 to 22.
+    /// Whether the current card takes its play from here: any but cards 20 and 21.
     pub(crate) fn is_turned_card(&self) -> bool {
         !is_scripted(self.current_card)
     }
 
-    /// Whether this is the prepared test position: *Alberto Bayo* with the cards after it in
-    /// their fixed order, which no shuffled deck deals. Only there do the fixed Attack, Ambush
-    /// and Terror with Kidnap stay open, for their rule tests, until stage 2 of #785 brings the
-    /// real ones.
+    /// Whether this is the prepared test position's own card 17. Only there do the fixed Attack,
+    /// Ambush and Terror with Kidnap stay open, for their rule tests, until stage 2 of #785
+    /// brings the real ones.
     pub(super) fn prepared_position(&self) -> bool {
-        is_prepared_position(self.current_card, self.preview_card())
+        self.prepared && self.current_card == 17
     }
 
     /// The deciding faction's whole menu.
@@ -80,11 +73,13 @@ impl Game {
         choices
     }
 
-    /// The current card's Event, one row for each of its texts: *Alberto Bayo*'s are played, and
-    /// every other card's are refused as not built.
+    /// The current card's Event, one row for each of its texts: those of *Alberto Bayo* and *Sierra
+    /// Maestra Manifesto* are played, and every other card's are refused as not built.
     fn event_choices_as(&self, faction: Faction, role: &str) -> Vec<Choice> {
-        if self.current_card != 17 {
-            return self.unbuilt_event_choices();
+        match self.current_card {
+            17 => {}
+            19 => return vec![self.manifesto_choice(faction, role)],
+            _ => return self.unbuilt_event_choices(),
         }
         let name = faction.name();
         vec![

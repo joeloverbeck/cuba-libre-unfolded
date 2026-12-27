@@ -316,10 +316,10 @@ impl Game {
     }
 
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
-    /// choices whose commit ends an action. The Pass, Assault, paid Rally, Cash transfer,
-    /// Construct and Manifesto families each state their own (`pass_rule_notes`,
+    /// choices whose commit ends an action. The Pass, Assault, paid Rally, Cash transfer
+    /// and Manifesto families each state their own (`pass_rule_notes`,
     /// `assault_rule_notes`, `paid_rally_rule_notes`, `cash_transfer_rule_notes`,
-    /// `construct_rule_notes`, `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
+    /// `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
     /// Underground Guerrilla, is stated here. Profit's commit states its own. The
     /// explanation the held seats read states the same facts.
     pub(super) fn commit_notes(&self, choice: &mut Choice) {
@@ -339,9 +339,7 @@ impl Game {
             notes = self.assault_rule_notes(preview);
         } else if let Some(rally) = self.paid_rally_rule_notes(action) {
             notes = rally;
-        } else if let Some(construct) = self.construct_rule_notes(action) {
-            notes = construct;
-        } else if let Some(manifesto) = Self::manifesto_rule_notes(action, choice.owner, preview) {
+        } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;
         } else if action == "resolve-shaded" && preview.flips.is_empty() {
             notes.push("No Underground 26July Guerrillas remain.".into());

@@ -6,9 +6,6 @@ const PLACE: &str = "manifesto:place:";
 /// Card 19's printed order (third-printing Playbook, p. 33).
 pub(super) const CARD_19_ORDER: [Faction; 4] = printed_order(19);
 
-/// 26July is 1st Eligible in the supported continuation to card 19.
-pub(super) const EXECUTOR: Faction = CARD_19_ORDER[0];
-
 /// The committed prefix of card 19's printed order. The first faction without
 /// an outcome still owes its decision, even while a side decision is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,14 +99,9 @@ impl Manifesto {
         self.outcomes.push(outcome);
     }
 
-    fn handoff(&self) -> String {
-        match CARD_19_ORDER.get(self.outcomes.len() + 1) {
-            Some(faction) => format!("{} decides next.", faction.name()),
-            None => {
-                "The Event ends. 26July stays Eligible. Directorio has the 2nd Eligible choices."
-                    .into()
-            }
-        }
+    /// Whether the pending decision is the Event's last.
+    fn is_last(&self) -> bool {
+        self.outcomes.len() + 1 == CARD_19_ORDER.len()
     }
 }
 
@@ -244,9 +236,10 @@ pub(crate) fn presence(space: &Space, faction: Faction) -> Option<String> {
 
 impl Game {
     /// The rule notes under the Manifesto decline that ends the Event: it lists its box
-    /// and 26July's Eligibility, and what its explanation says besides them stays a
+    /// and its executor's Eligibility, and what its explanation says besides them stays a
     /// note. `None` for another step.
     pub(super) fn manifesto_rule_notes(
+        &self,
         action: &str,
         owner: Faction,
         preview: &Preview,
@@ -254,9 +247,74 @@ impl Game {
         (action == MANIFESTO_DECLINE && preview.records.is_some()).then(|| {
             vec![
                 format!("{} places no pieces and spends no Resources.", owner.name()),
-                "The Event ends. Directorio has the 2nd Eligible choices.".into(),
+                self.manifesto_end(),
             ]
         })
+    }
+
+    /// What the Event's end leaves: the next faction's decision, or the card's end where no
+    /// other faction is Eligible to act (R 2.3.4, 2.3.7).
+    fn manifesto_end(&self) -> String {
+        let executor = self.event_executor.expect("the Manifesto has an executor");
+        let mut after = self.sequence.clone();
+        after.record(executor, CardActionKind::Event(None));
+        match after.deciding(CARD_19_ORDER) {
+            Some(next) => format!(
+                "The Event ends. {} has the {} choices.",
+                next.name(),
+                after.offered().role()
+            ),
+            None => format!("The Event ends. {} (R 2.3.7).", self.card_end()),
+        }
+    }
+
+    /// What follows the pending decision: the next faction's, or the end of the Event.
+    fn manifesto_handoff(&self, manifesto: &Manifesto) -> String {
+        if manifesto.is_last() {
+            let executor = self.event_executor.expect("the Manifesto has an executor");
+            return format!(
+                "{} stays Eligible. {}",
+                executor.name(),
+                self.manifesto_end()
+            );
+        }
+        let next = CARD_19_ORDER[manifesto.outcomes.len() + 1];
+        format!("{} decides next.", next.name())
+    }
+
+    /// The card's one text, for any faction that may execute the Event (R 2.3.4, 5.1).
+    pub(super) fn manifesto_choice(&self, faction: Faction, role: &str) -> Choice {
+        let name = faction.name();
+        self.offer(
+            turning::EVENT,
+            "Event",
+            true,
+            "R 2.3.4, 5.1",
+            Said::words(format!("{name} may execute the Event as {role}."))
+                .cites()
+                .then(format!(
+                    "{MANIFESTO} {name} stays Eligible for the next card, and transfers and removes its own while others place (R 1.4.1, 1.5.1)."
+                )),
+        )
+    }
+
+    /// The open Event's decisions, and its executor's own removal and transfer beside them
+    /// whoever places (R 1.4.1, 1.5.1).
+    pub(super) fn manifesto_menu(&self, manifesto: &Manifesto) -> Vec<Choice> {
+        if self.removal.is_some() {
+            return self.removal_menu();
+        }
+        if let Some(choices) = self.transfer_choices() {
+            return choices;
+        }
+        let executor = self.executing().expect("the Manifesto has an executor");
+        let mut choices = self.manifesto_decisions(manifesto);
+        choices.extend(self.event_side_choices(executor).map(|mut choice| {
+            choice.owner = executor;
+            Self::label_with_owner(&mut choice);
+            choice
+        }));
+        choices
     }
 
     pub(super) fn manifesto_base_limit(
@@ -322,45 +380,9 @@ impl Game {
         plans
     }
 
-    /// Directorio's 2nd Eligible options on card 19 after *Sierra Maestra Manifesto*
-    /// finishes its placements (R 2.3.4, 3.3.1): paid Rally without a Special Activity
-    /// plays; Pass and Operation with optional Special Activity stay outside this
-    /// continuation.
-    pub(super) fn manifesto_directorio_choices(&self) -> Vec<Choice> {
-        vec![
-            self.offer(
-                "directorio:pass",
-                "Pass",
-                false,
-                Self::pass_rule(false),
-                Said::stop("Directorio would stay Eligible and gain 1 Resource.")
-                    .line("Executing Pass is outside this continuation."),
-            )
-            .refused_as(Refusal::NotBuilt),
-            self.offer(
-                paid_rally::START,
-                "Rally · Operation",
-                true,
-                "R 3.3.1",
-                Said::stop("Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment before paying 1 Resource."),
-            ),
-            self.offer(
-                "directorio:operation",
-                "Operation with optional Special Activity",
-                false,
-                "R 2.3.4",
-                Said::stop("An Operation may include a Special Activity.")
-                    .line("These alternatives are outside this continuation."),
-            )
-            .refused_as(Refusal::NotBuilt),
-        ]
-    }
-
     pub(super) fn manifesto_decisions(&self, manifesto: &Manifesto) -> Vec<Choice> {
-        let Some(faction) = manifesto.pending() else {
-            return self.manifesto_directorio_choices();
-        };
-        let after = manifesto.handoff();
+        let faction = manifesto.pending().expect("the open Event has a decision");
+        let after = self.manifesto_handoff(manifesto);
         let placements = self.manifesto_placements(faction);
         let no_placement = if placements.is_empty() {
             "No placement is possible from Available Forces in a qualifying space. "
@@ -491,7 +513,7 @@ mod tests {
             "government:pass",
             "syndicate:pass",
             "advance-card",
-            MANIFESTO_EVENT,
+            turning::EVENT,
             MANIFESTO_DECLINE,
             MANIFESTO_DECLINE,
         ] {

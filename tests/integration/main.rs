@@ -95,6 +95,7 @@ mod kidnap;
 mod kidnap_die;
 mod m26_march;
 mod main_view;
+mod manifesto;
 mod map_targets;
 mod marker_supply;
 mod moved_pieces;

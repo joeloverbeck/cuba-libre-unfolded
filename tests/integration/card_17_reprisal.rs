@@ -407,7 +407,7 @@ fn assault_after_the_shaded_event_reads_the_board_reprisal_left() {
 /// a remedy only while Back still leads to an Operation that takes it. On card 18 the
 /// menu row stays inspection-only, and Assault does not list Reprisal.
 #[test]
-fn train_limited_operations_and_later_cards_refuse_reprisal() {
+fn train_and_limited_operations_refuse_reprisal() {
     for op in [
         "government:garrison",
         "government:sweep",
@@ -459,33 +459,6 @@ fn train_limited_operations_and_later_cards_refuse_reprisal() {
     act(&mut session, "back-to-choice");
     act(&mut session, "government:garrison");
     assert!(offered(&session.observe(), "reprisal").supported);
-
-    let (_dir, _path, mut card18) = open();
-    for step in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-    ] {
-        act(&mut card18, step);
-    }
-    let view18 = card18.observe();
-    assert_eq!(view18.current_card, 18);
-    let row18 = offered(&view18, "government:reprisal");
-    assert!(!row18.supported);
-    assert!(row18.remedies.is_empty());
-    act(&mut card18, "government:assault");
-    assert!(
-        !card18
-            .observe()
-            .choices
-            .iter()
-            .any(|c| c.action() == "reprisal")
-    );
 }
 
 /// Wherever the explored card-17 graph offers Government a playable Reprisal, no piece on
@@ -590,7 +563,7 @@ fn format_44_save_is_refused_and_wrong_seat_stale_or_illegal_reprisal_fails() {
         Ok(_) => panic!("Format 44 save must be refused"),
     };
     assert!(
-        err.contains("in format 44; this build reads format 56"),
+        err.contains("in format 44; this build reads format 57"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

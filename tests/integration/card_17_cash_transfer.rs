@@ -576,7 +576,7 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
             revision,
             &give(POLICE, TROOPS)
         ),
-        "This build plays Cash transfers until the card settles, and none on cards 18 to 22 (local policy; R 4.5.2)."
+        "This build plays Cash transfers until the card settles, and none on cards 20 and 21 (local policy; R 4.5.2)."
     );
 }
 
@@ -685,7 +685,6 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
         let card_18 = advance_to_pact(&mut session, &path, eligible);
         assert_eq!(cash(&card_18), havana(*owner, *kind), "{at}");
         assert_eq!(card_18.cash_ask, None, "{at}");
-        assert!(card_18.choices.is_empty(), "{at}");
         (at, settled.eligibility, settled.resources)
     });
     assert_eq!(settled_so.len(), 36);

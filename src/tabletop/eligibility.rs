@@ -28,8 +28,7 @@ use super::lettering::{self, Face};
 use super::palette::{FRAME_RULE, INK, PAPER, QUIET};
 use super::*;
 use crate::{
-    CardAction, CardActionKind, CardEndEligibility, EventText, Observation, Operation, SequenceBox,
-    resources,
+    CardAction, CardActionKind, CardEndEligibility, EventText, Observation, SequenceBox, resources,
 };
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
@@ -305,7 +304,7 @@ fn event_side(text: Option<EventText>) -> (&'static str, &'static str) {
     }
 }
 
-/// What an action on any card but 18 to 22 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
+/// What an action on any card but 20 and 21 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
 fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
     let action = actions[index];
     let earlier_non_pass = actions[..index].iter().find(|a| !a.kind.is_pass());
@@ -428,11 +427,10 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
     }
 }
 
-/// What an action on cards 18–22 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
+/// What an action on card 20 or 21 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
 fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
     let action = actions[index];
     let second = actions[..index].iter().any(|a| !a.kind.is_pass());
-    let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
     let card = view.current_card;
     let name = action.faction.name();
     match (card, action.kind) {
@@ -440,24 +438,14 @@ fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -
             let gain = pass_gain_text(from, to);
             let role = if second { "2nd" } else { "1st" };
             let then = match (card, action.faction) {
-                (18, Faction::Syndicate) => {
-                    "Card 18 settled and Eligibility adjusted for card 19 (R 2.3.7).".to_owned()
-                }
                 (20, Faction::Syndicate) => "Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity).".to_owned(),
                 (21, Faction::Directorio) => {
                     "Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7).".to_owned()
-                }
-                (22, Faction::Syndicate) if view.eligibility.next_card.is_some() => {
-                    "Card 22 settled and Eligibility adjusted for card 23 (R 2.3.7).".to_owned()
-                }
-                (22, Faction::Syndicate) => {
-                    "Directorio became 2nd Eligible with Pass or a Limited Operation.".to_owned()
                 }
                 _ => "Syndicate became 1st Eligible with Pass, an Operation (with or without a Special Activity), or the Event.".to_owned(),
             };
             format!("{name} Passed as {role} Eligible ({gain}) and stayed Eligible. {then}")
         }
-        (19, CardActionKind::Event(_)) => "Executing Sierra Maestra Manifesto allowed Directorio as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.".into(),
         (_, CardActionKind::Event(text)) => {
             let (_, word) = event_side(text);
             // The 2nd Eligible faction when the Event executed: whoever acted next, or
@@ -469,24 +457,6 @@ fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -
                 .map_or("the 2nd Eligible faction", Faction::name);
             format!(
                 "Executing the {word} Event allowed {next} as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
-            )
-        }
-        (18, CardActionKind::OperationOnly(Operation::Assault)) => {
-            // The 2nd Eligible faction after the Assault: whoever acted next, or the
-            // faction still holding that role (#443 review E7).
-            let next = actions
-                .get(index + 1)
-                .map(|a| a.faction)
-                .or(view.eligibility.second)
-                .map_or("the 2nd Eligible faction", Faction::name);
-            format!(
-                "Executing Assault without a Special Activity limited {next} as 2nd Eligible to Pass or a Limited Operation (Event excluded)."
-            )
-        }
-        (22, CardActionKind::OperationOnly(Operation::Rally)) => {
-            let carry = carry_forward(later_pass);
-            format!(
-                "Executing Rally without a Special Activity limited the 2nd Eligible faction to Pass or a Limited Operation (Event excluded).{carry}"
             )
         }
         (_, kind) => {

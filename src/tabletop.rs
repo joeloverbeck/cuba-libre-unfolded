@@ -1709,12 +1709,6 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 syndicate_resumes(after)
             );
         }
-        if after.current_card == 18 {
-            return format!(
-                "Returned {n} {} to Available Forces. Choose Done to review Assault. Saved.",
-                if n == 1 { "piece" } else { "pieces" }
-            );
-        }
         if after.action != crate::ActionChoice::Terror {
             return format!(
                 "Returned {n} {} to Available Forces. Choose Done to return to {}. Saved.",
@@ -1890,7 +1884,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             }
         }
         "event:unshaded" => format!("{} chooses who will Rally. Saved.", owner.name()),
-        crate::game::MANIFESTO_EVENT => format!(
+        crate::game::EVENT => format!(
             "{} executes Sierra Maestra Manifesto. {} decides whether to place. Saved.",
             owner.name(),
             after.owner.name()
@@ -1909,12 +1903,6 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             };
             format!("{} declined placement. {next} Saved.", owner.name())
         }
-        // A Pact of Caracas opening this build does not play stops there (#545).
-        "advance-card" if after.current_card == 18 && !after.pact_plays_on => format!(
-            "{} is current. {} is 1st Eligible; this build stops at that decision. Saved.",
-            after.cards.current.title,
-            after.eligibility.first.name(),
-        ),
         "advance-card" => format!(
             "{} is current. {} is 1st Eligible. Saved.",
             after.cards.current.title,
@@ -1922,12 +1910,6 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
         "end-assault" => format!("{}. Saved.", after.operation),
-        "end-construct" if after.construct_launder_pending => {
-            "Construct payments closed. Inspect Launder (R 2.3.6) or finish without laundering. Saved.".into()
-        }
-        crate::game::CONSTRUCT_DECLINE_LAUNDER => {
-            "Finished Construct without laundering. Cash stays with its holders; Eligibility adjusted. Saved.".into()
-        }
         _ if crate::Game::assault_payment_space(action).is_some() => {
             let result = after.assault_paid.last().expect("Assault payment has a record");
             format!("Assault resolved in {}. Saved.", result.space_name())
@@ -2420,7 +2402,7 @@ mod tests {
         }
         assert_eq!(
             noticed(&mut funded, "remove:santiago:troops:1", |_, _| {}),
-            "Returned 1 piece to Available Forces. Choose Done to review Assault. Saved."
+            "Returned 1 piece to Available Forces. Choose Done to return to Assault. Saved."
         );
 
         // Card 17 free Rally: removing last qualifying Base makes `done-removal` close the Rally.

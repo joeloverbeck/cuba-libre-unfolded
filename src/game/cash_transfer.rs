@@ -1,4 +1,4 @@
-//! Cash transfers on every card but 18 to 22 (#560). A Cash owner moves its Cash to another
+//! Cash transfers on every card but 20 and 21 (#560). A Cash owner moves its Cash to another
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
 //! decision until the card settles, and each other owner is asked once when a faction
@@ -18,7 +18,7 @@ const NOT_THERE: &str =
     "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).";
 const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
 const REPEATS: &str = "Another transfer offered here leaves the same position: pieces of one kind and face are alike (R 4.5.2).";
-const CLOSED: &str = "This build plays Cash transfers until the card settles, and none on cards 18 to 22 (local policy; R 4.5.2).";
+const CLOSED: &str = "This build plays Cash transfers until the card settles, and none on cards 20 and 21 (local policy; R 4.5.2).";
 const ASSASSINATE_ASKS: &str =
     "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
 /// Keeps the Cash when a Finish asks its owner.
@@ -466,7 +466,7 @@ impl Game {
     }
 
     /// Ends the finished paid Rally or Construct: asks the next other faction that could
-    /// transfer Cash and has not been asked, or records the Operation. Cards 18 to 22 ask nobody, and
+    /// transfer Cash and has not been asked, or records the Operation. Cards 20 and 21 ask nobody, and
     /// the other Operations' Finish asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();

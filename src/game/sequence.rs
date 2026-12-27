@@ -316,8 +316,8 @@ impl Sequence {
         self.opening
     }
 
-    /// Opens a card that play has not reached, such as the Raúl position `Played`
-    /// reads its menus from and rule fixtures.
+    /// Opens a card that play has not reached, for a rule fixture.
+    #[cfg(test)]
     pub(super) fn set_opening(&mut self, opening: [bool; 4]) {
         self.opening = opening;
     }

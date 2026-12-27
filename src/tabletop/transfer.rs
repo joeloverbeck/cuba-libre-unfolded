@@ -240,15 +240,12 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
         }) => {
             let terms = view.transfer_terms.first().cloned();
             let offered = offered(format!("authorize:{amount}"));
-            let refusal = terms
-                .as_ref()
-                .and_then(|t| t.refusal(amount, view.current_card))
-                .or_else(|| {
-                    offered
-                        .as_ref()
-                        .filter(|choice| !choice.supported)
-                        .map(|choice| choice.explanation.clone())
-                });
+            let refusal = terms.as_ref().and_then(|t| t.refusal(amount)).or_else(|| {
+                offered
+                    .as_ref()
+                    .filter(|choice| !choice.supported)
+                    .map(|choice| choice.explanation.clone())
+            });
             let commit = offered.filter(|choice| choice.supported);
             Shown {
                 giver: Some(*giver),
@@ -272,9 +269,7 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
                 .iter()
                 .find(|t| Some(t.giver) == giver && Some(t.recipient) == recipient)
                 .cloned();
-            let refusal = terms
-                .as_ref()
-                .and_then(|t| t.refusal(amount, view.current_card));
+            let refusal = terms.as_ref().and_then(|t| t.refusal(amount));
             let (label, action) = match (state.counterpart, state.direction) {
                 (None, _) => ("Choose a counterpart".to_owned(), None),
                 (Some(_), None) => ("Choose Give to or Ask from".to_owned(), None),
@@ -1157,7 +1152,6 @@ pub(super) fn activity(view: &Observation) -> &'static str {
             "the free Rally"
         }
         (_, Some(_)) => "Alberto Bayo",
-        (18, None) => "Assault",
         (_, None) => "Terror",
     }
 }
@@ -2476,7 +2470,7 @@ mod tests {
         ];
         let tie = crate::game::the_twelve::HAVANA_TIE_ACTIONS;
         let paid_rally = tie.iter().position(|a| *a == "directorio:rally").unwrap();
-        let manifesto = tie.iter().position(|a| *a == "m26:event").unwrap();
+        let manifesto = tie.iter().position(|a| *a == "event").unwrap();
         let routes: [(&[&[&str]], &str); 10] = [
             (&[&["terror"]], "26July executes Terror"),
             // #530 review fixes: Government's Limited Assault on card 17, and its
@@ -2620,11 +2614,11 @@ mod tests {
         };
         // Prepared position: 26July holds 0, Syndicate 15 (#8's scenario).
         let give = terms(Faction::M26, Faction::Syndicate);
-        assert!(give.refusal(2, view.current_card).is_some());
+        assert!(give.refusal(2).is_some());
         assert_eq!(balances(&give, 2), (-2, 17));
         let ask = terms(Faction::Syndicate, Faction::M26);
         assert_eq!(balances(&ask, 5), (10, 5));
-        assert!(ask.refusal(20, view.current_card).is_some());
+        assert!(ask.refusal(20).is_some());
         assert_eq!(balances(&ask, 20), (-5, 20));
     }
 
@@ -2746,9 +2740,9 @@ mod tests {
     #[test]
     fn the_limits_strip_filters_only_nonbinding_reserve_rows() {
         // Feed the strip terms directly to exercise its later-card visibility rule,
-        // even for commitments that are only offered on card 17 today.
+        // even for commitments that cards 20 and 21 do not offer today.
         let mut view = opened().observe();
-        view.current_card = 18;
+        view.current_card = 20;
         view.executing = Some(Faction::Government);
         view.active_operation = Some(crate::ActiveOperation::GovernmentAssault);
         let cap = TransferTerms {

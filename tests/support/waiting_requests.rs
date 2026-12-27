@@ -364,7 +364,7 @@ pub fn during_an_event() -> [Asking; 9] {
         later(
             "the Manifesto",
             M26,
-            routes::HAVANA_TIE.through("m26:event"),
+            routes::HAVANA_TIE.through("event"),
             &[],
         ),
         later(

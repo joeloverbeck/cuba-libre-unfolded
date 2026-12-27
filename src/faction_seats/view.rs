@@ -143,9 +143,6 @@ pub struct State {
     /// The Cash owner a Finish asks now (R 4.5.2; local policy).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash_ask: Option<Faction>,
-    /// Whether R 2.3.6 Launder is pending after a paid Limited Construct on Raúl.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub construct_launder_pending: bool,
     /// Indexed by a faction's number.
     pub resources: [u8; 4],
     pub standings: Vec<Standing>,
@@ -220,10 +217,9 @@ impl Stands {
     }
 
     /// Proclamations are open while a faction can play on the card. They also
-    /// remain open at the inspection-only decisions on open cards 20 and 22.
+    /// remain open at the inspection-only decision on an open card 20.
     pub(crate) fn permits_proclamation(self, card: u8, card_complete: bool) -> bool {
-        !card_complete
-            && (self == Self::Open || (matches!(card, 20 | 22) && self == Self::BuildEnds))
+        !card_complete && (self == Self::Open || (card == 20 && self == Self::BuildEnds))
     }
 
     /// Where a game that offers `choices` stands, and that has `ended` or not.
@@ -312,7 +308,6 @@ impl Decision {
             .paid_rally
             .as_ref()
             .is_some_and(|rally| rally.launder_pending);
-        let construct_launder_pending = seen.construct_launder_pending;
         let in_side_decision = seen.removal.is_some() || seen.transfer.is_some();
         let fangio_handoff = seen.current_card == 21
             && seen.paid_rally.is_none()
@@ -324,10 +319,6 @@ impl Decision {
                     .fangio_shaded
                     .as_ref()
                     .is_some_and(|event| event.committed));
-        let raul_second_handoff = seen.current_card == 22
-            && seen.executing.is_none()
-            && !construct_launder_pending
-            && seen.eligibility.m26_box == Some(crate::SequenceBox::OperationOnly);
         let mut note = match stands {
             Stands::Ended => format!(
                 "The game has ended: card {} was the last, and no card is left to play. This build names no winner. Nothing more will come.",
@@ -340,37 +331,6 @@ impl Decision {
             Stands::BuildEnds if seen.the_twelve.is_some() => format!(
                 "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
             ),
-            Stands::BuildEnds if seen.current_card == 18 && seen.owner == faction => {
-                "You are 1st Eligible on Pact of Caracas. This build stops here, at your decision, and plays none of its options."
-                    .to_owned()
-            }
-            Stands::BuildEnds if seen.current_card == 18 => format!(
-                "{decider} is 1st Eligible on Pact of Caracas. This build stops here, at that faction's decision. No faction can act."
-            ),
-            Stands::BuildEnds if seen.card_22_complete() => {
-                "Raúl is settled. Eligibility is adjusted for Radio Rebelde, which remains in preview (R 2.3.7). This build stops here."
-                    .to_owned()
-            }
-            Stands::BuildEnds
-                if seen.current_card == 22
-                    && seen.eligibility.syndicate_box == Some(crate::SequenceBox::Pass)
-                    && seen.owner == faction =>
-            {
-                "You are 2nd Eligible on Raúl after 26July's Rally and Syndicate's Pass. Inspect Pass or Limited Operation (R 2.3.3–5). This build stops at your decision."
-                    .to_owned()
-            }
-            Stands::BuildEnds
-                if seen.current_card == 22
-                    && seen.eligibility.syndicate_box == Some(crate::SequenceBox::Pass) =>
-            {
-                format!(
-                    "{decider} is 2nd Eligible on Raúl after 26July's Rally and Syndicate's Pass. Raúl remains open. This build stops at that faction's decision."
-                )
-            }
-            Stands::BuildEnds if seen.current_card == 22 => {
-                "Syndicate is 1st Eligible after 26July's Pass. Raúl remains open. Syndicate can inspect Pass, either Event text, or an Operation with or without a Special Activity (R 2.3.3–4)."
-                    .to_owned()
-            }
             Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
                 "You are 1st Eligible. Inspect the action options. This build stops at your decision."
                     .to_owned()
@@ -413,24 +373,12 @@ impl Decision {
                 crate::game::cash_transfer::asks(asked),
                 crate::game::cash_transfer::before_the_action_ends(seen.executing)
             ),
-            Stands::Open if yours && construct_launder_pending => {
-                "Construct's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
-                    .to_owned()
-            }
-            Stands::Open if yours && rally_launder_pending && seen.current_card == 22 => {
-                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to give Syndicate the 2nd Eligible decision on Raúl."
-                    .to_owned()
-            }
             Stands::Open if yours && rally_launder_pending => {
-                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to end the card and adjust Eligibility."
+                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to finish the Rally."
                     .to_owned()
             }
             Stands::Open if yours && fangio_handoff => {
                 "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
-                    .to_owned()
-            }
-            Stands::Open if yours && raul_second_handoff => {
-                "You are 2nd Eligible on Raúl after 26July's Rally (R 2.3.4–5): make one of your supported choices."
                     .to_owned()
             }
             Stands::Open
@@ -451,20 +399,12 @@ impl Decision {
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
             ),
-            Stands::Open if construct_launder_pending => format!(
-                "{decider} closed Construct's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
-            ),
             Stands::Open if rally_launder_pending => format!(
                 "{decider} closed Rally's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
             ),
             Stands::Open if fangio_handoff => format!(
                 "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
             ),
-            Stands::Open if raul_second_handoff => {
-                format!(
-                    "{decider} is 2nd Eligible on Raúl after 26July's Rally (R 2.3.4–5) and decides."
-                )
-            }
             Stands::Open
                 if seen.current_card == 21
                     && seen.fangio.is_none()
@@ -521,8 +461,7 @@ impl Decision {
             note.push_str(" Government’s Fangio Event remains open during this decision.");
         }
         Self {
-            faction: (!seen.ended && !seen.card_21_complete() && !seen.card_22_complete())
-                .then_some(seen.owner),
+            faction: (!seen.ended && !seen.card_21_complete()).then_some(seen.owner),
             stands,
             yours,
             note,
@@ -560,7 +499,6 @@ impl State {
             transfer: seen.transfer.clone(),
             transfer_terms: seen.transfer_terms.clone(),
             cash_ask: seen.cash_ask,
-            construct_launder_pending: seen.construct_launder_pending,
             resources: seen.resources,
             standings: seen.standings.clone(),
             spaces: seen.spaces.iter().map(Space::of).collect(),

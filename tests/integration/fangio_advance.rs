@@ -15,12 +15,12 @@
 //!   Insurgent Capability (R 5.3) and shaded Government Momentum (R 5.4).
 //! - Syndicate's Pass on card 20 (R 2.3.3) does not end the card: Government remains
 //!   2nd Eligible on *The Twelve* and no `advance-card` is offered.
-use super::persistence::{SPLIT, assert_first_eligible_government_inspections, havana_tie};
+use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
 use cuba_libre_unfolded::{
-    EventKind, EventStatement, EventStatus, EventText, Faction, LastingEffect, Observation, Role,
-    SequenceBox, SpecialActivity,
+    EventKind, EventStatement, EventStatus, Faction, LastingEffect, Observation, Role, SequenceBox,
+    SpecialActivity,
     save::{Session, Submit},
 };
 use serde_json::json;
@@ -146,7 +146,7 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert_eq!(preview.rules, ["R 2.3.8", "R 5.2", "R 5.3", "R 5.4"]);
     assert_eq!(
         preview.words.status,
-        "Event not yet open: this card is played after card 21"
+        "Event not yet open: this card is played after card 21. This build does not play it yet"
     );
     assert!(
         preview.words.lasting.contains("Insurgent Capability")
@@ -157,15 +157,11 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     );
     assert_eq!(preview.words.rules, "R 2.3.8 · R 5.2 · R 5.3 · R 5.4");
 
-    // Raúl's Event statements cover both texts.
-    let raul_texts = EventStatement::of(22);
-    assert_eq!(raul_texts.len(), 2);
-    assert_eq!(raul_texts[0].text, Some(EventText::Unshaded));
-    assert!(raul_texts[0].statement.contains("Insurgent Capability"));
-    assert!(raul_texts[0].rules.contains("5.3"));
-    assert_eq!(raul_texts[1].text, Some(EventText::Shaded));
-    assert!(raul_texts[1].statement.contains("Government Momentum"));
-    assert!(raul_texts[1].rules.contains("5.4"));
+    // This build does not play Raúl's Event, so it states neither text.
+    let unstated = "This build does not play this Event yet, so its text is not stated here.";
+    let texts = EventStatement::of(22);
+    assert_eq!(texts.len(), 2);
+    assert!(texts.iter().all(|text| text.statement == unstated));
 
     // Government can inspect both Event texts and its other options on Fangio
     // (plus inspection-only `cash-transfer` whenever Cash was carried forward).
@@ -186,7 +182,6 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
         expected.push("cash-transfer");
     }
     assert_eq!(actions, expected);
-    assert_first_eligible_government_inspections(after);
     // The setup rolls a 1 for Kidnap and later passes as Government: 6 - 1 + 3.
     assert_eq!(after.resources[Government.index()], 8);
     for choice in &after.choices {

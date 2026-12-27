@@ -4,7 +4,7 @@
 use super::*;
 
 /// The single text of an Event that this build does not play yet.
-pub(super) const EVENT: &str = "event";
+pub(crate) const EVENT: &str = "event";
 
 /// What a card's end says where the draw deck is empty.
 pub(super) const LAST_CARD: &str = "No card is left to play, so the game ends.";
@@ -61,27 +61,46 @@ impl Game {
             )
         })?;
         let next = self.preview_card().ok_or(LAST_CARD)?;
+        if let Some(refusal) = self.next_card_refusal() {
+            return Err(refusal);
+        }
         self.held_ineligible =
             (self.current_card == 17 && self.card_17_shaded()).then_some(Faction::M26);
         self.sequence.advance(adjustment);
         // The card's Operations end with it: none may open, own or describe a decision on the
         // next (#545).
-        self.operations.turn_card(next);
-        match next {
-            // Card 17's action and Event stay recorded: card 18 reads whether this build
-            // plays on (`pact_plays_on`).
-            18 => {
-                self.transfer = None;
-                self.removal = None;
-            }
-            // Cards 19 to 21 are reached only from the card before, and keep what it left.
-            19..=21 => {}
-            _ => self.clear_card_state(),
-        }
+        self.operations.turn_card();
+        self.clear_card_state();
         self.draw_deck.remove(0);
         self.played.push(self.current_card);
         self.current_card = next;
         Ok(())
+    }
+
+    /// Why the next card cannot turn up: the prepared test position ends here, or the next is card
+    /// 20 or 21, which still runs its own play, and that play knows one opening Eligibility only.
+    /// No deck that this build shuffles meets either (`Start::standard`), and #793 replaces the
+    /// plays of cards 20 and 21.
+    pub(super) fn next_card_refusal(&self) -> Option<String> {
+        let next = self.preview_card()?;
+        // The prepared deck goes on to a Propaganda card, which this build cannot show yet, not
+        // even as the card to come.
+        if self.prepared && self.current_card == 23 {
+            return Some("The prepared test position ends with this card.".into());
+        }
+        let opens = self.card_adjustment()?.map(|result| result.eligible);
+        // Government, 26July, Directorio, Syndicate.
+        let expected = match next {
+            20 => [true, true, false, true],
+            21 => [true, false, true, false],
+            _ => return None,
+        };
+        (opens != expected).then(|| {
+            format!(
+                "This build plays {} only after the play its tests prepare, and another Eligibility stands now.",
+                titles::title(next)
+            )
+        })
     }
 
     /// Clears what the last card's actions left, so that nothing of it opens, owns or describes
@@ -98,11 +117,11 @@ impl Game {
             played: _,
             draw_deck: _,
             current_card: _,
+            prepared: _,
             sequence: _,
             operations: _,
             alliance: _,
             aid: _,
-            m26_action_ended,
             manifesto,
             transfer,
             cash_ask,
@@ -115,7 +134,6 @@ impl Game {
             fangio_shaded,
             fangio,
         } = self;
-        *m26_action_ended = false;
         *manifesto = None;
         *transfer = None;
         *cash_ask = None;
@@ -147,8 +165,10 @@ impl Game {
                 "{} {}",
                 executor.name(),
                 match self.event {
-                    Some(EventStep::ExecuteShaded) => "executes the shaded Event",
-                    _ => "chooses the Rally beneficiary",
+                    _ if self.manifesto.is_some() =>
+                        format!("executes {}", titles::title(self.current_card)),
+                    Some(EventStep::ExecuteShaded) => "executes the shaded Event".to_owned(),
+                    _ => "chooses the Rally beneficiary".to_owned(),
                 }
             );
         }

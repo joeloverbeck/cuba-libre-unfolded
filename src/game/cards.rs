@@ -7,7 +7,7 @@
 //! list (p. 36) and event texts (pp. 32–35). What an Event does is stated, in this
 //! repository's own words, only for the cards whose play is built. The titles of all 52
 //! cards are in `titles`.
-use super::{EventStep, Faction, Game, Offered, SequenceBox};
+use super::{EventStep, Faction, Game, Offered};
 
 pub(super) const MANIFESTO: &str = "Each faction in turn, in the card's faction order, may add 2 pieces other than Casinos to a space that already has a piece of its own. The executing faction stays Eligible.";
 
@@ -183,10 +183,6 @@ pub enum EventStatus {
         executed: Faction,
         second: Option<Faction>,
     },
-    /// The last Eligible faction is executing an Operation Only (R 2.3.4).
-    ChosenOperationOnly {
-        faction: Faction,
-    },
     SingleInProgress {
         faction: Faction,
         decider: Faction,
@@ -250,9 +246,6 @@ impl EventStatus {
                 "Event not open this card: no Eligible faction follows {}",
                 executed.name()
             ),
-            Self::ChosenOperationOnly { faction } => {
-                format!("Event closed: {} chose Operation Only", faction.name())
-            }
             Self::SingleInProgress { faction, decider } => format!(
                 "Event in progress: {} executes. {} decides whether to place.",
                 faction.name(),
@@ -302,15 +295,16 @@ pub struct EventStatement {
     pub played: String,
 }
 
-/// Whether `card` has a play of its own, written before any other card could be turned: each
-/// of cards 18 to 22 opens only after the one before it (#792 and #793 replace them).
+/// Whether `card` has a play of its own, written before any other card could be turned: *The
+/// Twelve* and *Fangio*, each written for the Eligibility that the card before it leaves
+/// (`scripted_opening`), until #793 replaces them.
 pub(super) const fn is_scripted(card: u8) -> bool {
-    matches!(card, 18..=22)
+    matches!(card, 20 | 21)
 }
 
 /// Whether this build states what the Event of `card` does.
 fn is_stated(card: u8) -> bool {
-    card == 17 || is_scripted(card)
+    matches!(card, 17 | 19) || is_scripted(card)
 }
 
 impl EventStatement {
@@ -330,11 +324,6 @@ impl EventStatement {
                     "Card 17; R 1.4.3, 2.3.7, 5.1, 5.2",
                 ),
             ],
-            18 => &[(
-                None,
-                "An Insurgent Capability, in effect once the Event is executed: Operations and Special Activities of 26July and Directorio may not remove each other's pieces or alter Opposition already placed. One player of both may transfer between them. If one of the two removes 2 of its own Bases at once, the Capability ends. The executing faction stays Eligible for the next card.",
-                "Card 18; R 2.3.7, 5.1, 5.3",
-            )],
             19 => &[(None, MANIFESTO, "Card 19; R 1.4.1, 5.1")],
             20 => &[
                 (
@@ -351,18 +340,6 @@ impl EventStatement {
             21 => &[
                 (Some(Unshaded), FANGIO_UNSHADED, "Card 21; R 1.6, 5.2"),
                 (Some(Shaded), FANGIO_SHADED, "Card 21; R 4.5.2, 5.2"),
-            ],
-            22 => &[
-                (
-                    Some(Unshaded),
-                    "An Insurgent Capability, in effect once the Event is executed: 26July may reroll each Attack or Kidnap.",
-                    "Card 22; R 3.3.3, 4.3.3, 5.2, 5.3",
-                ),
-                (
-                    Some(Shaded),
-                    "Government Momentum, in effect until the next Propaganda round's Reset: add to Aid twice any Resources taken by Kidnap.",
-                    "Card 22; R 1.8, 4.3.3, 5.2, 5.4, 6.5",
-                ),
             ],
             _ => match printed(card).kind {
                 EventKind::Single => &[(None, EVENT_NOT_PLAYED, "R 5.1")],
@@ -597,24 +574,6 @@ impl Game {
         }
         let eligibility = self.eligibility();
         let second = eligibility.second;
-        if self.current_card() == 22 {
-            return if self.card_22_complete() {
-                EventStatus::Unexecuted
-            } else if self.operations.rally().is_some()
-                || eligibility.m26_box == Some(SequenceBox::OperationOnly)
-            {
-                // 26July's Rally on Raúl is an Operation Only in this build.
-                EventStatus::Closed {
-                    executed: Faction::M26,
-                    second,
-                }
-            } else {
-                EventStatus::Open {
-                    faction: eligibility.first,
-                    role: Role::First,
-                }
-            };
-        }
         if self.current_card() == 21 {
             let faction = eligibility.first;
             if self.fangio_shaded_resolved() {
@@ -666,39 +625,11 @@ impl Game {
                 role: Role::First,
             };
         }
-        if self.current_card() == 19 {
-            let faction = eligibility.first;
-            return match &self.manifesto {
-                None => EventStatus::Open {
-                    faction,
-                    role: Role::First,
-                },
-                Some(manifesto) => match manifesto.pending() {
-                    Some(decider) => EventStatus::SingleInProgress { faction, decider },
-                    None => EventStatus::SingleResolved { faction },
-                },
-            };
-        }
-        if self.current_card() == 18 {
-            return if self.sequence.acted(Faction::Syndicate) {
-                EventStatus::Unexecuted
-            } else if self.assault_open()
-                || eligibility.government_box == Some(SequenceBox::OperationOnly)
-            {
-                // Government's Assault is an Operation Only in this build.
-                EventStatus::Closed {
-                    executed: Faction::Government,
-                    second: Some(Faction::Syndicate),
-                }
-            } else if self.construct_is_open() {
-                EventStatus::ChosenOperationOnly {
-                    faction: Faction::Syndicate,
-                }
-            } else {
-                EventStatus::Open {
-                    faction: eligibility.first,
-                    role: Role::First,
-                }
+        if let Some(manifesto) = &self.manifesto {
+            let faction = self.event_executor.expect("the Manifesto has an executor");
+            return match manifesto.pending() {
+                Some(decider) => EventStatus::SingleInProgress { faction, decider },
+                None => EventStatus::SingleResolved { faction },
             };
         }
         if let Some(event) = &self.event {

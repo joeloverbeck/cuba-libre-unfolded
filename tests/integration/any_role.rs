@@ -303,9 +303,13 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
     let [built, unbuilt] = operations(faction, limited);
     let mut expected = BTreeSet::from([pass(faction)]);
     expected.extend(&built);
-    let texts = ["event:unshaded", "event:shaded"];
-    if event && seen.current_card == 17 {
-        expected.extend(texts);
+    if event {
+        // The Events that this build plays: both texts of 17, and the one of 19.
+        expected.extend(match seen.current_card {
+            17 => &["event:unshaded", "event:shaded"][..],
+            19 => &["event"],
+            _ => &[],
+        });
     }
     assert_eq!(of(&|c| c.supported), expected, "{at}");
     // Ambush and Kidnap wait for the Operation they accompany.
@@ -321,7 +325,7 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         .collect();
     let unbuilt = unbuilt.iter().chain(activities).copied();
     assert_eq!(refused, unbuilt.collect(), "{at}");
-    // Card 17's Event apart, no card's is built: its rows stand there, refused.
+    // An Event that is not built keeps its rows, refused.
     let has_event = seen.choices.iter().any(|c| c.action().starts_with("event"));
     assert_eq!(has_event, event, "{at}");
     // A Limited Operation has no Special Activity (R 2.3.5).
@@ -395,8 +399,14 @@ fn every_card_offers_each_faction_what_its_role_and_the_action_before_it_leave()
                 leads.push((true, true, whole));
             }
             // After the Event, any Operation, and no Event.
-            if card == 17 {
-                leads.push((false, false, vec!["event:shaded", "resolve-shaded"]));
+            match card {
+                17 => leads.push((false, false, vec!["event:shaded", "resolve-shaded"])),
+                19 => leads.push((
+                    false,
+                    false,
+                    [&["event"][..], &["manifesto:decline"; 4]].concat(),
+                )),
+                _ => {}
             }
             for (limited, event, lead) in leads {
                 let mut second = first.clone();
@@ -570,7 +580,9 @@ fn an_owner_may_hand_over_its_cash_at_every_decision_on_any_card() {
                 let mut next = || parts.next().unwrap();
                 let (space, faction, piece) = (next(), next(), next());
                 let from = format!("{faction}:{piece}");
-                Some((c.owner.name(), space.to_owned(), from, to.to_owned()))
+                // A piece that holds Cash already is named with how much.
+                let to = to.split(':').take(2).collect::<Vec<_>>().join(":");
+                Some((c.owner.name(), space.to_owned(), from, to))
             })
             .collect();
         assert_eq!(

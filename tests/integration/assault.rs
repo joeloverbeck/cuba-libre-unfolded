@@ -161,7 +161,7 @@ fn funded_santiago_assault_returns_only_active_guerrillas_then_hands_off() {
                 .iter()
                 .map(|c| c.action())
                 .collect::<Vec<_>>(),
-            ["syndicate:pass", "syndicate:limited-operation"]
+            LIMITED
         );
         assert_eq!(handoff.resources, paid.resources);
         assert_eq!(handoff.spaces, paid.spaces);
@@ -559,6 +559,16 @@ const RALLY: [&str; 3] = [
     "rally:sierra-maestra:place:4",
 ];
 
+/// Syndicate's menu after another faction's Operation Only (R 2.3.4, 2.3.5): a Pass or a
+/// Limited Operation. March and Terror stand there, not built yet.
+const LIMITED: [&str; 5] = [
+    "syndicate:pass",
+    "syndicate:limited-rally",
+    "syndicate:march",
+    "syndicate:terror",
+    "syndicate:limited-operation",
+];
+
 #[test]
 fn syndicate_pass_finishes_card_18_after_havana_assault() {
     let route = &crate::routes::CARD_18_ASSAULT;
@@ -571,8 +581,6 @@ fn syndicate_pass_finishes_card_18_after_havana_assault() {
     let before = game.observe();
     assert_eq!(before.owner, Faction::Syndicate);
     assert_eq!(before.next.as_ref().unwrap().role, "2nd Eligible");
-    // Card 18's finished Assault keeps no card-17 ended-panel record (#656).
-    assert_eq!(before.finished_operation, None);
     assert_eq!(before.resources[Faction::Syndicate.index()], 15);
     assert!(before.eligibility.event_restriction.is_some());
     let mut reports = Reports::new(&before);
@@ -997,6 +1005,9 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
             "assault:ec-las-villas-camaguey:none",
             "assault:ec-oriente-sierra:none",
             "end-assault",
+            "transport",
+            "air-strike",
+            "reprisal",
             "transfer",
             "remove",
             // Before its first effect an Assault may go back (local policy, #563).
@@ -1630,12 +1641,9 @@ fn pact_operation_only_handoff_preview_suppression_and_pass_routes() {
         handoff
             .choices
             .iter()
-            .map(|c| (c.action(), c.owner, c.supported))
+            .map(|c| (c.action(), c.owner))
             .collect::<Vec<_>>(),
-        [
-            ("syndicate:pass", Faction::Syndicate, true),
-            ("syndicate:limited-operation", Faction::Syndicate, true),
-        ]
+        LIMITED.map(|action| (action, Faction::Syndicate))
     );
 
     // Starting Limited Construct suppresses another handoff even though Government's
@@ -1649,12 +1657,7 @@ fn pact_operation_only_handoff_preview_suppression_and_pass_routes() {
         Some(SequenceBox::OperationOnly)
     );
     assert!(open.next.is_none());
-    assert!(
-        !open
-            .choices
-            .iter()
-            .any(|c| matches!(c.action(), "syndicate:pass" | "syndicate:limited-operation"))
-    );
+    assert!(!open.choices.iter().any(|c| LIMITED.contains(&c.action())));
 
     let mut backed_out = construct_branch.clone();
     choose(&mut backed_out, "back-to-choice");
@@ -1667,7 +1670,7 @@ fn pact_operation_only_handoff_preview_suppression_and_pass_routes() {
             .iter()
             .map(|c| c.action())
             .collect::<Vec<_>>(),
-        ["syndicate:pass", "syndicate:limited-operation"]
+        LIMITED
     );
 
     choose(&mut construct_branch, "construct:havana:open");

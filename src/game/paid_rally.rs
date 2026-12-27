@@ -2126,6 +2126,9 @@ impl Game {
         {
             self.apply(DECLINE_LAUNDER).unwrap();
         }
+        while self.cash_ask.is_some() {
+            self.apply("keep-cash").unwrap();
+        }
     }
 }
 
@@ -2142,7 +2145,7 @@ pub(crate) const CAMAGUEY_RALLY_ACTIONS: &[&str] = &[
     "government:pass",
     "syndicate:pass",
     "advance-card",
-    "m26:event",
+    "event",
     "manifesto:decline",
     "manifesto:place:camaguey-province:guerrilla-base",
     "manifesto:decline",
@@ -2276,9 +2279,6 @@ pub(crate) mod tests {
         ] {
             branch.apply(action).unwrap();
             let pending = branch.observe();
-            assert!(pending.choices.iter().any(|choice| {
-                choice.action() == crate::game::VOLUNTARY_CASH_TRANSFER && !choice.supported
-            }));
             assert!(branch.apply(crate::game::VOLUNTARY_CASH_TRANSFER).is_err());
             assert_eq!(branch.observe(), pending);
         }
@@ -2875,14 +2875,9 @@ pub(crate) mod tests {
                 faction,
                 [crate::faction_seats::Player::Human; 4],
             );
-            let ct = seat_view
-                .choices
-                .iter()
-                .find(|c| c.id.ends_with(":cash-transfer"));
-            assert_eq!(ct.is_some(), faction == FACTION);
-            if let Some(offer) = ct {
-                assert!(!offer.supported);
-            }
+            // Only the Cash's owner is offered its transfers (R 4.5.2).
+            let mut choices = seat_view.choices.iter();
+            assert!(faction == FACTION || !choices.any(|c| c.id.contains(":cash-transfer")));
         }
         // After a paid Cash-carrying flip, Finish opens R 2.3.6 pending Launder (#436),
         // and Finish without laundering preserves all 3 Underground Cash markers.
@@ -3145,17 +3140,10 @@ pub(crate) mod tests {
                 faction,
                 [crate::faction_seats::Player::Human; 4],
             );
-            let ct = seat_view
-                .choices
-                .iter()
-                .find(|c| c.id.ends_with(":cash-transfer"));
-            assert_eq!(
-                ct.is_some(),
-                matches!(faction, Faction::Directorio | Faction::Government)
-            );
-            if let Some(offer) = ct {
-                assert!(!offer.supported);
-            }
+            // Only the Cash's owner is offered its transfers (R 4.5.2).
+            let mut choices = seat_view.choices.iter();
+            let offered = choices.any(|c| c.id.contains(":cash-transfer"));
+            assert!(!offered || faction == Faction::Government);
         }
 
         // Branch 3: Obsolete holder (removed mid-pending via voluntary removal, even with slot shift!)
@@ -3929,6 +3917,9 @@ pub(crate) mod tests {
             );
             assert!(view.eligibility.next_card.is_none());
             game.apply(DECLINE_LAUNDER).unwrap();
+            // Government may still transfer its Cash in Havana before the card ends (R 4.5.2).
+            assert_eq!(game.observe().cash_ask, Some(Faction::Government));
+            game.apply("keep-cash").unwrap();
             assert!(game.observe().eligibility.next_card.is_some());
         }
     }

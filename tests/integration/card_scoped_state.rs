@@ -1,5 +1,4 @@
-//! An Operation's record ends with its card on every played route, except the two that card 18
-//! still reads (#666, #788). In #656,
+//! An Operation's record ends with its card on every played route (#666, #788, #792). In #656,
 //! card 18's Government Assault wrote card 17's finished-Operation record, and every later
 //! observation and save kept it. This test plays each route in `routes::ROUTES` one decision at
 //! a time through a `Session` and, after each decision that leaves the match off card 17, reads
@@ -22,7 +21,7 @@ fn saved_position(path: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn only_what_card_18_reads_outlasts_its_card_on_any_played_route() {
+fn no_operation_outlasts_its_card_on_any_played_route() {
     for route in &routes::ROUTES {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("{}.json", route.name));
@@ -42,21 +41,14 @@ fn only_what_card_18_reads_outlasts_its_card_on_any_played_route() {
             );
             let position = saved_position(&path);
             assert_eq!(position["current_card"], view.current_card, "{at}");
-            assert_eq!(view.finished_operation, None, "{at}");
             let operations = position["operations"].as_array().unwrap();
-            // Transport, Air Strike and Reprisal are offered on card 17 only.
+            // No route takes Transport, Air Strike or Reprisal.
             for operation in operations {
                 assert!(operation["activity_after"].is_null(), "{at}: {operation}");
             }
-            // Pact of Caracas reads 26July's Terror and the Event's Rally on Alberto Bayo.
             if *action == "advance-card" {
-                let kept = |operation: &serde_json::Value| {
-                    view.current_card == 18
-                        && ["M26Terror", "EventRally"]
-                            .iter()
-                            .any(|steps| operation["steps"].get(steps).is_some())
-                };
-                assert!(operations.iter().all(kept), "{at}: {operations:?}");
+                assert!(operations.is_empty(), "{at}: {operations:?}");
+                assert_eq!(view.finished_operation, None, "{at}");
             }
         }
         assert!(off_card_17 > 0, "{} never leaves card 17", route.name);

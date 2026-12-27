@@ -23,7 +23,6 @@ use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::game::CommittedStep;
-use crate::game::manifesto::ManifestoOutcome;
 use crate::{ActionChoice, Choice, EventProgress, Observation, Refusal, Transfer, resources};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 
@@ -392,7 +391,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "march" => "Choose March".into(),
                 "event:shaded" => "Choose shaded Event".into(),
                 "event:unshaded" => "Choose unshaded Event".into(),
-                crate::game::MANIFESTO_EVENT => "Choose Event".into(),
+                crate::game::EVENT => "Choose Event".into(),
                 act if planned::removes(act) => "Remove plan".into(),
                 act if crate::game::cash_transfer::is_transfer(act) => {
                     crate::game::transferred_cash(&view.spaces, act)
@@ -493,15 +492,6 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
             name: "choice-commit".into(),
             enabled: false,
         },
-        None if view.current_card == 18 && !view.pact_plays_on => Commit {
-            label: "This build stops here".into(),
-            action: Action::Unsupported(format!(
-                "{} is 1st Eligible on card 18. This build stops at that decision.",
-                view.eligibility.first.name()
-            )),
-            name: "choice-commit".into(),
-            enabled: false,
-        },
         None => Commit {
             label: if !view.is_turned_card() {
                 "Click an option to inspect it"
@@ -586,11 +576,11 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
 const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
 const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
 
-fn launder_reading_line(operation: &str, owner: Faction) -> String {
+fn launder_reading_line(owner: Faction) -> String {
     MAP_LINE
         .lines(
             &format!(
-                "{operation} payments closed · {} decides Launder (R 2.3.6).",
+                "Rally payments closed · {} decides Launder (R 2.3.6).",
                 owner.name()
             ),
             &[false; 4],
@@ -621,8 +611,7 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
             .join("\n");
     }
     match line.name.as_str() {
-        "rally-launder-line" => return launder_reading_line("Rally", view.owner),
-        "construct-launder-line" => return launder_reading_line("Construct", view.owner),
+        "rally-launder-line" => return launder_reading_line(view.owner),
         "free-rally-map-line" => {
             return MAP_LINE
                 .lines(
@@ -784,13 +773,10 @@ fn past_the_menu(view: &Observation) -> bool {
 /// Whether the panel's rows stand close together with no headings, instead of under the action
 /// menu's Event and Operations.
 fn compact_rows(view: &Observation) -> bool {
-    view.current_card == 18
-        || view.manifesto.is_some()
-        || view.the_twelve.is_some()
+    view.the_twelve.is_some()
         || view.fangio_shaded.is_some()
         || view.fangio.is_some()
-        || (view.current_card == 22 && view.paid_rally.is_some())
-        || view.event.as_ref().is_some_and(EventProgress::pending)
+        || view.event_pending()
         || past_the_menu(view)
 }
 
@@ -819,12 +805,11 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
 /// Whether hovering or focusing a panel option reads [`briefing::content`]
 /// rather than the Terror execution panel's step tag.
 pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
-    matches!(view.current_card, 18 | 22)
-        || (view.is_turned_card()
-            && !view.card_complete()
-            && !(view.action == ActionChoice::Terror && !view.finished))
+    (view.is_turned_card()
+        && !view.card_complete()
+        && !(view.action == ActionChoice::Terror && !view.finished))
         || view.action == ActionChoice::Open
-        || view.event.as_ref().is_some_and(EventProgress::pending)
+        || view.event_pending()
 }
 
 /// The panel's option rows, each with its top. The planned groups are no rows: they stand in
@@ -1329,35 +1314,15 @@ fn assault_lines(view: &Observation) -> PanelText {
     text
 }
 
-pub(super) fn manifesto_record_words(view: &Observation, outcome: &ManifestoOutcome) -> String {
-    let faction = outcome.faction();
-    match outcome {
-        ManifestoOutcome::Placed(placement) => {
-            let space = view
-                .spaces
-                .iter()
-                .find(|space| space.id == placement.space)
-                .expect("A committed placement has a space");
-            format!(
-                "{} · {} · {}",
-                faction.name(),
-                placement.piece_description(),
-                space.name
-            )
-        }
-        ManifestoOutcome::Declined(_) => format!("{} · declined placement", faction.name()),
-    }
-}
-
 /// The Twelve's line when no Guerrilla is on the map: nothing changes, so it is a rule
 /// note (#359's inventory).
 const TWELVE_NONE: &str =
     "No Guerrilla is on the map, so the Event removes none (local policy, #301; R 5.1.3).";
 
 /// The lines above the action rows, all drawn as D's lists (#357, #358, #360): the
-/// instruction, then DONE, then ON COMMIT, then the rule notes. The Twelve's and the
-/// Manifesto's records, shown while the next faction decides, record 26July's ended
-/// Event, not this decision's action, so they are rule notes (#359's Exception 1).
+/// instruction, then DONE, then ON COMMIT, then the rule notes. The Twelve's
+/// record, shown while the next faction decides, is of 26July's ended Event, not this
+/// decision's action, so it is a rule note (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if view.cash_ask.is_some() {
         let mut text = PanelText::uninstructed();
@@ -1879,27 +1844,8 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     }
     if let Some(rally) = shown_rally(view)
         && (view.executing != Some(Faction::Syndicate) || rally.faction == Faction::Syndicate)
-        && !view.construct_launder_pending
         && !profit_mode
     {
-        if view.current_card == 22 && view.finished {
-            let mut text = PanelText::uninstructed();
-            let words = if view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass) {
-                if let Some(faction) = view.eligibility.second {
-                    format!(
-                        "26July recorded Operation Only. Syndicate Passed; {} is 2nd Eligible (R 2.3.3–5).",
-                        faction.name()
-                    )
-                } else {
-                    "26July recorded Operation Only. Syndicate Passed and Eligibility was adjusted (R 2.3.3, 2.3.7).".into()
-                }
-            } else {
-                "26July recorded Operation Only. Syndicate can Pass or choose a Limited Operation."
-                    .into()
-            };
-            text.notes(std::iter::once(("raul-rally-record".into(), words)));
-            return text;
-        }
         let mut text = if rally.launder_pending {
             PanelText::instructed(
                 "rally-launder-line",
@@ -2086,16 +2032,6 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         };
         return PanelText::instructed("twelve-map-line", words);
     }
-    if let Some(event) = view.manifesto.as_ref().filter(|event| event.complete()) {
-        let mut text = PanelText::uninstructed();
-        text.notes(event.outcomes().iter().map(|outcome| {
-            (
-                format!("manifesto-record:{}", outcome.faction().slug()),
-                manifesto_record_words(view, outcome),
-            )
-        }));
-        return text;
-    }
     if let Some(event) = view.manifesto.as_ref().filter(|event| !event.complete()) {
         // While the Event is in progress, each placement made so far is a DONE item in
         // the authority's words (corrections item 13); a decline changes nothing, so it
@@ -2166,19 +2102,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (!view.syndicate_constructs() && !view.construct_launder_pending && !profit_mode)
+    if (!view.syndicate_constructs() && !profit_mode)
         || view.transfer.is_some()
         || view.removal.is_some()
     {
         return assault_lines(view);
-    }
-    if view.construct_launder_pending {
-        let mut text = PanelText::instructed(
-            "construct-launder-line",
-            "Construct payments closed · inspect Launder (R 2.3.6) or finish without it.".into(),
-        );
-        text.done(construct_done(view));
-        return text;
     }
     if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
         let side = match profit.side {
@@ -2210,8 +2138,6 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 |record| format!("Finish to record {}.", record.record_words()),
             )
         }
-    } else if view.current_card == 22 && view.cash_available < crate::CASH_MARKERS {
-        "One space paid. Finish to inspect Launder (R 2.3.6).".into()
     } else {
         "One space paid. Finish to record the Limited Operation.".into()
     };
@@ -2572,15 +2498,12 @@ fn twelve_second_subtitle(view: &Observation) -> String {
     format!("26July executed the shaded Event on card 20\nSyndicate has {syndicate}")
 }
 
-/// Syndicate's Pass on card 20 or 22, while the next 2nd Eligible faction decides after it.
+/// Syndicate's Pass on card 20, while the next 2nd Eligible faction decides after it.
 fn syndicate_passed(view: &Observation) -> Option<&crate::ResourceChange> {
-    let open_after_pass = (view.current_card == 22
-        && view.finished
-        && !view.card_complete()
-        && view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass))
-        || view.the_twelve.as_ref().is_some_and(|event| {
-            event.removal.is_some() && view.executing != Some(Faction::Syndicate)
-        });
+    let open_after_pass = view
+        .the_twelve
+        .as_ref()
+        .is_some_and(|event| event.removal.is_some() && view.executing != Some(Faction::Syndicate));
     (open_after_pass && !matches!(view.transfer, Some(Transfer::Authorizing { .. }))).then(
         || {
             view.recorded_resources
@@ -2615,7 +2538,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
         ));
     }
     if view.is_turned_card()
-        && !view.event.as_ref().is_some_and(EventProgress::pending)
+        && !view.event_pending()
         && let Some(last) = view.eligibility.card_actions.last()
     {
         return match last.kind {
@@ -2654,51 +2577,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
             | crate::CardActionKind::OperationAfterEvent { .. } => None,
         };
     }
-    if view.current_card != 18 || view.next.is_none() || view.manifesto.is_some() {
-        return None;
-    }
-    if view.eligibility.government_box == Some(crate::SequenceBox::OperationOnly) {
-        return Some("Government recorded Operation Only (R 2.3.4)".into());
-    }
-    view.recorded_resources
-        .iter()
-        .find(|change| change.faction == Faction::Government)
-        .map(|change| {
-            format!(
-                "Government Passed · +{} ({} → {})",
-                resources(change.to - change.from),
-                change.from,
-                change.to
-            )
-        })
-}
-
-/// Subtitle for Syndicate's Construct execution on cards 18 and 22.
-fn syndicate_construct_subtitle(view: &Observation) -> String {
-    if let Some(Transfer::Authorizing {
-        giver, recipient, ..
-    }) = view.transfer
-    {
-        return format!(
-            "{} decides the Resource transfer\n{} has {}",
-            giver.name(),
-            recipient.name(),
-            resources(view.resources[recipient.index()])
-        );
-    }
-    if view.removal.is_some() {
-        return "Select a Syndicate piece on the map.\nChoose Done to return to Construct.".into();
-    }
-    let balance = resources(view.resources[view.owner.index()]);
-    let per_space = if !view.eligibility.construct_limited() {
-        "per space"
-    } else {
-        "for one space"
-    };
-    format!(
-        "{balance} · {} {per_space}",
-        resources(crate::CONSTRUCT_COST)
-    )
+    None
 }
 
 /// The panel's two lines under its heading: where the match stands, and how the human
@@ -2750,36 +2629,6 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
             resources(view.resources[faction.index()])
         );
     }
-    if view.current_card == 22 && view.construct_launder_pending {
-        return format!(
-            "After paid Construct · R 2.3.6 Launder\nSyndicate has {} left",
-            resources(view.resources[Faction::Syndicate.index()])
-        );
-    }
-    if view.current_card == 22 && view.executing == Some(Faction::Syndicate) {
-        return syndicate_construct_subtitle(view);
-    }
-    if view.current_card == 22 && (view.paid_rally.is_none() || view.finished) {
-        return if view.action == ActionChoice::Pass {
-            format!(
-                "Raúl remains open · 26July Passed and stays Eligible\n26July has {}",
-                resources(view.resources[Faction::M26.index()])
-            )
-        } else if view.finished && view.eligibility.syndicate_box == Some(crate::SequenceBox::Pass)
-        {
-            format!(
-                "Raúl remains open · Directorio has {}",
-                resources(view.resources[Faction::Directorio.index()])
-            )
-        } else if view.finished {
-            format!(
-                "Raúl remains open · 26July finished Rally\nSyndicate has {}",
-                resources(view.resources[Faction::Syndicate.index()])
-            )
-        } else {
-            format!("Raúl · {}", resources(view.resources[view.owner.index()]))
-        };
-    }
     if let Some(event) = &view.the_twelve {
         if event.removal.is_some() {
             return twelve_second_subtitle(view);
@@ -2823,27 +2672,21 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
             resources(view.resources[faction.index()])
         );
     }
-    if let Some(manifesto) = &view.manifesto {
-        return if let Some(pending) = manifesto.pending() {
-            let placement = pending.name();
-            match &view.transfer {
-                Some(Transfer::Authorizing { giver, .. }) => format!(
-                    "A Resource request awaits {}.\nPlacement decision · {placement}",
-                    giver.name()
-                ),
-                Some(Transfer::Selecting { .. }) => {
-                    format!("26July chooses a Resource transfer.\nPlacement decision · {placement}")
-                }
-                None if view.removal.is_some() => format!(
-                    "26July removes its own pieces.\n{placement} decides placement after Done."
-                ),
-                None => format!(
-                    "{} executes the Event.\n{placement} decides whether to place.",
-                    view.event_executor.expect("Manifesto executor").name(),
-                ),
+    if let Some(pending) = view.manifesto.as_ref().and_then(crate::Manifesto::pending) {
+        let placement = pending.name();
+        let event = view.event_executor.expect("Manifesto executor").name();
+        return match &view.transfer {
+            Some(Transfer::Authorizing { giver, .. }) => format!(
+                "A Resource request awaits {}.\nPlacement decision · {placement}",
+                giver.name()
+            ),
+            Some(Transfer::Selecting { .. }) => {
+                format!("{event} chooses a Resource transfer.\nPlacement decision · {placement}")
             }
-        } else {
-            "26July stays Eligible after executing the Event.".into()
+            None if view.removal.is_some() => format!(
+                "{event} removes its own pieces.\n{placement} decides placement after Done."
+            ),
+            None => format!("{event} executes the Event.\n{placement} decides whether to place."),
         };
     }
     if view.current_card == 21 {
@@ -2904,56 +2747,6 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
             view.alliance.name()
         );
     }
-    if view.current_card == 18 {
-        let balance = resources(view.resources[view.owner.index()]);
-        // An opening this build does not play: say where it stops (#545).
-        if !view.pact_plays_on {
-            return format!(
-                "1st Eligible on card 18 · {balance}\nThis build stops at this decision"
-            );
-        }
-        if let Some(next) = &view.next {
-            // Government's recorded action is the subtitle note.
-            return format!("{} on card 18 · {balance}", next.role);
-        }
-        if view.executing == Some(Faction::Syndicate) {
-            return syndicate_construct_subtitle(view);
-        }
-        if let Some(Transfer::Authorizing {
-            giver, recipient, ..
-        }) = view.transfer
-        {
-            return format!(
-                "{} decides the Resource transfer\n{} has {}",
-                giver.name(),
-                recipient.name(),
-                resources(view.resources[recipient.index()])
-            );
-        }
-        if view.removal.is_some() && agent {
-            return "Removal mode is on until Done.".into();
-        }
-        if view.removal.is_some() {
-            return "Select a marked piece on the map.\nChoose Done to return to Assault.".into();
-        }
-        if executor == Faction::Government && view.executing.is_some() {
-            // The cost lines: the balance and what each space costs (R 6.3.1).
-            return format!(
-                "{balance} · {} US Alliance\n{} per space",
-                view.alliance.name(),
-                resources(view.alliance.coin_cost()),
-            );
-        }
-        let eligibility = if view.eligibility.event_restriction.is_some() {
-            "Shaded Event keeps 26July Ineligible through card 18"
-        } else {
-            "26July and Directorio acted on card 17 (R 2.3.7)"
-        };
-        return format!(
-            "1st Eligible on card 18 · {balance} · {} US Alliance\n{eligibility}",
-            view.alliance.name()
-        );
-    }
     let position = match &view.event {
         Some(EventProgress::ExecuteShaded) => {
             format!("Alberto Bayo · {} executes (R 5.2)", executor.name())
@@ -2998,8 +2791,8 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
             resources(view.resources[Faction::M26.index()])
         ),
     };
-    // A previous card 17 action's subtitle note occupies line 2, as on cards 18, 20 and 22,
-    // and the rows begin below it. An open Resource transfer's line then stands alone, as
+    // The subtitle note of an earlier action on this card occupies line 2, as on card 20, and
+    // the rows begin below it. An open Resource transfer's line then stands alone, as
     // Rally's does while the giver decides: the decider's role and balance would push the
     // note into the first row.
     let noted = subtitle_note(view).is_some();
@@ -3405,11 +3198,8 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             operation_heading(view, faction, "Attack")
         );
     }
-    let card_18 = view.current_card == 18;
     let executor = view.executing.unwrap_or(view.owner);
     match &view.event {
-        // Syndicate's Construct on card 17, 18, 20 or 22.
-        _ if view.construct_launder_pending => "Syndicate · Launder".into(),
         _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
             "Syndicate · Manage own pieces".into()
         }
@@ -3432,10 +3222,6 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
         {
             format!("{} · Launder", rally.faction.name())
         }
-        _ if view.current_card == 22 && view.finished && view.paid_rally.is_some() => {
-            let second = view.eligibility.second.unwrap_or(view.owner);
-            format!("{} · 2nd Eligible", second.name())
-        }
         _ if let Some(rally) = shown_rally(view) => {
             format!(
                 "{} · {}",
@@ -3457,12 +3243,8 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             "Government · Voluntary removal".into()
         }
         _ if view.current_card == 21 => "Government · Fangio".into(),
-        _ if view.current_card == 22 => format!("{} · 1st Eligible", view.owner.name()),
         _ if view.current_card == 20 => "26July · The Twelve".into(),
-        _ if view.manifesto.is_some() => match &view.next {
-            Some(next) => format!("{} · {}", next.faction.name(), next.role),
-            None => view.cards.current.title.into(),
-        },
+        _ if view.manifesto.is_some() && view.event_pending() => view.cards.current.title.into(),
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
         _ if view.directorio_terror.is_some() => format!(
             "Directorio · {}",
@@ -3484,7 +3266,6 @@ pub(super) fn panel_title(view: &Observation, agent: bool) -> String {
             "Government · {}",
             operation_heading(view, Faction::Government, "Assault")
         ),
-        _ if card_18 => format!("{}'s decision", view.owner.name()),
         Some(EventProgress::ExecuteShaded) => {
             format!("{} · Shaded Event", executor.name())
         }
@@ -3802,15 +3583,7 @@ pub(super) const NAMED_OPERATION_SPECS: [(&str, &str, Option<bool>); 19] = [
 ];
 
 #[cfg(test)]
-fn named_operation_spec(
-    view: &Observation,
-    action: &str,
-) -> Option<(&'static str, &'static str, Option<bool>)> {
-    // Card 22 uses `directorio:limited-operation` as an unexpanded generic placeholder
-    // ("Limited Operation"); on a turned card it is Directorio's playable Limited Rally.
-    if view.current_card == 22 && action == "directorio:limited-operation" {
-        return None;
-    }
+fn named_operation_spec(action: &str) -> Option<(&'static str, &'static str, Option<bool>)> {
     NAMED_OPERATION_SPECS
         .iter()
         .copied()
@@ -3819,16 +3592,13 @@ fn named_operation_spec(
 
 /// Non-Operation choices permitted on an action-choice menu alongside named Operations:
 /// Pass, Event, voluntary Cash transfer, Special Activities, and the four unexpanded
-/// generic category placeholders on cards 19, 20, and 22 (#649).
+/// generic category placeholders on card 20 (#649).
 #[cfg(test)]
-fn is_known_non_operation_menu_choice(view: &Observation, choice: &Choice) -> bool {
+fn is_known_non_operation_menu_choice(choice: &Choice) -> bool {
     let act = choice.action();
     Faction::from_pass_action(act).is_some()
         || act.starts_with("event:")
-        || matches!(
-            act,
-            "event" | "m26:event" | "government:event" | "syndicate:event"
-        )
+        || act == "event"
         || act == crate::game::actions::CASH_TRANSFER
         || crate::game::cash_transfer::is_transfer(act)
         || choice.accompanies.is_some()
@@ -3837,7 +3607,6 @@ fn is_known_non_operation_menu_choice(view: &Observation, choice: &Choice) -> bo
             act,
             "directorio:operation" | "government:operation" | "government:operation-special"
         )
-        || (view.current_card == 22 && act == "directorio:limited-operation")
 }
 
 /// Checks that every named Operation and Limited Operation menu choice in `view` uses
@@ -3862,8 +3631,8 @@ pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static s
     let uses_tag = uses_briefing_tag(view);
     for choice in &view.choices {
         let act = choice.action();
-        let Some((id, name, fixed_limited)) = named_operation_spec(view, act) else {
-            if is_action_menu && !is_known_non_operation_menu_choice(view, choice) {
+        let Some((id, name, fixed_limited)) = named_operation_spec(act) else {
+            if is_action_menu && !is_known_non_operation_menu_choice(choice) {
                 violations.push(format!(
                     "unclassified action-menu choice `{act}` ({:?}) — add to NAMED_OPERATION_SPECS or non-Operation menu list",
                     choice.label
@@ -3923,7 +3692,7 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     let executor = view.cash_ask.or(view.executing).unwrap_or(view.owner);
-    let emblem_faction = if view.manifesto.is_some() && view.paid_rally.is_none() {
+    let emblem_faction = if view.manifesto.is_some() && view.event_pending() {
         view.owner
     } else {
         executor
@@ -4304,7 +4073,7 @@ fn strip_hint(
             faction.name(),
             side_decisions(also)
         )
-    } else if matches!(view.current_card, 20..=22)
+    } else if matches!(view.current_card, 20 | 21)
         && state == crate::faction_seats::SeatState::BuildEnds
     {
         "Hover or focus an option for its briefing.".to_owned()
@@ -4533,13 +4302,7 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
         )];
     }
     match view.action {
-        _ if matches!(view.current_card, 18 | 22)
-            || (view.is_turned_card()
-                && !view.card_complete()
-                && !(view.action == ActionChoice::Terror && !view.finished))
-            || view.action == ActionChoice::Open
-            || view.event.as_ref().is_some_and(EventProgress::pending) =>
-        {
+        _ if uses_briefing_tag(view) => {
             let withdrawal = pending_withdrawal(view, ui)
                 .map(|c| (c.id.clone(), Action::Decision(c.owner, view.revision)));
             let options = || {
@@ -4873,7 +4636,7 @@ fn kept(
         _ if game.turned_play_over() => return None,
         ActionChoice::Open => ("option:", false),
         ActionChoice::Pass => ("option:", false),
-        ActionChoice::Terror if game.m26_action_ended => ("option:", false),
+        ActionChoice::Terror if game.active_operation().is_none() => ("option:", false),
         _ if game.event_pending() => ("option:", false),
         ActionChoice::Terror if ui.choice.ribbon => {
             return Some(("step:", Some((ui.choice.tab().to_owned(), true))));
@@ -6120,10 +5883,10 @@ mod tests {
     fn the_assault_panel_lists_its_steps_the_map_line_and_each_paid_space() {
         let mut game = assault(4);
         let view = game.observe();
-        // 6 − 5 (Kidnap) + 4 (given) = 5, and a space costs 2 at Firm (R 6.3.1).
+        // 6 − 5 (Kidnap) + 4 (given) = 5.
         assert_eq!(
             panel_subtitle(&view, Faction::Government, false),
-            "5 Resources · Firm US Alliance\n2 Resources per space"
+            "1st Eligible on card 18 · Government has 5 Resources\nHover or focus an option for its briefing · click to pin it"
         );
         let rows = |view: &Observation| -> Vec<(String, f32)> {
             panel_rows(view, &Interface::default())
@@ -6131,17 +5894,21 @@ mod tests {
                 .collect()
         };
         let pitch = fig::ROWS[2] - fig::ROWS[1];
-        // The map line is one line: the rows follow it after the gap.
+        // The map line names the Special Activities on a second line: the rows follow it after
+        // the gap.
         let map_line = fig::ASSAULT_MAP_LINE[0];
-        let top = map_line + fig::SUBTITLE_LINE + fig::ROWS_GAP;
+        let top = map_line + 2. * fig::SUBTITLE_LINE + fig::ROWS_GAP;
         assert_eq!(
             rows(&view),
             [
                 ("end-assault".to_owned(), top),
-                ("transfer".to_owned(), top + pitch),
-                ("remove".to_owned(), top + 2. * pitch),
+                ("transport".to_owned(), top + pitch),
+                ("air-strike".to_owned(), top + 2. * pitch),
+                ("reprisal".to_owned(), top + 3. * pitch),
+                ("transfer".to_owned(), top + 4. * pitch),
+                ("remove".to_owned(), top + 5. * pitch),
                 // Before its first effect an Assault may go back (local policy, #563).
-                ("back-to-choice".to_owned(), top + 3. * pitch),
+                ("back-to-choice".to_owned(), top + 6. * pitch),
             ]
         );
         let text = assault_lines(&view);
@@ -6150,7 +5917,7 @@ mod tests {
             [PanelLine {
                 name: "assault-map-line".into(),
                 kind: LineKind::Instruction,
-                words: "Choose a space on the map; its popover pays and resolves.".into(),
+                words: "Choose a space on the map; its popover pays and resolves. You may also use\nTransport, Air Strike or Reprisal.".into(),
                 top: map_line,
             }]
         );
@@ -6170,7 +5937,7 @@ mod tests {
             panic!("one DONE list: {text:?}");
         };
         assert_eq!(list.kind, LineKind::DoneResult);
-        let heading = map_line + fig::SUBTITLE_LINE + fig::LIST_GAP;
+        let heading = map_line + 2. * fig::SUBTITLE_LINE + fig::LIST_GAP;
         assert_eq!(list.top, heading);
         let [_, line, ..] = fig::ASSAULT_RECORD;
         let first = heading + fig::LIST_ITEMS;
@@ -6390,7 +6157,7 @@ mod tests {
         ] {
             decide(&mut card_18, action);
         }
-        // Card 20's Construct may still use Profit, so its instruction names it (#703).
+        // Construct may still use a Special Activity, so its instruction names each (#703).
         for (mut game, paid, profit) in [
             (
                 card_20,
@@ -6403,7 +6170,7 @@ mod tests {
             (
                 card_18,
                 [("camaguey-city", "Camagüey City"), ("havana", "Havana")],
-                "",
+                " You may also use Profit, Muscle\nor Bribe.",
             ),
         ] {
             for (space, _) in paid {
@@ -6438,10 +6205,12 @@ mod tests {
             };
             assert_eq!(list.kind, LineKind::DoneResult);
             near(text.lines[0].top, 1013.6);
-            near(list.top, 1077.2);
-            near(list.items[0].top, 1116.6);
-            near(list.items[1].top, 1165.6);
-            near(first_row(&view), 1257.8);
+            // Card 18's instruction names two activities more, on a second line.
+            let down = 42. * profit.matches('\n').count() as f32;
+            near(list.top, 1077.2 + down);
+            near(list.items[0].top, 1116.6 + down);
+            near(list.items[1].top, 1165.6 + down);
+            near(first_row(&view), 1257.8 + down);
             // One paid space per item (corrections item 12), each drawn on one line
             // with no doubled punctuation.
             for item in &list.items {
@@ -6908,9 +6677,12 @@ mod tests {
         let ui = Interface::default();
         let order = stops(&view, &ui, &aim(&view), &Popover::default());
         assert_eq!(
-            order[..18],
+            order[..21],
             [
                 "option:end-assault",
+                "option:transport",
+                "option:air-strike",
+                "option:reprisal",
                 "option:transfer",
                 "option:remove",
                 // Before its first effect an Assault may go back (local policy, #563).
@@ -6932,13 +6704,13 @@ mod tests {
             ],
             "{order:?}"
         );
-        assert_eq!(order[18], "marker-supply");
+        assert_eq!(order[21], "marker-supply");
         // With Government short of the cost, Havana and Santiago are blocked and still
         // come before the no-effect spaces.
         let short = assault(0).observe();
         let order = stops(&short, &ui, &aim(&short), &Popover::default());
         assert_eq!(
-            order[5..8],
+            order[8..11],
             ["space:havana", "space:santiago", "space:camaguey-city"]
         );
         // A paid space is no stop.
@@ -7174,66 +6946,6 @@ mod tests {
         }
     }
 
-    /// #545: after four Passes, Pact of Caracas opens at 26July's decision, which this
-    /// build does not play. The panel says so in its subtitle and on its disabled
-    /// commit, rather than inviting a click on options that are not there; card 18
-    /// reached by the one route that plays on keeps its usual subtitle.
-    #[test]
-    fn a_stopping_card_18_opening_says_where_the_build_stops() {
-        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in [
-            "pass",
-            "directorio:pass",
-            "government:pass",
-            "syndicate:pass",
-            "advance-card",
-        ] {
-            decide(&mut game, action);
-        }
-        let view = game.observe();
-        assert_eq!((view.current_card, view.owner), (18, Faction::M26));
-        assert!(view.choices.is_empty());
-        assert!(!view.pact_plays_on);
-        let subtitle = panel_subtitle(&view, Faction::M26, false);
-        assert_eq!(
-            subtitle,
-            format!(
-                "1st Eligible on card 18 · {}\nThis build stops at this decision",
-                resources(view.resources[Faction::M26.index()])
-            )
-        );
-        let stop = commit(&view, &Interface::default());
-        assert_eq!(stop.label, "This build stops here");
-        assert!(!stop.enabled);
-        assert!(matches!(
-            &stop.action,
-            Action::Unsupported(why)
-                if why == "26July is 1st Eligible on card 18. This build stops at that decision."
-        ));
-
-        // The play-on route (Terror with Kidnap, then Directorio's Event).
-        let view = played(9).observe();
-        assert_eq!(view.current_card, 18);
-        assert!(view.pact_plays_on);
-        let subtitle = panel_subtitle(&view, view.owner, false);
-        assert!(!subtitle.contains("stops"), "{subtitle}");
-
-        // Card 18 settled on that route, Syndicate having Passed: card 19's Eligibility
-        // is shown, but the opening still played on and the advance is offered.
-        let view = played(10).observe();
-        assert_eq!(view.current_card, 18);
-        assert!(view.eligibility.next_card.is_some());
-        assert!(view.pact_plays_on);
-        assert_eq!(
-            view.choices.iter().map(Choice::action).collect::<Vec<_>>(),
-            ["advance-card"]
-        );
-        let subtitle = panel_subtitle(&view, view.owner, false);
-        assert!(!subtitle.contains("stops"), "{subtitle}");
-        let turn = commit(&view, &Interface::default());
-        assert_ne!(turn.label, "This build stops here");
-    }
-
     /// #753: the Rally panel names the Special Activity its own Rally has used. After
     /// 26July's Terror with Kidnap, Directorio's Limited Rally still takes none (R 2.3.5).
     #[test]
@@ -7319,7 +7031,7 @@ mod tests {
             subtitle_note(&view).as_deref(),
             Some(
                 format!(
-                    "Government Passed · +3 Resources ({} → {government})",
+                    "Government Passed · +3 ({} → {government}) (R 2.3.3)",
                     government - 3
                 )
                 .as_str()
@@ -7375,33 +7087,6 @@ mod tests {
         }
     }
 
-    /// #360, #359's Exception 1: once the Manifesto is complete, Directorio decides.
-    /// The four outcomes record 26July's ended Event, not Directorio's action, so they
-    /// are rule notes in the order decided (R 5.1, card 19's order), words kept, and
-    /// the panel draws no list.
-    #[test]
-    fn the_manifesto_s_records_are_rule_notes_while_directorio_decides() {
-        let view = played(16).observe();
-        assert_eq!(view.owner, Faction::Directorio);
-        let text = panel_lines(&view);
-        assert!(text.lists.is_empty());
-        let lines = kinds(&text);
-        assert_eq!(lines.len(), 4);
-        for (name, kind, _) in &lines {
-            assert!(name.starts_with("manifesto-record:"), "{name}");
-            assert_eq!(*kind, LineKind::RuleNote);
-        }
-        let words: Vec<&str> = lines.iter().map(|l| l.2.as_str()).collect();
-        assert!(words[0].ends_with("· declined placement"), "{words:?}");
-        assert!(words[1].ends_with("· Camagüey Province"), "{words:?}");
-        assert!(words[2].ends_with("· Havana"), "{words:?}");
-        assert!(words[3].ends_with("· declined placement"), "{words:?}");
-        // The first note stands at the map line's place; the rows follow the last.
-        assert_eq!(text.lines[0].top, fig::ASSAULT_MAP_LINE[0]);
-        let first_row = panel_rows(&view, &Interface::default()).next().unwrap().1;
-        assert_eq!(first_row, text.bottom.unwrap() + fig::ROWS_GAP);
-    }
-
     /// Corrections item 13: while the Manifesto is in progress, each placement made so
     /// far is a DONE item, after the map line; a decline changes nothing, so it is a
     /// rule note (the final review's W3). Played: the Havana tie route to card 19,
@@ -7415,7 +7100,7 @@ mod tests {
         assert_eq!(
             &crate::game::the_twelve::HAVANA_TIE_ACTIONS[11..14],
             [
-                "m26:event",
+                "event",
                 "manifesto:decline",
                 "manifesto:place:camaguey-province:guerrilla-base"
             ]
@@ -7485,7 +7170,8 @@ mod tests {
                 (
                     "rally-map-line".to_owned(),
                     LineKind::Instruction,
-                    "Choose a space on the map or finish Rally.".to_owned()
+                    "Choose a space on the map or finish Rally. You may also use Subvert."
+                        .to_owned()
                 ),
                 (
                     "rally-record:camaguey-province".to_owned(),
@@ -8493,14 +8179,9 @@ mod tests {
         }
         game.finish_rally_placing_nothing();
 
-        // 1. Syndicate 2nd Eligible inspection-only options use "Not built yet".
+        // 1. The Operations that this build does not play say "Not built yet".
         let handoff = game.observe();
-        for action in [
-            "syndicate:rally",
-            "syndicate:march",
-            "syndicate:terror",
-            "cash-transfer",
-        ] {
+        for action in ["syndicate:march", "syndicate:terror"] {
             let mut ui = Interface::default();
             ui.choice.pinned = Some(action.to_owned());
             let button = commit(&handoff, &ui);
@@ -8531,21 +8212,6 @@ mod tests {
         let blocked_button = commit(&paid_blocked, &ui);
         assert!(!blocked_button.enabled);
         assert_eq!(blocked_button.label, "Finish Construct is unavailable");
-
-        // 4. Pending Construct Launder inspection options use "Not built yet".
-        game.apply("end-construct").unwrap();
-        let launder = game.observe();
-        for action in [
-            "construct:launder:own",
-            "construct:launder:other",
-            "cash-transfer",
-        ] {
-            let mut ui = Interface::default();
-            ui.choice.pinned = Some(action.to_owned());
-            let button = commit(&launder, &ui);
-            assert!(!button.enabled, "{action} should stay disabled");
-            assert_eq!(button.label, "Not built yet", "{action}");
-        }
     }
 
     /// The confirmation button for Syndicate's March and Terror says "Not built yet" on every

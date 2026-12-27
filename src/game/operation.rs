@@ -192,9 +192,9 @@ impl OperationInProgress {
     pub(super) fn launder_pending(&self) -> bool {
         match &self.steps {
             Steps::Rally(rally) => rally.launder_pending,
-            Steps::Construct(construct) => construct.launder_pending,
-            // This build offers the decision after those two only.
-            Steps::M26Terror(_)
+            // This build offers the decision after a Rally only.
+            Steps::Construct(_)
+            | Steps::M26Terror(_)
             | Steps::DirectorioTerror(_)
             | Steps::Attack(_)
             | Steps::March(_)
@@ -425,13 +425,9 @@ impl Operations {
         self.0.remove(at.expect("an Operation is left"));
     }
 
-    /// Clears the card's Operations as `next` turns up. Pact of Caracas still reads 26July's
-    /// Terror and the Event's Rally on *Alberto Bayo* (`Game::pact_plays_on`), so those stay
-    /// through card 18.
-    pub(super) fn turn_card(&mut self, next: u8) {
-        self.0.retain(|operation| {
-            next == 18 && matches!(operation.steps, Steps::M26Terror(_) | Steps::EventRally(_))
-        });
+    /// Clears the card's Operations as the next card turns up.
+    pub(super) fn turn_card(&mut self) {
+        self.0.clear();
     }
 }
 

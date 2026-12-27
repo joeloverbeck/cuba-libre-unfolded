@@ -464,34 +464,8 @@ fn format_38_save_is_visibly_refused_preserving_save_and_previous() {
 }
 
 #[test]
-fn card_18_and_card_21_keep_government_train_inspection_only() {
+fn card_21_keeps_government_train_inspection_only() {
     let dir = tempfile::tempdir().unwrap();
-    // Card 18 opening (Pact of Caracas): Government is 1st Eligible; Train stays inspection-only.
-    let c18_path = dir.path().join("card-18.json");
-    let mut play = Session::create_seeded(&c18_path, 5).unwrap();
-    for action in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-    ] {
-        act(&mut play, action);
-    }
-    let c18 = play.observe();
-    assert_eq!(c18.current_card, 18);
-    assert_eq!(c18.owner, Faction::Government);
-    let c18_train = c18
-        .choices
-        .iter()
-        .find(|c| c.action() == "government:train")
-        .unwrap();
-    assert!(!c18_train.supported);
-    assert!(play.submit(c18.owner, c18.revision, &c18_train.id).is_err());
-
     // Card 21 opening (Fangio): Government is 1st Eligible; Train stays inspection-only.
     let c21_path = dir.path().join("card-21.json");
     let mut play21 = super::persistence::havana_tie(&c21_path);

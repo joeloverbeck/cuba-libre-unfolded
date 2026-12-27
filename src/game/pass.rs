@@ -1,9 +1,8 @@
 //! A faction's Pass (R 1.8, 2.3.3): what its preview and its commit state, for every
 //! faction on every card, from one place. Its box comes from the Sequence of Play
 //! projection (`Game::project_sequence`), and so do the next decision and the card's end,
-//! except in the handoffs whose accepted wording [`Game::pass_handoff`] keeps: Syndicate
-//! on cards 18, 20 and 22, Government on card 18 and 26July on card 22.
-use super::{Faction, GOVERNMENT_PASS_INCOME, Game, Next, Preview, RESOURCE_CAP, titles::title};
+//! except in Syndicate's handoff on card 20, whose words [`Game::pass_handoff`] keeps until #793.
+use super::{Faction, GOVERNMENT_PASS_INCOME, Game, Next, Preview, RESOURCE_CAP};
 
 impl Game {
     /// What a Pass's preview states besides its computed changes: whom it hands its role
@@ -14,39 +13,26 @@ impl Game {
         notes
     }
 
-    /// A Pass's handoff in the words each card's accepted text uses: Syndicate's 2nd
-    /// Eligible Pass where this build stops at the next decision (cards 20 and 22),
-    /// Government's 1st Eligible Pass on card 18 and 26July's on Raúl. Every other Pass
-    /// states the next role, or the card's end (R 2.3.3, 2.3.7).
+    /// A Pass's handoff: the next role, or the card's end (R 2.3.3, 2.3.7). On card 20 this build
+    /// stops at the decision that Syndicate's Pass hands over.
     fn pass_handoff(&self, faction: Faction, next: Option<Next>) -> String {
-        let card = self.current_card;
         let name = faction.name();
         let ends = self.card_end();
-        match (faction, card) {
-            (Faction::Syndicate, 20 | 22) => match self.syndicate_pass_successor() {
+        match (faction, self.current_card) {
+            (Faction::Syndicate, 20) => match self.syndicate_pass_successor() {
                 Some(successor) => format!(
                     "Syndicate stays Eligible. {} becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).",
                     successor.name()
                 ),
-                None => format!(
-                    "Syndicate stays Eligible. {ends} (R 2.3.3, 2.3.7)."
-                ),
+                None => format!("Syndicate stays Eligible. {ends} (R 2.3.3, 2.3.7)."),
             },
-            (Faction::Syndicate, 18) => "Syndicate stays Eligible. Card 18 ends after Eligibility is adjusted. Card 19 stays in preview (R 2.3.3, 2.3.7).".into(),
-            (Faction::Government, 18) => "Government stays Eligible for the next card. Syndicate now decides as 1st Eligible (R 2.3.3).".into(),
-            (Faction::M26, 22) => format!(
-                "26July stays Eligible for the next card. Syndicate becomes 1st Eligible on {} (R 2.3.3).",
-                title(card)
-            ),
             _ => match next {
                 Some(next) => format!(
                     "{name} stays Eligible for the next card. {} becomes {} (R 2.3.3).",
                     next.faction.name(),
                     next.role,
                 ),
-                None => format!(
-                    "{name} stays Eligible. {ends} (R 1.8, 2.3.3, 2.3.7)."
-                ),
+                None => format!("{name} stays Eligible. {ends} (R 1.8, 2.3.3, 2.3.7)."),
             },
         }
     }

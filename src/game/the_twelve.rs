@@ -372,7 +372,18 @@ impl Game {
     /// Syndicate's 2nd Eligible options after 26July's Event (R 2.3.4): Pass and
     /// Construct without a Special Activity play; the rest are for inspection.
     pub(super) fn twelve_syndicate_choices(&self) -> Vec<Choice> {
-        self.syndicate_options(false)
+        let mut choices = vec![self.syndicate_pass_choice()];
+        choices.extend(self.syndicate_operations(
+            false,
+            self.syndicate_rally_inspection(false),
+            self.plain_construct_choice(),
+        ));
+        choices.extend([
+            self.construct_profit_choice(),
+            self.syndicate_muscle_inspection(),
+            self.syndicate_bribe_inspection(),
+        ]);
+        choices
     }
 
     /// Government's options once Syndicate Passes: it becomes 2nd Eligible (R 2.3.3),
@@ -1125,7 +1136,7 @@ mod tests {
             "government:pass",
             "syndicate:pass",
             "advance-card",
-            "m26:event",
+            "event",
             "manifesto:place:santiago:guerrilla-guerrilla",
             "manifesto:place:camaguey-province:guerrilla-base",
             "manifesto:place:havana:guerrilla-guerrilla",

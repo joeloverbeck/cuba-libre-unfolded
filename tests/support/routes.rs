@@ -91,7 +91,7 @@ pub const HAVANA_TIE_DECISIONS: [&str; 20] = [
     "government:pass",
     "syndicate:pass",
     "advance-card",
-    "m26:event",
+    "event",
     "manifesto:decline",
     "manifesto:place:camaguey-province:guerrilla-base",
     "manifesto:place:havana:guerrilla-guerrilla",

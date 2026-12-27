@@ -1044,9 +1044,7 @@ fn totals(first: &Moment, last: &Moment) -> Vec<String> {
 fn eligibility(first: &Moment, last: &Moment, faction: Faction) -> Vec<String> {
     let (was, is) = (&first.eligibility, &last.eligibility);
     let mut lines = vec![];
-    if let Some(recorded) = is.recorded_box(faction)
-        && !(last.card == 18 && is.next_card.is_some())
-    {
+    if let Some(recorded) = is.recorded_box(faction) {
         let text = if recorded == crate::SequenceBox::Event {
             format!("{} recorded the Event.", faction.name())
         } else if recorded == crate::SequenceBox::LimitedOperation {

@@ -1370,9 +1370,14 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
                 .map_or("none", Faction::name)
         )));
     }
-    if view.is_turned_card() && view.event.is_none() {
+    // An Event leaves nothing of an Operation to lose.
+    let in_event = view.event.is_some() || view.manifesto.as_ref().is_some_and(|m| !m.complete());
+    if view.is_turned_card() && !in_event {
         if preview.unavailable.is_empty() {
-            lines.push(note("Terror and Kidnap: unchanged."));
+            // Only the prepared position plays the fixed Terror with Kidnap.
+            if view.prepared_position {
+                lines.push(note("Terror and Kidnap: unchanged."));
+            }
         } else {
             // Named as a player reads them, not by their panel labels.
             let lost: Vec<String> = preview
@@ -3205,7 +3210,9 @@ pub(super) fn check_card_fit(card: &Card) -> Vec<String> {
         naming: Naming::Emblems,
     };
     let sub_lines = subtitle_col.lines_in(lettering::Face::Regular, &card.subtitle, &[false; 4]);
-    let max_sub_lines = if card.subtitle.contains("Terror is owed") {
+    // The Manifesto's names each kind of piece that qualifies the space (HIGHLIGHTS.md).
+    let two = ["Terror is owed", " has "];
+    let max_sub_lines = if two.iter().any(|words| card.subtitle.contains(words)) {
         2
     } else {
         1

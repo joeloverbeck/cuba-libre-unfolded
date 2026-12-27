@@ -225,8 +225,8 @@ fn no_syndicate_guerrilla_is_on_the_map_wherever_syndicate_chooses_its_action() 
     assert_eq!(seen, BTreeSet::from(["ordinary", "Limited"]));
 }
 
-/// On cards 18, 20 and 22 both rows say the same. Card 22 is reached both ways: after 26July's Rally, where they are
-/// Limited, and after its Pass, where they are not.
+/// On cards 18, 20 and 22 both rows say the same. Cards 18 and 22 are reached both ways: after the
+/// 1st Eligible's Operation, where they are Limited, and after its Pass, where they are not.
 #[test]
 fn march_and_terror_are_not_built_yet_on_cards_18_to_22() {
     let passed: Vec<_> = [CARDS_17_TO_22.before("rally"), &["pass"]].concat();
@@ -276,6 +276,12 @@ fn march_and_terror_are_not_built_yet_on_cards_18_to_22() {
     }
     assert_eq!(
         seen,
-        BTreeSet::from([(18, false), (20, false), (22, false), (22, true)])
+        BTreeSet::from([
+            (18, false),
+            (18, true),
+            (20, false),
+            (22, false),
+            (22, true)
+        ])
     );
 }

@@ -822,32 +822,11 @@ fn back_transfers_prepayment_removal_reserve_and_postpayment_recalculation() {
 }
 
 #[test]
-fn card_18_garrison_stays_inspection_only_and_format_39_refused_intact() {
+fn a_format_39_save_is_refused_intact() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("format-39-check.json");
     let mut play = Session::create_seeded(&path, 5).unwrap();
-    // Advance to card 18 (Pact of Caracas) where Government is 1st Eligible.
-    for action in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-    ] {
-        act(&mut play, action);
-    }
-    let card_18 = play.observe();
-    assert_eq!(card_18.current_card, 18);
-    assert_eq!(card_18.owner, Faction::Government);
-    let garrison_18 = card_18
-        .choices
-        .iter()
-        .find(|c| c.action() == "government:garrison")
-        .unwrap();
-    assert!(!garrison_18.supported);
+    act(&mut play, "pass");
     drop(play);
 
     // Format 39 refusal (valid checksum, predates `garrison` field) leaves save and

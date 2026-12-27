@@ -467,10 +467,15 @@ impl Game {
                     let choices_here = holder_choices(origin, faction, state);
                     let some_hold = choices_here.iter().any(Option::is_some);
                     for cash in choices_here {
-                        let (holding, carried) = match cash {
-                            None if some_hold => (" without Cash".to_owned(), String::new()),
-                            None => (String::new(), String::new()),
+                        let (label, holding, carried) = match cash {
+                            None if some_hold => (
+                                ", no Cash".to_owned(),
+                                " without Cash".to_owned(),
+                                String::new(),
+                            ),
+                            None => (" here".to_owned(), String::new(), String::new()),
                             Some(n) => (
+                                format!(", {n} Cash"),
                                 format!(" holding {n} Cash"),
                                 format!(" Its {n} Cash moves with it (R 4.5.2)."),
                             ),
@@ -479,7 +484,7 @@ impl Game {
                             self.offer(
                                 &relocation_action(destination, faction, state, cash),
                                 format!(
-                                    "Move 1 {} {} Guerrilla{holding} here",
+                                    "Move 1 {} {} Guerrilla{label}",
                                     faction.name(),
                                     face_word(state)
                                 ),
@@ -1455,8 +1460,8 @@ mod tests {
         let underground = (Faction::Directorio, Kind::Guerrilla, State::Underground);
         let plain = relocate("la-habana", Faction::Directorio, State::Underground);
         let holder = format!("{plain}:cash:1");
-        let without = "Move 1 Directorio Underground Guerrilla without Cash here";
-        let holding = "Move 1 Directorio Underground Guerrilla holding 1 Cash here";
+        let without = "Move 1 Directorio Underground Guerrilla, no Cash";
+        let holding = "Move 1 Directorio Underground Guerrilla, 1 Cash";
         for (holders, chosen, carried) in [(1, &plain, 0), (1, &holder, 1), (2, &holder, 1)] {
             let mut game = reach_1st_eligible_govt();
             for _ in 0..holders {

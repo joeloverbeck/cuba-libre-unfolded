@@ -715,7 +715,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     let mut app = available_forces::unlaunched("camaguey-exchange-", "issue-283");
     reach_manifesto_after_two_passes(&app.save);
     app.launch_size("3840x2160");
-    choose_row(&mut app, "m26:event");
+    choose_row(&mut app, "event");
     choose_row(&mut app, "manifesto:decline");
     app.pick(
         "camaguey-province",
@@ -998,7 +998,7 @@ pub(super) fn reach_the_twelve(path: &Path) {
     reach_manifesto_after_two_passes(path);
     let mut session = Session::open(path, None).unwrap();
     for action in [
-        "m26:event",
+        "event",
         "manifesto:decline",
         "manifesto:place:camaguey-province:guerrilla-base",
         "manifesto:place:havana:guerrilla-guerrilla",

@@ -595,22 +595,6 @@ impl Game {
         }
     }
 
-    /// The status once Assault is finished and the Sequence of Play hands a decision to
-    /// another faction: "Operation Only recorded. Syndicate is 2nd Eligible" on card 18.
-    pub(super) fn assault_handoff_status(&self) -> Option<String> {
-        self.sequence
-            .action_of(Faction::Government)
-            .filter(|kind| kind.operation() == Some(Operation::Assault))?;
-        let recorded = self.sequence.sequence_box(Faction::Government)?;
-        let next = self.next()?;
-        Some(format!(
-            "{} recorded. {} is {}",
-            recorded.name(),
-            next.faction.name(),
-            next.role
-        ))
-    }
-
     pub(super) fn assault_opening(&self) -> Choice {
         let alliance = self.alliance;
         let balance = self.resources[Faction::Government.index()];

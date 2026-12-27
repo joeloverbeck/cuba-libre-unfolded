@@ -212,6 +212,9 @@ pub fn finish_rally_placing_nothing(game: &mut Game) {
     {
         choose(game, "paid-rally:decline-launder");
     }
+    while game.observe().cash_ask.is_some() {
+        choose(game, "keep-cash");
+    }
 }
 
 /// The choices explored. Of the transfer amounts: 1 and the largest offered in each
@@ -610,6 +613,12 @@ fn explore(start: Game) -> Vec<Node> {
         let batch: Vec<_> = waiting.drain(..waiting.len().min(BATCH)).collect();
         let expanded = parallel(&batch, |_, (game, transferred)| {
             let view = game.observe();
+            let current_card = view.current_card;
+            let executing = view.executing;
+            // The graph follows card 17 alone, so it judges nothing that card 18 offers.
+            if current_card == 18 {
+                return (current_card, executing, vec![], HashSet::new(), vec![]);
+            }
             let disabled = view
                 .choices
                 .iter()
@@ -622,12 +631,7 @@ fn explore(start: Game) -> Vec<Node> {
                 .filter(|c| c.supported)
                 .map(action)
                 .collect();
-            let current_card = view.current_card;
-            let executing = view.executing;
             let mut next = vec![];
-            if current_card == 18 {
-                return (current_card, executing, disabled, supported, next);
-            }
             for choice in followed(&view.choices) {
                 if !starts_during_event
                     && view.event_executor.is_some()

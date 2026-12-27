@@ -114,8 +114,9 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
         assert_eq!(opening.resources, resolved.resources);
         assert_eq!(opening.spaces, resolved.spaces);
         assert_eq!(opening.available, resolved.available);
-        assert_eq!(opening.kidnap, resolved.kidnap);
-        assert_eq!(opening.resolved, resolved.resolved);
+        // What 26July's Terror did ends with its card.
+        assert!(resolved.kidnap.is_some() && !resolved.resolved.is_empty());
+        assert!(opening.kidnap.is_none() && opening.resolved.is_empty());
         assert_eq!(opening.standings, resolved.standings);
         assert_eq!(session.game().random_state(), random);
         assert_eq!(std::fs::read(previous_path(&path)).unwrap(), card_end);
@@ -166,7 +167,7 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
             preview
                 .notes
                 .iter()
-                .any(|note| note.contains("Syndicate now decides as 1st Eligible"))
+                .any(|note| note.contains("Syndicate becomes 1st Eligible"))
         );
         assert!(preview.notes.iter().all(|note| !note.contains("Available")));
         assert_eq!(resumed.observe(), opening);
@@ -205,7 +206,7 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
                 .collect::<Vec<_>>(),
             [
                 "syndicate:pass",
-                "syndicate:event",
+                "event",
                 "syndicate:rally",
                 "syndicate:march",
                 "syndicate:terror",
@@ -215,13 +216,11 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
                 "syndicate:bribe",
             ]
         );
-        assert!(
-            handoff
-                .choices
-                .iter()
-                .all(|choice| choice.owner == Faction::Syndicate
-                    && choice.supported
-                        == matches!(choice.action(), "syndicate:pass" | "syndicate:construct"))
+        let owners = |choice: &cuba_libre_unfolded::Choice| choice.owner == Faction::Syndicate;
+        assert!(handoff.choices.iter().all(owners));
+        assert_eq!(
+            supported(&handoff.choices),
+            ["syndicate:pass", "syndicate:rally", "syndicate:construct"]
         );
         assert!(
             handoff.choices[4]
@@ -260,57 +259,19 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
     }
 }
 
-pub(super) fn assert_first_eligible_government_inspections(opening: &Observation) {
-    // R 3.2 and 6.3.1 price Garrison once and Train and Sweep per space.
-    // R 4.1 and 4.2 attach the activities to an accompanying Operation.
-    for (action, label, rules) in [
-        (
-            "government:train",
-            "Train · Operation",
-            "R 3.2.1. Firm US Alliance: 2 Resources per space (R 6.3.1).",
-        ),
-        (
-            "government:garrison",
-            "Garrison · Operation",
-            "R 3.2.2. Firm US Alliance: 2 Resources total (R 6.3.1).",
-        ),
-        (
-            "government:sweep",
-            "Sweep · Operation",
-            "R 3.2.3. Firm US Alliance: 2 Resources per space (R 6.3.1).",
-        ),
-        (
-            "government:transport",
-            "Transport · Special Activity",
-            "Requires an Operation in at least one space (R 4.1). Transport may accompany any Government Operation (R 4.2.1).",
-        ),
-        (
-            "government:air-strike",
-            "Air Strike · Special Activity",
-            "Requires an Operation in at least one space (R 4.1). Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
-        ),
-        (
-            "government:reprisal",
-            "Reprisal · Special Activity",
-            "Requires an Operation in at least one space (R 4.1). Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
-        ),
-    ] {
-        let choice = opening
-            .choices
-            .iter()
-            .find(|c| c.action() == action)
-            .unwrap();
-        assert_eq!(choice.id, format!("{}:{action}", opening.revision));
-        assert_eq!(choice.label, label);
-        assert!(!choice.supported, "{action}");
-        assert!(
-            choice.explanation.starts_with(rules),
-            "{action}: {}",
-            choice.explanation
-        );
-        assert!(choice.explanation.ends_with("Not built yet."), "{action}");
-    }
+/// The actions that `choices` offers.
+fn supported(choices: &[cuba_libre_unfolded::Choice]) -> Vec<&str> {
+    let offered = choices.iter().filter(|choice| choice.supported);
+    offered.map(|choice| choice.action()).collect()
 }
+
+/// What Directorio may choose as 2nd Eligible after the Event (R 2.3.4), of what this build plays.
+const DIRECTORIO_ACTS: [&str; 4] = [
+    "directorio:pass",
+    "directorio:rally",
+    "directorio:march",
+    "directorio:terror",
+];
 
 /// #127's case under the owner's decision of 2026-12-11 (#563): Government opens Assault
 /// on card 18 holding 1 Resource, short of a space's 2. Finish is refused with nothing
@@ -352,7 +313,7 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
         ids,
         [
             "government:pass",
-            "government:event",
+            "event",
             "government:train",
             "government:garrison",
             "government:sweep",
@@ -369,20 +330,12 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
             .all(|choice| choice.owner == Faction::Government)
     );
     assert_eq!(opening.resources[0], 1);
-    assert_first_eligible_government_inspections(&opening);
     let pass = &opening.choices[0];
     assert!(pass.supported);
     assert_eq!(pass.label, "Pass · +3 Resources (1 → 4)");
     assert!(pass.explanation.contains("1 → 4"));
     assert!(pass.explanation.contains("cap of 49"));
     assert!(pass.explanation.contains("Syndicate becomes 1st Eligible"));
-    let event = &opening.choices[1];
-    assert_eq!(event.label, "Event · Pact of Caracas");
-    assert!(
-        event
-            .explanation
-            .contains("Its Capability is inactive until the Event executes")
-    );
     assert_eq!(opening.choices[5].label, "Assault · Operation");
     let assault = &opening.choices[5];
     assert!(assault.supported);
@@ -403,31 +356,12 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
         assault.explanation
     );
     assert!(!assault.explanation.contains("zero-space"));
-    for operation in &opening.choices[2..5] {
-        assert!(
-            operation
-                .explanation
-                .contains("Government has 1 Resource and cannot pay."),
-            "{}",
-            operation.action()
-        );
-    }
-    for activity in &opening.choices[6..] {
-        assert!(
-            activity
-                .explanation
-                .contains("Government has 1 Resource and cannot pay 2 Resources for an Operation."),
-            "{}",
-            activity.action()
-        );
-    }
-    for choice in opening.choices[1..5].iter().chain(&opening.choices[6..]) {
+    // Each Operation opens, since a Resource transfer can pay for it (R 1.5.1).
+    assert!(opening.choices[2..5].iter().all(|choice| choice.supported));
+    for choice in opening.choices[1..2].iter().chain(&opening.choices[6..]) {
         assert!(!choice.supported, "{}", choice.action());
-        assert_eq!(
-            game.submit(choice.owner, opening.revision, &choice.id)
-                .unwrap_err(),
-            choice.explanation
-        );
+        let refusal = game.submit(choice.owner, opening.revision, &choice.id);
+        assert!(refusal.unwrap_err().starts_with(&choice.explanation));
     }
     assert_eq!(game.observe(), opening);
     let submit = |game: &mut Game, action: &str| {
@@ -515,22 +449,12 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
     let next = handoff.next.unwrap();
     assert_eq!(next.role, "2nd Eligible");
     assert_eq!(next.options, ["Pass", "Limited Operation"]);
-    // Syndicate is offered exactly its Pass and Limited Construct, in that order, both
-    // playable (#443 review E6).
-    let offered: Vec<_> = handoff
-        .choices
-        .iter()
-        .map(|c| (c.action(), c.label.as_str(), c.supported))
-        .collect();
     assert_eq!(
-        offered,
+        supported(&handoff.choices),
         [
-            ("syndicate:pass", "Pass", true),
-            (
-                "syndicate:limited-operation",
-                "Construct · Limited Operation",
-                true
-            ),
+            "syndicate:pass",
+            "syndicate:limited-rally",
+            "syndicate:limited-operation"
         ]
     );
 }
@@ -978,7 +902,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "56", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "57", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1176,9 +1100,7 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
         "transfer",
         "give:0:1",
         "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
+        "directorio:pass",
         "government:assault",
         "assault:santiago:26july",
         "transfer",
@@ -1191,7 +1113,6 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     let valid = record(&path);
     let position = &valid["payload"]["position"];
     assert!(position["removal"].is_null());
-    assert_eq!(position["sequence"]["actions"], serde_json::json!([]));
     assert_eq!(position["transfer"]["Authorizing"]["waited"], true);
     let (terror, assault) = (
         "/payload/position/operations/0/steps/M26Terror",
@@ -1319,7 +1240,7 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
         "government:pass",
         "syndicate:pass",
         "advance-card",
-        "m26:event",
+        "event",
         "manifesto:decline",
         "manifesto:place:camaguey-province:guerrilla-base",
         "manifesto:decline",
@@ -1567,7 +1488,7 @@ fn a_save_written_in_the_middle_of_an_assault_resumes_with_its_paid_spaces() {
             "assault:havana:syndicate"
         ]
     );
-    let stored = &record(&path)["payload"]["position"]["operations"][1]["steps"]["Assault"];
+    let stored = &record(&path)["payload"]["position"]["operations"][0]["steps"]["Assault"];
     assert_eq!(
         stored.as_object().unwrap().keys().collect::<Vec<_>>(),
         ["paid"]
@@ -1652,14 +1573,14 @@ fn a_save_an_earlier_build_wrote_in_an_assault_is_refused_with_every_file_unchan
     let valid = record(&path);
     let previous = std::fs::read(previous_path(&path)).unwrap();
     assert_eq!(
-        valid["payload"]["position"]["operations"][1]["steps"]["Assault"],
+        valid["payload"]["position"]["operations"][0]["steps"]["Assault"],
         serde_json::json!({ "paid": [] })
     );
 
     // The earlier build's open Assault: the paid spaces' ids, the latest result and
     // the browse position, here at the list of Cities after two menu decisions.
     let mut earlier = valid.clone();
-    earlier["payload"]["position"]["operations"][1]["steps"]["Assault"] = serde_json::json!({
+    earlier["payload"]["position"]["operations"][0]["steps"]["Assault"] = serde_json::json!({
         "paid_spaces": [],
         "resolution": null,
         "finished": false,
@@ -1882,97 +1803,10 @@ fn card_18_finishes_reach_the_manifesto_endpoint_with_their_actual_consequences(
         );
         assert_eq!(after.eligibility.second, Some(Faction::Directorio));
         assert_eq!(after.owner, Faction::M26);
-        // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
-        // ordered 1st Eligible Operation/Special Activity pairings on card 19.
-        let rev = after.revision;
-        let listed: Vec<_> = after
-            .choices
-            .iter()
-            .map(|c| (c.id.as_str(), c.supported, c.accompanies.as_deref()))
-            .collect();
-        let expected_ids = [
-            (format!("{rev}:pass"), false, None),
-            (format!("{rev}:m26:event"), true, None),
-            (format!("{rev}:rally"), false, None),
-            (
-                format!("{rev}:rally:infiltrate"),
-                false,
-                Some(format!("{rev}:rally")),
-            ),
-            (format!("{rev}:march"), false, None),
-            (
-                format!("{rev}:march:infiltrate"),
-                false,
-                Some(format!("{rev}:march")),
-            ),
-            (format!("{rev}:attack"), false, None),
-            (
-                format!("{rev}:attack:ambush"),
-                false,
-                Some(format!("{rev}:attack")),
-            ),
-            (format!("{rev}:terror"), false, None),
-            (
-                format!("{rev}:terror:kidnap"),
-                false,
-                Some(format!("{rev}:terror")),
-            ),
-        ];
-        let expected: Vec<_> = expected_ids
-            .iter()
-            .map(|(id, supported, accompanies)| (id.as_str(), *supported, accompanies.as_deref()))
-            .collect();
-        assert_eq!(listed, expected, "{name}");
         assert!(
             after.choices.iter().all(|c| c.owner == Faction::M26),
             "{name}"
         );
-        assert!(
-            after.choices.iter().all(|c| c.remedies.is_empty()),
-            "card 19 must not carry card 17 remedies ({name})"
-        );
-        assert!(
-            after.choices.iter().all(|c| {
-                !c.label.contains("not in this task") && !c.label.contains("offered once chosen")
-            }),
-            "card 19 labels must not leak card 17 suffixes ({name})"
-        );
-        let choice = |action: &str| after.choices.iter().find(|c| c.action() == action).unwrap();
-        assert!(choice("pass").label.contains("+1 Resource"), "{name}");
-        assert!(
-            choice("pass")
-                .explanation
-                .contains("outside this continuation"),
-            "{name}"
-        );
-        assert_eq!(choice("m26:event").label, "Event", "{name}");
-        assert_eq!(choice("terror").label, "Terror · Operation", "{name}");
-        assert_eq!(
-            choice("terror:kidnap").label,
-            "Kidnap · with Terror",
-            "{name}"
-        );
-        assert!(
-            choice("terror")
-                .explanation
-                .contains("outside this continuation"),
-            "{name}"
-        );
-        assert!(
-            choice("terror:kidnap")
-                .explanation
-                .contains("outside this continuation"),
-            "{name}"
-        );
-        for action in ["pass", "terror", "terror:kidnap"] {
-            assert!(
-                session
-                    .submit(Faction::M26, rev, &format!("{rev}:{action}"))
-                    .is_err(),
-                "{name} accepted unsupported {action}"
-            );
-            assert_eq!(session.observe(), after, "{name} mutated on {action}");
-        }
         assert_eq!(after.eligible, before.eligible);
         assert_eq!(
             (
@@ -2121,7 +1955,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
     let opening = session.observe();
     let prior_reports = session.reports();
     let random = session.game().random_state();
-    act(&mut session, "m26:event");
+    act(&mut session, "event");
     for (faction, action) in [M26, Directorio, Syndicate, Government]
         .into_iter()
         .zip(actions)
@@ -2153,18 +1987,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
         (Directorio, "2nd Eligible"),
         "{route}"
     );
-    assert_eq!(
-        end.choices
-            .iter()
-            .map(|c| (c.action(), c.owner, c.supported))
-            .collect::<Vec<_>>(),
-        [
-            ("directorio:pass", Directorio, false),
-            ("directorio:rally", Directorio, true),
-            ("directorio:operation", Directorio, false)
-        ],
-        "{route}"
-    );
+    assert_eq!(supported(&end.choices)[..4], DIRECTORIO_ACTS, "{route}");
     assert_eq!(
         end.standings
             .iter()
@@ -2730,7 +2553,7 @@ fn manifesto_declines_replay_in_printed_order_without_taking_card_actions() {
         "construct:camaguey-city:place",
         "end-construct",
         "advance-card",
-        "m26:event",
+        "event",
     ] {
         act(&mut session, action);
     }
@@ -2828,23 +2651,9 @@ fn manifesto_declines_replay_in_printed_order_without_taking_card_actions() {
     );
     assert_eq!(
         next.options,
-        [
-            "Pass (+1 if executed later)",
-            "Operation (with or without a Special Activity)"
-        ]
+        ["Pass", "Operation (with or without a Special Activity)"]
     );
-    assert_eq!(
-        after
-            .choices
-            .iter()
-            .map(|choice| (choice.action(), choice.owner, choice.supported))
-            .collect::<Vec<_>>(),
-        [
-            ("directorio:pass", Faction::Directorio, false),
-            ("directorio:rally", Faction::Directorio, true),
-            ("directorio:operation", Faction::Directorio, false),
-        ],
-    );
+    assert_eq!(supported(&after.choices), DIRECTORIO_ACTS);
     let reports = session.reports();
     let report = reports.last().unwrap();
     assert_eq!(
@@ -3331,13 +3140,7 @@ fn manifesto_transfer_retains_giver_authority_and_resumes_the_placement() {
     );
     assert_eq!(finished.spaces, placement.spaces);
     assert_eq!(finished.available, placement.available);
-    let supported = finished
-        .choices
-        .iter()
-        .filter(|choice| choice.supported)
-        .map(|choice| choice.action())
-        .collect::<Vec<_>>();
-    assert_eq!(supported, ["directorio:rally"]);
+    assert_eq!(supported(&finished.choices), DIRECTORIO_ACTS);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), pre_finish);
     drop(session);
     let resumed = Session::open(&path, None).unwrap();
@@ -4013,15 +3816,6 @@ fn directorio_rallies_in_two_spaces_in_either_order_and_replays_the_result() {
         ] {
             act(&mut session, action);
         }
-        let menu = session.observe();
-        for action in ["directorio:pass", "directorio:operation"] {
-            let choice = menu
-                .choices
-                .iter()
-                .find(|choice| choice.action() == action)
-                .unwrap();
-            assert!(!choice.supported && choice.explanation.contains("outside this continuation"));
-        }
         act(&mut session, "directorio:rally");
         let opening = session.observe();
         let reason = |view: &cuba_libre_unfolded::Observation, space: &str| {
@@ -4097,7 +3891,7 @@ fn directorio_rallies_in_two_spaces_in_either_order_and_replays_the_result() {
         let final_view = session.observe();
         assert_eq!(final_view.resources, paid.resources);
         assert_eq!(final_view.spaces, paid.spaces);
-        assert_eq!(final_view.manifesto, menu.manifesto);
+        assert_eq!(final_view.manifesto, opening.manifesto);
         assert_eq!(final_view.eligibility.eligible, [true, true, false, true]);
         let reports = session.reports();
         let report = reports.last().unwrap();
@@ -5381,7 +5175,7 @@ fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
             .into_iter()
             .find(|terms| terms.giver == Faction::M26 && terms.recipient == Faction::Government)
             .unwrap();
-        assert!(reserved.refusal(1, 17).unwrap().contains("local policy"));
+        assert!(reserved.refusal(1).unwrap().contains("local policy"));
         assert!(!allowed(&session, "give:0:1"));
         act(&mut session, "back");
         for action in [
