@@ -397,4 +397,28 @@ fn the_manifesto_s_end_names_its_executor_and_what_follows() {
     );
     let said = last_words(&[19], 3);
     assert!(said.contains("No card is left to play"), "{said}");
+
+    // Nobody acts after the 2nd Eligible, so its Event ends the card (R 2.3.7).
+    for executor in [Directorio, Syndicate, Government] {
+        let mut played = dealt(&[19, 42]);
+        played.play(&[
+            "rally",
+            "paid-rally:oriente:place:1",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "paid-rally:finish",
+        ]);
+        while played.now().owner != executor {
+            let next = played.now().owner;
+            played.play(&[pass(next)]);
+        }
+        played.play(&["event", DECLINE, DECLINE, DECLINE]);
+        let said = &offered(&played, DECLINE).explanation;
+        let end = format!(
+            "{} stays Eligible. The Event ends. Card 19 ends",
+            executor.name()
+        );
+        assert!(said.contains(&end), "{said}");
+        assert!(!said.contains("choices"), "{said}");
+    }
 }

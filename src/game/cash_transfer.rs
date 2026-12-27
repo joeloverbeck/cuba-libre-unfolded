@@ -2,8 +2,8 @@
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
 //! decision until the card settles, and each other owner is asked once when a faction
-//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”). Cards 20 to
-//! 22 list one inspection-only row instead (`Game::voluntary_cash_transfer_choice`).
+//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”). Cards 20 and
+//! 21 list one inspection-only row instead (`Game::voluntary_cash_transfer_choice`).
 //!
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
 //! names a receiving piece. The receiver's ordinal among its group's holders is counted

@@ -622,7 +622,7 @@ pub struct Standing {
     pub extra: String,
     pub contributions: Vec<String>,
 }
-/// 26July's decision as 1st Eligible on a turned card or Raúl (R 2.3.2–2.3.4).
+/// 26July's decision as 1st Eligible on a turned card (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
     /// At the action choice, or while a separately tracked Operation is open.
@@ -3739,9 +3739,6 @@ impl Game {
             } else {
                 self.sequence
                     .action_of(Faction::M26)
-                    // Raúl's Rally states 26July's Eligibility only in the card-end
-                    // adjustment.
-                    .filter(|kind| card != 22 || kind.is_pass())
                     .map(|_| self.eligible_next_card(Faction::M26))
             },
             after_acting: Faction::ALL.map(|faction| {

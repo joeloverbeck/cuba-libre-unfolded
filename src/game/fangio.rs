@@ -446,6 +446,26 @@ mod tests {
         game
     }
 
+    /// Card 21 opens Directorio's Rally where every City and Province has Active Support, so no
+    /// space takes it (R 3.3.1). A removal there would commit it with no space to pay for, so it
+    /// is refused and Back stays (#818).
+    #[test]
+    fn a_rally_without_a_space_keeps_its_way_back() {
+        let mut game = card_21_opening();
+        for action in ["event:unshaded", "fangio:shift:havana"] {
+            game.apply(action).unwrap();
+        }
+        for space in &mut game.spaces {
+            if space.terrain != crate::Terrain::EconomicCenter {
+                space.support = 2;
+            }
+        }
+        game.apply("directorio:rally").unwrap();
+        assert_eq!(choice(&game, "remove").refusal, Some(Refusal::NoSpace));
+        assert_eq!(choice(&game, "remove").remedies, [""; 0]);
+        assert!(choice(&game, "back-to-choice").supported);
+    }
+
     fn choice(game: &Game, action: &str) -> Choice {
         game.observe()
             .choices

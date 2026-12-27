@@ -370,7 +370,10 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
             }
         }
         CardActionKind::Event(text) => {
-            let (_, side_word) = event_side(text);
+            let executing = match text {
+                Some(_) => format!("Executing the {} Event", event_side(text).1),
+                None => format!("Executing {}", view.cards.current.title),
+            };
             let shaded_note = match view.preview_card {
                 Some(next) if text == Some(EventText::Shaded) => {
                     format!(" Shaded also keeps 26July Ineligible through card {next}.")
@@ -380,10 +383,10 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
             if earlier_non_pass.is_none() && next.is_some() {
                 let carry = carry_forward(later_pass);
                 format!(
-                    "Executing the {side_word} Event allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
+                    "{executing} allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded.{carry}{shaded_note}"
                 )
             } else {
-                format!("Executing the {side_word} Event {completed}{shaded_note}")
+                format!("{executing} {completed}{shaded_note}")
             }
         }
         // A 2nd Eligible Operation completes the card (R 2.3.7): Limited after the 1st
@@ -1952,6 +1955,44 @@ mod tests {
             handoff.actions[1]
                 .detail
                 .contains("Directorio became 2nd Eligible")
+        );
+    }
+
+    /// Card 19 prints one text, so its record names the card, whichever faction executed it: as 1st
+    /// Eligible it leaves the 2nd Eligible faction a Pass or an Operation (R 2.3.4), and as 2nd
+    /// Eligible it completes the card (R 2.3.7).
+    #[test]
+    fn the_manifesto_s_row_names_the_event_in_either_role() {
+        let detail = |before: &[&str]| {
+            let mut game = crate::Start {
+                current_card: 19,
+                draw_deck: vec![42],
+                ..crate::Start::standard(1)
+            }
+            .game()
+            .unwrap();
+            for action in before {
+                submit(&mut game, action);
+            }
+            for action in ["event"].into_iter().chain(["manifesto:decline"; 4]) {
+                submit(&mut game, action);
+            }
+            track(&game.observe()).actions.pop().unwrap().detail
+        };
+        assert_eq!(
+            detail(&["pass"]),
+            "Executing Sierra Maestra Manifesto allowed the 2nd Eligible faction to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
+        );
+        let infiltrated = [
+            "rally",
+            "paid-rally:oriente:place:1",
+            "infiltrate",
+            "infiltrate:santiago:replace",
+            "paid-rally:finish",
+        ];
+        assert_eq!(
+            detail(&infiltrated),
+            "Executing Sierra Maestra Manifesto completed card 19 and adjusted Eligibility for card 42 (R 2.3.7)."
         );
     }
 

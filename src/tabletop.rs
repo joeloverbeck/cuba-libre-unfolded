@@ -1899,6 +1899,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         crate::game::MANIFESTO_DECLINE => {
             let next = match &after.next {
                 Some(next) => format!("{} is {}.", next.faction.name(), next.role),
+                None if after.eligibility.next_card.is_some() => after.settled_words(),
                 None => format!("{} decides whether to place.", after.owner.name()),
             };
             format!("{} declined placement. {next} Saved.", owner.name())
@@ -2608,6 +2609,37 @@ mod tests {
         assert_eq!(
             noticed(&mut game, "pass", |_, _| {}),
             "26July passed: +1 Resource (10 → 11) and stays Eligible. Card 40 ended, and the game with it. Saved."
+        );
+    }
+
+    /// The Manifesto's last decline hands the card to the next Eligible faction, or settles it.
+    #[test]
+    fn the_notice_of_the_manifesto_s_last_decline_says_what_follows() {
+        let last = |passes: &[&str]| {
+            let mut game = crate::Start {
+                current_card: 19,
+                draw_deck: vec![42],
+                ..crate::Start::standard(1)
+            }
+            .game()
+            .unwrap();
+            for action in passes.iter().chain(&["event", "manifesto:decline"]) {
+                noticed(&mut game, action, |_, _| {});
+            }
+            assert_eq!(
+                noticed(&mut game, "manifesto:decline", |_, _| {}),
+                "Directorio declined placement. Syndicate decides whether to place. Saved."
+            );
+            noticed(&mut game, "manifesto:decline", |_, _| {});
+            noticed(&mut game, "manifesto:decline", |_, _| {})
+        };
+        assert_eq!(
+            last(&["pass"]),
+            "Government declined placement. Syndicate is 2nd Eligible. Saved."
+        );
+        assert_eq!(
+            last(&["pass", "directorio:pass", "syndicate:pass"]),
+            "Government declined placement. Eligibility for card 42 recorded. Saved."
         );
     }
 

@@ -471,7 +471,10 @@ fn raul_rally_explains_spaces_and_refuses_an_unpaid_finish_or_records_zero_recru
     refused_action(&mut rally, &pay_path, Faction::M26, paid.revision, pay_zero);
     act(&mut rally, "paid-rally:matanzas:place:1");
     act(&mut rally, "paid-rally:finish");
-    assert_eq!(rally.observe().resources[Faction::M26.index()], 1);
+    let finished = rally.observe();
+    assert_eq!(finished.resources[Faction::M26.index()], 1);
+    // It executed an Operation, so it is Ineligible for the next card, said at once (R 2.3.7).
+    assert_eq!(finished.eligibility.m26_next_card, Some(false));
 }
 
 #[test]

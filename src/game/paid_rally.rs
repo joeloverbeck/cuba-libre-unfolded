@@ -1194,7 +1194,7 @@ impl Game {
         // An unaffordable space opens once another faction authorizes a transfer, while
         // any of them has a Resource to give (R 1.5.1), so the map marks it blocked with
         // that remedy, as Terror's spaces (#522). Finish needs a paid space (#563), so
-        // cards 19, 21 and 22 name it too.
+        // card 21 names it too.
         if !can_pay && self.balance_after_transfers(faction) >= COST {
             for payment in &mut choices {
                 payment.needs_transfer();

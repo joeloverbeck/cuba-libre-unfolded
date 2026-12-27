@@ -92,7 +92,7 @@ pub struct Decision {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct State {
     pub operation: String,
-    /// The displayed 26July action on card 17 or Raúl.
+    /// The displayed 26July action on a turned card.
     pub action: ActionChoice,
     /// Whether the displayed 26July action is recorded.
     pub m26_action_recorded: bool,
