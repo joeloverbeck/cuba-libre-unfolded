@@ -61,7 +61,6 @@ pub(super) mod fig {
     /// A playable option's bold label inside its row, and its size.
     pub const LABEL: [f32; 2] = [40.5, 17.2];
     pub const LABEL_SIZE: f32 = 43.2;
-    pub const LABEL_LINE: f32 = 54.;
     /// An unavailable option's label; a Special Activity's starts after its connector.
     pub const QUIET_LABEL: [f32; 2] = [37.8, 18.7];
     pub const QUIET_SIZE: f32 = 40.5;
@@ -395,7 +394,10 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::MANIFESTO_EVENT => "Choose Event".into(),
                 act if planned::removes(act) => "Remove plan".into(),
-                act if crate::game::cash_transfer::is_transfer(act) => "Transfer the Cash".into(),
+                act if crate::game::cash_transfer::is_transfer(act) => {
+                    crate::game::transferred_cash(&view.spaces, act)
+                        .map_or_else(|| c.label.clone(), |transfer| transfer.commit_words())
+                }
                 act if act.starts_with("profit:unselect:") => "Remove the selection".into(),
                 _ => c.label.clone(),
             },
@@ -521,12 +523,11 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
     }
 }
 
-/// The panel's rows: every offered choice that is not a place. A choice that acts on
+/// The panel's options: every offered choice that is not a place. A choice that acts on
 /// a map space is chosen on the map and nowhere else (foundation 2, #169), so the
 /// panel lists none. A faction may transfer its own Cash while another decides (R 4.5.2),
 /// so on a turned card the panel also lists the transfers of each faction the human plays
-/// (#560), even while a Resource request waits for its giver; an agent's are listed only
-/// while its faction decides, as its other options are.
+/// (#560), even while a Resource request waits for its giver, and none of an agent's (#821).
 pub(super) fn panel_options<'a>(
     view: &'a Observation,
     ui: &Interface,
@@ -544,9 +545,7 @@ pub(super) fn panel_options<'a>(
     };
     view.choices.iter().filter(move |choice| {
         if crate::game::cash_transfer::is_transfer(choice.action()) {
-            return !modal
-                && (played[choice.owner.index()]
-                    || (choice.owner == view.owner && view.transfer.is_none()));
+            return !modal && played[choice.owner.index()];
         }
         choice.site.is_none()
             && view.transfer.is_none()
@@ -828,33 +827,9 @@ pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
         || view.event.as_ref().is_some_and(EventProgress::pending)
 }
 
-/// The lines of a label too long for one: the space, the holder and the receiver of a Cash
-/// transfer, beside the pill where the transfer is refused.
-fn wrapped_label(choice: &Choice) -> Option<Vec<String>> {
-    crate::game::cash_transfer::is_transfer(choice.action()).then(|| {
-        let (face, size, width) = if choice.supported {
-            let width = fig::ROW_W - 2. * fig::LABEL[0];
-            (lettering::Face::Bold, fig::LABEL_SIZE, width)
-        } else {
-            let pill_left = fig::PILL_RIGHT - fig::PILL_W - fig::PILL_TEXT[0];
-            let width = pill_left - fig::QUIET_LABEL[0];
-            (lettering::Face::Regular, fig::QUIET_SIZE, width)
-        };
-        Column {
-            size,
-            width,
-            naming: Naming::Names,
-        }
-        .lines_in(face, &choice.label, &[false; 4])
-    })
-}
-
-fn row_height(lines: Option<&[String]>) -> f32 {
-    fig::ROW_H + lines.map_or(0, |lines| lines.len().saturating_sub(1)) as f32 * fig::LABEL_LINE
-}
-
 /// The panel's option rows, each with its top. The planned groups are no rows: they stand in
-/// their own list above ([`planned::list`]).
+/// their own list above ([`planned::list`]). Nor are the Cash transfers, which stand below them
+/// ([`transfers`]).
 pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
@@ -884,7 +859,7 @@ fn rows_from<'a>(
     } else {
         fig::ROWS
     };
-    // Cash transfers can take more rows than were authored; the panel grows for them
+    // Rows past the authored ones keep their pitch, and the panel grows for them
     // ([`panel_growth`]).
     let last = tops[tops.len() - 1];
     let more = (1..).map(move |i| last + i as f32 * within_section_pitch);
@@ -899,13 +874,28 @@ fn rows_from<'a>(
     // The pending withdrawal stands on the first row.
     let tops = tops.skip(usize::from(pending_withdrawal(view, ui).is_some()));
     panel_options(view, ui)
-        .filter(|choice| !planned::removes(choice.action()))
-        .zip(tops)
-        .scan(0., |down, (choice, top)| {
-            let top = top + *down;
-            *down += row_height(wrapped_label(choice).as_deref()) - fig::ROW_H;
-            Some((choice, top))
+        .filter(|choice| {
+            let act = choice.action();
+            !planned::removes(act) && !crate::game::cash_transfer::is_transfer(act)
         })
+        .zip(tops)
+}
+
+/// The Cash transfers of the factions the human plays, below the option rows (#821).
+pub(super) fn transfers<'a>(
+    view: &'a Observation,
+    ui: &Interface,
+) -> Option<cash_transfers::Block<'a>> {
+    transfers_from(view, ui, rows_top(view, ui))
+}
+
+/// [`transfers`] with the first compact row at `first`.
+fn transfers_from<'a>(
+    view: &'a Observation,
+    ui: &Interface,
+    first: f32,
+) -> Option<cash_transfers::Block<'a>> {
+    cash_transfers::block(view, ui, rows_bottom_from(view, ui, first), first)
 }
 
 /// The drawn row of `option` (frame units: left, top, width, height), or None when the
@@ -913,25 +903,29 @@ fn rows_from<'a>(
 fn option_row(view: &Observation, ui: &Interface, option: &str) -> Option<[f32; 4]> {
     panel_rows(view, ui)
         .find(|(choice, _)| choice.action() == option)
-        .map(|(choice, top)| {
-            let height = row_height(wrapped_label(choice).as_deref());
-            [fig::ROW_X, top, fig::ROW_W, height]
-        })
+        .map(|(_, top)| [fig::ROW_X, top, fig::ROW_W, fig::ROW_H])
 }
 
-/// The bottom of the panel's last option row (frame units), the pending withdrawal's
-/// included, or None when it draws none.
+/// The bottom of the panel's last option row or line of Cash transfers (frame units), the
+/// pending withdrawal's included, or None when it draws none.
 fn last_row_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
     last_row_bottom_from(view, ui, rows_top(view, ui))
 }
 
 /// [`last_row_bottom`] with the first compact row at `first`.
 fn last_row_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Option<f32> {
-    let withdrawal = pending_withdrawal(view, ui).map(|_| first + fig::ROW_H);
-    rows_from(view, ui, first)
-        .map(|(choice, top)| top + row_height(wrapped_label(choice).as_deref()))
-        .chain(withdrawal)
-        .reduce(f32::max)
+    transfers_from(view, ui, first)
+        .map(|block| block.bottom())
+        .or_else(|| rows_bottom_from(view, ui, first))
+}
+
+/// The bottom of the last option row, the pending withdrawal's included, with the first compact
+/// row at `first`.
+fn rows_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Option<f32> {
+    let withdrawal = pending_withdrawal(view, ui).map(|_| first);
+    let rows = rows_from(view, ui, first).map(|(_, top)| top);
+    let last = rows.chain(withdrawal).reduce(f32::max);
+    last.map(|top| top + fig::ROW_H)
 }
 
 /// How low the first of the panel's compact rows can stand (frame units) for the panel to end
@@ -952,12 +946,13 @@ pub(super) fn column_bottom(view: &Observation) -> f32 {
 }
 
 /// The top of the panel's first option row (frame units), the pending withdrawal's
-/// included, or None when it draws none.
+/// included, or of its Cash transfers where it has no row, or None when it draws none.
 #[cfg(test)]
 pub(super) fn first_row_top(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal = pending_withdrawal(view, ui).map(|_| rows_top(view, ui));
     let rows = panel_rows(view, ui).map(|(_, top)| top);
-    rows.chain(withdrawal).reduce(f32::min)
+    let transfers = transfers(view, ui).map(|block| block.top());
+    rows.chain(withdrawal).chain(transfers).reduce(f32::min)
 }
 
 /// How far the decision panel grows below its authored foot, in reference px. When the
@@ -1008,7 +1003,7 @@ fn beneath_rows(view: &Observation, ui: &Interface) -> (f32, f32) {
 pub(super) struct PanelExtents {
     /// How far the panel grew.
     pub growth: f32,
-    /// The bottom of its last option row, or `None` when it draws none.
+    /// The bottom of its last option row or line of Cash transfers, or `None` when it draws none.
     pub last_row: Option<f32>,
     /// The top of what stands beneath the rows: the commit, or while an agent decides
     /// the place of the inert strip's hint, which it keeps even when the hint is not
@@ -3645,19 +3640,24 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     format!("{name} is unavailable")
 }
 
-/// The options for which the panel has no row left, or no line for a planned group, with every
-/// faction the human's.
+/// The options for which the panel has no row left, or no line for a planned group or a Cash
+/// transfer, with every faction the human's.
 #[cfg(test)]
 pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     let ui = Interface::default();
     let rows = panel_rows(view, &ui).count();
     let list = planned::list(view, &ui);
     let groups = || list.iter().flat_map(|list| &list.groups);
-    let (plan, options): (Vec<_>, Vec<_>) =
-        panel_options(view, &ui).partition(|choice| planned::removes(choice.action()));
-    let unlisted = plan
-        .into_iter()
-        .filter(|choice| groups().all(|group| group.choice.id != choice.id));
+    let block = transfers(view, &ui);
+    let lines = || block.iter().flat_map(|block| block.choices());
+    let (listed, options): (Vec<_>, Vec<_>) = panel_options(view, &ui).partition(|choice| {
+        let act = choice.action();
+        planned::removes(act) || crate::game::cash_transfer::is_transfer(act)
+    });
+    let unlisted = listed.into_iter().filter(|choice| {
+        let mut in_lists = groups().map(|group| group.choice).chain(lines());
+        in_lists.all(|listed| listed.id != choice.id)
+    });
     let options = options.into_iter().skip(rows).chain(unlisted);
     options.map(Choice::action).collect()
 }
@@ -3677,11 +3677,10 @@ pub(super) fn withdrawal_label_width(view: &Observation, ui: &Interface) -> Opti
     Some([drawn, column.width])
 }
 
-/// Checks that every non-multiline option row on `view`'s decision panel, offered or
-/// refused, fits on one line inside its row (leaving clear margin before any status pill)
-/// and that the commit button that pinning it shows fits on one line at `COMMIT_SIZE`
-/// (#550 retro, #755). It measures neither for a row that wraps. A planned group must fit on
-/// its line.
+/// Checks that every option row on `view`'s decision panel, offered or refused, fits on one
+/// line inside its row (leaving clear margin before any status pill), that a planned group and
+/// a Cash holder with its receivers fit on their lines, and that the commit button that pinning
+/// any of them shows fits on one line at `COMMIT_SIZE` (#550 retro, #755, #821).
 #[cfg(test)]
 pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> {
     let mut violations = vec![];
@@ -3691,10 +3690,28 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     if let Some(list) = planned::list(view, &ui) {
         violations.extend(list.too_wide());
     }
-    for (choice, _) in panel_rows(view, &Interface::default()) {
-        if wrapped_label(choice).is_some() {
-            continue;
-        }
+    let block = transfers(view, &ui);
+    violations.extend(block.iter().flat_map(|block| block.too_wide()));
+    let transfers = block.iter().flat_map(|block| block.choices());
+    let mut commit_fits = |act: &str| {
+        ui.choice.pinned = Some(act.to_owned());
+        let button = commit(view, &ui);
+        let column = Column {
+            size: fig::COMMIT_SIZE,
+            width: commit_max,
+            naming: Naming::Names,
+        };
+        let wide = column.width_in(lettering::Face::Bold, &button.label, &seen);
+        (wide > commit_max).then(|| {
+            format!(
+                "commit `{act}` ({:?}) measures {wide:.1} > {commit_max:.1}",
+                button.label
+            )
+        })
+    };
+    violations.extend(transfers.filter_map(|choice| commit_fits(choice.action())));
+    let ui = Interface::default();
+    for (choice, _) in panel_rows(view, &ui) {
         let act = choice.action();
         let (label, pill) = row_presentation(view, choice);
         let offered = ui.can_confirm(choice);
@@ -3734,20 +3751,7 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
                 row_col.width, choice.supported
             ));
         }
-        ui.choice.pinned = Some(act.to_owned());
-        let button = commit(view, &ui);
-        let commit_col = Column {
-            size: fig::COMMIT_SIZE,
-            width: commit_max,
-            naming: Naming::Names,
-        };
-        let commit_w = commit_col.width_in(lettering::Face::Bold, &button.label, &seen);
-        if commit_w > commit_max {
-            violations.push(format!(
-                "commit `{act}` ({:?}) measures {commit_w:.1} > {commit_max:.1}",
-                button.label
-            ));
-        }
+        violations.extend(commit_fits(act));
     }
     violations
 }
@@ -4058,19 +4062,16 @@ pub(super) fn panel(
     if let Some(list) = planned::list(view, ui) {
         planned::draw(commands, art, &list, ui, executor, s, o);
     }
+    if let Some(block) = transfers(view, ui) {
+        cash_transfers::draw(commands, art, &block, ui, s, o);
+    }
     let withdrawal = pending_withdrawal(view, ui);
     let withdrawal_top = rows_top(view, ui);
     for (choice, top) in panel_rows(view, ui).chain(withdrawal.map(|c| (c, withdrawal_top))) {
         let act = choice.action();
         let name = format!("option:{act}");
         let (label, pill) = row_presentation(view, choice);
-        let label_lines = wrapped_label(choice);
-        let row = rect(
-            fig::ROW_X,
-            top,
-            fig::ROW_W,
-            row_height(label_lines.as_deref()),
-        );
+        let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
         // A playable option has the paper plate; the others only a pickable area, and so
         // does an agent's, which the human may read (#206).
         let offered = ui.can_confirm(choice);
@@ -4143,11 +4144,10 @@ pub(super) fn panel(
         } else {
             fig::ROW_W
         };
-        let wrapped = label_lines.as_ref().map(|lines| lines.join("\n"));
         let words = text(
             commands,
             art,
-            Prose::named(wrapped.as_deref().unwrap_or(label)),
+            Prose::named(label),
             rx(fig::ROW_X + lx),
             ry(top + ly),
             rs(label_right - lx),
@@ -4159,18 +4159,7 @@ pub(super) fn panel(
         commands
             .entity(words)
             .insert(TextColor(if choice.supported { INK } else { QUIET }));
-        if wrapped.is_some() {
-            commands.entity(words).insert(TextLayout::no_wrap());
-        }
-        style(
-            commands,
-            words,
-            art,
-            offered,
-            rs(size) * s,
-            0.,
-            wrapped.map(|_| rs(fig::LABEL_LINE) * s),
-        );
+        style(commands, words, art, offered, rs(size) * s, 0., None);
         part(commands, words, &format!("{name}-label"));
         if let Some(pill) = pill {
             let left = fig::ROW_X + fig::PILL_RIGHT - pill_width;
@@ -4542,7 +4531,9 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
                         Action::Pin(c.action().into()),
                     )
                 });
-                plan.into_iter().chain(rows)
+                let block = transfers(view, ui);
+                let lines = block.map_or_else(Vec::new, |block| block.focusable());
+                plan.into_iter().chain(rows).chain(lines)
             };
             let commit = commit(view, ui);
             let pinned_commit = commit
@@ -5096,6 +5087,12 @@ pub(super) fn draw(
         commands
             .entity(plate)
             .insert((Tag, layers::Beneath, Part("option-active".into())));
+    }
+    let block = transfers(&view, &ui).filter(|_| choosing);
+    let said = block
+        .and_then(|block| cash_transfers::say(&mut commands, &art, &block, &option, pinned, s, o));
+    if let Some(words) = said {
+        commands.entity(words).insert((Tag, layers::Beneath));
     }
     let row = if choosing {
         option_row(&view, &ui, &option)
@@ -7970,49 +7967,58 @@ mod tests {
         ui
     }
 
-    fn row_actions<'a>(view: &'a Observation, ui: &Interface) -> Vec<&'a str> {
-        panel_rows(view, ui).map(|(c, _)| c.action()).collect()
+    /// The options that the panel lists, its Cash transfers after its rows.
+    fn listed(view: &Observation, ui: &Interface) -> Vec<String> {
+        let rows = panel_rows(view, ui).map(|(choice, _)| choice.action().to_owned());
+        let block = transfers(view, ui);
+        let transfers = block.iter().flat_map(|block| block.choices());
+        rows.chain(transfers.map(|choice| choice.action().to_owned()))
+            .collect()
     }
 
-    /// Government's Cash, while Syndicate decides (#560, R 4.5.2): its transfers are rows
+    /// Government's Cash, while Syndicate decides (#560, R 4.5.2): its transfers are listed
     /// wherever the human plays Government, with a commit of their own even while an
-    /// agent decides, and no rows while an agent plays Government.
+    /// agent decides, and not while an agent plays Government.
     #[test]
     fn a_cash_owner_the_human_plays_has_its_transfers_while_another_faction_decides() {
         let view = card_17_cash().observe();
         assert_eq!(view.owner, Faction::Syndicate);
-        for (agents, listed) in [
+        for (agents, shown) in [
             (&[][..], true),
             (&[Faction::Syndicate], true),
             (&[Faction::Government], false),
             (&[Faction::Government, Faction::Syndicate], false),
         ] {
             let mut ui = seated(agents);
-            let rows = row_actions(&view, &ui);
-            assert!(rows.contains(&"end-construct"), "{agents:?}");
+            let options = listed(&view, &ui);
+            assert!(options.contains(&"end-construct".to_owned()));
             for act in [TO_TROOPS, TO_DIRECTORIO] {
-                assert_eq!(rows.contains(&act), listed, "{agents:?}: {rows:?}");
+                assert_eq!(
+                    options.contains(&act.to_owned()),
+                    shown,
+                    "{agents:?}: {options:?}"
+                );
                 let stop = format!("option:{act}");
                 let stops = panel_focusable(&view, &ui);
-                assert_eq!(stops.iter().any(|(name, _)| *name == stop), listed);
+                assert_eq!(stops.iter().any(|(name, _)| *name == stop), shown);
             }
             if let Some(strip) = super::super::seat_cards::strip(&view, &ui) {
                 assert_eq!(
                     strip_hint(&view, &ui, strip).unwrap(),
-                    if listed {
+                    if shown {
                         "Syndicate's seat decides. You may transfer your own Cash."
                     } else {
                         "Hover an option for its briefing. Only Syndicate's seat can choose."
                     }
                 );
             }
-            if !listed {
+            if !shown {
                 continue;
             }
             ui.choice.pinned = Some(TO_TROOPS.into());
             assert!(super::super::seat_cards::strip(&view, &ui).is_none());
             let button = commit(&view, &ui);
-            assert_eq!(button.label, "Transfer the Cash");
+            assert_eq!(button.label, "Transfer 1 Cash to Government Troops");
             assert!(button.enabled);
             assert!(matches!(
                 button.action,
@@ -8024,29 +8030,15 @@ mod tests {
         }
     }
 
-    /// Each transfer's row states the holder's faction, the space and the receiver, on
-    /// two lines, and the panel grows with them; the briefing states the move, the owner
-    /// and the rule.
+    /// A transfer's briefing states the move, the owner and the rule.
     #[test]
-    fn a_cash_transfer_s_row_and_briefing_state_the_move() {
+    fn a_cash_transfer_s_briefing_states_the_move() {
         let view = card_17_cash().observe();
-        let ui = Interface::default();
-        let rows: Vec<_> = panel_rows(&view, &ui).collect();
-        let at = rows.iter().position(|(c, _)| c.action() == TO_DIRECTORIO);
-        let (choice, top) = rows[at.unwrap()];
-        assert_eq!(
-            wrapped_label(choice).unwrap(),
-            [
-                "Transfer 1 Cash in Havana from Government Police to",
-                "Directorio Guerrilla · Underground"
-            ]
-        );
-        let (before, above) = rows[at.unwrap() - 1];
-        assert!(crate::game::cash_transfer::is_transfer(before.action()));
-        let pitch = fig::ROWS[2] - fig::ROWS[1];
-        assert!((top - above - (pitch + fig::LABEL_LINE)).abs() < 1e-3);
         let briefing = super::super::briefing::content(&view, TO_DIRECTORIO).unwrap();
-        assert_eq!(briefing.title, choice.label);
+        assert_eq!(
+            briefing.title,
+            "Transfer 1 Cash in Havana from Government Police to Directorio Guerrilla · Underground"
+        );
         assert_eq!(briefing.rule, "R 1.5.1, 4.5.2");
         let said: Vec<&String> = briefing.entries.iter().flat_map(|e| &e.items).collect();
         assert_eq!(
@@ -8059,7 +8051,7 @@ mod tests {
     }
 
     /// A Resource request that waits for its giver does not stop the Cash owner (R 4.5.2
-    /// "at any time"): the rows stand below the withdrawal, and are out of reach only
+    /// "at any time"): the transfers stand below the withdrawal, and are out of reach only
     /// under the human's own open transfer window.
     #[test]
     fn cash_transfers_stay_in_the_panel_while_a_resource_request_waits() {
@@ -8069,24 +8061,19 @@ mod tests {
         let all = [TO_TROOPS, TO_DIRECTORIO, TO_SYNDICATE];
         decide(&mut game, "transfer");
         let selecting = game.observe();
-        assert!(row_actions(&selecting, &Interface::default()).is_empty());
+        assert_eq!(listed(&selecting, &Interface::default()), [""; 0]);
         let agent_selects = seated(&[Faction::Syndicate]);
-        assert_eq!(row_actions(&selecting, &agent_selects), all);
-        // Each listed row has an outline, at its own place. `draw` passes the interface.
-        for (choice, top) in panel_rows(&selecting, &agent_selects) {
-            let outline = option_row(&selecting, &agent_selects, choice.action());
-            assert_eq!(outline.map(|row| row[1]), Some(top), "{}", choice.action());
-        }
+        assert_eq!(listed(&selecting, &agent_selects), all);
 
         decide(&mut game, &format!("ask:{}:1", Faction::Directorio.index()));
         let asked = game.observe();
         assert_eq!(asked.owner, Faction::Directorio);
-        assert!(row_actions(&asked, &Interface::default()).is_empty());
+        assert_eq!(listed(&asked, &Interface::default()), [""; 0]);
         let ui = seated(&[Faction::Directorio]);
-        assert_eq!(row_actions(&asked, &ui), all);
+        assert_eq!(listed(&asked, &ui), all);
         let withdrawal = pending_withdrawal(&asked, &ui).expect("Syndicate may withdraw");
         let first = record_rows_top(&asked).unwrap_or(fig::ROWS[0]);
-        assert!(panel_rows(&asked, &ui).next().unwrap().1 >= first + fig::ROW_H);
+        assert!(transfers(&asked, &ui).unwrap().top() >= first + fig::ROW_H);
         let stops: Vec<String> = panel_focusable(&asked, &ui)
             .into_iter()
             .map(|(name, _)| name)
@@ -8104,7 +8091,7 @@ mod tests {
         decide(&mut game, "wait");
         let aside = game.observe();
         let mut ui = Interface::default();
-        assert_eq!(row_actions(&aside, &ui), all);
+        assert_eq!(listed(&aside, &ui), all);
         ui.choice.pinned = Some(TO_TROOPS.into());
         let names: Vec<String> = panel_focusable(&aside, &ui)
             .into_iter()
@@ -8117,9 +8104,9 @@ mod tests {
 
     /// An agent's Rally waits for Directorio's agent, and the human has pinned Government's
     /// transfer. Once the human takes Syndicate back, its withdrawal takes the first row and
-    /// the transfer moves down, with no new decision: the outline must be drawn again.
+    /// the transfers move down, with no new decision: the words below one must be drawn again.
     #[test]
-    fn taking_a_seat_back_draws_a_moved_row_s_outline_again() {
+    fn taking_a_seat_back_draws_what_marks_a_moved_option_again() {
         let mut game = card_17_cash_in(["syndicate:rally", "paid-rally:havana:place:1"]);
         decide(&mut game, "transfer");
         decide(&mut game, &format!("ask:{}:1", Faction::Directorio.index()));
@@ -8129,7 +8116,7 @@ mod tests {
         for ui in [&mut agents, &mut taken] {
             ui.choice.pinned = Some(TO_TROOPS.into());
         }
-        let top = |ui: &Interface| option_row(&view, ui, TO_TROOPS).unwrap()[1];
+        let top = |ui: &Interface| transfers(&view, ui).unwrap().top();
         assert!(top(&taken) >= top(&agents) + fig::ROW_H);
         let key = |ui: &Interface| {
             let wanted = wanted(&game, ui, false);
@@ -8205,19 +8192,16 @@ mod tests {
             "Each other faction holding Cash is asked once, before Syndicate's action ends (local policy; R 4.5.2)."
         );
         let mut ui = Interface::default();
-        assert_eq!(
-            row_actions(&view, &ui),
-            [TO_TROOPS, TO_DIRECTORIO, "keep-cash"]
-        );
+        assert_eq!(listed(&view, &ui), ["keep-cash", TO_TROOPS, TO_DIRECTORIO]);
         ui.choice.pinned = Some("keep-cash".into());
         assert_eq!(commit(&view, &ui).label, "Keep the Cash");
         let briefing = super::super::briefing::content(&view, "keep-cash").unwrap();
         let said: Vec<&String> = briefing.entries.iter().flat_map(|e| &e.items).collect();
         assert_eq!(said[0], "Government keeps its Cash");
         assert_eq!(check_panel_row_and_commit_fit(&view), [""; 0]);
-        // While an agent holds Government the human reads the same rows and confirms none.
+        // While an agent holds Government the human reads the question and confirms nothing.
         ui = seated(&[Faction::Government]);
-        assert_eq!(row_actions(&view, &ui).len(), 3);
+        assert_eq!(listed(&view, &ui), ["keep-cash"]);
         ui.choice.pinned = Some("keep-cash".into());
         assert!(!commit(&view, &ui).enabled);
     }

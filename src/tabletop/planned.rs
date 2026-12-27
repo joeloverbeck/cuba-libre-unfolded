@@ -32,9 +32,6 @@ const PREVIOUS: &str = "planned:previous";
 const NEXT: &str = "planned:next";
 /// The most groups on a page.
 const PAGE_MOST: usize = 15;
-/// The fewest groups on a page while the window has the room. Beside many Cash transfers the
-/// panel reaches over the seat cards for them, as it already does for the transfers themselves.
-const PAGE_LEAST: usize = 5;
 /// The top of the seat cards and Save · quit on a 16:9 window, in reference px
 /// (`atlas-main-view.layout.json`). A wider or taller window leaves the panel more room.
 const SEAT_CARDS: f32 = 1896. * HEIGHT / 2160.;
@@ -82,6 +79,37 @@ pub(super) enum Piece {
 }
 
 impl Piece {
+    /// The Guerrilla or cube that `at` names.
+    pub(super) fn of(at: &crate::CashPlacement) -> Self {
+        match (at.kind, at.state) {
+            (crate::Kind::Troops, _) => Self::Troops,
+            (crate::Kind::Police, _) => Self::Police,
+            (_, crate::State::Active) => Self::Active(at.faction),
+            _ => Self::Underground(at.faction),
+        }
+    }
+
+    /// Draws it at `place` (frame units), with the Active star where it has one.
+    pub(super) fn draw(
+        self,
+        commands: &mut Commands,
+        art: &Art,
+        place: [f32; 4],
+        part: String,
+        s: f32,
+        o: Vec2,
+    ) {
+        let [x, y, w, h] = place;
+        let icon = picture(commands, art, &self.image(), rect(x, y, w, h), s, o, 5);
+        commands.entity(icon).insert(Part(part));
+        if let Self::Active(_) = self {
+            let [across, down] = [w / at::CYLINDER, h / at::PIECE[1]];
+            let [sx, sy, sw, sh] = at::STAR;
+            let place = rect(x + sx * across, y + sy * down, sw * across, sh * down);
+            picture(commands, art, "atlas-active-star.png", place, s, o, 6);
+        }
+    }
+
     fn image(self) -> String {
         match self {
             Self::Underground(faction) | Self::Active(faction) => {
@@ -283,14 +311,11 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
         })
         .collect();
     let top = choice::column_bottom(view) + fig::LIST_GAP;
-    // How many lines leave the panel's end above `limit`, in reference px.
-    let lines_above = |limit| {
-        let first_row = choice::lowest_first_row(view, ui, limit);
-        let room = first_row - fig::ROWS_GAP - (top + fig::LIST_ITEMS);
-        (room / at::LINE).max(0.) as usize
-    };
-    // Where the plan needs pages, the last line of the room is the page line's.
-    let fits = lines_above(SEAT_CARDS).max(lines_above(HEIGHT).min(PAGE_LEAST + 1));
+    // How many lines leave the panel's end above the seat cards. Where the plan needs pages, the
+    // last of them is the page line's.
+    let first_row = choice::lowest_first_row(view, ui, SEAT_CARDS);
+    let room = first_row - fig::ROWS_GAP - (top + fig::LIST_ITEMS);
+    let fits = (room / at::LINE).max(0.) as usize;
     let per_page = if groups.len() <= fits.min(PAGE_MOST + 1) {
         groups.len()
     } else {
@@ -501,6 +526,65 @@ pub(super) fn outline(commands: &mut Commands, place: [f32; 4], s: f32, o: Vec2)
         .id()
 }
 
+/// One line of `content` in the panel's list type: its left from the rows' left, its top and its
+/// size (frame units).
+#[allow(clippy::too_many_arguments)] // Content, place, type and the shared layout.
+pub(super) fn words(
+    commands: &mut Commands,
+    art: &Art,
+    content: &str,
+    [x, y, size]: [f32; 3],
+    (face, ink): (Face, Color),
+    part: String,
+    s: f32,
+    o: Vec2,
+) -> Entity {
+    let [left, top, width, size] = [rx(fig::ROW_X + x), ry(y), rs(fig::ROW_W), rs(size)];
+    let content = Prose::named(content);
+    let entity = text(commands, art, content, left, top, width, size, s, o, 5);
+    commands
+        .entity(entity)
+        .insert((TextColor(ink), TextLayout::no_wrap(), Part(part)));
+    let bold = face == Face::Bold;
+    style(commands, entity, art, bold, size * s, 0., None);
+    entity
+}
+
+/// The part of the panel at `place` (frame units) that does `action` when it is clicked, with no
+/// look of its own.
+pub(super) fn area(
+    commands: &mut Commands,
+    place: [f32; 4],
+    name: &str,
+    action: Action,
+    s: f32,
+    o: Vec2,
+) -> Entity {
+    let [x, y, w, h] = place;
+    let [x, y, w, h] = rect(x, y, w, h);
+    commands
+        .spawn((
+            UiRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(o.x + x * s),
+                top: px(o.y + y * s),
+                width: px(w * s),
+                height: px(h * s),
+                ..default()
+            },
+            GlobalZIndex(3),
+            Control {
+                name: name.into(),
+                choice: false,
+                action,
+            },
+            Part(name.into()),
+        ))
+        .observe(super::click)
+        .id()
+}
+
 /// Draws the list in the panel of `faction`. While an agent plays it, the lines have no remove
 /// mark, as its options have no plates; they still open their briefings and turn pages.
 pub(super) fn draw(
@@ -512,21 +596,8 @@ pub(super) fn draw(
     s: f32,
     o: Vec2,
 ) {
-    let words = |commands: &mut Commands,
-                 words: &str,
-                 [x, y, size]: [f32; 3],
-                 (face, ink): (Face, Color),
-                 part: String| {
-        let place = [rx(fig::ROW_X + x), ry(y), rs(fig::ROW_W), rs(size)];
-        let [left, top, width, size] = place;
-        let words = Prose::named(words);
-        let entity = text(commands, art, words, left, top, width, size, s, o, 5);
-        commands
-            .entity(entity)
-            .insert((TextColor(ink), TextLayout::no_wrap(), Part(part)));
-        let bold = face == Face::Bold;
-        style(commands, entity, art, bold, size * s, 0., None);
-        entity
+    let words = |commands: &mut Commands, content: &str, at, kind, part| {
+        words(commands, art, content, at, kind, part, s, o)
     };
     let kind = LineKind::Planned;
     let groups = list.groups.len();
@@ -562,28 +633,7 @@ pub(super) fn draw(
         .insert((GlobalZIndex(5), Part(format!("results-rule:{slug}"))));
 
     let area = |commands: &mut Commands, place: [f32; 4], name: &str, action: Action| {
-        let [x, y, w, h] = place;
-        let [x, y, w, h] = rect(x, y, w, h);
-        commands
-            .spawn((
-                UiRoot,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(o.x + x * s),
-                    top: px(o.y + y * s),
-                    width: px(w * s),
-                    height: px(h * s),
-                    ..default()
-                },
-                GlobalZIndex(3),
-                Control {
-                    name: name.into(),
-                    choice: false,
-                    action,
-                },
-                Part(name.into()),
-            ))
-            .observe(super::click);
+        area(commands, place, name, action, s, o);
     };
     let routes = list.routes();
     for group in list.shown() {
@@ -601,16 +651,8 @@ pub(super) fn draw(
         for (n, ((piece, count), [left, counted])) in (1..).zip(group.placed()) {
             let [below, height] = at::PIECE;
             let x = fig::ROW_X + at::PIECES + left;
-            let place = rect(x, top + below, piece.width(), height);
-            let icon = picture(commands, art, &piece.image(), place, s, o, 5);
-            commands
-                .entity(icon)
-                .insert(Part(format!("{name}-piece:{n}")));
-            if let Piece::Active(_) = piece {
-                let [sx, sy, sw, sh] = at::STAR;
-                let place = rect(x + sx, top + below + sy, sw, sh);
-                picture(commands, art, "atlas-active-star.png", place, s, o, 6);
-            }
+            let place = [x, top + below, piece.width(), height];
+            piece.draw(commands, art, place, format!("{name}-piece:{n}"), s, o);
             words(
                 commands,
                 &count.to_string(),
@@ -1245,32 +1287,79 @@ mod tests {
         assert!(!facts.takes_wheel, "away from the list the wheel zooms");
     }
 
-    /// Beside the transfer rows of three Cash holders the page keeps 5 groups, over part of the
-    /// seat cards, and the panel still ends inside the window.
+    /// Beside the tallest lines of Cash transfers a page keeps 5 groups, and the panel still ends
+    /// above the seat cards (#821).
     #[test]
-    fn a_page_keeps_five_groups_beside_many_cash_transfers() {
-        let mut start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
-        for space in &mut start.spaces {
-            if ["havana", "santiago", "la-habana"].contains(&space.id.as_str()) {
-                space.cash.push(crate::CashHolder {
-                    faction: Faction::Government,
-                    kind: Kind::Police,
-                    state: crate::State::Ordinary,
-                    cash: 1,
-                });
+    fn a_page_keeps_five_groups_beside_the_cash_transfers() {
+        let mut wrong = vec![];
+        for operation in ["garrison", "sweep", "march"] {
+            let march = operation == "march";
+            let mut start = if march {
+                position(7, Faction::Directorio, &[Kind::Guerrilla])
+            } else {
+                position(7, Faction::Government, &[Kind::Troops, Kind::Police])
+            };
+            // A cube and a Guerrilla with Cash in each of two Economic Centers with long names,
+            // beside other kinds.
+            for space in &mut start.spaces {
+                if !["ec-pinar-la-habana", "ec-oriente-sierra"].contains(&space.id.as_str()) {
+                    continue;
+                }
+                let mut add = |faction, kind, state| {
+                    let same = |group: &&mut Group| group.piece() == (faction, kind, state);
+                    if space.pieces.iter_mut().find(same).is_none() {
+                        space.pieces.push(Group {
+                            faction,
+                            kind,
+                            state,
+                            count: 1,
+                        });
+                    }
+                };
+                let faces = [crate::State::Underground, crate::State::Active];
+                add(Faction::Government, Kind::Troops, crate::State::Ordinary);
+                add(Faction::Government, Kind::Police, crate::State::Ordinary);
+                for state in faces {
+                    add(Faction::M26, Kind::Guerrilla, state);
+                    add(Faction::Syndicate, Kind::Guerrilla, state);
+                }
+                for (faction, kind, state) in [
+                    (Faction::Government, Kind::Troops, crate::State::Ordinary),
+                    (Faction::Syndicate, Kind::Guerrilla, faces[0]),
+                ] {
+                    space.cash.push(crate::CashHolder {
+                        faction,
+                        kind,
+                        state,
+                        cash: 1,
+                    });
+                }
+            }
+            let mut game = start.game().unwrap();
+            let open = match operation {
+                "march" => &["government:pass", "directorio:march"][..],
+                "garrison" => &["government:garrison"],
+                _ => &["government:sweep"],
+            };
+            game = submitted(game, open);
+            while let Some(next) = stepped(&game, &["sweep:dest:add:"]) {
+                game = next;
+            }
+            let view = with_plan(game, operation, 12).observe();
+            for (who, ui) in seatings(&view) {
+                let list = list(&view, &ui).expect("a plan");
+                let transfers = choice::transfers(&view, &ui).expect("Cash to transfer");
+                assert!(!transfers.choices().is_empty());
+                let extents = choice::panel_extents(&view, &ui);
+                let (shown, planned) = (list.shown().len(), list.groups.len());
+                if shown < planned.min(5) || extents.bottom > seat_cards_top() {
+                    wrong.push(format!(
+                        "{operation}, {who}: {shown} of {planned} groups, {extents:?}"
+                    ));
+                }
             }
         }
-        let game = submitted(start.game().unwrap(), &["government:garrison"]);
-        let view = with_plan(game, "garrison", 30).observe();
-        for (who, ui) in seatings(&view) {
-            let list = list(&view, &ui).expect("a plan");
-            assert!(list.shown().len() >= 5, "{who}: {}", list.shown().len());
-            let extents = choice::panel_extents(&view, &ui);
-            assert!(
-                extents.bottom <= results::WINDOW_HEIGHT,
-                "{who}: {extents:?}"
-            );
-        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// A group of every piece, between the spaces with the longest names, fits its one line.

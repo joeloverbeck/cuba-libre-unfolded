@@ -84,6 +84,17 @@ impl CashTransfer {
         )
     }
 
+    /// The transfer as its commit states it, beside the lines that draw both pieces:
+    /// "Transfer 2 Cash to Directorio Guerrilla".
+    pub fn commit_words(&self) -> String {
+        format!(
+            "Transfer {} to {} {}",
+            cash_words(self.cash),
+            self.to.faction.name(),
+            construct::holder_kind(self.to.kind)
+        )
+    }
+
     /// Who owns the Cash afterwards (R 4.5.2).
     pub fn ownership(&self) -> String {
         let owner = self.to.faction.name();
@@ -107,26 +118,39 @@ fn piece(at: &CashPlacement) -> String {
 
 /// A holder in `space`: where its Cash stands in `space.cash`, and the pieces that may
 /// receive it.
-struct Held {
-    at: CashPlacement,
+pub(crate) struct Held {
+    pub at: CashPlacement,
+    pub cash: u8,
     index: usize,
-    receivers: Vec<Receiver>,
+    pub receivers: Vec<Receiver>,
     /// Receivers whose transfer would leave the position that an earlier one leaves.
     repeats: Vec<CashPlacement>,
     /// Whether another piece of the holder's own group there holds no Cash.
-    alike: bool,
+    pub alike: bool,
+}
+
+impl Held {
+    /// The action that transfers this Cash to `to`, or without one the action that says why
+    /// no piece can receive it.
+    pub(crate) fn action(&self, to: Option<&Receiver>) -> String {
+        let from = format!("{PREFIX}{}:{}", self.at.space, self.at.slug());
+        match to {
+            Some(to) => format!("{from}{TO}{}", to.at.slug()),
+            None => from,
+        }
+    }
 }
 
 /// A piece that may receive a holder's Cash, with the Cash it holds already.
-struct Receiver {
-    at: CashPlacement,
-    holds: u8,
+pub(crate) struct Receiver {
+    pub at: CashPlacement,
+    pub holds: u8,
 }
 
 impl Receiver {
     /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
     /// alike but for their Cash, so the amount says which one is meant.
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         let piece = piece_label(&self.at);
         match self.holds {
             0 => piece,
@@ -149,7 +173,7 @@ fn piece_label(at: &CashPlacement) -> String {
 /// or cube there (R 4.5.2). A piece of the holder's own group that holds no Cash is left
 /// out: pieces of a group are alike, so that move would leave the position as it was. So is
 /// a transfer that leaves the same position as one before it (#824).
-fn held(space: &Space) -> Vec<Held> {
+pub(crate) fn held(space: &Space) -> Vec<Held> {
     let mut left: Vec<Vec<CashHolder>> = vec![];
     cash_holders(space)
         .into_iter()
@@ -179,6 +203,7 @@ fn held(space: &Space) -> Vec<Held> {
             };
             Some(Held {
                 at,
+                cash: space.cash[index].cash,
                 index,
                 receivers: receivers.into_iter().map(receiver).collect(),
                 repeats,
@@ -219,12 +244,11 @@ fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'stat
         let to = CashPlacement::from_slug(id, to)?;
         let space = spaces.iter().find(|s| s.id == id)?;
         let held = held(space).into_iter().find(|held| held.at == from)?;
-        Some((space, held, to))
+        Some((held, to))
     };
-    let (space, held, to) = pieces().ok_or(NOT_THERE)?;
+    let (held, to) = pieces().ok_or(NOT_THERE)?;
     if held.receivers.iter().any(|receiver| receiver.at == to) {
-        let cash = space.cash[held.index].cash;
-        let from = held.at;
+        let (from, cash) = (held.at, held.cash);
         Ok((held.index, CashTransfer { from, to, cash }))
     } else if held.repeats.contains(&to) {
         Err(REPEATS)
@@ -312,17 +336,16 @@ impl Game {
                 if self.assassinate_asks_about(&held.at) {
                     continue;
                 }
-                let from = format!("{PREFIX}{}:{}", space.id, held.at.slug());
-                let cash = space.cash[held.index].cash;
+                let cash = held.cash;
                 let label = format!(
                     "Transfer {} in {} from {}",
                     cash_words(cash),
                     space.name,
                     piece_label(&held.at)
                 );
-                let mut offer = |id: &str, label: String, supported, said: Said| {
+                let mut offer = |to: Option<&Receiver>, label: String, said: Said| {
                     let mut choice = self
-                        .offer(id, label, supported, RULE, said)
+                        .offer(&held.action(to), label, to.is_some(), RULE, said)
                         .refused_as(Refusal::Rules);
                     choice.owner = held.at.faction;
                     choices.push(choice);
@@ -340,7 +363,7 @@ impl Game {
                             piece(&held.at)
                         )
                     };
-                    offer(&from, label, false, Said::words(why).cites());
+                    offer(None, label, Said::words(why).cites());
                     continue;
                 }
                 for to in &held.receivers {
@@ -350,9 +373,8 @@ impl Game {
                         cash,
                     };
                     offer(
-                        &format!("{from}{TO}{}", to.at.slug()),
+                        Some(to),
                         format!("{label} to {}", to.label()),
-                        true,
                         Said::words(format!("{}.", transfer.sentence(&space.name)))
                             .cites()
                             .then(effect.clone()),

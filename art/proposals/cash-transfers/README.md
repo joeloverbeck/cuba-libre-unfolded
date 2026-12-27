@@ -72,6 +72,10 @@ Nothing was taken from C. Lighting the space on the map while its line is pointe
 - The option rows, the heading, the commit and the agent's strip keep their accepted sizes and places. The transfers stand below the rows, so no row moves when Cash appears.
 - In A, B and C an agent's own transfers are shown without plates, since only its seat can choose them.
 
+## Selection
+
+The owner chose **D · Pieces to click, by owner** on 2026-12-27 ([#821](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/821)), as recommended. A, B and C are not built.
+
 ## Recommendation: D
 
 D keeps what makes A the strongest: every transfer in view, one click, and lines that follow the 4 Cash markers and not the number of transfers. It adds what A left out, whose Cash each line is. A stays the choice if the second heading is not worth its height.
