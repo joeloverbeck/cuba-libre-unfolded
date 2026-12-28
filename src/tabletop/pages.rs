@@ -431,18 +431,30 @@ mod tests {
             start
         };
         let with_cash = |holders| garrison(start(holders).game().unwrap(), false, 30);
-        // The longest that this build plays: 30 cubes with a Transport, three Activations and a
-        // free Assault.
+        // The longest list that this build plays: 30 cubes with a Transport, three Activations and
+        // a free Assault. Without the Transport the list is an item shorter and the panel fuller,
+        // since it still offers the Special Activities.
         let longest = || {
             let game = activated_garrison(start(4).game().unwrap());
             each(game, "garrison:assault:")
+        };
+        let fullest = || {
+            each(
+                each(with_cash(4), "garrison:activate:"),
+                "garrison:assault:",
+            )
         };
         sound(&[
             ("1 holder", &|| with_cash(1), &[15, 15, 1]),
             ("2 holders", &|| with_cash(2), &[15, 15, 1]),
             ("3 holders", &|| with_cash(3), &[15, 15, 1]),
             ("4 holders", &|| with_cash(4), &[13, 13, 5]),
-            ("the longest, with 4 holders", &longest, &[15, 15, 6]),
+            ("the longest list, with 4 holders", &longest, &[15, 15, 6]),
+            (
+                "the fullest panel, with 4 holders",
+                &fullest,
+                &[11, 11, 11, 2],
+            ),
         ]);
     }
 

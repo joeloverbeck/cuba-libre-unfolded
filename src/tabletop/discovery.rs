@@ -2912,12 +2912,13 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 /// #820: whatever a commit places, moves, turns or removes, its ON COMMIT lines and the DONE lines
 /// that follow draw exactly those pieces, with their faction, kind, face and number in each space,
 /// and the Cash that comes under a piece or back to Available. The board says what is right, in
-/// shuffled games that start on cards whose Events change pieces, and never the item's words. Every
-/// line is also laid out in the panel, a briefing and each popover ([`pieces::misdrawn`]).
+/// shuffled games, most of which start on a card whose Event changes pieces, and never the item's
+/// words. Every line is also laid out in the panel, a briefing and each popover
+/// ([`pieces::misdrawn`]).
 ///
-/// Two results are not drawn, by the list on #820: what Profit closes, on commit, whose items count
-/// the open Casinos and name no space, and the Guerrilla that 26July's Terror Activated, under DONE.
-/// These games never have 26July's Terror.
+/// Three results are not drawn, by the list on #820: what Profit closes, on commit, whose items
+/// count the open Casinos and name no space; the Guerrilla that 26July's Terror Activated, under
+/// DONE; and what Attack removes. These games have neither 26July's Terror nor Attack.
 #[test]
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
@@ -3044,8 +3045,8 @@ fn deal_cash(start: &mut Start, n: usize) {
     }
 }
 
-/// The Operations, Special Activities and Events whose commits change pieces or Cash, as their
-/// choices' ids begin: `directorio` is Directorio's Terror, and Assassinate is named apart from it.
+/// The Operations, Special Activities and Events that these games reach and whose commits change
+/// pieces or Cash, as their choices' ids begin: `directorio` is Directorio's Terror, and Assassinate is named apart from it.
 const DRAWN: [&str; 20] = [
     "air-strike",
     "assassinate",
@@ -3070,7 +3071,7 @@ const DRAWN: [&str; 20] = [
 ];
 
 /// The same for two commits that shuffled games reach too seldom: the free Rally of card 17's
-/// unshaded Event, whose menu names no commit, and an Assassinate whose target holds Cash.
+/// unshaded Event, and an Assassinate whose target holds Cash.
 #[test]
 fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
