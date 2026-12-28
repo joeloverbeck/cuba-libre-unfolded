@@ -994,7 +994,7 @@ mod tests {
             refused.explanation
         );
         let row = &card.rows[0];
-        assert_eq!(row.lines, [(LineKind::RuleNote, words.clone())]);
+        assert_eq!(row.lines, [super::super::note(words.clone())]);
         assert_eq!(row.mark, Mark::NotYet);
         assert_eq!(row.remedies, ["Directorio transfers its Cash there"]);
         let (name, action) = stops(&card).pop().unwrap();
@@ -1080,8 +1080,8 @@ mod tests {
             .find(|c| c.id == expected)
             .and_then(|c| c.preview.as_ref())
             .unwrap();
+        assert_eq!(on_commit_items(&card), preview.on_commit);
         let items: Vec<String> = preview.on_commit.iter().map(|i| i.text.clone()).collect();
-        assert_eq!(on_commit_words(&card), items);
         assert!(
             items.contains(&"Matanzas: none → Syndicate Control".to_owned()),
             "{items:?}"

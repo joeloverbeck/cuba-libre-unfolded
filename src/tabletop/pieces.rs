@@ -282,6 +282,56 @@ pub(super) fn drawn(
     drawn
 }
 
+/// What is wrong with the drawn lines of `items`: a piece or number that is not the authority's, a
+/// line that does not fit its column, or words that stand on the pieces.
+#[cfg(test)]
+pub(super) fn misdrawn(kind: LineKind, items: &[ResultItem], setting: &Setting) -> Vec<String> {
+    let mut wrong = vec![];
+    let size = setting.column.size;
+    let drawn = drawn(kind, items, setting, None, &mut [false; 4]);
+    for (item, stated) in items.iter().enumerate() {
+        let mut lines = drawn.iter().filter(|line| line.item == item);
+        for stated in stated.piece_lines().unwrap_or_default() {
+            let line = lines.next().expect("a line of pieces is drawn");
+            let Body::Pieces(laid) = &line.body else {
+                panic!("{stated:?} is drawn in words");
+            };
+            let shown = || stated.pieces.iter().chain(&stated.became);
+            let pieces: Vec<Piece> = shown().map(|shown| shown.token.into()).collect();
+            let mut numbers: Vec<String> = shown()
+                .filter_map(|shown| shown.count.map(|count| count.to_string()))
+                .collect();
+            if !stated.became.is_empty() {
+                numbers.push("→".into());
+            }
+            numbers.sort();
+            let (counts, words) = laid.runs.split_at(laid.named);
+            let mut counted: Vec<String> = counts.iter().map(|run| run.words.clone()).collect();
+            counted.sort();
+            let right = |run: &Run| {
+                let face = if run.bold { Face::Bold } else { Face::Regular };
+                run.at[0] + line_width(face, size, &run.words)
+            };
+            let pieces_end = laid.pieces.iter().map(|(_, [x, _, w, _])| x + w);
+            let pieces_end = pieces_end
+                .chain(counts.iter().map(right))
+                .fold(0., f32::max);
+            let end = laid.runs.iter().map(right).fold(pieces_end, f32::max);
+            if !laid.pieces.iter().map(|(piece, _)| *piece).eq(pieces)
+                || counted != numbers
+                || end > setting.column.width + 0.5
+                || words.iter().any(|run| run.at[0] < pieces_end)
+            {
+                wrong.push(format!("{stated:?} is drawn as {laid:?}, ending at {end}"));
+            }
+        }
+        if stated.piece_lines().is_none() && lines.next().is_none() {
+            wrong.push(format!("{:?} is not drawn", stated.text));
+        }
+    }
+    wrong
+}
+
 /// A line's pieces, their numbers and the arrow, as placed from the line's left.
 struct Pieces {
     pieces: Vec<(Piece, [f32; 4])>,

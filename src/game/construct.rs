@@ -870,13 +870,13 @@ mod tests {
     /// Syndicate's Operation Only after Government's Pass.
     #[test]
     fn each_committed_payment_is_one_done_item() {
-        let done = |game: &Game| -> Vec<ResultItem> {
+        let done = |game: &Game| -> Vec<String> {
             let view = game.observe();
             view.construct_paid
                 .iter()
                 .map(|paid| {
                     let space = view.spaces.iter().find(|s| s.id == paid.space).unwrap();
-                    paid.done(&space.name)
+                    paid.done(&space.name).text
                 })
                 .collect()
         };
@@ -895,17 +895,15 @@ mod tests {
         }
         assert_eq!(
             done(&card_20),
-            [ResultItem::new(
-                "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino"
-            )]
+            ["Santiago de Cuba · paid 5 Resources · placed 1 closed Casino"]
         );
         card_20.apply("construct:pinar-del-rio:place").unwrap();
         assert_eq!(card_20.observe().resources[SYNDICATE.index()], 16 - 2 * 5);
         assert_eq!(
             done(&card_20),
             [
-                ResultItem::new("Santiago de Cuba · paid 5 Resources · placed 1 closed Casino"),
-                ResultItem::new("Pinar del Río · paid 5 Resources · placed 1 closed Casino"),
+                "Santiago de Cuba · paid 5 Resources · placed 1 closed Casino",
+                "Pinar del Río · paid 5 Resources · placed 1 closed Casino",
             ]
         );
 
@@ -931,8 +929,8 @@ mod tests {
         assert_eq!(
             done(&card_18),
             [
-                ResultItem::new("Camagüey City · paid 5 Resources · placed 1 closed Casino"),
-                ResultItem::new("Havana · paid 5 Resources · placed 1 closed Casino"),
+                "Camagüey City · paid 5 Resources · placed 1 closed Casino",
+                "Havana · paid 5 Resources · placed 1 closed Casino",
             ]
         );
     }

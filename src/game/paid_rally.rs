@@ -3019,16 +3019,13 @@ pub(crate) mod tests {
         assert!(commit.supported);
         let preview = commit.preview.as_ref().unwrap();
         assert!(
-            preview.on_commit.contains(&ResultItem::new(
-                "Camagüey Province: 2 Cash goes under Government's Troops, Government owns it"
-            )),
+            preview.on_commit.iter().any(|item| item.text
+                == "Camagüey Province: 2 Cash goes under Government's Troops, Government owns it"),
             "{:?}",
             preview.on_commit
         );
         assert!(
-            preview.on_commit.contains(&ResultItem::new(
-                "Camagüey Province: 1 Cash goes under Government's Troops holding Cash, Government owns it"
-            )),
+            preview.on_commit.iter().any(|item| item.text == "Camagüey Province: 1 Cash goes under Government's Troops holding Cash, Government owns it"),
             "{:?}",
             preview.on_commit
         );

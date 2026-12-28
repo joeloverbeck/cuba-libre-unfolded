@@ -893,6 +893,11 @@ mod tests {
             .join(" | ")
     }
 
+    /// The words of `items`.
+    fn items_said(items: &[ResultItem]) -> Vec<String> {
+        items.iter().map(|item| item.text.clone()).collect()
+    }
+
     /// The items of `option`'s result list under `heading`.
     fn items(view: &Observation, option: &str, heading: &str) -> Vec<String> {
         content(view, option)
@@ -902,6 +907,9 @@ mod tests {
             .find(|e| e.label == heading && e.kind != LineKind::RuleNote)
             .unwrap_or_else(|| panic!("{option} has no {heading} list"))
             .items
+            .into_iter()
+            .map(|item| item.text)
+            .collect()
     }
 
     fn get(view: &Observation, option: &str, label: &str) -> String {
@@ -1034,7 +1042,7 @@ mod tests {
         );
         // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
         assert_eq!(
-            pass.entries[0].items,
+            items_said(&pass.entries[0].items),
             [
                 "26July Resources 0 → 1",
                 "Records Pass (R 2.3.3)",
@@ -1179,7 +1187,7 @@ mod tests {
             .find(|e| e.kind == LineKind::ON_COMMIT)
             .expect("an ON COMMIT list");
         assert_eq!(
-            commit.items,
+            items_said(&commit.items),
             [
                 "Records Operation Only (R 2.3.4)",
                 "Government becomes Ineligible for card 19"
@@ -1356,11 +1364,11 @@ mod tests {
             assert_eq!(entry.label, "ON COMMIT");
             assert_eq!(entry.kind, LineKind::ON_COMMIT);
             assert_eq!(entry.text, "");
-            for item in &entry.items {
+            for item in items_said(&entry.items) {
                 assert!(!item.contains("..") && !item.contains("At once"), "{item}");
                 assert!(item.starts_with(char::is_uppercase), "{item}");
             }
-            (briefing.title, entry.items.clone(), briefing.rules)
+            (briefing.title, items_said(&entry.items), briefing.rules)
         };
         assert_eq!(
             on_commit(&game.observe()),
@@ -1681,7 +1689,8 @@ mod tests {
             "{option} does not say {body:?}: {:?}",
             briefing.entries
         );
-        for text in (briefing.entries.iter()).flat_map(|e| std::iter::once(&e.text).chain(&e.items))
+        for text in (briefing.entries.iter())
+            .flat_map(|e| std::iter::once(e.text.clone()).chain(items_said(&e.items)))
         {
             assert!(
                 !text.starts_with("R "),
@@ -1742,7 +1751,7 @@ mod tests {
             on_commit
                 .items
                 .iter()
-                .all(|item| !item.contains("Resources")),
+                .all(|item| !item.text.contains("Resources")),
             "unchanged 49 → 49 Resource line must be omitted: {:?}",
             on_commit.items
         );
@@ -1750,7 +1759,7 @@ mod tests {
             on_commit
                 .items
                 .iter()
-                .any(|item| item == "Records Pass (R 2.3.3)"),
+                .any(|item| item.text == "Records Pass (R 2.3.3)"),
             "{:?}",
             on_commit.items
         );

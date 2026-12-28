@@ -2379,7 +2379,7 @@ mod tests {
             entries.iter().any(|e| e
                 .items
                 .iter()
-                .any(|item| item == "Sierra Maestra: 1 26July Base returns to Available")),
+                .any(|item| item.text == "Sierra Maestra: 1 26July Base returns to Available")),
             "{entries:?}"
         );
         assert_eq!(

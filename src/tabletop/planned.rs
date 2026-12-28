@@ -558,14 +558,15 @@ pub(super) fn draw(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{Group, Kind, Start, faction_seats::SeatState};
+    use bevy::input::mouse::AccumulatedMouseScroll;
 
     /// `card` dealt on the standard set-up, with `faction`'s pieces of `kinds` replaced by one of
     /// each in every space and three in La Habana, which adjoins three Cities and Provinces: 15
     /// of each.
-    fn position(card: u8, faction: Faction, kinds: &[Kind]) -> Start {
+    pub(in crate::tabletop) fn position(card: u8, faction: Faction, kinds: &[Kind]) -> Start {
         let mut start = Start {
             current_card: card,
             draw_deck: vec![45],
@@ -604,12 +605,12 @@ mod tests {
     }
 
     /// Takes the first offered choice of `steps`, if there is one.
-    fn stepped(game: &Game, steps: &[&str]) -> Option<Game> {
+    pub(in crate::tabletop) fn stepped(game: &Game, steps: &[&str]) -> Option<Game> {
         offered(game, steps).map(|choice| submitted(game.clone(), &[&choice]))
     }
 
     /// Plans groups of one piece until the rules offer no other, `most` at the most.
-    fn with_plan(mut game: Game, operation: &str, most: usize) -> Game {
+    pub(in crate::tabletop) fn with_plan(mut game: Game, operation: &str, most: usize) -> Game {
         let [first, second] = match operation {
             "sweep" => ["sweep:move:", "sweep:origin:"],
             "garrison" => ["garrison:origin:", "garrison:destination:"],
@@ -642,7 +643,7 @@ mod tests {
     const PASSES: [&str; 3] = ["government:pass", "directorio:pass", "syndicate:pass"];
 
     /// 26July's March open, with 15 Guerrillas on the map.
-    fn m26_march() -> Game {
+    pub(in crate::tabletop) fn m26_march() -> Game {
         let start = position(7, Faction::M26, &[Kind::Guerrilla]);
         submitted(submitted(start.game().unwrap(), &PASSES), &["march"])
     }
@@ -655,7 +656,7 @@ mod tests {
     }
 
     /// Government's Operation `open`, with 15 Troops and 15 Police on the map.
-    fn government(open: &str) -> Game {
+    pub(in crate::tabletop) fn government(open: &str) -> Game {
         let start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
         submitted(start.game().unwrap(), &[open])
     }
@@ -673,7 +674,7 @@ mod tests {
     }
 
     /// Government's Sweep into every City and Province.
-    fn sweep() -> Game {
+    pub(in crate::tabletop) fn sweep() -> Game {
         let mut game = government("government:sweep");
         while let Some(next) = stepped(&game, &["sweep:dest:add:"]) {
             game = next;
@@ -682,7 +683,7 @@ mod tests {
     }
 
     /// The first use that the rules offer of a Special Activity, `activity`.
-    fn used(game: Game, activity: &str) -> Game {
+    pub(in crate::tabletop) fn used(game: Game, activity: &str) -> Game {
         let mut game = submitted(game, &[activity]);
         while game
             .observe()
@@ -714,7 +715,7 @@ mod tests {
     }
 
     /// The human deciding, and the deciding faction's agent.
-    fn seatings(view: &Observation) -> [(&'static str, Interface); 2] {
+    pub(in crate::tabletop) fn seatings(view: &Observation) -> [(&'static str, Interface); 2] {
         let mut agent = Interface::default();
         agent.seats[view.owner.index()] = SeatState::Thinking;
         [("a person", Interface::default()), ("an agent", agent)]
@@ -937,7 +938,7 @@ mod tests {
         let game = with_plan(government("government:garrison"), "garrison", 30);
         let view = game.observe();
         let mut ui = Interface::default();
-        choice::activate(&mut ui, &Action::Page(PAGE_MOST));
+        choice::activate(&mut ui, &Action::Page(Page::Planned(pages::MOST)));
         let (name, pin) = list(&view, &ui).unwrap().focusable().remove(3);
         choice::activate(&mut ui, &pin);
         assert_eq!(choice::commit_label(&view, &ui), "Remove plan");
@@ -952,7 +953,7 @@ mod tests {
         left.retain(|label| *label != removed.label);
         assert_eq!(label(&submitted(game.clone(), &[action]).observe()), left);
 
-        choice::activate(&mut ui, &Action::Page(0));
+        choice::activate(&mut ui, &Action::Page(Page::Planned(0)));
         assert_eq!(ui.choice.pinned, None);
         assert_ne!(choice::commit_label(&view, &ui), "Remove plan");
     }
@@ -976,7 +977,7 @@ mod tests {
             let newest = view.choices.iter().rfind(|c| removes(c.action())).unwrap();
             assert!(shown(&game, &ui).contains(&newest.label), "group {groups}");
         }
-        choice::activate(&mut ui, &Action::Page(PAGE_MOST));
+        choice::activate(&mut ui, &Action::Page(Page::Planned(pages::MOST)));
         let before = shown(&game, &ui);
         let view = game.observe();
         let first = list(&view, &ui).unwrap().shown()[0]
@@ -1050,7 +1051,7 @@ mod tests {
         let game = play.session.unwrap().game().clone();
         let view = game.observe();
         assert_eq!(list(&view, &ui).unwrap().lines(), 0..15);
-        turn(&mut ui, PAGE_MOST);
+        turn(&mut ui, pages::MOST);
         let page = list(&view, &ui).unwrap();
         let gone = page.shown()[0].choice.action();
         let view = submitted(game, &[gone]).observe();
@@ -1086,7 +1087,7 @@ mod tests {
         let game = with_plan(game, "garrison", 30);
         let view = game.observe();
         let mut ui = Interface::default();
-        turn(&mut ui, PAGE_MOST);
+        turn(&mut ui, pages::MOST);
         let first = |ui: &Interface| {
             let list = list(&view, ui).unwrap();
             let (_, action) = list.shown()[0].choice.id.split_once(':').unwrap();
@@ -1114,7 +1115,7 @@ mod tests {
             unit: bevy::input::mouse::MouseScrollUnit::Line,
             delta: Vec2::Y,
         });
-        app.world_mut().run_system_once(wheel).unwrap();
+        app.world_mut().run_system_once(pages::wheel).unwrap();
         let ui = app.world().resource::<Interface>();
         assert_ne!(first(ui), last_page, "the page turned");
         let play = app.world().resource::<Play>();
@@ -1122,7 +1123,7 @@ mod tests {
         assert!(facts.takes_wheel);
 
         app.insert_resource(HoverMap::default());
-        app.world_mut().run_system_once(wheel).unwrap();
+        app.world_mut().run_system_once(pages::wheel).unwrap();
         let world = app.world();
         let facts = super::super::camera_facts(
             world.resource::<Play>(),

@@ -772,7 +772,7 @@ mod tests {
                 .lines
                 .iter()
                 .take_while(|(kind, _)| kind.is_on_commit())
-                .map(|(_, text)| text.as_str())
+                .map(|(_, item)| item.text.as_str())
                 .collect();
             let own_list: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
             assert_eq!(items, own_list, "{action}");
@@ -787,10 +787,9 @@ mod tests {
             );
         }
         assert!(
-            close
-                .lines
-                .iter()
-                .any(|(_, text)| text.starts_with("Closed piece stays here. Available stays at ")),
+            close.lines.iter().any(|(_, note)| note
+                .text
+                .starts_with("Closed piece stays here. Available stays at ")),
             "{:?}",
             close.lines
         );

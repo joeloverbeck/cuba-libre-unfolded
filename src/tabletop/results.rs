@@ -702,6 +702,11 @@ mod tests {
         out
     }
 
+    /// The words of `items`.
+    fn said(items: &[ResultItem]) -> Vec<String> {
+        items.iter().map(|item| item.text.clone()).collect()
+    }
+
     /// The items of an ON COMMIT list drawn for `commit`, which must be an offered
     /// choice: they are its `Preview::on_commit`, whole and in order.
     fn check(view: &Observation, at: &str, surface: &str, commit: &str, drawn: &[String]) {
@@ -740,7 +745,7 @@ mod tests {
                     .commit
                     .as_deref()
                     .expect("an ON COMMIT list names its commit");
-                check(&view, &at, "the decision panel", id, &list.said);
+                check(&view, &at, "the decision panel", id, &list.said());
                 seen(id, "panel");
             }
             // Each offered choice's briefing and step tag, and the tabs and steps that
@@ -762,7 +767,7 @@ mod tests {
                                 .commit
                                 .as_deref()
                                 .expect("an ON COMMIT list names its commit");
-                            check(&view, &at, surface, id, &e.items);
+                            check(&view, &at, surface, id, &said(&e.items));
                             seen(id, surface);
                         }
                     }
@@ -782,7 +787,7 @@ mod tests {
                         .lines
                         .iter()
                         .filter(|(kind, _)| kind.is_on_commit())
-                        .map(|(_, text)| text.clone())
+                        .map(|(_, item)| item.text.clone())
                         .collect();
                     if !items.is_empty() {
                         let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");
@@ -817,7 +822,7 @@ mod tests {
                             .lines
                             .iter()
                             .filter(|(kind, _)| kind.is_on_commit())
-                            .map(|(_, text)| text.clone())
+                            .map(|(_, item)| item.text.clone())
                             .collect();
                         if !items.is_empty() {
                             let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");

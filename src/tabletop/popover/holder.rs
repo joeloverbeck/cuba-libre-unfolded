@@ -133,7 +133,7 @@ mod tests {
         );
         // Nothing commits until a destination is chosen; the warning is shown first.
         assert!(open.rows.iter().all(|r| r.button.is_none()));
-        assert!(open.rows[0].lines[0].1.ends_with(
+        assert!(open.rows[0].lines[0].1.text.ends_with(
             "No Syndicate Guerrilla stays in Havana: a transfer gives the Cash to another faction."
         ));
 
@@ -151,7 +151,7 @@ mod tests {
             .lines
             .iter()
             .filter(|(k, _)| *k == LineKind::ON_COMMIT)
-            .map(|(_, l)| l.as_str())
+            .map(|(_, l)| l.text.as_str())
             .collect();
         assert_eq!(
             items,
@@ -163,7 +163,7 @@ mod tests {
         assert!(
             row.lines
                 .iter()
-                .any(|(k, l)| *k == LineKind::RuleNote && l.contains("(R 4.5.2)")),
+                .any(|(k, l)| *k == LineKind::RuleNote && l.text.contains("(R 4.5.2)")),
             "{:?}",
             row.lines
         );
@@ -241,7 +241,7 @@ mod tests {
             )
         );
         assert!(
-            row.lines[0].1.contains("Refused for this test"),
+            row.lines[0].1.text.contains("Refused for this test"),
             "{:?}",
             row.lines
         );
@@ -347,7 +347,7 @@ mod tests {
                 ),
             ]
         );
-        assert!(open.rows[0].lines[0].1.ends_with(
+        assert!(open.rows[0].lines[0].1.text.ends_with(
             "No Directorio Guerrilla stays in Havana: a transfer gives the Cash to another faction."
         ));
         let police = "remove:havana:underground:1:holder:1:cash:government:police";
@@ -356,7 +356,7 @@ mod tests {
         assert_eq!(row.button.as_deref(), Some("Remove 1 Guerrilla"));
         assert!(row.lines.iter().any(|(k, l)| {
             *k == LineKind::ON_COMMIT
-                && l == "Havana: 1 Cash goes under Government's Police, Government owns it"
+                && l.text == "Havana: 1 Cash goes under Government's Police, Government owns it"
         }));
     }
 

@@ -615,9 +615,8 @@ mod tests {
         ));
         let preview = troops.preview.as_ref().unwrap();
         assert!(
-            preview.on_commit.contains(&ResultItem::new(
-                "Havana: 1 Cash goes under Government's Troops, Government owns it"
-            )),
+            preview.on_commit.iter().any(|item| item.text
+                == "Havana: 1 Cash goes under Government's Troops, Government owns it"),
             "{:?}",
             preview.on_commit
         );
@@ -647,7 +646,7 @@ mod tests {
             "Havana: 1 Cash goes back to Available",
             "Cash Available 3 → 4",
         ] {
-            assert!(items.contains(&ResultItem::new(item)), "{items:?}");
+            assert!(items.iter().any(|i| i.text == item), "{items:?}");
         }
 
         // A return without a destination, a wrong seat, a stale revision and an absent

@@ -670,6 +670,12 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     placed(lines)
 }
 
+/// How the chosen row of a space's popover sets a result, for tests.
+#[cfg(test)]
+pub(super) fn item_setting() -> Setting {
+    frame::item(frame::TEXT - frame::PREVIEW_INDENT - frame::TEXT_X)
+}
+
 /// The Twelve popover's selection that draws `choice`'s row, for tests.
 #[cfg(test)]
 pub(super) fn twelve_selected(view: &Observation, choice: &Choice) -> Option<String> {
@@ -3497,7 +3503,7 @@ mod tests {
     fn text(row: &Row) -> String {
         row.lines
             .iter()
-            .map(|(_, l)| l.as_str())
+            .map(|(_, l)| l.text.as_str())
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -3507,7 +3513,7 @@ mod tests {
         row.lines
             .iter()
             .filter(|(k, _)| *k == kind)
-            .map(|(_, l)| l.as_str())
+            .map(|(_, l)| l.text.as_str())
             .collect()
     }
 
@@ -3526,7 +3532,8 @@ mod tests {
             "{:?}",
             row.lines
         );
-        for (kind, words) in &row.lines {
+        for (kind, item) in &row.lines {
+            let words = &item.text;
             assert!(!words.contains(".."), "{words}");
             if *kind == LineKind::ON_COMMIT {
                 assert!(!words.contains(" · "), "{words}");
@@ -4198,7 +4205,7 @@ mod tests {
             chosen
                 .lines
                 .iter()
-                .any(|(_, text)| text.contains("Rally treats Havana as Neutral")),
+                .any(|(_, note)| note.text.contains("Rally treats Havana as Neutral")),
             "{:?}",
             chosen.lines
         );
