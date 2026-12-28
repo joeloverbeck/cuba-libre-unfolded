@@ -96,7 +96,6 @@ pub(crate) mod actions {
         matches!(action, REMOVE | EXECUTOR_REMOVE)
     }
     pub(crate) const DONE_REMOVAL: &str = "done-removal";
-    pub(crate) const CASH_TRANSFER: &str = "cash-transfer";
 }
 pub use assault::AssaultResolution;
 pub use cards::{
@@ -104,18 +103,16 @@ pub use cards::{
     EventText, LastingBox, LastingEffect, PROPAGANDA_CARDS, Piles, Role, ShownCards, is_propaganda,
     printed_order,
 };
-use cards::{
-    FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED, THE_TWELVE_UNSHADED, is_scripted,
-};
+use cards::{FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED};
 pub(crate) use construct::construct_name;
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::places_under_a_holder;
+pub(crate) use construct::returned_cash;
 pub use construct::{
     CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructPlan,
     ConstructResolution, HolderRow, ProfitSide, ProfitView, Selection,
 };
 pub use construct::{CashDestination, ReturnedCash};
-pub(crate) use construct::{VOLUNTARY_CASH_TRANSFER, returned_cash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
 pub use garrison::{
@@ -126,14 +123,12 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 use paid_rally::PaidRally;
-#[cfg(feature = "tabletop")]
-pub(crate) use paid_rally::{DECLINE_LAUNDER, LAUNDER_OTHER, LAUNDER_OWN};
 pub use paid_rally::{PaidRallyView, PendingExchange, PendingHolderCash};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
 };
-pub use played::{Played, PlayedOn};
+pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
 pub use refusal::Refusal;
 pub use results::{ResultItem, next_card_item};
@@ -622,7 +617,7 @@ pub struct Standing {
     pub extra: String,
     pub contributions: Vec<String>,
 }
-/// 26July's decision as 1st Eligible on a turned card (R 2.3.2–2.3.4).
+/// 26July's decision as 1st Eligible (R 2.3.2–2.3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionChoice {
     /// At the action choice, or while a separately tracked Operation is open.
@@ -970,16 +965,16 @@ pub struct Game {
     pub(crate) effect: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) event: Option<EventStep>,
-    /// The faction that opened card 17's Event (R 5.1, 5.2).
+    /// The faction that opened the current card's Event (R 5.1, 5.2).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) event_executor: Option<Faction>,
-    /// The shaded Event of The Twelve on card 20, once 26July selects it.
+    /// The shaded Event of The Twelve on card 20, once a faction selects it.
     #[serde(deserialize_with = "Option::deserialize")]
     the_twelve: Option<TheTwelve>,
-    /// The shaded Event of Fangio on card 21, once Government selects it.
+    /// The shaded Event of Fangio on card 21, once a faction selects it.
     #[serde(deserialize_with = "Option::deserialize")]
     fangio_shaded: Option<FangioShaded>,
-    /// Fangio's Event on card 21, once Government selects unshaded text.
+    /// Fangio's Event on card 21, once a faction selects its unshaded text.
     #[serde(deserialize_with = "Option::deserialize")]
     fangio: Option<Fangio>,
     /// The US Alliance level (R 6.3.1): the start's, which no Operation or Event of this
@@ -1425,7 +1420,7 @@ pub struct Observation {
     /// the most Guerrillas with each one's quota and groups, and the committed return.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub the_twelve: Option<TwelveView>,
-    /// The shaded Event of Fangio on card 21 once Government selects it: editable
+    /// The shaded Event of Fangio on card 21 once a faction selects it: editable
     /// Casino/Cash selections while open, then the committed effects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fangio_shaded: Option<FangioShadedView>,
@@ -1665,17 +1660,6 @@ impl Observation {
             || self.bribe.as_ref().is_some_and(|bribe| bribe.mode)
     }
 
-    /// Card 20 ends at Syndicate's Construct, offering the advance to Fangio.
-    #[cfg(any(test, feature = "tabletop"))]
-    pub(crate) fn card_20_complete(&self) -> bool {
-        self.current_card == 20 && self.eligibility.next_card.is_some()
-    }
-
-    /// Card 21 ends when Directorio Passes or finishes Rally, with Raúl still in preview.
-    pub(crate) fn card_21_complete(&self) -> bool {
-        self.current_card == 21 && self.eligibility.next_card.is_some()
-    }
-
     /// Whether the current card has ended: its Eligibility is adjusted.
     pub(crate) fn card_complete(&self) -> bool {
         self.eligibility.next_card.is_some()
@@ -1688,12 +1672,6 @@ impl Observation {
             Some(next) => format!("Eligibility for card {next} recorded."),
             None => turning::LAST_CARD.to_owned(),
         }
-    }
-
-    /// Whether the current card is a turned card: one whose play does not depend on the cards
-    /// before it. Cards 20 and 21 are not (`cards::is_scripted`).
-    pub(crate) fn is_turned_card(&self) -> bool {
-        !is_scripted(self.current_card)
     }
 }
 /// The rules authority's reason for one space's state in the open decision (#170).
@@ -2242,7 +2220,6 @@ impl Game {
             );
         }
         let current_card = self.current_card();
-        let scripted = is_scripted(current_card);
         let eligibility = self.eligibility();
         let paid_rally = self.paid_rally_view();
         let piles = Piles::new(&self.played, current_card, self.draw_deck.len());
@@ -2283,16 +2260,7 @@ impl Game {
             action: self.action,
             executing: self.executing(),
             also_executing: self.also_executing(),
-            event_executor: if current_card == 21 {
-                self.fangio_shaded
-                    .as_ref()
-                    .map(|_| fangio_shaded::EXECUTOR)
-                    .or_else(|| self.fangio.as_ref().map(|_| fangio::EXECUTOR))
-            } else if current_card == 20 {
-                self.the_twelve.as_ref().map(|_| the_twelve::EXECUTOR)
-            } else {
-                self.event_executor
-            },
+            event_executor: self.event_executor,
             manifesto: self.manifesto.clone(),
             prepared_position: self.prepared_position(),
             event_pending: self.event_pending(),
@@ -2331,7 +2299,7 @@ impl Game {
             marker_supply: self.marker_supply(),
             capabilities,
             momentum,
-            finished: !scripted && self.sequence.acted(Faction::M26),
+            finished: self.sequence.acted(Faction::M26),
             choices,
             next: self.next(),
             operation: self.status(),
@@ -2400,51 +2368,7 @@ impl Game {
                 cash_transfer::before_the_action_ends(self.executing())
             );
         }
-        if self.is_turned_card() {
-            self.turned_card_status()
-        } else {
-            self.scripted_status()
-        }
-    }
-
-    /// The same on cards 20 and 21, each in its own fixed play.
-    fn scripted_status(&self) -> String {
-        let card = self.current_card;
-        let rally = self.paid_rally_view();
-        let rally = rally.as_ref().map(paid_rally::status);
-        let passed_to = self
-            .eligibility()
-            .second
-            .filter(|_| self.syndicate_passed());
-        let ended = self.card_adjustment().is_some();
-        let done = format!("Card {card} ended: Eligibility adjusted");
-        match card {
-            20 if let Some(second) = passed_to => {
-                format!(
-                    "Syndicate Passed: {} is 2nd Eligible on card 20",
-                    second.name()
-                )
-            }
-            20 if ended => done,
-            20 if self.construct_is_open() => "Syndicate executes Construct".into(),
-            20 if self.the_twelve_resolved() => {
-                "26July executed The Twelve: Syndicate is 2nd Eligible on card 20".into()
-            }
-            20 if self.the_twelve_open() => "26July executes the shaded Event of The Twelve".into(),
-            20 => "26July is 1st Eligible on card 20".into(),
-            21 if ended => done,
-            21 if let Some(rally) = rally => rally.into(),
-            21 if self.fangio_shaded_resolved() || self.fangio_resolved() => {
-                "Government executed Fangio: Directorio is 2nd Eligible on card 21".into()
-            }
-            21 if self.fangio_shaded_open() => {
-                "Government executes the shaded Event of Fangio".into()
-            }
-            21 if self.fangio_unshaded_open() => {
-                "Government executes the unshaded Event of Fangio".into()
-            }
-            _ => "Government is 1st Eligible on card 21".into(),
-        }
+        self.card_status()
     }
 
     /// Why each space is in its map state while `choices`, the open decision's, act on
@@ -2504,7 +2428,7 @@ impl Game {
                     Some(self.march_space_reason(march, &here))
                 } else if self.fangio_shaded_open() {
                     Some(self.fangio_shaded_reason(space))
-                } else if self.fangio_unshaded_open() {
+                } else if self.fangio_open() {
                     Some(self.fangio_space_reason(space, &here))
                 } else if self.the_twelve_open() {
                     Some(self.the_twelve_space_reason(space, &here))
@@ -2612,55 +2536,13 @@ impl Game {
     fn recorded_resources(&self) -> Vec<ResourceChange> {
         self.sequence.pass_changes()
     }
-    /// Whether Syndicate has completed a Pass on the current card.
-    pub(super) fn syndicate_passed(&self) -> bool {
-        self.sequence.passed(Faction::Syndicate)
-    }
     /// The next faction's role and options after the acting faction records a
     /// decision (R 2.3.3–2.3.4). While a faction executes, nobody is next.
     fn next(&self) -> Option<Next> {
         if self.executing().is_some() {
             return None;
         }
-        // The Sequence of Play holds completed actions; an open one is in `operations`.
-        let first_executed = self.sequence.first_non_pass().is_some();
-        if self.current_card == 21 {
-            if self.card_21_complete() || !self.operations.is_empty() {
-                return None;
-            }
-            return first_executed.then(|| Next {
-                faction: self
-                    .eligibility()
-                    .second
-                    .expect("Directorio is 2nd Eligible on card 21"),
-                role: "2nd Eligible".into(),
-                options: vec![
-                    "Pass".into(),
-                    "Operation (with or without a Special Activity)".into(),
-                ],
-            });
-        }
-        if self.current_card == 20 {
-            // After the 1st Eligible's Event, the 2nd may execute an Operation, with
-            // or without a Special Activity, or Pass (R 2.3.4).
-            // Syndicate's Pass hands that role to Government (R 2.3.3); Construct
-            // ends the card.
-            if !self.operations.is_empty() {
-                return None;
-            }
-            return first_executed.then(|| Next {
-                faction: self
-                    .eligibility()
-                    .second
-                    .expect("Syndicate or Government is 2nd Eligible"),
-                role: "2nd Eligible".into(),
-                options: vec![
-                    "Pass".into(),
-                    "Operation (with or without a Special Activity)".into(),
-                ],
-            });
-        }
-        if self.turned_play_over() || self.sequence.actions().is_empty() {
+        if self.card_settled() || self.sequence.actions().is_empty() {
             return None;
         }
         let offered = self.sequence.offered();
@@ -2711,8 +2593,7 @@ impl Game {
             "kidnap" | "kidnap:roll" => return Some(self.kidnap_stakes(action)),
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
             // previews its own consequences.
-            "event:shaded" if matches!(self.current_card, 20 | 21) => return None,
-            "event:unshaded" if self.current_card == 21 => return None,
+            turning::SHADED if matches!(self.current_card, 20 | 21) => return None,
             _ if action == fangio_shaded::COMMIT => &[action],
             _ if fangio::resolves(action) => &[action],
             _ if the_twelve::resolves(action) => &[action],
@@ -2956,7 +2837,7 @@ impl Game {
         preview.assault = self.assault_preview(after, action);
         if self.construct_is_open() {
             preview.management = self.management_preview(after, action);
-        } else if self.is_turned_card() && self.executing() == Some(Faction::Syndicate) {
+        } else if self.executing() == Some(Faction::Syndicate) {
             preview.management = self.syndicate_event_management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
@@ -3014,7 +2895,7 @@ impl Game {
     fn lists_unavailable(&self, action: &str) -> bool {
         let returns = action.starts_with("remove:") || action.starts_with("close-casino:");
         let acting = self.executing().unwrap_or_else(|| self.owner());
-        let own_steps = self.is_turned_card() && acting == Faction::M26;
+        let own_steps = acting == Faction::M26;
         !(Self::commits_itself(action) || self.train_select_commits_immediately(action))
             && (returns || own_steps)
     }
@@ -3192,17 +3073,10 @@ impl Game {
             notes.extend(sweep);
         } else if let Some(assault) = self.assault_notes(after, action) {
             notes.extend(assault);
-        } else if self.current_card == 21 {
-            // Fangio's Event: its shifts, and Government's removals before them.
-            if action.starts_with("remove:") {
-                notes.push("R 1.4.1: after Done, Fangio uses the remaining pieces.");
-                notes.extend(self.holder_return_notes(action));
-                notes.extend(self.fangio_removal_notes(after));
-            } else {
-                notes.extend(self.fangio_notes(after, action));
-            }
-        } else if self.current_card == 20 {
-            notes.extend(self.twelve_notes(after, action));
+        } else if let Some(fangio) = self.fangio_notes(after, action) {
+            notes.extend(fangio);
+        } else if let Some(twelve) = self.twelve_notes(after, action) {
+            notes.extend(twelve);
         } else if let Some(note) = self.manifesto_removal_note(after, action) {
             notes.push(note);
         } else if let Some(note) = self.return_note(action) {
@@ -3304,14 +3178,11 @@ impl Game {
         notes
     }
 
-    /// A return of own pieces on a turned card outside the Operations whose families state
+    /// A return of own pieces outside the Operations whose families state
     /// their own notes in [`Game::notes`] (paid Rally, Construct, Assault): an open Casino
     /// closing in place, a removal during card 17's Event, or 26July's removal during its
     /// Terror (R 1.4.1, 1.4.5).
     fn return_note(&self, action: &str) -> Option<&'static str> {
-        if !self.is_turned_card() {
-            return None;
-        }
         if action.starts_with("close-casino:") {
             return Some(
                 "R 1.4.1, 1.4.5: the open Casino closes in place and no longer counts for Control or Syndicate's open Casinos.",
@@ -3489,10 +3360,28 @@ impl Game {
         })
     }
 
-    /// Whether card 17's Event or the Manifesto is open: chosen and not yet completed.
+    /// The text that the current card's Event runs, once a faction has chosen it. `None` before
+    /// that, and on a card that prints one text.
+    pub(super) fn event_text(&self) -> Option<EventText> {
+        if self.the_twelve.is_some() || self.fangio_shaded.is_some() {
+            return Some(EventText::Shaded);
+        }
+        if let Some(fangio) = &self.fangio {
+            return Some(fangio.text());
+        }
+        self.event.as_ref().map(|event| match event {
+            EventStep::ExecuteShaded | EventStep::Shaded { .. } => EventText::Shaded,
+            EventStep::ChooseRallyBeneficiary | EventStep::Rally => EventText::Unshaded,
+        })
+    }
+
+    /// Whether the current card's Event is open: chosen and not yet completed.
     pub(crate) fn event_pending(&self) -> bool {
         if let Some(manifesto) = &self.manifesto {
             return !manifesto.complete();
+        }
+        if self.the_twelve_open() || self.fangio_open() || self.fangio_shaded_open() {
+            return true;
         }
         match self.event {
             Some(EventStep::ExecuteShaded | EventStep::ChooseRallyBeneficiary) => true,
@@ -3503,11 +3392,7 @@ impl Game {
 
     /// The faction executing the open Event, before any Operation that it grants.
     fn executing_event(&self) -> Option<Faction> {
-        match self.current_card {
-            20 => self.the_twelve_open().then_some(the_twelve::EXECUTOR),
-            21 => (self.fangio_shaded_open() || self.fangio_open()).then_some(fangio::EXECUTOR),
-            _ => self.event_executor.filter(|_| self.event_pending()),
-        }
+        self.event_executor.filter(|_| self.event_pending())
     }
     /// The order the current card prints (R 2.3.2).
     fn printed_order(&self) -> [Faction; 4] {
@@ -3533,15 +3418,6 @@ impl Game {
     fn card_adjustment(&self) -> Option<[CardEndEligibility; 4]> {
         self.sequence
             .adjustment(self.printed_order(), self.event_eligibility())
-    }
-
-    /// Whether `card` is current and settled.
-    fn card_complete(&self, card: u8) -> bool {
-        self.current_card == card && self.card_adjustment().is_some()
-    }
-
-    pub(crate) fn card_21_complete(&self) -> bool {
-        self.card_complete(21)
     }
 
     /// Opens the Operation with these steps for its faction, in the role that the card's
@@ -3623,12 +3499,28 @@ impl Game {
             .is_some_and(|event| !event.complete())
     }
 
-    /// Records the Manifesto for its executor once every faction's placement decision is in.
-    /// The card is single-text (R 5.1).
-    fn record_manifesto_if_complete(&mut self) {
-        if self.manifesto.as_ref().is_some_and(Manifesto::complete) {
-            let executor = self.event_executor.expect("the Manifesto has an executor");
-            self.record_event(executor, None);
+    /// Opens the text of the current card's Event that `action` names, for the faction that
+    /// decides now.
+    fn open_event(&mut self, action: &str) -> Result<(), String> {
+        let executor = self.owner();
+        match (self.current_card, action) {
+            (17, turning::SHADED) => self.event = Some(EventStep::ExecuteShaded),
+            (17, turning::UNSHADED) => self.event = Some(EventStep::ChooseRallyBeneficiary),
+            (19, turning::EVENT) => self.manifesto = Some(Manifesto::default()),
+            (20, turning::SHADED) => self.the_twelve = Some(TheTwelve::default()),
+            (21, turning::SHADED) => self.fangio_shaded = Some(FangioShaded::default()),
+            (21, turning::UNSHADED) => self.fangio = Some(Fangio::unshaded()),
+            _ => return Err("This build does not play this Event.".into()),
+        }
+        self.event_executor = Some(executor);
+        Ok(())
+    }
+
+    /// Records the Event for its executor once nothing of it is left to decide.
+    fn record_event_if_complete(&mut self) {
+        if !self.event_pending() {
+            let executor = self.event_executor.expect("the Event has an executor");
+            self.record_event(executor, self.event_text());
         }
     }
 
@@ -3675,25 +3567,9 @@ impl Game {
             .find(|&f| f != faction)
     }
 
-    /// The faction Syndicate's 2nd Eligible Pass on card 20 hands its role to. A
-    /// prospective Pass reads the same record as a recorded one, so settlement can ask
-    /// without going through the Eligibility observation (R 2.3.3).
-    fn syndicate_pass_successor(&self) -> Option<Faction> {
-        if self.current_card != 20
-            || !self
-                .sequence
-                .first_non_pass()
-                .is_some_and(|a| a.faction != Faction::Syndicate)
-        {
-            return None;
-        }
-        self.pass_successor(Faction::Syndicate)
-    }
-
-    /// Whether no turned card's play is left to decide: the current card has settled, or is
-    /// card 20 or 21, which are not turned cards and decide that for themselves.
-    pub(crate) fn turned_play_over(&self) -> bool {
-        is_scripted(self.current_card) || self.sequence.settled(self.printed_order())
+    /// Whether nothing is left to decide on the current card: its Sequence of Play has settled.
+    pub(crate) fn card_settled(&self) -> bool {
+        self.sequence.settled(self.printed_order())
     }
 
     pub(crate) fn eligibility(&self) -> Eligibility {
@@ -3891,24 +3767,6 @@ impl Game {
         } else if let Some(operation) = self.operations.current() {
             self.assassination_owner()
                 .unwrap_or_else(|| self.acting_in(operation))
-        } else if self.fangio_resolved() {
-            self.eligibility()
-                .second
-                .expect("Directorio is 2nd Eligible on card 21")
-        } else if self.current_card == 21 {
-            if self.fangio_shaded_resolved() {
-                self.eligibility()
-                    .second
-                    .expect("Directorio is 2nd Eligible on card 21")
-            } else {
-                self.eligibility().first
-            }
-        } else if self.the_twelve_resolved() {
-            self.eligibility()
-                .second
-                .expect("Syndicate or Government is 2nd Eligible")
-        } else if self.current_card == 20 {
-            self.eligibility().first
         } else if self.event_pending() {
             let executor = self
                 .event_executor
@@ -4118,16 +3976,7 @@ impl Game {
             march,
             attack,
             terror,
-            if self.is_turned_card() {
-                self.directorio_subvert_preview()
-            } else {
-                inspect(
-                    "directorio:subvert",
-                    "Subvert · Special Activity",
-                    "R 4.1, 4.4.1",
-                    "with Rally or March, in 1 Directorio-Controlled Province, add its Population to Directorio Resources and set it to Neutral.",
-                )
-            },
+            self.directorio_subvert_preview(),
             if self.prepared_position() {
                 self.directorio_ambush_preview()
             } else {
@@ -4138,16 +3987,7 @@ impl Game {
                     "with Attack, in 1 Attack space with an Underground Directorio Guerrilla, Activate 1 Underground Guerrilla only, succeed automatically without rolling (remove the 2 enemy pieces normally), and place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled.",
                 )
             },
-            if self.is_turned_card() {
-                self.directorio_assassinate_offer(false)
-            } else {
-                inspect(
-                    directorio_terror::ASSASSINATE,
-                    "Assassinate · Special Activity",
-                    "R 4.1, 4.4.3",
-                    "with Terror, in 1 Terror space where Directorio Guerrillas outnumber Police, remove or close any 1 enemy piece and commandeer any removed Cash.",
-                )
-            },
+            self.directorio_assassinate_offer(false),
         ]
     }
 
@@ -4203,16 +4043,7 @@ impl Game {
             .refused_as(Refusal::NotBuilt)
         };
         [
-            if self.is_turned_card() {
-                self.march_offer(Faction::Directorio, limited)
-            } else {
-                inspect(
-                    "directorio:march",
-                    "March",
-                    "R 3.3.2",
-                    "move Directorio Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.",
-                )
-            },
+            self.march_offer(Faction::Directorio, limited),
             if self.prepared_position() {
                 self.offer(
                 attack::DIRECTORIO_ATTACK,
@@ -4233,102 +4064,12 @@ impl Game {
                     "select spaces with a Directorio Guerrilla and an enemy piece; pay 1 Resource per space to Activate all Directorio Guerrillas there and roll to remove or close up to 2 enemy pieces.",
                 )
             },
-            if self.is_turned_card() {
-                self.directorio_terror_offer(limited)
-            } else {
-                inspect(
-                    directorio_terror::OPEN,
-                    "Terror",
-                    "R 3.3.4",
-                    "select spaces with an Underground Directorio Guerrilla; pay 1 Resource per City or Province (0 for an economic center) to Activate 1 Guerrilla, place a Terror marker and shift toward Neutral (or Sabotage an economic center).",
-                )
-            },
+            self.directorio_terror_offer(limited),
         ]
     }
 
-    fn the_twelve_choices(&self) -> Vec<Choice> {
-        let underground = |space: &Space| {
-            space.pieces.iter().any(|piece| {
-                piece.faction == Faction::M26
-                    && piece.kind == Kind::Guerrilla
-                    && piece.state == State::Underground
-                    && piece.count > 0
-            })
-        };
-        let has_underground = self.spaces.iter().any(underground);
-        let ambush_space = self.spaces.iter().any(|space| {
-            underground(space)
-                && space
-                    .pieces
-                    .iter()
-                    .any(|piece| piece.faction != Faction::M26 && piece.count > 0)
-        });
-        let kidnap_space = self
-            .spaces
-            .iter()
-            .filter(|space| underground(space))
-            .any(|space| {
-                let city_or_center =
-                    matches!(space.terrain, Terrain::City | Terrain::EconomicCenter);
-                let has_open_casino = space.pieces.iter().any(|piece| {
-                    piece.kind == Kind::Casino && piece.state == State::Open && piece.count > 0
-                });
-                let count = |faction, kind| {
-                    space
-                        .pieces
-                        .iter()
-                        .filter(|piece| piece.faction == faction && piece.kind == kind)
-                        .map(|piece| u16::from(piece.count))
-                        .sum::<u16>()
-                };
-                (city_or_center || has_open_casino)
-                    && count(Faction::M26, Kind::Guerrilla)
-                        > count(Faction::Government, Kind::Police)
-            });
-        let status = |action| match action {
-            M26FirstAction::MarchInfiltrate if !has_underground => {
-                "Unavailable here. March cannot turn Active Guerrillas Underground, and none are Underground. "
-            }
-            M26FirstAction::AttackAmbush if !ambush_space => {
-                "Unavailable here. No Attack space has an Underground 26July Guerrilla. "
-            }
-            M26FirstAction::Terror if !has_underground => {
-                "Unavailable here. No Terror space has an Underground 26July Guerrilla. "
-            }
-            M26FirstAction::TerrorKidnap if !kidnap_space => {
-                "Unavailable here. No Terror space meets all Kidnap conditions. "
-            }
-            _ => "",
-        };
-        let mut choices = vec![
-            self.offer(
-                "pass",
-                "Pass",
-                false,
-                Self::pass_rule(false),
-                Said::colon("26July gains 1 Resource, up to the limit, and stays Eligible.")
-                    .then(NOT_BUILT),
-            )
-            .refused_as(Refusal::NotBuilt),
-            self.offer(
-                "event:unshaded",
-                "Event · unshaded",
-                false,
-                "R 2.3.4, 5.2",
-                format!("{THE_TWELVE_UNSHADED} {NOT_BUILT}"),
-            )
-            .refused_as(Refusal::NotBuilt),
-            self.the_twelve_selection(THE_TWELVE_SHADED),
-        ];
-        choices.extend(self.m26_first_operations_and_activities(|action, label| {
-            Self::m26_inspection(action, label, status(action))
-        }));
-        choices
-    }
-
-    /// One of 26July's eight rows where this build does not play it. `status` says what stops
-    /// it here besides the build, with a space after it, or nothing.
-    fn m26_inspection(action: M26FirstAction, label: &str, status: &str) -> M26FirstRow {
+    /// One of 26July's eight rows where this build does not play it.
+    fn m26_inspection(action: M26FirstAction, label: &str) -> M26FirstRow {
         let (rule, what) = match action {
             M26FirstAction::Rally => (
                 "R 3.3.1",
@@ -4367,7 +4108,7 @@ impl Game {
             label: label.to_owned(),
             refusal: Some(Refusal::NotBuilt),
             rule,
-            said: Said::colon(what).then(format!("{status}{NOT_BUILT}")),
+            said: Said::colon(what).then(NOT_BUILT),
             remedies: vec![],
         }
     }
@@ -4375,14 +4116,14 @@ impl Game {
     /// Turning the next card, which a settled card with one after it offers.
     fn advance_choice(&self) -> Choice {
         let title = titles::title(self.preview_card().expect("a card follows"));
-        if let Some(refusal) = self.next_card_refusal() {
+        if self.at_prepared_end() {
             return self
                 .offer(
                     ADVANCE_CARD,
                     format!("Advance to {title}"),
                     false,
                     "R 2.3.8",
-                    refusal,
+                    turning::PREPARED_END,
                 )
                 .refused_as(Refusal::NotBuilt);
         }
@@ -4411,51 +4152,6 @@ impl Game {
             return Some(self.removal_menu());
         }
         self.transfer_choices()
-    }
-
-    /// An Event's side menu takes precedence over its ordinary decisions.
-    fn event_choices(
-        &self,
-        resolutions: impl FnOnce() -> Vec<Choice>,
-        inspection: impl FnOnce(&Self) -> Option<Choice>,
-    ) -> Vec<Choice> {
-        if let Some(choices) = self.open_side_menu() {
-            return choices;
-        }
-
-        let mut choices = resolutions();
-        // The Event may delegate its ordinary decision to another faction.
-        if let Some(executor) = self.executing() {
-            let name = executor.name();
-            choices.extend(
-                [
-                    (
-                        "transfer",
-                        "Resource transfer",
-                        TRANSFER_RULE,
-                        Said::words(format!("{name} can give its own Resources or ask another faction, whose giver decides the amount (R 1.5.1).")),
-                    ),
-                    (
-                        "remove",
-                        "Remove own pieces",
-                        Self::removal_rule(executor),
-                        Said::words(format!("{name} executes the Event and may return its own pieces to Available Forces.")).cites(),
-                    ),
-                ]
-                .map(|(action, label, rule, explanation)| {
-                    let label = if executor == Faction::M26 {
-                        format!("{name} · {label}")
-                    } else {
-                        label.to_owned()
-                    };
-                    let mut choice = self.offer(action, label, true, rule, explanation);
-                    choice.owner = executor;
-                    choice
-                }),
-            );
-        }
-        choices.extend(inspection(self));
-        choices
     }
 
     /// What `faction` may choose at the action choice that a Limited Operation's Back
@@ -4528,43 +4224,7 @@ impl Game {
         if let Some(operation) = self.operations.current() {
             return self.operation_choices(operation);
         }
-        if self.current_card == 21 {
-            if self.card_21_complete() {
-                return vec![self.advance_choice()];
-            }
-            if self.fangio_shaded_resolved() || self.fangio_resolved() {
-                let mut choices = self.fangio_directorio_choices();
-                choices.extend(self.voluntary_cash_transfer_choice());
-                return choices;
-            }
-            if self.fangio_shaded_open() || self.fangio_unshaded_open() {
-                return self.event_choices(
-                    || {
-                        if self.fangio_shaded_open() {
-                            self.fangio_shaded_choices()
-                        } else {
-                            self.fangio_unshaded_resolutions()
-                        }
-                    },
-                    Self::voluntary_cash_transfer_choice,
-                );
-            }
-            return self.fangio_choices();
-        }
-        if self.current_card == 20 {
-            if self.the_twelve_resolved() {
-                return match self.sequence.action_of(Faction::Syndicate) {
-                    Some(CardActionKind::Pass { .. }) => self.twelve_government_choices(),
-                    Some(_) => vec![self.advance_choice()],
-                    None => self.twelve_syndicate_choices(),
-                };
-            }
-            if self.the_twelve_open() {
-                return self.event_choices(|| self.the_twelve_resolutions(), |_| None);
-            }
-            return self.the_twelve_choices();
-        }
-        if self.turned_play_over() {
+        if self.card_settled() {
             let turns = self.preview_card().is_some();
             return turns.then(|| self.advance_choice()).into_iter().collect();
         }
@@ -4573,6 +4233,15 @@ impl Game {
         }
         if let Some(manifesto) = &self.manifesto {
             return self.manifesto_menu(manifesto);
+        }
+        if self.the_twelve_open() {
+            return self.with_side_choices(|| self.the_twelve_resolutions());
+        }
+        if self.fangio_open() {
+            return self.with_side_choices(|| self.fangio_unshaded_resolutions());
+        }
+        if self.fangio_shaded_open() {
+            return self.with_side_choices(|| self.fangio_shaded_choices());
         }
         self.with_side_choices(|| match &self.event {
             Some(EventStep::ExecuteShaded) => vec![self.offer(
@@ -4838,44 +4507,6 @@ impl Game {
         choice.label = format!("{} · {}", choice.owner.name(), choice.label);
     }
 
-    fn government_inspection(
-        &self,
-        id: &str,
-        label: &str,
-        rule: &'static str,
-        said: impl Into<Said>,
-    ) -> Choice {
-        self.offer(id, label, false, rule, said.into().then(NOT_BUILT))
-            .refused_as(Refusal::NotBuilt)
-    }
-
-    fn government_operation_inspection(
-        &self,
-        id: &str,
-        label: &str,
-        rule: &'static str,
-        cost_basis: &str,
-    ) -> Choice {
-        let alliance = self.alliance;
-        let cost = alliance.coin_cost();
-        let balance = self.resources[Faction::Government.index()];
-        let refusal = if balance < cost {
-            format!(" Government has {} and cannot pay.", resources(balance))
-        } else {
-            String::new()
-        };
-        self.government_inspection(
-            id,
-            label,
-            rule,
-            Said::stop(format!(
-                "{} US Alliance: {} {cost_basis} (R 6.3.1).{refusal}",
-                alliance.name(),
-                resources(cost),
-            )),
-        )
-    }
-
     /// Government's Limited Operations as 2nd Eligible after the 1st Eligible's
     /// Operation (R 2.3.4–5), in the Operations' order. A Limited Operation takes no
     /// Special Activity.
@@ -4895,60 +4526,14 @@ impl Game {
         sweep: Choice,
         assault: Choice,
     ) -> [Choice; 7] {
-        let balance = self.resources[Faction::Government.index()];
-        let cost = self.coin_cost();
-        let shortfall = if balance < cost {
-            format!(
-                " Government has {} and cannot pay {} for an Operation.",
-                resources(balance),
-                resources(cost)
-            )
-        } else {
-            String::new()
-        };
-        let activity = |id, label, rule, what| {
-            self.government_inspection(
-                id,
-                label,
-                rule,
-                format!("Requires an Operation in at least one space (R 4.1). {what}{shortfall}"),
-            )
-        };
         [
             train,
             garrison,
             sweep,
             assault,
-            if self.is_turned_card() {
-                self.government_transport_preview()
-            } else {
-                activity(
-                    "government:transport",
-                    "Transport · Special Activity",
-                    "R 4.1, 4.2.1",
-                    "Transport may accompany any Government Operation (R 4.2.1).",
-                )
-            },
-            if self.is_turned_card() {
-                self.government_air_strike_preview()
-            } else {
-                activity(
-                    "government:air-strike",
-                    "Air Strike · Special Activity",
-                    "R 4.1, 4.2.2",
-                    "Accompanies Garrison, Sweep or Assault. Air Strike occurs in a Province or economic center and requires an Alliance above Embargoed (R 4.2.2).",
-                )
-            },
-            if self.is_turned_card() {
-                self.government_reprisal_preview()
-            } else {
-                activity(
-                    "government:reprisal",
-                    "Reprisal · Special Activity",
-                    "R 4.1, 4.2.3",
-                    "Accompanies Garrison, Sweep or Assault. Reprisal occurs in one Government-controlled space (R 4.2.3).",
-                )
-            },
+            self.government_transport_preview(),
+            self.government_air_strike_preview(),
+            self.government_reprisal_preview(),
         ]
     }
 
@@ -4997,87 +4582,6 @@ impl Game {
         .after_step("Choose Garrison, Sweep or Assault")
     }
 
-    /// The options of the 1st Eligible Government on card 21, Fangio (R 2.3.3–4, 5.2).
-    pub(super) fn fangio_choices(&self) -> Vec<Choice> {
-        let balance = self.resources[Faction::Government.index()];
-        let after_pass = Self::pass_balance(Faction::Government, balance);
-        let mut choices = vec![
-            self.government_inspection(
-                "government:pass",
-                "Pass",
-                Self::pass_rule(false),
-                Said::words(format!(
-                    "Government has {}. Pass gains {GOVERNMENT_PASS_INCOME} Resources up to the cap of {RESOURCE_CAP}: {balance} → {after_pass}. Government stays Eligible for the next card, and Directorio becomes 1st Eligible.",
-                    resources(balance)
-                ))
-                .cites(),
-            ),
-            self.fangio_unshaded_selection(),
-            self.offer(
-                "event:shaded",
-                "Event · shaded",
-                true,
-                "R 2.3.4, 5.2",
-                format!(
-                    "{FANGIO_SHADED} Government executes the shaded Event as 1st Eligible, choosing up to two distinct Casino spaces to the extent possible (R 2.3.4, 4.5.2, 5.1.3, 5.2)."
-                ),
-            ),
-        ];
-        let train = self.government_operation_inspection(
-            "government:train",
-            "Train · Operation",
-            "R 3.2.1",
-            "per space",
-        );
-        let garrison = self.government_operation_inspection(
-            "government:garrison",
-            "Garrison · Operation",
-            "R 3.2.2",
-            "total",
-        );
-        let sweep = self.government_operation_inspection(
-            "government:sweep",
-            "Sweep · Operation",
-            "R 3.2.3",
-            "per space",
-        );
-        let assault = self.government_operation_inspection(
-            "government:assault",
-            "Assault · Operation",
-            "R 3.2.4",
-            "per space",
-        );
-        choices.extend(
-            self.government_first_operations_and_activities(train, garrison, sweep, assault),
-        );
-        choices.extend(self.voluntary_cash_transfer_choice());
-        choices
-    }
-
-    fn syndicate_pass_choice(&self) -> Choice {
-        let balance = self.resources[Faction::Syndicate.index()];
-        let after_pass = Self::pass_balance(Faction::Syndicate, balance);
-        let then = if let Some(faction) = self.syndicate_pass_successor() {
-            format!("{} becomes 2nd Eligible.", faction.name())
-        } else {
-            format!(
-                "Finish card {} and adjust Eligibility{}.",
-                self.current_card,
-                self.for_preview_card()
-            )
-        };
-        self.offer(
-            "syndicate:pass",
-            "Pass",
-            true,
-            Self::pass_rule(self.syndicate_pass_successor().is_none()),
-            Said::words(format!(
-                "Syndicate gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. {then}"
-            ))
-            .cites(),
-        )
-    }
-
     /// A Syndicate row that this build has not built.
     fn syndicate_inspection(
         &self,
@@ -5124,17 +4628,6 @@ impl Game {
         .after_step("Choose Rally or Construct")
     }
 
-    /// Syndicate's Rally where this build does not play it: card 20.
-    fn syndicate_rally_inspection(&self) -> Choice {
-        self.syndicate_inspection(
-            "rally",
-            "Rally · Operation",
-            "R 3.3.1",
-            Said::words("Pay 1 Resource per City or Province. Place a Syndicate Guerrilla, or flip all its Guerrillas Underground where it has an open Casino.").cites(),
-            false,
-        )
-    }
-
     /// Syndicate's four Operation rows. This build plays neither its March nor its Terror, and
     /// each row says too when the rules leave it no Guerrilla for them (R 3.3.2, 3.3.4).
     fn syndicate_operations(&self, limited: bool, rally: Choice, construct: Choice) -> [Choice; 4] {
@@ -5164,26 +4657,6 @@ impl Game {
             self.syndicate_inspection("terror", "Terror · Operation", "R 3.3.4", terror, limited),
             construct,
         ]
-    }
-
-    fn syndicate_muscle_inspection(&self) -> Choice {
-        self.syndicate_inspection(
-            "muscle",
-            "Muscle · Special Activity",
-            "R 4.1, 4.5.3",
-            "With Rally, March or Construct, move Police to a City with an open Casino, or Troops to a Province with an open Casino or to an economic center (R 4.5.3).",
-            false,
-        )
-    }
-
-    fn syndicate_bribe_inspection(&self) -> Choice {
-        self.syndicate_inspection(
-            "bribe",
-            "Bribe · Special Activity",
-            "R 4.1, 4.5.4",
-            "Pay 3 Resources in one space to remove cubes, remove or flip Guerrillas, or remove an enemy Base (R 4.5.4).",
-            false,
-        )
     }
 
     fn end_terror_choice(&self) -> Choice {
@@ -5786,8 +5259,7 @@ impl Game {
             .operations
             .event_rally()
             .is_some_and(|rally| self.rally_choices(rally).is_empty());
-        let event_settles = !self.is_turned_card()
-            || self.sequence.first_non_pass().is_some()
+        let event_settles = self.sequence.first_non_pass().is_some()
             || !self
                 .sequence
                 .remaining(self.printed_order())
@@ -5816,7 +5288,6 @@ impl Game {
                 "Returns to execution. The removed pieces stay in Available.".to_owned()
             },
         ));
-        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 }
@@ -5960,36 +5431,18 @@ impl Game {
         }
         match action {
             ADVANCE_CARD => self.turn_card()?,
-            // Card 17's shaded Event shares this action; card 20's opens The Twelve;
-            // card 21's opens shaded Fangio.
-            "event:shaded" if self.current_card == 21 => {
-                self.fangio_shaded = Some(FangioShaded::default());
-            }
+            turning::EVENT | turning::UNSHADED | turning::SHADED => self.open_event(action)?,
             _ if fangio_shaded::is_action(action) => {
                 self.apply_fangio_shaded(action)?;
-                if self.fangio_shaded_resolved() && !self.sequence.acted(fangio_shaded::EXECUTOR) {
-                    self.record_event(fangio_shaded::EXECUTOR, Some(EventText::Shaded));
-                }
-            }
-            "event:shaded" if self.current_card == 20 => {
-                self.the_twelve = Some(TheTwelve::default());
-            }
-            // Card 17's unshaded Event shares this action; card 21's opens Fangio unshaded.
-            "event:unshaded" if self.current_card == 21 => {
-                self.fangio = Some(Fangio::unshaded());
+                self.record_event_if_complete();
             }
             _ if fangio::resolves(action) => {
                 self.apply_fangio_shift(action)?;
-                self.record_event(fangio::EXECUTOR, Some(EventText::Unshaded));
+                self.record_event_if_complete();
             }
             _ if the_twelve::resolves(action) => {
                 self.apply_twelve_removal(action)?;
-                self.record_event(the_twelve::EXECUTOR, Some(EventText::Shaded));
-            }
-            // Only card 19 offers the single text of an Event.
-            turning::EVENT => {
-                self.event_executor = Some(self.owner());
-                self.manifesto = Some(Manifesto::default());
+                self.record_event_if_complete();
             }
             paid_rally::START | paid_rally::LIMITED => {
                 self.begin_operation(Steps::Rally(PaidRally::new(Faction::Directorio)));
@@ -6010,8 +5463,8 @@ impl Game {
             _ if self.operations.rally().is_some() && Self::is_bribe_action(action) => {
                 self.apply_bribe(action)?
             }
-            // 26July's paid Rally on a turned card (R 2.3.4, 3.3.1).
-            "rally" if self.is_turned_card() => {
+            // 26July's paid Rally (R 2.3.4, 3.3.1).
+            "rally" => {
                 self.begin_operation(Steps::Rally(PaidRally::new(Faction::M26)));
             }
             infiltrate::OPEN => self
@@ -6074,11 +5527,11 @@ impl Game {
                     .as_mut()
                     .expect("Manifesto decision")
                     .decline();
-                self.record_manifesto_if_complete();
+                self.record_event_if_complete();
             }
             _ if manifesto::is_placement(action) => {
                 self.apply_manifesto_placement(action)?;
-                self.record_manifesto_if_complete();
+                self.record_event_if_complete();
             }
             _ if let Some((space, rally_action)) = paid_rally::payment(action) => {
                 self.apply_paid_rally(space, rally_action)?
@@ -6092,7 +5545,7 @@ impl Game {
             paid_rally::EXCHANGE_RECHOOSE => self.apply_paid_rally_exchange_rechoose()?,
             paid_rally::EXCHANGE_CANCEL => self.apply_paid_rally_exchange_cancel()?,
             paid_rally::EXCHANGE_COMMIT => self.apply_paid_rally_exchange_commit()?,
-            construct::CONSTRUCT_PLAIN | construct::LIMITED | construct::CONSTRUCT_PROFIT => {
+            construct::OPEN | construct::LIMITED => {
                 return self.apply_construct(action, next_revision);
             }
             _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
@@ -6138,15 +5591,7 @@ impl Game {
             }
             // Ending closes transfers and withdraws a pending request.
             "end-terror" => self.finish_operation(),
-            "event:shaded" => {
-                self.event_executor = Some(self.owner());
-                self.event = Some(EventStep::ExecuteShaded);
-            }
             "resolve-shaded" => self.execute_shaded_event(),
-            "event:unshaded" => {
-                self.event_executor = Some(self.owner());
-                self.event = Some(EventStep::ChooseRallyBeneficiary);
-            }
             _ if self.transfer.is_some()
                 || self.removal.is_some()
                 || actions::opens_transfer(action)
@@ -6179,17 +5624,16 @@ impl Game {
                 }
             } else if executor == Faction::Syndicate {
                 self.move_managed_piece(action)?;
-                self.effect |= self.is_turned_card();
+                self.effect = true;
                 self.operations.mark_side_effect();
             } else {
                 let selection = action.strip_prefix("remove:").ok_or("Unknown choice.")?;
                 self.return_pieces_with_cash(executor, selection)?;
                 self.clear_march_plan_after_removal(selection);
-                self.effect |= self.is_turned_card()
-                    && !self
-                        .operations
-                        .attack()
-                        .is_some_and(|attack| attack.faction() == Faction::Directorio);
+                self.effect |= !self
+                    .operations
+                    .attack()
+                    .is_some_and(|attack| attack.faction() == Faction::Directorio);
                 self.operations.mark_side_effect();
                 self.update_garrison_after_removal();
                 self.update_sweep_after_removal();
@@ -6923,7 +6367,7 @@ mod pass_tests {
         assert_eq!(game.operations.finished().count(), 2);
         assert!(game.operations.current().is_none());
         advance(&mut game);
-        assert!(game.operations.is_empty());
+        assert_eq!(game.operations.finished().count(), 0);
         // Government's Havana Assault, then Syndicate's Limited Construct there.
         let mut game = play(
             5,
@@ -6941,7 +6385,7 @@ mod pass_tests {
         assert_eq!(game.operations.finished().count(), 2);
         assert!(game.operations.current().is_none());
         advance(&mut game);
-        assert!(game.operations.is_empty());
+        assert_eq!(game.operations.finished().count(), 0);
         assert!(game.transfer.is_none() && game.removal.is_none());
     }
 }

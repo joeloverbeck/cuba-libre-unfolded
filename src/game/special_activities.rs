@@ -6,8 +6,7 @@ use super::*;
 /// A Special Activity: its inspection row on the action choice, the action that opens it
 /// inside an Operation once this build plays it, and the name the panel's instructions
 /// give it. Infiltrate's and Subvert's `menu` is `None`, since the words of their rows name the
-/// Operations they go with. A played Special Activity can have another row where it is played, as
-/// card 20's "Construct · with Profit" replaces `syndicate:profit`.
+/// Operations they go with.
 pub(crate) struct SpecialActivityEntry {
     pub menu: Option<&'static str>,
     pub open: Option<&'static str>,

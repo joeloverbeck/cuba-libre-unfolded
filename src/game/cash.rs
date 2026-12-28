@@ -68,7 +68,7 @@ impl Game {
             Ok(()) if after.march_stranded() && !self.march_stranded() => {
                 Some(MARCH_STRANDED.into())
             }
-            Ok(()) => None,
+            Ok(()) => after.the_twelve_stranded().map(str::to_owned),
         }
     }
 

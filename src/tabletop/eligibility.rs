@@ -304,8 +304,8 @@ fn event_side(text: Option<EventText>) -> (&'static str, &'static str) {
     }
 }
 
-/// What an action on any card but 20 and 21 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
-fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
+/// What an action did and allowed next (R 2.3.3–2.3.4, 2.3.7).
+fn action_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
     let action = actions[index];
     let earlier_non_pass = actions[..index].iter().find(|a| !a.kind.is_pass());
     let later_pass = actions[index + 1..].iter().any(|a| a.kind.is_pass());
@@ -375,7 +375,7 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
                 None => format!("Executing {}", view.cards.current.title),
             };
             let shaded_note = match view.preview_card {
-                Some(next) if text == Some(EventText::Shaded) => {
+                Some(next) if card == 17 && text == Some(EventText::Shaded) => {
                     format!(" Shaded also keeps 26July Ineligible through card {next}.")
                 }
                 _ => String::new(),
@@ -430,46 +430,6 @@ fn turned_card_detail(view: &Observation, actions: &[CardAction], index: usize) 
     }
 }
 
-/// What an action on card 20 or 21 did and allowed next (R 2.3.3–2.3.4, 2.3.7).
-fn later_card_detail(view: &Observation, actions: &[CardAction], index: usize) -> String {
-    let action = actions[index];
-    let second = actions[..index].iter().any(|a| !a.kind.is_pass());
-    let card = view.current_card;
-    let name = action.faction.name();
-    match (card, action.kind) {
-        (_, CardActionKind::Pass { from, to }) => {
-            let gain = pass_gain_text(from, to);
-            let role = if second { "2nd" } else { "1st" };
-            let then = match card {
-                20 => "Government became 2nd Eligible with Pass or an Operation (with or without a Special Activity).".to_owned(),
-                _ => "Card 21 settled and Eligibility adjusted for card 22 (R 2.3.7).".to_owned(),
-            };
-            format!("{name} Passed as {role} Eligible ({gain}) and stayed Eligible. {then}")
-        }
-        (_, CardActionKind::Event(text)) => {
-            let (_, word) = event_side(text);
-            // The 2nd Eligible faction when the Event executed: whoever acted next, or
-            // the faction still holding that role.
-            let next = actions
-                .get(index + 1)
-                .map(|a| a.faction)
-                .or(view.eligibility.second)
-                .map_or("the 2nd Eligible faction", Faction::name);
-            format!(
-                "Executing the {word} Event allowed {next} as 2nd Eligible to Pass or take an Operation (with or without a Special Activity); a second Event is excluded."
-            )
-        }
-        (_, kind) => {
-            let label = kind.operation_label().unwrap_or_default();
-            let role = if second { " as 2nd Eligible" } else { "" };
-            format!(
-                "Executing {label}{role} completed card {card} and adjusted Eligibility for card {} (R 2.3.7).",
-                card + 1
-            )
-        }
-    }
-}
-
 /// Chronological completed actions on the current card, formatted from the rules
 /// observation's action record. Empty before any faction completes an action, and empty
 /// upon advancing to a new card.
@@ -485,11 +445,7 @@ fn card_actions(view: &Observation) -> Vec<ActionRow> {
             ),
             kind => (kind.operation_label().unwrap_or_default(), None),
         };
-        let detail = if view.is_turned_card() {
-            turned_card_detail(view, actions, index)
-        } else {
-            later_card_detail(view, actions, index)
-        };
+        let detail = action_detail(view, actions, index);
         push_action(
             &mut rows,
             action.faction,
@@ -1891,7 +1847,7 @@ mod tests {
 
         let mut profit = decision();
         for action in [
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
             "profit:place:havana:syndicate:underground",

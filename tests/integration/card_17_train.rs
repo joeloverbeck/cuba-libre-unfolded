@@ -464,38 +464,6 @@ fn format_38_save_is_visibly_refused_preserving_save_and_previous() {
 }
 
 #[test]
-fn card_21_keeps_government_train_inspection_only() {
-    let dir = tempfile::tempdir().unwrap();
-    // Card 21 opening (Fangio): Government is 1st Eligible; Train stays inspection-only.
-    let c21_path = dir.path().join("card-21.json");
-    let mut play21 = super::persistence::havana_tie(&c21_path);
-    for action in [
-        "event:shaded",
-        super::persistence::SPLIT,
-        "syndicate:construct",
-        "construct:las-villas:place",
-        "end-construct",
-        "advance-card",
-    ] {
-        act(&mut play21, action);
-    }
-    let c21 = play21.observe();
-    assert_eq!(c21.current_card, 21);
-    assert_eq!(c21.owner, Faction::Government);
-    let c21_train = c21
-        .choices
-        .iter()
-        .find(|c| c.action() == "government:train")
-        .unwrap();
-    assert!(!c21_train.supported);
-    assert!(
-        play21
-            .submit(c21.owner, c21.revision, &c21_train.id)
-            .is_err()
-    );
-}
-
-#[test]
 fn pending_transfer_withdrawal_refusals_reopens_and_two_police_base_exchange() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("train-guards.json");

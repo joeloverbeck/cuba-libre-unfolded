@@ -65,7 +65,7 @@ impl Game {
     /// Whether this action may still use Subvert. Callers check the Operation, Limited status
     /// and targets.
     pub(super) fn may_use_subvert(&self) -> bool {
-        self.is_turned_card() && self.operations.subvert().is_none()
+        self.operations.subvert().is_none()
     }
 
     /// The Provinces that Subvert may choose now.

@@ -808,40 +808,6 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         "card 18-22 operation menu label violations:\n{}",
         violations.join("\n")
     );
-
-    // Card 20 keeps its own rows: Construct with Profit, and Government's placeholders.
-    let card_20_syndicate = &menus[6].3;
-    let profit = card_20_syndicate
-        .choices
-        .iter()
-        .find(|c| c.action() == "syndicate:construct-profit")
-        .expect("card 20 Syndicate offers Construct with Profit");
-    assert_eq!(profit.label, "Construct · with Profit");
-
-    let card_20_gov = replay(routes::CARDS_17_TO_22.seed, &card_20_government_second);
-    assert_eq!(card_20_gov.current_card, 20);
-    assert_eq!(card_20_gov.owner, Faction::Government);
-    let (gov_seen, gov_errors) = choice::check_operation_menu_labels(&card_20_gov);
-    assert!(gov_seen.is_empty(), "card 20 Gov has only placeholders");
-    assert!(gov_errors.is_empty(), "card 20 Gov errors: {gov_errors:?}");
-    assert_eq!(
-        card_20_gov
-            .choices
-            .iter()
-            .find(|c| c.action() == "government:operation")
-            .unwrap()
-            .label,
-        "Operation · without a Special Activity"
-    );
-    assert_eq!(
-        card_20_gov
-            .choices
-            .iter()
-            .find(|c| c.action() == "government:operation-special")
-            .unwrap()
-            .label,
-        "Operation · with a Special Activity"
-    );
 }
 
 /// How the rules word a choice that this build does not play, in every place they do.
@@ -990,14 +956,7 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
             words_of_a_played_refusal(view, row)
                 .is_some_and(|(right, words)| pill == Some(right) && button == words)
         } else {
-            // Cards 20 and 21 mark a Special Activity's row by the Operation it goes with.
-            let conditional = matches!(view.current_card, 20 | 21) && row.accompanies.is_some();
-            let right = if conditional {
-                "CONDITIONAL"
-            } else {
-                "INSPECT"
-            };
-            pill == Some(right) && button == "Not built yet"
+            pill == Some("INSPECT") && button == "Not built yet"
         };
         let key = (view.current_card, row.action().to_owned(), played, drawn);
         let wrong = (!right).then(|| format!("{} {:?}", row.explanation, row.remedies));
@@ -1077,8 +1036,8 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
     found
 }
 
-/// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT,
-/// CONDITIONAL and "Not built yet" exactly where this build does not play the choice,
+/// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT
+/// and "Not built yet" exactly where this build does not play the choice,
 /// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
 /// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
 /// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
@@ -1929,7 +1888,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     for action in route.before("syndicate:construct") {
         game.apply(action).unwrap();
     }
-    game.apply("syndicate:construct-profit").unwrap();
+    game.apply("syndicate:construct").unwrap();
     let casinos: Vec<String> = game
         .spaces
         .iter()
@@ -2050,6 +2009,12 @@ fn presented(view: &Observation, ui: &Interface, choice: &Choice) -> Option<&'st
             if controls.iter().any(|(control, _)| *control == choice.id) {
                 return Some("pinned panel row");
             }
+        }
+        let tags = super::profit_tags::focusable(view);
+        if (tags.iter())
+            .any(|(_, does)| matches!(does, Action::Submit(_, _, id) if *id == choice.id))
+        {
+            return Some("Profit tag");
         }
     }
     surface(view, choice)
@@ -2245,6 +2210,7 @@ fn every_supported_choice_of_the_humans_factions_has_a_surface() {
         "transfer modal control",
         "transfer modal amount",
         "piece popover",
+        "Profit tag",
     ] {
         assert!(all.surfaces.contains(place), "{place} presented nothing");
     }

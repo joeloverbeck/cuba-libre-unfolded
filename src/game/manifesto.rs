@@ -255,16 +255,10 @@ impl Game {
     /// What the Event's end leaves: the next faction's decision, or the card's end where the
     /// executor was 2nd Eligible or no other faction is left to act (R 2.3.4, 2.3.7).
     fn manifesto_end(&self) -> String {
-        let executor = self.event_executor.expect("the Manifesto has an executor");
-        let mut after = self.sequence.clone();
-        after.record(executor, CardActionKind::Event(None));
-        let next = (!after.settled(CARD_19_ORDER)).then(|| after.deciding(CARD_19_ORDER));
-        match next.flatten() {
-            Some(next) => format!(
-                "The Event ends. {} has the {} choices.",
-                next.name(),
-                after.offered().role()
-            ),
+        match self.after_event() {
+            Some((next, role)) => {
+                format!("The Event ends. {} has the {role} choices.", next.name())
+            }
             None => format!("The Event ends. {} (R 2.3.7).", self.card_end()),
         }
     }

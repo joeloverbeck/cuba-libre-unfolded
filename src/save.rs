@@ -520,7 +520,7 @@ impl Session {
                 "Stale proclamation view. Use the current revision and card.".into(),
             ));
         }
-        if !Stands::of(game).permits_proclamation(card, game.observe().card_complete()) {
+        if !Stands::of(game).permits_proclamation(game.observe().card_complete()) {
             return Err(Submit::Refused(
                 "The current card is closed to proclamations.".into(),
             ));

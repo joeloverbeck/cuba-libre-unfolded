@@ -1,6 +1,6 @@
 //! The shaded Event of The Twelve (card 20): "From the space with the most
-//! Guerrillas, remove half its Guerrillas, rounded up." 26July executes it as 1st
-//! Eligible (R 2.3.4, 5.2) and so selects the space among those tied for the most and
+//! Guerrillas, remove half its Guerrillas, rounded up." The faction that executes it
+//! (R 2.3.4, 5.2) selects the space among those tied for the most and
 //! which Guerrillas return (R 5.1). Every faction's Guerrillas count, Active and
 //! Underground alike, its own included, and each returned piece goes to its owner's
 //! Available Forces (R 1.4.1).
@@ -13,16 +13,17 @@
 use super::counts::divisions;
 use super::*;
 
-pub(super) const REMOVE: &str = "the-twelve:remove:";
+const REMOVE: &str = "the-twelve:remove:";
 /// Resolves the open Event when no Guerrilla is on the map (R 5.1.3).
 pub(super) const REMOVE_NONE: &str = "the-twelve:remove-none";
 /// The note on every mix's preview: the Event's own return, not a voluntary one.
-pub(crate) const RETURN_NOTE: &str = "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. 26July's voluntary removals do not count toward it.";
-/// The executing faction: 26July is 1st Eligible on card 20.
-pub(super) const EXECUTOR: Faction = printed_order(20)[0];
+pub(crate) const RETURN_NOTE: &str = "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. The executing faction's voluntary removals do not count toward it.";
+/// Why nothing may leave the open Event without a removal that this build can make: story 54 of
+/// #785 has it refuse to remove a piece that holds Cash until stage 3 plays that.
+const CASH_IN_THE_WAY: &str = "This would leave the Event with no Guerrillas to remove but some that hold Cash, and this build does not remove those yet (R 4.5.2, 5.1).";
 
-/// The shaded Event once 26July selects it. Until a mix is committed it is open, and
-/// 26July owns the decision; afterwards it records what returned.
+/// The shaded Event once a faction selects it. Until a mix is committed it is open, and
+/// that faction owns the decision; afterwards it records what returned.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TheTwelve {
@@ -44,6 +45,31 @@ pub struct TwelveRemoval {
     #[serde(deserialize_with = "Option::deserialize")]
     pub space: Option<String>,
     pub pieces: Vec<Group>,
+}
+
+impl TwelveRemoval {
+    /// What returned, one item for each group, as a commit's ON COMMIT list words it: "Las
+    /// Villas: 2 Underground Directorio Guerrillas return to Available".
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn items(&self, spaces: &[Space]) -> Vec<String> {
+        let space = spaces.iter().find(|s| Some(&s.id) == self.space.as_ref());
+        let Some(space) = space else {
+            return vec![];
+        };
+        let returned = |group: &Group| {
+            format!(
+                "{}: {} {} to Available",
+                space.name,
+                results::pieces(group.faction, group.kind, group.state, group.count),
+                if group.count == 1 {
+                    "returns"
+                } else {
+                    "return"
+                }
+            )
+        };
+        self.pieces.iter().map(returned).collect()
+    }
 }
 
 /// One space tied for the most Guerrillas, as the rules authority states it.
@@ -233,19 +259,25 @@ fn state_word(state: State) -> &'static str {
 
 impl Game {
     pub(super) fn the_twelve_open(&self) -> bool {
-        self.current_card == 20
-            && self
-                .the_twelve
-                .as_ref()
-                .is_some_and(|event| event.removal.is_none())
+        self.the_twelve
+            .as_ref()
+            .is_some_and(|event| event.removal.is_none())
     }
 
-    pub(super) fn the_twelve_resolved(&self) -> bool {
-        self.current_card == 20
-            && self
-                .the_twelve
-                .as_ref()
-                .is_some_and(|event| event.removal.is_some())
+    /// Why the open Event has no removal to make, or `None` where it has one: in every space
+    /// tied for the most, more Guerrillas must go than hold no Cash.
+    pub(super) fn the_twelve_stranded(&self) -> Option<&'static str> {
+        let tied = targets(&self.spaces);
+        let holders = |space: &Space| -> usize {
+            let held = space.cash.iter();
+            held.filter(|held| held.kind == Kind::Guerrilla).count()
+        };
+        let blocked = |space: &&Space| {
+            let free = usize::from(guerrillas(space)) - holders(space);
+            free < usize::from(quota(guerrillas(space)))
+        };
+        (self.the_twelve_open() && !tied.is_empty() && tied.iter().all(blocked))
+            .then_some(CASH_IN_THE_WAY)
     }
 
     /// The tied spaces with their quotas and groups (R 5.1).
@@ -265,10 +297,7 @@ impl Game {
     }
 
     pub(super) fn twelve_view(&self) -> Option<TwelveView> {
-        let event = self
-            .the_twelve
-            .as_ref()
-            .filter(|_| self.current_card == 20)?;
+        let event = self.the_twelve.as_ref()?;
         Some(TwelveView {
             targets: if event.removal.is_none() {
                 self.twelve_targets()
@@ -279,18 +308,26 @@ impl Game {
         })
     }
 
-    /// 26July's shaded Event at the action choice: it opens the removal, and states the
-    /// spaces it can act on.
-    pub(super) fn the_twelve_selection(&self, text: &str) -> Choice {
+    /// The card's two texts for any faction that may execute the Event as `role` (R 2.3.4, 5.2).
+    /// The shaded one opens the removal, and states the spaces it can act on. The unshaded one is
+    /// not built.
+    pub(super) fn the_twelve_choices(&self, faction: Faction, role: &str) -> Vec<Choice> {
+        vec![
+            self.unbuilt_event_choice(Some(EventText::Unshaded), "this text of The Twelve"),
+            self.event_text_choice(
+                EventText::Shaded,
+                faction,
+                role,
+                format!("{THE_TWELVE_SHADED} {}", self.the_twelve_reach(faction)),
+            ),
+        ]
+    }
+
+    /// What the shaded Event would act on now, as `executor` executes it.
+    fn the_twelve_reach(&self, executor: Faction) -> String {
         let tied = self.twelve_targets();
         let Some(first) = tied.first() else {
-            return self.offer(
-                "event:shaded",
-                "Event · shaded",
-                true,
-                "R 2.3.4, 5.2",
-                format!("{text} No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3)."),
-            );
+            return "No Guerrilla is on the map, so the Event removes none and needs no space (local policy, #301; R 5.1.3).".into();
         };
         let names: Vec<&str> = tied
             .iter()
@@ -304,15 +341,10 @@ impl Game {
                 and_list(&names)
             ),
         };
-        self.offer(
-            "event:shaded",
-            "Event · shaded",
-            true,
-            "R 2.3.4, 5.2",
-            format!(
-                "{text} {spaces}, so the Event removes {}. 26July chooses the space and which Guerrillas return, its own included (R 5.1).",
-                first.quota
-            ),
+        format!(
+            "{spaces}, so the Event removes {}. {} chooses the space and which Guerrillas return, its own included (R 5.1).",
+            first.quota,
+            executor.name()
         )
     }
 
@@ -321,13 +353,14 @@ impl Game {
     /// policy, #301; R 5.1.3).
     pub(super) fn the_twelve_resolutions(&self) -> Vec<Choice> {
         let tied = self.twelve_targets();
+        let then = self.after_event_note();
         if tied.is_empty() {
             return vec![self.offer(
                 REMOVE_NONE,
                 "Remove no Guerrillas",
                 true,
                 "R 5.1.3",
-                "No Guerrilla is on the map, so no space has the most and half of none is none. The Event returns no piece (local policy, #301; R 5.1.3). Syndicate is then 2nd Eligible.",
+                format!("No Guerrilla is on the map, so no space has the most and half of none is none. The Event returns no piece (local policy, #301; R 5.1.3). {then}"),
             )];
         }
         let names: Vec<&str> = tied
@@ -355,7 +388,7 @@ impl Game {
                         true,
                         "R 1.4.1, 5.1",
                         format!(
-                            "{}: {} Guerrillas. {tie}. Remove half, rounded up: {}. Return {} to Available Forces (R 1.4.1, 5.1). Syndicate is then 2nd Eligible.",
+                            "{}: {} Guerrillas. {tie}. Remove half, rounded up: {}. Return {} to Available Forces (R 1.4.1, 5.1). {then}",
                             space.name,
                             target.guerrillas,
                             target.quota,
@@ -367,58 +400,6 @@ impl Game {
             }
         }
         choices
-    }
-
-    /// Syndicate's 2nd Eligible options after 26July's Event (R 2.3.4): Pass and
-    /// Construct without a Special Activity play; the rest are for inspection.
-    pub(super) fn twelve_syndicate_choices(&self) -> Vec<Choice> {
-        let mut choices = vec![self.syndicate_pass_choice()];
-        choices.extend(self.syndicate_operations(
-            false,
-            self.syndicate_rally_inspection(),
-            self.plain_construct_choice(),
-        ));
-        choices.extend([
-            self.construct_profit_choice(),
-            self.syndicate_muscle_inspection(),
-            self.syndicate_bribe_inspection(),
-        ]);
-        choices
-    }
-
-    /// Government's options once Syndicate Passes: it becomes 2nd Eligible (R 2.3.3),
-    /// and this build stops at its decision.
-    pub(super) fn twelve_government_choices(&self) -> Vec<Choice> {
-        let balance = self.resources[Faction::Government.index()];
-        let after_pass = Self::pass_balance(Faction::Government, balance);
-        [
-            (
-                "government:pass",
-                "Pass",
-                Self::pass_rule(false),
-                format!(
-                    "Government gains {GOVERNMENT_PASS_INCOME} Resources up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible."
-                ),
-            ),
-            (
-                "government:operation",
-                "Operation · without a Special Activity",
-                "R 2.3.4",
-                "after Syndicate's Pass, Government is 2nd Eligible after 26July's Event and may execute an Operation: Garrison, Sweep, Assault or Train.".into(),
-            ),
-            (
-                "government:operation-special",
-                "Operation · with a Special Activity",
-                "R 2.3.4, 4.1",
-                "the Operation may include a Special Activity: Air Strike, Transport or Reprisal.".into(),
-            ),
-        ]
-        .into_iter()
-        .map(|(id, label, rule, what)| {
-            self.offer(id, label, false, rule, Said::colon(what).then(NOT_BUILT))
-                .refused_as(Refusal::NotBuilt)
-        })
-        .collect()
     }
 
     /// Returns the selected mix, refusing one that is no longer legal.
@@ -489,19 +470,22 @@ impl Game {
         }
     }
 
-    /// What a preview on card 20 adds to its computed changes. A mix is the Event's
-    /// required return. A voluntary removal (R 1.4.1) is not, and the return stays
+    /// What a preview during the shaded Event adds to its computed changes. A mix is the
+    /// Event's required return. A voluntary removal (R 1.4.1) is not, and the return stays
     /// owed; when it changes which spaces have the most Guerrillas, the note names
-    /// the Event's targets after it.
-    pub(super) fn twelve_notes(&self, after: &Game, action: &str) -> Vec<String> {
-        if mix(action).is_some() {
-            return vec![RETURN_NOTE.into()];
+    /// the Event's targets after it. `None` for any other step.
+    pub(super) fn twelve_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if !self.the_twelve_open() {
+            return None;
         }
-        if !self.the_twelve_open() || !action.starts_with("remove:") {
-            return vec![];
+        if mix(action).is_some() {
+            return Some(vec![RETURN_NOTE.into()]);
+        }
+        if !action.starts_with("remove:") {
+            return None;
         }
         let mut notes = vec![format!(
-            "R 1.4.1: the {} to 26July's Available Forces. This is not the Event's return, which is still owed.",
+            "R 1.4.1: the {} to {}'s Available Forces. This is not the Event's return, which is still owed.",
             // `remove:<space>:<face>:<n>`: the quantity returned.
             if action
                 .rsplit_once(':')
@@ -511,13 +495,15 @@ impl Game {
                 "piece returns"
             } else {
                 "pieces return"
-            }
+            },
+            self.owner().name()
         )];
+        notes.extend(self.holder_return_notes(action));
         let (was, is) = (self.twelve_targets(), after.twelve_targets());
         if was != is {
             notes.push(after.twelve_targets_note(&is));
         }
-        notes
+        Some(notes)
     }
 
     /// "The Event then acts on Havana and Camagüey Province, 4 Guerrillas each: remove 2."
@@ -570,7 +556,7 @@ pub(crate) mod fixture {
         for action in HAVANA_TIE_ACTIONS.iter().copied().chain([
             "event:shaded",
             mix,
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
             "profit:place:havana:syndicate:underground",

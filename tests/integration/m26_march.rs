@@ -559,10 +559,14 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
             any
         })
         .collect();
-    let played = explore::parallel(&marches, |_, &at| {
+    // Each board is planned several times, since few let two groups of a Limited March meet.
+    let planned: Vec<(usize, u64)> = (0..8)
+        .flat_map(|round| marches.iter().map(move |&at| (at, round)))
+        .collect();
+    let played = explore::parallel(&planned, |_, &(at, round)| {
         let seen = &boards[at];
         let mut game = explore::shuffled()[at].clone();
-        let mut picks = Picks(at as u64);
+        let mut picks = Picks(at as u64 + (round << 32));
         // Any Operation before it leaves a Limited one. No Event comes before it: each card
         // whose Event this build plays prints 26July first.
         let actions = &seen.eligibility.card_actions;

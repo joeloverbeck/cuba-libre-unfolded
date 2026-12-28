@@ -311,6 +311,11 @@ mod tests {
     fn step(game: &mut Game, route: &str, action: &str, out: &mut Vec<(String, Game)>) {
         decide(game, action);
         out.push((format!("{route}:{action}"), game.clone()));
+        keep(game, route, out);
+    }
+
+    /// Decides that each owner asked about its Cash keeps it.
+    fn keep(game: &mut Game, route: &str, out: &mut Vec<(String, Game)>) {
         while game.observe().cash_ask.is_some() {
             decide(game, "keep-cash");
             out.push((format!("{route}:keep-cash"), game.clone()));
@@ -335,6 +340,7 @@ mod tests {
             for action in route {
                 decide(&mut game, action);
                 out.push(((*action).to_owned(), game.clone()));
+                keep(&mut game, action, out);
             }
             game
         };
@@ -355,7 +361,7 @@ mod tests {
         walk(
             card_20,
             &[
-                "syndicate:construct-profit",
+                "syndicate:construct",
                 "construct:santiago:place",
                 "profit",
                 "profit:place:havana:syndicate:underground",
@@ -490,8 +496,7 @@ mod tests {
             "paid-rally:finish",
             "paid-rally:decline-launder",
         ] {
-            decide(&mut fangio_holder, action);
-            out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
+            step(&mut fangio_holder, "fangio-holder", action, &mut out);
         }
         // Cash-bearing Limited Construct on Raúl, with each owner's answer about its Cash
         // (checking ON COMMIT & PanelExtents).
@@ -1221,6 +1226,8 @@ mod tests {
                         .sum()
                 };
                 let kept = dest.ends_with(" still owns it");
+                // A transfer names its giver; a returned holder's Cash does not.
+                let given = dest.starts_with("from ");
                 let receiver = dest.split_once(" to ").map_or(dest, |(_, to)| to);
                 let receiver_kind = if receiver.contains("Troops") {
                     Some(Kind::Troops)
@@ -1231,7 +1238,7 @@ mod tests {
                 } else {
                     None
                 };
-                if kept || before.executing == Some(owner) {
+                if kept || (!given && before.executing == Some(owner)) {
                     total(after, a) == total(before, b)
                         && owned(a) == owned(b)
                         && a.cash.iter().any(|c| {

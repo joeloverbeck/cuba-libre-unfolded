@@ -81,12 +81,13 @@ pub(super) fn advance_to_fangio(mut session: Session) -> Session {
     for action in [
         "event:shaded",
         SPLIT,
-        "syndicate:construct-profit",
+        "syndicate:construct",
         "construct:las-villas:place",
         "profit",
         "profit:place:havana:government:troops",
         "profit:commit",
         "end-construct",
+        "keep-cash",
         "advance-card",
     ] {
         act(&mut session, action);
@@ -171,14 +172,14 @@ fn assert_pass_preview_and_settle(
         ]
     );
 
-    // Wrong-seat and inspection-only submissions before Pass are refused without mutation.
+    // Wrong-seat submissions, and one of an Operation that this build does not play, are refused
+    // without mutation.
     let saved_handoff = std::fs::read(path).unwrap();
     for (seat, action) in [
         (Government, "directorio:pass"),
         (M26, "directorio:pass"),
         (Syndicate, "directorio:pass"),
-        (Directorio, "directorio:march"),
-        (Directorio, "cash-transfer"),
+        (Directorio, "directorio:attack"),
     ] {
         assert!(
             session
@@ -356,14 +357,8 @@ fn assert_pass_preview_and_settle(
             players,
         );
         assert_eq!(view.decision.stands, Stands::Card);
-        assert_eq!(view.decision.faction, None);
         assert!(!view.decision.yours);
         assert!(!view.proclamations.can_publish);
-        assert!(
-            view.decision.note.contains("Raúl"),
-            "{seat:?}: {}",
-            view.decision.note
-        );
         assert!(view.choices.is_empty(), "{seat:?}: {:?}", view.choices);
         assert_eq!(view.state.current_card.facts.number, 21);
         assert_eq!(view.state.preview_card.as_ref().unwrap().facts.number, 22);
@@ -389,14 +384,13 @@ fn assert_pass_preview_and_settle(
         }
     }
 
-    // Stale, repeated, wrong-seat, and inspection-only submissions after settle are
+    // Stale, repeated and wrong-seat submissions after settle are
     // refused without mutating the match or save.
     let saved_settled = std::fs::read(path).unwrap();
     for (seat, rev, action) in [
         (Directorio, handoff.revision, "directorio:pass"),
         (Directorio, settled.revision, "directorio:pass"),
         (Directorio, settled.revision, "directorio:march"),
-        (Directorio, settled.revision, "cash-transfer"),
         (Government, settled.revision, "directorio:pass"),
         (M26, settled.revision, "advance-card"),
     ] {

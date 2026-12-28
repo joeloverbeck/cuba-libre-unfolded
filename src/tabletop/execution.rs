@@ -860,7 +860,7 @@ fn header(
 /// its rows, rather than the execution or ended panel.
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
-        && ((view.is_turned_card() && !(view.action == ActionChoice::Terror && !view.finished))
+        && (!(view.action == ActionChoice::Terror && !view.finished)
             || view.event_pending
             || (!view.finished && matches!(view.action, ActionChoice::Open)))
 }
@@ -1348,7 +1348,7 @@ fn earlier_action_words(action: crate::CardAction) -> String {
     format!("{} executed {what} (R 2.3.4).", action.faction.name())
 }
 
-/// The subtitle of every panel that ends a card other than 20 and 21: the card in preview, or
+/// The subtitle of every panel that ends a card: the card in preview, or
 /// that the game has ended with this one.
 fn card_complete(view: &Observation) -> String {
     let card = view.current_card;
@@ -1393,7 +1393,7 @@ fn pass_at_the_cap(view: &Observation, faction: Faction) -> Option<(String, Stri
         })
 }
 
-/// The panel of a turned card that `last` settled, whichever faction, role and action that is:
+/// The panel of a card that `last` settled, whichever faction, role and action that is:
 /// what the action did, the box it was recorded in and the Eligibility it left, then the 1st
 /// Eligible's action before it as a rule note.
 fn settled_by(
@@ -1511,11 +1511,51 @@ fn settled_by(
     )
 }
 
+/// The DONE items `lines`, each a part of its own.
+fn named(part: &str, lines: Vec<String>) -> choice::Named {
+    let parts = (1..).map(|n| format!("{part}:{n}"));
+    parts.zip(lines).collect()
+}
+
 /// What the resolved Event did, as DONE items, and its rule notes.
 fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
     let mut notes = vec![];
     if let Some(manifesto) = &view.manifesto {
         return choice::manifesto_outcomes(view, manifesto);
+    }
+    if let Some(removal) = view
+        .the_twelve
+        .as_ref()
+        .and_then(|event| event.removal.as_ref())
+    {
+        if removal.space.is_none() {
+            notes.push(note(
+                "twelve-none",
+                "No Guerrilla was on the map, so the Event removed none (R 5.1.3).",
+            ));
+        }
+        return (named("twelve-record", removal.items(&view.spaces)), notes);
+    }
+    if let Some(shift) = view.fangio.as_ref().and_then(|event| event.shift.as_ref()) {
+        if shift.from == shift.to {
+            notes.push(note(
+                "fangio-none",
+                format!(
+                    "{} was already at Active Opposition, so the Event shifted nothing (R 1.6.1, 5.1.3).",
+                    space_name(view, &shift.space)
+                ),
+            ));
+        }
+        return (named("fangio-record", shift.items(&view.spaces)), notes);
+    }
+    if let Some(event) = &view.fangio_shaded {
+        if event.record.is_empty() {
+            notes.push(note(
+                "fangio-none",
+                "No Casino space could open a closed Casino or take Available Cash (R 5.1.3).",
+            ));
+        }
+        return (named("fangio-record", event.record.clone()), notes);
     }
     let effects = match view.event.as_ref().and_then(crate::EventProgress::outcome) {
         None => vec![],
@@ -1582,100 +1622,8 @@ fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
 /// notes. `None` while a faction still has a decision on the card.
 pub(super) fn ending(view: &Observation) -> Option<Ended> {
     let e = &view.eligibility;
-    let card = view.preview_card;
-    if view.card_21_complete() {
-        let subtitle = format!(
-            "Card 21 complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
-            view.cards.preview.as_ref().unwrap().title
-        );
-        if let Some(record @ SequenceBox::Pass) = e.directorio_box {
-            let done = recorded_resources(view, Faction::Directorio)
-                .chain([("box-record".to_owned(), record.recorded().text)])
-                .chain(super::eligibility::done(card, e.next_card?));
-            let mut notes = vec![];
-            notes.extend(pass_at_the_cap(view, Faction::Directorio));
-            // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
-            notes.extend(choice::fangio_context_notes(view));
-            return Some(Ended::new(
-                "Directorio · passed",
-                subtitle,
-                Faction::Directorio,
-                done,
-                notes,
-            ));
-        }
-        if let Some(rally) = &view.paid_rally {
-            // Government's earlier Fangio Event: record of an earlier action (#359 Exception 1).
-            return Some(paid_rally_ended(
-                view,
-                rally,
-                card,
-                e.next_card?,
-                e.directorio_box,
-                subtitle,
-                choice::fangio_context_notes(view),
-            ));
-        }
-    }
-    if view.card_20_complete() {
-        let left = note(
-            "left",
-            format!(
-                "Syndicate has {} left.",
-                resources(view.resources[Faction::Syndicate.index()])
-            ),
-        );
-        let subtitle = format!(
-            "Card {} complete · Eligibility adjusted (R 2.3.7)\n{} remains the preview",
-            view.current_card,
-            view.cards.preview.as_ref().unwrap().title
-        );
-        if let Some(recorded @ SequenceBox::OperationAfterEvent) = e.syndicate_box {
-            let done = choice::construct_done(view)
-                .chain([("box-record".to_owned(), recorded.recorded().text)])
-                .chain(super::eligibility::done(card, e.next_card?));
-            return Some(Ended::new(
-                format!("Syndicate · {}", e.construct_name()),
-                subtitle,
-                Faction::Syndicate,
-                done,
-                vec![left],
-            ));
-        }
-        // Syndicate's own Pass income.
-        let done = recorded_resources(view, Faction::Syndicate)
-            // The standing the Pass changed through its Resources, as its ON COMMIT
-            // list said (the final review's W4).
-            .chain(
-                view.recorded_standings
-                    .iter()
-                    .filter(|s| s.faction == Faction::Syndicate)
-                    .map(|s| {
-                        (
-                            format!("standing-record:{}", s.faction.slug()),
-                            s.item().text,
-                        )
-                    }),
-            )
-            .chain(
-                e.syndicate_box
-                    .map(|record| ("box-record".to_owned(), record.recorded().text)),
-            )
-            .chain(super::eligibility::done(card, e.next_card?));
-        return Some(Ended::new(
-            "Syndicate · passed",
-            subtitle,
-            Faction::Syndicate,
-            done,
-            vec![],
-        ));
-    }
-    if view.is_turned_card()
-        && let (Some(&last), Some(results)) = (e.card_actions.last(), e.next_card)
-    {
-        return Some(settled_by(view, last, results));
-    }
-    None
+    let (&last, results) = (e.card_actions.last()?, e.next_card?);
+    Some(settled_by(view, last, results))
 }
 
 /// How far the ended panel grows below its authored foot, in reference px, so that a long
@@ -2948,7 +2896,7 @@ mod tests {
             ),
             (
                 &[
-                    "syndicate:construct-profit",
+                    "syndicate:construct",
                     "construct:las-villas:place",
                     "profit",
                     "profit:place:havana:syndicate:underground",
@@ -3008,7 +2956,13 @@ mod tests {
             let left = resources(view.resources[Faction::Syndicate.index()]);
             assert_eq!(
                 notes,
-                pairs(&[("ended-note:left", &format!("Syndicate has {left} left.")),])
+                pairs(&[
+                    ("ended-note:left", &format!("Syndicate has {left} left.")),
+                    (
+                        "ended-note:earlier-action",
+                        "26July executed the shaded Event (R 2.3.4)."
+                    ),
+                ])
             );
         }
     }
@@ -4507,7 +4461,7 @@ mod tests {
             assert_eq!(ended.heading, "Directorio · passed");
             assert_eq!(ended.faction, Faction::Directorio);
             assert!(
-                ended.subtitle.contains("Raúl remains the preview"),
+                ended.subtitle.contains("Card 22 remains the preview"),
                 "{}",
                 ended.subtitle
             );
@@ -4552,8 +4506,8 @@ mod tests {
             assert!(
                 notes
                     .iter()
-                    .any(|(part, text)| *part == "fangio-record"
-                        && text.contains("Government · Fangio")),
+                    .any(|(part, text)| *part == "ended-note:earlier-action"
+                        && text.starts_with("Government executed the ")),
                 "{notes:?}"
             );
             assert_eq!(
@@ -4586,7 +4540,7 @@ mod tests {
                 .chain([
                     "event:shaded",
                     "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                    "syndicate:construct-profit",
+                    "syndicate:construct",
                     "profit",
                     "profit:side:close",
                     "profit:close:la-habana:casino:1",
@@ -4612,7 +4566,7 @@ mod tests {
             assert_eq!(ended.heading, "Directorio · Rally finished");
             assert_eq!(ended.faction, Faction::Directorio);
             assert!(
-                ended.subtitle.contains("Raúl remains the preview"),
+                ended.subtitle.contains("Card 22 remains the preview"),
                 "{}",
                 ended.subtitle
             );
@@ -4657,9 +4611,8 @@ mod tests {
                 "{notes:?}"
             );
             assert!(
-                notes
-                    .iter()
-                    .any(|(p, t)| *p == "fangio-record" && t.contains("Government · Fangio")),
+                notes.iter().any(|(p, t)| *p == "ended-note:earlier-action"
+                    && *t == "Government executed the shaded Event (R 2.3.4)."),
                 "{notes:?}"
             );
         }

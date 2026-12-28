@@ -1,8 +1,8 @@
 //! A removed holder's Cash (R 4.5.2): "If a piece holding Cash is removed, the owner
 //! must immediately transfer the Cash marker to another Guerrilla or cube or remove
 //! it." Any executing faction returning its own piece holding Cash (R 1.4.1) — such as
-//! Syndicate returning a Guerrilla during Construct on card 20 or Government returning
-//! a Troop or Police cube during Fangio on card 21 — chooses its Cash's destination in
+//! Syndicate returning a Guerrilla during Construct or Government returning
+//! a Troop or Police cube during Fangio — chooses its Cash's destination in
 //! the same decision.
 //!
 //! The executing faction chooses which of a group's pieces return.
@@ -25,9 +25,6 @@ pub(in crate::game) const CASH_MOVES: &str = "A removed piece's Cash goes at onc
 /// The refusal of a return that would take a holder without its Cash's destination.
 pub(in crate::game) const CHOOSE_DESTINATION: &str =
     "Choose who receives its Cash, or remove it to Available (R 4.5.2).";
-/// The inspection-only voluntary transfer (R 1.5.1, 4.5.2).
-pub(crate) const VOLUNTARY: &str = crate::game::actions::CASH_TRANSFER;
-const VOLUNTARY_POLICY: &str = "This build offers voluntary Cash transfers for inspection only: Cash moves only when the executing faction returns the piece holding it (local policy, “Voluntary Cash transfers”).";
 
 /// Where a removed holder's Cash goes (R 4.5.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -450,21 +447,6 @@ impl Game {
         }
         notes
     }
-
-    /// A voluntary Cash transfer, for inspection only, while any Cash is held. A turned
-    /// card offers its owners' transfers instead (`Game::cash_transfer_choices`).
-    pub(in crate::game) fn voluntary_cash_transfer_choice(&self) -> Option<Choice> {
-        (!self.is_turned_card() && self.cash_available() < CASH_MARKERS).then(|| {
-            self.offer(
-                VOLUNTARY,
-                "Transfer Cash",
-                false,
-                "R 1.5.1, 4.5.2",
-                format!("A Cash owner may transfer its Cash to another Guerrilla or cube in the same space at any time (R 4.5.2); R 1.5.1 limits the timing of Resource transfers only. {VOLUNTARY_POLICY}"),
-            )
-            .refused_as(Refusal::NotBuilt)
-        })
-    }
 }
 
 /// The warning a holder's return gives when no Guerrilla or cube of `faction` stays in
@@ -520,7 +502,6 @@ fn pieces_holding_none(kind: Kind, n: u8) -> String {
 mod tests {
     use super::*;
     use crate::game::cash::fixture::hold;
-    use crate::game::the_twelve::HAVANA_TIE_ACTIONS;
     use crate::game::the_twelve::fixture::deploy;
     use crate::game::the_twelve::fixture::holder_route as played;
 
@@ -818,40 +799,6 @@ mod tests {
             ok(&mut after, "done-removal");
             ok(&mut after, "end-construct");
         }
-    }
-
-    /// A voluntary transfer is listed for inspection only while Cash is held, in
-    /// Construct's list and in piece management, citing R 1.5.1, R 4.5.2 and the
-    /// local policy.
-    #[test]
-    fn a_voluntary_cash_transfer_is_for_inspection_only() {
-        let mut game = played(SPLIT);
-        for leave in [Some("done-removal"), None] {
-            let voluntary = choice(&game, VOLUNTARY);
-            assert!(!voluntary.supported);
-            for cited in ["R 4.5.2", "R 1.5.1", "“Voluntary Cash transfers”"] {
-                assert!(
-                    voluntary.explanation.contains(cited),
-                    "{}",
-                    voluntary.explanation
-                );
-            }
-            let at = game.revision;
-            refuse(&mut game, SYNDICATE, at, VOLUNTARY);
-            if let Some(action) = leave {
-                ok(&mut game, action);
-            }
-        }
-        // Before any Cash is held, nothing is offered.
-        let mut before = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
-        for action in HAVANA_TIE_ACTIONS.iter().copied().chain([
-            "event:shaded",
-            SPLIT,
-            "syndicate:construct-profit",
-        ]) {
-            ok(&mut before, action);
-        }
-        assert!(offered(&before, VOLUNTARY).is_empty());
     }
 
     /// Rule fixture: with no other Guerrilla or cube in the space, removal to

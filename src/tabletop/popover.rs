@@ -504,8 +504,7 @@ fn assault(view: &Observation) -> bool {
     view.government_assaults()
 }
 
-/// Whether The Twelve's shaded Event is open; after it, card 20's Construct uses the
-/// established space popover.
+/// Whether The Twelve's shaded Event is open.
 fn twelve_open(view: &Observation) -> bool {
     view.the_twelve
         .as_ref()
@@ -1359,7 +1358,7 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         )));
     }
     // An Event leaves nothing of an Operation to lose.
-    if view.is_turned_card() && !view.event_pending {
+    if !view.event_pending {
         if preview.unavailable.is_empty() {
             let terror = view.action == crate::ActionChoice::Terror;
             if terror && view.executing == Some(Faction::M26) {

@@ -11,16 +11,13 @@ pub(in crate::game) use holder_return::{
 };
 pub use holder_return::{CashDestination, ReturnedCash};
 pub(crate) use holder_return::{
-    VOLUNTARY as VOLUNTARY_CASH_TRANSFER, destination as cash_destination, plain as plain_return,
-    returned_cash,
+    destination as cash_destination, plain as plain_return, returned_cash,
 };
 #[cfg(feature = "tabletop")]
 pub(super) use profit::USE as PROFIT_USE;
 #[cfg(feature = "tabletop")]
 pub(crate) use profit::places_under_a_holder;
-pub(super) use profit::{
-    COMMIT as PROFIT_COMMIT, CONSTRUCT_PROFIT, cash_holders, holder_kind, open_casino,
-};
+pub(super) use profit::{COMMIT as PROFIT_COMMIT, cash_holders, holder_kind, open_casino};
 pub use profit::{
     CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
     ProfitView, Selection,
@@ -28,7 +25,7 @@ pub use profit::{
 
 pub const CONSTRUCT_COST: u8 = 5;
 /// Syndicate's Construct where it is not Limited.
-pub(super) const CONSTRUCT_PLAIN: &str = "syndicate:construct";
+pub(super) const OPEN: &str = "syndicate:construct";
 pub(super) const LIMITED: &str = "syndicate:limited-operation";
 pub(super) const FINISH: &str = "end-construct";
 const BACK: &str = "back-to-choice";
@@ -213,15 +210,6 @@ impl Game {
                 "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity.",
             )
             .cites(),
-        )
-    }
-
-    /// Construct on card 20 after the Event, with no Special Activity. Every turned card's takes
-    /// one inside it (`Game::role_choices`).
-    pub(super) fn plain_construct_choice(&self) -> Choice {
-        self.offer(
-                CONSTRUCT_PLAIN, "Construct · Operation", true, "R 3.3.5",
-                "Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, with no Special Activity, as 2nd Eligible after 26July's Event (R 2.3.4, 3.3.5).",
         )
     }
 
@@ -422,7 +410,7 @@ impl Game {
         choices.extend(self.use_profit_choice());
         choices.extend(self.use_muscle_choice());
         choices.extend(self.use_bribe_choice());
-        if limited && self.is_turned_card() {
+        if limited {
             choices.push(self.limited_profit_choice());
             choices.push(self.limited_muscle_choice());
             choices.push(self.limited_bribe_choice());
@@ -466,7 +454,6 @@ impl Game {
             Said::words("Syndicate may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
         ));
         choices.push(self.syndicate_manage_choice());
-        choices.extend(self.voluntary_cash_transfer_choice());
         if self.operation_may_go_back() {
             choices.push(self.construct_back_choice());
         }
@@ -537,13 +524,11 @@ impl Game {
     ) -> Result<(), String> {
         match action {
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
-            CONSTRUCT_PLAIN | LIMITED | CONSTRUCT_PROFIT => {
+            OPEN | LIMITED => {
                 self.begin_operation(Steps::Construct(Construct {
                     paid: vec![],
-                    // A turned card offers the Special Activities inside its one Construct (#558).
-                    activity: (action == CONSTRUCT_PROFIT
-                        || action == CONSTRUCT_PLAIN && self.is_turned_card())
-                    .then_some(SyndicateActivity::Unused),
+                    // The one Construct offers the Special Activities inside it (#558).
+                    activity: (action == OPEN).then_some(SyndicateActivity::Unused),
                 }));
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
@@ -892,7 +877,7 @@ mod tests {
             .chain([
                 "event:shaded",
                 "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                "syndicate:construct-profit",
+                "syndicate:construct",
                 "construct:santiago:place",
             ])
         {

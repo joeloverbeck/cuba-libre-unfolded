@@ -768,7 +768,7 @@ pub(super) fn draw(
     match (&quantities.stays, card.rows[0].choice.is_some()) {
         (Some(stays), true) => {
             // D · Ruled headings (#362): ON COMMIT where design A wrote IF YOU REMOVE,
-            // the authority's items beside 26July's dashed rule, then what stays.
+            // the authority's items beside the executor's dashed rule, then what stays.
             let lines = on_commit_lines(card);
             let items = on_commit_words(card);
             let kind = lines

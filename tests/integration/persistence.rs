@@ -1330,12 +1330,13 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
     for action in [
         "event:shaded",
         "the-twelve:remove:havana:syndicate-underground-2",
-        "syndicate:construct-profit",
+        "syndicate:construct",
         "construct:las-villas:place",
         "profit",
         "profit:place:havana:directorio:underground",
         "profit:commit",
         "end-construct",
+        "keep-cash",
         "advance-card",
         "event:unshaded",
         "fangio:shift:havana",
@@ -3970,7 +3971,8 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(opening.eligibility.second, Some(Syndicate));
         assert_eq!(opening.owner, M26);
         // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
-        // ordered 1st Eligible Operation/Special Activity pairings on card 20.
+        // ordered 1st Eligible Operation/Special Activity pairings on card 20. A Special
+        // Activity waits for its Operation; Attack and Terror are not built.
         let rev = opening.revision;
         let listed: Vec<_> = opening
             .choices
@@ -3978,16 +3980,16 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
             .map(|c| (c.id.as_str(), c.supported, c.accompanies.as_deref()))
             .collect();
         let expected_ids = [
-            (format!("{rev}:pass"), false, None),
+            (format!("{rev}:pass"), true, None),
             (format!("{rev}:event:unshaded"), false, None),
             (format!("{rev}:event:shaded"), true, None),
-            (format!("{rev}:rally"), false, None),
+            (format!("{rev}:rally"), true, None),
             (
                 format!("{rev}:rally:infiltrate"),
                 false,
                 Some(format!("{rev}:rally")),
             ),
-            (format!("{rev}:march"), false, None),
+            (format!("{rev}:march"), true, None),
             (
                 format!("{rev}:march:infiltrate"),
                 false,
@@ -4012,10 +4014,6 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
             .collect();
         assert_eq!(listed, expected);
         assert!(opening.choices.iter().all(|c| c.owner == M26));
-        assert!(
-            opening.choices.iter().all(|c| c.remedies.is_empty()),
-            "card 20 must not carry card 17 remedies"
-        );
         let choice = |action: &str| {
             opening
                 .choices
@@ -4041,32 +4039,7 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
                 shaded.explanation
             );
         }
-        assert!(
-            choice("rally:infiltrate")
-                .explanation
-                .contains("Rally can place or turn a Guerrilla Underground")
-        );
-        assert!(
-            choice("march:infiltrate")
-                .explanation
-                .contains("Unavailable here.")
-        );
-        assert!(
-            choice("attack:ambush")
-                .explanation
-                .contains("Unavailable here.")
-        );
-        assert!(
-            choice("terror")
-                .explanation
-                .contains("No Terror space has an Underground 26July Guerrilla.")
-        );
-        assert!(
-            choice("terror:kidnap")
-                .explanation
-                .contains("Unavailable here.")
-        );
-        for action in ["pass", "terror", "terror:kidnap"] {
+        for action in ["event:unshaded", "terror", "terror:kidnap"] {
             assert!(
                 session
                     .submit(M26, rev, &format!("{rev}:{action}"))
@@ -4119,58 +4092,6 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
     }
 }
 
-#[test]
-fn the_twelve_distinguishes_an_oriente_terror_space_from_ambush_and_kidnap() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut session = open_manifesto(&dir.path().join("the-twelve-oriente.json"));
-    for action in [
-        "manifesto:place:oriente:guerrilla-guerrilla",
-        "manifesto:place:camaguey-province:guerrilla-base",
-        "manifesto:place:havana:guerrilla-guerrilla",
-        "manifesto:decline",
-        "directorio:rally",
-        "paid-rally:camaguey-province:place:2",
-        "paid-rally:finish",
-        "advance-card",
-    ] {
-        act(&mut session, action);
-    }
-    let opening = session.observe();
-    let oriente = opening
-        .spaces
-        .iter()
-        .find(|space| space.id == "oriente")
-        .unwrap();
-    assert_eq!(oriente.terrain, cuba_libre_unfolded::Terrain::Forest);
-    assert!(
-        oriente
-            .pieces
-            .iter()
-            .all(|piece| piece.faction == Faction::M26)
-    );
-    assert!(
-        oriente
-            .pieces
-            .iter()
-            .any(|piece| piece.state == State::Underground)
-    );
-    let explanation = |action: &str| {
-        &opening
-            .choices
-            .iter()
-            .find(|choice| choice.action() == action)
-            .unwrap()
-            .explanation
-    };
-    assert!(!explanation("march:infiltrate").contains("Unavailable here."));
-    assert!(!explanation("terror").contains("No Terror space qualifies"));
-    assert!(
-        explanation("attack:ambush")
-            .contains("No Attack space has an Underground 26July Guerrilla.")
-    );
-    assert!(explanation("terror:kidnap").contains("No Terror space meets all Kidnap conditions."));
-}
-
 /// The played Havana tie (#300), [`crate::routes::HAVANA_TIE`], whose first 12 decisions
 /// are [`open_manifesto`]'s.
 pub(super) fn havana_tie(path: &Path) -> Session {
@@ -4195,7 +4116,7 @@ pub(super) fn holder_route(mix: &str) -> [&str; 8] {
     [
         "event:shaded",
         mix,
-        "syndicate:construct-profit",
+        "syndicate:construct",
         "construct:las-villas:place",
         "profit",
         "profit:place:havana:syndicate:underground",
@@ -4204,15 +4125,14 @@ pub(super) fn holder_route(mix: &str) -> [&str; 8] {
     ]
 }
 pub(super) const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
-/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
-/// Profit in Profit's place (#346).
+/// Syndicate's options as 2nd Eligible after The Twelve (#344).
 pub(super) const SYNDICATE_CARD_20: [&str; 8] = [
     "syndicate:pass",
     "syndicate:rally",
     "syndicate:march",
     "syndicate:terror",
     "syndicate:construct",
-    "syndicate:construct-profit",
+    "syndicate:profit",
     "syndicate:muscle",
     "syndicate:bribe",
 ];
@@ -4280,14 +4200,6 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
     assert!(selection.explanation.contains(
         "Havana and Camagüey Province are tied for the most Guerrillas, 4 each, so the Event removes 2."
     ));
-    // Every other card 20 option stays inspection only.
-    assert!(
-        opening
-            .choices
-            .iter()
-            .filter(|c| c.action() != "event:shaded")
-            .all(|c| !c.supported)
-    );
 
     act(&mut session, "event:shaded");
     let open = session.observe();
@@ -4442,7 +4354,7 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
         && c.supported
             == matches!(
                 c.action(),
-                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+                "syndicate:pass" | "syndicate:rally" | "syndicate:construct"
             )));
     assert_eq!(Stands::of(session.game()), Stands::Open);
     let report = session.reports().into_iter().last().unwrap();

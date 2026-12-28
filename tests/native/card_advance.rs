@@ -1019,15 +1019,14 @@ pub(super) fn reach_the_twelve(path: &Path) {
     }
 }
 
-/// Syndicate's options as 2nd Eligible after The Twelve (#344), with Construct with
-/// Profit in Profit's place (#346).
+/// Syndicate's options as 2nd Eligible after The Twelve (#344).
 const SYNDICATE_CARD_20: [&str; 8] = [
     "syndicate:pass",
     "syndicate:rally",
     "syndicate:march",
     "syndicate:terror",
     "syndicate:construct",
-    "syndicate:construct-profit",
+    "syndicate:profit",
     "syndicate:muscle",
     "syndicate:bribe",
 ];
@@ -1661,7 +1660,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             c["supported"],
             matches!(
                 id,
-                "syndicate:pass" | "syndicate:construct" | "syndicate:construct-profit"
+                "syndicate:pass" | "syndicate:rally" | "syndicate:construct"
             ),
             "{id}"
         );
@@ -1669,10 +1668,6 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     assert_eq!(
         choice_part(&done, "choice-heading")["text"],
         "Syndicate · 2nd Eligible"
-    );
-    assert_eq!(
-        choice_part(&done, "twelve-record")["text"],
-        "26July · The Twelve · Havana · 2 Directorio Underground to Available"
     );
     // The drawn Sequence of Play: refined C lists 26July's shaded The Twelve Event as
     // action 0; card 20's cylinders stay until adjustment, 26July drops its 1st ribbon

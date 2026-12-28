@@ -576,7 +576,7 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
             revision,
             &give(POLICE, TROOPS)
         ),
-        "This build plays Cash transfers until the card settles, and none on cards 20 and 21 (local policy; R 4.5.2)."
+        "This build plays Cash transfers until the card settles (local policy; R 4.5.2)."
     );
 }
 

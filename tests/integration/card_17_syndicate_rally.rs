@@ -823,28 +823,6 @@ fn closing_a_casino_in_place_commits_rally_before_its_first_space() {
     );
 }
 
-/// Syndicate's Rally stays an inspection on card 20, which runs its own play until #793.
-#[test]
-fn syndicate_s_rally_is_inspection_only_on_card_20() {
-    use crate::routes::CARDS_17_TO_22;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("match.json");
-    let mut session = Session::create_seeded(&path, CARDS_17_TO_22.seed).unwrap();
-    let mut seen = 0;
-    for action in CARDS_17_TO_22.decisions {
-        act(&mut session, action);
-        let view = session.game().observe();
-        let mut rows = view.choices.iter();
-        if view.current_card == 20
-            && let Some(rally) = rows.find(|c| c.action() == "syndicate:rally")
-        {
-            assert!(!rally.supported);
-            seen += 1;
-        }
-    }
-    assert!(seen > 0, "card 20 lists Syndicate's Rally");
-}
-
 /// The Edition of Syndicate's action reports each Rally space and Profit in order.
 #[test]
 fn an_edition_reports_rally_and_profit_in_the_order_they_happened() {

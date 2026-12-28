@@ -443,7 +443,7 @@ impl Game {
     pub(super) fn bribe_view(&self) -> Option<BribeView> {
         // Kept once the Operation finishes, so the card's result can state it.
         let state = match self.syndicate_activity()? {
-            SyndicateActivity::Unused if self.is_turned_card() => None,
+            SyndicateActivity::Unused => None,
             SyndicateActivity::Bribe(state) => Some(state),
             _ => return None,
         };
@@ -605,9 +605,9 @@ impl Game {
     }
 
     /// "Use Bribe", while the Operation that carries it is open and has used no Special
-    /// Activity. Cards 20 and 21 do not offer it.
+    /// Activity.
     pub(super) fn use_bribe_choice(&self) -> Option<Choice> {
-        if !self.is_turned_card() || !self.syndicate_activity_unused() {
+        if !self.syndicate_activity_unused() {
             return None;
         }
         let refusal = self.bribe_refusal();

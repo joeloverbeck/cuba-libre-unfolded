@@ -254,17 +254,17 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
             .choices
             .iter()
             .map(|c| (c.id.split_once(':').unwrap().1, c.supported))
+            .filter(|(action, _)| !action.starts_with("cash-transfer:"))
             .collect::<Vec<_>>(),
         [
             ("directorio:pass", true),
             ("directorio:rally", true),
-            ("directorio:march", false),
+            ("directorio:march", true),
             ("directorio:attack", false),
-            ("directorio:terror", false),
+            ("directorio:terror", true),
             ("directorio:subvert", false),
             ("directorio:ambush", false),
             ("directorio:assassinate", false),
-            ("cash-transfer", false),
         ]
     );
     assert_eq!(dr_view.state.cash.len(), 1);
@@ -327,7 +327,7 @@ fn stacked_cash_and_both_same_effect_pairs_replay_from_disk() {
     let mut stacked = card_21_session(
         &stacked_path,
         &[
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
             "profit:place:havana:syndicate:underground",
@@ -357,7 +357,7 @@ fn stacked_cash_and_both_same_effect_pairs_replay_from_disk() {
     let mut open_pair = card_21_session(
         &open_path,
         &[
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "profit",
             "profit:side:close",
             "profit:close:la-habana:casino:1",

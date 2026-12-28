@@ -180,7 +180,8 @@ fn holder(faction: &str, kind: &str, state: &str, cash: u8) -> Value {
 }
 
 /// What a start that this build cannot play to its end is refused with.
-const UNPLAYED: &str = "This build plays cards 20 and 21 only where cards 17 to 23 follow in their order, and no Propaganda card, and this start still has such a card to play.";
+const UNPLAYED: &str =
+    "This build does not play Propaganda cards yet, and this start still has one to play.";
 
 /// Each start breaks a rule on the pieces, stacking, Cash, the tracks, the markers or the
 /// cards, or is one this build cannot play. The refusal comes before replay, says what is wrong and where, and leaves the save and its `.previous` alone.
@@ -195,7 +196,7 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
     let previous = fs::read(previous_path(&path)).unwrap();
 
     type Edit = fn(&mut Value);
-    let cases: [(&str, Edit); 32] = [
+    let cases: [(&str, Edit); 31] = [
         // R 1.4.1 and the chart: 15 Troops. Havana's 6, Camagüey City's 1 and 11 here.
         (
             "18 Government Troops are on the map, and the game has 15 (R 1.4.1).",
@@ -377,10 +378,6 @@ fn a_start_that_breaks_a_rule_is_refused_with_its_reason_and_the_files_untouched
         // What this build cannot play yet, said as such.
         // Nothing here tells which of the cards that lie face down it is.
         (UNPLAYED, |start| start["draw_deck"][5] = 24.into()),
-        (UNPLAYED, |start| {
-            start["current_card"] = 18.into();
-            start["draw_deck"] = json!([19, 20, 21, 22, 23]);
-        }),
         (UNPLAYED, |start| start["draw_deck"] = json!([3, 52])),
         (UNPLAYED, |start| {
             start["current_card"] = 52.into();

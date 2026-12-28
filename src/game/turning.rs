@@ -5,6 +5,13 @@ use super::*;
 
 /// The single text of an Event: played on card 19, and refused as not built on the others.
 pub(crate) const EVENT: &str = "event";
+/// The two texts of a dual-use Event, and the rules of choosing one.
+pub(super) const UNSHADED: &str = "event:unshaded";
+pub(super) const SHADED: &str = "event:shaded";
+const TEXT_RULE: &str = "R 2.3.4, 5.2";
+
+/// Why the prepared test position does not turn its last card.
+pub(super) const PREPARED_END: &str = "The prepared test position ends with this card.";
 
 /// What a card's end says where the draw deck is empty.
 pub(super) const LAST_CARD: &str = "No card is left to play, so the game ends.";
@@ -61,8 +68,8 @@ impl Game {
             )
         })?;
         let next = self.preview_card().ok_or(LAST_CARD)?;
-        if let Some(refusal) = self.next_card_refusal() {
-            return Err(refusal);
+        if self.at_prepared_end() {
+            return Err(PREPARED_END.into());
         }
         self.held_ineligible =
             (self.current_card == 17 && self.card_17_shaded()).then_some(Faction::M26);
@@ -77,30 +84,10 @@ impl Game {
         Ok(())
     }
 
-    /// Why the next card cannot turn up: the prepared test position ends here, or the next is card
-    /// 20 or 21, which still runs its own play, and that play knows one opening Eligibility only.
-    /// No deck that this build shuffles meets either (`Start::standard`), and #793 replaces the
-    /// plays of cards 20 and 21.
-    pub(super) fn next_card_refusal(&self) -> Option<String> {
-        let next = self.preview_card()?;
-        // The prepared deck goes on to a Propaganda card, which this build cannot show yet, not
-        // even as the card to come.
-        if self.prepared && self.current_card == 23 {
-            return Some("The prepared test position ends with this card.".into());
-        }
-        let opens = self.card_adjustment()?.map(|result| result.eligible);
-        // Government, 26July, Directorio, Syndicate.
-        let expected = match next {
-            20 => [true, true, false, true],
-            21 => [true, false, true, false],
-            _ => return None,
-        };
-        (opens != expected).then(|| {
-            format!(
-                "This build plays {} only after the play its tests prepare, and another Eligibility stands now.",
-                titles::title(next)
-            )
-        })
+    /// Whether the prepared test position ends here. Its deck goes on to a Propaganda card, which
+    /// this build cannot show yet, not even as the card to come.
+    pub(super) fn at_prepared_end(&self) -> bool {
+        self.prepared && self.current_card == 23
     }
 
     /// Clears what the last card's actions left, so that nothing of it opens, owns or describes
@@ -147,14 +134,14 @@ impl Game {
         *fangio = None;
     }
 
-    /// Where the play stands on a turned card, from its Sequence of Play: the Event or Operation
-    /// in progress, else the last action and the decision it left.
-    pub(super) fn turned_card_status(&self) -> String {
+    /// Where the play stands, from the card's Sequence of Play: the Event or Operation in
+    /// progress, else the last action and the decision it left.
+    pub(super) fn card_status(&self) -> String {
         let card = self.current_card;
         if self.ended() {
             return format!("Card {card} ended, and the game with it: no card is left to play");
         }
-        if self.turned_play_over() {
+        if self.card_settled() {
             return format!("Card {card} ended: Eligibility adjusted");
         }
         if let Some(operation) = self.operations.current() {
@@ -164,11 +151,11 @@ impl Game {
             return format!(
                 "{} {}",
                 executor.name(),
-                match self.event {
-                    _ if self.manifesto.is_some() =>
-                        format!("executes {}", titles::title(self.current_card)),
-                    Some(EventStep::ExecuteShaded) => "executes the shaded Event".to_owned(),
-                    _ => "chooses the Rally beneficiary".to_owned(),
+                match (&self.event, self.event_text()) {
+                    (Some(EventStep::ChooseRallyBeneficiary), _) =>
+                        "chooses the Rally beneficiary".to_owned(),
+                    (_, Some(text)) => format!("executes the {} Event", text.name()),
+                    (_, None) => format!("executes {}", titles::title(card)),
                 }
             );
         }
@@ -211,20 +198,69 @@ impl Game {
         let title = titles::title(self.current_card);
         EventStatement::of(self.current_card)
             .into_iter()
-            .map(|statement| {
-                let (id, label, rule) = match statement.text {
-                    Some(EventText::Unshaded) => {
-                        ("event:unshaded", "Event · unshaded", "R 2.3.4, 5.2")
-                    }
-                    Some(EventText::Shaded) => ("event:shaded", "Event · shaded", "R 2.3.4, 5.2"),
-                    None => (EVENT, "Event", "R 2.3.4, 5.1"),
-                };
-                let said = format!(
-                    "This build does not play {title} yet, so nobody can execute it. The card's picture shows its text."
-                );
-                self.offer(id, label, false, rule, said)
-                    .refused_as(Refusal::NotBuilt)
-            })
+            .map(|statement| self.unbuilt_event_choice(statement.text, title))
             .collect()
+    }
+
+    /// A text of the current card's Event that is not built. `what` names what is not played.
+    pub(super) fn unbuilt_event_choice(&self, text: Option<EventText>, what: &str) -> Choice {
+        let (id, label, rule) = match text {
+            Some(EventText::Unshaded) => (UNSHADED, "Event · unshaded", TEXT_RULE),
+            Some(EventText::Shaded) => (SHADED, "Event · shaded", TEXT_RULE),
+            None => (EVENT, "Event", "R 2.3.4, 5.1"),
+        };
+        let said = format!(
+            "This build does not play {what} yet, so nobody can execute it. The card's picture shows its text."
+        );
+        self.offer(id, label, false, rule, said)
+            .refused_as(Refusal::NotBuilt)
+    }
+
+    /// The row in which `faction`, as `role`, may choose `text` of the current card's Event.
+    /// `does` says what the text then does.
+    pub(super) fn event_text_choice(
+        &self,
+        text: EventText,
+        faction: Faction,
+        role: &str,
+        does: String,
+    ) -> Choice {
+        let name = text.name();
+        self.offer(
+            match text {
+                EventText::Unshaded => UNSHADED,
+                EventText::Shaded => SHADED,
+            },
+            format!("Event · {name}"),
+            true,
+            TEXT_RULE,
+            Said::words(format!(
+                "{} may execute the {name} Event as {role}.",
+                faction.name()
+            ))
+            .cites()
+            .then(does),
+        )
+    }
+
+    /// The decision that follows once the Event in progress is recorded, as its faction and role,
+    /// or `None` where the Event settles the card (R 2.3.4, 2.3.7).
+    pub(super) fn after_event(&self) -> Option<(Faction, &'static str)> {
+        let executor = self.event_executor.expect("the Event has an executor");
+        let order = self.printed_order();
+        let mut after = self.sequence.clone();
+        after.record(executor, CardActionKind::Event(self.event_text()));
+        (!after.settled(order))
+            .then(|| after.deciding(order))
+            .flatten()
+            .map(|next| (next, after.offered().role()))
+    }
+
+    /// The same as a sentence: "Directorio is then 2nd Eligible (R 2.3.4)."
+    pub(super) fn after_event_note(&self) -> String {
+        match self.after_event() {
+            Some((next, role)) => format!("{} is then {role} (R 2.3.4).", next.name()),
+            None => self.card_ends_note(),
+        }
     }
 }
