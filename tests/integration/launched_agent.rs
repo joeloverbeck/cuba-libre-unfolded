@@ -1,0 +1,578 @@
+//! unfolded-tabletop#304: a session of the table's own, from its launch through the real tool
+//! server and socket to the save. Its model is this test, which reads what a model would.
+use crate::agent_table::{AgentTable, Room, send};
+use crate::faction_seats::Sitting;
+use crate::session::act;
+use cuba_libre_unfolded::{
+    Faction,
+    Faction::{Directorio, Syndicate},
+    Start,
+    agent_clients::{
+        Agents, Became, Call, Client, Clients, Launch, Past, ROOM, Refused, Rooms, Seat, Stopped,
+    },
+    faction_seats::{Host, Player, SeatState},
+    save::Session,
+};
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::fs::PermissionsExt,
+    os::unix::net::UnixStream,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::Duration,
+};
+use unfolded_tool_server::{Answer, Protocol, Served};
+
+const SOON: Duration = Duration::from_secs(10);
+
+/// The clients of a computer that has none: a start hands its launch to the test.
+#[derive(Clone, Default)]
+struct StandIn {
+    launches: Arc<Mutex<Vec<Launch>>>,
+    cleared: Arc<Mutex<u32>>,
+    refuses: Option<Refused>,
+}
+
+impl Clients for StandIn {
+    fn clear(&self, _: &Rooms) {
+        *self.cleared.lock().unwrap() += 1;
+    }
+    fn start(&self, launch: &Launch, _: Stopped) -> Result<(), Refused> {
+        self.launches.lock().unwrap().push(launch.clone());
+        self.refuses.clone().map_or(Ok(()), Err)
+    }
+}
+
+/// A match with one faction handed to an agent, as the window hands it.
+struct Evening {
+    table: Option<AgentTable>,
+    agents: Agents,
+    clients: StandIn,
+    save: std::path::PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Evening {
+    fn open(session: impl FnOnce(&std::path::Path) -> Session) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let save = dir.path().join("match.json");
+        let rooms = Rooms {
+            data: dir.path().join("data"),
+            save: save.clone(),
+        };
+        let table = AgentTable::open(&rooms, session(&save));
+        let clients = StandIn::default();
+        Self {
+            table: Some(table),
+            agents: Agents::new(rooms, Arc::new(clients.clone())),
+            clients,
+            save,
+            _dir: dir,
+        }
+    }
+    fn table(&self) -> &AgentTable {
+        self.table.as_ref().unwrap()
+    }
+    fn hand_over(&mut self, faction: Faction) -> Launch {
+        let key = self.agents.start(faction, Client::Codex, || {}).unwrap();
+        self.table().human({
+            let key = key.clone();
+            move |host, _| host.launch(faction, &key)
+        });
+        let until = std::time::Instant::now() + SOON;
+        loop {
+            let launches = self.clients.launches.lock().unwrap();
+            if let Some(launch) = launches.iter().find(|it| it.key == key) {
+                return launch.clone();
+            }
+            drop(launches);
+            assert!(std::time::Instant::now() < until, "no client was started");
+        }
+    }
+    fn decisions(&self) -> Vec<String> {
+        let record: Value = serde_json::from_slice(&std::fs::read(&self.save).unwrap()).unwrap();
+        serde_json::from_value(record["payload"]["decisions"].clone()).unwrap()
+    }
+}
+
+/// A client's process as the table meets it: the request that its window's program keeps
+/// open, and its tool server.
+struct Running {
+    runs: UnixStream,
+    to: std::io::PipeWriter,
+    from: mpsc::Receiver<Value>,
+    asked: u64,
+    /// Everything the model could read.
+    read: String,
+}
+
+impl Running {
+    fn of(launch: &Launch, table: &AgentTable) -> Self {
+        let mut runs = UnixStream::connect(&launch.socket).unwrap();
+        writeln!(runs, "{}", json!({"op": "runs", "key": launch.key})).unwrap();
+        // A real client takes far longer to start than the table to read that.
+        let faction = launch.faction;
+        assert!(table.comes(SOON, move |host, _| host.client_runs(faction)));
+        let (input, to) = std::io::pipe().unwrap();
+        let (output, answers) = std::io::pipe().unwrap();
+        let mut server = launch.server();
+        // This session was admitted by no client's launch.
+        server.served = Served::ByHand;
+        thread::spawn(move || server.serve(input, answers).unwrap());
+        let (tell, from) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                let _ = tell.send(serde_json::from_str(&line).unwrap());
+            }
+        });
+        let mut client = Self {
+            runs,
+            to,
+            from,
+            asked: 0,
+            read: String::new(),
+        };
+        client.ask(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": {"name": "a test", "version": "1"},
+            }),
+        );
+        client.heard();
+        writeln!(
+            client.to,
+            "{}",
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        )
+        .unwrap();
+        client
+    }
+    fn ask(&mut self, method: &str, params: Value) {
+        self.asked += 1;
+        let request =
+            json!({"jsonrpc": "2.0", "id": self.asked, "method": method, "params": params});
+        writeln!(self.to, "{request}").unwrap();
+    }
+    /// Call a tool, and leave the call open.
+    fn call(&mut self, tool: &str, arguments: Value) {
+        self.ask("tools/call", json!({"name": tool, "arguments": arguments}));
+    }
+    fn heard(&mut self) -> Value {
+        let heard = self.from.recv_timeout(SOON).expect("an answer");
+        self.read += &heard.to_string();
+        heard
+    }
+    /// What the open call is answered: whether as an error, and its words.
+    fn told(&mut self) -> (bool, String) {
+        let result = self.heard()["result"].take();
+        let error = result["isError"].as_bool().unwrap_or(false);
+        (
+            error,
+            result["content"][0]["text"].as_str().unwrap().to_owned(),
+        )
+    }
+    fn view(&mut self, tool: &str, arguments: Value) -> Value {
+        self.call(tool, arguments);
+        let (error, words) = self.told();
+        assert!(!error, "{words}");
+        serde_json::from_str(&words).unwrap()
+    }
+    fn silent_for(&self, time: Duration) -> bool {
+        self.from.recv_timeout(time).is_err()
+    }
+    /// Whether the table, or its end, tells this client's program to close it.
+    fn is_to_close(&mut self) -> bool {
+        self.runs.set_read_timeout(Some(SOON)).unwrap();
+        self.runs.read(&mut [0; 1]).is_ok()
+    }
+}
+
+const HANDOFF: [&str; 5] = [
+    "terror",
+    "kidnap",
+    "kidnap:roll",
+    "terror:santiago",
+    "end-terror",
+];
+
+/// The ticket's whole course: its brief and a legal choice, the save changed once, a wait for
+/// news alone, and Take back while the next move is held.
+#[test]
+fn a_launched_agent_plays_and_its_faction_is_taken_back_while_its_move_is_held() {
+    let mut evening = Evening::open(|save| Session::create_seeded(save, 5).unwrap());
+    let launch = evening.hand_over(Directorio);
+    let mode =
+        |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&launch.file()), 0o600);
+    assert_eq!(mode(launch.folder.parent().unwrap()), 0o700);
+    let state = |evening: &Evening| {
+        evening.table().human(|host, room| {
+            host.state(Directorio, room.session.game(), std::time::Instant::now())
+        })
+    };
+    assert_eq!(state(&evening), SeatState::Starting);
+    let mut client = Running::of(&launch, evening.table());
+    assert_eq!(
+        state(&evening),
+        SeatState::Starting,
+        "its tools alone are no arrival"
+    );
+
+    let look = client.view("look", json!({}));
+    assert_eq!(state(&evening), SeatState::AtTable);
+    assert_eq!(look["brief"]["faction"], "Directorio");
+    assert_eq!(look["view"]["faction"], "Directorio");
+    assert_eq!(look["view"]["decision"]["yours"], false);
+
+    // It is woken by its decision, and by nothing before.
+    client.call("wait", json!({}));
+    assert!(client.silent_for(Duration::from_millis(300)));
+    evening.table().human(|_, room| {
+        HANDOFF
+            .iter()
+            .for_each(|action| drop(act(&mut room.session, action)));
+    });
+    let woken: Value = serde_json::from_str(&client.told().1).unwrap();
+    assert_eq!(woken["status"], "decision");
+    assert!(
+        woken["view"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|choice| { choice["id"] == "5:event:shaded" && choice["supported"] == true })
+    );
+
+    // One choice changes the save once, and its effect comes back with the next decision.
+    let before = evening.decisions();
+    let applied = client.view("choose", json!({"revision": 5, "id": "5:event:shaded"}));
+    assert_eq!(
+        applied["choice"]["status"],
+        Value::Null,
+        "answered at once: {}",
+        applied["status"]
+    );
+    assert_eq!(
+        (&applied["status"], &applied["view"]["revision"]),
+        (&json!("applied"), &json!(6))
+    );
+    assert_eq!(
+        evening.decisions(),
+        [&before[..], &["event:shaded".to_owned()]].concat()
+    );
+
+    // A choice at a revision that is over does nothing.
+    client.call("choose", json!({"revision": 5, "id": "5:event:shaded"}));
+    let (error, words) = client.told();
+    assert!(error && words.contains("Stale"), "{words}");
+    let saved = std::fs::read(&evening.save).unwrap();
+
+    // Its next move is held, and the human takes the faction back.
+    evening.table().human(|_, room| room.settled = false);
+    client.call("choose", json!({"revision": 6, "id": "6:resolve-shaded"}));
+    assert!(
+        evening
+            .table()
+            .comes(SOON, |host, _| host.holds_choice(Directorio))
+    );
+    evening.agents.give_up(Directorio);
+    evening
+        .table()
+        .human(|host, _| send(host.take_back(Directorio)));
+    assert!(client.is_to_close());
+    evening.table().human(|_, room| room.settled = true);
+    assert!(
+        client.silent_for(Duration::from_millis(300)),
+        "no turn of its model's"
+    );
+    assert_eq!(
+        std::fs::read(&evening.save).unwrap(),
+        saved,
+        "the held move was applied"
+    );
+
+    // A late call is refused, and the human acts.
+    client.call("look", json!({}));
+    let (error, words) = client.told();
+    assert!(
+        error && words.contains("The human plays Directorio now"),
+        "{words}"
+    );
+    evening.table().human(|host, room| {
+        assert_eq!(host.player(Directorio), Player::Human);
+        act(&mut room.session, "resolve-shaded");
+    });
+    assert_eq!(evening.table().human(|_, room| room.commits.len()), 1);
+
+    // Nothing it could read names what is the table's.
+    let socket = launch.socket.display().to_string();
+    for private in [
+        launch.key.as_str(),
+        socket.as_str(),
+        "\"player\"",
+        "\"mode\"",
+    ] {
+        assert!(
+            !client.read.contains(&private.replace('"', "\\\"")),
+            "{private}"
+        );
+    }
+}
+
+/// The game is lost without a word: the client's program hears it, and so does its session.
+/// The save opens with what was committed and every faction the human's.
+#[test]
+fn a_lost_table_closes_the_client_and_keeps_the_save() {
+    let mut evening = Evening::open(|save| {
+        let mut session = Session::create_seeded(save, 5).unwrap();
+        HANDOFF
+            .iter()
+            .for_each(|action| drop(act(&mut session, action)));
+        session
+    });
+    let launch = evening.hand_over(Directorio);
+    let mut client = Running::of(&launch, evening.table());
+    client.view("look", json!({}));
+    client.view("choose", json!({"revision": 5, "id": "5:event:shaded"}));
+    let mut table = evening.table.take().unwrap();
+    table.orderly = false;
+    drop(table);
+    assert!(client.is_to_close());
+    client.call("look", json!({}));
+    let (error, words) = client.told();
+    assert!(error && words.contains("End your turn"), "{words}");
+
+    let rooms = evening.agents.rooms().clone();
+    let again = AgentTable::open(&rooms, Session::open(&evening.save, None).unwrap());
+    let (players, revision) =
+        again.human(|host, room| (host.players(), room.session.observe().revision));
+    assert_eq!((players, revision), ([Player::Human; 4], 6));
+    let mut late = UnixStream::connect(&launch.socket).unwrap();
+    writeln!(late, "{}", json!({"op": "runs", "key": launch.key})).unwrap();
+    let mut answer = String::new();
+    BufReader::new(late).read_line(&mut answer).unwrap();
+    assert!(
+        answer.contains("closed"),
+        "a client that starts late: {answer}"
+    );
+}
+
+/// Each start is told of once, a given-up one never, and what an earlier table left is
+/// cleared before the first alone.
+#[test]
+fn what_became_of_a_start_is_news_unless_it_was_given_up() {
+    let mut evening = Evening::open(|save| Session::create_seeded(save, 5).unwrap());
+    let first = evening.hand_over(Directorio);
+    let second = evening.hand_over(Directorio);
+    assert_ne!(first.key, second.key);
+    assert_ne!(first.folder, second.folder);
+    evening.hand_over(Syndicate);
+    let mut news = Vec::new();
+    let until = std::time::Instant::now() + SOON;
+    while news.len() < 2 && std::time::Instant::now() < until {
+        news.extend(evening.agents.news());
+    }
+    let mut of: Vec<Faction> = news.iter().map(|it| it.faction).collect();
+    of.sort_by_key(|it| it.index());
+    assert_eq!(of, [Directorio, Syndicate], "{news:?}");
+    assert!(news.iter().all(|it| it.became == Became::Called));
+    assert_eq!(*evening.clients.cleared.lock().unwrap(), 1);
+}
+
+// --- What an answer holds --------------------------------------------------------------
+
+/// A look as the tool server words it, of what the host answered.
+fn words(seat: &Seat, call: &Call, answer: &Value) -> Value {
+    match seat.answer(call, &answer.to_string()) {
+        Answer::Told(words) => {
+            assert!(words.len() <= ROOM, "{call:?}: {} bytes", words.len());
+            serde_json::from_str(&words).unwrap()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Over random play from the standard set-up, every look fits, brief and all, and offers
+/// every choice that the view does.
+#[test]
+fn every_look_fits_with_its_brief_and_every_choice() {
+    let looked = |seed: u64| {
+        let dir = tempfile::tempdir().unwrap();
+        let start = Start::standard(seed);
+        let mut room = Room {
+            session: Session::create_from(&dir.path().join("match.json"), start).unwrap(),
+            settled: true,
+            commits: Vec::new(),
+        };
+        let mut random = seed;
+        let mut most = 0;
+        for step in 0..260 {
+            let seen = room.session.observe();
+            let back = ["back", "transfer", "removal", "ask:", "draft"];
+            let on = |action: &str| !back.iter().any(|it| action.starts_with(it));
+            let mut offered: Vec<_> = seen.choices.iter().filter(|it| it.supported).collect();
+            if offered.iter().any(|it| on(it.action())) {
+                offered.retain(|it| on(it.action()));
+            }
+            if offered.is_empty() {
+                break;
+            }
+            if step % 13 == 0 {
+                let look = first_look(&mut room, seen.owner);
+                let told = words(&Seat::new("key"), &Call::Look, &look);
+                assert!(told["brief"].is_object());
+                let ids = |view: &Value| -> Vec<Value> {
+                    let choices = view["choices"].as_array().into_iter().flatten();
+                    choices.map(|it| it["id"].clone()).collect()
+                };
+                assert_eq!(ids(&told["view"]), ids(&look["view"]));
+                most = most.max(told.to_string().len());
+            }
+            random = random
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let action = offered[(random >> 33) as usize % offered.len()].action();
+            act(&mut room.session, action);
+        }
+        most
+    };
+    let most: Vec<usize> = thread::scope(|scope| {
+        let runs = [3, 11, 29, 47, 5, 8].map(|seed| scope.spawn(move || looked(seed)));
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    eprintln!("the longest looks: {most:?} of {ROOM} bytes");
+}
+
+/// What the host answers the first look of a session launched for `faction` in `room`.
+fn first_look(room: &mut Room, faction: Faction) -> Value {
+    let mut host = Host::<u32>::new();
+    let now = std::time::Instant::now();
+    host.launch(faction, "key");
+    let mut ask = |request: Value| {
+        let mut answers = host.receive(&request.to_string(), 0, room, now);
+        answers.pop().map(|(_, answer)| answer)
+    };
+    assert_eq!(ask(json!({"op": "runs", "key": "key"})), None);
+    let sat = ask(json!({"op": "sit", "key": "key"})).unwrap();
+    ask(json!({"op": "observe", "player": sat["player"]})).unwrap()
+}
+
+/// A match so long that its reports and proclamations do not fit: the newest are shown, and
+/// the rest can be read back to the first, each once and in order.
+#[test]
+fn a_long_match_is_told_from_its_end_and_read_back_to_its_start() {
+    let mut s = Sitting::at_the_handoff();
+    s.host.launch(Directorio, "key");
+    s.send(json!({"op": "runs", "key": "key"}));
+    let sat = s.ask(json!({"op": "sit", "key": "key"}));
+    let mut look = s.ask(json!({"op": "observe", "player": sat["player"]}));
+    let one = look["view"]["results"][0].clone();
+    let numbered = |n: usize| {
+        let mut report = one.clone();
+        report["numbered"] = json!(n);
+        report
+    };
+    let of = |list: &Value| -> Vec<u64> {
+        let list = list.as_array().unwrap();
+        list.iter()
+            .map(|it| it["numbered"].as_u64().unwrap())
+            .collect()
+    };
+    look["view"]["results"] = (0..150).map(numbered).collect();
+    look["view"]["proclamations"]["published"] = (0..100)
+        .map(|n| json!({"numbered": n, "card": 17, "author": "M26", "text": "¡".repeat(400)}))
+        .collect();
+    let seat = Seat::new("key");
+    let told = words(&seat, &Call::Look, &look);
+    for (all, shown, what, name, count) in [
+        (
+            150,
+            &told["view"],
+            Past::Results,
+            "results",
+            "earlier_results",
+        ),
+        (
+            100,
+            &told["view"]["proclamations"],
+            Past::Proclamations,
+            "proclamations",
+            "earlier_proclamations",
+        ),
+    ] {
+        let field = if what == Past::Results {
+            "results"
+        } else {
+            "published"
+        };
+        let mut read = of(&shown[field]);
+        let mut before = shown[count].as_u64().unwrap();
+        assert!(!read.is_empty() && before > 0, "{name}: {before}");
+        while before > 0 {
+            let call = Call::Earlier {
+                what,
+                before: usize::try_from(before).unwrap(),
+            };
+            let more = words(&seat, &call, &look);
+            read.splice(0..0, of(&more[name]));
+            before = more[count].as_u64().unwrap();
+        }
+        assert_eq!(read, (0..all).collect::<Vec<u64>>(), "{name}");
+    }
+
+    // From then on only what is new is told, with the last report, which may have gone on.
+    look["view"]["results"] = (0..152).map(numbered).collect();
+    look["status"] = json!("decision");
+    let next = words(&seat, &Call::Wait, &look);
+    assert_eq!(of(&next["view"]["results"]), [149, 150, 151]);
+    assert_eq!(next["view"]["earlier_results"], 149);
+}
+
+/// A decision with more choices than an answer holds keeps every one that can be made, and
+/// says what it left out. Its choices are copies of the longest that the hand-off's course
+/// offered and refused.
+#[test]
+fn a_decision_too_long_for_an_answer_keeps_every_choice_that_can_be_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::create_seeded(&dir.path().join("match.json"), 5).unwrap();
+    let mut seen: Vec<Value> = Vec::new();
+    for action in HANDOFF {
+        let offered = serde_json::to_value(&session.observe().choices).unwrap();
+        seen.extend(offered.as_array().unwrap().iter().cloned());
+        act(&mut session, action);
+    }
+    let mut room = Room {
+        session,
+        settled: true,
+        commits: Vec::new(),
+    };
+    let look = first_look(&mut room, Directorio);
+    let many = |supported: bool, number: usize| {
+        let like = seen.iter().filter(|it| it["supported"] == supported);
+        let like = like.max_by_key(|it| it.to_string().len()).unwrap();
+        (0..number).map(move |n| {
+            let mut choice = like.clone();
+            choice["id"] = json!(format!("5:{supported}:{n}"));
+            choice
+        })
+    };
+    for (can, cannot) in [(12, 60), (30, 200), (60, 200)] {
+        let mut look = look.clone();
+        look["view"]["choices"] = many(true, can).chain(many(false, cannot)).collect();
+        let told = words(&Seat::new("key"), &Call::Look, &look);
+        let choices = told["view"]["choices"].as_array().unwrap();
+        let kept = |supported: bool| {
+            choices
+                .iter()
+                .filter(|it| it["supported"] == supported)
+                .count()
+        };
+        assert_eq!(kept(true), can, "{can} and {cannot}");
+        let left_out = told["view"]["refused_choices_left_out"]
+            .as_u64()
+            .unwrap_or(0);
+        assert_eq!(kept(false) as u64 + left_out, cannot as u64);
+        assert!(told["brief"].is_object() && told["view"]["state"].is_object());
+    }
+}

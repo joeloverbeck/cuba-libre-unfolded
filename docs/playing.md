@@ -423,7 +423,13 @@ The advance carries the board, Resources, Cash and its holders, and Control unch
 
 ## Handing a faction to an agent
 
-An external Claude Code or Codex session can play a faction for you. The four cards along the bottom say who plays each faction ([SEATS.md](../art/atlas/SEATS.md)). **Hand over** gives a faction to an agent, **Copy its line** copies the one line to [paste in its session](#opening-a-session), and **Take back** makes it yours again. F1 to F4 hand Government, 26July, Directorio and Syndicate over and take them back too. A session joins on the game's socket, by default `cuba-libre-players.sock` in `$XDG_RUNTIME_DIR`, or where you launched with `--player-socket`. The game starts no session.
+Claude Code or Codex can play a faction for you. The four cards along the bottom say who plays each faction ([SEATS.md](../art/atlas/SEATS.md)). **Hand over** asks which of the two is to play it, and the game starts that agent when you choose one; Escape or a click on the map puts the question away. **Take back** makes the faction yours again. Each client needs [preparing once](#preparing-an-agent). Until you choose one, the game starts no agent and needs no account and no tmux: to play every faction yourself, to look at a save or to go on with one, prepare nothing.
+
+You can also [open the session yourself](#opening-a-session): F1 to F4 hand Government, 26July, Directorio and Syndicate over to a session that you start, and take them back too. **Copy its line** then copies the one line to paste.
+
+- **Starting takes some seconds,** and the table stays usable meanwhile. The card says "Agent is starting" until the agent looks at the table. When the client cannot play, the faction is yours again and the notice says why and what to do about it. The game never goes over to another client, to paid use or to a session of yours by itself.
+- **An agent whose client ends** leaves its faction and its open decision as they were. Its card says "Its agent has gone": take the faction back to go on.
+- **One running game at a time** can start agents for a save.
 
 - **One session plays one faction.** A faction nobody joined as waits and never acts. A silent agent's card and panel say for how many minutes it was not heard from; nothing moves for it until it does, or you take its faction back. As it joins, a session is given its faction's seat brief: its objective and standing, its forces, its actions under the rules and which of them this build plays, and its rivals' standings. The brief gives no advice and tells nothing that faction may not know.
 - **While an agent's faction decides,** the panel says whose decision it is and its options can be read and not chosen; the map, with its popovers, the cards and the standings too. You turn the card yourself, whichever factions you play.
@@ -432,14 +438,29 @@ An external Claude Code or Codex session can play a faction for you. The four ca
 - **Transfer requests** go to whoever plays the giver. An agent that asked can [withdraw its request](#resource-transfers) while you, as the giver, decide, and so can you while an agent does.
 - **Alberto Bayo’s free Rally** has two executing factions, 26July and the one that executes the Event, unless 26July executes it itself. When you play the Event’s faction and an agent plays 26July, your own transfer and removal stay on the panel while 26July chooses its Rally. When an agent plays the Event’s faction, it reads in its view that it has the same two choices, but it is not called for them. While one faction’s transfer or removal is open, the other can only answer a request put to it.
 - **The socket's path:** `$CUBA_LIBRE_PLAYER_SOCKET`, when it is set, replaces the default for the game and for `cuba-player` alike, and without `$XDG_RUNTIME_DIR` the default is in the temporary directory. `--player-socket` overrides both for the game.
-- **Taking a faction back** ends its session and cancels its pending choice. Use F1 to F4 when a page covers the seat card.
-- **Save · quit** ends every session. After a relaunch you play all four factions. The same decisions produce the same game position whoever made them.
+- **Taking a faction back** ends its session, with the client that the game started for it, and cancels its pending choice. Use F1 to F4 when a page covers the seat card.
+- **Save · quit** ends every session, and so does the game when it is lost: the clients that it started close by themselves. After a relaunch you play all four factions. The same decisions produce the same game position whoever made them.
+
+### Preparing an agent
+
+Do this once for each client that is to play. The game has a home of its own for it, so nothing here changes how you use the client otherwise, and your own instructions and MCP servers do not reach the agent.
+
+1. Install `tmux` and the client: Claude Code 2.1.358 or Codex 0.180.0. The game starts no other version.
+2. `scripts/play sign-in claude`, or `codex`, signs it in with your subscription.
+3. In your account, see that nothing past the plan can be charged: at claude.ai extra usage is off; at chatgpt.com the balance of credits is zero and automatic reload is off. Then `scripts/play confirm-no-charges claude`, or `codex`, keeps your word for it.
+4. `cargo test --locked --test clients -- check claude codex --record` holds the installed clients to the game's launch and keeps a pass. Name one client to check that alone. It uses no sign-in and no allowance, needs `strace`, `socat` and `openssl`, and takes about two minutes. Repeat it when the notice asks for it, as after an update that changes the launch.
+
+- **What the agent sees and does.** It has the game's tools and no others: it looks at the table, waits, chooses, publishes and reads earlier reports. It has no tool that reads a file or runs a command. Its brief, the position and its legal choices come with its first look.
+- **What it costs.** Its turns use your plan's allowance. Waiting uses none.
+- **Where it runs.** Its window is in a tmux server of the save's own, and its files are in `sessions` in the game's data directory. The next game to start an agent for that save closes what an earlier one left there.
 
 ### Opening a session
 
+A session that you start yourself joins on the game's socket, by default `cuba-libre-players.sock` in `$XDG_RUNTIME_DIR`, or where you launched with `--player-socket`.
+
 1. Once for each computer, and again when you update the checkout, run `cargo build --locked && cargo run --locked --bin cuba-tools -- player-folders`. It installs the session's program, `cuba-player`, and writes two folders, `claude-code` and `codex`, in `${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded/player`. Each holds the [player instructions](player-instructions.md) and that tool's permission for that program alone. The paths of the data directory, the checkout and your home directory may hold only ASCII letters, digits, `/`, `.`, `_` and `-`. A file the command did not write is refused and named, notes aside: look at it, then remove it.
 2. Open a fresh terminal for each faction you want an agent to play. Run either launch command printed by `player-folders`. It changes to the installed player folder and starts Claude Code or Codex there. Either tool can play any faction. It asks once whether it may trust the folder.
-3. In the game, hand the faction over, copy its line and paste it there. One session plays one faction; open another for the next, in the same folder.
+3. In the game, hand the faction over with F1 to F4, copy its line and paste it there. One session plays one faction; open another for the next, in the same folder.
 
 - **Waiting costs nothing.** A session waits inside one command until its faction decides ([ADR 0004](adr/0004-agent-sessions-are-woken-and-do-not-poll.md)). Keep a Codex window open and its turn running: an interrupted turn is not woken until you type.
 - **What a session may read.** The game tells it what its faction may know, and its instructions tell it to read nothing else. Claude Code's file tools are also denied the checkout, the saves directory beside the player folder, and the saves directory in the README launch command. A save elsewhere can still be read. Codex cannot be denied a file without losing the permission for its program, so there the instructions are all that keeps a session from the save, which holds the dice and the deck. Your own instructions for every session (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`) and your MCP servers reach a player too.

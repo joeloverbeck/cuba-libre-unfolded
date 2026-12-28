@@ -244,6 +244,8 @@ struct Interface {
     presses: Vec<seat_cards::Press>,
     /// The open sheet with a seat's line to copy.
     line: Option<seat_cards::Line>,
+    /// The human's faction whose card asks which agent is to play it.
+    choosing: Option<Faction>,
     /// The current card's editions (#208): while one is due or open nothing is decided.
     editions: crate::editions::Editions,
     composer: proclamation_composer::State,
@@ -509,10 +511,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             cash,
             labels: labels.labels,
         })
-        .insert_resource(faction_seats::FactionSeats::new(
-            options.players.clone(),
-            windowless,
-        ))
+        .insert_resource(faction_seats::FactionSeats::new(&options, windowless))
         .insert_resource(die_art)
         .insert_resource(main_view)
         .init_resource::<areas::Island>()
@@ -1546,8 +1545,8 @@ fn map_click_closes_tag(
     if advance.lands(&play.game().observe(), time.elapsed_secs_f64(), frame.0) {
         return;
     }
-    // A click on the map puts the sheet with a seat's line away.
-    if ui.line.take().is_some() {
+    // A click on the map puts away what the seat controls have open.
+    if seat_cards::put_away(&mut ui) {
         ui.dirty = true;
     }
     let step = play.game().action == crate::ActionChoice::Terror && ui.choice.pinned.is_some();

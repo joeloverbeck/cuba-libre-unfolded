@@ -9,15 +9,19 @@ Four place cards stand on the sea along the bottom, between the Propaganda pips 
 | State | Words | Chair | Buttons |
 |---|---|---|---|
 | The human plays it | You play it | taken, solid | **Hand over** |
-| Handed over, no session has joined | Awaiting an agent | empty, dashed | **Copy its line** (filled), **Take back** |
+| **Hand over** was pressed, and the human still plays it | Choose its agent | taken, solid | **Claude Code**, **Codex** |
+| Handed over to an agent that the game starts, which has not looked at the table | Agent is starting | empty, dashed | **Take back** |
+| Handed over with F1 to F4, no session has joined | Awaiting an agent | empty, dashed | **Copy its line** (filled), **Take back** |
 | A session holds it, and nothing is asked of it | Agent at the table | taken, outlined | **Take back** |
 | Its session's decision is open | Thinking | taken, with three dots | **Take back** |
 | Its session was not heard from for whole minutes while its decision is open | Silent · *n* min, red | taken, with a red clock | **Take back** |
+| The client that the game started has ended | Its agent has gone | empty, dashed | **Take back** |
 | It decides, and this build plays none of its options | Build ends here | turned over on the floor | **Take back** |
 
+- **The two clients** stand where a waiting seat's two buttons do, both on the plain plate, since neither is preferred. One card asks at a time. Escape, a click on the map or a press on another seat control puts the question away, and keyboard focus goes to **Claude Code** as it opens and back to **Hand over** as it closes. The question, "Agent is starting" and "Its agent has gone" were added for [unfolded-tabletop#304](https://github.com/joeloverbeck/unfolded-tabletop/issues/304) from the accepted card's parts, with no new art.
 - **The deciding faction's card stands forward,** 36 up with an ink edge, whoever plays it. No card stands forward while the card is to be turned: that is the human's and no faction's seat.
 - **The controls work at any time:** over the transfer modal's scrim, while the Kidnap die or a card is in the air, and while an agent's choice waits. An open edition is put away first, by any click; F1 to F4 work over it ([NEWSPAPER.md](NEWSPAPER.md)). A click on one acts at once and lands a card in the air, as any click does.
-- **No notice of a hand-over is drawn:** the card shows it. A socket that cannot be opened is an error on the [notice slip](MAIN-VIEW.md#save--quit-and-the-notice-slip).
+- **No notice of a hand-over is drawn:** the card shows it. An agent that cannot play, or a socket that cannot be opened, is an error on the [notice slip](MAIN-VIEW.md#save--quit-and-the-notice-slip).
 
 ## The line to copy
 
@@ -32,6 +36,8 @@ The panel stays where it is, with the same heading, sections, rows and places as
 | Thinking | `ink` | Its agent holds the choice. |
 | Silent · *n* min | `action/primary` | Its choice is still open to it. |
 | Awaiting an agent | `ink-secondary` | No agent has joined yet. |
+| Agent is starting | `ink-secondary` | It has not sat down yet. |
+| Its agent has gone | `ink-secondary` | Take the faction back to go on. |
 | Build ends here, without Take back | `ink-secondary` | No option here is in this build. |
 
 - **Held choices are available for inspection.** A space or piece popover opens and previews as always. Its confirmation and the transfer modal require the decision owner’s human seat. The [pending tab](TRANSFER.md) names a request to an agent’s faction.

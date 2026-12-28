@@ -1,6 +1,10 @@
 //! #206: the seat controls in the window. The sessions are the real client's and run no model
 //! (`faction_seats`).
-use super::{available_forces::start, faction_seats::seat, *};
+use super::{
+    available_forces::start,
+    faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE, seat},
+    *,
+};
 
 const FACTIONS: [(&str, &str); 4] = [
     ("government", "Government"),
@@ -169,7 +173,7 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
             );
             // A socket where another table answers refuses the hand-over, as an error.
             let other = std::os::unix::net::UnixListener::bind(app.player_socket()).unwrap();
-            let view = app.press("seat:government:hand-over");
+            let view = app.key(GOVERNMENT);
             assert_eq!(view["table"]["slip"]["kind"], "error", "{size}");
             let slip = rect_of(&view["table"]["slip"]["bounds"]);
             clear_of_the_cards(&view, "slip", slip);
@@ -183,11 +187,11 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
 
             // Directorio's and Syndicate's line sheets reach past the slip's left edge, and
             // the slip stands in front of them, so its words are read.
-            for seat in ["directorio", "syndicate"] {
+            for (seat, key) in [("directorio", DIRECTORIO), ("syndicate", SYNDICATE)] {
                 if owner == "Syndicate" {
                     break;
                 }
-                app.press(&format!("seat:{seat}:hand-over"));
+                app.key(key);
                 app.press(&format!("seat:{seat}:copy"));
                 super::activate_inspection_only(&mut app);
                 app.activate("choice-commit", 0);
@@ -235,7 +239,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     assert_eq!(revision, 4);
     let before = app.save_bytes();
 
-    app.press("seat:26july:hand-over");
+    app.key(M26);
     // Going back withdraws; End Terror is refused before a resolved space (#563).
     {
         let action = "back-to-choice";
@@ -288,7 +292,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     for action in ["terror", "transfer", "ask:0:1", "wait"] {
         app.choose(action);
     }
-    app.press("seat:26july:hand-over");
+    app.key(M26);
     app.choose("reopen");
     app.choose("decline");
     let declined = app.table();
@@ -302,7 +306,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
         app.choose(action);
     }
     app.choose("transfer");
-    app.press("seat:government:hand-over");
+    app.key(GOVERNMENT);
     app.choose("ask:0:1");
     let pinned = app.press_by_keyboard("step:end-terror");
     assert_eq!(pinned["observation"]["owner"], "Government");
