@@ -326,7 +326,7 @@ For Syndicate, the same two choices and its own-piece management are narrowed. E
 
 The last two match Limited Construct before its payment. Leaving Profit mode before committing changes nothing; with or without Profit, **Finish Construct** needs a paid space ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)).
 
-**Narrowing and scope:** The policy narrows three of Syndicate's decisions that the rules leave unconditioned: when Profit may be committed, its outgoing transfers and its own-piece management. It applies to Syndicate's Construct with Profit as 2nd Eligible on card 20 and, under spec #521, on card 17 as 1st Eligible or 2nd Eligible after the 1st Eligible's Event, between an early Profit commit and Construct's first payment.
+**Narrowing and scope:** The policy narrows three of Syndicate's decisions that the rules leave unconditioned: when Profit may be committed, its outgoing transfers and its own-piece management. It applies to Syndicate's Construct with Profit on any card, as 1st Eligible or as 2nd Eligible after the 1st Eligible's Event (R 2.3.4; #793), between an early Profit commit and Construct's first payment.
 
 **Recheck (`EVID-9`):** Rerun after the Close side was judged by its best selection (spec #343's final review round), by an instrumented run of the library and integration tests (reverted) that, at each Syndicate decision on card 20, opened Construct with Profit and recorded whether **Use Profit** and each side were accepted, and a replay of one native route. Examined:
 - **The Havana tie route,** after each of the four removals The Twelve's shaded Event offers there (three mixes in Havana, one in Camagüey Province). Syndicate holds 16 Resources and six spaces can be paid.
