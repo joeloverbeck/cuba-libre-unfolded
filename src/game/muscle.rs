@@ -289,10 +289,19 @@ impl Game {
 
     /// Why no relocation to `destination` can commit now, or `None` where one can.
     fn destination_refusal(&self, destination: &Space) -> Option<String> {
-        let mut refusal = Some(format!(
-            "No other space has Government {} that Muscle can move (R 4.5.3).",
-            kind_name(cube_kind(destination))
-        ));
+        let kind = cube_kind(destination);
+        let mut others = self.spaces.iter().filter(|s| s.id != destination.id);
+        let mut refusal = Some(if others.any(|s| total(&s.pieces, GOVERNMENT, kind) > 0) {
+            format!(
+                "In each other space with Government {0}, one holds Cash, and this build does not move {0} from there yet (R 4.5.2, 4.5.3).",
+                kind_name(kind)
+            )
+        } else {
+            format!(
+                "No other space has Government {} that Muscle can move (R 4.5.3).",
+                kind_name(kind)
+            )
+        });
         for relocation in self.relocations_to(destination) {
             refusal = self.relocation_refusal(&relocation);
             if refusal.is_none() {

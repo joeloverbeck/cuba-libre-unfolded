@@ -5,7 +5,7 @@
 use super::{card_17_seats::Seats, persistence::reseal, random_play::Match, session::act};
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
-    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Start, State,
+    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Space, Start, State,
     UsAlliance,
     faction_seats::{Player, View},
     save::Session,
@@ -1001,6 +1001,53 @@ fn subvert_asks_for_no_resources_where_cash_holds_march_back() {
     assert_eq!(subvert.refusal, Some(Refusal::NotBuilt));
     assert!(subvert.explanation.contains("holds Cash"));
     assert!(subvert.remedies.is_empty());
+}
+
+/// Muscle takes Troops from another space to an economic center (R 4.5.3). Where each space that
+/// has any also has Cash under one, which this build does not move yet, the refusal names the Cash
+/// and never says that there are no Troops (#794).
+#[test]
+fn muscle_says_when_cash_is_what_holds_the_troops_back() {
+    let troops = |space: &Space| -> u8 {
+        let troops = space.pieces.iter().filter(|g| g.kind == Kind::Troops);
+        troops.map(|g| g.count).sum()
+    };
+    let to = "muscle:to:ec-pinar-la-habana";
+    let rally = [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "muscle",
+    ];
+    let mut start = Start::prepared(5);
+    for space in &mut start.spaces {
+        if space.id != "havana" {
+            space.pieces.retain(|g| g.kind != Kind::Troops);
+        }
+    }
+    assert!(troops(&start.spaces[HAVANA]) > 1);
+    assert!(offered(&played(&start, &rally), to).supported);
+
+    start.spaces[HAVANA].cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Troops,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    let held = played(&start, &rally);
+    let refused = offered(&held, to);
+    assert!(!refused.supported && refused.explanation.contains("holds Cash"));
+
+    start.spaces[HAVANA].cash.clear();
+    start.spaces[HAVANA]
+        .pieces
+        .retain(|g| g.kind != Kind::Troops);
+    let none = played(&start, &rally);
+    let refused = offered(&none, to);
+    let reason = "No other space has Government Troops";
+    assert!(!refused.supported && refused.explanation.starts_with(reason));
 }
 
 /// Las Villas holds one Active Guerrilla of each Insurgent faction, each with Cash.

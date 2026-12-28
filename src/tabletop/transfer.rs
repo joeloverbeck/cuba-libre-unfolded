@@ -1124,6 +1124,16 @@ fn account(
     card
 }
 
+/// What limits a transfer, before its terms are chosen. Only 26July's Terror of the prepared test
+/// position can owe a Resource.
+fn limits_in_general(view: &Observation) -> &'static str {
+    if view.prepared_position {
+        "Limits: the giver's balance, the recipient's 49 cap, the owed-Terror reserve"
+    } else {
+        "Limited by the giver’s balance and the recipient’s 49-Resource cap"
+    }
+}
+
 /// The faction whose account leads the modal: the one executing, or else the
 /// decision's owner.
 fn executor(view: &Observation) -> Faction {
@@ -1979,16 +1989,7 @@ fn amount(
     part(commands, strip, "limits");
     let entries: Vec<(&str, String, bool)> = match terms {
         Some(t) => limits(t, view),
-        None => vec![(
-            "balance",
-            if view.current_card >= 18 {
-                "Limited by the giver’s balance and the recipient’s 49-Resource cap".into()
-            } else {
-                "Limits: the giver's balance, the recipient's 49 cap, the owed-Terror reserve"
-                    .into()
-            },
-            false,
-        )],
+        None => vec![("balance", limits_in_general(view).into(), false)],
     };
     for (icon, text, binding) in entries {
         let item = child(
@@ -2361,6 +2362,20 @@ mod tests {
         let mut game = crate::terror_chosen(Game::opening());
         game.submit(Faction::M26, 1, "1:transfer").unwrap();
         game
+    }
+
+    /// #794: on every card of a shuffled game the strip names the giver's balance and the
+    /// recipient's cap (R 1.5.1, 1.8). It once spoke of an owed Terror on cards 1 to 17.
+    #[test]
+    fn the_limits_name_an_owed_terror_in_the_prepared_position_alone() {
+        for card in 1..=crate::EVENT_CARDS {
+            let mut start = crate::Start::standard(1);
+            start.draw_deck.retain(|other| *other != card);
+            start.current_card = card;
+            let view = start.game().unwrap().observe();
+            assert!(!limits_in_general(&view).contains("Terror"), "card {card}");
+        }
+        assert!(limits_in_general(&opened().observe()).contains("owed-Terror"));
     }
 
     /// The giver's modal once came back by itself when a put-off request was reopened from
