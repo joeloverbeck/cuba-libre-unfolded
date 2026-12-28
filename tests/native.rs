@@ -905,11 +905,9 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         // The result is committed and saved before the die moves.
         let committed = std::fs::read(&app.save).unwrap();
         let saved: Value = serde_json::from_slice(&committed).unwrap();
-        assert_eq!(saved["payload"]["position"]["kidnap"]["die"], die);
-        assert_eq!(
-            saved["payload"]["position"]["kidnap"]["revision"],
-            revision + 1
-        );
+        let terror = &saved["payload"]["position"]["operations"][0]["steps"]["M26Terror"];
+        assert_eq!(terror["kidnap"]["die"], die);
+        assert_eq!(terror["kidnap"]["revision"], revision + 1);
         let first = app.request(json!({"op":"settle","steps":16}), true);
         assert_eq!(first["status"], "unsettled", "{first}");
         let first = app.observe();
