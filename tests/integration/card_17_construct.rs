@@ -366,7 +366,19 @@ fn a_1st_eligible_construct_closes_its_own_casino_in_place_as_on_card_20() {
         payments(&open)
     );
     act_without_launder(&mut session, "remove");
-    act_without_launder(&mut session, "close-casino:pinar-del-rio:open-casino:1");
+    let close = "close-casino:pinar-del-rio:open-casino:1";
+    // The preview names what the closing ends: the space's row, and the way back (R 1.4.1).
+    let removing = session.game().observe();
+    let mut offered = removing.choices.iter();
+    let preview = offered.find(|c| c.action() == close).unwrap();
+    let lost = &preview.preview.as_ref().unwrap().unavailable;
+    let lost: Vec<&str> = lost.iter().map(|u| u.label.as_str()).collect();
+    let ends = [
+        "Place 1 closed Casino in Pinar del Río",
+        "Back to the action choice",
+    ];
+    assert_eq!(lost, ends);
+    act_without_launder(&mut session, close);
     act_without_launder(&mut session, "done-removal");
     let closed = session.game().observe();
     assert_eq!(casinos(&closed, "pinar-del-rio"), (0, 1));
