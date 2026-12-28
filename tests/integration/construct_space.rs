@@ -1,4 +1,5 @@
 //! Where the rules leave Syndicate no space for Construct (#834; R 1.4.1, 1.7, 3.3.5, 4.1).
+//! What Construct and its Bribe say where only Cash is in the way (#836; R 4.5.2, 4.5.4).
 //! Expected results are worked by hand from the Living Rules, never taken from the game's own
 //! output.
 use super::{
@@ -10,7 +11,7 @@ use super::{
 use cuba_libre_unfolded::{CashHolder, Faction, Kind, Refusal, Start, State};
 
 use Faction::{Directorio, Government, M26, Syndicate};
-use Kind::{Casino, Guerrilla, Troops};
+use Kind::{Casino, Guerrilla, Police, Troops};
 use State::{Active, Closed, Open, Ordinary, Underground};
 
 const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
@@ -249,4 +250,28 @@ fn a_space_in_bribe_mode_says_when_only_cash_is_in_its_way() {
     let rows = ["oriente", "matanzas"].map(|at| format!("bribe:remove:{at}:26july-underground"));
     assert!(open(&played, &rows[0]));
     refused_for_cash(&played, &rows[1]);
+}
+
+/// Once Syndicate has selected both Police for Bribe, the space says so, though a Troop there holds
+/// Cash (#836).
+#[test]
+fn a_selected_bribe_is_named_on_its_space_beside_a_troop_with_cash() {
+    let cubes: &[_] = &[
+        (Government, Troops, Ordinary, 1),
+        (Government, Police, Ordinary, 2),
+    ];
+    let mut start = start(&[40, 1], &[("matanzas", 0, cubes)]);
+    let matanzas = start.spaces.iter_mut().find(|s| s.id == "matanzas");
+    matanzas.unwrap().cash.push(CashHolder {
+        faction: Government,
+        kind: Troops,
+        state: Ordinary,
+        cash: 1,
+    });
+    let mut played = playing(start);
+    played.play(&["syndicate:rally", "paid-rally:oriente:place:1", "bribe"]);
+    played.play(&["bribe:remove:matanzas:police"; 2]);
+    let tags = &played.now().space_reasons;
+    let tag = |space| &tags.iter().find(|tag| tag.space == space).unwrap().reason;
+    assert_eq!(tag("matanzas"), "Selected · 2 pieces");
 }
