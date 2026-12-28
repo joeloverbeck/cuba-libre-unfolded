@@ -76,7 +76,8 @@ pub struct PieceLine {
     /// What `pieces` became, after an arrow: their new face, what replaced them, or the piece
     /// that Cash went under. Empty where they became nothing else.
     pub became: Vec<Shown>,
-    /// The name of the space that they left, where they moved.
+    /// The space that they left, where they moved: its name, and after it the number of pieces there
+    /// before and after where the item states them, "Havana (6 → 5)".
     pub from: Option<String>,
     /// The name of the space where it happened, or to which they moved.
     pub space: String,

@@ -328,7 +328,7 @@ enum Action {
     Ribbon,
     /// A briefing tab during Terror: "terror" or "terror:kidnap".
     Tab(String),
-    /// Shows the page of a long plan that holds this line ([`planned`]).
+    /// Shows a page of a list that is longer than its panel has room for ([`pages`]).
     Page(pages::Page),
     /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
     Sequence(eligibility::ActionRef),

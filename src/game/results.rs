@@ -188,9 +188,9 @@ impl Game {
         items.extend(self.garrison_commit_items(action));
         items.extend(self.sweep_commit_items(action));
         if self.assassination().is_none()
-            && let Some(cash) = after.assassination().and_then(Assassination::cash_effect)
+            && let Some(cash) = after.assassination().and_then(Assassination::cash_item)
         {
-            items.push(ResultItem::new(cash));
+            items.push(cash);
         }
         if action == fangio_shaded::COMMIT {
             items.extend(self.fangio_shaded_cash_items(after));

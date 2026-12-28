@@ -58,10 +58,9 @@ impl Assassination {
             .drawn(line.say("Assassinate"))
     }
 
-    /// The Cash that the removed piece held, as a DONE item, where another piece in the space
-    /// received it (R 4.5.2).
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn cash_done(&self) -> Option<ResultItem> {
+    /// The Cash that the removed piece held, as an item of ON COMMIT and DONE, where another piece
+    /// in the space received it (R 4.5.2).
+    pub(crate) fn cash_item(&self) -> Option<ResultItem> {
         let cash = self.cash.as_ref()?;
         let line = PieceLine::cash(&cash.space, cash.cash, &cash.destination);
         Some(ResultItem::new(self.cash_effect()?).drawn(line))

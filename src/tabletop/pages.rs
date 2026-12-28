@@ -29,8 +29,25 @@ pub(super) enum Page {
     Done(usize),
 }
 
+impl Page {
+    /// Whether `other` is a page of the same list.
+    fn same_list(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+}
+
 /// A page control: its seat name, its words and the page that it shows.
 pub(super) type Turn = (&'static str, String, Page);
+
+/// The control `name` that goes back to the `count` lines of `page`.
+pub(super) fn previous(name: &'static str, count: usize, page: Page) -> Turn {
+    (name, format!("‹ Previous {count}"), page)
+}
+
+/// The control `name` that goes on to the `count` lines of `page`.
+pub(super) fn next(name: &'static str, count: usize, page: Page) -> Turn {
+    (name, format!("Next {count} ›"), page)
+}
 
 /// Cuts lines that take `rows` rows each into pages of at most `room` rows, filled from the
 /// newest line and listed from the newest page.
@@ -103,16 +120,15 @@ pub(super) fn turn(ui: &mut Interface, page: Page) {
     ui.dirty = true;
 }
 
-/// After Enter turned a page from its control: the focus stays on it, or goes to the same list's
-/// other one where the page it turned to has none of that name.
-pub(super) fn refocus(view: &Observation, ui: &mut Interface) {
+/// After Enter turned to `page` from its control: the focus stays on it, or goes to the same
+/// list's other one where the page it turned to has none of that name.
+pub(super) fn refocus(view: &Observation, ui: &mut Interface, page: Page) {
     let Some(focus) = ui.choice.focus.clone() else {
         return;
     };
-    let list = |name: &str| name.split(':').next().map(str::to_owned);
     let turns = choice::turns(view, ui);
     let kept = turns.iter().find(|(name, ..)| *name == focus);
-    let kept = kept.or_else(|| turns.iter().find(|(name, ..)| list(name) == list(&focus)));
+    let kept = kept.or_else(|| turns.iter().find(|(.., to)| to.same_list(page)));
     ui.choice.focus = kept.map(|(name, ..)| (*name).to_owned());
 }
 
@@ -136,15 +152,14 @@ pub(super) fn wheel(
     let notches = wheel_steps(&scroll);
     let list = |entity: Entity| {
         if done.contains(entity) {
-            return Some("done");
+            return Some(Page::Done(0));
         }
-        let name = &*controls.get(entity).ok()?.name;
-        let planned = name.strip_prefix("option:").is_some_and(planned::removes);
-        match name.split(':').next() {
-            _ if planned => Some("planned"),
-            Some("planned") => Some("planned"),
-            Some("done") => Some("done"),
-            _ => None,
+        let control = controls.get(entity).ok()?;
+        match control.action {
+            Action::Page(page) => Some(page),
+            _ => (control.name.strip_prefix("option:"))
+                .is_some_and(planned::removes)
+                .then_some(Page::Planned(0)),
         }
     };
     let hits = hover.get(&PointerId::Mouse);
@@ -169,7 +184,7 @@ pub(super) fn wheel(
     let turns = choice::turns(&session.observe(), &ui);
     let page = turns
         .into_iter()
-        .find_map(|(name, _, page)| (name.split_once(':') == Some((over, way))).then_some(page));
+        .find_map(|(name, _, page)| (page.same_list(over) && name.ends_with(way)).then_some(page));
     if let Some(page) = page {
         turn(&mut ui, page);
     }
@@ -281,7 +296,9 @@ mod tests {
             let mut turned: Vec<Vec<String>> = vec![];
             loop {
                 let crowded = match execution::ended_bottom(&view, &ui) {
-                    Some(bottom) => (bottom > SEAT_CARDS).then(|| format!("ends at {bottom}")),
+                    Some(bottom) => {
+                        (bottom > choice::seat_cards_top()).then(|| format!("ends at {bottom}"))
+                    }
                     None => choice::over_the_seat_cards(&view, &ui),
                 };
                 wrong.extend(crowded.map(|crowded| format!("{what}, {who}: {crowded}")));
@@ -399,7 +416,7 @@ mod tests {
     /// Cash transfers stand below the list with a line for each holder, which all stay in view.
     #[test]
     fn a_done_list_beside_cash_transfers_ends_above_the_seat_cards() {
-        let with_cash = |holders: usize| {
+        let start = |holders: usize| {
             let mut start = crowded(7, &[Faction::M26]);
             let spaces = &["havana", "santiago", "oriente", "las-villas"][..holders];
             let of_these = |space: &&mut crate::Space| spaces.contains(&space.id.as_str());
@@ -411,13 +428,21 @@ mod tests {
                     cash: 1,
                 });
             }
-            garrison(start.game().unwrap(), false, 30)
+            start
+        };
+        let with_cash = |holders| garrison(start(holders).game().unwrap(), false, 30);
+        // The longest that this build plays: 30 cubes with a Transport, three Activations and a
+        // free Assault.
+        let longest = || {
+            let game = activated_garrison(start(4).game().unwrap());
+            each(game, "garrison:assault:")
         };
         sound(&[
             ("1 holder", &|| with_cash(1), &[15, 15, 1]),
             ("2 holders", &|| with_cash(2), &[15, 15, 1]),
             ("3 holders", &|| with_cash(3), &[15, 15, 1]),
             ("4 holders", &|| with_cash(4), &[13, 13, 5]),
+            ("the longest, with 4 holders", &longest, &[15, 15, 6]),
         ]);
     }
 
@@ -522,7 +547,10 @@ mod tests {
             let view = game.observe();
             assert_eq!(choice::briefing_lists(&view, option), lists, "{option}");
             let bottom = choice::briefing_bottom(&view, option).unwrap();
-            assert!(bottom <= SEAT_CARDS, "{option} ends at {bottom}");
+            assert!(
+                bottom <= choice::seat_cards_top(),
+                "{option} ends at {bottom}"
+            );
         }
     }
 

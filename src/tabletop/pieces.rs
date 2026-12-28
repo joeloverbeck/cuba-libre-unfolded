@@ -1,12 +1,12 @@
-//! Pieces drawn beside words: the one way this table draws a piece in a panel, a briefing or a
-//! popover, and the lines of the selected design **D · Pieces first** (#820,
-//! `art/proposals/drawn-results`).
+//! Pieces drawn beside words: how a result list, PLANNED and the Cash transfers draw a piece, and
+//! the lines of the selected design **D · Pieces first** (#820, `art/proposals/drawn-results`).
 //!
 //! The rules authority states a result's pieces as data (`crate::PieceLine`), and this module
 //! only arranges them: first the pieces, each kind with its number, then in one column for the
 //! whole list the space in bold and a few words. An arrow between two pieces says what became
 //! what. An item without pieces keeps its words. PLANNED's groups (#816) and the Cash transfers
-//! (#821) draw the same [`Piece`].
+//! (#821) draw the same [`Piece`]. The rows of The Twelve's and a paid Rally's popover, which
+//! choose pieces and list no result, have their own graphics.
 use super::choice::{Part, fig, rect};
 use super::emblems;
 use super::lettering::{Column, Face, line_width};
@@ -174,10 +174,9 @@ pub(super) struct Run {
 pub(super) struct Laid {
     /// Each piece with its place: left, top, width and height.
     pub pieces: Vec<(Piece, [f32; 4])>,
-    /// The numbers and arrows, then the words from [`Self::named`] on.
-    pub runs: Vec<Run>,
-    /// How many of `runs` belong to the pieces.
-    pub named: usize,
+    /// The pieces' numbers, and the arrow.
+    pub counts: Vec<Run>,
+    pub words: Vec<Run>,
     /// How many lines the words take.
     pub rows: usize,
     /// Its pieces moved from one space to another.
@@ -298,29 +297,26 @@ pub(super) fn misdrawn(kind: LineKind, items: &[ResultItem], setting: &Setting) 
             };
             let shown = || stated.pieces.iter().chain(&stated.became);
             let pieces: Vec<Piece> = shown().map(|shown| shown.token.into()).collect();
-            let mut numbers: Vec<String> = shown()
-                .filter_map(|shown| shown.count.map(|count| count.to_string()))
-                .collect();
+            let number = |shown: &Shown| shown.count.map(|count| count.to_string());
+            let mut numbers: Vec<String> = stated.pieces.iter().filter_map(number).collect();
             if !stated.became.is_empty() {
                 numbers.push("→".into());
             }
-            numbers.sort();
-            let (counts, words) = laid.runs.split_at(laid.named);
-            let mut counted: Vec<String> = counts.iter().map(|run| run.words.clone()).collect();
-            counted.sort();
+            numbers.extend(stated.became.iter().filter_map(number));
+            let counted: Vec<String> = laid.counts.iter().map(|run| run.words.clone()).collect();
             let right = |run: &Run| {
                 let face = if run.bold { Face::Bold } else { Face::Regular };
                 run.at[0] + line_width(face, size, &run.words)
             };
             let pieces_end = laid.pieces.iter().map(|(_, [x, _, w, _])| x + w);
             let pieces_end = pieces_end
-                .chain(counts.iter().map(right))
+                .chain(laid.counts.iter().map(right))
                 .fold(0., f32::max);
-            let end = laid.runs.iter().map(right).fold(pieces_end, f32::max);
+            let end = laid.words.iter().map(right).fold(pieces_end, f32::max);
             if !laid.pieces.iter().map(|(piece, _)| *piece).eq(pieces)
                 || counted != numbers
                 || end > setting.column.width + 0.5
-                || words.iter().any(|run| run.at[0] < pieces_end)
+                || laid.words.iter().any(|run| run.at[0] < pieces_end)
             {
                 wrong.push(format!("{stated:?} is drawn as {laid:?}, ending at {end}"));
             }
@@ -335,7 +331,7 @@ pub(super) fn misdrawn(kind: LineKind, items: &[ResultItem], setting: &Setting) 
 /// A line's pieces, their numbers and the arrow, as placed from the line's left.
 struct Pieces {
     pieces: Vec<(Piece, [f32; 4])>,
-    runs: Vec<Run>,
+    counts: Vec<Run>,
     width: f32,
 }
 
@@ -345,13 +341,13 @@ impl Pieces {
         let [top, height] = setting.piece;
         let mut placed = Self {
             pieces: vec![],
-            runs: vec![],
+            counts: vec![],
             width: 0.,
         };
         placed.add(&line.pieces, setting, [top, height]);
         if !line.became.is_empty() {
             let x = placed.width + at::ARROW * unit;
-            placed.runs.push(Run {
+            placed.counts.push(Run {
                 words: "→".into(),
                 at: [x, setting.words],
                 bold: false,
@@ -376,7 +372,7 @@ impl Pieces {
             let count = count.to_string();
             let x = self.width + at::COUNT * height;
             self.width = x + line_width(Face::Bold, setting.column.size, &count);
-            self.runs.push(Run {
+            self.counts.push(Run {
                 words: count,
                 at: [x, setting.words],
                 bold: true,
@@ -441,10 +437,8 @@ fn laid(line: &PieceLine, setting: &Setting, column: f32, here: Option<&str>) ->
         let gaps = space * (run.len() as f32 - 1.);
         wide[run].iter().sum::<f32>() + gaps
     };
-    let Pieces {
-        pieces, mut runs, ..
-    } = Pieces::of(line, setting);
-    let named = runs.len();
+    let Pieces { pieces, counts, .. } = Pieces::of(line, setting);
+    let mut words: Vec<Run> = vec![];
     let lines = filled(units.len(), |_| width, drawn);
     let rows = lines.len().max(1);
     #[cfg(test)]
@@ -465,12 +459,12 @@ fn laid(line: &PieceLine, setting: &Setting, column: f32, here: Option<&str>) ->
                 words: unit_words,
                 bold,
             } = &units[unit];
-            match runs[named..].last_mut() {
+            match words.last_mut() {
                 Some(run) if run.bold == *bold && run.at[1] == top => {
                     run.words.push(' ');
                     run.words.push_str(unit_words);
                 }
-                _ => runs.push(Run {
+                _ => words.push(Run {
                     words: unit_words.clone(),
                     at: [x, top],
                     bold: *bold,
@@ -481,8 +475,8 @@ fn laid(line: &PieceLine, setting: &Setting, column: f32, here: Option<&str>) ->
     }
     Laid {
         pieces,
-        runs,
-        named,
+        counts,
+        words,
         rows,
         moves: line.from.is_some(),
         #[cfg(test)]
@@ -494,13 +488,14 @@ impl Laid {
     /// The part names of its runs, where the line's is `name`: its first words carry it, or its
     /// first number where it has no words.
     pub(super) fn parts(&self, name: &str) -> impl Iterator<Item = (String, bool, &Run)> {
-        let main = if self.named < self.runs.len() {
-            self.named
-        } else {
+        let main = if self.words.is_empty() {
             0
+        } else {
+            self.counts.len()
         };
         let name = name.to_owned();
-        self.runs.iter().enumerate().map(move |(n, run)| {
+        let runs = self.counts.iter().chain(&self.words);
+        runs.enumerate().map(move |(n, run)| {
             let main = n == main;
             let part = if main {
                 name.clone()
@@ -542,8 +537,8 @@ impl Laid {
         drawn
     }
 
-    /// Draws it inside `parent`, a node at its words' left and top, at `scale` window pixels to
-    /// one of the surface's units.
+    /// Draws it in a popover inside `parent`, a node at its words' left and top, at `scale` window
+    /// pixels to one of the popover's units.
     #[allow(clippy::too_many_arguments)] // The line, its place, its name and the faces.
     pub(super) fn draw_in(
         &self,
@@ -574,7 +569,7 @@ impl Laid {
                     ChildOf(parent),
                 ));
                 if let (0, Some(name)) = (over, name) {
-                    icon.insert(Part(format!("{name}-piece:{n}")));
+                    icon.insert(popover::Part(format!("{name}-piece:{n}")));
                 }
             }
         }
@@ -598,8 +593,82 @@ impl Laid {
                 words.insert(kind);
             }
             if name.is_some() {
-                words.insert(Part(part));
+                words.insert(popover::Part(part));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each piece is drawn with its own faction's, kind's and face's graphic, as the Available
+    /// Forces ledger and the map's Casinos show it, and only an Active Guerrilla has the star.
+    #[test]
+    fn each_piece_has_its_own_graphic() {
+        use Faction::*;
+        use State::*;
+        let piece = |faction, kind, state| Token::Piece(faction, kind, state);
+        let star = "atlas-active-star.png";
+        for (token, files) in [
+            (
+                piece(Government, Kind::Troops, Ordinary),
+                &["atlas-available-troops.png"][..],
+            ),
+            (
+                piece(Government, Kind::Police, Ordinary),
+                &["atlas-available-police.png"],
+            ),
+            (
+                piece(Government, Kind::Base, Ordinary),
+                &["atlas-available-government-base.png"],
+            ),
+            (
+                piece(M26, Kind::Guerrilla, Underground),
+                &["atlas-available-26july-guerrilla.png"],
+            ),
+            (
+                piece(M26, Kind::Guerrilla, Active),
+                &["atlas-available-26july-guerrilla.png", star],
+            ),
+            (
+                piece(M26, Kind::Base, Ordinary),
+                &["atlas-available-26july-base.png"],
+            ),
+            (
+                piece(Directorio, Kind::Guerrilla, Underground),
+                &["atlas-available-directorio-guerrilla.png"],
+            ),
+            (
+                piece(Directorio, Kind::Guerrilla, Active),
+                &["atlas-available-directorio-guerrilla.png", star],
+            ),
+            (
+                piece(Directorio, Kind::Base, Ordinary),
+                &["atlas-available-directorio-base.png"],
+            ),
+            (
+                piece(Syndicate, Kind::Guerrilla, Underground),
+                &["atlas-available-syndicate-guerrilla.png"],
+            ),
+            (
+                piece(Syndicate, Kind::Guerrilla, Active),
+                &["atlas-available-syndicate-guerrilla.png", star],
+            ),
+            (
+                piece(Syndicate, Kind::Casino, Open),
+                &["atlas-casino-open.png"],
+            ),
+            (
+                piece(Syndicate, Kind::Casino, Closed),
+                &["atlas-casino-plain.png"],
+            ),
+            (Token::Cash, &["atlas-top-cash.png"]),
+        ] {
+            let drawn = Piece::from(token).images([0., 0., 25., 38.]);
+            let drawn: Vec<String> = drawn.map(|(file, _)| file).collect();
+            assert_eq!(drawn, files, "{token:?}");
         }
     }
 }

@@ -193,7 +193,7 @@ const TEXT_X: f32 = 26.;
 const RULE_W: f32 = 2.;
 
 /// How an item is set: the space popover's, in this card's type and line.
-fn setting() -> Setting {
+pub(super) fn setting() -> Setting {
     let larger = ITEM.size / frame::LINE_SIZE;
     Setting {
         column: ITEM,
@@ -392,7 +392,7 @@ fn block(
             results::Listed {
                 part: name,
                 kind,
-                items: block.items.iter().map(|item| item.text.clone()).collect(),
+                items: said(&block.items),
             },
         ));
         y += HEAD;

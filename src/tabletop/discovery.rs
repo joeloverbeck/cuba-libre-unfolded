@@ -2743,13 +2743,22 @@ fn every_heading_in_the_panel_has_its_own_rows_under_it() {
 }
 
 /// What each space gained or lost: the pieces of each faction, kind and face, and the Cash that
-/// they hold (`true`).
+/// they hold (`true`). Cash Available has the one key of [`available`].
 type Change = std::collections::BTreeMap<(String, String, bool), i32>;
 
-/// What changed on the map between two observations.
+fn available() -> (String, String, bool) {
+    (
+        "Available".into(),
+        format!("{:?}", crate::Token::Cash),
+        true,
+    )
+}
+
+/// What changed on the map, and in Cash Available, between two observations.
 fn board_change(before: &Observation, after: &Observation) -> Change {
     let mut change = Change::new();
     for (view, sign) in [(before, -1), (after, 1)] {
+        *change.entry(available()).or_default() += sign * i32::from(view.cash_available);
         for space in &view.spaces {
             let mut add = |faction, kind, state, held, n: u8| {
                 let key = (space.name.clone(), token(faction, kind, state), held);
@@ -2767,6 +2776,19 @@ fn board_change(before: &Observation, after: &Observation) -> Change {
     change
 }
 
+/// The Cash that each space's pieces of one faction and kind gained in all, whichever face they
+/// show: a Guerrilla that turns Active keeps its Cash.
+fn cash_gained(change: &Change) -> Change {
+    let mut gained = Change::new();
+    for ((space, token, held), n) in change.iter().filter(|((.., held), _)| *held) {
+        let piece = token.rsplit_once(", ").map_or(&**token, |(piece, _)| piece);
+        let key = (space.clone(), piece.to_owned(), *held);
+        *gained.entry(key).or_default() += n;
+    }
+    gained.retain(|_, n| *n > 0);
+    gained
+}
+
 fn token(faction: Faction, kind: crate::Kind, state: crate::State) -> String {
     format!("{:?}", crate::Token::Piece(faction, kind, state))
 }
@@ -2782,10 +2804,6 @@ fn origin_of(line: &crate::PieceLine) -> Option<String> {
 fn drawn_change<'a>(lines: impl Iterator<Item = &'a crate::PieceLine>) -> Change {
     let mut change = Change::new();
     for line in lines {
-        let mut add = |space: &str, token: crate::Token, held, n: i32| {
-            let key = (space.to_owned(), format!("{token:?}"), held);
-            *change.entry(key).or_default() += n;
-        };
         let says = |words: &[&str]| line.words.iter().any(|w| words.contains(&&**w));
         let leaves = says(&["to Available", "returned", "removed"]);
         let origin = origin_of(line);
@@ -2800,6 +2818,13 @@ fn drawn_change<'a>(lines: impl Iterator<Item = &'a crate::PieceLine>) -> Change
             .filter_map(|shown| shown.count)
             .map(i32::from)
             .sum();
+        if pieces.is_empty() && line.became.is_empty() && leaves {
+            *change.entry(available()).or_default() += cash;
+        }
+        let mut add = |space: &str, token: crate::Token, held, n: i32| {
+            let key = (space.to_owned(), format!("{token:?}"), held);
+            *change.entry(key).or_default() += n;
+        };
         for shown in pieces {
             let n = shown.count.map_or(0, i32::from);
             // Cash leaves the piece beside it, or moves with it.
@@ -2859,13 +2884,40 @@ fn pieces_of(change: &Change, origins: &[String]) -> Change {
     pieces
 }
 
+/// What the lines of `items` draw as changed, and whether `change` is just that: each piece, and
+/// all the Cash that came under a piece or back to Available.
+fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
+    let lines = || items.iter().filter_map(|item| item.piece_lines()).flatten();
+    let origins: Vec<String> = lines().filter_map(origin_of).collect();
+    let told = drawn_change(lines());
+    // Under a piece like the one that leaves with it, Cash seems to stay.
+    let held = |change: &Change| -> Change {
+        let under = |(space, piece, held): &(String, String, bool)| {
+            let pieces = (space.clone(), piece.clone(), false);
+            *held
+                && told.contains_key(&(space.clone(), piece.clone(), true))
+                && told.get(&pieces).is_none_or(|n| *n > 0)
+        };
+        let change = change.iter().filter(|(key, _)| under(key));
+        change.map(|(key, n)| (key.clone(), *n)).collect()
+    };
+    let drawn = cash_gained(&told);
+    let right = pieces_of(&told, &origins) == pieces_of(change, &origins)
+        && held(&told) == held(change)
+        && (cash_gained(change).iter())
+            .all(|(key, n)| drawn.get(key).is_some_and(|drawn| drawn >= n));
+    (told, right)
+}
+
 /// #820: whatever a commit places, moves, turns or removes, its ON COMMIT lines and the DONE lines
 /// that follow draw exactly those pieces, with their faction, kind, face and number in each space,
-/// and the Cash under them. The board says what is right, in shuffled games that start on each of
-/// the cards whose Events this build plays, and never the item's words. Every line is also laid out
-/// in each place that lists results ([`pieces::misdrawn`]).
+/// and the Cash that comes under a piece or back to Available. The board says what is right, in
+/// shuffled games that start on cards whose Events change pieces, and never the item's words. Every
+/// line is also laid out in the panel, a briefing and each popover ([`pieces::misdrawn`]).
 ///
-/// What Profit closes is not drawn on commit: its items count the open Casinos and name no space.
+/// Two results are not drawn, by the list on #820: what Profit closes, on commit, whose items count
+/// the open Casinos and name no space, and the Guerrilla that 26July's Terror Activated, under DONE.
+/// These games never have 26July's Terror.
 #[test]
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
@@ -2877,6 +2929,9 @@ fn drawn_results_are_what_changed_on_the_board() {
         let at = card.and_then(|card| start.draw_deck.iter().position(|c| *c == card));
         if let Some(at) = at {
             std::mem::swap(&mut start.draw_deck[at], &mut start.current_card);
+        }
+        if n % 4 == 1 {
+            deal_cash(&mut start, n / 4);
         }
         let mut game = start.game().unwrap();
         let mut picks = explore::Picks(seed);
@@ -2914,32 +2969,28 @@ fn drawn_results_are_what_changed_on_the_board() {
             let change = board_change(&view, &after);
             for (list, items) in [("ON COMMIT", commit.on_commit()), ("DONE", &done)] {
                 let lines = || items.iter().filter_map(|item| item.piece_lines()).flatten();
-                if items.is_empty() || (action == "profit:commit" && lines().next().is_none()) {
+                // A Cash transfer is no part of what is done: only its commit lists it.
+                let elsewhere = action.starts_with("cash-transfer:") && list == "DONE";
+                let undrawn = action == "profit:commit" && lines().next().is_none();
+                if items.is_empty() || elsewhere || undrawn {
                     continue;
                 }
-                let origins: Vec<String> = lines().filter_map(origin_of).collect();
-                let told = drawn_change(lines());
-                // Under a piece like the one that leaves with it, Cash seems to stay.
-                let held = |change: &Change| -> Change {
-                    let under = |(space, piece, held): &(String, String, bool)| {
-                        let pieces = (space.clone(), piece.clone(), false);
-                        *held
-                            && told.contains_key(&(space.clone(), piece.clone(), true))
-                            && told.get(&pieces).is_none_or(|n| *n > 0)
-                    };
-                    let change = change.iter().filter(|(key, _)| under(key));
-                    change.map(|(key, n)| (key.clone(), *n)).collect()
-                };
-                let right = pieces_of(&told, &origins) == pieces_of(&change, &origins)
-                    && held(&told) == held(&change);
+                let (told, right) = draws(items, &change);
                 if !right {
                     wrong.push(format!(
                         "{list} of {action}: drew {told:?}, not {change:?}: {items:#?}"
                     ));
                 }
                 if lines().next().is_some() {
-                    let kind = action.split(':').next().unwrap();
+                    let kind = if action.starts_with("directorio:assassinate:") {
+                        "assassinate"
+                    } else {
+                        action.split(':').next().unwrap()
+                    };
                     drawn.insert(format!("{list} {kind}"));
+                    if told.iter().any(|((.., held), n)| *held && *n > 0) {
+                        drawn.insert(format!("{list} {kind} with Cash"));
+                    }
                 }
             }
             wrong.extend(choice::misdrawn(commit.on_commit(), &done));
@@ -2960,15 +3011,44 @@ fn drawn_results_are_what_changed_on_the_board() {
     }
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
+    // What places or returns Cash. No DONE list has a transfer or a returned piece, and an
+    // Assassinate with Cash has its own test.
+    for kind in ["fangio", "paid-rally", "profit", "reprisal"] {
+        every.extend(["ON COMMIT", "DONE"].map(|list| format!("{list} {kind} with Cash")));
+    }
+    every.extend(["cash-transfer", "remove"].map(|kind| format!("ON COMMIT {kind} with Cash")));
     let drawn: BTreeSet<String> = drawn.into_iter().flatten().collect();
     let missing: Vec<&String> = every.difference(&drawn).collect();
     assert!(missing.is_empty(), "never drawn: {missing:?}");
 }
 
+/// Puts one Cash under each of 4 cubes or Guerrillas in different spaces, others for each `n`.
+fn deal_cash(start: &mut Start, n: usize) {
+    let holds = |g: &&crate::Group| !matches!(g.kind, crate::Kind::Base | crate::Kind::Casino);
+    let spaces = start.spaces.len();
+    let mut left = 4;
+    for i in 0..spaces {
+        let space = &mut start.spaces[(n + 5 * i) % spaces];
+        let holders: Vec<&crate::Group> = space.pieces.iter().filter(holds).collect();
+        if left == 0 || holders.is_empty() {
+            continue;
+        }
+        let holder = holders[n % holders.len()];
+        space.cash = vec![crate::CashHolder {
+            faction: holder.faction,
+            kind: holder.kind,
+            state: holder.state,
+            cash: 1,
+        }];
+        left -= 1;
+    }
+}
+
 /// The Operations, Special Activities and Events whose commits change pieces or Cash, as their
-/// choices' ids begin: Directorio's Terror and Assassinate are both `directorio`.
-const DRAWN: [&str; 19] = [
+/// choices' ids begin: `directorio` is Directorio's Terror, and Assassinate is named apart from it.
+const DRAWN: [&str; 20] = [
     "air-strike",
+    "assassinate",
     "assault",
     "bribe",
     "construct",
@@ -2989,11 +3069,11 @@ const DRAWN: [&str; 19] = [
     "transport",
 ];
 
-/// The same for the free Rally of card 17's unshaded Event, which shuffled games reach
-/// too seldom.
+/// The same for two commits that shuffled games reach too seldom: the free Rally of card 17's
+/// unshaded Event, whose menu names no commit, and an Assassinate whose target holds Cash.
 #[test]
-fn a_free_rally_s_done_list_draws_what_it_placed() {
-    let mut game = crate::terror_chosen(Game::opening_with_seed(5));
+fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
+    let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
     for action in [
         "kidnap",
         "kidnap:roll",
@@ -3002,16 +3082,44 @@ fn a_free_rally_s_done_list_draws_what_it_placed() {
         "event:unshaded",
         "rally:beneficiary:26july",
     ] {
-        explore::choose(&mut game, action);
+        explore::choose(&mut rally, action);
     }
-    let before = game.observe();
-    explore::choose(&mut game, "rally:sierra-maestra:place:4");
-    let after = game.observe();
-    let done = done_results(&after);
-    let lines = done.iter().filter_map(|item| item.piece_lines()).flatten();
-    let told = drawn_change(lines);
-    assert!(!told.is_empty(), "{done:?}");
-    assert_eq!(told, board_change(&before, &after));
+    let mut assassinate = Game::opening();
+    crate::game::prepare_cash_and_casinos(&mut assassinate);
+    for action in [
+        "event:shaded",
+        "resolve-shaded",
+        "directorio:terror",
+        "directorio:terror:camaguey-province",
+        "directorio:assassinate",
+        "directorio:assassinate:space:camaguey-province",
+        "directorio:assassinate:target:government:troops:1",
+        "directorio:assassinate:cash:remove",
+    ] {
+        explore::choose(&mut assassinate, action);
+    }
+    for (mut game, action) in [
+        (rally, "rally:sierra-maestra:place:4"),
+        (
+            assassinate,
+            "directorio:assassinate:commandeer:directorio:active",
+        ),
+    ] {
+        let before = game.observe();
+        let id = format!("{}:{action}", before.revision);
+        let commit = before.choices.iter().find(|c| c.id == id).unwrap();
+        let old = done_results(&before);
+        explore::choose(&mut game, action);
+        let after = game.observe();
+        let mut done = done_results(&after);
+        done.retain(|item| !old.contains(item));
+        let change = board_change(&before, &after);
+        assert!(!change.is_empty(), "{action}");
+        for items in [commit.on_commit(), &done] {
+            let (told, right) = draws(items, &change);
+            assert!(right, "{action} drew {told:?}, not {change:?}: {items:#?}");
+        }
+    }
 }
 
 /// The items that the panel lists under DONE, on whichever page.

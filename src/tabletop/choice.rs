@@ -22,7 +22,7 @@ use super::pages::{self, Page, Turn};
 use super::palette::{INK, PAPER, QUIET};
 use super::pieces::{self, Body, Setting};
 use super::popover::Popover;
-use super::results::{self, LineKind, OnCommit};
+use super::results::{self, LineKind, OnCommit, said};
 use super::*;
 use crate::game::CommittedStep;
 use crate::{
@@ -360,7 +360,7 @@ impl TagList {
             lines.iter().map(pieces::Drawn::rows).collect()
         };
         let all: usize = rows(&lines).iter().sum();
-        if whole || all <= pages::MOST + 1 {
+        if whole || all <= pages::MOST {
             return Self {
                 total: None,
                 note: None,
@@ -504,7 +504,8 @@ impl TagLayout {
 pub(super) fn misdrawn(commit: &[ResultItem], done: &[ResultItem]) -> Vec<String> {
     let mut wrong = vec![];
     for (kind, items) in [(LineKind::ON_COMMIT, commit), (LineKind::DoneResult, done)] {
-        for setting in [list_setting(kind), TAG_LIST, super::popover::item_setting()] {
+        let settings = [list_setting(kind), TAG_LIST].into_iter();
+        for setting in settings.chain(super::popover::item_settings()) {
             wrong.extend(pieces::misdrawn(kind, items, &setting));
         }
     }
@@ -1126,7 +1127,7 @@ pub(super) fn column(view: &Observation, ui: &Interface) -> PanelText {
     text.paged(lowest, ui.choice.done)
 }
 
-/// The page controls that the panel shows: DONE's, then PLANNED's.
+/// The page controls that the panel shows: PLANNED's while a plan stands ([`column`]), or DONE's.
 pub(super) fn turns(view: &Observation, ui: &Interface) -> Vec<Turn> {
     if let Some(ended) = super::execution::ended_shown(view, ui) {
         return ended.column.turns();
@@ -1338,7 +1339,7 @@ const NEXT: &str = "done:next";
 impl PanelList {
     /// Each item as the authority words it, in its order.
     pub(super) fn said(&self) -> Vec<String> {
-        self.results.iter().map(|item| item.text.clone()).collect()
+        said(&self.results)
     }
 
     /// The part name, kind and authority's words of each item shown, in the authority's order.
@@ -1379,11 +1380,8 @@ impl PanelList {
             return vec![];
         };
         let [older, newer] = page.neighbours;
-        let older = older.map(|n| {
-            let words = format!("‹ Previous {n}");
-            (PREVIOUS, words, Page::Done(page.back + 1))
-        });
-        let newer = newer.map(|n| (NEXT, format!("Next {n} ›"), Page::Done(page.back - 1)));
+        let older = older.map(|n| pages::previous(PREVIOUS, n, Page::Done(page.back + 1)));
+        let newer = newer.map(|n| pages::next(NEXT, n, Page::Done(page.back - 1)));
         older.into_iter().chain(newer).collect()
     }
 
@@ -1626,19 +1624,16 @@ impl PanelText {
             .collect()
     }
 
-    /// The name, kind and words of the instruction, of every item in the authority's order and
-    /// words, and of the notes.
+    /// The name, kind and words of each line and of each list's items, from the column's top. A
+    /// list's items keep the authority's order and words.
     #[cfg(test)]
     fn all_lines(&self) -> Vec<(String, LineKind, String)> {
-        let (above, below): (Vec<_>, Vec<_>) =
-            (self.lines.iter()).partition(|line| line.kind == LineKind::Instruction);
-        let words = |line: &PanelLine| (line.name.clone(), line.kind, line.words.clone());
-        let items = self.lists.iter().flat_map(PanelList::said_items);
-        let above = above.into_iter().map(words);
-        above
-            .chain(items)
-            .chain(below.into_iter().map(words))
-            .collect()
+        let words = |line: &PanelLine| vec![(line.name.clone(), line.kind, line.words.clone())];
+        let lines = self.lines.iter().map(|line| (line.top, words(line)));
+        let lists = self.lists.iter().map(|list| (list.top, list.said_items()));
+        let mut blocks: Vec<_> = lines.chain(lists).collect();
+        blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        blocks.into_iter().flat_map(|(_, lines)| lines).collect()
     }
 }
 
@@ -3192,7 +3187,7 @@ pub(super) fn committed_done(view: &Observation) -> Results {
             CommittedStep::Infiltrate(_) => ("infiltrate-done".to_owned(), vec![]),
             CommittedStep::Subvert(_) => ("subvert-done".to_owned(), vec![]),
             CommittedStep::Assassinate(done) => {
-                let cash = done.cash_done().into_iter();
+                let cash = done.cash_item().into_iter();
                 (
                     "assassinate-done".to_owned(),
                     cash.map(|item| ("assassinate-cash-done".to_owned(), item))
@@ -4718,9 +4713,9 @@ pub(super) fn keys(
                 popover.close_all();
             }
         }
-        Action::Page(_) => {
+        Action::Page(page) => {
             activate(&mut ui, &action);
-            pages::refocus(&view, &mut ui);
+            pages::refocus(&view, &mut ui, page);
         }
         Action::Commit(owner, revision) | Action::Decision(owner, revision) => {
             decide(&mut play, &mut ui, owner, revision, &focused);
@@ -5276,7 +5271,7 @@ pub(super) fn draw(
             commands.entity(label).insert(results::Listed {
                 part: name.clone(),
                 kind,
-                items: entry.items.iter().map(|item| item.text.clone()).collect(),
+                items: results::said(&entry.items),
             });
             spawned.push((label, name));
             if let Some(note) = &list.note {
@@ -6961,11 +6956,6 @@ mod tests {
         game
     }
 
-    /// The words of `items`.
-    fn said(items: &[ResultItem]) -> Vec<String> {
-        items.iter().map(|item| item.text.clone()).collect()
-    }
-
     /// A briefing's entries as (label, kind, text, items).
     fn entries(view: &Observation, option: &str) -> Vec<(String, LineKind, String, Vec<String>)> {
         briefing::content(view, option)
@@ -6976,7 +6966,7 @@ mod tests {
             .collect()
     }
 
-    /// Each kinded line of a column in the order drawn, lists' items included.
+    /// Each kinded line of a column from its top, with each list's items in the authority's order.
     fn kinds(text: &PanelText) -> Vec<(String, LineKind, String)> {
         let lines = text.all_lines().into_iter();
         lines

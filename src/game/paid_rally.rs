@@ -1903,17 +1903,19 @@ impl Game {
 
     /// The Cash that `paid-rally:exchange:commit` moves, holder by holder, and where each goes
     /// (R 4.5.2).
-    pub(super) fn exchanged_cash(&self, action: &str) -> Vec<(u8, CashDestination)> {
+    pub(super) fn exchanged_cash(&self, after: &Game, action: &str) -> Option<ExchangedCash> {
         let rally = self
             .operations
             .rally()
-            .filter(|_| action == EXCHANGE_COMMIT);
-        let moves = rally.and_then(|rally| {
-            let pending = rally.pending_exchange.as_ref()?;
-            self.validate_pending_commit(rally, pending).ok()
-        });
-        let moves = moves.into_iter().flatten();
-        moves.map(|(_, cash, to)| (cash, to)).collect()
+            .filter(|_| action == EXCHANGE_COMMIT)?;
+        let pending = rally.pending_exchange.as_ref()?;
+        let moves = self.validate_pending_commit(rally, pending).ok()?;
+        Some(ExchangedCash {
+            holders: (moves.into_iter())
+                .map(|(_, cash, to)| (cash, to))
+                .collect(),
+            available: [self.cash_available(), after.cash_available()],
+        })
     }
 
     /// Cash movement ON COMMIT items for `paid-rally:exchange:commit` (spec #353, R 4.5.2).
@@ -1926,12 +1928,14 @@ impl Game {
         let Some(pending) = rally.and_then(|rally| rally.pending_exchange.as_ref()) else {
             return vec![];
         };
+        let Some(moved) = self.exchanged_cash(after, action) else {
+            return vec![];
+        };
         let name = &self.space_named(&pending.space).name;
-        let moves = self.exchanged_cash(action).into_iter();
-        let mut items: Vec<ResultItem> = moves
-            .map(|(cash, to)| results::cash_item(name, cash, &to))
+        let mut items: Vec<ResultItem> = (moved.holders.iter())
+            .map(|(cash, to)| results::cash_item(name, *cash, to))
             .collect();
-        let [from, to] = [self.cash_available(), after.cash_available()];
+        let [from, to] = moved.available;
         if from != to {
             items.push(results::cash_available_item(from, to));
         }
@@ -3907,9 +3911,17 @@ pub(crate) mod tests {
         // Case 1: Obsolete holder BEFORE any Cash destination is chosen (`next_unassigned() == Some(0)`).
         let mut obs_holder = game.clone();
         obs_holder.apply("remove").unwrap();
-        obs_holder
-            .apply("remove:camaguey-province:underground:1:holder:1:cash:available")
-            .unwrap();
+        let removal = "remove:camaguey-province:underground:1:holder:1:cash:available";
+        // The removal of the holder of 2 Cash says once what it returns: the exchange that waits
+        // moves nothing yet.
+        let view = obs_holder.observe();
+        let offered = view.choices.iter().find(|c| c.action() == removal).unwrap();
+        let returned: Vec<&str> = (offered.on_commit().iter())
+            .map(|item| item.text.as_str())
+            .filter(|text| text.contains("Cash Available"))
+            .collect();
+        assert_eq!(returned, ["Cash Available 1 → 3"]);
+        obs_holder.apply(removal).unwrap();
         obs_holder.apply("done-removal").unwrap();
         let view = obs_holder.observe();
         let pending = view

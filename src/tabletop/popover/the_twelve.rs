@@ -76,12 +76,12 @@ fn on_commit_items(card: &Card) -> Vec<ResultItem> {
     lines.map(|(_, item)| item.clone()).collect()
 }
 
-/// The lines that draw them: a faction's first mention keeps its name, followed by its emblem,
-/// and later ones are emblems (#60), as in every result list.
-fn drawn(card: &Card, items: &[ResultItem]) -> Vec<Drawn> {
-    let kind = on_commit_lines(card).first().map(|(kind, _)| *kind);
+/// How an item is set: the space popover's, in this card's type and line. A faction's first mention
+/// keeps its name, followed by its emblem, and later ones are emblems (#60), as in every result
+/// list.
+pub(super) fn setting() -> Setting {
     let larger = ITEM.column.size / frame::LINE_SIZE;
-    let setting = Setting {
+    Setting {
         column: Column {
             naming: Naming::FirstMention,
             ..ITEM.column
@@ -90,9 +90,14 @@ fn drawn(card: &Card, items: &[ResultItem]) -> Vec<Drawn> {
         words: (RESULT_LINE - 1.2 * ITEM.column.size) / 2.,
         piece: frame::PIECE.map(|n| n * larger),
         unit: frame::UNIT * larger,
-    };
+    }
+}
+
+/// The lines that draw them.
+fn drawn(card: &Card, items: &[ResultItem]) -> Vec<Drawn> {
+    let kind = on_commit_lines(card).first().map(|(kind, _)| *kind);
     kind.map_or(vec![], |kind| {
-        pieces::drawn(kind, items, &setting, Some(&card.here), &mut [false; 4])
+        pieces::drawn(kind, items, &setting(), Some(&card.here), &mut [false; 4])
     })
 }
 
@@ -794,7 +799,7 @@ pub(super) fn draw(
             l.commands.entity(label).insert(results::Listed {
                 part: "popover-results-label:on-commit".into(),
                 kind,
-                items: items.iter().map(|item| item.text.clone()).collect(),
+                items: said(&items),
             });
             let owner = card.rows[0].owner;
             let rule = l.node(

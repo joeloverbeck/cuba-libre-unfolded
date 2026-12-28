@@ -879,6 +879,7 @@ mod tests {
     use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
     use super::super::emblems::{Naming, segments_after};
     use super::super::lettering::{Face, width};
+    use super::super::results;
     use super::*;
     use crate::Game;
 
@@ -890,11 +891,6 @@ mod tests {
             .chain([briefing.title.clone(), briefing.rules.clone()])
             .collect::<Vec<_>>()
             .join(" | ")
-    }
-
-    /// The words of `items`.
-    fn items_said(items: &[ResultItem]) -> Vec<String> {
-        items.iter().map(|item| item.text.clone()).collect()
     }
 
     /// The items of `option`'s result list under `heading`.
@@ -1041,7 +1037,7 @@ mod tests {
         );
         // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
         assert_eq!(
-            items_said(&pass.entries[0].items),
+            results::said(&pass.entries[0].items),
             [
                 "26July Resources 0 → 1",
                 "Records Pass (R 2.3.3)",
@@ -1186,7 +1182,7 @@ mod tests {
             .find(|e| e.kind == LineKind::ON_COMMIT)
             .expect("an ON COMMIT list");
         assert_eq!(
-            items_said(&commit.items),
+            results::said(&commit.items),
             [
                 "Records Operation Only (R 2.3.4)",
                 "Government becomes Ineligible for card 19"
@@ -1363,11 +1359,11 @@ mod tests {
             assert_eq!(entry.label, "ON COMMIT");
             assert_eq!(entry.kind, LineKind::ON_COMMIT);
             assert_eq!(entry.text, "");
-            for item in items_said(&entry.items) {
+            for item in results::said(&entry.items) {
                 assert!(!item.contains("..") && !item.contains("At once"), "{item}");
                 assert!(item.starts_with(char::is_uppercase), "{item}");
             }
-            (briefing.title, items_said(&entry.items), briefing.rules)
+            (briefing.title, results::said(&entry.items), briefing.rules)
         };
         assert_eq!(
             on_commit(&game.observe()),
@@ -1689,7 +1685,7 @@ mod tests {
             briefing.entries
         );
         for text in (briefing.entries.iter())
-            .flat_map(|e| std::iter::once(e.text.clone()).chain(items_said(&e.items)))
+            .flat_map(|e| std::iter::once(e.text.clone()).chain(results::said(&e.items)))
         {
             assert!(
                 !text.starts_with("R "),

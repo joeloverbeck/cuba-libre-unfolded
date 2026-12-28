@@ -2010,14 +2010,23 @@ pub struct Preview {
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
-    /// The Cash that a paid Rally's Base exchange moves and where each holder's goes (R 4.5.2),
-    /// for the grid that shows the exchange. Not serialized: `on_commit` words it.
+    /// The Cash that a paid Rally's Base exchange moves (R 4.5.2), for the grid that shows the
+    /// exchange. Not serialized: `on_commit` words it.
     #[serde(skip)]
-    pub exchanged_cash: Vec<(u8, CashDestination)>,
+    pub exchanged_cash: Option<ExchangedCash>,
     /// Facts with rule references, such as a Resource reserve note, each with what it
     /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
     #[serde(flatten, serialize_with = "said::notes_with_kinds")]
     pub notes: Vec<Note>,
+}
+
+/// The Cash that a paid Rally's Base exchange moves (R 4.5.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExchangedCash {
+    /// Each removed holder's Cash and where it goes.
+    pub holders: Vec<(u8, CashDestination)>,
+    /// Cash Available before and after.
+    pub available: [u8; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -2855,7 +2864,7 @@ impl Game {
         }
         preview.notes = self.notes(after, action);
         preview.on_commit = self.on_commit(after, &preview, action);
-        preview.exchanged_cash = self.exchanged_cash(action);
+        preview.exchanged_cash = self.exchanged_cash(after, action);
         preview
     }
     /// The card action this step completes: the one `after` has recorded beyond this

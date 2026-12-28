@@ -323,13 +323,13 @@ impl List<'_> {
     pub(super) fn turns_to(&self) -> Vec<Turn> {
         let mut controls = vec![];
         if let Some(before) = self.first.checked_sub(self.per_page) {
-            let words = format!("‹ Previous {}", self.per_page);
-            controls.push((PREVIOUS, words, Page::Planned(before)));
+            let page = Page::Planned(before);
+            controls.push(pages::previous(PREVIOUS, self.per_page, page));
         }
         let after = self.first + self.per_page;
         if after < self.groups.len() {
             let count = (self.groups.len() - after).min(self.per_page);
-            controls.push((NEXT, format!("Next {count} ›"), Page::Planned(after)));
+            controls.push(pages::next(NEXT, count, Page::Planned(after)));
         }
         controls
     }

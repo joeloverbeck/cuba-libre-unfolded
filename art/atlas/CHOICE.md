@@ -140,7 +140,7 @@ The decision panel's other actions use the same lists (#360):
 
 Their briefings list the commit the same way. Each commit has one ON COMMIT list, the rules authority's (`Preview::on_commit`), which the panel, the briefing, the popovers and the seats read.
 
-What the type holds (the final review's S2): an ON COMMIT line kind can only originate in `results::OnCommit` (`LineKind::OnCommitResult` carries a proof only it creates), which pairs it with an item of an offered commit's own list. What it does not hold: the kind is `Copy`, and three builders copy it to label a commit's whole list beside that list's words (the briefing's `on_commit`, the panel's `PanelText::on_commit` and The Twelve's drawing). That those words are the commit's own items, drawn whole, in order and once, and that they state what the commit makes, is held by tests, not by the type (`every_drawn_on_commit_list_is_its_offered_commit_s_own`, `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed`).
+What the type holds (the final review's S2): an ON COMMIT line kind can only originate in `results::OnCommit` (`LineKind::OnCommitResult` carries a proof only it creates), which pairs it with an item of an offered commit's own list. What it does not hold: the kind is `Copy`, and three builders copy it to label a commit's whole list beside that list's words (the briefing's `on_commit`, the panel's `PanelText::on_commit` and The Twelve's drawing). That a list holds the commit's own items, all of them, once and in their order, and that they state what the commit makes, is held by tests, not by the type (`src/tabletop/pieces.rs` then decides which lines draw them and in what order: `every_drawn_on_commit_list_is_its_offered_commit_s_own`, `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed`).
 
 Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON COMMIT; its rules line tells what Resolve shaded Event will then commit. Before Kidnap opens, the Kidnap tab gives what the roll would take as a rule note under ROLL: opening Kidnap commits no roll.
 - **Which commits:** every faction's Pass, Finish Assault, Finish Construct, Finish Rally and Resolve shaded Event (card 17). A commit that ends an Event also lists the box it records and its executor's Eligibility: the Manifesto's last placement or decline ("Records Event (R 2.3.4)", "26July stays Eligible for card 20", or whichever faction executed it) and The Twelve's return and Fangio's commit ("Syndicate becomes Ineligible for card 21", for whichever faction executed it); the free Rally step that completes card 17's unshaded Event lists card 18's Eligibility.
@@ -160,8 +160,9 @@ The owner selected **D · Pieces first** on 2026-12-28 ([proposal](../proposals/
 - **An arrow** between pieces says what became what: a Guerrilla that turned, cubes replaced by a Guerrilla, or Cash and the piece that now holds it.
 - **A move** names its origin, an arrow and, in bold, its destination, as PLANNED does.
 - **An item with several effects** takes a line for each, all under its one tick or clock face: an Assault that removes Guerrillas and closes a Casino has two.
-- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Attack's items, and those of 26July's Terror and Kidnap.
+- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Attack's and Kidnap's items, and those of 26July's Terror under DONE.
 - **Order:** DONE keeps the order in which things happened, Government's Special Activity among its Operation's steps in the open panel and its Finish briefing as in the ended panel. ON COMMIT puts the lines with pieces first, then the others.
+- **One line for several items:** pieces of which neighbouring items say the same in the same space stand together, "[Troops] 1 [Police] 2 **Havana** · to Available", on the first item's line under one mark. The other items have no line of their own.
 - **A popover** leaves its own space's name out of its lines.
 - **Directorio's Terror** keeps the words of #813, "marker" or "no marker", so that each space takes one line.
 
@@ -169,7 +170,7 @@ The owner selected **D · Pieces first** on 2026-12-28 ([proposal](../proposals/
 
 A list is whole wherever its panel or briefing then ends above the seat cards, at 1123.6 reference px. Where it does not (#822):
 
-- **DONE turns pages.** A page holds up to 15 lines, and fewer where Cash transfers or an agent's strip need the room. It opens on the newest page, which is full, and each decision returns to it. Its last line counts the items, "17–31 of 31", beside **‹ Previous 15** and **Next 15 ›**, as PLANNED's does. The controls are Tab stops, and the wheel over the lines turns the page. The heading, the rule and the option rows stay where they are.
+- **DONE turns pages.** A page holds up to 15 lines, and fewer where Cash transfers or an agent's strip need the room. It opens on the newest page, which is full, and each decision returns to it. Its last line counts the drawn lines, "17–31 of 31", beside **‹ Previous 15** and **Next 15 ›**, as PLANNED's does. The controls are Tab stops, and the wheel over the lines turns the page. The heading, the rule and the option rows stay where they are.
 - **A briefing** keeps the newest 15 lines of a list, and at its heading's right says "newest 15 · all 35 are in the panel". Of a commit's list it leaves out only moves, which PLANNED shows: "newest 7 moves · all 30 are in the panel".
 
 ## Planned groups (D · Moves as pieces)

@@ -2021,6 +2021,7 @@ fn name_of(view: &Observation, id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::results::said;
     use super::*;
 
     #[test]
@@ -2064,10 +2065,6 @@ mod tests {
     fn tag_of(game: &Game, action: &str) -> Briefing {
         tag(&game.observe(), &Interface::default(), action)
             .unwrap_or_else(|| panic!("no tag for {action}"))
-    }
-    /// The words of `items`.
-    fn said(items: &[ResultItem]) -> Vec<String> {
-        items.iter().map(|item| item.text.clone()).collect()
     }
     fn words(b: &Briefing) -> String {
         let mut all: Vec<String> = b

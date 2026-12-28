@@ -746,7 +746,8 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         (Some(owner), None) => format!("{} retains Control.", owner.name()),
         (None, None) => "The space stays Uncontrolled.".into(),
     };
-    let moves = &preview.exchanged_cash;
+    let moved = preview.exchanged_cash.as_ref();
+    let moves = moved.map_or(&[][..], |moved| &moved.holders);
     let mut cash_lines: Vec<String> = (moves.iter())
         .map(|(cash, to)| format!("{cash} Cash → {}", to.words()))
         .collect();
@@ -755,10 +756,10 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
     let freed: Vec<usize> = (0..moves.len())
         .filter(|&n| moves[n].1 == crate::CashDestination::Available)
         .collect();
-    let returned: u8 = freed.iter().map(|&n| moves[n].0).sum();
-    if returned > 0 {
-        let from = view.cash_available;
-        let change = format!("Cash Available {from} → {}", from + returned);
+    if let Some([from, to]) = moved.map(|moved| moved.available)
+        && from != to
+    {
+        let change = format!("Cash Available {from} → {to}");
         match freed[..] {
             [only] => cash_lines[only].push_str(&format!(" ({change})")),
             _ => cash_lines.push(change),

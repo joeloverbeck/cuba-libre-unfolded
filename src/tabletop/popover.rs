@@ -25,7 +25,7 @@
 //! authority's own preview, reason or remedy.
 use super::palette::{INK, PAPER, PRIMARY, QUIET, RULE};
 use super::pieces::{self, Body, Drawn, Setting};
-use super::results::{self, LineKind, OnCommit};
+use super::results::{self, LineKind, OnCommit, said};
 use super::*;
 use crate::{
     Choice, Gist, KIDNAP_SPACE, Lead, NoteKind, Observation, ResultItem,
@@ -670,10 +670,12 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     placed(lines)
 }
 
-/// How the chosen row of a space's popover sets a result, for tests.
+/// How each popover that lists results sets one, for tests: the chosen row of a space's popover, a
+/// Casino's card and The Twelve's.
 #[cfg(test)]
-pub(super) fn item_setting() -> Setting {
-    frame::item(frame::TEXT - frame::PREVIEW_INDENT - frame::TEXT_X)
+pub(super) fn item_settings() -> [Setting; 3] {
+    let row = frame::item(frame::TEXT - frame::PREVIEW_INDENT - frame::TEXT_X);
+    [row, casino::setting(), the_twelve::setting()]
 }
 
 /// The Twelve popover's selection that draws `choice`'s row, for tests.
@@ -2178,7 +2180,7 @@ fn list(
             results::Listed {
                 part: format!("popover-results-label:{slug}"),
                 kind,
-                items: items.iter().map(|item| item.text.clone()).collect(),
+                items: said(items),
             },
             Pickable::IGNORE,
             ChildOf(block),
