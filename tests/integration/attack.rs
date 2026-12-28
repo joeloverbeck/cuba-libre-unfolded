@@ -166,6 +166,19 @@ fn the_second_piece_comes_from_the_same_faction_while_it_has_one() {
         ]
     };
     assert!(!stops(&played), "a success removes a piece");
+    // The commit says so beforehand, at the table and to a faction seat.
+    let told = |action: &str| {
+        let row = offered(&played, action);
+        let to_seats = &row.preview.as_ref().unwrap().notes;
+        assert!(
+            row.rule_notes
+                .iter()
+                .eq(to_seats.iter().map(|note| &note.text))
+        );
+        row.rule_notes.join(" ")
+    };
+    assert!(told(from_26july).contains("must be 26July's too"));
+    assert_eq!(told(from_syndicate), "");
 
     let mut same = played.clone();
     same.play(&[from_26july]);

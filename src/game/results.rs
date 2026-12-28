@@ -361,6 +361,8 @@ impl Game {
         } else if action == attack::AMBUSH {
             // What follows the Guerrilla that it Activates.
             notes.extend(self.ambush_note());
+        } else if action.starts_with(attack::REMOVE) {
+            notes.extend(preview.notes.iter().map(|note| note.text.clone()));
         } else if action == "resolve-shaded" && preview.flips.is_empty() {
             notes.push("No Underground 26July Guerrillas remain.".into());
         } else if action == "event:shaded" {
