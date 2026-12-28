@@ -568,9 +568,9 @@ impl Game {
     }
 
     /// Why Bribe cannot be used now, with whether a Resource transfer would change that.
-    fn bribe_refusal(&self) -> Option<(String, bool)> {
+    fn bribe_refusal(&self) -> Option<(Said, bool)> {
         if self.transfer.is_some() {
-            return Some(("Finish the Resource transfer first.".to_owned(), false));
+            return Some(("Finish the Resource transfer first.".into(), false));
         }
         let early = self.activity_before_payment();
         let needed = COST + if early { self.activity_cost() } else { 0 };
@@ -596,10 +596,15 @@ impl Game {
                     resources(balance)
                 )
             };
-            return Some((reason, helps));
+            return Some((reason.into(), helps));
         }
         if self.bribe_is_possible() {
             return None;
+        }
+        let without = self.without_cash(|_| true);
+        if without.is_some_and(|game| game.bribe_is_possible()) {
+            let needs = "Bribe would need a piece that holds Cash, and this build does not let it affect one (R 4.5.2, 4.5.4; local policy, #559).";
+            return Some((Said::words(needs).gist(Gist::CashBlocks), false));
         }
         // Some piece is refused for a reason of its own, or none is on the map.
         let reason = self
@@ -613,7 +618,7 @@ impl Game {
                 || "No cube, Guerrilla or Base of another faction is on the map (R 4.5.4).".into(),
                 |(reason, _)| reason,
             );
-        Some((reason, false))
+        Some((reason.into(), false))
     }
 
     /// "Use Bribe", while the Operation that carries it is open and has used no Special
@@ -637,7 +642,7 @@ impl Game {
                     .cites()
                     .then("Leaving Bribe mode does nothing and costs nothing.")
                 },
-                |(refusal, _)| Said::from(refusal.clone()),
+                |(refusal, _)| refusal.clone(),
             ),
         )
         .refused_as(Refusal::Rules);

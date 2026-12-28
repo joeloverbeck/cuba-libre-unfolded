@@ -938,7 +938,7 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
     let march = played(&start, &["march"]);
     let infiltrate = offered(&march, "infiltrate");
     assert!(!infiltrate.supported);
-    // In the hands of a Troop there, the Cash leaves the Police to be taken.
+    // In the hands of a Guerrilla there, the Cash leaves the Police to be taken.
     assert_eq!(infiltrate.refusal, Some(Refusal::EarlierStep));
     assert_eq!(infiltrate.remedies, ["Government transfers its Cash there"]);
     assert!(
@@ -946,6 +946,70 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
         "{}",
         infiltrate.explanation
     );
+}
+
+/// A March into an economic center costs nothing (R 3.3.2). Without Resources, 26July could go
+/// there from La Habana after Infiltrate has removed Matanzas's Troop, but its one Guerrilla holds
+/// Cash. The row says so, beside the Resource transfer that would pay for another March.
+#[test]
+fn infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
+    let mut start = Start::prepared(5);
+    start.resources = [0, 0, 5, 10];
+    for space in &mut start.spaces {
+        space.pieces = match space.id.as_str() {
+            "la-habana" => vec![group(Faction::M26, Kind::Guerrilla, State::Underground, 1)],
+            "matanzas" => vec![group(Faction::Government, Kind::Troops, State::Ordinary, 1)],
+            _ => vec![],
+        };
+    }
+    assert!(offered(&played(&start, &["march"]), "infiltrate").supported);
+
+    let habana = start.spaces.iter_mut().find(|s| s.id == "la-habana");
+    habana.unwrap().cash.push(CashHolder {
+        faction: Faction::M26,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        cash: 1,
+    });
+    let held = played(&start, &["march"]);
+    let infiltrate = offered(&held, "infiltrate");
+    assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
+    assert_eq!(infiltrate.refusal, Some(Refusal::NeedsTransfer));
+}
+
+/// The same where the cube holds the Cash. 26July's one Guerrilla is in Santiago, from where a
+/// March costs 1, and it has nothing. In place of Sierra Maestra's Troop, Infiltrate would put one
+/// that Marches into the economic center beside it for nothing (R 3.3.2, 4.3.1).
+#[test]
+fn infiltrate_says_when_the_free_march_needs_a_troop_that_holds_cash() {
+    let mut start = Start::prepared(5);
+    start.resources = [0; 4];
+    let troop = CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Troops,
+        state: State::Ordinary,
+        cash: 1,
+    };
+    for space in &mut start.spaces {
+        space.support = 0;
+        space.pieces = match space.id.as_str() {
+            "santiago" => vec![
+                group(Faction::Government, Kind::Police, State::Ordinary, 1),
+                group(Faction::M26, Kind::Guerrilla, State::Underground, 1),
+            ],
+            "sierra-maestra" => vec![group(troop.faction, troop.kind, troop.state, 1)],
+            _ => vec![],
+        };
+    }
+    assert!(offered(&played(&start, &["march"]), "infiltrate").supported);
+
+    let sierra = start.spaces.iter_mut().find(|s| s.id == "sierra-maestra");
+    sierra.unwrap().cash.push(troop);
+    let held = played(&start, &["march"]);
+    let infiltrate = offered(&held, "infiltrate");
+    assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
+    assert_eq!(infiltrate.refusal, Some(Refusal::NotBuilt));
+    assert!(infiltrate.remedies.is_empty(), "nobody there could take it");
 }
 
 /// Where Cash alone keeps Government's Troops from Transport (R 4.2.1), or an Active Guerrilla from

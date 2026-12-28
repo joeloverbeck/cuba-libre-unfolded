@@ -1743,7 +1743,7 @@ impl Reader {
         }
         let waiting = self.compared(&waiting);
         let tags = view.space_reasons.iter();
-        let tags = tags.filter(|tag| tag.reason.contains("Cash"));
+        let tags = tags.filter(|tag| tag.reason.starts_with("Cash "));
         let tags: BTreeSet<&str> = tags.map(|tag| tag.space.as_str()).collect();
         let from = self.turn.as_ref().map(|turn| turn.from.as_str());
         for (at, compared) in compared.iter_mut().enumerate() {

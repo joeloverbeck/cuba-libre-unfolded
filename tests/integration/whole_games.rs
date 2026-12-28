@@ -368,17 +368,24 @@ struct Played {
 }
 
 /// What a decision inside the Events of cards 19 to 21 does to Resources: their texts give and
-/// take none, so only a transfer moves them, from one faction to another (R 1.5.1).
-fn event_moves_resources(before: &Observation, action: &str, after: &Observation) {
-    let amount = match action.split(':').collect::<Vec<_>>()[..] {
-        ["give", _, amount] | ["authorize", amount] => amount.parse().unwrap(),
-        _ => 0,
+/// take none, so only a transfer moves them, from the faction that decides it to the one that it
+/// names or that asked (R 1.5.1).
+fn event_moves_resources(before: &Observation, by: Faction, action: &str, after: &Observation) {
+    let mut expected = before.resources;
+    let mut moves = |to: usize, amount: &str| {
+        let amount: u8 = amount.parse().unwrap();
+        expected[by.index()] -= amount;
+        expected[to] += amount;
     };
-    let mut changes: Vec<i16> = (after.resources.iter().zip(&before.resources))
-        .map(|(after, before)| i16::from(*after) - i16::from(*before))
-        .collect();
-    changes.sort();
-    assert_eq!(changes, [-amount, 0, 0, amount], "Resources after {action}");
+    match action.split(':').collect::<Vec<_>>()[..] {
+        ["give", to, amount] => moves(to.parse().unwrap(), amount),
+        ["authorize", amount] => {
+            let asked = before.transfer.as_ref().expect("a request is pending");
+            moves(asked.opener().index(), amount);
+        }
+        _ => {}
+    }
+    assert_eq!(after.resources, expected, "Resources after {action}");
 }
 
 /// Plays the game of `route.seed` to its last Event, aims at the `missing` actions, reads each
@@ -413,7 +420,8 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
             .expect("somebody has a choice");
         let choice = now.choices.iter().find(|c| c.action() == action).unwrap();
         route.decisions.push(action.clone());
-        game.submit(choice.owner, now.revision, &choice.id).unwrap();
+        let by = choice.owner;
+        game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
         // Only the Events of other cards than 17 are not read by the rules' names.
         let mut turns = reader.turn.iter();
@@ -422,7 +430,7 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         if advances {
             reader.advances(&now, &after);
         } else if event && now.current_card != 17 {
-            event_moves_resources(&now, &action, &after);
+            event_moves_resources(&now, by, &action, &after);
             reader.records(&now, &after);
         } else {
             reader.offers(&now);

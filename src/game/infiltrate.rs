@@ -189,25 +189,25 @@ impl Game {
             })
         };
         let possible = leaves_a_space(self);
-        // The March into an economic center, which is free (R 3.3.2), may need such a Guerrilla.
-        let held = !possible && {
-            let mut without = self.clone();
-            for space in &mut without.spaces {
-                space.cash.retain(|held| held.faction != Faction::M26);
-            }
-            leaves_a_space(&without)
-        };
+        // The March into an economic center, which is free (R 3.3.2), may need a Guerrilla that
+        // holds Cash, or the cube of a space from which one could go.
+        let held = !possible
+            && self
+                .without_cash(|_| true)
+                .is_some_and(|g| leaves_a_space(&g));
         let mut choice = self.offer(
             OPEN,
             "Infiltrate",
             possible,
             RULE,
             if possible {
-                "Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla."
+                Said::words("Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla.")
             } else if held {
-                "Keep an affordable accompanying Operation space before committing Infiltrate. The Guerrilla whose March would cost nothing holds Cash, and this build does not March with Cash yet (R 3.3.2, 4.5.2)."
+                Said::words("Keep an affordable accompanying Operation space before committing Infiltrate.")
+                    .then("Only with a piece that holds Cash could Infiltrate leave one, and this build neither commandeers Cash nor Marches with it yet (R 3.3.2, 4.3.1, 4.5.2).")
+                    .gist(Gist::CashBlocks)
             } else {
-                "Keep an affordable accompanying Operation space before committing Infiltrate."
+                Said::words("Keep an affordable accompanying Operation space before committing Infiltrate.")
             },
         )
         .refused_as(Refusal::Rules);

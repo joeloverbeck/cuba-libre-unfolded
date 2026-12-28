@@ -31,6 +31,7 @@ pub(super) const FINISH: &str = "end-construct";
 const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
+const SPACE_BEHIND_CASH: &str = "Construct has no space yet: the step that would give it one needs a piece that holds Cash, and this build does not play that yet (R 3.3.5, 4.1, 4.5.2).";
 const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
 
 /// Construct is a Limited Operation when it follows another faction's Operation (R 2.3.4–5).
@@ -239,7 +240,13 @@ impl Game {
         } else {
             ("Construct · Operation", "R 3.3.5")
         };
-        let refusal = self.lacks_construct_space(id).then(|| Said::stop(NO_SPACE));
+        let lacks = |game: &Self| game.lacks_construct_space(id);
+        let refusal = lacks(self).then(|| match self.without_cash(|_| true) {
+            Some(without) if !lacks(&without) => {
+                Said::words(SPACE_BEHIND_CASH).gist(Gist::CashBlocks)
+            }
+            _ => Said::stop(NO_SPACE),
+        });
         self.offer(id, label, refusal.is_none(), rule, refusal.unwrap_or(does))
             .refused_as(Refusal::NoSpace)
     }

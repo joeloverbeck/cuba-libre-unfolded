@@ -292,14 +292,8 @@ impl Game {
     fn destination_refusal(&self, destination: &Space) -> Option<Said> {
         let refusal = self.relocations_refusal(destination)?;
         let kind = cube_kind(destination);
-        let mut without = self.clone();
-        for space in &mut without.spaces {
-            space
-                .cash
-                .retain(|held| (held.faction, held.kind) != (GOVERNMENT, kind));
-        }
-        let held = without.spaces != self.spaces;
-        if held && without.relocations_refusal(destination).is_none() {
+        let without = self.without_cash(|held| (held.faction, held.kind) == (GOVERNMENT, kind));
+        if without.is_some_and(|game| game.relocations_refusal(destination).is_none()) {
             return Some(
                 Said::words(format!(
                     "The Government {0} that Muscle needs here stand where one holds Cash, and this build does not move {0} from there yet (R 4.5.2, 4.5.3).",
@@ -552,14 +546,21 @@ impl Game {
                         RULE,
                         refusal.as_ref().map_or_else(
                             || {
-                                format!(
+                                Said::words(format!(
                                     "Select {} in {} to move to {} (R 4.5.3). Commit Muscle in the panel.",
                                     cube_words(kind, count),
                                     space.name,
                                     destination.name
-                                )
+                                ))
                             },
-                            |(refusal, _)| refusal.clone(),
+                            |(refusal, _)| {
+                                let said = Said::words(refusal);
+                                if cubes_hold_cash(space, kind) {
+                                    said.gist(Gist::CashBlocks)
+                                } else {
+                                    said
+                                }
+                            },
                         ),
                     )
                     .at(&space.id, true);

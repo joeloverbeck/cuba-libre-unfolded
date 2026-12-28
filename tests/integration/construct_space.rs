@@ -2,12 +2,12 @@
 //! Expected results are worked by hand from the Living Rules, never taken from the game's own
 //! output.
 use super::{
-    any_role::{box_of, open},
+    any_role::{box_of, offered, open},
     m26_march::{Prepared, SWEEP, board, playing},
     rally_space::refused_for_want_of_a_space,
     random_play::Match,
 };
-use cuba_libre_unfolded::{Faction, Kind, Start, State};
+use cuba_libre_unfolded::{CashHolder, Faction, Kind, Refusal, Start, State};
 
 use Faction::{Directorio, Government, M26, Syndicate};
 use Kind::{Casino, Guerrilla, Troops};
@@ -170,6 +170,56 @@ fn what_only_two_removals_would_open_stays_shut_by_local_policy() {
             (Syndicate, Guerrilla, Active, 1),
         ],
     )]);
-    assert!(NO_SPACE.contains("local policy"));
     refused_for_want_of_a_space(&limited, LIMITED, "R 2.3.4–5, 3.3.5", NO_SPACE);
+}
+
+/// Matanzas with one Syndicate and one 26July Guerrilla, of which `holder`'s has a Cash marker, as
+/// Syndicate acts first. To Bribe 26July's away is the one step that gives Syndicate Control there
+/// (R 1.7, 4.5.4).
+fn matanzas_with_cash(holder: Faction) -> Match {
+    let pieces: &[_] = &[
+        (Syndicate, Guerrilla, Underground, 1),
+        (M26, Guerrilla, Underground, 1),
+    ];
+    let mut start = start(&[40, 1], &[("matanzas", 0, pieces)]);
+    let matanzas = start.spaces.iter_mut().find(|s| s.id == "matanzas");
+    matanzas.unwrap().cash.push(CashHolder {
+        faction: holder,
+        kind: Guerrilla,
+        state: Underground,
+        cash: 1,
+    });
+    playing(start)
+}
+
+/// Asserts that `action` is refused for 26July's Cash, which it may hand on (R 4.5.2).
+fn refused_for_cash(played: &Match, action: &str) {
+    let refused = offered(played, action);
+    assert!(!refused.supported && refused.explanation.contains("holds Cash"));
+    assert_eq!(refused.refusal, Some(Refusal::EarlierStep));
+    assert_eq!(refused.remedies, ["26July transfers its Cash there"]);
+}
+
+/// Where Cash alone keeps this build from the step that would give Construct a space, the row says
+/// so, and not that Syndicate has no such step (#836). Once 26July has handed the Cash on, it opens.
+#[test]
+fn construct_says_when_only_cash_leaves_it_no_space() {
+    let mut played = matanzas_with_cash(M26);
+    refused_for_cash(&played, OPERATION);
+    played.play(&[
+        "cash-transfer:matanzas:26july:underground:1:to:syndicate:underground",
+        OPERATION,
+    ]);
+    assert!(open(&played, "bribe"));
+}
+
+/// Syndicate's Cash, handed to the Guerrilla that it would Bribe away, shuts Use Bribe, which
+/// names the Cash (#836).
+#[test]
+fn bribe_says_when_only_cash_is_in_its_way() {
+    let mut played = matanzas_with_cash(Syndicate);
+    played.play(&[OPERATION]);
+    assert!(open(&played, "bribe"));
+    played.play(&["cash-transfer:matanzas:syndicate:underground:1:to:26july:underground"]);
+    refused_for_cash(&played, "bribe");
 }
