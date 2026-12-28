@@ -136,6 +136,15 @@ impl March {
         })
     }
 
+    /// Each planned group as an ON COMMIT item.
+    pub(super) fn group_items(&self, spaces: &[Space]) -> Vec<ResultItem> {
+        self.planned(spaces)
+            .map(|(origin, destination, arrived)| {
+                group_item(self.faction, origin, destination, arrived)
+            })
+            .collect()
+    }
+
     pub(crate) fn group_texts(&self, spaces: &[Space]) -> Vec<String> {
         self.planned(spaces)
             .map(|(origin, destination, arrived)| route_text(origin, destination, arrived))
@@ -195,6 +204,18 @@ impl March {
 /// A group of `count` that would go from `origin` to `destination`.
 fn group_text(origin: &Space, destination: &Space, count: [u8; 2]) -> String {
     route_text(origin, destination, arrival(destination, count))
+}
+
+/// A group of `faction`'s that arrives as `arrived`, planned or moved, as a result item.
+pub(super) fn group_item(
+    faction: Faction,
+    origin: &Space,
+    destination: &Space,
+    arrived: [u8; 2],
+) -> ResultItem {
+    let guerrillas = Shown::guerrillas(faction, arrived);
+    ResultItem::new(route_text(origin, destination, arrived))
+        .drawn(PieceLine::new(&destination.name, guerrillas).from(&origin.name))
 }
 
 fn route_text(origin: &Space, destination: &Space, arrived: [u8; 2]) -> String {

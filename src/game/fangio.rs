@@ -52,15 +52,15 @@ impl FangioShift {
     /// What the shift did, as a commit's ON COMMIT list words it: the City's change of level,
     /// then each standing that it changed. Nothing where the City could not shift.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn items(&self, spaces: &[Space]) -> Vec<String> {
+    pub(crate) fn items(&self, spaces: &[Space]) -> Vec<ResultItem> {
         if self.from == self.to {
             return vec![];
         }
         let space = spaces.iter().find(|s| s.id == self.space);
         let name = &space.expect("a City of the map").name;
         let (from, to) = (support_level(self.from), support_level(self.to));
-        let standings = self.standings.iter().map(|change| change.item().text);
-        std::iter::once(format!("{name}: {from} → {to}"))
+        let standings = self.standings.iter().map(StandingChange::item);
+        std::iter::once(ResultItem::new(format!("{name}: {from} → {to}")))
             .chain(standings)
             .collect()
     }

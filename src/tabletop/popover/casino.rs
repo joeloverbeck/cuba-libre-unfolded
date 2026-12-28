@@ -129,6 +129,7 @@ pub(super) fn content(view: &Observation, target: &PieceTarget, quantity: u8) ->
             CardKind::ClosedCasino
         },
         space: target.space.clone(),
+        here: place.name.clone(),
         piece: Some(format!("{}:{}", target.space, target.group)),
         revision: view.revision,
         title: format!("Casino in {}", place.name),
@@ -191,52 +192,54 @@ const MARK: f32 = 13.;
 const TEXT_X: f32 = 26.;
 const RULE_W: f32 = 2.;
 
-/// One drawn line of a list item, with the factions the list mentioned before it, so
-/// that a faction's first mention keeps its name and later ones are emblems (#60).
-type Drawn = (String, [bool; 4]);
+/// How an item is set: the space popover's, in this card's type and line.
+pub(super) fn setting() -> Setting {
+    let larger = ITEM.size / frame::LINE_SIZE;
+    Setting {
+        column: ITEM,
+        line: LINE,
+        words: 0.,
+        piece: frame::PIECE.map(|n| n * larger),
+        unit: frame::UNIT * larger,
+    }
+}
 
 /// A part of the card's lines, as layout C draws them: a list of results under its
-/// heading (each item's drawn lines), then the rule notes' drawn lines.
+/// heading (its items and the lines that draw them), then the rule notes' drawn lines.
 struct Block {
     kind: Option<LineKind>,
-    /// Each item's words, then its drawn lines.
-    items: Vec<(String, Vec<Drawn>)>,
+    items: Vec<ResultItem>,
+    drawn: Vec<Drawn>,
     notes: Vec<Vec<String>>,
 }
 
 impl Block {
-    fn of(lines: &[Line]) -> Self {
+    /// The block of `lines` on the card of the space named `here`.
+    fn of(lines: &[Line], here: &str) -> Self {
         let kind = lines
             .iter()
             .map(|(kind, _)| *kind)
             .find(|kind| kind.heading().is_some());
-        let mut seen = [false; 4];
-        let items = lines
-            .iter()
-            .filter(|(k, _)| Some(*k) == kind)
-            .map(|(_, words)| {
-                let drawn = ITEM
-                    .lines(words, &seen)
-                    .into_iter()
-                    .map(|line| {
-                        let before = seen;
-                        emblems::segments_after(&line, Naming::FirstMention, false, &mut seen);
-                        (line, before)
-                    })
-                    .collect();
-                (words.clone(), drawn)
-            })
-            .collect();
+        let of_kind = lines.iter().filter(|(k, _)| Some(*k) == kind);
+        let items: Vec<ResultItem> = of_kind.map(|(_, item)| item.clone()).collect();
+        let drawn = kind.map_or(vec![], |kind| {
+            pieces::drawn(kind, &items, &setting(), Some(here), &mut [false; 4])
+        });
         let notes = lines
             .iter()
-            .filter(|(k, words)| k.heading().is_none() && !words.is_empty())
-            .map(|(_, words)| NOTE.lines(words, &[false; 4]))
+            .filter(|(k, note)| k.heading().is_none() && !note.text.is_empty())
+            .map(|(_, note)| NOTE.lines(&note.text, &[false; 4]))
             .collect();
-        Self { kind, items, notes }
+        Self {
+            kind,
+            items,
+            drawn,
+            notes,
+        }
     }
 
     fn item_lines(&self) -> usize {
-        self.items.iter().map(|(_, lines)| lines.len()).sum()
+        self.drawn.iter().map(Drawn::rows).sum()
     }
 
     /// From the heading's top to the last line's: the heading's line and every drawn
@@ -269,17 +272,17 @@ impl<'a> Plan<'a> {
             0.
         };
         let top = 66. + stepper;
-        let shared = Block::of(&card.rows[0].lines);
+        let shared = Block::of(&card.rows[0].lines, &card.here);
         let mut divider = top + shared.height() + 14.;
         let close = close.map(|row| {
-            let block = Block::of(&row.lines);
+            let block = Block::of(&row.lines, &card.here);
             let at = divider + 10.;
             let button = at + block.height() + 7.;
             let placed = (row, divider, (at, block), button);
             divider = button + 32. + 11.;
             placed
         });
-        let block = Block::of(&returned.lines);
+        let block = Block::of(&returned.lines, &card.here);
         let at = divider + 11.;
         let button = at + block.height() + 6.;
         Self {
@@ -389,7 +392,7 @@ fn block(
             results::Listed {
                 part: name,
                 kind,
-                items: block.items.iter().map(|(words, _)| words.clone()).collect(),
+                items: said(&block.items),
             },
         ));
         y += HEAD;
@@ -416,7 +419,8 @@ fn block(
         commands
             .entity(rule)
             .insert(Part(format!("{prefix}-results-rule:{slug}")));
-        for (n, (_, lines)) in block.items.iter().enumerate() {
+        for drawn in &block.drawn {
+            let n = drawn.item;
             let at = slot(
                 commands,
                 body,
@@ -425,16 +429,30 @@ fn block(
             );
             commands.entity(at).insert((
                 ImageNode::new(ink.art.images[mark].clone()),
-                Part(format!("{prefix}-results-mark:{slug}:{n}")),
+                Part(drawn.part(&format!("{prefix}-results-mark:{slug}:{n}"))),
             ));
-            for (k, (line, before)) in lines.iter().enumerate() {
+            let part = drawn.part(&format!("{prefix}-result:{slug}:{n}"));
+            let words = match &drawn.body {
+                Body::Pieces(laid) => {
+                    let height = LINE * laid.rows as f32;
+                    let place = [INSET + TEXT_X, y, INNER - TEXT_X, height];
+                    let node = slot(commands, body, s, place);
+                    let named = (Some(&*part), kind);
+                    laid.draw_in(commands, ink.art, node, ITEM.size, named, bold, s);
+                    y += height;
+                    continue;
+                }
+                Body::Words(words) => words,
+            };
+            let mut seen = drawn.before;
+            for (k, line) in words.lines().enumerate() {
                 let node = slot(commands, body, s, [INSET + TEXT_X, y, INNER - TEXT_X, 0.]);
                 let words = words_after(
                     commands,
                     ink,
                     node,
                     line,
-                    (Naming::FirstMention, before),
+                    (Naming::FirstMention, &seen),
                     false,
                     &ink.art.font,
                     13. * s,
@@ -442,11 +460,10 @@ fn block(
                     true,
                     None,
                 );
+                emblems::segments_after(line, Naming::FirstMention, false, &mut seen);
                 commands.entity(words).insert((TextLayout::no_wrap(), kind));
                 if k == 0 {
-                    commands
-                        .entity(words)
-                        .insert(Part(format!("{prefix}-result:{slug}:{n}")));
+                    commands.entity(words).insert(Part(part.clone()));
                 }
                 y += LINE;
             }
@@ -755,7 +772,7 @@ mod tests {
                 .lines
                 .iter()
                 .take_while(|(kind, _)| kind.is_on_commit())
-                .map(|(_, text)| text.as_str())
+                .map(|(_, item)| item.text.as_str())
                 .collect();
             let own_list: Vec<&str> = choice.on_commit().iter().map(|i| i.text.as_str()).collect();
             assert_eq!(items, own_list, "{action}");
@@ -770,10 +787,9 @@ mod tests {
             );
         }
         assert!(
-            close
-                .lines
-                .iter()
-                .any(|(_, text)| text.starts_with("Closed piece stays here. Available stays at ")),
+            close.lines.iter().any(|(_, note)| note
+                .text
+                .starts_with("Closed piece stays here. Available stays at ")),
             "{:?}",
             close.lines
         );

@@ -31,7 +31,8 @@ use super::results::{LineKind, OnCommit};
 use super::*;
 use crate::game::actions::WITHDRAW;
 use crate::{
-    ActionChoice, Choice, NoteKind, Observation, Preview, SequenceBox, Transfer, resources,
+    ActionChoice, Choice, NoteKind, Observation, Preview, ResultItem, SequenceBox, Transfer,
+    resources,
 };
 use bevy::text::{Justify, LetterSpacing};
 use bevy::ui::widget::NodeImageMode;
@@ -180,15 +181,15 @@ pub(super) const MAP_LINE_READING: &str =
 /// in the order resolved, then its Special Activity, the rolled Kidnap. The match does
 /// not record whether Kidnap rolled before or after a Terror, so the Special Activity
 /// is listed last whatever its time. Each is `(part name, item)`.
-fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+fn done(view: &Observation) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     let resolved = view.resolved.iter().filter_map(|r| {
         let space = view.spaces.iter().find(|s| s.id == r.space)?;
-        Some((format!("terror-record:{}", r.space), r.done(space).text))
+        Some((format!("terror-record:{}", r.space), r.done(space)))
     });
     let kidnap = view.kidnap.iter().map(|k| {
         (
             "kidnap-record".to_owned(),
-            k.done(space_name(view, crate::KIDNAP_SPACE)).text,
+            k.done(space_name(view, crate::KIDNAP_SPACE)),
         )
     });
     resolved.chain(kidnap)
@@ -199,7 +200,7 @@ fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
 #[cfg(test)]
 pub(super) fn lines(view: &Observation) -> Vec<(String, String)> {
     std::iter::once(("terror-map-line".to_owned(), MAP_LINE.to_owned()))
-        .chain(done(view))
+        .chain(done(view).map(|(part, item)| (part, item.text)))
         .collect()
 }
 
@@ -214,8 +215,8 @@ pub(super) fn column(view: &Observation) -> choice::PanelText {
             words: MAP_LINE.into(),
             top,
         }],
-        lists: vec![],
         bottom: Some(top + height),
+        ..default()
     };
     text.done(done(view));
     text
@@ -1259,7 +1260,7 @@ impl Ended {
         heading: impl Into<String>,
         subtitle: impl Into<String>,
         faction: Faction,
-        done: impl IntoIterator<Item = (String, String)>,
+        done: impl IntoIterator<Item = (String, ResultItem)>,
         notes: Vec<(String, String)>,
     ) -> Self {
         let mut column = choice::PanelText::uninstructed();
@@ -1300,7 +1301,7 @@ fn paid_rally_ended(
     let faction = rally.faction;
     let done = choice::rally_done(view, rally)
         .into_iter()
-        .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
+        .chain(record.map(|record| ("box-record".to_owned(), record.recorded())))
         .chain(super::eligibility::done(card, next_card));
     let mut notes = vec![];
     // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
@@ -1365,12 +1366,12 @@ fn card_complete(view: &Observation) -> String {
 fn recorded_resources(
     view: &Observation,
     faction: Faction,
-) -> impl Iterator<Item = (String, String)> + '_ {
+) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     let own = move |recorded: &&crate::ResourceChange| recorded.faction == faction;
     view.recorded_resources.iter().filter(own).map(|recorded| {
         (
             format!("resources-record:{}", recorded.faction.slug()),
-            recorded.item().text,
+            recorded.item(),
         )
     })
 }
@@ -1479,19 +1480,14 @@ fn settled_by(
     // The standing that a Pass changed through its Resources, as its ON COMMIT list said.
     let standings = standings
         .filter(|s| last.kind.is_pass() && s.faction == faction)
-        .map(|s| {
-            (
-                format!("standing-record:{}", s.faction.slug()),
-                s.item().text,
-            )
-        });
+        .map(|s| (format!("standing-record:{}", s.faction.slug()), s.item()));
     let restriction = e
         .event_restriction
         .filter(|_| matches!(last.kind, crate::CardActionKind::Event(_)))
         .map(|restriction| {
             (
                 "restriction-record".to_owned(),
-                restriction.item(view.current_card).text,
+                restriction.item(view.current_card),
             )
         });
     Ended::new(
@@ -1502,7 +1498,7 @@ fn settled_by(
             .into_iter()
             .chain(recorded_resources(view, faction))
             .chain(standings)
-            .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
+            .chain(record.map(|record| ("box-record".to_owned(), record.recorded())))
             .chain(super::eligibility::done(card, results))
             .chain(restriction),
         notes,
@@ -1510,13 +1506,13 @@ fn settled_by(
 }
 
 /// The DONE items `lines`, each a part of its own.
-fn named(part: &str, lines: Vec<String>) -> choice::Named {
+fn named(part: &str, lines: Vec<ResultItem>) -> choice::Results {
     let parts = (1..).map(|n| format!("{part}:{n}"));
     parts.zip(lines).collect()
 }
 
 /// What the resolved Event did, as DONE items, and its rule notes.
-fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
+fn event_effects(view: &Observation) -> (choice::Results, choice::Named) {
     let mut notes = vec![];
     if let Some(manifesto) = &view.manifesto {
         return choice::manifesto_outcomes(view, manifesto);
@@ -1570,7 +1566,7 @@ fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
                 .map(|(i, flip)| {
                     (
                         format!("shaded-activation:{}", i + 1),
-                        flip.item(space_name(view, &flip.space)).text,
+                        flip.item(space_name(view, &flip.space)),
                     )
                 })
                 .collect()
@@ -1603,8 +1599,7 @@ fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
                 .filter_map(|step| {
                     Some((
                         format!("rally-record:{}", step.space),
-                        step.free_done(space_name(view, &step.space), rally.beneficiary)?
-                            .text,
+                        step.free_done(space_name(view, &step.space), rally.beneficiary)?,
                     ))
                 })
                 .collect()
@@ -1624,21 +1619,48 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     Some(settled_by(view, last, results))
 }
 
+/// The ended panel as drawn: a DONE list too long for the panel to end above the seat cards
+/// shows one page (#822).
+pub(super) fn ended_shown(view: &Observation, ui: &Interface) -> Option<Ended> {
+    let mut ended = ending(view)?;
+    let lowest = choice::lowest_last(beneath_ended(view, ui), super::pages::SEAT_CARDS);
+    ended.column = ended.column.paged(lowest, ui.choice.done);
+    Some(ended)
+}
+
+/// The authored top and bottom of what stands beneath the ended panel's lines, in reference px:
+/// the card's advance or the inert strip.
+fn beneath_ended(view: &Observation, ui: &Interface) -> (f32, f32) {
+    if super::seat_cards::strip(view, ui).is_some() {
+        (
+            super::seat_cards::strip_top(),
+            super::seat_cards::strip_bottom(),
+        )
+    } else {
+        let [_, top, _, height] = acb::COMMIT;
+        (ry(top), ry(top + height))
+    }
+}
+
 /// How far the ended panel grows below its authored foot, in reference px, so that a long
 /// list stays above what is drawn beneath it, the card's advance or the inert strip, as the
 /// decision panel's rows do ([`choice::panel_growth`]; the owner's choice for #813,
 /// 2026-12-27). A panel whose lines fit does not grow, nor does 26July's open Terror, which
 /// is no ended panel.
 fn ended_growth(view: &Observation, ui: &Interface) -> f32 {
-    let Some(last) = ending(view).and_then(|ended| ended.column.bottom) else {
+    let Some(last) = ended_shown(view, ui).and_then(|ended| ended.column.bottom) else {
         return 0.;
     };
-    let foot = if super::seat_cards::strip(view, ui).is_some() {
-        super::seat_cards::strip_top()
-    } else {
-        ry(acb::COMMIT[1])
-    };
-    choice::growth_past(last, foot)
+    choice::growth_past(last, beneath_ended(view, ui).0)
+}
+
+/// Where the ended panel ends, in reference px from the window's top, or None where the
+/// decision panel stands.
+#[cfg(test)]
+pub(super) fn ended_bottom(view: &Observation, ui: &Interface) -> Option<f32> {
+    ended_shown(view, ui)?;
+    let [_, top, _, height] = super::PANEL;
+    Some((top + height).max(beneath_ended(view, ui).1) + ended_growth(view, ui))
 }
 
 /// The ended panel: the header, then the column of D's lists, the seat strip and the
@@ -1652,7 +1674,7 @@ fn ended(
     s: f32,
     o: Vec2,
 ) {
-    let Some(ended) = ending(view) else {
+    let Some(ended) = ended_shown(view, ui) else {
         return;
     };
     header(
@@ -1999,6 +2021,7 @@ fn name_of(view: &Observation, id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::results::said;
     use super::*;
 
     #[test]
@@ -2052,7 +2075,7 @@ mod tests {
                     "{}: {}{} {}",
                     e.label,
                     e.text,
-                    e.items.join("; "),
+                    said(&e.items).join("; "),
                     e.chips.join(" · ")
                 )
             })
@@ -2090,7 +2113,7 @@ mod tests {
         };
         assert_eq!(list.kind, LineKind::DoneResult);
         assert_eq!(
-            list.said,
+            list.said(),
             [
                 "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
                 "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
@@ -2104,8 +2127,8 @@ mod tests {
             ["terror-record:oriente", "kidnap-record"]
         );
         // The Terror item breaks onto two lines, the Kidnap item fits one.
-        assert_eq!(list.items[0].words.lines().count(), 2);
-        assert_eq!(list.items[1].words.lines().count(), 1);
+        assert_eq!(list.items[0].words().lines().count(), 2);
+        assert_eq!(list.items[1].words().lines().count(), 1);
         assert!(shift(&view).abs() < 0.01, "{}", shift(&view));
         assert_eq!(
             row(&view, "kidnap"),
@@ -2210,6 +2233,7 @@ mod tests {
         assert!(
             terror.lines[0]
                 .1
+                .text
                 .contains("Cost: 1 Resource per space (26July has 0)"),
             "{:?}",
             terror.lines
@@ -2570,7 +2594,7 @@ mod tests {
             .unwrap();
         assert_eq!(list.kind, LineKind::ON_COMMIT);
         assert!(
-            list.items
+            said(&list.items)
                 .contains(&"The pending Transfer request is withdrawn (local policy, #58)".into()),
             "{:?}",
             list.items
@@ -2596,7 +2620,6 @@ mod tests {
         };
         assert_eq!(list.kind, LineKind::DoneResult);
         assert_eq!(list.top, fig::SECTIONS[0].2);
-        assert!(list.items.iter().all(|i| i.kind == LineKind::DoneResult));
         assert!(
             ended
                 .column
@@ -2605,15 +2628,11 @@ mod tests {
                 .all(|l| l.kind == LineKind::RuleNote)
         );
         if let (Some(item), Some(note)) = (list.items.last(), ended.column.lines.first()) {
-            let bottom = item.top + acb::ASSAULT_RECORD[1] * item.words.lines().count() as f32;
+            let bottom = item.top + acb::ASSAULT_RECORD[1] * item.drawn.rows() as f32;
             assert_eq!(note.top, bottom + acb::NOTE_GAP);
         }
-        let done = list
-            .items
-            .iter()
-            .zip(&list.said)
-            .map(|(item, said)| (item.name.clone(), said.clone()))
-            .collect();
+        let done = list.said_items().into_iter();
+        let done = done.map(|(name, _, said)| (name, said)).collect();
         let notes = ended
             .column
             .lines
@@ -2913,7 +2932,9 @@ mod tests {
             {
                 game.apply(action).unwrap();
             }
-            let paid: Vec<(String, String)> = choice::construct_done(&game.observe()).collect();
+            let paid: Vec<(String, String)> = choice::construct_done(&game.observe())
+                .map(|(part, item)| (part, item.text))
+                .collect();
             assert_eq!(paid.len(), if profit { 2 } else { 1 });
             assert_eq!(paid[0].0, "construct-record:las-villas");
             game.apply("end-construct").unwrap();
@@ -3163,12 +3184,8 @@ mod tests {
             text.lists
                 .iter()
                 .filter(|list| list.kind == LineKind::DoneResult)
-                .flat_map(|list| {
-                    list.items
-                        .iter()
-                        .zip(&list.said)
-                        .map(|(item, said)| (item.name.clone(), said.clone()))
-                })
+                .flat_map(choice::PanelList::said_items)
+                .map(|(name, _, said)| (name, said))
                 .collect()
         };
         // Each route after the shaded Event, its Finish, and the index the Special
@@ -3394,8 +3411,15 @@ mod tests {
                     panic!("{route}: {action}: {e}; offered {offered:?}")
                 });
             }
-            let open = open_done(&game.observe());
             let view = game.observe();
+            let open = open_done(&view);
+            let briefed: Vec<String> = super::super::briefing::content(&view, finish)
+                .unwrap_or_else(|| panic!("{route}: {finish} has a briefing"))
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == LineKind::DoneResult)
+                .flat_map(|entry| entry.items.iter().map(|item| item.text.clone()))
+                .collect();
             game.submit(
                 view.owner,
                 view.revision,
@@ -3411,28 +3435,20 @@ mod tests {
                 .position(|(part, _)| part == "box-record")
                 .unwrap_or_else(|| panic!("{route}: {done:?}"));
             let listed = &done[..box_at];
-            // The open panel lists its Special Activity last; the ended panel, where it
-            // committed.
-            let mut expected: Vec<Named> = open
+            // The open panel, its Finish briefing and the ended panel list the Special Activity
+            // where it committed.
+            let found = open
                 .iter()
-                .filter(|(part, _)| !SA.contains(&part.as_str()))
-                .cloned()
-                .collect();
-            assert!(!expected.is_empty(), "{route}: no Operation step: {open:?}");
-            let activity: Vec<&Named> = open
-                .iter()
-                .filter(|(part, _)| SA.contains(&part.as_str()))
-                .collect();
-            match activity_at {
-                Some(at) => {
-                    let [item] = activity.as_slice() else {
-                        panic!("{route}: one Special Activity item: {open:?}");
-                    };
-                    expected.insert(at.min(expected.len()), (*item).clone());
-                }
-                None => assert!(activity.is_empty(), "{route}: {open:?}"),
-            }
-            assert_eq!(listed, expected.as_slice(), "{route}");
+                .position(|(part, _)| SA.contains(&part.as_str()));
+            let expected = activity_at.map(|at: usize| at.min(open.len() - 1));
+            assert_eq!(found, expected, "{route}: {open:?}");
+            assert!(
+                open.len() > usize::from(found.is_some()),
+                "{route}: no step"
+            );
+            assert_eq!(listed, open, "{route}");
+            let said = open.iter().map(|(_, said)| said.clone());
+            assert_eq!(briefed, said.collect::<Vec<_>>(), "{route}");
             // The record lasts until card 18 starts, which describes nothing of card 17's
             // Operations (#545).
             assert!(view.finished_operation.is_some(), "{route}");
@@ -3664,8 +3680,8 @@ mod tests {
             .lists
             .iter()
             .filter(|list| list.kind == LineKind::DoneResult);
-        done.flat_map(|list| list.items.iter().zip(&list.said))
-            .map(|(item, said)| (item.name.clone(), said.clone()))
+        done.flat_map(choice::PanelList::said_items)
+            .map(|(name, _, said)| (name, said))
             .collect()
     }
 
@@ -4025,15 +4041,13 @@ mod tests {
     }
 
     /// #813: Directorio's Terror says all it did in a space on one drawn line (the owner's
-    /// choice of 2026-12-27), also with the longest level; with no marker left, one space needs
-    /// a second. So the longest list, Terror in all 13 spaces and then Assassinate with Cash,
+    /// choice of 2026-12-27), also with the longest level and with no marker left. So the
+    /// longest list, Terror in all 13 spaces and then Assassinate with Cash,
     /// whose transfers the open panel offers too, keeps that panel inside the window whoever
     /// plays Directorio, and the ended panel keeps its size.
     #[test]
     fn terror_in_every_space_takes_one_line_in_each_and_fits_the_window() {
-        const NO_MARKER: &str =
-            "Camagüey Province · paid 1 · 1 Activated · no marker ·\nPassive Opposition";
-        for (markers_left, broken) in [(true, &[][..]), (false, &[NO_MARKER])] {
+        for markers_left in [true, false] {
             let mut start = crate::Start::prepared(5);
             start.resources[Faction::Directorio.index()] = 13;
             let mut actions = vec!["directorio:terror".to_owned()];
@@ -4080,9 +4094,9 @@ mod tests {
                 panic!("one DONE list");
             };
             assert_eq!(done.items.len(), 15);
-            let words = done.items.iter().map(|item| item.words.as_str());
+            let words = done.items.iter().map(|item| item.words());
             let two_lines: Vec<_> = words.filter(|words| words.contains('\n')).collect();
-            assert_eq!(two_lines, broken);
+            assert_eq!(two_lines, [""; 0]);
             let human = Interface::default();
             let mut agent = Interface::default();
             agent.seats[Faction::Directorio.index()] = crate::faction_seats::SeatState::Thinking;
@@ -4466,7 +4480,7 @@ mod tests {
             let done_items: Vec<&str> = ended.column.lists[0]
                 .items
                 .iter()
-                .map(|l| l.words.as_str())
+                .map(|l| l.words())
                 .collect();
             let expected_res = if capped {
                 "Directorio Resources 49 → 49"
@@ -4577,7 +4591,7 @@ mod tests {
             let done_items: Vec<&str> = ended.column.lists[0]
                 .items
                 .iter()
-                .map(|l| l.words.as_str())
+                .map(|l| l.words())
                 .collect();
             assert!(
                 done_items.contains(&"Directorio · Ineligible for card 22 · executed Rally"),

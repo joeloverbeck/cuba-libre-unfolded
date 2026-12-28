@@ -72,6 +72,16 @@ impl TrainResolution {
             )
         }
     }
+
+    /// The paid space as a DONE item, in words where it placed no cube.
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        let item = ResultItem::new(self.summary(space_name));
+        let line = PieceLine::new(space_name, Shown::cube_mix(self.troops, self.police));
+        if line.pieces.is_empty() {
+            return item;
+        }
+        item.drawn(line.say("placed").say(format!("paid {}", self.paid)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +119,14 @@ impl TrainBaseOutcome {
             "{space_name} · replaced {} with 1 Government Base",
             cube_mix_words(self.troops, self.police)
         )
+    }
+
+    /// The Base as a DONE item: the cubes that it replaced, then the Base (R 3.2.1).
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        let base = Shown::pieces(Faction::Government, Kind::Base, State::Ordinary, 1);
+        let cubes = Shown::cube_mix(self.troops, self.police);
+        ResultItem::new(self.summary(space_name))
+            .drawn(PieceLine::new(space_name, cubes).into_pieces([base]))
     }
 }
 
@@ -156,6 +174,11 @@ impl CivicActionOutcome {
             resources(self.total_paid()),
             effects.join(", ")
         )
+    }
+
+    /// Civic Action as a DONE item. It moves no piece, so it stays in words.
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        ResultItem::new(self.summary(space_name))
     }
 }
 
@@ -2020,20 +2043,7 @@ impl Game {
         outcome
             .cash_moves
             .iter()
-            .map(|moved| match &moved.destination {
-                CashDestination::Available => ResultItem::new(format!(
-                    "{}: {} goes back to Available",
-                    moved.space,
-                    cash_words(moved.cash)
-                )),
-                CashDestination::Holder(p) => ResultItem::new(format!(
-                    "{}: {} goes {}, {} owns it",
-                    moved.space,
-                    cash_words(moved.cash),
-                    p.under(),
-                    p.faction.name()
-                )),
-            })
+            .map(|moved| results::cash_item(&moved.space, moved.cash, &moved.destination))
             .collect()
     }
 }

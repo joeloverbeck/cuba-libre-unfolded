@@ -41,11 +41,14 @@ impl ManifestoOutcome {
             .iter()
             .find(|space| space.id == placement.space)
             .map_or(placement.space.as_str(), |space| space.name.as_str());
-        Some(ResultItem::new(format!(
+        let pieces = placement.pieces.iter();
+        let pieces = pieces.map(|p| Shown::pieces(p.faction, p.kind, p.state, p.count));
+        let item = ResultItem::new(format!(
             "{space} · {} placed {}",
             placement.faction.name(),
             placement.piece_description()
-        )))
+        ));
+        Some(item.drawn(PieceLine::new(space, pieces).say("placed")))
     }
 
     /// A decline as a rule note while the Event is in progress: "Government declined

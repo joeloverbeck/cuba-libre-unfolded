@@ -94,6 +94,19 @@ impl ShadedEffect {
         }
     }
 
+    /// What it did, as the record's item.
+    fn done(&self, space_name: &str) -> ResultItem {
+        let line = match self {
+            Self::OpenCasino { .. } => {
+                let casinos = (Faction::Syndicate, Kind::Casino);
+                PieceLine::turned(space_name, casinos, [State::Closed, State::Open], 1)
+                    .say("opened")
+            }
+            Self::PlaceCash(at) => PieceLine::cash_under(space_name, 1, at),
+        };
+        ResultItem::new(self.sentence(space_name)).drawn(line)
+    }
+
     /// Full sentence for the record, previews and reports.
     pub fn sentence(&self, space_name: &str) -> String {
         match self {
@@ -126,7 +139,8 @@ pub struct FangioShadedView {
     pub refused: Vec<SpaceReason>,
     pub rows: Vec<FangioShadedRow>,
     pub unselected: Option<String>,
-    pub record: Vec<String>,
+    /// What the commit did, one item for each space.
+    pub record: Vec<ResultItem>,
 }
 
 /// Whether `space` contains any Casino, open or closed (Card 21 shaded text).
@@ -612,11 +626,10 @@ impl Game {
         } else {
             None
         };
-        let record = if event.committed {
-            self.fangio_shaded_sentences(&event.selections)
-        } else {
-            vec![]
-        };
+        let committed = event.selections.iter().filter(|_| event.committed);
+        let record = committed
+            .map(|effect| effect.done(&self.space_named(effect.space()).name))
+            .collect();
         let obsolete: Vec<String> = if open {
             event
                 .selections
@@ -786,20 +799,15 @@ impl Game {
             .selections
             .iter()
             .filter_map(|effect| match effect {
-                ShadedEffect::PlaceCash(p) => Some(ResultItem::new(format!(
-                    "{} holds 1 Cash in {}",
-                    p.faction.name(),
-                    self.space_named(&p.space).name
-                ))),
+                ShadedEffect::PlaceCash(p) => Some(self.held_cash_item(p)),
                 ShadedEffect::OpenCasino { .. } => None,
             })
             .collect();
         if after.cash_available() != self.cash_available() {
-            items.push(ResultItem::new(format!(
-                "Cash Available {} → {}",
+            items.push(results::cash_available_item(
                 self.cash_available(),
-                after.cash_available()
-            )));
+                after.cash_available(),
+            ));
         }
         items
     }

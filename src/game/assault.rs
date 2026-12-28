@@ -63,6 +63,26 @@ impl AssaultResolution {
         format!("{} · {}", self.paid_line(), self.detail.record())
     }
 
+    /// The space as a DONE item, in words where nothing was removed. What closed takes a line
+    /// of its own, below what returned to Available.
+    pub fn done(&self) -> ResultItem {
+        let item = ResultItem::new(self.summary());
+        let removed = self.detail.removed.iter();
+        let removed = removed.map(|g| Shown::pieces(g.faction, g.kind, g.state, g.count));
+        let mut lines = vec![];
+        if !self.detail.removed.is_empty() {
+            lines.push(PieceLine::new(self.space_name(), removed).say("returned"));
+        }
+        if self.detail.closed > 0 {
+            lines.push(PieceLine::closed(self.space_name(), self.detail.closed));
+        }
+        match lines.first_mut() {
+            Some(first) => first.words.push(format!("paid {}", self.paid)),
+            None => return item,
+        }
+        item.drawn_as(lines)
+    }
+
     /// The space as Finish Assault's explanation states it, with what was removed or
     /// closed and its rule, such as "Havana · paid 2 Resources. Closed 1 Casino in
     /// place (R 1.4.5)".

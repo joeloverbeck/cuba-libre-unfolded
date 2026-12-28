@@ -431,6 +431,7 @@ fn pending_destination_card(
     Some(Card {
         kind: CardKind::HolderReturn,
         space: place.id.clone(),
+        here: place.name.clone(),
         piece: None,
         revision: view.revision,
         title,
@@ -482,6 +483,7 @@ fn pending_commit_card(
     Some(Card {
         kind: CardKind::PaidRally,
         space: place.id.clone(),
+        here: place.name.clone(),
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
@@ -641,6 +643,7 @@ pub(super) fn content(
     Some(Card {
         kind: CardKind::PaidRally,
         space: place.id.clone(),
+        here: place.name.clone(),
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
@@ -743,21 +746,23 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         (Some(owner), None) => format!("{} retains Control.", owner.name()),
         (None, None) => "The space stays Uncontrolled.".into(),
     };
-    let mut cash_lines = Vec::new();
-    let prefix = format!("{}: ", place.name);
-    for item in &preview.on_commit {
-        if let Some(rest) = item.text.strip_prefix(&prefix)
-            && rest.contains(" Cash goes ")
-        {
-            cash_lines.push(rest.replace(" goes ", " → "));
-        } else if item.text.starts_with("Cash Available ") {
-            let mut available_lines = cash_lines
-                .iter_mut()
-                .filter(|line| line.ends_with("→ back to Available"));
-            match (available_lines.next(), available_lines.next()) {
-                (Some(line), None) => line.push_str(&format!(" ({})", item.text)),
-                _ => cash_lines.push(item.text.clone()),
-            }
+    let moved = preview.exchanged_cash.as_ref();
+    let moves = moved.map_or(&[][..], |moved| &moved.holders);
+    let mut cash_lines: Vec<String> = (moves.iter())
+        .map(|(cash, to)| format!("{cash} Cash → {}", to.words()))
+        .collect();
+    // What becomes of Cash Available stands with the one holder whose Cash goes there, or on a
+    // line of its own after two.
+    let freed: Vec<usize> = (0..moves.len())
+        .filter(|&n| moves[n].1 == crate::CashDestination::Available)
+        .collect();
+    if let Some([from, to]) = moved.map(|moved| moved.available)
+        && from != to
+    {
+        let change = format!("Cash Available {from} → {to}");
+        match freed[..] {
+            [only] => cash_lines[only].push_str(&format!(" ({change})")),
+            _ => cash_lines.push(change),
         }
     }
     if cash_lines.is_empty()

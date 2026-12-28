@@ -50,14 +50,16 @@ pub struct TwelveRemoval {
 impl TwelveRemoval {
     /// What returned, one item for each group, as a commit's ON COMMIT list words it.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn items(&self, spaces: &[Space]) -> Vec<String> {
+    pub(crate) fn items(&self, spaces: &[Space]) -> Vec<ResultItem> {
         let space = spaces.iter().find(|s| Some(&s.id) == self.space.as_ref());
         let Some(space) = space else {
             return vec![];
         };
         let returned =
             |g: &Group| results::returned_item(&space.name, g.faction, g.kind, g.state, g.count);
-        self.pieces.iter().map(returned).collect()
+        let mut items: Vec<ResultItem> = self.pieces.iter().map(returned).collect();
+        piece_lines::share_lines(&mut items);
+        items
     }
 }
 

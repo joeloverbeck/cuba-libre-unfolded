@@ -1218,7 +1218,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         spaces.dedup();
         items.push(Item::FangioShaded {
             spaces,
-            lines: fangio.record.clone(),
+            lines: fangio.record.iter().map(|item| item.text.clone()).collect(),
             available: (before.cash_available, after.cash_available),
         });
     }

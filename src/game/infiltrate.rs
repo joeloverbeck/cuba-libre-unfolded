@@ -2,6 +2,12 @@
 use super::*;
 
 pub(super) const OPEN: &str = "infiltrate";
+
+/// Whether `action` is an Infiltrate that replaces a cube with an Available Guerrilla
+/// (`infiltrate:<space>:replace`).
+pub(super) fn replaces(action: &str) -> bool {
+    action.starts_with("infiltrate:") && action.ends_with(":replace")
+}
 pub(super) const CANCEL: &str = "infiltrate:cancel";
 const RULE: &str = "R 4.1, 4.3.1";
 const REMOVE: &str = "remove";
@@ -41,12 +47,18 @@ impl Infiltrated {
     /// · replaced 1 Police cube with 1 Guerrilla" (R 4.3.1).
     pub(super) fn done(&self, space: &Space) -> ResultItem {
         let cube = cube_name(self.cube);
-        let did = if self.replaced {
-            format!("replaced 1 {cube} with 1 Guerrilla")
+        let line = PieceLine::new(&space.name, [Shown::cubes(self.cube, 1)]);
+        let (did, line) = if self.replaced {
+            let [placed, _] = Shown::guerrillas(Faction::M26, [1, 0]);
+            (
+                format!("replaced 1 {cube} with 1 Guerrilla"),
+                line.into_pieces([placed]),
+            )
         } else {
-            format!("removed 1 {cube}")
+            (format!("removed 1 {cube}"), line.say("removed"))
         };
         ResultItem::new(format!("Infiltrate in {} · {did}", space.name))
+            .drawn(line.say("Infiltrate"))
     }
 }
 

@@ -9,9 +9,9 @@ use super::*;
 pub(crate) enum CommittedStep {
     /// What March has paid for all its destinations so far (R 3.3.2).
     MarchPaid(u8),
-    MarchMove(march::MovingGroup),
+    MarchMove(Faction, march::MovingGroup),
     Terror(Resolved),
-    Rally(RallyResolution),
+    Rally(Faction, RallyResolution),
     Infiltrate(infiltrate::Infiltrated),
     Subvert(subvert::Subverted),
     Assassinate(Assassination),
@@ -23,12 +23,13 @@ impl OperationInProgress {
         match self.steps() {
             Steps::Rally(rally) => {
                 let paid = rally.resolutions.iter().cloned();
-                paid.map(CommittedStep::Rally).collect()
+                paid.map(|paid| CommittedStep::Rally(rally.faction, paid))
+                    .collect()
             }
             Steps::March(march) => march
                 .moved()
                 .cloned()
-                .map(CommittedStep::MarchMove)
+                .map(|group| CommittedStep::MarchMove(march.faction(), group))
                 .collect(),
             Steps::DirectorioTerror(terror) => {
                 let resolved = terror.resolved().iter().cloned();
@@ -79,7 +80,7 @@ impl OperationInProgress {
         }
         if let Some(first) = steps
             .iter()
-            .position(|step| matches!(step, CommittedStep::MarchMove(_)))
+            .position(|step| matches!(step, CommittedStep::MarchMove(..)))
         {
             steps.insert(first, CommittedStep::MarchPaid(self.paid()));
         }
@@ -109,14 +110,12 @@ impl CommittedStep {
         };
         match self {
             Self::MarchPaid(paid) => ResultItem::new(format!("Paid {} total", resources(*paid))),
-            Self::MarchMove(group) => ResultItem::new(format!(
-                "{} → {} · {}",
-                space(&group.origin).name,
-                space(&group.destination).name,
-                march::faces(group.count)
-            )),
+            Self::MarchMove(faction, group) => {
+                let [origin, destination] = [space(&group.origin), space(&group.destination)];
+                march::group_item(*faction, origin, destination, group.count)
+            }
             Self::Terror(terror) => terror_done(terror, space(&terror.space)),
-            Self::Rally(paid) => paid.paid_done(&space(&paid.space).name),
+            Self::Rally(faction, paid) => paid.paid_done(&space(&paid.space).name, *faction),
             Self::Infiltrate(done) => done.done(space(&done.space)),
             Self::Subvert(done) => ResultItem::new(format!(
                 "Subvert in {} · gained {} · now Neutral",
@@ -129,10 +128,9 @@ impl CommittedStep {
 }
 
 /// Directorio's Terror in `space`, worded to take one drawn line (the owner's choice for #813,
-/// 2026-12-27; Camagüey Province at Passive Opposition takes two once no marker is left):
-/// what it paid, that it Activated 1 Guerrilla, its marker and the level now, such as "Sierra
-/// Maestra · paid 1 · 1 Activated · marker · Passive Opposition", or in an economic center what
-/// became of Sabotage: "Las Villas–Camagüey EC · paid 0 · 1 Activated · Sabotage marker"
+/// 2026-12-27): what it paid, that it Activated 1 Guerrilla, its marker and the level now, such as
+/// "Sierra Maestra · paid 1 · 1 Activated · marker · Passive Opposition", or in an economic center
+/// what became of Sabotage: "Las Villas–Camagüey EC · paid 0 · 1 Activated · Sabotage marker"
 /// (R 3.3.4). Nothing after a Terror in its Operation moves the level or the Sabotage there.
 #[cfg(feature = "tabletop")]
 fn terror_done(terror: &Resolved, space: &Space) -> ResultItem {
@@ -144,13 +142,15 @@ fn terror_done(terror: &Resolved, space: &Space) -> ResultItem {
         false if center && space.sabotage => "already Sabotaged",
         false => "no marker",
     };
-    let level = if center {
-        String::new()
-    } else {
-        format!(" · {}", support_level(space.support))
-    };
+    let level = (!center).then(|| support_level(space.support));
+    let guerrilla = (Faction::Directorio, Kind::Guerrilla);
+    let turned = [State::Underground, State::Active];
+    let mut line = PieceLine::turned(&space.name, guerrilla, turned, 1).say(marker);
+    line.words.extend(level.map(str::to_owned));
+    let level = level.map_or_else(String::new, |level| format!(" · {level}"));
     let (name, paid) = (&space.name, terror.paid);
     ResultItem::new(format!(
         "{name} · paid {paid} · 1 Activated · {marker}{level}"
     ))
+    .drawn(line.say(format!("paid {paid}")))
 }

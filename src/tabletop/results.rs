@@ -12,6 +12,7 @@
 //! and each drawn list, with its heading's part, kind and the authority's items, in
 //! `table.result_lists` (`docs/agents/seat.md`).
 use super::*;
+use crate::ResultItem;
 
 /// What a drawn line is (spec #353, "Kinds").
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,16 +48,22 @@ impl serde::Serialize for LineKind {
     }
 }
 
+/// The words of `items`, as the authority says them.
+pub(super) fn said(items: &[ResultItem]) -> Vec<String> {
+    items.iter().map(|item| item.text.clone()).collect()
+}
+
 /// An offered commit's ON COMMIT list: the rules authority's `Preview::on_commit` for
-/// that commit (`Choice::on_commit`), whole and in order (foundation 2; spec #353).
+/// that commit (`Choice::on_commit`), whole and in its order (foundation 2; spec #353).
+/// [`super::pieces`] then decides which lines draw the items, those with pieces first.
 /// An ON COMMIT line kind can only originate here, paired with that commit's item.
 /// The kind is `Copy`, though, and `briefing::on_commit`, `PanelText::on_commit` and
 /// The Twelve's drawing copy it to label a list beside its words; the type does not
 /// bind the copy to those words, nor stop a surface from dropping, repeating or
-/// reordering lines: the tests
+/// reordering items: the tests
 /// `every_drawn_on_commit_list_is_its_offered_commit_s_own` and
 /// `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed` hold
-/// that each list is drawn whole, in order, and states what its commit makes.
+/// that each list has all of its commit's items, in order, and that they state what the commit makes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OnCommit<'a> {
     choice: &'a Choice,
@@ -74,11 +81,11 @@ impl<'a> OnCommit<'a> {
     }
 
     /// Each item as an ON COMMIT line, in the authority's order.
-    pub(super) fn lines(self) -> impl Iterator<Item = (LineKind, String)> + 'a {
+    pub(super) fn lines(self) -> impl Iterator<Item = (LineKind, ResultItem)> + 'a {
         self.choice
             .on_commit()
             .iter()
-            .map(|item| (LineKind::OnCommitResult(Offered(())), item.text.clone()))
+            .map(|item| (LineKind::OnCommitResult(Offered(())), item.clone()))
     }
 }
 
@@ -166,8 +173,8 @@ pub(super) struct Listed {
     /// The heading's part name.
     pub part: String,
     pub kind: LineKind,
-    /// The items in the order drawn, each in the authority's words as it supplied
-    /// them, however the lines break.
+    /// The items in the authority's order and words, however the list draws them: with a line
+    /// of pieces, on another page, or with the lines of pieces first.
     pub items: Vec<String>,
 }
 
@@ -701,8 +708,9 @@ mod tests {
         out
     }
 
-    /// The items of an ON COMMIT list drawn for `commit`, which must be an offered
-    /// choice: they are its `Preview::on_commit`, whole and in order.
+    /// The items that an ON COMMIT list holds for `commit`, which must be an offered
+    /// choice: they are its `Preview::on_commit`, whole and in order. Which lines draw them is
+    /// `pieces::misdrawn`'s to check.
     fn check(view: &Observation, at: &str, surface: &str, commit: &str, drawn: &[String]) {
         let choice = view
             .choices
@@ -719,9 +727,9 @@ mod tests {
 
     /// The final review's S2: for every choice offered in the real positions of cards
     /// 17 to 20 the tests reach, each ON COMMIT list the decision panel, a briefing, a
-    /// step tag, a space popover or a piece popover draws is that choice's own
+    /// step tag, a space popover or a piece popover holds is that choice's own
     /// `Preview::on_commit`, whole and in order; and each choice whose list is not
-    /// empty has it drawn whole in its briefing or popover.
+    /// empty has it whole in its briefing or popover.
     #[test]
     fn every_drawn_on_commit_list_is_its_offered_commit_s_own() {
         let mut drawn_for: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
@@ -739,7 +747,7 @@ mod tests {
                     .commit
                     .as_deref()
                     .expect("an ON COMMIT list names its commit");
-                check(&view, &at, "the decision panel", id, &list.said);
+                check(&view, &at, "the decision panel", id, &list.said());
                 seen(id, "panel");
             }
             // Each offered choice's briefing and step tag, and the tabs and steps that
@@ -761,7 +769,7 @@ mod tests {
                                 .commit
                                 .as_deref()
                                 .expect("an ON COMMIT list names its commit");
-                            check(&view, &at, surface, id, &e.items);
+                            check(&view, &at, surface, id, &said(&e.items));
                             seen(id, surface);
                         }
                     }
@@ -781,7 +789,7 @@ mod tests {
                         .lines
                         .iter()
                         .filter(|(kind, _)| kind.is_on_commit())
-                        .map(|(_, text)| text.clone())
+                        .map(|(_, item)| item.text.clone())
                         .collect();
                     if !items.is_empty() {
                         let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");
@@ -816,7 +824,7 @@ mod tests {
                             .lines
                             .iter()
                             .filter(|(kind, _)| kind.is_on_commit())
-                            .map(|(_, text)| text.clone())
+                            .map(|(_, item)| item.text.clone())
                             .collect();
                         if !items.is_empty() {
                             let id = row.choice.as_deref().expect("an ON COMMIT list is a row's");

@@ -8,6 +8,9 @@
 //! no province and compute no space's result, which the map popover previews (#72).
 //! Pass keeps its exact numbers, from the rules authority's preview, since it involves
 //! no space. Current Resources come from the observation; the wording only places them.
+use super::choice::{
+    assault_done_items, garrison_done_items, sweep_done_items, train_done_items, with_activity,
+};
 use super::results::{LineKind, OnCommit};
 use crate::game::{CARD_17_UNSHADED, Gist};
 use crate::{
@@ -28,7 +31,7 @@ pub(super) struct Entry {
     #[serde(rename = "line_kind")]
     pub kind: LineKind,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub items: Vec<String>,
+    pub items: Vec<ResultItem>,
     /// For an ON COMMIT list, the id of the offered commit whose list it is.
     #[serde(skip)]
     pub commit: Option<String>,
@@ -66,26 +69,23 @@ pub(super) fn instruction(label: impl Into<String>, text: impl Into<String>) -> 
 }
 
 /// A DONE list under its heading, of the authority's `items`.
-pub(super) fn done(items: &[ResultItem]) -> Entry {
-    texts(
-        LineKind::DoneResult,
-        items.iter().map(|item| item.text.clone()).collect(),
-    )
+pub(super) fn done(items: Vec<ResultItem>) -> Entry {
+    results(LineKind::DoneResult, items)
 }
 
 /// An offered commit's ON COMMIT list under its heading ([`OnCommit`]), or none when
 /// the commit lists nothing.
 pub(super) fn on_commit(list: OnCommit) -> Option<Entry> {
-    let lines: Vec<(LineKind, String)> = list.lines().collect();
+    let lines: Vec<(LineKind, ResultItem)> = list.lines().collect();
     let kind = lines.first()?.0;
     Some(Entry {
         commit: Some(list.choice().id.clone()),
-        ..texts(kind, lines.into_iter().map(|(_, text)| text).collect())
+        ..results(kind, lines.into_iter().map(|(_, item)| item).collect())
     })
 }
 
-/// A result list of `kind` of items already in the authority's words.
-fn texts(kind: LineKind, items: Vec<String>) -> Entry {
+/// A result list of `kind`.
+fn results(kind: LineKind, items: Vec<ResultItem>) -> Entry {
     Entry {
         kind,
         items,
@@ -134,7 +134,7 @@ fn operation_briefing(
     choice: &Choice,
     finish_action: &str,
     default_label: &'static str,
-    done: Vec<String>,
+    done: Vec<ResultItem>,
 ) -> Briefing {
     let label = match option {
         opt if opt == finish_action || opt == crate::game::actions::BACK_TO_CHOICE => "OPTION",
@@ -153,7 +153,7 @@ fn operation_briefing(
     };
     let mut entries = vec![];
     if option == finish_action && !choice.on_commit().is_empty() && !done.is_empty() {
-        entries.push(texts(LineKind::DoneResult, done));
+        entries.push(self::done(done));
     }
     let (commit, rules) = option_entries(choice, label);
     entries.extend(commit);
@@ -172,9 +172,8 @@ fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         .sweep
         .as_ref()
         .map(|sweep| {
-            super::choice::sweep_done_items(view, sweep)
+            with_activity(view, sweep_done_items(view, sweep))
                 .into_iter()
-                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -195,9 +194,8 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
         .garrison
         .as_ref()
         .map(|garrison| {
-            super::choice::garrison_done_items(view, garrison)
+            with_activity(view, garrison_done_items(view, garrison))
                 .into_iter()
-                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -218,9 +216,8 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         .train
         .as_ref()
         .map(|train| {
-            super::choice::train_done_items(view, train)
+            with_activity(view, train_done_items(view, train))
                 .into_iter()
-                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -240,9 +237,8 @@ fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefi
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
     // its space's popover previews it (#169).
-    let done = super::choice::assault_done_items(view)
+    let done = with_activity(view, assault_done_items(view))
         .into_iter()
-        .chain(super::choice::special_activity_done_item(view))
         .map(|(_, line)| line)
         .collect();
     operation_briefing(
@@ -430,7 +426,7 @@ fn kidnap_result(view: &Observation) -> Entry {
             .iter()
             .find(|s| s.id == crate::KIDNAP_SPACE)
             .map_or(crate::KIDNAP_SPACE, |s| s.name.as_str());
-        return done(&[roll.done(space)]);
+        return done(vec![roll.done(space)]);
     }
     if let Some(list) = listed(view, "kidnap:roll").and_then(|roll| on_commit(OnCommit::of(roll))) {
         return list;
@@ -515,11 +511,11 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let mut entries = vec![];
     if option == "end-construct" && !choice.on_commit().is_empty() {
         // Finish repeats what Construct has done, as the panel lists it.
-        let done: Vec<String> = super::choice::construct_done(view)
+        let done: Vec<ResultItem> = super::choice::construct_done(view)
             .map(|(_, item)| item)
             .collect();
         if !done.is_empty() {
-            entries.push(texts(LineKind::DoneResult, done));
+            entries.push(self::done(done));
         }
     }
     // Where the authority states the commit as items (Profit's, Muscle's or Bribe's commit,
@@ -883,6 +879,7 @@ mod tests {
     use super::super::choice::{TAG_TEXT_W, VALUES, fig, title_column};
     use super::super::emblems::{Naming, segments_after};
     use super::super::lettering::{Face, width};
+    use super::super::results;
     use super::*;
     use crate::Game;
 
@@ -905,6 +902,9 @@ mod tests {
             .find(|e| e.label == heading && e.kind != LineKind::RuleNote)
             .unwrap_or_else(|| panic!("{option} has no {heading} list"))
             .items
+            .into_iter()
+            .map(|item| item.text)
+            .collect()
     }
 
     fn get(view: &Observation, option: &str, label: &str) -> String {
@@ -1037,7 +1037,7 @@ mod tests {
         );
         // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
         assert_eq!(
-            pass.entries[0].items,
+            results::said(&pass.entries[0].items),
             [
                 "26July Resources 0 → 1",
                 "Records Pass (R 2.3.3)",
@@ -1182,7 +1182,7 @@ mod tests {
             .find(|e| e.kind == LineKind::ON_COMMIT)
             .expect("an ON COMMIT list");
         assert_eq!(
-            commit.items,
+            results::said(&commit.items),
             [
                 "Records Operation Only (R 2.3.4)",
                 "Government becomes Ineligible for card 19"
@@ -1359,11 +1359,11 @@ mod tests {
             assert_eq!(entry.label, "ON COMMIT");
             assert_eq!(entry.kind, LineKind::ON_COMMIT);
             assert_eq!(entry.text, "");
-            for item in &entry.items {
+            for item in results::said(&entry.items) {
                 assert!(!item.contains("..") && !item.contains("At once"), "{item}");
                 assert!(item.starts_with(char::is_uppercase), "{item}");
             }
-            (briefing.title, entry.items.clone(), briefing.rules)
+            (briefing.title, results::said(&entry.items), briefing.rules)
         };
         assert_eq!(
             on_commit(&game.observe()),
@@ -1684,7 +1684,8 @@ mod tests {
             "{option} does not say {body:?}: {:?}",
             briefing.entries
         );
-        for text in (briefing.entries.iter()).flat_map(|e| std::iter::once(&e.text).chain(&e.items))
+        for text in (briefing.entries.iter())
+            .flat_map(|e| std::iter::once(e.text.clone()).chain(results::said(&e.items)))
         {
             assert!(
                 !text.starts_with("R "),
@@ -1745,7 +1746,7 @@ mod tests {
             on_commit
                 .items
                 .iter()
-                .all(|item| !item.contains("Resources")),
+                .all(|item| !item.text.contains("Resources")),
             "unchanged 49 → 49 Resource line must be omitted: {:?}",
             on_commit.items
         );
@@ -1753,7 +1754,7 @@ mod tests {
             on_commit
                 .items
                 .iter()
-                .any(|item| item == "Records Pass (R 2.3.3)"),
+                .any(|item| item.text == "Records Pass (R 2.3.3)"),
             "{:?}",
             on_commit.items
         );

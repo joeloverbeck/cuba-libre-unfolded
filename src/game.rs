@@ -37,6 +37,7 @@ use syndicate_activity::{NO_LIMITED_ACTIVITY, SyndicateActivity};
 pub(crate) mod garrison;
 pub(crate) mod paid_rally;
 mod pass;
+mod piece_lines;
 mod pile_facts;
 mod played;
 mod rally;
@@ -124,6 +125,7 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 use paid_rally::PaidRally;
 pub use paid_rally::{PaidRallyView, PendingExchange, PendingHolderCash};
+pub use piece_lines::{PieceLine, Shown, Token};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
@@ -1520,6 +1522,11 @@ pub struct Observation {
     /// committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
+    /// How far Government's open Operation had gone when its Special Activity committed, by which
+    /// the table's lists place it among the steps (R 4.1). Agents read `finished_operation`'s.
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+    pub(crate) activity_after: Option<OperationProgress>,
     /// Government's finished Operation and its Special Activity, from its
     /// Finish until the card turns: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2003,10 +2010,23 @@ pub struct Preview {
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
+    /// The Cash that a paid Rally's Base exchange moves (R 4.5.2), for the grid that shows the
+    /// exchange. Not serialized: `on_commit` words it.
+    #[serde(skip)]
+    pub exchanged_cash: Option<ExchangedCash>,
     /// Facts with rule references, such as a Resource reserve note, each with what it
     /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
     #[serde(flatten, serialize_with = "said::notes_with_kinds")]
     pub notes: Vec<Note>,
+}
+
+/// The Cash that a paid Rally's Base exchange moves (R 4.5.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExchangedCash {
+    /// Each removed holder's Cash and where it goes.
+    pub holders: Vec<(u8, CashDestination)>,
+    /// Cash Available before and after.
+    pub available: [u8; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -2335,6 +2355,8 @@ impl Game {
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
             reprisal: self.reprisal_view(),
+            activity_after: (self.operations.current())
+                .and_then(OperationInProgress::activity_after),
             finished_operation: self.finished_operation_view(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self
@@ -2842,6 +2864,7 @@ impl Game {
         }
         preview.notes = self.notes(after, action);
         preview.on_commit = self.on_commit(after, &preview, action);
+        preview.exchanged_cash = self.exchanged_cash(after, action);
         preview
     }
     /// The card action this step completes: the one `after` has recorded beyond this

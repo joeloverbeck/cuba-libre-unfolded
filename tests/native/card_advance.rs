@@ -1211,10 +1211,10 @@ fn assert_twelve_frame_drawn(app: &Native, capture: &str, [left, top, right, bot
         ("Directorio value", [662, 520, 88, 64], [689, 534, 707, 564]),
         ("Directorio +", [760, 524, 60, 56], [775, 541, 792, 558]),
         ("Syndicate value", [662, 654, 88, 64], [689, 668, 707, 698]),
-        // Back and Remove stand 110 frame units lower in "Havana A · ON COMMIT (#362)",
-        // below the result list of four items (26July's Eligibility since the cleanup).
-        ("Back", [44, 1254, 180, 64], [96, 1272, 168, 1298]),
-        ("Remove", [252, 1254, 660, 64], [426, 1272, 726, 1298]),
+        // Back and Remove stand 110 frame units lower in "Havana A · ON COMMIT (#362)", below
+        // the result list, and 64 of them higher again with its line of pieces (#820).
+        ("Back", [44, 1126, 180, 64], [96, 1144, 168, 1170]),
+        ("Remove", [252, 1126, 660, 64], [426, 1144, 726, 1170]),
     ] {
         let drawn = glyphs(region);
         let close = drawn.is_some_and(|d| d.iter().zip(exported).all(|(a, b)| a.abs_diff(b) <= 2));
@@ -1390,8 +1390,9 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             .unwrap()["items"],
         json!(split_items)
     );
-    // The count and the note each draw on one line (#335); each item on its measured
-    // lines, which read as the item.
+    // The count and the note each draw on one line (#335). The two that return are drawn as
+    // pieces with their numbers on one line (#820), and each other item on its measured lines,
+    // which read as the item.
     for (part, words) in [
         (
             "twelve-count",
@@ -1404,22 +1405,30 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     ] {
         assert_twelve_drawn(&split, part, words, true);
     }
-    for (n, item) in split_items.iter().enumerate() {
+    for (part, words) in [
+        ("popover-result:on-commit:0-text:1", "1"),
+        ("popover-result:on-commit:0-text:2", "1"),
+        ("popover-result:on-commit:0", "to Available"),
+    ] {
+        assert_twelve_drawn(&split, part, words, true);
+    }
+    for (n, item) in split_items.iter().enumerate().skip(2) {
         let lines = popover_lines(&split, &format!("popover-result:on-commit:{n}"));
         let read: Vec<&str> = lines.iter().flat_map(|l| l.split_whitespace()).collect();
         assert_eq!(read, item.split_whitespace().collect::<Vec<_>>());
     }
     // The frame "Havana A · ON COMMIT (#362)" of `the-twelve.figcraft`, at 2 window
     // pixels per frame unit, within 2 px: the card, Remove, and the list's heading,
-    // rule, marks, items and note (text on its left and top).
+    // rule, marks, items and note (text on its left and top). The line of pieces takes 1 line
+    // where that frame has 4, so all below it stands 64 units higher.
     let [left, top, right, bottom] = rect_of(&split["table"]["popover"]["bounds"]);
-    for (actual, expected) in [(right - left, 956.), (bottom - top, 1352.)] {
+    for (actual, expected) in [(right - left, 956.), (bottom - top, 1224.)] {
         assert!((actual - expected).abs() <= 2., "{actual} {expected}");
     }
     let remove = rally_popover_part(&split, "popover-commit");
     for (actual, expected) in [
         (remove[0] - left, 248.),
-        (remove[1] - top, 1250.),
+        (remove[1] - top, 1122.),
         (remove[2] - remove[0], 668.),
         (remove[3] - remove[1], 72.),
     ] {
@@ -1434,7 +1443,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         ),
         (
             "popover-results-rule:on-commit",
-            [21., 454., 2., 132.],
+            [21., 454., 2., 68.],
             &[0, 1, 2, 3][..],
         ),
         (
@@ -1443,41 +1452,27 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
             &[0, 1, 2, 3][..],
         ),
         (
-            "popover-results-mark:on-commit:1",
-            [29., 500., 16., 16.],
-            &[0, 1, 2, 3][..],
-        ),
-        (
             "popover-results-mark:on-commit:2",
-            [29., 544., 16., 16.],
+            [29., 480., 16., 16.],
             &[0, 1, 2, 3][..],
         ),
-        (
-            "popover-result:on-commit:0",
-            [53., 454., 0., 0.],
-            &[0, 1][..],
-        ),
-        (
-            "popover-result:on-commit:1",
-            [53., 498., 0., 0.],
-            &[0, 1][..],
-        ),
+        ("popover-result:on-commit:0", [53., 454., 0., 0.], &[1][..]),
         (
             "popover-results-mark:on-commit:3",
-            [29., 568., 16., 16.],
+            [29., 504., 16., 16.],
             &[0, 1, 2, 3][..],
         ),
         (
             "popover-result:on-commit:2",
-            [53., 542., 0., 0.],
+            [53., 478., 0., 0.],
             &[0, 1][..],
         ),
         (
             "popover-result:on-commit:3",
-            [53., 566., 0., 0.],
+            [53., 502., 0., 0.],
             &[0, 1][..],
         ),
-        ("popover-note:0", [21., 592., 0., 0.], &[0, 1][..]),
+        ("popover-note:0", [21., 528., 0., 0.], &[0, 1][..]),
     ] {
         let [x, y, w, h] = frame.map(|v| v * 2.);
         let expected = [left + x, top + y, left + x + w, top + y + h];

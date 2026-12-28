@@ -18,13 +18,18 @@ use super::briefing::{self, Briefing};
 use super::emblems::{self, Naming};
 use super::highlights::Targeting;
 use super::lettering::{self, Column, Italic};
+use super::pages::{self, Page, Turn};
 use super::palette::{INK, PAPER, QUIET};
+use super::pieces::{self, Body, Setting};
 use super::popover::Popover;
-use super::results::{self, LineKind, OnCommit};
+use super::results::{self, LineKind, OnCommit, said};
 use super::*;
 use crate::game::CommittedStep;
-use crate::{ActionChoice, Choice, EventProgress, Observation, Refusal, Transfer, resources};
+use crate::{
+    ActionChoice, Choice, EventProgress, Observation, Refusal, ResultItem, Transfer, resources,
+};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
+use std::ops::Range;
 
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-action-choice.figcraft`.
 /// EX-A's execution panel (`execution.rs`) shares the panel place, rows and tag.
@@ -145,6 +150,9 @@ pub(super) mod fig {
     /// and the item's top, in the value's type ([`VALUE_TEXT_SIZE`], [`VALUE_LINE`]).
     pub const TAG_COMMIT_MARK: [f32; 4] = [21.6, 7., 40., 40.];
     pub const TAG_COMMIT_TEXT: [f32; 2] = [72.4, 1061.6];
+    /// What a long list leaves out, at the right of its heading's line, in grey Lato Italic
+    /// (#822, `drawn-results.figcraft`): its top from the heading's, and its size.
+    pub const TAG_LIST_NOTE: [f32; 2] = [-4., 33.75];
     /// The rule in the executing faction's colour, at the rows' left, beside the items.
     pub const LIST_RULE_W: f32 = 5.4;
     /// ON COMMIT's rule repeats one period of its authored dash: a 10.8-unit dash and
@@ -198,6 +206,17 @@ fn list_item(kind: LineKind) -> Column {
         naming: Naming::FirstMention,
     }
 }
+/// How the panel sets a list of `kind`: PLANNED's piece and number, from the node `D · Pieces
+/// first` in `art/proposals/drawn-results/drawn-results.figcraft`.
+fn list_setting(kind: LineKind) -> Setting {
+    Setting {
+        column: list_item(kind),
+        line: fig::ASSAULT_RECORD[1],
+        words: 2.,
+        piece: [5.5, 38.],
+        unit: 1.,
+    }
+}
 /// A panel list item's mark and words ([`fig::LIST_MARK`], [`fig::COMMIT_MARK`]).
 fn list_place(kind: LineKind) -> ([f32; 4], [f32; 2]) {
     if kind.is_on_commit() {
@@ -218,6 +237,14 @@ pub(super) const TAG_ITEM: Column = Column {
     size: fig::VALUE_TEXT_SIZE,
     width: fig::TAG_COMMIT_TEXT[1],
     naming: Naming::FirstMention,
+};
+/// How the briefing tag sets a list ([`list_setting`]).
+const TAG_LIST: Setting = Setting {
+    column: TAG_ITEM,
+    line: fig::VALUE_LINE,
+    words: 2.5,
+    piece: [6., 42.],
+    unit: 1.,
 };
 /// The decision panel's map line, which can wrap where The Twelve names a tie.
 const MAP_LINE: Column = Column {
@@ -257,6 +284,11 @@ pub(super) struct State {
     pub tab: Option<String>,
     /// The page of a March's, Garrison's or Sweep's plan.
     pub planned: planned::State,
+    /// The page of a long DONE list, counted back from its newest.
+    pub done: usize,
+    /// The pointer is on a list that turns pages, so the wheel turns them and leaves the map
+    /// alone ([`pages::wheel`]).
+    pub takes_wheel: bool,
 }
 impl State {
     /// A decision committed: the pin and focus no longer apply. A step that the
@@ -269,6 +301,7 @@ impl State {
             .map(str::to_owned);
         self.drawn = self.pinned.is_some();
         self.focus = None;
+        self.done = 0;
         self.planned.decided(view);
     }
     /// An agent's decision committed: what the human pinned and focused stays (#197,
@@ -278,6 +311,7 @@ impl State {
         if self.drawn && self.pinned.as_deref() != super::execution::held(after) {
             self.pinned = None;
         }
+        self.done = 0;
         // A planned group is pinned by its place, which another group may have taken.
         if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
@@ -300,6 +334,203 @@ impl State {
 /// can compare native placement with the layout record.
 #[derive(Component)]
 pub(super) struct Part(pub String);
+
+/// A briefing's result list as its tag draws it. The panel lists or plans the same things and
+/// turns pages, so in a briefing too long for the window a list shows only its newest lines and
+/// says so (#822).
+struct TagList {
+    /// How many lines it has, where the tag leaves some out.
+    total: Option<usize>,
+    /// What it leaves out, said at the heading's right.
+    note: Option<String>,
+    lines: Vec<pieces::Drawn>,
+}
+
+impl TagList {
+    /// The fewest planned moves that a list keeps beside a commit's other results.
+    const MOVES: usize = 5;
+
+    /// The list of `entry`, `whole` or with only its newest lines. `seen` holds the factions that
+    /// the briefing mentioned before it, and afterwards those that its words mention.
+    fn new(entry: &briefing::Entry, whole: bool, seen: &mut [bool; 4]) -> Self {
+        let kind = entry.kind;
+        let mut lines = pieces::drawn(kind, &entry.items, &TAG_LIST, None, seen);
+        let total = lines.len();
+        let rows = |lines: &[pieces::Drawn]| -> Vec<usize> {
+            lines.iter().map(pieces::Drawn::rows).collect()
+        };
+        let all: usize = rows(&lines).iter().sum();
+        if whole || all <= pages::MOST {
+            return Self {
+                total: None,
+                note: None,
+                lines,
+            };
+        }
+        if kind == LineKind::DoneResult {
+            let newest = pages::from_newest(&rows(&lines), pages::MOST).swap_remove(0);
+            lines.drain(..newest.start);
+            return Self {
+                total: Some(total),
+                note: Some(format!(
+                    "newest {} · all {total} are in the panel",
+                    newest.len()
+                )),
+                lines,
+            };
+        }
+        // Of what a commit does, only the moves are long, and PLANNED lists them.
+        let (mut moves, others): (Vec<_>, Vec<_>) =
+            lines.into_iter().partition(pieces::Drawn::moves);
+        let planned = moves.len();
+        let taken: usize = rows(&others).iter().sum();
+        let room = pages::MOST.saturating_sub(taken).max(Self::MOVES);
+        let newest = pages::from_newest(&rows(&moves), room).swap_remove(0);
+        moves.drain(..newest.start);
+        let note = (newest.len() < planned).then(|| {
+            let shown = newest.len();
+            format!("newest {shown} moves · all {planned} are in the panel")
+        });
+        moves.extend(others);
+        Self {
+            total: note.is_some().then_some(total),
+            note,
+            lines: moves,
+        }
+    }
+}
+
+/// A briefing as its tag sets it, in frame units below the tag's top.
+struct TagLayout {
+    title: (f32, Vec<String>),
+    separator: f32,
+    entries: Vec<TagEntry>,
+    /// The rules line, where it has one.
+    rules: (f32, Vec<String>),
+    height: f32,
+}
+
+/// An entry of a [`TagLayout`]: its label's top, then what stands below that.
+struct TagEntry {
+    top: f32,
+    body: TagBody,
+    chips: f32,
+}
+
+enum TagBody {
+    List(TagList),
+    /// Words broken into the lines they draw, and the factions mentioned before them.
+    Words(String, [bool; 4]),
+}
+
+impl TagLayout {
+    /// `briefing`'s layout, under Terror's `tabs` where it has them. Its lists are whole where
+    /// it then ends above the seat cards, as the panel does.
+    fn new(briefing: &Briefing, tabs: bool) -> Self {
+        let whole = Self::with(briefing, tabs, true);
+        if ry(fig::PANEL[1] + whole.height) <= pages::SEAT_CARDS {
+            return whole;
+        }
+        Self::with(briefing, tabs, false)
+    }
+
+    fn with(briefing: &Briefing, tabs: bool, whole: bool) -> Self {
+        let mut y = fig::PAD[0];
+        if tabs {
+            y += fig::TAB_H + fig::GAP;
+        }
+        // The title ends a gap before the reference and wraps below it (#355).
+        let title = title_column(briefing.rule).lines(&briefing.title, &[false; 4]);
+        let title = (y, title);
+        y += fig::TITLE_LINE * title.1.len() as f32 + fig::GAP;
+        let separator = y;
+        y += fig::SEPARATOR + fig::GAP;
+        let mut seen = [false; 4];
+        let mut entries = vec![];
+        for entry in &briefing.entries {
+            let top = y;
+            y += fig::ENTRY_VALUE_TOP;
+            let body = if entry.kind.slug().is_some() {
+                let list = TagList::new(entry, whole, &mut seen);
+                let rows: usize = list.lines.iter().map(pieces::Drawn::rows).sum();
+                y += fig::VALUE_LINE * rows as f32;
+                TagBody::List(list)
+            } else {
+                // A labelled rule note follows the lists in grey italic; an instruction
+                // stays in ink (spec #353).
+                let lines = match entry.kind {
+                    _ if entry.text.is_empty() => vec![],
+                    LineKind::RuleNote => VALUE_NOTES.lines(&entry.text, &seen),
+                    _ => VALUES.lines(&entry.text, &seen),
+                };
+                let before = seen;
+                emblems::segments_after(&entry.text, Naming::FirstMention, false, &mut seen);
+                y += fig::VALUE_LINE * lines.len() as f32;
+                TagBody::Words(lines.join("\n"), before)
+            };
+            let chips = y;
+            if !entry.chips.is_empty() {
+                y += super::execution::fig::CHIP_H;
+            }
+            y += fig::GAP;
+            entries.push(TagEntry { top, body, chips });
+        }
+        let last = briefing.entries.last();
+        let list_last = last.is_some_and(|entry| entry.kind.heading().is_some());
+        let mut rules = (y, vec![]);
+        if !briefing.rules.is_empty() {
+            rules.1 = RULES.lines(&briefing.rules, &[false; 4]);
+            y += fig::RULES_LINE * rules.1.len() as f32 + fig::PAD[2];
+        } else if list_last {
+            // A result list keeps the gap below it, as the frame "Briefing · Profit Close,
+            // ON COMMIT (#358)" draws the plate 75.6 units below its last item.
+            y += fig::PAD[2];
+        } else {
+            y += fig::PAD[2] - fig::GAP;
+        }
+        Self {
+            title,
+            separator,
+            entries,
+            rules,
+            height: y,
+        }
+    }
+}
+
+/// What is wrong with the lines that a panel, a briefing or a popover draws for an ON COMMIT list
+/// of `commit` and a DONE list of `done`.
+#[cfg(test)]
+pub(super) fn misdrawn(commit: &[ResultItem], done: &[ResultItem]) -> Vec<String> {
+    let mut wrong = vec![];
+    for (kind, items) in [(LineKind::ON_COMMIT, commit), (LineKind::DoneResult, done)] {
+        let settings = [list_setting(kind), TAG_LIST].into_iter();
+        for setting in settings.chain(super::popover::item_settings()) {
+            wrong.extend(pieces::misdrawn(kind, items, &setting));
+        }
+    }
+    wrong
+}
+
+/// The bottom of the briefing of `option`, in reference px from the window's top.
+#[cfg(test)]
+pub(super) fn briefing_bottom(view: &Observation, option: &str) -> Option<f32> {
+    let briefing = briefing::content(view, option)?;
+    let layout = TagLayout::new(&briefing, false);
+    Some(ry(fig::PANEL[1] + layout.height))
+}
+
+/// How many lines each list of `option`'s briefing draws, with the note where it leaves some out.
+#[cfg(test)]
+pub(super) fn briefing_lists(view: &Observation, option: &str) -> Vec<(usize, Option<String>)> {
+    let briefing = briefing::content(view, option).expect("a briefing");
+    let entries = TagLayout::new(&briefing, false).entries.into_iter();
+    let lists = entries.filter_map(|entry| match entry.body {
+        TagBody::List(list) => Some((list.lines.len(), list.note)),
+        TagBody::Words(..) => None,
+    });
+    lists.collect()
+}
 
 /// The briefing tag's and the active row's entities, redrawn by [`draw`].
 #[derive(Component)]
@@ -768,7 +999,7 @@ pub(super) fn panel_rows<'a>(
 fn rows_top(view: &Observation, ui: &Interface) -> f32 {
     planned::list(view, ui)
         .map(|list| list.rows_top())
-        .or_else(|| record_rows_top(view))
+        .or_else(|| record_rows_top(view, ui))
         .unwrap_or(fig::ROWS[0])
 }
 
@@ -864,18 +1095,49 @@ fn rows_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Option<f3
 /// How low the first of the panel's compact rows can stand (frame units) for the panel to end
 /// at `limit`, in reference px from the window's top.
 pub(super) fn lowest_first_row(view: &Observation, ui: &Interface, limit: f32) -> f32 {
-    let (beneath, foot) = beneath_rows(view, ui);
+    let rows = last_row_bottom_from(view, ui, 0.).unwrap_or(0.);
+    lowest_last(beneath_rows(view, ui), limit) - rows
+}
+
+/// How low a panel's last line or row can reach (frame units) for the panel to end at `limit`,
+/// where what is drawn beneath it stands from `beneath` to `foot` at its authored place; all
+/// three in reference px from the window's top.
+pub(super) fn lowest_last((beneath, foot): (f32, f32), limit: f32) -> f32 {
     let [_, top, _, height] = super::PANEL;
     let growth = limit - (top + height).max(foot);
-    let rows = last_row_bottom_from(view, ui, 0.).unwrap_or(0.);
-    let last = fig::PANEL[1] + (beneath + growth - ry(fig::PANEL[1])) * fig::SCALE;
-    last - fig::ROWS_GAP - rows
+    fig::PANEL[1] + (beneath + growth - ry(fig::PANEL[1])) * fig::SCALE - fig::ROWS_GAP
 }
 
 /// The bottom of the panel's column of lines and lists, below which the planned groups stand.
+/// They take the pages then, so the column has none ([`column`]).
 pub(super) fn column_bottom(view: &Observation) -> f32 {
     let bottom = panel_lines(view).bottom;
     bottom.expect("a plan stands below the Operation's instruction")
+}
+
+/// The panel's lines and lists as drawn above its rows ([`panel_lines`]): a DONE list too long
+/// for the panel to end above the seat cards shows one page. While a plan stands below the
+/// column, the plan turns the pages, since what was done before it is short.
+pub(super) fn column(view: &Observation, ui: &Interface) -> PanelText {
+    let text = panel_lines(view);
+    if text.is_empty() || planned::list(view, ui).is_some() {
+        return text;
+    }
+    let lowest = lowest_first_row(view, ui, pages::SEAT_CARDS) - fig::ROWS_GAP;
+    text.paged(lowest, ui.choice.done)
+}
+
+/// The page controls that the panel shows: PLANNED's while a plan stands ([`column`]), or DONE's.
+pub(super) fn turns(view: &Observation, ui: &Interface) -> Vec<Turn> {
+    if let Some(ended) = super::execution::ended_shown(view, ui) {
+        return ended.column.turns();
+    }
+    let planned = planned::list(view, ui).map_or_else(Vec::new, |list| list.turns_to());
+    column(view, ui)
+        .turns()
+        .into_iter()
+        .chain(planned)
+        .collect()
 }
 
 /// The top of the panel's first option row (frame units), the pending withdrawal's
@@ -989,13 +1251,16 @@ fn assault_open(view: &Observation) -> bool {
 /// Lines of a panel, each with its part's name.
 pub(super) type Named = Vec<(String, String)>;
 
+/// Items of a result list, each with its part's name.
+pub(super) type Results = Vec<(String, ResultItem)>;
+
 /// What each faction decided in the Manifesto so far: the placements, which are DONE items, and the
 /// declines, which changed nothing and so are rule notes.
-pub(super) fn manifesto_outcomes(view: &Observation, event: &crate::Manifesto) -> (Named, Named) {
+pub(super) fn manifesto_outcomes(view: &Observation, event: &crate::Manifesto) -> (Results, Named) {
     let outcomes = event.outcomes();
     let done = outcomes.iter().filter_map(|outcome| {
         let part = format!("manifesto-done:{}", outcome.faction().slug());
-        Some((part, outcome.done(&view.spaces)?.text))
+        Some((part, outcome.done(&view.spaces)?))
     });
     let declined = outcomes.iter().filter_map(|outcome| {
         let part = format!("manifesto-declined:{}", outcome.faction().slug());
@@ -1011,35 +1276,148 @@ pub(super) struct PanelLine {
     /// The part's name, for example `assault-map-line` or `manifesto-done:26july`.
     pub name: String,
     pub kind: LineKind,
-    /// The words; a record's are broken into the lines they draw ([`RECORD`]), a list
-    /// item's into those of its column ([`list_item`]) and a note's into [`NOTE`]'s.
+    /// The words; a record's are broken into the lines they draw ([`RECORD`]) and a note's
+    /// into [`NOTE`]'s.
     pub words: String,
     /// The line's top in the FigCraft frame.
     pub top: f32,
 }
 
-/// A result list in D · Ruled headings: the heading's top, then the items, each a
-/// line of the list's kind holding one of the authority's items.
+/// A line of a [`PanelList`]: an item in words, or a line of its pieces.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct PanelItem {
+    /// The part's name, for example `construct-record:havana`.
+    pub name: String,
+    pub drawn: pieces::Drawn,
+    /// The line's top in the FigCraft frame.
+    pub top: f32,
+}
+
+impl PanelItem {
+    /// Its words, broken into the lines they draw.
+    #[cfg(test)]
+    pub(super) fn words(&self) -> &str {
+        self.drawn.words()
+    }
+}
+
+/// A result list in D · Ruled headings: the heading's top, then the lines that draw the
+/// authority's items ([`pieces::drawn`]).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PanelList {
     pub kind: LineKind,
     pub top: f32,
-    pub items: Vec<PanelLine>,
-    /// Each item as the authority words it, before it is broken into lines.
-    pub said: Vec<String>,
-    /// The factions each item's column mentioned before it, in its lists' order, so
-    /// that a faction's first mention keeps its name and later ones are emblems (#60).
-    pub before: Vec<[bool; 4]>,
+    /// The lines drawn: all of them, or those of the page shown.
+    pub items: Vec<PanelItem>,
+    /// The authority's items in its order, on whichever page they stand.
+    pub results: Vec<ResultItem>,
     /// For an ON COMMIT list, the id of the offered commit whose list it is.
     pub commit: Option<String>,
+    /// The page shown, where the list has more than one.
+    pub page: Option<ShownPage>,
 }
 
+/// The page of a DONE list that the panel shows (#822).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ShownPage {
+    /// Its lines, and how many the list has.
+    lines: Range<usize>,
+    total: usize,
+    /// How many rows the longest page takes. The page line stands below them on every page, so
+    /// that turning one moves nothing beneath the list.
+    rows: usize,
+    /// How many lines the page before it and the one after it have.
+    neighbours: [Option<usize>; 2],
+    /// Its place, counted back from the newest page.
+    back: usize,
+}
+
+/// The seat names of DONE's page controls.
+const PREVIOUS: &str = "done:previous";
+const NEXT: &str = "done:next";
+
 impl PanelList {
-    /// The top of the first item and the bottom of the last.
+    /// Each item as the authority words it, in its order.
+    pub(super) fn said(&self) -> Vec<String> {
+        said(&self.results)
+    }
+
+    /// The part name, kind and authority's words of each item shown, in the authority's order.
+    #[cfg(test)]
+    pub(super) fn said_items(&self) -> Vec<(String, LineKind, String)> {
+        let items = self.items.iter().filter(|line| line.drawn.nth == 0);
+        let mut items: Vec<_> = items.map(|line| (line.drawn.item, &line.name)).collect();
+        items.sort();
+        let said = |n: usize| self.results[n].text.clone();
+        let items = items.into_iter();
+        items
+            .map(|(n, name)| (name.clone(), self.kind, said(n)))
+            .collect()
+    }
+
+    /// The top of the first line shown and the bottom of the last.
     fn items_span(&self) -> (f32, f32) {
         let first = self.top + fig::LIST_ITEMS;
-        let lines: usize = self.items.iter().map(|i| i.words.lines().count()).sum();
-        (first, first + fig::ASSAULT_RECORD[1] * lines as f32)
+        let rows: usize = self.items.iter().map(|item| item.drawn.rows()).sum();
+        (first, first + fig::ASSAULT_RECORD[1] * rows as f32)
+    }
+
+    /// The top of its page line, where it turns pages.
+    fn page_line(&self) -> Option<f32> {
+        let rows = self.page.as_ref()?.rows;
+        Some(self.items_span().0 + fig::ASSAULT_RECORD[1] * rows as f32)
+    }
+
+    /// The bottom of the list, with its page line.
+    fn bottom(&self) -> f32 {
+        let page_line = self.page_line();
+        page_line.map_or(self.items_span().1, |top| top + fig::ASSAULT_RECORD[1])
+    }
+
+    /// Its page controls: the older page's, then the newer one's.
+    fn turns(&self) -> Vec<Turn> {
+        let Some(page) = &self.page else {
+            return vec![];
+        };
+        let [older, newer] = page.neighbours;
+        let older = older.map(|n| pages::previous(PREVIOUS, n, Page::Done(page.back + 1)));
+        let newer = newer.map(|n| pages::next(NEXT, n, Page::Done(page.back - 1)));
+        older.into_iter().chain(newer).collect()
+    }
+
+    /// The list with only its page `back` from the newest, each page holding at most `room` rows.
+    fn page(mut self, room: usize, back: usize) -> Self {
+        let rows: Vec<usize> = self.items.iter().map(|item| item.drawn.rows()).collect();
+        let pages = pages::from_newest(&rows, room);
+        let back = back.min(pages.len() - 1);
+        let lines = pages[back].clone();
+        let older = pages.get(back + 1).map(Range::len);
+        let newer = back.checked_sub(1).map(|newer| pages[newer].len());
+        let total = self.items.len();
+        self.items = self.items.drain(lines.clone()).collect();
+        let mut top = self.items_span().0;
+        for item in &mut self.items {
+            item.top = top;
+            top += fig::ASSAULT_RECORD[1] * item.drawn.rows() as f32;
+        }
+        let taken = pages.iter().map(|page| rows[page.clone()].iter().sum());
+        self.page = Some(ShownPage {
+            lines,
+            total,
+            rows: taken.max().expect("a list has a page"),
+            neighbours: [older, newer],
+            back,
+        });
+        self
+    }
+
+    /// Its heading, with how many lines it has where it turns pages.
+    fn heading(&self) -> Option<String> {
+        let heading = self.kind.heading()?;
+        Some(match &self.page {
+            Some(page) => format!("{heading} · {}", page.total),
+            None => heading.to_owned(),
+        })
     }
 }
 
@@ -1053,6 +1431,9 @@ pub(super) struct PanelText {
     /// Set for a column of D's lists: the bottom of its last line or list, which the
     /// rows follow after [`fig::ROWS_GAP`]. A record column leaves it unset.
     pub bottom: Option<f32>,
+    /// The factions that its lists' words mention, so that a faction's first mention keeps its
+    /// name and later ones are emblems (#60).
+    pub seen: [bool; 4],
 }
 
 impl From<Vec<PanelLine>> for PanelText {
@@ -1078,8 +1459,8 @@ impl PanelText {
                 words,
                 top,
             }],
-            lists: vec![],
             bottom: Some(bottom),
+            ..Self::default()
         }
     }
 
@@ -1133,14 +1514,14 @@ impl PanelText {
 
     /// Adds a DONE list under the column, of the authority's `items` each with its
     /// part name. An empty list draws nothing.
-    pub(super) fn done(&mut self, items: impl IntoIterator<Item = (String, String)>) {
+    pub(super) fn done(&mut self, items: impl IntoIterator<Item = (String, ResultItem)>) {
         self.list(LineKind::DoneResult, None, items);
     }
 
     /// Adds an offered commit's ON COMMIT list under the column ([`OnCommit`]), its
     /// items named `<part>:1`, `<part>:2`, …. An empty list draws nothing.
     pub(super) fn on_commit(&mut self, part: &str, list: OnCommit) {
-        let lines: Vec<(LineKind, String)> = list.lines().collect();
+        let lines: Vec<(LineKind, ResultItem)> = list.lines().collect();
         let Some(&(kind, _)) = lines.first() else {
             return;
         };
@@ -1160,52 +1541,99 @@ impl PanelText {
         &mut self,
         kind: LineKind,
         commit: Option<String>,
-        items: impl IntoIterator<Item = (String, String)>,
+        items: impl IntoIterator<Item = (String, ResultItem)>,
     ) {
         let bottom = self
             .bottom
             .expect("Lists are drawn in a column of D's lists");
+        let (names, items): (Vec<String>, Vec<ResultItem>) = items.into_iter().unzip();
+        if items.is_empty() {
+            return;
+        }
         // The column's lists are read together: a faction named in an earlier item
         // is an emblem here (#60).
-        let mut seen = [false; 4];
-        for said in self.lists.iter().flat_map(|l| &l.said) {
-            emblems::segments_after(said, Naming::FirstMention, false, &mut seen);
-        }
+        let mut seen = self.seen;
         let mut list = PanelList {
             kind,
             top: bottom + fig::LIST_GAP,
             items: vec![],
-            said: vec![],
-            before: vec![],
+            results: items,
             commit,
+            page: None,
         };
         let (mut top, _) = list.items_span();
-        for (name, said) in items {
-            let words = list_item(kind).lines(&said, &seen).join("\n");
-            list.before.push(seen);
-            emblems::segments_after(&said, Naming::FirstMention, false, &mut seen);
-            list.said.push(said);
-            let lines = words.lines().count();
-            list.items.push(PanelLine {
-                name,
-                kind,
-                words,
+        for drawn in pieces::drawn(kind, &list.results, &list_setting(kind), None, &mut seen) {
+            let rows = drawn.rows();
+            list.items.push(PanelItem {
+                name: drawn.part(&names[drawn.item]),
+                drawn,
                 top,
             });
-            top += fig::ASSAULT_RECORD[1] * lines as f32;
+            top += fig::ASSAULT_RECORD[1] * rows as f32;
         }
-        if !list.items.is_empty() {
-            self.bottom = Some(list.items_span().1);
-            self.lists.push(list);
-        }
+        self.seen = seen;
+        self.bottom = Some(list.bottom());
+        self.lists.push(list);
     }
 
-    /// Every line, the lists' items included, in the order drawn.
+    /// The column with its DONE list on the page `back` from the newest, where the column would
+    /// reach below `lowest` with the whole list. A page has up to [`pages::MOST`] lines, and what
+    /// follows the list moves up.
+    pub(super) fn paged(mut self, lowest: f32, back: usize) -> Self {
+        let line = fig::ASSAULT_RECORD[1];
+        let done = |list: &PanelList| list.kind == LineKind::DoneResult;
+        let (Some(bottom), Some(at)) = (self.bottom, self.lists.iter().position(done)) else {
+            return self;
+        };
+        let list = &self.lists[at];
+        let rows: usize = list.items.iter().map(|item| item.drawn.rows()).sum();
+        // A hair of a line over, from the units' conversion, is no line over.
+        let over = ((bottom - lowest) / line - 0.01).ceil().max(0.) as usize;
+        if over == 0 {
+            return self;
+        }
+        // The page line takes the place of one line.
+        let room = rows.saturating_sub(over + 1).clamp(1, pages::MOST);
+        let whole = list.bottom();
+        let list = list.clone().page(room, back);
+        let up = whole - list.bottom();
+        self.lists[at] = list;
+        for below in &mut self.lists[at + 1..] {
+            below.top -= up;
+            for item in &mut below.items {
+                item.top -= up;
+            }
+        }
+        for note in self.lines.iter_mut().filter(|note| note.top > whole - 1.) {
+            note.top -= up;
+        }
+        self.bottom = Some(bottom - up);
+        self
+    }
+
+    /// The page controls of its lists.
+    pub(super) fn turns(&self) -> Vec<Turn> {
+        self.lists.iter().flat_map(PanelList::turns).collect()
+    }
+
+    /// Those controls as stops for Tab.
+    pub(super) fn focusable(&self) -> Vec<(String, Action)> {
+        let turns = self.turns().into_iter();
+        turns
+            .map(|(name, _, page)| (name.to_owned(), Action::Page(page)))
+            .collect()
+    }
+
+    /// The name, kind and words of each line and of each list's items, from the column's top. A
+    /// list's items keep the authority's order and words.
     #[cfg(test)]
-    fn all_lines(&self) -> impl Iterator<Item = &PanelLine> {
-        self.lines
-            .iter()
-            .chain(self.lists.iter().flat_map(|l| &l.items))
+    fn all_lines(&self) -> Vec<(String, LineKind, String)> {
+        let words = |line: &PanelLine| vec![(line.name.clone(), line.kind, line.words.clone())];
+        let lines = self.lines.iter().map(|line| (line.top, words(line)));
+        let lists = self.lists.iter().map(|list| (list.top, list.said_items()));
+        let mut blocks: Vec<_> = lines.chain(lists).collect();
+        blocks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        blocks.into_iter().flat_map(|(_, lines)| lines).collect()
     }
 }
 
@@ -1272,11 +1700,7 @@ fn assault_lines(view: &Observation) -> PanelText {
         "assault-map-line",
         also_special_activities(view, super::execution::MAP_LINE.into()),
     );
-    text.done(
-        assault_done_items(view)
-            .into_iter()
-            .chain(special_activity_done_item(view)),
-    );
+    text.done(with_activity(view, assault_done_items(view)));
     text
 }
 
@@ -1476,11 +1900,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("garrison-map-line", instructions);
-        text.done(
-            garrison_done_items(view, garrison)
-                .into_iter()
-                .chain(special_activity_done_item(view)),
-        );
+        text.done(with_activity(view, garrison_done_items(view, garrison)));
         return text;
     }
     if let Some(sweep) = &view.sweep
@@ -1582,11 +2002,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("sweep-map-line", instructions);
-        text.done(
-            sweep_done_items(view, sweep)
-                .into_iter()
-                .chain(special_activity_done_item(view)),
-        );
+        text.done(with_activity(view, sweep_done_items(view, sweep)));
         return text;
     }
     if let Some(train) = &view.train
@@ -1693,11 +2109,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("train-map-line", instructions);
-        text.done(
-            train_done_items(view, train)
-                .into_iter()
-                .chain(special_activity_done_item(view)),
-        );
+        text.done(with_activity(view, train_done_items(view, train)));
         return text;
     }
     if view.directorio_terror.is_some() && view.removal.is_none() && view.transfer.is_none() {
@@ -2014,7 +2426,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             let space = view.spaces.iter().find(|s| s.id == step.space)?;
             Some((
                 format!("free-rally-record:{}", step.space),
-                step.free_done(&space.name, rally.beneficiary)?.text,
+                step.free_done(&space.name, rally.beneficiary)?,
             ))
         }));
         text.notes(rally.resolutions.iter().filter_map(|step| {
@@ -2089,7 +2501,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
 
 /// Each space Construct paid for, in the order paid, with its part name: its DONE items
 /// in the authority's words.
-fn construct_paid(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+fn construct_paid(view: &Observation) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     view.construct_paid.iter().map(|paid| {
         let space = view
             .spaces
@@ -2098,14 +2510,16 @@ fn construct_paid(view: &Observation) -> impl Iterator<Item = (String, String)> 
             .expect("A paid Construct space is on the map");
         (
             format!("construct-record:{}", paid.space),
-            paid.done(&space.name).text,
+            paid.done(&space.name),
         )
     })
 }
 
 /// What Construct has done, under DONE: each paid space, then what its committed Special
 /// Activity did. Its Finish briefing repeats them.
-pub(super) fn construct_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+pub(super) fn construct_done(
+    view: &Observation,
+) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     construct_paid(view).chain(syndicate_activity_done(view))
 }
 
@@ -2114,17 +2528,17 @@ pub(super) fn construct_done(view: &Observation) -> impl Iterator<Item = (String
 /// closed and Cash removed (R 4.5.1–4.5.2), Muscle's cubes moved (R 4.5.3), or Bribe's
 /// payment and pieces (R 4.5.4). An Operation takes one (R 4.1). The first is
 /// `profit-record`, `muscle-record` or `bribe-record`, the rest `<part>-record:<n>`.
-fn syndicate_activity_done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+fn syndicate_activity_done(view: &Observation) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     let profit = view.profit.iter().filter(|profit| profit.committed);
     let muscle = view.muscle.iter().filter(|muscle| muscle.committed);
     let bribe = view.bribe.iter().filter(|bribe| bribe.committed);
     let named = |part, done| {
-        std::iter::zip(1.., done).map(move |(n, item): (usize, &crate::ResultItem)| {
+        std::iter::zip(1.., done).map(move |(n, item): (usize, &ResultItem)| {
             let name = match n {
                 1 => format!("{part}-record"),
                 n => format!("{part}-record:{n}"),
             };
-            (name, item.text.clone())
+            (name, item.clone())
         })
     };
     profit
@@ -2231,10 +2645,7 @@ fn profit_sides(view: &Observation) -> String {
 /// then its Cash moves, with 26July's Infiltrate or Directorio's Subvert where it came. In
 /// Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
 /// Construct lists it.
-pub(super) fn rally_done(
-    view: &Observation,
-    rally: &crate::PaidRallyView,
-) -> Vec<(String, String)> {
+pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRallyView) -> Results {
     let mut items = committed_done(view);
     if rally.faction == Faction::Syndicate {
         items.extend(syndicate_activity_done(view));
@@ -2244,8 +2655,8 @@ pub(super) fn rally_done(
 
 /// The rows follow the column of D's lists after [`fig::ROWS_GAP`] (16 reference px,
 /// spec #353), or start in its place when the panel draws no column.
-fn record_rows_top(view: &Observation) -> Option<f32> {
-    let text = panel_lines(view);
+fn record_rows_top(view: &Observation, ui: &Interface) -> Option<f32> {
+    let text = column(view, ui);
     if text.is_empty() {
         return None;
     }
@@ -2266,7 +2677,7 @@ pub(super) fn draw_list(
     s: f32,
     o: Vec2,
 ) -> Vec<Entity> {
-    let (Some(heading), Some(slug)) = (list.kind.heading(), list.kind.slug()) else {
+    let (Some(heading), Some(slug)) = (list.heading(), list.kind.slug()) else {
         return vec![];
     };
     let name = format!("results-label:{slug}");
@@ -2288,7 +2699,7 @@ pub(super) fn draw_list(
         results::Listed {
             part: name,
             kind: list.kind,
-            items: list.said.clone(),
+            items: list.said(),
         },
     ));
     style(
@@ -2316,7 +2727,7 @@ pub(super) fn draw_list(
     let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
-    for (item, before) in list.items.iter().zip(&list.before) {
+    for item in &list.items {
         if let Some(mark) = list.kind.mark() {
             let at = rect(fig::ROW_X + mx, item.top + my, mw, mh);
             let mark = picture(commands, art, mark, at, s, o, 5);
@@ -2325,10 +2736,19 @@ pub(super) fn draw_list(
                 .insert(Part(format!("results-mark:{}", item.name)));
             drawn.push(mark);
         }
+        let words = match &item.drawn.body {
+            Body::Pieces(laid) => {
+                let at = [fig::ROW_X + tx, item.top];
+                let named = (&*item.name, list.kind);
+                drawn.extend(laid.draw(commands, art, at, size, named, s, o));
+                continue;
+            }
+            Body::Words(words) => words.clone(),
+        };
         let words = text(
             commands,
             art,
-            Prose::first_mention(item.words.clone(), *before),
+            Prose::first_mention(words, item.drawn.before),
             rx(fig::ROW_X + tx),
             ry(item.top),
             rs(tw),
@@ -2340,12 +2760,32 @@ pub(super) fn draw_list(
         // Drawn as `list_item` broke it (`lettering`).
         commands.entity(words).insert((
             TextColor(INK),
-            item.kind,
+            list.kind,
             Part(item.name.clone()),
             TextLayout::no_wrap(),
         ));
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
         drawn.push(words);
+    }
+    if let (Some(page), Some(line)) = (&list.page, list.page_line()) {
+        // The lines and their page line turn the page under the wheel ([`pages::wheel`]).
+        let [x, y, w, h] = rect(fig::ROW_X, top, fig::ROW_W, line + height - top);
+        commands.spawn((
+            UiRoot,
+            pages::DoneLines,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(o.x + x * s),
+                top: px(o.y + y * s),
+                width: px(w * s),
+                height: px(h * s),
+                ..default()
+            },
+            GlobalZIndex(2),
+            Pickable::default(),
+        ));
+        let shown = (page.lines.clone(), page.total);
+        pages::draw(commands, art, shown, list.turns(), [tx, line], slug, s, o);
     }
     drawn
 }
@@ -2640,15 +3080,18 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
     format!("{position}\n{instruction}")
 }
 
-/// The committed Transport (#553), Air Strike (#554) or Reprisal (#555) `DONE` entry
-/// shared by Government's open Operation panels and Finish briefings.
-pub(super) fn special_activity_done_item(view: &Observation) -> Option<(String, String)> {
-    activity_item(
+/// The `DONE` entries of Government's open Operation, `steps`, with its committed Transport, Air
+/// Strike or Reprisal among them where it came, as [`finished_operation_done`] lists them. Its
+/// panel and its Finish briefing share them.
+pub(super) fn with_activity(view: &Observation, mut steps: Results) -> Results {
+    let activity = activity_item(
         view,
         view.transport.as_ref().and_then(|t| t.outcome.as_ref()),
         view.air_strike.as_ref().and_then(|a| a.outcome.as_ref()),
         view.reprisal.as_ref().and_then(|r| r.outcome.as_ref()),
-    )
+    );
+    placed(&mut steps, activity, view.activity_after);
+    steps
 }
 
 /// The `DONE` entry of a committed Transport, Air Strike or Reprisal.
@@ -2657,7 +3100,7 @@ fn activity_item(
     transport: Option<&crate::TransportOutcome>,
     air_strike: Option<&crate::AirStrikeOutcome>,
     reprisal: Option<&crate::ReprisalOutcome>,
-) -> Option<(String, String)> {
+) -> Option<(String, ResultItem)> {
     let name = |id: &str| {
         view.spaces
             .iter()
@@ -2671,97 +3114,88 @@ fn activity_item(
         };
         return Some((
             "reprisal-done".into(),
-            outcome.summary(name(&outcome.space)?, destination),
+            outcome.done(name(&outcome.space)?, destination),
         ));
     }
     if let Some(strike) = air_strike {
         let space = view.spaces.iter().find(|s| s.id == strike.space)?;
-        return Some(("air-strike-done".into(), strike.summary(&space.name)));
+        return Some(("air-strike-done".into(), strike.done(&space.name)));
     }
     let outcome = transport?;
     let from = view.spaces.iter().find(|s| s.id == outcome.origin)?;
     let to = view.spaces.iter().find(|s| s.id == outcome.destination)?;
-    Some((
-        "transport-done".into(),
-        outcome.summary(&from.name, &to.name),
-    ))
+    Some(("transport-done".into(), outcome.done(&from.name, &to.name)))
 }
 
 /// The committed Train `DONE` entries shared by the decision panel, the Finish briefing
 /// and the ended panel: each paid space, then the Base or Civic Action, without its
 /// Special Activity.
-pub(super) fn train_done_items(
-    view: &Observation,
-    train: &crate::TrainView,
-) -> Vec<(String, String)> {
-    let mut done: Vec<(String, String)> = train
+pub(super) fn train_done_items(view: &Observation, train: &crate::TrainView) -> Results {
+    let mut done: Results = train
         .paid
         .iter()
         .filter_map(|step| {
             let space = view.spaces.iter().find(|space| space.id == step.space)?;
-            Some((
-                format!("train-done:{}", space.id),
-                step.summary(&space.name),
-            ))
+            Some((format!("train-done:{}", space.id), step.done(&space.name)))
         })
         .collect();
     if let Some(outcome) = &train.base_outcome
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
     {
-        done.push(("train-base-done".into(), outcome.summary(&space.name)));
+        done.push(("train-base-done".into(), outcome.done(&space.name)));
     }
     if let Some(outcome) = &train.civic_action
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
     {
-        done.push(("train-civic-done".into(), outcome.summary(&space.name)));
+        done.push(("train-civic-done".into(), outcome.done(&space.name)));
     }
     done
 }
 
 /// Each space Assault paid for, in the order paid, without its Special Activity.
-pub(super) fn assault_done_items(view: &Observation) -> Vec<(String, String)> {
+pub(super) fn assault_done_items(view: &Observation) -> Results {
     view.assault_paid
         .iter()
-        .map(|paid| (format!("assault-record:{}", paid.space), paid.summary()))
+        .map(|paid| (format!("assault-record:{}", paid.space), paid.done()))
         .collect()
 }
 
 /// What the card's newest Operation has done, as far as [`CommittedStep`] covers it, as DONE
 /// items in the order it happened: each step is an item, and Cash that moved with it follows as
 /// its own. The open panel and the ended one list the same items (#813).
-pub(super) fn committed_done(view: &Observation) -> Vec<(String, String)> {
+pub(super) fn committed_done(view: &Observation) -> Results {
     let mut items = vec![];
     let mut moves = 0;
     for step in &view.committed_steps {
         let (part, cash) = match step {
             CommittedStep::MarchPaid(_) => ("march-paid".to_owned(), vec![]),
-            CommittedStep::MarchMove(_) => {
+            CommittedStep::MarchMove(..) => {
                 moves += 1;
                 (format!("march-move:{}", moves - 1), vec![])
             }
             CommittedStep::Terror(terror) => {
                 (format!("directorio-terror-done:{}", terror.space), vec![])
             }
-            CommittedStep::Rally(paid) => {
+            CommittedStep::Rally(_, paid) => {
                 let moved = paid.paid_cash_done().into_iter().enumerate();
                 let part = |n| format!("rally-cash:{}:{}", paid.space, n + 1);
                 (
                     format!("rally-record:{}", paid.space),
-                    moved.map(|(n, item)| (part(n), item.text)).collect(),
+                    moved.map(|(n, item)| (part(n), item)).collect(),
                 )
             }
             CommittedStep::Infiltrate(_) => ("infiltrate-done".to_owned(), vec![]),
             CommittedStep::Subvert(_) => ("subvert-done".to_owned(), vec![]),
             CommittedStep::Assassinate(done) => {
-                let cash = done.cash_effect().into_iter();
+                let cash = done.cash_item().into_iter();
                 (
                     "assassinate-done".to_owned(),
-                    cash.map(|said| ("assassinate-cash-done".to_owned(), said))
+                    cash.map(|item| ("assassinate-cash-done".to_owned(), item))
                         .collect(),
                 )
             }
         };
-        items.push((part, step.done(&view.spaces).text));
+        items.push((part, step.done(&view.spaces)));
         items.extend(cash);
     }
     items
@@ -2770,7 +3204,7 @@ pub(super) fn committed_done(view: &Observation) -> Vec<(String, String)> {
 /// Government's finished Operation as its ended panel lists it (#656): the Operation's
 /// `DONE` entries, as its open panel listed them, with its Transport, Air Strike or Reprisal
 /// once, after the last entry that committed before it (R 4.1).
-pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String)> {
+pub(super) fn finished_operation_done(view: &Observation) -> Results {
     let Some(finished) = &view.finished_operation else {
         return vec![];
     };
@@ -2791,18 +3225,26 @@ pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String
         _ => None,
     }
     .unwrap_or_default();
-    if let Some(item) = activity_item(
+    let activity = activity_item(
         view,
         finished.transport.as_ref(),
         finished.air_strike.as_ref(),
         finished.reprisal.as_ref(),
-    ) {
-        let at = finished
-            .activity_after
-            .map_or(done.len(), |after| committed_before(&done, after));
-        done.insert(at, item);
-    }
+    );
+    placed(&mut done, activity, finished.activity_after);
     done
+}
+
+/// Puts a Special Activity's entry after the last of `done` that committed before it (R 4.1).
+fn placed(
+    done: &mut Results,
+    activity: Option<(String, ResultItem)>,
+    after: Option<crate::OperationProgress>,
+) {
+    if let Some(activity) = activity {
+        let at = after.map_or(done.len(), |after| committed_before(done, after));
+        done.insert(at, activity);
+    }
 }
 
 /// How many of an Operation's `DONE` entries, listed in the order they committed,
@@ -2810,7 +3252,7 @@ pub(super) fn finished_operation_done(view: &Observation) -> Vec<(String, String
 /// ([`crate::OperationProgress`]). A paid space counts against `paid`; Garrison's and
 /// Sweep's payment and its moves against one payment; an Activation against
 /// `activations`; and a Base, Civic Action or free Assault against `follow_up`.
-fn committed_before(done: &[(String, String)], after: crate::OperationProgress) -> usize {
+fn committed_before(done: &Results, after: crate::OperationProgress) -> usize {
     let (mut paid, mut activations) = (0, 0);
     done.iter()
         .take_while(|(part, _)| {
@@ -2839,21 +3281,18 @@ fn committed_before(done: &[(String, String)], after: crate::OperationProgress) 
 /// The committed Garrison `DONE` entries shared by the decision panel, the Finish
 /// briefing and the ended panel, in the order they committed, without its Special
 /// Activity.
-pub(super) fn garrison_done_items(
-    view: &Observation,
-    garrison: &crate::GarrisonView,
-) -> Vec<(String, String)> {
-    let mut done: Vec<(String, String)> = vec![];
+pub(super) fn garrison_done_items(view: &Observation, garrison: &crate::GarrisonView) -> Results {
+    let mut done: Results = vec![];
     if let Some(paid) = garrison.paid {
         if garrison.moves.is_empty() {
             done.push((
                 "garrison-paid".into(),
-                format!("Paid {} · moved 0 cubes", resources(paid)),
+                ResultItem::new(format!("Paid {} · moved 0 cubes", resources(paid))),
             ));
         } else {
             done.push((
                 "garrison-paid".into(),
-                format!("Paid {} total", resources(paid)),
+                ResultItem::new(format!("Paid {} total", resources(paid))),
             ));
             for (index, group) in garrison.moves.iter().enumerate() {
                 if let (Some(from), Some(to)) = (
@@ -2862,7 +3301,7 @@ pub(super) fn garrison_done_items(
                 ) {
                     done.push((
                         format!("garrison-move:{index}"),
-                        group.summary(&from.name, &to.name),
+                        group.done(&from.name, &to.name),
                     ));
                 }
             }
@@ -2872,25 +3311,22 @@ pub(super) fn garrison_done_items(
         if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
             done.push((
                 format!("garrison-activate:{}", space.id),
-                act.summary(&space.name),
+                act.done(&space.name),
             ));
         }
     }
     if let Some(outcome) = &garrison.assault_outcome
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
     {
-        done.push(("garrison-assault-done".into(), outcome.summary(&space.name)));
+        done.push(("garrison-assault-done".into(), outcome.done(&space.name)));
     }
     done
 }
 
 /// The committed Sweep `DONE` entries shared by the decision panel, the Finish briefing
 /// and the ended panel, in the order they committed, without its Special Activity.
-pub(super) fn sweep_done_items(
-    view: &Observation,
-    sweep: &crate::SweepView,
-) -> Vec<(String, String)> {
-    let mut done: Vec<(String, String)> = vec![];
+pub(super) fn sweep_done_items(view: &Observation, sweep: &crate::SweepView) -> Results {
+    let mut done: Results = vec![];
     if let Some(paid) = sweep.paid {
         let dest_names: Vec<&str> = sweep
             .destinations
@@ -2905,16 +3341,20 @@ pub(super) fn sweep_done_items(
         if sweep.moves.is_empty() {
             done.push((
                 "sweep-paid".into(),
-                format!(
+                ResultItem::new(format!(
                     "Paid {} ({}) · moved 0 Troops",
                     resources(paid),
                     dest_names.join(", ")
-                ),
+                )),
             ));
         } else {
             done.push((
                 "sweep-paid".into(),
-                format!("Paid {} ({})", resources(paid), dest_names.join(", ")),
+                ResultItem::new(format!(
+                    "Paid {} ({})",
+                    resources(paid),
+                    dest_names.join(", ")
+                )),
             ));
             for (index, group) in sweep.moves.iter().enumerate() {
                 if let (Some(from), Some(to)) = (
@@ -2923,7 +3363,7 @@ pub(super) fn sweep_done_items(
                 ) {
                     done.push((
                         format!("sweep-move:{index}"),
-                        group.summary(&from.name, &to.name),
+                        group.done(&from.name, &to.name),
                     ));
                 }
             }
@@ -2933,7 +3373,7 @@ pub(super) fn sweep_done_items(
         if let Some(space) = view.spaces.iter().find(|s| s.id == act.space) {
             done.push((
                 format!("sweep-activate:{}", space.id),
-                act.summary(&space.name),
+                act.done(&space.name),
             ));
         }
     }
@@ -3574,7 +4014,7 @@ pub(super) fn panel(
         );
         part(commands, label, name);
     }
-    let column = panel_lines(view);
+    let column = column(view, ui);
     for line in column.lines {
         // An instruction is in the subtitle's quiet type, a rule note in grey italic;
         // the results are the lists'. Each was broken where its drawn line is full
@@ -3973,7 +4413,7 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
         }
         Action::Ribbon => ui.choice.ribbon = !ui.choice.ribbon,
         Action::Tab(option) => ui.choice.tab = Some(option.clone()),
-        Action::Page(line) => planned::turn(ui, *line),
+        Action::Page(page) => pages::turn(ui, *page),
         _ => {}
     }
     ui.dirty = true;
@@ -4051,17 +4491,26 @@ fn map_focusable(
 
 /// The panel's controls Tab moves through.
 pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> {
+    let ended = || {
+        let ended = super::execution::ended_shown(view, ui);
+        ended.map_or_else(Vec::new, |ended| ended.column.focusable())
+    };
     if let Some(advance) = view.choices.iter().find(|c| c.action() == "advance-card") {
-        return vec![(
-            advance.id.clone(),
-            Action::Decision(advance.owner, view.revision),
-        )];
+        let mut stops = ended();
+        let decision = Action::Decision(advance.owner, view.revision);
+        stops.push((advance.id.clone(), decision));
+        return stops;
+    }
+    if view.card_complete() {
+        let strip = super::seat_cards::strip_focusable(view, ui);
+        return ended().into_iter().chain(strip).collect();
     }
     match view.action {
         _ if uses_briefing_tag(view) => {
             let withdrawal = pending_withdrawal(view, ui)
                 .map(|c| (c.id.clone(), Action::Decision(c.owner, view.revision)));
             let options = || {
+                let done = column(view, ui).focusable();
                 let plan = planned::list(view, ui).map_or_else(Vec::new, |list| list.focusable());
                 let rows = panel_rows(view, ui).map(|(c, _)| {
                     (
@@ -4071,7 +4520,7 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
                 });
                 let block = transfers(view, ui);
                 let lines = block.map_or_else(Vec::new, |block| block.focusable());
-                plan.into_iter().chain(rows).chain(lines)
+                done.into_iter().chain(plan).chain(rows).chain(lines)
             };
             let commit = commit(view, ui);
             let pinned_commit = commit
@@ -4264,9 +4713,9 @@ pub(super) fn keys(
                 popover.close_all();
             }
         }
-        Action::Page(_) => {
+        Action::Page(page) => {
             activate(&mut ui, &action);
-            planned::refocus(&view, &mut ui);
+            pages::refocus(&view, &mut ui, page);
         }
         Action::Commit(owner, revision) | Action::Decision(owner, revision) => {
             decide(&mut play, &mut ui, owner, revision, &focused);
@@ -4660,7 +5109,8 @@ pub(super) fn draw(
     let tag_x = fig::PANEL[0] - fig::TAG_GAP - fig::TAG_W;
     let left_x = tag_x + fig::PAD[3];
     let width = fig::TAG_W - fig::PAD[1] - fig::PAD[3];
-    let mut y = fig::PANEL[1] + fig::PAD[0];
+    let layout = TagLayout::new(&briefing, tabs);
+    let below = |y: f32| fig::PANEL[1] + y;
     let mut spawned: Vec<(Entity, String)> = vec![];
     let words = |commands: &mut Commands,
                  content: &str,
@@ -4698,6 +5148,7 @@ pub(super) fn draw(
         entity
     };
     if tabs {
+        let y = below(fig::PAD[0]);
         let mut x = left_x;
         for (tab, label, w) in fig::TABS {
             let active = tab == option;
@@ -4744,17 +5195,15 @@ pub(super) fn draw(
             commands.entity(label).insert(ZIndex(7));
             x += w + fig::TAB_GAP;
         }
-        y += fig::TAB_H + fig::GAP;
     }
-    // The title ends a gap before the reference and wraps below it (#355).
-    let column = title_column(briefing.rule);
-    let lines = column.lines(&briefing.title, &[false; 4]);
+    let (y, lines) = &layout.title;
+    let y = below(*y);
     let title = words(
         &mut commands,
         &lines.join("\n"),
         left_x,
         y,
-        column.width,
+        title_column(briefing.rule).width,
         fig::TITLE_SIZE,
         INK,
         false,
@@ -4782,51 +5231,75 @@ pub(super) fn draw(
             .insert(TextLayout::justify(Justify::Right));
         spawned.push((rule, "briefing-rule-ref".into()));
     }
-    y += fig::TITLE_LINE * lines.len() as f32 + fig::GAP;
     let separator = picture(
         &mut commands,
         &art,
         "atlas-briefing-rule.png",
-        rect(left_x, y, width, fig::SEPARATOR),
+        rect(left_x, below(layout.separator), width, fig::SEPARATOR),
         s,
         o,
         6,
     );
     layers::onto(&mut commands, layer, separator, 6);
     spawned.push((separator, "briefing-separator".into()));
-    y += fig::SEPARATOR + fig::GAP;
-    let mut seen = [false; 4];
     let faction = if choosing { view.owner } else { Faction::M26 };
     // Items are numbered across the tag's lists: DONE's, then ON COMMIT's.
-    let mut n = 0;
-    for entry in &briefing.entries {
+    let mut listed = 0;
+    for (entry, laid) in briefing.entries.iter().zip(&layout.entries) {
+        let top = below(laid.top);
+        let label = match &laid.body {
+            TagBody::List(TagList { total: Some(n), .. }) => format!("{} · {n}", entry.label),
+            _ => entry.label.clone(),
+        };
         let label = words(
             &mut commands,
-            &entry.label,
+            &label,
             left_x,
-            y,
+            top,
             width,
             fig::CAPS_SIZE,
             QUIET,
             true,
             fig::CAPS_SPACING,
         );
-        y += fig::ENTRY_VALUE_TOP;
-        if let (kind, Some(slug)) = (entry.kind, entry.kind.slug()) {
+        let mut y = top + fig::ENTRY_VALUE_TOP;
+        if let (kind, Some(slug), TagBody::List(list)) = (entry.kind, entry.kind.slug(), &laid.body)
+        {
             // A result list (spec #353): its rule at the column's left, beside the
             // plate's faction bar, and each item after its mark.
             let name = format!("briefing-results-label:{slug}");
             commands.entity(label).insert(results::Listed {
                 part: name.clone(),
                 kind,
-                items: entry.items.clone(),
+                items: results::said(&entry.items),
             });
             spawned.push((label, name));
+            if let Some(note) = &list.note {
+                let [below, size] = fig::TAG_LIST_NOTE;
+                let p = at(left_x, top + below);
+                let note = styled(
+                    &mut commands,
+                    &art,
+                    Prose::named(note.clone()),
+                    &art.italic,
+                    QUIET,
+                    [p.x, p.y, rs(width) * s, rs(size) * s],
+                    1.,
+                    Vec2::ZERO,
+                    6,
+                );
+                commands
+                    .entity(note)
+                    .insert((Tag, TextLayout::justify(Justify::Right)));
+                layers::onto(&mut commands, layer, note, 6);
+                spawned.push((note, format!("briefing-results-note:{slug}")));
+            }
             let top = y;
             let [mx, my, mw, mh] = fig::TAG_COMMIT_MARK;
             let [tx, tw] = fig::TAG_COMMIT_TEXT;
-            for item in &entry.items {
-                n += 1;
+            for line in &list.lines {
+                let n = listed + line.item + 1;
+                let part = line.part(&format!("briefing-result:{n}"));
                 if let Some(mark) = kind.mark() {
                     let mark = picture(
                         &mut commands,
@@ -4838,15 +5311,30 @@ pub(super) fn draw(
                         6,
                     );
                     layers::onto(&mut commands, layer, mark, 6);
-                    spawned.push((mark, format!("briefing-results-mark:{n}")));
+                    let part = line.part(&format!("briefing-results-mark:{n}"));
+                    spawned.push((mark, part));
                 }
-                let lines = TAG_ITEM.lines(item, &seen);
+                let height = fig::VALUE_LINE * line.rows() as f32;
+                let words = match &line.body {
+                    Body::Words(words) => words,
+                    Body::Pieces(laid) => {
+                        let place = [left_x + tx, y];
+                        let size = fig::VALUE_TEXT_SIZE;
+                        let named = (&*part, kind);
+                        for drawn in laid.draw(&mut commands, &art, place, size, named, s, o) {
+                            layers::onto(&mut commands, layer, drawn, 6);
+                            commands.entity(drawn).remove::<UiRoot>().insert(Tag);
+                        }
+                        y += height;
+                        continue;
+                    }
+                };
                 let p = at(left_x + tx, y);
                 let value = run(
                     &mut commands,
                     &art,
-                    &lines.join("\n"),
-                    &mut seen,
+                    words,
+                    &mut line.before.clone(),
                     [p.x, p.y, rs(tw) * s],
                     rs(fig::VALUE_TEXT_SIZE) * s,
                     rs(fig::VALUE_LINE) * s,
@@ -4854,9 +5342,10 @@ pub(super) fn draw(
                 );
                 commands.entity(value).insert(kind);
                 layers::onto(&mut commands, layer, value, 6);
-                spawned.push((value, format!("briefing-result:{n}")));
-                y += fig::VALUE_LINE * lines.len() as f32;
+                spawned.push((value, part));
+                y += height;
             }
+            listed += entry.items.len();
             let rule = list_rule(
                 &mut commands,
                 &art,
@@ -4868,57 +5357,38 @@ pub(super) fn draw(
             );
             layers::onto(&mut commands, layer, rule, 6);
             spawned.push((rule, format!("briefing-results-rule:{slug}")));
-            y += fig::GAP;
             continue;
         }
         spawned.push((label, format!("briefing-label:{}", entry.label)));
-        if !entry.text.is_empty() {
-            // A labelled rule note follows the lists in grey italic; an instruction
-            // stays in ink (spec #353).
-            let note = entry.kind == results::LineKind::RuleNote;
-            let lines = if note {
-                VALUE_NOTES.lines(&entry.text, &seen)
-            } else {
-                VALUES.lines(&entry.text, &seen)
-            };
+        if let TagBody::Words(words, before) = &laid.body
+            && !words.is_empty()
+        {
             let p = at(left_x, y);
             let value = run_in(
                 &mut commands,
                 &art,
-                &lines.join("\n"),
-                &mut seen,
+                words,
+                &mut before.clone(),
                 [p.x, p.y, rs(width) * s],
                 [rs(fig::VALUE_TEXT_SIZE) * s, rs(fig::VALUE_LINE) * s],
                 6,
-                note,
+                entry.kind == LineKind::RuleNote,
             );
             layers::onto(&mut commands, layer, value, 6);
             commands.entity(value).insert(entry.kind);
             spawned.push((value, format!("briefing-value:{}", entry.label)));
-            y += fig::VALUE_LINE * lines.len() as f32;
         }
         if !entry.chips.is_empty() {
-            let row = chips(&mut commands, &art, &entry.chips, at(left_x, y), s);
+            let place = at(left_x, below(laid.chips));
+            let row = chips(&mut commands, &art, &entry.chips, place, s);
             layers::onto(&mut commands, layer, row, 6);
             spawned.push((row, format!("briefing-chips:{}", entry.label)));
-            y += super::execution::fig::CHIP_H;
         }
-        y += fig::GAP;
     }
-    let list_last = briefing
-        .entries
-        .last()
-        .is_some_and(|entry| entry.kind.heading().is_some());
-    if briefing.rules.is_empty() && list_last {
-        // A result list keeps the gap below it, as the frame "Briefing · Profit Close,
-        // ON COMMIT (#358)" draws the plate 75.6 units below its last item.
-        y += fig::PAD[2];
-    } else if briefing.rules.is_empty() {
-        y += fig::PAD[2] - fig::GAP;
-    } else {
+    let (y, lines) = &layout.rules;
+    if !lines.is_empty() {
         // The rules line is the tag's rule note, in grey Lato Italic (spec #353).
-        let lines = RULES.lines(&briefing.rules, &[false; 4]);
-        let p = at(left_x, y);
+        let p = at(left_x, below(*y));
         let rules = styled(
             &mut commands,
             &art,
@@ -4938,14 +5408,12 @@ pub(super) fn draw(
             TextLayout::no_wrap(),
         ));
         spawned.push((rules, "briefing-rules".into()));
-        y += fig::RULES_LINE * lines.len() as f32 + fig::PAD[2];
     }
-    let height = y - fig::PANEL[1];
     let plate = picture(
         &mut commands,
         &art,
         &format!("atlas-victory-tag-{}.png", faction.slug()),
-        rect(tag_x, fig::PANEL[1], fig::TAG_W, height),
+        rect(tag_x, fig::PANEL[1], fig::TAG_W, layout.height),
         s,
         o,
         5,
@@ -5008,10 +5476,10 @@ mod tests {
     #[test]
     fn a_special_activity_follows_the_entries_committed_before_it() {
         use crate::OperationProgress;
-        let entries = |parts: &[&str]| -> Vec<(String, String)> {
+        let entries = |parts: &[&str]| -> Results {
             parts
                 .iter()
-                .map(|part| ((*part).to_owned(), String::new()))
+                .map(|part| ((*part).to_owned(), ResultItem::new("")))
                 .collect()
         };
         let at = |parts: &[&str], paid, activations, follow_up| {
@@ -5699,26 +6167,26 @@ mod tests {
         assert_eq!(
             list.items
                 .iter()
-                .map(|l| (l.name.as_str(), l.kind, l.words.as_str(), l.top))
+                .map(|l| (l.name.as_str(), list.kind, l.words(), l.top))
                 .collect::<Vec<_>>(),
             [
                 (
                     "assault-record:santiago",
                     LineKind::DoneResult,
-                    "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas",
+                    "Santiago de Cuba · returned · paid 2",
                     first
                 ),
                 (
                     "assault-record:havana",
                     LineKind::DoneResult,
-                    "Havana · paid 2 Resources · closed 1 Casino",
+                    "Havana · closed · paid 2",
                     first + line
                 ),
             ]
         );
         // The items are the authority's summaries, one per paid space.
         assert_eq!(
-            list.said,
+            list.said(),
             view.assault_paid
                 .iter()
                 .map(|p| p.summary())
@@ -5860,11 +6328,7 @@ mod tests {
     /// #349's photographs; card 18 is Syndicate's Operation Only after Government's Pass.
     #[test]
     fn construct_lists_each_paid_space_under_done_above_the_rows() {
-        let lines = |text: &PanelText| -> Vec<(String, LineKind, String)> {
-            text.all_lines()
-                .map(|l| (l.name.clone(), l.kind, l.words.clone()))
-                .collect()
-        };
+        let lines = |text: &PanelText| -> Vec<(String, LineKind, String)> { text.all_lines() };
         let first_row =
             |view: &Observation| panel_rows(view, &Interface::default()).next().unwrap().1;
         let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
@@ -5968,9 +6432,9 @@ mod tests {
             // One paid space per item (corrections item 12), each drawn on one line
             // with no doubled punctuation.
             for item in &list.items {
-                assert!(!item.words.contains('\n') && !item.words.contains(".."));
+                assert!(!item.words().contains('\n') && !item.words().contains(".."));
             }
-            assert_eq!(list.said, [placed(paid[0].1), placed(paid[1].1)]);
+            assert_eq!(list.said(), [placed(paid[0].1), placed(paid[1].1)]);
         }
     }
 
@@ -6071,21 +6535,18 @@ mod tests {
         let [list] = text.lists.as_slice() else {
             panic!("one list: {:?}", text.lists)
         };
-        // Measured in the item column, the record fits on one line.
-        assert_eq!(list.items[1].words.lines().count(), 1);
+        // Beside its pieces, the record fits on one line.
+        assert_eq!(list.items[1].words(), "Havana · Profit");
         assert_eq!(
-            list.items
-                .iter()
-                .map(|i| (i.name.as_str(), i.kind, i.words.replace('\n', " ")))
-                .collect::<Vec<_>>(),
+            list.said_items(),
             [
                 (
-                    "construct-record:las-villas",
+                    "construct-record:las-villas".to_owned(),
                     LineKind::DoneResult,
                     "Las Villas · paid 5 Resources · placed 1 closed Casino".to_owned()
                 ),
                 (
-                    "profit-record",
+                    "profit-record".to_owned(),
                     LineKind::DoneResult,
                     "Profit · Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it"
                         .to_owned()
@@ -6109,7 +6570,7 @@ mod tests {
             list.items
                 .iter()
                 .map(|i| i.name.as_str())
-                .zip(&list.said)
+                .zip(&list.said())
                 .map(|(name, said)| (name, said.as_str()))
                 .collect::<Vec<_>>(),
             [
@@ -6133,15 +6594,7 @@ mod tests {
     /// on two 45-unit lines, the first row at 1528.4.
     #[test]
     fn profit_mode_lists_done_then_on_commit_then_the_rule_note() {
-        let lines = |text: &PanelText| -> Vec<(String, LineKind, String)> {
-            text.lines
-                .iter()
-                .take(1)
-                .chain(text.lists.iter().flat_map(|l| &l.items))
-                .chain(text.lines.iter().skip(1))
-                .map(|l| (l.name.clone(), l.kind, l.words.replace('\n', " ")))
-                .collect()
-        };
+        let lines = kinds;
         let near = |a: f32, b: f32| assert!((a - b).abs() < 0.05, "{a} is not {b}");
         let placed = |name: &str| format!("{name} · paid 5 Resources · placed 1 closed Casino");
         let mut game = card_20(&[
@@ -6233,7 +6686,7 @@ mod tests {
         near(first_row.1, 1577.4);
         // The seat's items are the authority's, whatever the drawn breaks.
         assert_eq!(
-            commit.said,
+            commit.said(),
             [
                 "Syndicate holds 1 Cash in Havana",
                 "Cash Available 4 → 3",
@@ -6343,7 +6796,7 @@ mod tests {
     #[test]
     fn thirteen_recorded_spaces_leave_the_rows_above_the_commit() {
         let mut text = PanelText::instructed("assault-map-line", "Choose.".into());
-        text.done((0..13).map(|i| (format!("assault-record:{i}"), "Havana".to_owned())));
+        text.done((0..13).map(|i| (format!("assault-record:{i}"), ResultItem::new("Havana"))));
         let lines = 13 + 5;
         let bottom = text.lists[0].top + fig::LIST_ITEMS + fig::ASSAULT_RECORD[1] * lines as f32;
         let pitch = fig::ROWS[2] - fig::ROWS[1];
@@ -6509,17 +6962,15 @@ mod tests {
             .unwrap_or_else(|| panic!("{option} has no briefing"))
             .entries
             .into_iter()
-            .map(|e| (e.label, e.kind, e.text, e.items))
+            .map(|e| (e.label, e.kind, e.text, said(&e.items)))
             .collect()
     }
 
-    /// Each kinded line of a column in the order drawn, lists' items included.
+    /// Each kinded line of a column from its top, with each list's items in the authority's order.
     fn kinds(text: &PanelText) -> Vec<(String, LineKind, String)> {
-        let mut lines: Vec<&PanelLine> = text.all_lines().collect();
-        lines.sort_by(|a, b| a.top.total_cmp(&b.top));
+        let lines = text.all_lines().into_iter();
         lines
-            .into_iter()
-            .map(|l| (l.name.clone(), l.kind, l.words.replace('\n', " ")))
+            .map(|(name, kind, words)| (name, kind, words.replace('\n', " ")))
             .collect()
     }
 
@@ -6643,7 +7094,7 @@ mod tests {
             panic!("one ON COMMIT list: {text:?}");
         };
         assert_eq!(list.kind, LineKind::ON_COMMIT);
-        assert_eq!(list.said, on_resolve);
+        assert_eq!(list.said(), on_resolve);
         assert_eq!(list.top, fig::ASSAULT_MAP_LINE[0]);
         assert!(text.lines.is_empty());
         let (_, bottom) = list.items_span();
@@ -6866,7 +7317,7 @@ mod tests {
         let list = &text.lists[0];
         assert_eq!(list.kind, LineKind::DoneResult);
         assert_eq!(
-            list.said,
+            list.said(),
             ["Camagüey Province · Directorio placed 1 Underground Guerrilla + 1 Base"]
         );
         let notes: Vec<(&str, &str)> = text
@@ -6898,7 +7349,7 @@ mod tests {
         let [list] = text.lists.as_slice() else {
             panic!("one DONE list: {text:?}");
         };
-        assert_eq!(list.said, ["Camagüey Province · paid 1 Resource"]);
+        assert_eq!(list.said(), ["Camagüey Province · paid 1 Resource"]);
         assert!(
             kinds(&text)
                 .iter()
@@ -7052,11 +7503,11 @@ mod tests {
         text.done([
             (
                 "a".to_owned(),
-                "Santiago de Cuba · returned 2 26July Guerrillas".to_owned(),
+                ResultItem::new("Santiago de Cuba · returned 2 26July Guerrillas"),
             ),
             (
                 "b".to_owned(),
-                "Oriente · returned 1 26July Guerrilla".to_owned(),
+                ResultItem::new("Oriente · returned 1 26July Guerrilla"),
             ),
         ]);
         text.list(
@@ -7064,19 +7515,22 @@ mod tests {
             None,
             [(
                 "c".to_owned(),
-                "Government becomes Ineligible for card 19".to_owned(),
+                ResultItem::new("Government becomes Ineligible for card 19"),
             )],
         );
         let m26 = Faction::M26.index();
         let government = Faction::Government.index();
-        let done = &text.lists[0].before;
+        let before = |list: &PanelList| -> Vec<[bool; 4]> {
+            list.items.iter().map(|item| item.drawn.before).collect()
+        };
+        let done = before(&text.lists[0]);
         assert!(!done[0][m26]);
         assert!(done[1][m26]);
-        let commit = &text.lists[1].before;
+        let commit = before(&text.lists[1]);
         assert!(commit[0][m26] && !commit[0][government]);
         // The second mention is an emblem, the first its name and emblem.
         let second = emblems::segments_after(
-            &text.lists[0].items[1].words,
+            text.lists[0].items[1].words(),
             Naming::FirstMention,
             false,
             &mut done[1].clone(),
@@ -7501,7 +7955,11 @@ mod tests {
             "Transfer 1 Cash in Havana from Government Police to Directorio Guerrilla · Underground"
         );
         assert_eq!(briefing.rule, "R 1.5.1, 4.5.2");
-        let said: Vec<&String> = briefing.entries.iter().flat_map(|e| &e.items).collect();
+        let said: Vec<String> = briefing
+            .entries
+            .iter()
+            .flat_map(|e| said(&e.items))
+            .collect();
         assert_eq!(
             said,
             [
@@ -7533,7 +7991,7 @@ mod tests {
         let ui = seated(&[Faction::Directorio]);
         assert_eq!(listed(&asked, &ui), all);
         let withdrawal = pending_withdrawal(&asked, &ui).expect("Syndicate may withdraw");
-        let first = record_rows_top(&asked).unwrap_or(fig::ROWS[0]);
+        let first = record_rows_top(&asked, &ui).unwrap_or(fig::ROWS[0]);
         assert!(transfers(&asked, &ui).unwrap().top() >= first + fig::ROW_H);
         let stops: Vec<String> = panel_focusable(&asked, &ui)
             .into_iter()
@@ -7657,7 +8115,11 @@ mod tests {
         ui.choice.pinned = Some("keep-cash".into());
         assert_eq!(commit(&view, &ui).label, "Keep the Cash");
         let briefing = super::super::briefing::content(&view, "keep-cash").unwrap();
-        let said: Vec<&String> = briefing.entries.iter().flat_map(|e| &e.items).collect();
+        let said: Vec<String> = briefing
+            .entries
+            .iter()
+            .flat_map(|e| said(&e.items))
+            .collect();
         assert_eq!(said[0], "Government keeps its Cash");
         assert_eq!(check_panel_row_and_commit_fit(&view), [""; 0]);
         // While an agent holds Government the human reads the question and confirms nothing.
@@ -8025,17 +8487,16 @@ mod tests {
                 .lists
                 .iter()
                 .filter(|l| l.kind == LineKind::DoneResult)
-                .flat_map(|l| &l.items)
-                .map(|l| (l.name.clone(), l.words.replace('\n', " ")))
+                .flat_map(PanelList::said_items)
+                .map(|(name, _, words)| (name, words))
                 .collect()
         };
         let silent_on_construct = |view: &Observation| {
             let text = panel_lines(view);
             let words = text
-                .lines
-                .iter()
-                .chain(text.lists.iter().flat_map(|l| &l.items))
-                .map(|l| l.words.clone())
+                .all_lines()
+                .into_iter()
+                .map(|(.., words)| words)
                 .chain([panel_subtitle(view, Faction::Syndicate, false)])
                 .collect::<Vec<_>>()
                 .join(" | ");
@@ -8126,9 +8587,9 @@ mod tests {
                 let list = |done: bool| -> Vec<(String, String)> {
                     text.lists
                         .iter()
-                        .flat_map(|l| &l.items)
                         .filter(|l| (l.kind == LineKind::DoneResult) == done)
-                        .map(flat)
+                        .flat_map(PanelList::said_items)
+                        .map(|(name, _, words)| (name, words))
                         .collect()
                 };
                 (
@@ -8277,9 +8738,9 @@ mod tests {
                 let list = |done: bool| -> Vec<(String, String)> {
                     text.lists
                         .iter()
-                        .flat_map(|l| &l.items)
                         .filter(|l| (l.kind == LineKind::DoneResult) == done)
-                        .map(flat)
+                        .flat_map(PanelList::said_items)
+                        .map(|(name, _, words)| (name, words))
                         .collect()
                 };
                 (
@@ -8420,7 +8881,7 @@ mod tests {
                 assert!(rendered.is_empty(), "{label} (agent={agent}): {rendered:?}");
             }
             assert_eq!(
-                record_rows_top(&view),
+                record_rows_top(&view, &Interface::default()),
                 None,
                 "{label}: beneficiary rows must not be shifted down by Construct text"
             );

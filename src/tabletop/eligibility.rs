@@ -518,12 +518,12 @@ pub(super) fn track(view: &Observation) -> Track {
 pub(super) fn done(
     card: Option<u8>,
     results: [CardEndEligibility; 4],
-) -> impl Iterator<Item = (String, String)> {
+) -> impl Iterator<Item = (String, crate::ResultItem)> {
     let items = move |card| {
         results.into_iter().map(move |r| {
             (
                 format!("eligibility-record:{}", r.faction.slug()),
-                r.item(card).text,
+                r.item(card),
             )
         })
     };
