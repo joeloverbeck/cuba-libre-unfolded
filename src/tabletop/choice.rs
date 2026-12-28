@@ -1705,11 +1705,7 @@ fn assault_lines(view: &Observation) -> PanelText {
         "assault-map-line",
         also_special_activities(view, super::execution::MAP_LINE.into()),
     );
-    text.done(
-        assault_done_items(view)
-            .into_iter()
-            .chain(special_activity_done_item(view)),
-    );
+    text.done(with_activity(view, assault_done_items(view)));
     text
 }
 
@@ -1909,11 +1905,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("garrison-map-line", instructions);
-        text.done(
-            garrison_done_items(view, garrison)
-                .into_iter()
-                .chain(special_activity_done_item(view)),
-        );
+        text.done(with_activity(view, garrison_done_items(view, garrison)));
         return text;
     }
     if let Some(sweep) = &view.sweep
@@ -2015,11 +2007,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("sweep-map-line", instructions);
-        text.done(
-            sweep_done_items(view, sweep)
-                .into_iter()
-                .chain(special_activity_done_item(view)),
-        );
+        text.done(with_activity(view, sweep_done_items(view, sweep)));
         return text;
     }
     if let Some(train) = &view.train
@@ -2126,11 +2114,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             also_special_activities(view, instructions)
         };
         let mut text = PanelText::instructed("train-map-line", instructions);
-        text.done(
-            train_done_items(view, train)
-                .into_iter()
-                .chain(special_activity_done_item(view)),
-        );
+        text.done(with_activity(view, train_done_items(view, train)));
         return text;
     }
     if view.directorio_terror.is_some() && view.removal.is_none() && view.transfer.is_none() {
@@ -2720,7 +2704,7 @@ pub(super) fn draw_list(
         results::Listed {
             part: name,
             kind: list.kind,
-            items: list.said().clone(),
+            items: list.said(),
         },
     ));
     style(
@@ -3101,15 +3085,18 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
     format!("{position}\n{instruction}")
 }
 
-/// The committed Transport (#553), Air Strike (#554) or Reprisal (#555) `DONE` entry
-/// shared by Government's open Operation panels and Finish briefings.
-pub(super) fn special_activity_done_item(view: &Observation) -> Option<(String, ResultItem)> {
-    activity_item(
+/// The `DONE` entries of Government's open Operation, `steps`, with its committed Transport, Air
+/// Strike or Reprisal among them where it came, as [`finished_operation_done`] lists them. Its
+/// panel and its Finish briefing share them.
+pub(super) fn with_activity(view: &Observation, mut steps: Results) -> Results {
+    let activity = activity_item(
         view,
         view.transport.as_ref().and_then(|t| t.outcome.as_ref()),
         view.air_strike.as_ref().and_then(|a| a.outcome.as_ref()),
         view.reprisal.as_ref().and_then(|r| r.outcome.as_ref()),
-    )
+    );
+    placed(&mut steps, activity, view.activity_after);
+    steps
 }
 
 /// The `DONE` entry of a committed Transport, Air Strike or Reprisal.
@@ -3243,18 +3230,26 @@ pub(super) fn finished_operation_done(view: &Observation) -> Results {
         _ => None,
     }
     .unwrap_or_default();
-    if let Some(item) = activity_item(
+    let activity = activity_item(
         view,
         finished.transport.as_ref(),
         finished.air_strike.as_ref(),
         finished.reprisal.as_ref(),
-    ) {
-        let at = finished
-            .activity_after
-            .map_or(done.len(), |after| committed_before(&done, after));
-        done.insert(at, item);
-    }
+    );
+    placed(&mut done, activity, finished.activity_after);
     done
+}
+
+/// Puts a Special Activity's entry after the last of `done` that committed before it (R 4.1).
+fn placed(
+    done: &mut Results,
+    activity: Option<(String, ResultItem)>,
+    after: Option<crate::OperationProgress>,
+) {
+    if let Some(activity) = activity {
+        let at = after.map_or(done.len(), |after| committed_before(done, after));
+        done.insert(at, activity);
+    }
 }
 
 /// How many of an Operation's `DONE` entries, listed in the order they committed,

@@ -3414,8 +3414,15 @@ mod tests {
                     panic!("{route}: {action}: {e}; offered {offered:?}")
                 });
             }
-            let open = open_done(&game.observe());
             let view = game.observe();
+            let open = open_done(&view);
+            let briefed: Vec<String> = super::super::briefing::content(&view, finish)
+                .unwrap_or_else(|| panic!("{route}: {finish} has a briefing"))
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == LineKind::DoneResult)
+                .flat_map(|entry| entry.items.iter().map(|item| item.text.clone()))
+                .collect();
             game.submit(
                 view.owner,
                 view.revision,
@@ -3431,28 +3438,20 @@ mod tests {
                 .position(|(part, _)| part == "box-record")
                 .unwrap_or_else(|| panic!("{route}: {done:?}"));
             let listed = &done[..box_at];
-            // The open panel lists its Special Activity last; the ended panel, where it
-            // committed.
-            let mut expected: Vec<Named> = open
+            // The open panel, its Finish briefing and the ended panel list the Special Activity
+            // where it committed.
+            let found = open
                 .iter()
-                .filter(|(part, _)| !SA.contains(&part.as_str()))
-                .cloned()
-                .collect();
-            assert!(!expected.is_empty(), "{route}: no Operation step: {open:?}");
-            let activity: Vec<&Named> = open
-                .iter()
-                .filter(|(part, _)| SA.contains(&part.as_str()))
-                .collect();
-            match activity_at {
-                Some(at) => {
-                    let [item] = activity.as_slice() else {
-                        panic!("{route}: one Special Activity item: {open:?}");
-                    };
-                    expected.insert(at.min(expected.len()), (*item).clone());
-                }
-                None => assert!(activity.is_empty(), "{route}: {open:?}"),
-            }
-            assert_eq!(listed, expected.as_slice(), "{route}");
+                .position(|(part, _)| SA.contains(&part.as_str()));
+            let expected = activity_at.map(|at: usize| at.min(open.len() - 1));
+            assert_eq!(found, expected, "{route}: {open:?}");
+            assert!(
+                open.len() > usize::from(found.is_some()),
+                "{route}: no step"
+            );
+            assert_eq!(listed, open, "{route}");
+            let said = open.iter().map(|(_, said)| said.clone());
+            assert_eq!(briefed, said.collect::<Vec<_>>(), "{route}");
             // The record lasts until card 18 starts, which describes nothing of card 17's
             // Operations (#545).
             assert!(view.finished_operation.is_some(), "{route}");

@@ -104,7 +104,7 @@ The owner chose **D · Pieces to click, by owner** for them (#821, 2026-12-27; [
 - **The buttons:** each receiver is a button that pins its transfer, as an option row does. Receivers stand by faction, Troops before Police and Underground before Active, with a wider gap between factions, and the Cash that one has already shows behind it. A pinned button is inked. Under the pointer or the keyboard focus a plate below it, or above it on the last line, names the piece, "to Directorio Guerrilla · Underground", and the briefing opens as for any option.
 - **Names above the lines:** a space's name stands beside its lines where they have the room, and above them where they do not.
 - **Cash that nobody can receive** keeps its line, with "no other Guerrilla or cube is there" or "only pieces like it are there" in place of the receivers. The line opens its briefing and is outlined as a planned group is.
-- **Room:** the tallest lines there can be take 227 reference px with a person deciding and 179 with an agent. With them the panel still ends above the seat cards at each faction's action menu, at each Operation as it opens, at the question of Syndicate's Finish and beside a long plan. Attack, which the shuffled games do not play yet, was not measured, and a long DONE list can still fill the panel alone (#822).
+- **Room:** the tallest lines there can be take 227 reference px with a person deciding and 179 with an agent. With them the panel still ends above the seat cards at each faction's action menu, at each Operation as it opens, at the question of Syndicate's Finish and beside a long plan. A long DONE list beside them [turns pages](#long-lists). Attack, which the shuffled games do not play yet, was not measured.
 - **The commit** of a pinned transfer names the amount and the piece that receives it, "Transfer 2 Cash to Directorio Guerrilla". While an agent decides, it stands in the strip's place, as [SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides) says.
 - **While the human's own Resource transfer window is open** it covers the panel, which then lists none of them, until the human cancels it or sets it aside. While an agent composes or decides the Resource transfer, they stay listed.
 - **The subtitle while a Resource transfer is open,** where the previous action's note has line 2, is the transfer's line alone: "Government decides the Resource transfer" or "Syndicate composes the Resource transfer". Where no note stands, it is line 2, except in Attack and the Rally Operation:
@@ -150,6 +150,27 @@ Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON 
 Finish Assault and Finish Construct first repeat the action's DONE items. The authority's rule notes (`Choice.rule_notes`) are the tag's rules line. DONE in a tag draws as ON COMMIT does, with the tick and a solid rule. A tag's entries come in the order of their kinds: an instruction (Profit mode's SELECTION rows, whose sentences change only the selection), then DONE, then ON COMMIT, then the labelled rule notes (PURPOSE, COST, OPTION, STATUS, NEXT and the like). D's briefing frame draws no labelled entry above its list, and the step tags of `EXECUTION.md` draw theirs after it, so a labelled rule note follows the lists: its label in the tag's small capitals, its words in grey Lato Italic at the value's size and line, broken where the italic line is full (the 0577 review's item 8).
 
 Rule notes, the panel's and every briefing's rules line, are drawn in Lato Italic (`Lato-Italic.ttf`, admitted by #358 from the same `fonts-lato` package as the other Lato faces).
+
+## Pieces in results (D · Pieces first)
+
+The owner selected **D · Pieces first** on 2026-12-28 ([proposal](../proposals/drawn-results/README.md), #820, #822). A result that places, moves, turns or removes pieces, or moves Cash, draws them instead of naming them, in every result list: the panels', the briefings', the popovers' and the ended panel's. The frame `D · Pieces first` in `drawn-results.figcraft` holds its layout. The rules authority states the pieces as data (`src/game/piece_lines.rs`) and `src/tabletop/pieces.rs` arranges them, so nothing reads them out of an item's words.
+
+- **A line** has the pieces first, each kind with its number in bold, then the space in bold and a few words, "removed · paid 1". The words of all such lines in a list start in one column, right of its widest pieces. Longer words continue below their own start.
+- **The pieces** are the Available Forces ledger's, the map's Casinos and the top display's Cash, 38 units high in the panel and 42 in a briefing. The star means Active.
+- **An arrow** between pieces says what became what: a Guerrilla that turned, cubes replaced by a Guerrilla, or Cash and the piece that now holds it.
+- **A move** names its origin, an arrow and, in bold, its destination, as PLANNED does.
+- **An item with several effects** takes a line for each, all under its one tick or clock face: an Assault that removes Guerrillas and closes a Casino has two.
+- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Attack's items, and those of 26July's Terror and Kidnap.
+- **Order:** DONE keeps the order in which things happened, Government's Special Activity among its Operation's steps in the open panel and its Finish briefing as in the ended panel. ON COMMIT puts the lines with pieces first, then the others.
+- **A popover** leaves its own space's name out of its lines.
+- **Directorio's Terror** keeps the words of #813, "marker" or "no marker", so that each space takes one line.
+
+### Long lists
+
+A list is whole wherever its panel or briefing then ends above the seat cards, at 1123.6 reference px. Where it does not (#822):
+
+- **DONE turns pages.** A page holds up to 15 lines, and fewer where Cash transfers or an agent's strip need the room. It opens on the newest page, which is full, and each decision returns to it. Its last line counts the items, "17–31 of 31", beside **‹ Previous 15** and **Next 15 ›**, as PLANNED's does. The controls are Tab stops, and the wheel over the lines turns the page. The heading, the rule and the option rows stay where they are.
+- **A briefing** keeps the newest 15 lines of a list, and at its heading's right says "newest 15 · all 35 are in the panel". Of a commit's list it leaves out only moves, which PLANNED shows: "newest 7 moves · all 30 are in the panel".
 
 ## Planned groups (D · Moves as pieces)
 

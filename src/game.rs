@@ -1522,6 +1522,11 @@ pub struct Observation {
     /// committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
+    /// How far Government's open Operation had gone when its Special Activity committed, by which
+    /// the table's lists place it among the steps (R 4.1). Agents read `finished_operation`'s.
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+    pub(crate) activity_after: Option<OperationProgress>,
     /// Government's finished Operation and its Special Activity, from its
     /// Finish until the card turns: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2341,6 +2346,8 @@ impl Game {
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
             reprisal: self.reprisal_view(),
+            activity_after: (self.operations.current())
+                .and_then(OperationInProgress::activity_after),
             finished_operation: self.finished_operation_view(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self

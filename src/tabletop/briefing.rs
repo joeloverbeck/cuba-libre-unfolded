@@ -8,6 +8,9 @@
 //! no province and compute no space's result, which the map popover previews (#72).
 //! Pass keeps its exact numbers, from the rules authority's preview, since it involves
 //! no space. Current Resources come from the observation; the wording only places them.
+use super::choice::{
+    assault_done_items, garrison_done_items, sweep_done_items, train_done_items, with_activity,
+};
 use super::results::{LineKind, OnCommit};
 use crate::game::{CARD_17_UNSHADED, Gist};
 use crate::{
@@ -169,9 +172,8 @@ fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         .sweep
         .as_ref()
         .map(|sweep| {
-            super::choice::sweep_done_items(view, sweep)
+            with_activity(view, sweep_done_items(view, sweep))
                 .into_iter()
-                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -192,9 +194,8 @@ fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Brief
         .garrison
         .as_ref()
         .map(|garrison| {
-            super::choice::garrison_done_items(view, garrison)
+            with_activity(view, garrison_done_items(view, garrison))
                 .into_iter()
-                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -215,9 +216,8 @@ fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing
         .train
         .as_ref()
         .map(|train| {
-            super::choice::train_done_items(view, train)
+            with_activity(view, train_done_items(view, train))
                 .into_iter()
-                .chain(super::choice::special_activity_done_item(view))
                 .map(|(_, line)| line)
                 .collect()
         })
@@ -237,9 +237,8 @@ fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefi
     // Finish Assault repeats each paid space under DONE, as the panel lists it, then
     // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
     // its space's popover previews it (#169).
-    let done = super::choice::assault_done_items(view)
+    let done = with_activity(view, assault_done_items(view))
         .into_iter()
-        .chain(super::choice::special_activity_done_item(view))
         .map(|(_, line)| line)
         .collect();
     operation_briefing(

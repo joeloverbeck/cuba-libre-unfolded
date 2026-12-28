@@ -315,8 +315,11 @@ mod tests {
         wrong
     }
 
+    /// A position's name, how it is reached and how many items each of its pages holds.
+    type Position<'a> = (&'a str, &'a dyn Fn() -> Game, &'a [usize]);
+
     /// Fails with every fault that `positions` have, which are looked at together.
-    fn sound(positions: &[(&str, &dyn Fn() -> Game, &[usize])]) {
+    fn sound(positions: &[Position]) {
         let wrong: Vec<String> = std::thread::scope(|scope| {
             let looks: Vec<_> = positions
                 .iter()
@@ -526,7 +529,7 @@ mod tests {
     #[test]
     fn pages_fill_from_the_newest_line_and_count_a_line_s_rows() {
         assert_eq!(from_newest(&[1, 2, 1, 1], 3), [2..4, 0..2]);
-        assert_eq!(from_newest(&[1, 1, 1], 3), [0..3]);
+        assert_eq!(from_newest(&[1, 1, 1, 1], 3), [1..4, 0..1]);
         // A line taller than a page still has one.
         assert_eq!(from_newest(&[1, 4, 1], 3), [2..3, 1..2, 0..1]);
     }
