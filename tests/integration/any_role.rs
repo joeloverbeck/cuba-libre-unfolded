@@ -297,17 +297,23 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
     let at = format!("{:?} on card {}", played.decisions, seen.current_card);
     assert_eq!(seen.owner, faction, "{at}");
     let of = |keep: &dyn Fn(&&Choice) -> bool| -> BTreeSet<&str> {
-        let own = seen.choices.iter().filter(|c| c.owner == faction);
+        // An owner may hand over its Cash at any decision (R 4.5.2): that is no action of the turn.
+        let action = |c: &&Choice| !c.action().starts_with("cash-transfer:");
+        let own = (seen.choices.iter())
+            .filter(|c| c.owner == faction)
+            .filter(action);
         own.filter(keep).map(Choice::action).collect()
     };
     let [built, unbuilt] = operations(faction, limited);
     let mut expected = BTreeSet::from([pass(faction)]);
     expected.extend(&built);
     if event {
-        // The Events that this build plays: both texts of 17, and the one of 19.
+        // The Events that this build plays: both texts of 17 and 21, the one of 19, and the
+        // shaded one of 20.
         expected.extend(match seen.current_card {
-            17 => &["event:unshaded", "event:shaded"][..],
+            17 | 21 => &["event:unshaded", "event:shaded"][..],
             19 => &["event"],
+            20 => &["event:shaded"],
             _ => &[],
         });
     }
@@ -406,6 +412,33 @@ fn every_card_offers_each_faction_what_its_role_and_the_action_before_it_leave()
                     false,
                     [&["event"][..], &["manifesto:decline"; 4]].concat(),
                 )),
+                // Havana and Sierra Maestra have the most Guerrillas, 2 each.
+                20 => leads.push((
+                    false,
+                    false,
+                    vec![
+                        "event:shaded",
+                        "the-twelve:remove:havana:directorio-underground-1",
+                    ],
+                )),
+                21 => {
+                    leads.push((
+                        false,
+                        false,
+                        vec!["event:unshaded", "fangio:shift:camaguey-city"],
+                    ));
+                    // Two of the three spaces with a Casino hold a Guerrilla or cube.
+                    leads.push((
+                        false,
+                        false,
+                        vec![
+                            "event:shaded",
+                            "fangio:shaded:cash:havana:government:police",
+                            "fangio:shaded:cash:la-habana:26july:underground",
+                            "fangio:shaded:commit",
+                        ],
+                    ));
+                }
                 _ => {}
             }
             for (limited, event, lead) in leads {

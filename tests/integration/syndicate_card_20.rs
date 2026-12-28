@@ -57,7 +57,7 @@ fn casinos(view: &Observation, space: &str) -> (u8, u8) {
 }
 
 #[test]
-fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
+fn syndicate_has_the_2nd_eligible_menu_after_the_event() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("decision.json");
     let mut session = syndicate_decision(&path);
@@ -68,22 +68,16 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
         offered(&decision),
         [
             ("syndicate:pass", true),
-            ("syndicate:rally", false),
+            ("syndicate:rally", true),
+            // March and Terror are not built, and each Special Activity waits for its Operation.
             ("syndicate:march", false),
             ("syndicate:terror", false),
             ("syndicate:construct", true),
-            ("syndicate:construct-profit", true),
+            ("syndicate:profit", false),
             ("syndicate:muscle", false),
             ("syndicate:bribe", false),
         ]
     );
-    for c in decision.choices.iter().filter(|c| !c.supported) {
-        assert!(
-            c.explanation.ends_with("Not built yet."),
-            "{}",
-            c.explanation
-        );
-    }
     assert!(decision.choices.iter().all(|c| c.owner == Syndicate));
     assert_eq!(Stands::of(session.game()), Stands::Open);
     let pass = choice(&decision, "syndicate:pass");
@@ -93,8 +87,8 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
         pass.explanation
     );
 
-    // Muscle is refused as not built, and a wrong seat, a stale or an unknown
-    // identity changes nothing.
+    // Muscle waits for an Operation, and a wrong seat, a stale or an unknown identity changes
+    // nothing.
     let at = decision.revision;
     let muscle = refused(
         &mut session,
@@ -103,7 +97,7 @@ fn syndicate_may_pass_or_construct_and_the_rest_is_for_inspection() {
         at,
         &format!("{at}:syndicate:muscle"),
     );
-    assert!(muscle.contains("Not built yet"), "{muscle}");
+    assert!(muscle.contains("Choose Rally or Construct"), "{muscle}");
     refused(
         &mut session,
         &path,
@@ -154,7 +148,8 @@ fn pass_credits_one_resource_and_hands_the_second_role_to_government() {
     assert_eq!(passed.passed, [false, false, false, true]);
     assert_eq!(passed.recorded_resources.len(), 1);
     assert_eq!(passed.spaces, decision.spaces);
-    // Government is 2nd Eligible with the same options, for inspection (R 2.3.3).
+    // Government is 2nd Eligible with the same options (R 2.3.3): any Operation, and a Special
+    // Activity inside it.
     assert_eq!(passed.eligibility.second, Some(Government));
     assert_eq!(passed.eligibility.syndicate_box, Some(SequenceBox::Pass));
     assert_eq!(passed.eligibility.next_card, None);
@@ -165,13 +160,18 @@ fn pass_credits_one_resource_and_hands_the_second_role_to_government() {
     assert_eq!(
         offered(&passed),
         [
-            ("government:pass", false),
-            ("government:operation", false),
-            ("government:operation-special", false),
+            ("government:pass", true),
+            ("government:train", true),
+            ("government:garrison", true),
+            ("government:sweep", true),
+            ("government:assault", true),
+            ("government:transport", false),
+            ("government:air-strike", false),
+            ("government:reprisal", false),
         ]
     );
     assert!(passed.choices.iter().all(|c| c.owner == Government));
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    assert_eq!(Stands::of(session.game()), Stands::Open);
     assert_eq!(passed.current_card, 20);
     let report = session.reports().into_iter().last().unwrap();
     assert_eq!(
@@ -193,7 +193,7 @@ fn pass_credits_one_resource_and_hands_the_second_role_to_government() {
         &path,
         Government,
         at,
-        &format!("{at}:government:pass"),
+        &format!("{at}:event:shaded"),
     );
     let reports = session.reports();
     drop(session);
@@ -502,7 +502,7 @@ fn construct_with_profit_places_cash_in_havana_and_restarts_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("profit.json");
     let mut session = syndicate_decision(&path);
-    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "syndicate:construct");
     let open = session.observe();
     assert_eq!(open.executing, Some(Syndicate));
     assert!(choice(&open, "profit").supported);
@@ -638,7 +638,7 @@ fn construct_with_profit_closes_la_habana_for_resources_and_restarts_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("profit-close.json");
     let mut session = syndicate_decision(&path);
-    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "syndicate:construct");
     act(&mut session, "profit");
     let place = session.observe();
     assert_eq!(

@@ -335,11 +335,6 @@ impl Operations {
         self.0.iter().filter(|operation| operation.finished)
     }
 
-    /// Whether the card has had no Operation, finished or not.
-    pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     /// Whether the Operation in progress is a Limited one.
     pub(super) fn limited(&self) -> bool {
         self.current().is_some_and(OperationInProgress::limited)

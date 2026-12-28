@@ -57,7 +57,7 @@ fn decline_launder(session: &mut Session) {
 }
 
 /// Each Cash owner that is asked before an Operation ends keeps its Cash (R 4.5.2).
-fn keep_cash(session: &mut Session) {
+pub(super) fn keep_cash(session: &mut Session) {
     while session.observe().cash_ask.is_some() {
         act(session, "keep-cash");
     }
@@ -79,6 +79,7 @@ fn open_cash_rally(path: &Path) -> Session {
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
         "paid-rally:decline-launder",
+        "keep-cash",
         "advance-card",
         "rally",
     ] {
@@ -655,6 +656,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
                 "paid-rally:camaguey-province:place:2",
                 "paid-rally:finish",
                 "paid-rally:decline-launder",
+                "keep-cash",
             ] {
                 act(&mut session, action);
             }
@@ -1016,12 +1018,13 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         for action in [
             "event:shaded",
             "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
             "profit:place:havana:government:troops",
             "profit:commit",
             "end-construct",
+            "keep-cash",
             "advance-card",
         ] {
             submit(&mut game, action);
@@ -1081,6 +1084,7 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
         "paid-rally:decline-launder",
+        "keep-cash",
         "advance-card",
     ];
     let rally_actions = [
@@ -2290,7 +2294,7 @@ fn played_syndicate_cash_raul_handoff(
     for action in [
         "event:shaded",
         "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-        "syndicate:construct-profit",
+        "syndicate:construct",
         "construct:las-villas:place",
         "profit",
         "profit:place:havana:syndicate:underground",

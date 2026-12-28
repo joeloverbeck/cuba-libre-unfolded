@@ -16,8 +16,8 @@
 //!     -> stops at Active Opposition (-2) (1-level remainder), Total Support unchanged,
 //!     Total Opposition +1 (26July +1, margin +1).
 //! - Committing records Government's Event (`eligibility.government_box == Some(Event)`),
-//!   makes Government Ineligible for card 22, and hands play to Directorio (2nd Eligible)
-//!   with Pass and Operation with optional Special Activity for inspection (R 2.3.3–2.3.4).
+//!   makes Government Ineligible for card 22, and hands play to Directorio (2nd Eligible,
+//!   R 2.3.3–2.3.4).
 //! - Preserves Editions, action reports, public Proclamations, exact-replay reopen during
 //!   the Event and at the handoff, and refusal of wrong-seat, repeated, and stale
 //!   submissions without mutation.
@@ -39,7 +39,7 @@ fn card_21_from_construct(path: &Path, with_profit: bool) -> Session {
     act(&mut session, "event:shaded");
     act(&mut session, SPLIT);
     if with_profit {
-        act(&mut session, "syndicate:construct-profit");
+        act(&mut session, "syndicate:construct");
         act(&mut session, "construct:las-villas:place");
         act(&mut session, "profit");
         act(&mut session, "profit:place:havana:syndicate:underground");
@@ -68,9 +68,15 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
     assert_eq!(Stands::of(session.game()), Stands::Open);
     let statements = EventStatement::of(21);
     assert_eq!(statements[0].text, Some(EventText::Unshaded));
-    assert_eq!(statements[0].played, "in this build, by Government");
+    assert_eq!(
+        statements[0].played,
+        "in this build, by Government or 26July or Directorio or Syndicate"
+    );
     assert_eq!(statements[1].text, Some(EventText::Shaded));
-    assert_eq!(statements[1].played, "in this build, by Government");
+    assert_eq!(
+        statements[1].played,
+        "in this build, by Government or 26July or Directorio or Syndicate"
+    );
     session
         .publish_as_human(Government, opening.revision, 21, "Fangio is announced.")
         .unwrap();
@@ -91,9 +97,10 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         }
     );
 
-    // Offers all 3 Cities plus Government's side decisions and inspection-only Transfer
-    // Cash (since Profit carried Cash onto card 21); Provinces and ECs are excluded.
-    let actions: Vec<&str> = open.choices.iter().map(|c| c.action()).collect();
+    // Offers all 3 Cities plus Government's side decisions; Provinces and ECs are excluded.
+    // Syndicate, whose Cash Profit carried onto card 21, may transfer it.
+    let own = open.choices.iter().filter(|c| c.owner == Government);
+    let actions: Vec<&str> = own.map(|c| c.action()).collect();
     assert_eq!(
         actions,
         [
@@ -102,7 +109,6 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             "fangio:shift:santiago",
             "transfer",
             "remove",
-            "cash-transfer",
         ]
     );
     for choice in open.choices.iter().filter(|c| c.site.is_some()) {
@@ -315,13 +321,12 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         [
             ("directorio:pass", true),
             ("directorio:rally", true),
-            ("directorio:march", false),
+            ("directorio:march", true),
             ("directorio:attack", false),
-            ("directorio:terror", false),
+            ("directorio:terror", true),
             ("directorio:subvert", false),
             ("directorio:ambush", false),
             ("directorio:assassinate", false),
-            ("cash-transfer", false),
         ]
     );
     let dr_json = serde_json::to_value(&dr_view).unwrap();
@@ -382,7 +387,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             .submit(
                 Directorio,
                 after.revision,
-                &format!("{}:directorio:march", after.revision)
+                &format!("{}:directorio:attack", after.revision)
             )
             .is_err()
     );

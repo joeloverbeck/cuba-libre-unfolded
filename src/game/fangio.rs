@@ -2,18 +2,14 @@
 //! - Unshaded (R 1.6, 5.2): "Shift a City 1 level toward Active Opposition, 2 levels
 //!   if a 26July piece is there." Any 26July piece counts (Underground Guerrilla,
 //!   Active Guerrilla, or 26July Base), bounded by Active Opposition (`-2`).
-//!   Provinces and Economic Centers are excluded.
-//! - After Government executes the Event, Government becomes Ineligible for card 22
-//!   (R 2.3.7) and Directorio becomes 2nd Eligible (R 2.3.4) with Pass and Operation
-//!   (with optional Special Activity) offered for inspection.
+//!   Provinces and Economic Centers are excluded. The faction that executes the Event
+//!   chooses the City (R 5.1).
+//! - Shaded: `fangio_shaded`.
 use super::*;
 
-/// The executing faction: Government is 1st Eligible on card 21 after 26July and
-/// Syndicate acted on card 20 (R 2.3.7).
-pub(super) const EXECUTOR: Faction = printed_order(21)[2];
-pub(super) const SHIFT: &str = "fangio:shift:";
+const SHIFT: &str = "fangio:shift:";
 
-/// Fangio's Event on card 21 once Government selects a text.
+/// Fangio's unshaded Event on card 21 once a faction selects it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Fangio {
@@ -39,16 +35,6 @@ impl Fangio {
             Self::Unshaded { shift } => shift.is_none(),
         }
     }
-
-    pub fn is_resolved(&self) -> bool {
-        !self.is_open()
-    }
-
-    pub fn shift(&self) -> Option<&FangioShift> {
-        match self {
-            Self::Unshaded { shift } => shift.as_ref(),
-        }
-    }
 }
 
 /// The committed City shift of unshaded *Fangio* and any resulting standing changes.
@@ -60,6 +46,24 @@ pub struct FangioShift {
     pub to: i8,
     pub has_m26: bool,
     pub standings: Vec<StandingChange>,
+}
+
+impl FangioShift {
+    /// What the shift did, as a commit's ON COMMIT list words it: the City's change of level,
+    /// then each standing that it changed. Nothing where the City could not shift.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn items(&self, spaces: &[Space]) -> Vec<String> {
+        if self.from == self.to {
+            return vec![];
+        }
+        let space = spaces.iter().find(|s| s.id == self.space);
+        let name = &space.expect("a City of the map").name;
+        let (from, to) = (support_level(self.from), support_level(self.to));
+        let standings = self.standings.iter().map(|change| change.item().text);
+        std::iter::once(format!("{name}: {from} → {to}"))
+            .chain(standings)
+            .collect()
+    }
 }
 
 /// One qualifying City while unshaded *Fangio* is open, as the rules authority states it.
@@ -125,15 +129,7 @@ pub(crate) fn resolves(action: &str) -> bool {
 
 impl Game {
     pub(super) fn fangio_open(&self) -> bool {
-        self.current_card == 21 && self.fangio.as_ref().is_some_and(Fangio::is_open)
-    }
-
-    pub(super) fn fangio_resolved(&self) -> bool {
-        self.current_card == 21 && self.fangio.as_ref().is_some_and(Fangio::is_resolved)
-    }
-
-    pub(super) fn fangio_unshaded_open(&self) -> bool {
-        self.current_card == 21 && matches!(self.fangio, Some(Fangio::Unshaded { shift: None }))
+        self.fangio.as_ref().is_some_and(Fangio::is_open)
     }
 
     /// Every City on the map with its unshaded *Fangio* shift preview (R 1.6, card 21).
@@ -167,7 +163,7 @@ impl Game {
     }
 
     pub(super) fn fangio_view(&self) -> Option<FangioView> {
-        let event = self.fangio.as_ref().filter(|_| self.current_card == 21)?;
+        let event = self.fangio.as_ref()?;
         Some(match event {
             Fangio::Unshaded { shift } => FangioView {
                 text: EventText::Unshaded,
@@ -181,19 +177,28 @@ impl Game {
         })
     }
 
-    /// Government's unshaded Event at the card 21 action choice: opening it commits
-    /// nothing yet, and lets Government choose a City on the map.
-    pub(super) fn fangio_unshaded_selection(&self) -> Choice {
-        self.offer(
-            "event:unshaded",
-            "Event · unshaded",
-            true,
-            "R 2.3.4, 5.2",
-            Said::words(format!(
-                "{FANGIO_UNSHADED} Government chooses a City on the map; choosing this text commits nothing yet."
-            ))
-            .cites(),
-        )
+    /// The card's two texts for any faction that may execute the Event as `role` (R 2.3.4,
+    /// 5.2). Opening either commits nothing yet.
+    pub(super) fn fangio_choices(&self, faction: Faction, role: &str) -> Vec<Choice> {
+        let name = faction.name();
+        vec![
+            self.event_text_choice(
+                EventText::Unshaded,
+                faction,
+                role,
+                format!(
+                    "{FANGIO_UNSHADED} {name} chooses the City on the map; choosing this text commits nothing yet (R 5.1)."
+                ),
+            ),
+            self.event_text_choice(
+                EventText::Shaded,
+                faction,
+                role,
+                format!(
+                    "{FANGIO_SHADED} {name} chooses the Casino spaces and what happens in each, as far as the board allows (R 4.5.2, 5.1, 5.1.3)."
+                ),
+            ),
+        ]
     }
 
     /// The choices that resolve open unshaded *Fangio*: one per City on the map.
@@ -202,6 +207,7 @@ impl Game {
     pub(super) fn fangio_unshaded_resolutions(&self) -> Vec<Choice> {
         let ts_before = total_support(&self.spaces);
         let to_before = total_opposition(&self.spaces);
+        let then = self.after_event_note();
         self.fangio_cities()
             .into_iter()
             .map(|city| {
@@ -219,7 +225,7 @@ impl Game {
                 let to_after = to_before + city.total_opposition_delta;
                 let explanation = if !has_effect {
                     format!(
-                        "{} (Population {}): already at Active Opposition, so no shift is possible (R 1.6.1, 5.1.3). Total Support stays {ts_after}; Total Opposition stays {to_after}. Directorio is then 2nd Eligible (R 2.3.4).",
+                        "{} (Population {}): already at Active Opposition, so no shift is possible (R 1.6.1, 5.1.3). Total Support stays {ts_after}; Total Opposition stays {to_after}. {then}",
                         space.name, city.population
                     )
                 } else {
@@ -238,7 +244,7 @@ impl Game {
                         to_after,
                     );
                     format!(
-                        "{}: {} → {}. {presence}. {totals} Directorio is then 2nd Eligible (R 2.3.4).",
+                        "{}: {} → {}. {presence}. {totals} {then}",
                         space.name, city.support_level, city.resulting_level
                     )
                 };
@@ -276,7 +282,7 @@ impl Game {
 
     /// Commits unshaded *Fangio*'s City shift, refusing non-Cities or closed states.
     pub(super) fn apply_fangio_shift(&mut self, action: &str) -> Result<(), String> {
-        if !self.fangio_unshaded_open() || self.transfer.is_some() || self.removal.is_some() {
+        if !self.fangio_open() || self.transfer.is_some() || self.removal.is_some() {
             return Err("Unshaded Fangio is not open.".into());
         }
         let space_id = shift_space(action).ok_or("This City shift is not legal.")?;
@@ -326,16 +332,12 @@ impl Game {
     pub(super) fn fangio_space_reason(&self, space: &Space, _here: &[&Choice]) -> String {
         match space.terrain {
             Terrain::City => {
-                let has_m26 = has_m26_piece(space);
-                let to = space.support_shifted_toward_active_opposition(shift_steps(has_m26));
-                if to == space.support {
-                    "Active Opposition · no shift".into()
-                } else if has_m26 && space.support - to == 1 {
-                    "26July · 1 level → Active Opposition".into()
-                } else if has_m26 {
-                    format!("26July · 2 levels → {}", support_level(to))
-                } else {
-                    format!("No 26July · 1 level → {}", support_level(to))
+                let steps = shift_steps(has_m26_piece(space));
+                let to = space.support_shifted_toward_active_opposition(steps);
+                match space.support - to {
+                    0 => "Active Opposition · no shift".into(),
+                    1 => format!("1 level → {}", support_level(to)),
+                    levels => format!("{levels} levels → {}", support_level(to)),
                 }
             }
             Terrain::Forest | Terrain::Grassland | Terrain::Mountain => {
@@ -345,11 +347,21 @@ impl Game {
         }
     }
 
-    /// Rule notes for unshaded *Fangio* commit previews (separate from `ON COMMIT` changes).
-    pub(super) fn fangio_notes(&self, after: &Game, action: &str) -> Vec<String> {
-        let Some(space_id) = shift_space(action) else {
-            return vec![];
-        };
+    /// Rule notes for the previews of *Fangio*'s open Event, either text (separate from
+    /// `ON COMMIT` changes): a City's shift, and its executor's own removals before it. `None`
+    /// for any other step. The shaded commit has its own (`fangio_shaded_notes`).
+    pub(super) fn fangio_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
+        if !self.fangio_open() && !self.fangio_shaded_open() {
+            return None;
+        }
+        if action.starts_with("remove:") {
+            let mut notes =
+                vec!["R 1.4.1: after Done, Fangio uses the remaining pieces.".to_owned()];
+            notes.extend(self.holder_return_notes(action));
+            notes.extend(self.fangio_removal_notes(after));
+            return Some(notes);
+        }
+        let space_id = shift_space(action)?;
         let space = self.space_named(space_id);
         let has_m26 = has_m26_piece(space);
         let from = space.support;
@@ -390,36 +402,8 @@ impl Game {
         if from == to {
             notes.push("Standings stay as shown.".into());
         }
-        notes.push("Directorio is then 2nd Eligible (R 2.3.4).".into());
-        notes
-    }
-
-    /// Directorio's 2nd Eligible options on card 21 after Government executes *Fangio*
-    /// (R 2.3.3–2.3.4): Pass settles card 21 and adjusts Eligibility for card 22 (*Raúl*),
-    /// Rally (offered as "Rally · Operation", without a Special Activity) opens paid Rally on the map (R 3.1, 3.3.1), and
-    /// March, Attack, Terror and Directorio's Special Activities stay offered for inspection.
-    pub(super) fn fangio_directorio_choices(&self) -> Vec<Choice> {
-        let balance = self.resources[Faction::Directorio.index()];
-        let after_pass = Self::pass_balance(Faction::Directorio, balance);
-        let mut choices = vec![self.offer(
-            "directorio:pass",
-            "Pass",
-            true,
-            Self::pass_rule(true),
-            Said::words(format!(
-                "Directorio gains 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stays Eligible. Finish card 21 and adjust Eligibility for card 22."
-            ))
-            .cites(),
-        )];
-        let rally = self.offer(
-            paid_rally::START,
-            "Rally · Operation",
-            true,
-            "R 3.3.1",
-            Said::stop("Open Rally. Choose a City or Province at Neutral or Passive and inspect its recruitment, Base exchange or recovery before paying 1 Resource."),
-        );
-        choices.extend(self.directorio_operations_and_activities(rally));
-        choices
+        notes.push(self.after_event_note());
+        Some(notes)
     }
 }
 
@@ -444,26 +428,6 @@ mod tests {
         }
         assert_eq!(game.current_card, 21);
         game
-    }
-
-    /// Card 21 opens Directorio's Rally where every City and Province has Active Support, so no
-    /// space takes it (R 3.3.1). A removal there would commit it with no space to pay for, so it
-    /// is refused and Back stays (#818).
-    #[test]
-    fn a_rally_without_a_space_keeps_its_way_back() {
-        let mut game = card_21_opening();
-        for action in ["event:unshaded", "fangio:shift:havana"] {
-            game.apply(action).unwrap();
-        }
-        for space in &mut game.spaces {
-            if space.terrain != crate::Terrain::EconomicCenter {
-                space.support = 2;
-            }
-        }
-        game.apply("directorio:rally").unwrap();
-        assert_eq!(choice(&game, "remove").refusal, Some(Refusal::NoSpace));
-        assert_eq!(choice(&game, "remove").remedies, [""; 0]);
-        assert!(choice(&game, "back-to-choice").supported);
     }
 
     fn choice(game: &Game, action: &str) -> Choice {
@@ -996,9 +960,9 @@ mod tests {
             [
                 ("directorio:pass", true),
                 ("directorio:rally", true),
-                ("directorio:march", false),
+                ("directorio:march", true),
                 ("directorio:attack", false),
-                ("directorio:terror", false),
+                ("directorio:terror", true),
                 ("directorio:subvert", false),
                 ("directorio:ambush", false),
                 ("directorio:assassinate", false),
@@ -1017,7 +981,7 @@ mod tests {
             .is_err()
         );
         assert!(submit(&mut game, Faction::Government, "fangio:shift:havana").is_err());
-        assert!(submit(&mut game, Faction::Directorio, "directorio:march").is_err());
+        assert!(submit(&mut game, Faction::Directorio, "directorio:subvert").is_err());
         assert_eq!(game, handoff_snap);
     }
 
@@ -1086,7 +1050,7 @@ mod tests {
             );
             assert_eq!(after.eligibility.directorio_box, Some(SequenceBox::Pass));
             assert_eq!(after.eligibility.eligible, [false, true, true, true]);
-            assert!(after.card_21_complete());
+            assert!(after.card_complete());
             assert_eq!(after.choices.len(), 1);
             assert!(after.choices[0].supported);
             assert!(after.choices[0].turns_the_card());
@@ -1105,51 +1069,5 @@ mod tests {
             assert!(submit(&mut game, Faction::Directorio, "directorio:pass").is_err());
             assert_eq!(game, settled_snap);
         }
-    }
-
-    /// Directorio's inspection briefings on card 21 accurately state pinned Living Rules
-    /// R 4.3.2 / R 4.4.2 (Ambush) and glossary terminology ("Terror marker").
-    #[test]
-    fn directorio_handoff_inspection_texts_match_rules_and_glossary() {
-        let mut game = card_21_opening();
-        submit(&mut game, Faction::Government, "event:unshaded").unwrap();
-        submit(&mut game, Faction::Government, "fangio:shift:havana").unwrap();
-
-        let ambush = choice(&game, "directorio:ambush");
-        assert!(!ambush.supported);
-        assert!(
-            ambush
-                .explanation
-                .contains("Activate 1 Underground Guerrilla only"),
-            "{}",
-            ambush.explanation
-        );
-        assert!(
-            ambush
-                .explanation
-                .contains("succeed automatically without rolling"),
-            "{}",
-            ambush.explanation
-        );
-        assert!(
-            ambush.explanation.contains(
-                "place 1 Available Directorio Guerrilla Underground as if a \"1\" had been rolled"
-            ),
-            "{}",
-            ambush.explanation
-        );
-        assert!(
-            !ambush.explanation.contains("without rolling or Activating"),
-            "{}",
-            ambush.explanation
-        );
-
-        let terror = choice(&game, "directorio:terror");
-        assert!(!terror.supported);
-        assert!(
-            terror.explanation.contains("place a Terror marker"),
-            "{}",
-            terror.explanation
-        );
     }
 }

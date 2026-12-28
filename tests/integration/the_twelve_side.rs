@@ -132,7 +132,7 @@ fn a_voluntary_removal_breaks_santiagos_tie_and_its_obsolete_mix_is_refused() {
         assert_eq!(
             mix.preview.as_ref().unwrap().notes,
             [
-                "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. 26July's voluntary removals do not count toward it."
+                "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. The executing faction's voluntary removals do not count toward it."
             ],
             "{}",
             mix.id

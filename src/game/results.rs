@@ -371,6 +371,20 @@ impl Game {
     }
 }
 
+/// The pieces that go back to Available from `space`: "Las Villas: 2 Underground Directorio
+/// Guerrillas return to Available".
+pub(super) fn returned_item(
+    space: &str,
+    faction: Faction,
+    kind: Kind,
+    state: State,
+    count: u8,
+) -> String {
+    let returned = pieces(faction, kind, state, count);
+    let verb = if count == 1 { "returns" } else { "return" };
+    format!("{space}: {returned} {verb} to Available")
+}
+
 /// `count` pieces of one faction, kind and face, as an item names them: "2 Active
 /// 26July Guerrillas", "1 Government Troop", "1 closed Syndicate Casino".
 pub(super) fn pieces(faction: Faction, kind: Kind, state: State, count: u8) -> String {
@@ -521,14 +535,10 @@ impl Game {
             }
         }
         items.extend(preview.flips.iter().map(|f| self.flip_item(f).text));
-        items.extend(preview.removed.iter().map(|r| {
-            format!(
-                "{}: {} {} to Available",
-                name(&r.space),
-                pieces(r.faction, r.kind, r.state, r.count),
-                if r.count == 1 { "returns" } else { "return" }
-            )
-        }));
+        items.extend(
+            (preview.removed.iter())
+                .map(|r| returned_item(&name(&r.space), r.faction, r.kind, r.state, r.count)),
+        );
         items.extend(
             preview
                 .terror

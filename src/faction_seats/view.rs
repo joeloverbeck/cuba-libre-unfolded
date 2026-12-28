@@ -92,7 +92,7 @@ pub struct Decision {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct State {
     pub operation: String,
-    /// The displayed 26July action on a turned card.
+    /// The displayed 26July action.
     pub action: ActionChoice,
     /// Whether the displayed 26July action is recorded.
     pub m26_action_recorded: bool,
@@ -216,10 +216,9 @@ impl Stands {
         Self::among(&game.choices(), game.ended())
     }
 
-    /// Proclamations are open while a faction can play on the card. They also
-    /// remain open at the inspection-only decision on an open card 20.
-    pub(crate) fn permits_proclamation(self, card: u8, card_complete: bool) -> bool {
-        !card_complete && (self == Self::Open || (card == 20 && self == Self::BuildEnds))
+    /// Proclamations are open while a faction can play on the card.
+    pub(crate) fn permits_proclamation(self, card_complete: bool) -> bool {
+        !card_complete && self == Self::Open
     }
 
     /// Where a game that offers `choices` stands, and that has `ended` or not.
@@ -250,25 +249,14 @@ impl View {
         let choices: Vec<Offer> = seen
             .choices
             .iter()
-            .filter(|choice| {
-                !choice.turns_the_card()
-                    && (choice.owner == faction
-                        || (choice.action() == crate::game::VOLUNTARY_CASH_TRANSFER
-                            && seen
-                                .spaces
-                                .iter()
-                                .flat_map(|space| &space.cash)
-                                .any(|held| held.faction == faction)))
-            })
+            .filter(|choice| !choice.turns_the_card() && choice.owner == faction)
             .map(|choice| Offer::of(choice, seen.cards.current.number))
             .collect();
         let decision = Decision::of(seen, faction, &choices);
         let proclamations = PublicProclamations {
             note: "Public faction speech (R 1.5.1). Agreements are nonbinding.",
             limit: Proclamation::LIMIT,
-            can_publish: decision
-                .stands
-                .permits_proclamation(seen.current_card, seen.card_complete())
+            can_publish: decision.stands.permits_proclamation(seen.card_complete())
                 && !Proclamation::spent(published, seen.current_card, faction),
             published: published.to_vec(),
         };
@@ -309,55 +297,19 @@ impl Decision {
             .as_ref()
             .is_some_and(|rally| rally.launder_pending);
         let in_side_decision = seen.removal.is_some() || seen.transfer.is_some();
-        let fangio_handoff = seen.current_card == 21
-            && seen.paid_rally.is_none()
-            && (seen
-                .fangio
-                .as_ref()
-                .is_some_and(crate::FangioView::is_resolved)
-                || seen
-                    .fangio_shaded
-                    .as_ref()
-                    .is_some_and(|event| event.committed));
         let mut note = match stands {
             Stands::Ended => format!(
                 "The game has ended: card {} was the last, and no card is left to play. This build names no winner. Nothing more will come.",
                 seen.current_card
             ),
-            Stands::BuildEnds if seen.the_twelve.is_some() && seen.owner == faction => {
-                "You are 2nd Eligible after Syndicate's Pass. Inspect the action options. This build stops at your decision."
-                    .to_owned()
-            }
-            Stands::BuildEnds if seen.the_twelve.is_some() => format!(
-                "{decider} is 2nd Eligible after Syndicate's Pass. This build stops at that faction's decision."
-            ),
-            Stands::BuildEnds if seen.current_card == 20 && seen.owner == faction => {
-                "You are 1st Eligible. Inspect the action options. This build stops at your decision."
-                    .to_owned()
-            }
-            Stands::BuildEnds if seen.current_card == 20 => {
-                format!("{decider} is 1st Eligible. This build stops at that faction's decision.")
-            }
             Stands::BuildEnds => format!(
                 "The build stops here: {decider} would decide next, and this build plays none of its options. No faction can act, and nothing more will come."
             ),
-            Stands::Card if seen.card_21_complete() => {
-                "Fangio is settled. The human can advance to Raúl.".to_owned()
-            }
             Stands::Card => {
                 "The human turns the card. Until then no faction has a choice to make.".to_owned()
             }
             Stands::Open if yours && waited => {
                 "You set this Transfer request aside. It stays yours to answer until it is answered or withdrawn."
-                    .to_owned()
-            }
-            Stands::Open
-                if yours
-                    && seen.current_card == 21
-                    && seen.fangio.is_none()
-                    && seen.fangio_shaded.is_none() =>
-            {
-                "You are 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7): make one of your supported choices."
                     .to_owned()
             }
             Stands::Open if yours && seen.cash_ask.is_some() => {
@@ -377,13 +329,8 @@ impl Decision {
                 "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to finish the Rally."
                     .to_owned()
             }
-            Stands::Open if yours && fangio_handoff => {
-                "You are 2nd Eligible on card 21 after Government's Event (R 2.3.4): make one of your supported choices."
-                    .to_owned()
-            }
             Stands::Open
                 if yours
-                    && seen.is_turned_card()
                     && seen.executing.is_none()
                     && let Some(next) = &seen.next =>
             {
@@ -402,18 +349,6 @@ impl Decision {
             Stands::Open if rally_launder_pending => format!(
                 "{decider} closed Rally's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
             ),
-            Stands::Open if fangio_handoff => format!(
-                "{decider} is 2nd Eligible on card 21 after Government's Event (R 2.3.4) and decides."
-            ),
-            Stands::Open
-                if seen.current_card == 21
-                    && seen.fangio.is_none()
-                    && seen.fangio_shaded.is_none() =>
-            {
-                format!(
-                    "{decider} is 1st Eligible on card 21 (26July and Syndicate are Ineligible after card 20, R 2.3.7) and decides."
-                )
-            }
             Stands::Open => format!("{decider} decides."),
         };
         // Two factions execute during card 17's free Rally (R 3.1.2, 5.5; #737).
@@ -457,11 +392,15 @@ impl Decision {
         if (seen.fangio.as_ref().is_some_and(crate::FangioView::is_open)
             || seen.fangio_shaded.as_ref().is_some_and(|e| e.open))
             && in_side_decision
+            && let Some(executor) = seen.event_executor
         {
-            note.push_str(" Government’s Fangio Event remains open during this decision.");
+            note.push_str(&format!(
+                " {}’s Fangio Event remains open during this decision.",
+                executor.name()
+            ));
         }
         Self {
-            faction: (!seen.ended && !seen.card_21_complete()).then_some(seen.owner),
+            faction: (!seen.ended).then_some(seen.owner),
             stands,
             yours,
             note,

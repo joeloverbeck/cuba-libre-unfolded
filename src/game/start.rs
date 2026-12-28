@@ -33,8 +33,7 @@ pub struct Start {
     pub spaces: Vec<Space>,
 }
 
-/// The cards after card 17 in the prepared test position. Cards 20 and 21 are among them, which no
-/// shuffled deck holds, so no deal can look like it.
+/// The cards after card 17 in the prepared test position.
 const PREPARED_LINE: [u8; 6] = [18, 19, 20, 21, 22, 23];
 
 impl Start {
@@ -42,12 +41,11 @@ impl Start {
     /// shuffled from `seed`. The first card dealt opens the game, and the shuffle leaves the
     /// random state the game starts with.
     ///
-    /// The deck holds the 46 Events whose play turns onto any other. Cards 20 and 21 still run
-    /// on older code and stay out until #793, and the four Propaganda cards until their rounds
+    /// The deck holds the 48 Event cards. The four Propaganda cards stay out until their rounds
     /// are played.
     pub fn standard(seed: u64) -> Self {
         let mut random = SeededRandom::new(seed);
-        let mut deck: Vec<u8> = (1..=EVENT_CARDS).filter(|&card| turns(card)).collect();
+        let mut deck: Vec<u8> = (1..=EVENT_CARDS).collect();
         random.shuffle(&mut deck);
         let current_card = deck.remove(0);
         Self {
@@ -178,19 +176,21 @@ impl Start {
         breaches
     }
 
-    /// The cards still to play that this build cannot turn. Cards 20 and 21 run on code that
-    /// expects the play before them, so only the prepared line may hold them (#793 replaces it).
-    /// The deck is checked here, once: a refusal at a later card would tell the players what lies
-    /// face down, and so this one names no place in the deck.
+    /// A Propaganda card still to play, whose round this build cannot play. The deck is checked
+    /// here, once: a refusal at a later card would tell the players what lies face down, and so
+    /// this one names no place in the deck.
     fn unplayed_breach(&self) -> Option<String> {
         let mut unplayed = self.draw_deck.iter().chain([&self.current_card]);
-        (!self.is_prepared() && unplayed.any(|&card| !turns(card))).then(|| "This build plays cards 20 and 21 only where cards 17 to 23 follow in their order, and no Propaganda card, and this start still has such a card to play.".into())
+        (!self.is_prepared() && unplayed.any(|&card| is_propaganda(card))).then(|| "This build does not play Propaganda cards yet, and this start still has one to play.".into())
     }
 
     /// Whether this is the prepared test position, whatever stands on its map: *Alberto Bayo* with
-    /// the cards after it in their fixed order.
+    /// the cards after it in their fixed order. Its deck also holds Propaganda cards, which no
+    /// shuffled deck does, so no deal can look like it.
     fn is_prepared(&self) -> bool {
-        self.current_card == 17 && self.draw_deck.starts_with(&PREPARED_LINE)
+        self.current_card == 17
+            && self.draw_deck.starts_with(&PREPARED_LINE)
+            && self.draw_deck.iter().any(|&card| is_propaganda(card))
     }
 
     /// The 13 spaces stand in the map's order with what the map prints on them.
@@ -298,11 +298,6 @@ impl Start {
             })
             .collect()
     }
-}
-
-/// Whether `card` turns onto any other card, and any other onto it.
-fn turns(card: u8) -> bool {
-    !is_scripted(card) && !is_propaganda(card)
 }
 
 /// The map as the Standard Deployment sets it up (p. 20): what each space prints, its

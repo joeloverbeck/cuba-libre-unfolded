@@ -1,7 +1,7 @@
 //! Map callouts: ruled boxes of words that stand at a space's Atlas label.
 //!
-//! - **The Twelve** (design A, #303): while 26July chooses a space for the shaded
-//!   Event, each space tied for the most Guerrillas carries "<space>   ·   <count>" above
+//! - **The Twelve** (design A, #303): while its executor chooses a space for the
+//!   shaded Event, each space tied for the most Guerrillas carries "<space>   ·   <count>" above
 //!   its label, the one whose popover is open in the selected (ink) style, as frame
 //!   "Map A" draws them (`art/atlas/the-twelve/`).
 //! - **Profit's reasons** (B+, #346): on Profit's Place side, each other open-Casino

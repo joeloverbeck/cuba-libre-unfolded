@@ -137,11 +137,6 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     assert!(plain.supported);
     assert_eq!(plain.label, "Construct · Operation");
     // One Construct row offers its Special Activities inside it (#558, #559).
-    assert!(
-        menu.choices
-            .iter()
-            .all(|c| c.action() != "syndicate:construct-profit")
-    );
     // Rally is playable (#556), March and Terror lack a Guerrilla (#557), and Muscle and Bribe
     // wait for Rally or Construct (#558, #559).
     for other in [
@@ -499,11 +494,7 @@ fn a_limited_construct_after_terror_pays_one_space_and_settles_the_card() {
         assert!(row.label.ends_with("· Limited Operation"), "{}", row.label);
     }
     // No Special Activity and no Event after an Operation Only (R 2.3.4–5).
-    for absent in [
-        "syndicate:construct-profit",
-        "syndicate:construct",
-        "event:unshaded",
-    ] {
+    for absent in ["syndicate:construct", "event:unshaded"] {
         assert!(
             menu.choices.iter().all(|c| c.action() != absent),
             "{absent}"
@@ -735,11 +726,6 @@ fn after_terror_with_kidnap_syndicate_may_take_limited_construct_or_the_event() 
     assert_eq!(menu.owner, Syndicate);
     assert!(offered(&menu, "syndicate:limited-operation").supported);
     assert!(offered(&menu, "event:unshaded").supported);
-    assert!(
-        menu.choices
-            .iter()
-            .all(|c| c.action() != "syndicate:construct-profit")
-    );
     act_without_launder(&mut session, "syndicate:limited-operation");
     assert_eq!(
         session.game().observe().operation,

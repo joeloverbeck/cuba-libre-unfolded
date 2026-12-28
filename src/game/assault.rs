@@ -1,6 +1,6 @@
 //! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
 //! current card's Sequence of Play gives the box Finish records and the decision it
-//! hands over (R 2.3.4–5), and every turned card offers it.
+//! hands over (R 2.3.4–5), and every card offers it.
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
@@ -1837,7 +1837,7 @@ mod handoff_tests {
             Some(CardActionKind::LimitedOperation(Operation::Assault))
         );
         assert_eq!(game.next(), None);
-        assert!(game.turned_play_over());
+        assert!(game.card_settled());
         assert!(!game.observe().operation.contains("Syndicate"));
     }
 

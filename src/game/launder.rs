@@ -97,7 +97,6 @@ impl Game {
             )
             .refused_as(Refusal::NotBuilt));
         }
-        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 }

@@ -8,7 +8,6 @@
 use super::*;
 use crate::game::pile_facts::ordinal;
 
-pub(in crate::game) const CONSTRUCT_PROFIT: &str = "syndicate:construct-profit";
 pub(in crate::game) const USE: &str = "profit";
 const PLACE: &str = "profit:place:";
 const UNSELECT: &str = "profit:unselect:";
@@ -634,18 +633,6 @@ impl Game {
 
     fn profit_committed(&self) -> bool {
         matches!(self.profit(), Some(ProfitState::Committed(_)))
-    }
-
-    pub(in crate::game) fn construct_profit_choice(&self) -> Choice {
-        let mut choice = self.offer(
-            CONSTRUCT_PROFIT,
-            "Construct · with Profit",
-            true,
-            "R 3.3.5, 4.5.1",
-            "Construct as an Operation with a Special Activity: pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino, and use Profit once, before, between or after the spaces. Profit either places Cash under a Guerrilla or cube in 1 or 2 spaces with an open Casino, or closes open Casinos and removes Syndicate Cash for +3 Resources each, to at most 49. It needs Construct in at least one space (R 2.3.4, 3.3.5, 4.1, 4.5.1).",
-        );
-        choice.accompanies = Some(format!("{}:{CONSTRUCT_PLAIN}", self.revision));
-        choice
     }
 
     /// Why the Place side cannot place Cash in `space`, which has an open Casino, or
@@ -1680,10 +1667,10 @@ mod tests {
     #[test]
     fn the_played_route_places_syndicate_cash_in_havana_after_las_villas() {
         let mut game = decision(SPLIT);
-        let profit = offered(&game, CONSTRUCT_PROFIT);
+        let profit = offered(&game, OPEN);
         assert!(profit.supported);
-        assert_eq!(profit.label, "Construct · with Profit");
-        ok(&mut game, CONSTRUCT_PROFIT);
+        assert_eq!(profit.label, "Construct · Operation");
+        ok(&mut game, OPEN);
         ok(&mut game, "construct:las-villas:place");
         assert_eq!(syndicate(&game), 11);
         assert!(offered(&game, USE).supported);
@@ -1773,7 +1760,7 @@ mod tests {
         assert_eq!(game.cash_violation(), None);
         ok(&mut game, FINISH);
         let seen = game.observe();
-        assert!(seen.card_20_complete());
+        assert!(seen.card_complete());
         assert_eq!(
             seen.eligibility.syndicate_box,
             Some(SequenceBox::OperationAfterEvent)
@@ -1797,7 +1784,7 @@ mod tests {
     #[test]
     fn cash_under_a_government_cube_or_directorio_guerrilla_is_theirs() {
         let mut game = decision(BOTH_SYNDICATE);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         let mut havana = rows(&game, "havana");
         havana.sort();
@@ -1820,7 +1807,7 @@ mod tests {
         );
 
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         ok(&mut game, "profit:place:havana:government:troops");
         ok(&mut game, COMMIT);
@@ -1853,7 +1840,7 @@ mod tests {
             State::Ordinary,
             1,
         );
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         assert_eq!(
             game.observe().profit.unwrap().reach,
@@ -1921,7 +1908,7 @@ mod tests {
     #[test]
     fn profit_s_outcome_is_one_item_per_effect_at_the_photographed_position() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, "construct:santiago:place");
         ok(&mut game, "construct:pinar-del-rio:place");
         assert_eq!(syndicate(&game), 6);
@@ -1990,7 +1977,7 @@ mod tests {
     #[test]
     fn profit_first_needs_a_paid_space_before_finish() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         let construct = game.clone();
         ok(&mut game, USE);
         ok(&mut game, "profit:place:havana:syndicate:underground");
@@ -2023,14 +2010,14 @@ mod tests {
         ok(&mut game, "construct:las-villas:place");
         assert!(offered(&game, FINISH).supported);
         ok(&mut game, FINISH);
-        assert!(game.observe().card_20_complete());
+        assert!(game.observe().card_complete());
     }
 
     /// Stale, duplicate, wrong-seat and absent-holder submissions change nothing.
     #[test]
     fn refused_profit_submissions_leave_no_partial_mutation() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         let at = game.revision;
         let action = "profit:place:havana:syndicate:underground";
@@ -2070,7 +2057,7 @@ mod tests {
             (Faction::Syndicate, Kind::Guerrilla, State::Underground),
             1,
         );
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         let rows = rows(&game, "havana");
         assert!(rows.contains(&"profit:place:havana:syndicate:underground:1".to_owned()));
@@ -2091,7 +2078,7 @@ mod tests {
     #[test]
     fn the_switch_states_each_side_s_reach_and_one_side_clears_the_other() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, "construct:las-villas:place");
         assert_eq!(open_casinos(&game), 3);
         ok(&mut game, USE);
@@ -2134,7 +2121,7 @@ mod tests {
     #[test]
     fn closing_la_habana_s_casino_removes_syndicate_control_there() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, "construct:las-villas:place");
         assert_eq!(
             space(&game, "la-habana").control(),
@@ -2245,7 +2232,7 @@ mod tests {
             "Needs Government or Syndicate Control (R 3.3.5)."
         );
         ok(&mut game, FINISH);
-        assert!(game.observe().card_20_complete());
+        assert!(game.observe().card_complete());
     }
 
     /// Profit between Construct spaces: after Las Villas, closing Havana's Casino
@@ -2254,7 +2241,7 @@ mod tests {
     #[test]
     fn closing_havana_s_casino_between_spaces_lets_construct_open_it_again() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, "construct:las-villas:place");
         let before = space(&game, "havana");
         let other_pieces: Vec<_> = before
@@ -2295,7 +2282,7 @@ mod tests {
             .collect();
         assert_eq!(paid, ["las-villas", "havana"]);
         ok(&mut game, FINISH);
-        assert!(game.observe().card_20_complete());
+        assert!(game.observe().card_complete());
     }
 
     /// Rule fixture: Syndicate at 45 Resources closes three Casinos: +9 is capped at
@@ -2304,7 +2291,7 @@ mod tests {
     fn the_resource_cap_of_49_is_applied_and_explained() {
         let mut game = decision(SPLIT);
         game.resources[Faction::Syndicate.index()] = 45;
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         assert_eq!(offered(&game, CLOSE_SIDE).label, "Close · up to +4");
         ok(&mut game, CLOSE_SIDE);
@@ -2359,7 +2346,7 @@ mod tests {
             (Faction::Government, Kind::Troops, State::Ordinary),
             1,
         );
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
         let cash: Vec<String> = game
@@ -2406,7 +2393,7 @@ mod tests {
         let guerrilla = (Faction::Syndicate, Kind::Guerrilla, State::Underground);
         crate::game::cash::fixture::hold(&mut game, "havana", guerrilla, 1);
         crate::game::cash::fixture::hold(&mut game, "havana", guerrilla, 1);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
         let first = "profit:close:havana:cash:underground:1:1";
@@ -2455,7 +2442,7 @@ mod tests {
         let mut spaces = game.spaces.iter_mut();
         let havana = spaces.find(|space| space.id == "havana").unwrap();
         casino(&mut havana.pieces, State::Open, 1);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
         assert_eq!(
@@ -2517,7 +2504,7 @@ mod tests {
                 crate::game::cash::fixture::hold(&mut game, "havana", holder, *cash);
             }
         }
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         // With no Cash Available, Profit opens on the Close side.
         if game.observe().profit.unwrap().side == Some(ProfitSide::Place) {
@@ -2678,7 +2665,7 @@ mod tests {
     #[test]
     fn close_refusals_leave_no_partial_mutation() {
         let mut game = decision(SPLIT);
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         ok(&mut game, CLOSE_SIDE);
         refuse(&mut game, CLOSE_SIDE);
@@ -2712,7 +2699,7 @@ mod tests {
     fn an_early_close_that_funds_a_space_commits() {
         let mut game = decision(SPLIT);
         game.resources[Faction::Syndicate.index()] = 2;
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         assert!(offered(&game, USE).supported);
         ok(&mut game, USE);
         let view = game.observe().profit.unwrap();
@@ -2732,7 +2719,7 @@ mod tests {
 
         let mut game = decision(SPLIT);
         game.resources[Faction::Syndicate.index()] = 1;
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         ok(&mut game, USE);
         ok(&mut game, LA_HABANA_CASINO);
         let commit = offered(&game, COMMIT);
@@ -2759,7 +2746,7 @@ mod tests {
         game.resources[Faction::Syndicate.index()] = 2;
         let pinar = |game: &Game| space(game, "pinar-del-rio").control();
         assert_eq!(pinar(&game), Some(Faction::Syndicate));
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         let use_profit = offered(&game, USE);
         assert!(use_profit.supported, "{}", use_profit.explanation);
         ok(&mut game, USE);
@@ -2802,7 +2789,7 @@ mod tests {
             State::Active,
             1,
         );
-        ok(&mut game, CONSTRUCT_PROFIT);
+        ok(&mut game, OPEN);
         let use_profit = offered(&game, USE);
         assert!(!use_profit.supported);
         assert_eq!(

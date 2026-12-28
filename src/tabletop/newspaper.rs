@@ -1671,7 +1671,7 @@ mod tests {
             [
                 "event:shaded",
                 "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-                "syndicate:construct-profit",
+                "syndicate:construct",
                 "construct:las-villas:place",
                 "profit",
                 "profit:place:havana:syndicate:underground",

@@ -7,12 +7,10 @@
 //! list (p. 36) and event texts (pp. 32–35). What an Event does is stated, in this
 //! repository's own words, only for the cards whose play is built. The titles of all 52
 //! cards are in `titles`.
-use super::{EventStep, Faction, Game, Offered};
+use super::{Faction, Game, Offered};
 
 pub(super) const MANIFESTO: &str = "Each faction in turn, in the card's faction order, may add 2 pieces other than Casinos to a space that already has a piece of its own. The executing faction stays Eligible.";
 
-pub(super) const THE_TWELVE_UNSHADED: &str =
-    "A faction Marches for free, then Rallies for free in one of its March destinations.";
 pub(super) const THE_TWELVE_SHADED: &str =
     "From the space with the most Guerrillas, remove half its Guerrillas, rounded up.";
 
@@ -22,6 +20,8 @@ pub(super) const FANGIO_SHADED: &str = "In each of two spaces with Casinos, open
 /// the printed text.
 const EVENT_NOT_PLAYED: &str =
     "This build does not play this Event yet, so its text is not stated here.";
+/// The same of one text, where the other is played.
+const TEXT_NOT_PLAYED: &str = "This build does not play this text yet, so it is not stated here.";
 use serde::{Deserialize, Serialize};
 
 /// What the Event's text offers its executing faction.
@@ -145,7 +145,7 @@ pub enum EventText {
     Shaded,
 }
 impl EventText {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Unshaded => "unshaded",
             Self::Shaded => "shaded",
@@ -295,16 +295,11 @@ pub struct EventStatement {
     pub played: String,
 }
 
-/// Whether `card` has a play of its own, written before any other card could be turned: *The
-/// Twelve* and *Fangio*, each written for the Eligibility that the card before it leaves
-/// (`Game::next_card_refusal`), until #793 replaces them.
-pub(super) const fn is_scripted(card: u8) -> bool {
-    matches!(card, 20 | 21)
-}
-
-/// Whether this build states what the Event of `card` does.
-fn is_stated(card: u8) -> bool {
-    matches!(card, 17 | 19) || is_scripted(card)
+/// Whether this build plays the Event of `card`, or one of its texts.
+fn is_played(card: u8) -> bool {
+    let texts = [None, Some(EventText::Unshaded), Some(EventText::Shaded)];
+    let built = |text| !super::played::event_by(card, text).is_empty();
+    texts.into_iter().any(built)
 }
 
 impl EventStatement {
@@ -326,11 +321,7 @@ impl EventStatement {
             ],
             19 => &[(None, MANIFESTO, "Card 19; R 1.4.1, 5.1")],
             20 => &[
-                (
-                    Some(Unshaded),
-                    THE_TWELVE_UNSHADED,
-                    "Card 20; R 3.3.1, 3.3.2, 5.2, 5.5",
-                ),
+                (Some(Unshaded), TEXT_NOT_PLAYED, "R 5.2"),
                 (
                     Some(Shaded),
                     THE_TWELVE_SHADED,
@@ -536,7 +527,7 @@ impl CardFacts {
             }
         };
         let mut stands = status.text();
-        if matches!(status, EventStatus::Preview { .. }) && !is_stated(number) {
+        if matches!(status, EventStatus::Preview { .. }) && !is_played(number) {
             stands.push_str(". This build does not play it yet");
         }
         let mut rules = vec![status.rule(), kind.rule()];
@@ -565,8 +556,8 @@ impl Game {
     /// Where the current card's Event stands, from the Eligibility record and the
     /// Event's progress.
     fn current_event(&self) -> EventStatus {
-        if !is_stated(self.current_card()) {
-            return if self.turned_play_over() {
+        if !is_played(self.current_card()) {
+            return if self.card_settled() {
                 EventStatus::Unexecuted
             } else {
                 EventStatus::NotBuilt
@@ -574,57 +565,6 @@ impl Game {
         }
         let eligibility = self.eligibility();
         let second = eligibility.second;
-        if self.current_card() == 21 {
-            let faction = eligibility.first;
-            if self.fangio_shaded_resolved() {
-                return EventStatus::Resolved {
-                    faction,
-                    text: EventText::Shaded,
-                };
-            }
-            if self.fangio_shaded_open() {
-                return EventStatus::InProgress {
-                    faction,
-                    text: EventText::Shaded,
-                };
-            }
-            if let Some(fangio) = &self.fangio {
-                return if fangio.is_resolved() {
-                    EventStatus::Resolved {
-                        faction,
-                        text: fangio.text(),
-                    }
-                } else {
-                    EventStatus::InProgress {
-                        faction,
-                        text: fangio.text(),
-                    }
-                };
-            }
-            return EventStatus::Open {
-                faction,
-                role: Role::First,
-            };
-        }
-        if self.current_card() == 20 {
-            let faction = eligibility.first;
-            if self.the_twelve_resolved() {
-                return EventStatus::Resolved {
-                    faction,
-                    text: EventText::Shaded,
-                };
-            }
-            if self.the_twelve_open() {
-                return EventStatus::InProgress {
-                    faction,
-                    text: EventText::Shaded,
-                };
-            }
-            return EventStatus::Open {
-                faction: eligibility.first,
-                role: Role::First,
-            };
-        }
         if let Some(manifesto) = &self.manifesto {
             let faction = self.event_executor.expect("the Manifesto has an executor");
             return match manifesto.pending() {
@@ -632,19 +572,15 @@ impl Game {
                 None => EventStatus::SingleResolved { faction },
             };
         }
-        if let Some(event) = &self.event {
-            let faction = self.event_executor.expect("card 17 Event has an executor");
-            let text = match event {
-                EventStep::ExecuteShaded | EventStep::Shaded { .. } => EventText::Shaded,
-                EventStep::ChooseRallyBeneficiary | EventStep::Rally => EventText::Unshaded,
-            };
+        if let Some(text) = self.event_text() {
+            let faction = self.event_executor.expect("the Event has an executor");
             return if self.event_pending() {
                 EventStatus::InProgress { faction, text }
             } else {
                 EventStatus::Resolved { faction, text }
             };
         }
-        if self.turned_play_over() {
+        if self.card_settled() {
             return EventStatus::Unexecuted;
         }
         let offered = self.sequence.offered();

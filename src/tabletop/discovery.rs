@@ -808,40 +808,6 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         "card 18-22 operation menu label violations:\n{}",
         violations.join("\n")
     );
-
-    // Card 20 keeps its own rows: Construct with Profit, and Government's placeholders.
-    let card_20_syndicate = &menus[6].3;
-    let profit = card_20_syndicate
-        .choices
-        .iter()
-        .find(|c| c.action() == "syndicate:construct-profit")
-        .expect("card 20 Syndicate offers Construct with Profit");
-    assert_eq!(profit.label, "Construct · with Profit");
-
-    let card_20_gov = replay(routes::CARDS_17_TO_22.seed, &card_20_government_second);
-    assert_eq!(card_20_gov.current_card, 20);
-    assert_eq!(card_20_gov.owner, Faction::Government);
-    let (gov_seen, gov_errors) = choice::check_operation_menu_labels(&card_20_gov);
-    assert!(gov_seen.is_empty(), "card 20 Gov has only placeholders");
-    assert!(gov_errors.is_empty(), "card 20 Gov errors: {gov_errors:?}");
-    assert_eq!(
-        card_20_gov
-            .choices
-            .iter()
-            .find(|c| c.action() == "government:operation")
-            .unwrap()
-            .label,
-        "Operation · without a Special Activity"
-    );
-    assert_eq!(
-        card_20_gov
-            .choices
-            .iter()
-            .find(|c| c.action() == "government:operation-special")
-            .unwrap()
-            .label,
-        "Operation · with a Special Activity"
-    );
 }
 
 /// How the rules word a choice that this build does not play, in every place they do.
@@ -990,14 +956,7 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
             words_of_a_played_refusal(view, row)
                 .is_some_and(|(right, words)| pill == Some(right) && button == words)
         } else {
-            // Cards 20 and 21 mark a Special Activity's row by the Operation it goes with.
-            let conditional = matches!(view.current_card, 20 | 21) && row.accompanies.is_some();
-            let right = if conditional {
-                "CONDITIONAL"
-            } else {
-                "INSPECT"
-            };
-            pill == Some(right) && button == "Not built yet"
+            pill == Some("INSPECT") && button == "Not built yet"
         };
         let key = (view.current_card, row.action().to_owned(), played, drawn);
         let wrong = (!right).then(|| format!("{} {:?}", row.explanation, row.remedies));
@@ -1077,8 +1036,8 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
     found
 }
 
-/// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT,
-/// CONDITIONAL and "Not built yet" exactly where this build does not play the choice,
+/// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT
+/// and "Not built yet" exactly where this build does not play the choice,
 /// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
 /// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
 /// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
@@ -1929,7 +1888,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     for action in route.before("syndicate:construct") {
         game.apply(action).unwrap();
     }
-    game.apply("syndicate:construct-profit").unwrap();
+    game.apply("syndicate:construct").unwrap();
     let casinos: Vec<String> = game
         .spaces
         .iter()
@@ -2050,6 +2009,12 @@ fn presented(view: &Observation, ui: &Interface, choice: &Choice) -> Option<&'st
             if controls.iter().any(|(control, _)| *control == choice.id) {
                 return Some("pinned panel row");
             }
+        }
+        let tags = super::profit_tags::focusable(view);
+        if (tags.iter())
+            .any(|(_, does)| matches!(does, Action::Submit(_, _, id) if *id == choice.id))
+        {
+            return Some("Profit tag");
         }
     }
     surface(view, choice)
@@ -2245,6 +2210,7 @@ fn every_supported_choice_of_the_humans_factions_has_a_surface() {
         "transfer modal control",
         "transfer modal amount",
         "piece popover",
+        "Profit tag",
     ] {
         assert!(all.surfaces.contains(place), "{place} presented nothing");
     }
@@ -2687,12 +2653,15 @@ fn assault_and_construct_draw_no_heading_while_a_request_waits() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// What [`every_heading_in_the_panel_has_a_row_under_it`] reads.
+/// What [`every_heading_in_the_panel_has_its_own_rows_under_it`] reads.
 #[derive(Default)]
 struct Headed {
     /// Each heading with no row between it and the next, or below the last: what is open,
     /// who plays the deciding faction, the heading, and the first revision it was met at.
     empty: std::collections::BTreeMap<(String, &'static str, &'static str), u64>,
+    /// Each row below Pass that stands under a heading not its own, with what is open and the
+    /// first revision it was met at.
+    misplaced: std::collections::BTreeMap<(String, String), u64>,
     /// The Operations met while a request to 26July waits.
     asking_26july: std::collections::BTreeSet<String>,
     /// How many states draw headings.
@@ -2718,7 +2687,21 @@ impl Headed {
         ] {
             // The withdrawal of a waiting request is no row of the action menu, and
             // `panel_rows` leaves it out.
-            let rows: Vec<f32> = choice::panel_rows(&view, &ui).map(|(_, top)| top).collect();
+            let listed: Vec<_> = choice::panel_rows(&view, &ui).collect();
+            let rows: Vec<f32> = listed.iter().map(|&(_, top)| top).collect();
+            for (row, top) in listed.into_iter().skip(1) {
+                let above = headings.iter().rfind(|heading| heading.1 < top);
+                let own = match row.event_text() {
+                    Some(_) => "section:event",
+                    None => "section:operations",
+                };
+                if above.is_some_and(|heading| heading.0 != own) {
+                    let open = format!("card {} {:?}", view.current_card, view.active_operation());
+                    self.misplaced
+                        .entry((open, row.action().to_owned()))
+                        .or_insert(view.revision);
+                }
+            }
             for (i, (name, top, _)) in headings.iter().enumerate() {
                 let next = headings.get(i + 1).map_or(f32::INFINITY, |next| next.1);
                 if !rows.iter().any(|row| (*top..next).contains(row)) {
@@ -2733,9 +2716,9 @@ impl Headed {
 }
 
 /// #775: in every state of `read_every_state`, each heading that the decision panel draws has
-/// a row under it.
+/// a row under it, and each Event and Operation row stands under its own.
 #[test]
-fn every_heading_in_the_panel_has_a_row_under_it() {
+fn every_heading_in_the_panel_has_its_own_rows_under_it() {
     let mut all = Headed::default();
     for found in read_every_state(Headed::read) {
         all.drawn += found.drawn;
@@ -2743,8 +2726,12 @@ fn every_heading_in_the_panel_has_a_row_under_it() {
         for (key, revision) in found.empty {
             all.empty.entry(key).or_insert(revision);
         }
+        for (key, revision) in found.misplaced {
+            all.misplaced.entry(key).or_insert(revision);
+        }
     }
     assert!(all.empty.is_empty(), "{:#?}", all.empty);
+    assert!(all.misplaced.is_empty(), "{:#?}", all.misplaced);
     assert!(all.drawn > 0, "no state draws headings");
     for operation in ["GovernmentAssault", "SyndicateConstruct"] {
         assert!(

@@ -1,6 +1,6 @@
 //! The shaded Event of Fangio (card 21): "In 2 spaces with any Casinos, open a closed
-//! Casino or place 1 Cash with a Guerrilla or cube." Government executes it as 1st
-//! Eligible (R 2.3.4, 5.2), choosing one effect in each of up to two distinct spaces
+//! Casino or place 1 Cash with a Guerrilla or cube." The faction that executes it
+//! (R 2.3.4, 5.2) chooses one effect in each of up to two distinct spaces
 //! containing any Casino (open or closed), to the extent possible under R 5.1.3.
 //!
 //! Each selection is an authority-persisted decision (`fangio:shaded:open:<space>`,
@@ -8,8 +8,7 @@
 //! `fangio:shaded:unselect:<space>`), so editing changes no pieces, Cash, Control or
 //! standings and exact replay (ADR 0003) restores pending selections on restart. One
 //! commit (`fangio:shaded:commit`) applies every selected effect atomically, awards no
-//! Profit income, records Government's Event (making Government Ineligible for card 22,
-//! R 2.3.7), and hands play to Directorio as 2nd Eligible (R 2.3.4).
+//! Profit income and records the Event.
 use super::construct::cash_holders;
 use super::*;
 
@@ -22,10 +21,9 @@ const STEP_RULE: &str = "R 5.1";
 /// The rules the commit falls under: opening a closed Casino (1.4.4), placing Cash
 /// (4.5.2) and an Event that resolves as far as it can (5.1.3).
 const COMMIT_RULE: &str = "R 1.4.4, 4.5.2, 5.1.3";
-pub(super) const EXECUTOR: Faction = Faction::Government;
 const MAX_SPACES: usize = 2;
 
-/// The shaded Event once Government selects it on card 21. Until committed,
+/// The shaded Event once a faction selects it on card 21. Until committed,
 /// `selections` holds the editable pending choices and `obsolete` records any space
 /// whose selected Cash holder was removed during mid-Event voluntary removal; once
 /// committed, `selections` records what the single commit carried out.
@@ -161,19 +159,9 @@ pub(super) fn is_action(action: &str) -> bool {
 
 impl Game {
     pub(crate) fn fangio_shaded_open(&self) -> bool {
-        self.current_card == 21
-            && self
-                .fangio_shaded
-                .as_ref()
-                .is_some_and(|event| !event.committed)
-    }
-
-    pub(crate) fn fangio_shaded_resolved(&self) -> bool {
-        self.current_card == 21
-            && self
-                .fangio_shaded
-                .as_ref()
-                .is_some_and(|event| event.committed)
+        self.fangio_shaded
+            .as_ref()
+            .is_some_and(|event| !event.committed)
     }
 
     /// Maximum number of distinct Casino spaces that can carry out a legal effect on
@@ -308,11 +296,7 @@ impl Game {
         state: State,
         removed_k: u8,
     ) {
-        let Some(event) = self
-            .fangio_shaded
-            .as_mut()
-            .filter(|event| self.current_card == 21 && !event.committed)
-        else {
+        let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
             return;
         };
         for effect in &mut event.selections {
@@ -336,6 +320,85 @@ impl Game {
         }
     }
 
+    /// Keeps each pending placement with the piece it names while a Cash owner's transfer moves
+    /// the Cash of that piece or of one like it (R 4.5.2): the pieces of a group are told apart
+    /// only by whether they hold Cash, and then by their order.
+    pub(in crate::game) fn fangio_follows_transfer(&mut self, moved: &CashTransfer) {
+        let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
+            return;
+        };
+        let space = self.spaces.iter().find(|s| s.id == moved.from.space);
+        let space = space.expect("the transfer's space");
+        for effect in &mut event.selections {
+            let ShadedEffect::PlaceCash(placement) = effect else {
+                continue;
+            };
+            if placement.space != space.id {
+                continue;
+            }
+            let piece = placement.piece();
+            if piece == moved.from.piece()
+                && let (Some(selected), Some(emptied)) = (placement.holder, moved.from.holder)
+            {
+                placement.holder = match selected.cmp(&emptied) {
+                    std::cmp::Ordering::Less => Some(selected),
+                    // The selected piece now holds none.
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(selected - 1),
+                };
+            }
+        }
+        let (space, piece) = (space.id.clone(), moved.to.piece());
+        self.fangio_follows_cash(&space, piece);
+    }
+
+    /// Keeps a pending placement with the piece it names once Cash has come to `piece` in
+    /// `space_id`. With every piece of the group holding Cash now, the selected one that held none
+    /// is the one that took it, last in their order.
+    pub(in crate::game) fn fangio_follows_cash(
+        &mut self,
+        space_id: &str,
+        piece: (Faction, Kind, State),
+    ) {
+        let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
+            return;
+        };
+        let space = self.spaces.iter().find(|s| s.id == space_id);
+        let space = space.expect("the space of the Cash");
+        let held = space.cash.iter().filter(|held| held.piece() == piece);
+        let holders = held.count();
+        let group = space.pieces.iter().filter(|group| group.piece() == piece);
+        let pieces: u8 = group.map(|group| group.count).sum();
+        if holders != usize::from(pieces) {
+            return;
+        }
+        for effect in &mut event.selections {
+            if let ShadedEffect::PlaceCash(placement) = effect
+                && placement.space == space_id
+                && placement.piece() == piece
+                && placement.holder.is_none()
+            {
+                placement.holder = u8::try_from(holders).ok();
+            }
+        }
+    }
+
+    /// Voids each pending choice whose piece a return took, until its space is chosen again. The
+    /// board alone would forget it: Cash that moves later can make another piece look like the one
+    /// that left.
+    pub(in crate::game) fn void_lost_fangio_choices(&mut self) {
+        let Some(event) = self.fangio_shaded.as_ref().filter(|event| !event.committed) else {
+            return;
+        };
+        let lost = event.selections.iter().filter(|effect| {
+            !self.fangio_shaded_effect_on_board(effect)
+                && !event.obsolete.iter().any(|space| space == effect.space())
+        });
+        let lost: Vec<String> = lost.map(|effect| effect.space().to_owned()).collect();
+        let event = self.fangio_shaded.as_mut().expect("the Event is open");
+        event.obsolete.extend(lost);
+    }
+
     /// Whether a pending shaded Fangio selection is obsolete after a mid-Event board
     /// change: either the effect is no longer on the board, or its selected Cash holder
     /// was explicitly removed (even if another holder shifted into the same ordinal).
@@ -347,14 +410,10 @@ impl Game {
                 .is_some_and(|e| e.obsolete.iter().any(|s| s == effect.space()))
     }
 
-    /// Notes for a Government voluntary-removal preview when removing pieces would make
+    /// Notes for the executor's voluntary-removal preview when removing pieces would make
     /// a pending shaded Fangio selection obsolete.
     pub(in crate::game) fn fangio_removal_notes(&self, after: &Game) -> Vec<String> {
-        let Some(event) = after
-            .fangio_shaded
-            .as_ref()
-            .filter(|e| after.current_card == 21 && !e.committed)
-        else {
+        let Some(event) = after.fangio_shaded.as_ref().filter(|e| !e.committed) else {
             return vec![];
         };
         event
@@ -487,10 +546,7 @@ impl Game {
     }
 
     pub(crate) fn fangio_shaded_view(&self) -> Option<FangioShadedView> {
-        let event = self
-            .fangio_shaded
-            .as_ref()
-            .filter(|_| self.current_card == 21)?;
+        let event = self.fangio_shaded.as_ref()?;
         let open = !event.committed;
         let max_effects = if open {
             self.fangio_shaded_max_effects()
@@ -585,7 +641,7 @@ impl Game {
         })
     }
 
-    /// The choices offered while Government executes shaded Fangio on card 21.
+    /// The choices offered while a faction executes shaded Fangio on card 21.
     pub(super) fn fangio_shaded_choices(&self) -> Vec<Choice> {
         let Some(event) = self.fangio_shaded.as_ref().filter(|event| !event.committed) else {
             return vec![];
@@ -709,7 +765,7 @@ impl Game {
         if cash > 0 {
             notes.push("Cash placed by Fangio earns no Profit income (R 4.5.2, 5.1).".to_owned());
         }
-        notes.push("Directorio is then 2nd Eligible (R 2.3.4).".to_owned());
+        notes.push(self.after_event_note());
         let explanation = if sentences.is_empty() {
             notes.join(" ")
         } else {
@@ -749,7 +805,7 @@ impl Game {
     }
 
     /// Preview notes for `fangio:shaded:commit`: each effect's sentence, Cash Available,
-    /// R 5.1.3 explanation when fewer than 2 spaces can resolve, and Directorio handoff.
+    /// R 5.1.3 explanation when fewer than 2 spaces can resolve, and what follows the Event.
     pub(in crate::game) fn fangio_shaded_notes(&self, after: &Game) -> Vec<String> {
         let Some(event) = self.fangio_shaded.as_ref().filter(|e| !e.committed) else {
             return vec![];
@@ -781,7 +837,7 @@ impl Game {
                     .into(),
             );
         }
-        notes.push("Directorio is then 2nd Eligible (R 2.3.4).".into());
+        notes.push(self.after_event_note());
         notes
     }
 
@@ -830,7 +886,7 @@ impl Game {
         Ok(())
     }
 
-    /// Why `space` is in its map state while Government executes shaded Fangio (#170).
+    /// Why `space` is in its map state while a faction executes shaded Fangio (#170).
     pub(super) fn fangio_shaded_reason(&self, space: &Space) -> String {
         let selections = self
             .fangio_shaded
@@ -883,6 +939,9 @@ mod tests {
             .chain(extra.iter().copied())
             .chain(["end-construct", "advance-card"])
         {
+            while action == "advance-card" && game.observe().cash_ask.is_some() {
+                game.apply("keep-cash").unwrap();
+            }
             game.apply(action)
                 .unwrap_or_else(|e| panic!("{action}: {e}"));
         }
@@ -896,7 +955,7 @@ mod tests {
 
     fn profit_cash_card_21() -> Game {
         card_21_after(&[
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
             "profit:place:havana:syndicate:underground",
@@ -906,7 +965,7 @@ mod tests {
 
     fn profit_close_card_21() -> Game {
         card_21_after(&[
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "profit",
             "profit:side:close",
             "profit:close:la-habana:casino:1",
@@ -1127,13 +1186,24 @@ mod tests {
             [
                 ("directorio:pass", true),
                 ("directorio:rally", true),
-                ("directorio:march", false),
+                ("directorio:march", true),
                 ("directorio:attack", false),
-                ("directorio:terror", false),
+                ("directorio:terror", true),
                 ("directorio:subvert", false),
                 ("directorio:ambush", false),
                 ("directorio:assassinate", false),
-                ("cash-transfer", false),
+                (
+                    "cash-transfer:havana:directorio:underground:1:to:government:troops",
+                    true
+                ),
+                (
+                    "cash-transfer:havana:directorio:underground:1:to:government:police",
+                    true
+                ),
+                (
+                    "cash-transfer:havana:directorio:underground:1:to:syndicate:underground",
+                    true
+                ),
             ]
         );
 
@@ -1381,7 +1451,7 @@ mod tests {
     fn removing_selected_cash_holder_during_shaded_fangio_applies_r452_and_refuses_obsolete_commit()
     {
         let mut game = card_21_after(&[
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
             "profit:place:havana:government:troops",
@@ -1401,9 +1471,6 @@ mod tests {
                 .iter()
                 .any(|c| c.action() == "remove" && c.supported)
         );
-        let cash_xfer = offered(&game, crate::game::VOLUNTARY_CASH_TRANSFER);
-        assert!(!cash_xfer.supported);
-        assert!(cash_xfer.explanation.contains("R 4.5.2"));
 
         // Select Las Villas Open Casino and Havana's Government Troop Cash holder.
         game.apply("fangio:shaded:open:las-villas").unwrap();
@@ -1414,11 +1481,6 @@ mod tests {
         // Interrupt with voluntary removal; remove the Government Troop holding Cash and
         // transfer its Cash to Government Police under R 4.5.2.
         game.apply("remove").unwrap();
-        assert!(
-            game.choices()
-                .iter()
-                .any(|c| c.action() == crate::game::VOLUNTARY_CASH_TRANSFER && !c.supported)
-        );
         let holder_lead = "remove:havana:troops:1:holder:1";
         assert!(!offered(&game, holder_lead).supported);
         let to_police = format!("{holder_lead}:cash:government:police");
@@ -1468,11 +1530,6 @@ mod tests {
             [("havana".into(), Faction::Government, Kind::Police, 2)]
         );
         assert_eq!(game.owner(), Faction::Directorio);
-        assert!(
-            game.choices()
-                .iter()
-                .any(|c| c.action() == crate::game::VOLUNTARY_CASH_TRANSFER && !c.supported)
-        );
     }
 
     /// Rule fixture (#402): stacked Cash (2 Cash on one Government Troop) and two

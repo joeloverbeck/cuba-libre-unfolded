@@ -34,20 +34,6 @@ pub(super) const COST: u8 = 1;
 /// The remedy of a Limited Rally's Finish before its one payment (#523).
 const LIMITED_REMEDY: &str = "Pay for one Rally space";
 
-/// Status line for an open paid Rally or its pending R 2.3.6 Launder decision.
-pub(super) fn status(rally: &PaidRallyView) -> &'static str {
-    match (rally.faction, rally.launder_pending) {
-        (Faction::Government, true) => "Government decides whether to Launder Cash after Rally",
-        (Faction::Government, false) => "Government executes Rally",
-        (Faction::M26, true) => "26July decides whether to Launder Cash after Rally",
-        (Faction::M26, false) => "26July executes Rally",
-        (Faction::Directorio, true) => "Directorio decides whether to Launder Cash after Rally",
-        (Faction::Directorio, false) => "Directorio executes Rally",
-        (Faction::Syndicate, true) => "Syndicate decides whether to Launder Cash after Rally",
-        (Faction::Syndicate, false) => "Syndicate executes Rally",
-    }
-}
-
 impl RallyResolution {
     /// A paid Rally space as the executing faction's DONE item (spec #353): the space, what it
     /// paid and what Rally did there, such as "Camagüey Province · paid 1 Resource ·
@@ -825,7 +811,7 @@ impl Game {
             && let Some(no_space) = self.no_rally_space(faction)
         {
             let policy = self.rally_policy();
-            let removal = self
+            return self
                 .offer(
                     "remove",
                     "Remove own pieces",
@@ -833,13 +819,7 @@ impl Game {
                     Game::removal_rule(faction),
                     format!("{no_space} A voluntary removal would commit Rally ({policy})."),
                 )
-                .refused_as(Refusal::NoSpace);
-            return if !self.operations.limited() && self.subvert_gives_rally_a_space(faction) {
-                removal.after_step("Subvert a Province first")
-            } else {
-                // Card 21 opens Rally without asking for a space, and takes no Subvert.
-                removal
-            };
+                .after_step("Subvert a Province first");
         }
         let waits = self.rally_payment_owed() && self.resources[faction.index()] < COST;
         let words = if waits {
@@ -883,10 +863,8 @@ impl Game {
 
     /// The open paid Rally's choices.
     ///
-    /// Precedence: pending Launder (with voluntary Cash transfer inspection) →
-    /// voluntary removal (whose `removal_menu` already appends voluntary Cash transfer once) →
-    /// open Resource transfer → ordinary payment or pending Base exchange (with voluntary
-    /// Cash transfer inspection).
+    /// Precedence: pending Launder → voluntary removal → open Resource transfer → ordinary
+    /// payment or pending Base exchange.
     pub(super) fn open_paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
         if rally.launder_pending {
             return self.paid_rally_launder_choices(rally);
@@ -925,7 +903,6 @@ impl Game {
             choices.push(self.limited_muscle_choice());
             choices.push(self.limited_bribe_choice());
         }
-        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 
@@ -1193,8 +1170,7 @@ impl Game {
         }
         // An unaffordable space opens once another faction authorizes a transfer, while
         // any of them has a Resource to give (R 1.5.1), so the map marks it blocked with
-        // that remedy, as Terror's spaces (#522). Finish needs a paid space (#563), so
-        // card 21 names it too.
+        // that remedy, as Terror's spaces (#522). Finish needs a paid space (#563).
         if !can_pay && self.balance_after_transfers(faction) >= COST {
             for payment in &mut choices {
                 payment.needs_transfer();
@@ -2272,9 +2248,6 @@ pub(crate) mod tests {
             "paid-rally:exchange:cash:2:available",
         ] {
             branch.apply(action).unwrap();
-            let pending = branch.observe();
-            assert!(branch.apply(crate::game::VOLUNTARY_CASH_TRANSFER).is_err());
-            assert_eq!(branch.observe(), pending);
         }
         let ready = branch.observe();
         assert_eq!(ready.spaces, before.spaces);
@@ -4033,7 +4006,9 @@ pub(crate) mod tests {
         game.operations
             .set_steps(Steps::Rally(PaidRally::new(Faction::M26)));
         // The fixture hands card 19's Rally to 26July, so 26July has not yet acted on this
-        // card: each faction completes one action per card (R 2.3).
+        // card: each faction completes one action per card (R 2.3), and the Manifesto is
+        // Government's.
+        game.event_executor = Some(Faction::Government);
         let opening = game.sequence.opening();
         game.sequence = super::Sequence::opened([true; 4]);
         game.sequence.set_opening(opening);

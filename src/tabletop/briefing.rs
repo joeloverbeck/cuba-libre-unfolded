@@ -542,6 +542,41 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     })
 }
 
+/// The briefing of a step of The Twelve's or Fangio's open Event: one of its text's own, under
+/// ON COMMIT where it commits, or a side decision of its executor under that decision's label.
+fn map_event_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
+    use crate::game::actions;
+    let own = option != actions::WITHDRAW
+        && view.transfer.is_none()
+        && view.removal.is_none()
+        && !actions::opens_transfer(option)
+        && !actions::opens_removal(option);
+    let (entries, rules) = if own && view.fangio_shaded.is_some() {
+        // Its rows change only the selection: their explanation says what to do.
+        let entry = on_commit(OnCommit::of(choice))
+            .unwrap_or_else(|| instruction("SELECTION", said(choice)));
+        (vec![entry], choice.rule_notes.join(" "))
+    } else {
+        let label = if own || option == actions::WITHDRAW {
+            "OPTION"
+        } else if view.transfer.is_some() || actions::opens_transfer(option) {
+            "GIVER'S DECISION"
+        } else if choice.owner == Faction::Syndicate {
+            "PIECE MANAGEMENT"
+        } else {
+            "VOLUNTARY REMOVAL"
+        };
+        option_entries(choice, label)
+    };
+    Briefing {
+        option: option.into(),
+        title: choice.label.clone(),
+        rule: choice.rule,
+        entries,
+        rules,
+    }
+}
+
 /// The briefing for one option at the action choice, or for the Terror and Kidnap
 /// tabs during execution. `option` is the choice id without its revision. Its
 /// entries come in the order of their kinds (spec #353, "Placement"): an
@@ -573,92 +608,9 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if view.syndicate_constructs() || view.syndicate_activity_mode() {
         return construct_content(view, option);
     }
-    if view.current_card == 21 {
-        let choice = listed(view, option)?;
-        // A step beside the card's options: the label its explanation goes under.
-        let label = if matches!(
-            option,
-            crate::game::VOLUNTARY_CASH_TRANSFER
-                | crate::game::actions::BACK_TO_CHOICE
-                | crate::game::actions::WITHDRAW
-        ) {
-            Some("OPTION")
-        } else if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
-            Some("GIVER'S DECISION")
-        } else if option == crate::game::actions::REMOVE
-            || option == crate::game::actions::DONE_REMOVAL
-            || option.starts_with("remove:")
-        {
-            Some("VOLUNTARY REMOVAL")
-        } else if matches!(
-            option,
-            "paid-rally:exchange:commit"
-                | "paid-rally:exchange:rechoose"
-                | "paid-rally:exchange:cancel"
-                | "paid-rally:finish"
-                | crate::game::DECLINE_LAUNDER
-                | crate::game::LAUNDER_OWN
-                | crate::game::LAUNDER_OTHER
-        ) {
-            Some("OPTION")
-        } else {
-            None
-        };
-        if let Some(label) = label {
-            let (entries, rules) = option_entries(choice, label);
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries,
-                rules,
-            });
-        }
-        if let Some(fangio) = &view.fangio_shaded
-            && fangio.open
-        {
-            let entries = vec![if let Some(list) = on_commit(OnCommit::of(choice)) {
-                list
-            } else {
-                instruction("SELECTION", said(choice))
-            }];
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries,
-                rules: choice.rule_notes.join(" "),
-            });
-        }
-        let (mut entries, rules) = option_entries(choice, "OPTION");
-        if view.fangio.is_none() && view.fangio_shaded.is_none() {
-            entries.push(entry(
-                "WHY GOVERNMENT IS FIRST",
-                "Fangio's order is 26July, Syndicate, Government, Directorio. 26July executed the Event and Syndicate executed Construct on card 20, so both are Ineligible (R 2.3.7). Government comes before Directorio.",
-            ));
-        }
-        return Some(Briefing {
-            option: option.into(),
-            title: if option == "government:pass" {
-                "Pass".into()
-            } else {
-                choice.label.clone()
-            },
-            rule: choice.rule,
-            entries,
-            rules,
-        });
-    }
-    if view.current_card == 20 {
-        let choice = listed(view, option)?;
-        let (entries, rules) = option_entries(choice, "OPTION");
-        return Some(Briefing {
-            option: option.into(),
-            title: choice.label.clone(),
-            rule: choice.rule,
-            entries,
-            rules,
-        });
+    // The open Event of The Twelve or Fangio: its own steps, and its executor's side decisions.
+    if super::choice::opens_on_the_map(view) {
+        return Some(map_event_briefing(view, option, listed(view, option)?));
     }
     if view.train.is_some() {
         return Some(train_briefing(view, option, listed(view, option)?));
@@ -714,9 +666,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    // An open paid Rally on a turned card (#522): each step under its own label, as on
-    // card 21.
-    if view.is_turned_card() && view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
+    // An open paid Rally (#522): each step under its own label.
+    if view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
         let choice = listed(view, option)?;
         let label = if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
             "GIVER'S DECISION"
@@ -738,7 +689,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         });
     }
     // What follows this is written for 26July's opening in the prepared test position.
-    if view.is_turned_card() && !(view.prepared_position && view.owner == Faction::M26) {
+    if !(view.prepared_position && view.owner == Faction::M26) {
         let choice = listed(view, option)?;
         let (entries, mut rules) = option_entries(choice, "OPTION");
         // An Event's text is chosen before it resolves: what it will do is in its notes.
@@ -1386,7 +1337,7 @@ mod tests {
         for action in crate::game::the_twelve::HAVANA_TIE_ACTIONS.iter().chain(&[
             "event:shaded",
             "the-twelve:remove:havana:directorio-underground-1,syndicate-underground-1",
-            "syndicate:construct-profit",
+            "syndicate:construct",
         ]) {
             decide(&mut game, action);
         }
@@ -1475,7 +1426,7 @@ mod tests {
     fn profit_mode_s_selection_rows_are_instructions() {
         let mut game = card_20();
         for action in [
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:santiago:place",
             "profit",
             "profit:place:havana:syndicate:underground",
@@ -1516,27 +1467,26 @@ mod tests {
     #[test]
     fn card_20_s_construct_briefings_fill_the_line_after_government_or() {
         let view = card_20().observe();
-        for option in ["syndicate:construct", "syndicate:construct-profit"] {
-            let briefing = content(&view, option).unwrap();
-            let lines = value_lines(&briefing);
-            let at = lines
-                .iter()
-                .position(|(line, _, _)| line.contains("Government- or"))
-                .unwrap_or_else(|| panic!("{option}: {lines:?}"));
-            let (line, seen, face) = &lines[at];
-            let fits =
-                |more: &str| VALUES.width_in(*face, &format!("{line}{more}"), seen) <= VALUES.width;
-            assert!(fits(""), "{line}");
-            let next = &lines[at + 1].0;
-            if line.ends_with("Government- or Syndicate-") {
-                assert!(next.starts_with("controlled City or Province"), "{next}");
-                assert!(!fits("controlled"), "{option}: {line}controlled fits");
-            } else {
-                assert!(
-                    line.contains("Government- or Syndicate-controlled"),
-                    "{option}: {lines:?}"
-                );
-            }
+        let option = "syndicate:construct";
+        let briefing = content(&view, option).unwrap();
+        let lines = value_lines(&briefing);
+        let at = lines
+            .iter()
+            .position(|(line, _, _)| line.contains("Government- or"))
+            .unwrap_or_else(|| panic!("{option}: {lines:?}"));
+        let (line, seen, face) = &lines[at];
+        let fits =
+            |more: &str| VALUES.width_in(*face, &format!("{line}{more}"), seen) <= VALUES.width;
+        assert!(fits(""), "{line}");
+        let next = &lines[at + 1].0;
+        if line.ends_with("Government- or Syndicate-") {
+            assert!(next.starts_with("controlled City or Province"), "{next}");
+            assert!(!fits("controlled"), "{option}: {line}controlled fits");
+        } else {
+            assert!(
+                line.contains("Government- or Syndicate-controlled"),
+                "{option}: {lines:?}"
+            );
         }
         // The owner's photograph: the Construct briefing's first line ended at
         // "Government- or" with room to spare. It now ends with "Syndicate-".
@@ -1601,7 +1551,7 @@ mod tests {
         let mut game = card_20();
         views.push(game.observe());
         for action in [
-            "syndicate:construct-profit",
+            "syndicate:construct",
             "construct:las-villas:place",
             "profit",
         ] {
@@ -1662,7 +1612,6 @@ mod tests {
         let briefings = played_briefings();
         for (title, rule) in [
             ("Construct · Operation", "R 3.3.5"),
-            ("Construct · with Profit", "R 3.3.5, 4.5.1"),
             ("Kidnap · Santiago · Special Activity", "R 4.1, 4.3.3"),
         ] {
             assert!(

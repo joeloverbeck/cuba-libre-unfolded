@@ -1,8 +1,6 @@
 //! What a faction may do on any card of the deck (#790): its Pass, the Event, its Operations
 //! and its Special Activities. They come from its role, which the card's Sequence of Play gives
 //! it (R 2.3.2–2.3.3), and from what was done before it (R 2.3.4), never from the card's number.
-//!
-//! Cards 20 and 21 still run their own menus until #793 brings them here.
 use super::*;
 
 /// What Finish does once the Operation in progress is recorded.
@@ -14,11 +12,6 @@ pub(super) struct Finishing {
 }
 
 impl Game {
-    /// Whether the current card takes its play from here: any but cards 20 and 21.
-    pub(crate) fn is_turned_card(&self) -> bool {
-        !is_scripted(self.current_card)
-    }
-
     /// Whether this is the prepared test position's own card 17. Only there do the fixed Attack,
     /// Ambush and Terror with Kidnap stay open, for their rule tests, until stage 2 of #785
     /// brings the real ones.
@@ -43,14 +36,7 @@ impl Game {
         let limited = offered.limited();
         choices.extend(match faction {
             Faction::Government if limited => self.government_limited_operations().to_vec(),
-            Faction::Government => self
-                .government_first_operations_and_activities(
-                    self.train_opening(false),
-                    self.garrison_opening(false),
-                    self.sweep_opening(false),
-                    self.assault_opening(),
-                )
-                .to_vec(),
+            Faction::Government => self.government_first_operations_and_activities().to_vec(),
             Faction::M26 if limited => self.m26_limited_operations().to_vec(),
             Faction::M26 => self.m26_operations_and_activities().to_vec(),
             Faction::Directorio if limited => {
@@ -58,9 +44,7 @@ impl Game {
                 choices.extend(self.directorio_other_operations(true));
                 choices
             }
-            Faction::Directorio => self
-                .directorio_operations_and_activities(self.directorio_rally_choice(offered))
-                .to_vec(),
+            Faction::Directorio => self.directorio_operations_and_activities(offered).to_vec(),
             Faction::Syndicate if limited => self
                 .syndicate_operations(
                     true,
@@ -73,37 +57,37 @@ impl Game {
         choices
     }
 
-    /// The current card's Event, one row for each of its texts: those of *Alberto Bayo* and *Sierra
-    /// Maestra Manifesto* are played, and every other card's are refused as not built.
+    /// The current card's Event, one row for each of its texts. A text that this build does not
+    /// play is refused as not built.
     fn event_choices_as(&self, faction: Faction, role: &str) -> Vec<Choice> {
         match self.current_card {
-            17 => {}
-            19 => return vec![self.manifesto_choice(faction, role)],
-            _ => return self.unbuilt_event_choices(),
+            17 => self.alberto_bayo_choices(faction, role),
+            19 => vec![self.manifesto_choice(faction, role)],
+            20 => self.the_twelve_choices(faction, role),
+            21 => self.fangio_choices(faction, role),
+            _ => self.unbuilt_event_choices(),
         }
+    }
+
+    /// The two texts of *Alberto Bayo*.
+    fn alberto_bayo_choices(&self, faction: Faction, role: &str) -> Vec<Choice> {
         let name = faction.name();
         vec![
-            self.offer(
-                "event:unshaded",
-                "Event · unshaded",
-                true,
-                "R 2.3.4, 5.2",
-                Said::words(format!("{name} may execute the unshaded Event as {role}."))
-                    .cites()
-                    .then(format!(
-                        "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
-                    )),
+            self.event_text_choice(
+                EventText::Unshaded,
+                faction,
+                role,
+                format!(
+                    "Card 17, Vet trains guerrillas: {CARD_17_UNSHADED} {name} chooses the beneficiary. That faction directs the free Rally at 0 Resources (R 5.1, 5.5)."
+                ),
             ),
-            self.offer(
-                "event:shaded",
-                "Event · shaded",
-                true,
-                "R 2.3.4, 5.2",
-                Said::words(format!("{name} may execute the shaded Event as {role}."))
-                    .cites()
-                    .then(format!(
-                        "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
-                    )),
+            self.event_text_choice(
+                EventText::Shaded,
+                faction,
+                role,
+                format!(
+                    "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} 0 Resources. Already Active Guerrillas stay Active."
+                ),
             ),
         ]
     }
@@ -178,7 +162,7 @@ impl Game {
                     vec![]
                 },
             },
-            _ if !prepared => Self::m26_inspection(action, label, ""),
+            _ if !prepared => Self::m26_inspection(action, label),
             M26FirstAction::Attack => M26FirstRow {
                 label: label.to_owned(),
                 refusal: None,
@@ -271,7 +255,7 @@ impl Game {
 
     /// Directorio's Rally as 1st Eligible or after the Event, with Subvert if desired
     /// (R 2.3.4, 3.3.1, 4.4.1).
-    fn directorio_rally_choice(&self, offered: Offered) -> Choice {
+    pub(super) fn directorio_rally_choice(&self, offered: Offered) -> Choice {
         self.rally_offer(
             paid_rally::START,
             Faction::Directorio,
@@ -297,7 +281,7 @@ impl Game {
     /// Special Activities that its Rally takes.
     fn syndicate_construct_choice(&self, offered: Offered) -> Choice {
         self.offer(
-            construct::CONSTRUCT_PLAIN,
+            construct::OPEN,
             "Construct · Operation",
             true,
             "R 3.3.5",

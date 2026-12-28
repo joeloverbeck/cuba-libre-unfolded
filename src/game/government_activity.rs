@@ -79,11 +79,8 @@ impl OperationInProgress {
 }
 
 impl Game {
-    /// Government's finished Operation, which a turned card's ended panel reads (#545).
+    /// Government's finished Operation, which a card's ended panel reads (#545).
     pub(super) fn finished_operation_view(&self) -> Option<FinishedOperationView> {
-        if !self.is_turned_card() {
-            return None;
-        }
         self.operations
             .finished()
             .find_map(OperationInProgress::finished_view)
@@ -122,8 +119,7 @@ impl Game {
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once
     /// Transport, Air Strike or Reprisal is open or committed, none is offered again.
     pub(super) fn government_activity_phase(&self) -> bool {
-        if !self.is_turned_card()
-            || self.transfer.is_some()
+        if self.transfer.is_some()
             || self.removal.is_some()
             || self
                 .operations

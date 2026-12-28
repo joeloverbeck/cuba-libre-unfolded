@@ -4,7 +4,7 @@
 //! advice, and tells nothing that the faction may not know.
 
 use super::view::{RULES, Rules};
-use crate::{Faction, Group, HeldCash, Kind, Observation, Played, PlayedOn, Standing, State};
+use crate::{Faction, Group, HeldCash, Kind, Observation, Played, Standing, State};
 use serde::Serialize;
 use std::sync::LazyLock;
 
@@ -191,7 +191,7 @@ impl Action {
 }
 
 fn format_played(played: Played) -> String {
-    let cards = format_cards(&played);
+    let cards = format_roles(&played);
     let free = played.free_rally.map(|card| {
         format!(
             "on card {card}, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there"
@@ -205,32 +205,14 @@ fn format_played(played: Played) -> String {
     }
 }
 
-/// The roles in which every card but 20 and 21 offers an action, then those of these cards that
-/// do.
-fn format_cards(played: &Played) -> Option<String> {
-    let any = match played.roles.as_slice() {
-        [] => None,
-        [role] => Some((*role).to_owned()),
-        [roles @ .., last] => Some(format!("{} or {last}", roles.join(", "))),
-    }
-    .map(|roles| format!("on every card but 20 and 21 {roles}"));
-    let on = played.on_cards.iter().map(
-        |PlayedOn {
-             card,
-             optional_activity,
-         }| {
-            match optional_activity {
-                Some(activity) => format!("on card {card} (with or without {activity})"),
-                None => format!("on card {card}"),
-            }
-        },
-    );
-    let clauses: Vec<String> = any.into_iter().chain(on).collect();
-    match clauses.as_slice() {
-        [] => None,
-        [only] => Some(only.clone()),
-        [clauses @ .., last] => Some(format!("{}, and {last}", clauses.join(", "))),
-    }
+/// The roles in which any card offers an action.
+fn format_roles(played: &Played) -> Option<String> {
+    let roles = match played.roles.as_slice() {
+        [] => return None,
+        [role] => (*role).to_owned(),
+        [roles @ .., last] => format!("{} or {last}", roles.join(", ")),
+    };
+    Some(format!("on any card {roles}"))
 }
 
 fn who(faction: Faction) -> &'static str {
@@ -280,7 +262,7 @@ const RANKING: &str = "Victory is checked at the start of each Propaganda Round:
 
 const ACTIONS: &str = "A faction that executes an Operation chooses 1 of these 4 (R 3.1). When it executes one in its turn on an Event card (R 2.3), in at least 1 space, it may also execute 1 type of Special Activity, at any one time immediately before, during or immediately after it; a Limited Operation, in 1 space, has none, and neither has a free Operation that an Event grants unless the Event says so (R 2.3.5, 3.1.2, 4.1). A faction that executes the Event, or an Operation that is not free, is Ineligible for the next card unless the Event says otherwise, and after the 1st Eligible's Operation with a Special Activity the 2nd Eligible may execute the Event instead of a Limited Operation (R 2.3.4, 2.3.7, 5.5). \"played\" says where this build plays each. Pass (R 2.3.3) and a card's Event (R 5.1) are neither: your view lists them when they are yours to choose.";
 
-const DEALINGS: &str = "A faction may give another only Resources or Cash, and Resources only while the giver or the receiver executes an Operation, Special Activity or Event. In a transfer, the giver decides. Negotiations are open and agreements bind nobody (R 1.5.1). While it executes one, a faction may remove its own pieces from the map to its Available Forces (R 1.4.1). This build plays both for the faction that executes an Operation or an Event, and only that faction opens a Resource transfer (local policy). While the Syndicate executes, it may also voluntarily close an open Casino in place (R 1.4.5). While 26July makes the free Rally that another faction's Event grants it, both are executing (R 3.1.2, 5.5): each has these choices of its own, and the Event executor's end with the Rally. Its view lists them while 26July decides, but its session is not called for them. Returning a Cash holder moves its Cash under R 4.5.2. Until the card settles, the owner of Cash may also transfer it to another Guerrilla or cube in the same space, of any faction, whichever faction decides; the receiver cannot refuse it; and when the Syndicate finishes an Operation, or 26July or Directorio a Rally, each other faction that could transfer Cash is asked once, before that action ends, to transfer it or keep it (local policy, #560). On cards 20 and 21 such voluntary Cash transfers are not played (local policy). A transfer stands once made: it commits no Operation, and a faction that goes back from one (Terror, a paid Rally or a Limited Operation) keeps what it received, so a Resource transfer is not refunded if the receiver goes back (R 1.5.1; #530, #531). Before an owed Limited Construct payment, Syndicate must keep an affordable legal space to manage its pieces, and once that has committed it, when it gives Resources (local policy, #215, #530); before an owed Limited Rally, Limited Train or Limited Assault payment, the faction that executes it must hold its cost to remove pieces, and once a removal has committed it, keep that cost when it gives (local policy, #215, #521, #523, #530, #550).";
+const DEALINGS: &str = "A faction may give another only Resources or Cash, and Resources only while the giver or the receiver executes an Operation, Special Activity or Event. In a transfer, the giver decides. Negotiations are open and agreements bind nobody (R 1.5.1). While it executes one, a faction may remove its own pieces from the map to its Available Forces (R 1.4.1). This build plays both for the faction that executes an Operation or an Event, and only that faction opens a Resource transfer (local policy). While the Syndicate executes, it may also voluntarily close an open Casino in place (R 1.4.5). While 26July makes the free Rally that another faction's Event grants it, both are executing (R 3.1.2, 5.5): each has these choices of its own, and the Event executor's end with the Rally. Its view lists them while 26July decides, but its session is not called for them. Returning a Cash holder moves its Cash under R 4.5.2. Until the card settles, the owner of Cash may also transfer it to another Guerrilla or cube in the same space, of any faction, whichever faction decides; the receiver cannot refuse it; and when the Syndicate finishes an Operation, or 26July or Directorio a Rally, each other faction that could transfer Cash is asked once, before that action ends, to transfer it or keep it (local policy, #560). A transfer stands once made: it commits no Operation, and a faction that goes back from one (Terror, a paid Rally or a Limited Operation) keeps what it received, so a Resource transfer is not refunded if the receiver goes back (R 1.5.1; #530, #531). Before an owed Limited Construct payment, Syndicate must keep an affordable legal space to manage its pieces, and once that has committed it, when it gives Resources (local policy, #215, #530); before an owed Limited Rally, Limited Train or Limited Assault payment, the faction that executes it must hold its cost to remove pieces, and once a removal has committed it, keep that cost when it gives (local policy, #215, #521, #523, #530, #550).";
 
 /// A name, its section and its purpose.
 type Operation = (&'static str, &'static str, &'static str);

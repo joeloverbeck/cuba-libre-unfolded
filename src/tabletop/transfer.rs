@@ -338,95 +338,90 @@ fn limits(terms: &TransferTerms, view: &Observation) -> Vec<(&'static str, Strin
             cap_binds,
         ),
     ]);
-    if reserve_binds
-        || view.is_turned_card()
-        || (view.executing == Some(Faction::Syndicate) && terms.reserved > 0)
-    {
-        let caption = match terms.bound {
-            Bound::ConstructPayment { limited } => format!(
-                "Limit {}: pay for {} first to give more",
-                terms.limit,
-                if limited {
-                    "Limited Construct"
-                } else {
-                    "Construct"
-                }
-            ),
-            Bound::MarchPayment => {
-                format!("Limit {} · keep 1 for a March destination", terms.limit)
+    let caption = match terms.bound {
+        Bound::ConstructPayment { limited } => format!(
+            "Limit {}: pay for {} first to give more",
+            terms.limit,
+            if limited {
+                "Limited Construct"
+            } else {
+                "Construct"
             }
-            Bound::AttackPayment { site } => format!(
-                "Limit {} · local policy reserves 1 for {}",
-                terms.limit,
-                site.map_or("an Attack space", crate::AttackSite::name)
-            ),
-            Bound::RallyPayment { limited } => format!(
-                "Limit {}: pay for {} first to give more",
-                terms.limit,
-                if limited { "Limited Rally" } else { "Rally" }
-            ),
-            Bound::TrainPayment { limited } => format!(
-                "Limit {}: pay for {} first to give more",
-                terms.limit,
-                if limited { "Limited Train" } else { "Train" }
-            ),
-            Bound::GarrisonPayment { limited } => format!(
-                "Limit {}: pay for {} first to give more",
-                terms.limit,
-                if limited {
-                    "Limited Garrison"
-                } else {
-                    "Garrison"
-                }
-            ),
-            Bound::SweepPayment { limited } => format!(
-                "Limit {}: pay for {} first to give more",
-                terms.limit,
-                if limited { "Limited Sweep" } else { "Sweep" }
-            ),
-            Bound::AssaultPayment { limited } => format!(
-                "Limit {}: pay for {} first to give more",
-                terms.limit,
-                if limited {
-                    "Limited Assault"
-                } else {
-                    "Assault"
-                }
-            ),
-            Bound::TerrorPayment => format!(
-                "Limit {}: pay for a Terror space first to give more",
-                terms.limit
-            ),
-            Bound::SpecialActivity {
-                activity,
-                operation,
-            } => format!(
-                "Limit {}: {} kept for {} ({} committed)",
-                terms.limit,
-                resources(terms.reserved),
-                operation.name(),
-                activity.name()
-            ),
-            Bound::Reserve => format!(
-                "Limit {}: {} reserved for owed Terror",
-                terms.limit, terms.reserved
-            ),
-            Bound::Balance | Bound::Cap => {
-                if view.syndicate_constructs() {
-                    if terms.reserved > 0 {
-                        format!("{} kept for Limited Construct", resources(terms.reserved))
-                    } else {
-                        "No Resources held for Construct".into()
-                    }
-                } else if terms.giver == Faction::M26 || terms.reserved == 0 {
-                    "No Terror owed: nothing reserved".into()
-                } else {
-                    "Nothing reserved from this giver".into()
-                }
+        ),
+        Bound::MarchPayment => {
+            format!("Limit {} · keep 1 for a March destination", terms.limit)
+        }
+        Bound::AttackPayment { site } => format!(
+            "Limit {} · local policy reserves 1 for {}",
+            terms.limit,
+            site.map_or("an Attack space", crate::AttackSite::name)
+        ),
+        Bound::RallyPayment { limited } => format!(
+            "Limit {}: pay for {} first to give more",
+            terms.limit,
+            if limited { "Limited Rally" } else { "Rally" }
+        ),
+        Bound::TrainPayment { limited } => format!(
+            "Limit {}: pay for {} first to give more",
+            terms.limit,
+            if limited { "Limited Train" } else { "Train" }
+        ),
+        Bound::GarrisonPayment { limited } => format!(
+            "Limit {}: pay for {} first to give more",
+            terms.limit,
+            if limited {
+                "Limited Garrison"
+            } else {
+                "Garrison"
             }
-        };
-        rows.push(("reserve", caption, reserve_binds));
-    }
+        ),
+        Bound::SweepPayment { limited } => format!(
+            "Limit {}: pay for {} first to give more",
+            terms.limit,
+            if limited { "Limited Sweep" } else { "Sweep" }
+        ),
+        Bound::AssaultPayment { limited } => format!(
+            "Limit {}: pay for {} first to give more",
+            terms.limit,
+            if limited {
+                "Limited Assault"
+            } else {
+                "Assault"
+            }
+        ),
+        Bound::TerrorPayment => format!(
+            "Limit {}: pay for a Terror space first to give more",
+            terms.limit
+        ),
+        Bound::SpecialActivity {
+            activity,
+            operation,
+        } => format!(
+            "Limit {}: {} kept for {} ({} committed)",
+            terms.limit,
+            resources(terms.reserved),
+            operation.name(),
+            activity.name()
+        ),
+        Bound::Reserve => format!(
+            "Limit {}: {} reserved for owed Terror",
+            terms.limit, terms.reserved
+        ),
+        Bound::Balance | Bound::Cap => {
+            if view.syndicate_constructs() {
+                if terms.reserved > 0 {
+                    format!("{} kept for Limited Construct", resources(terms.reserved))
+                } else {
+                    "No Resources held for Construct".into()
+                }
+            } else if terms.giver == Faction::M26 || terms.reserved == 0 {
+                "No Terror owed: nothing reserved".into()
+            } else {
+                "Nothing reserved from this giver".into()
+            }
+        }
+    };
+    rows.push(("reserve", caption, reserve_binds));
     rows
 }
 
@@ -2693,11 +2688,8 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_strip_filters_only_nonbinding_reserve_rows() {
-        // Feed the strip terms directly to exercise its later-card visibility rule,
-        // even for commitments that cards 20 and 21 do not offer today.
+    fn the_limits_strip_says_what_each_reserve_keeps() {
         let mut view = opened().observe();
-        view.current_card = 20;
         view.executing = Some(Faction::Government);
         view.active_operation = Some(crate::ActiveOperation::GovernmentAssault);
         let cap = TransferTerms {
@@ -2718,6 +2710,11 @@ mod tests {
                     "cap",
                     "Limit 4: Syndicate holds at most 49".to_owned(),
                     true
+                ),
+                (
+                    "reserve",
+                    "No Terror owed: nothing reserved".to_owned(),
+                    false
                 ),
             ]
         );

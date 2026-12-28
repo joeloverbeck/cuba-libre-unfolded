@@ -826,14 +826,6 @@ fn limited_rally_and_limited_construct_refuse_muscle() {
 #[test]
 fn the_action_choice_names_the_operations_that_open_profit_and_muscle() {
     let mut table = Table::after(&THREE_PASSES);
-    let menu = table.view();
-    assert!(
-        !menu
-            .choices
-            .iter()
-            .any(|c| c.action() == "syndicate:construct-profit")
-    );
-    table.refuse("syndicate:construct-profit");
     for id in ["syndicate:profit", "syndicate:muscle"] {
         let row = offered(&table.view(), id).clone();
         assert!(!row.supported);

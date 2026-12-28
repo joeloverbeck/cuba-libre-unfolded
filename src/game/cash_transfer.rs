@@ -1,9 +1,8 @@
-//! Cash transfers on every card but 20 and 21 (#560). A Cash owner moves its Cash to another
+//! Cash transfers (#560). A Cash owner moves its Cash to another
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
 //! decision until the card settles, and each other owner is asked once when a faction
-//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”). Cards 20 and
-//! 21 list one inspection-only row instead (`Game::voluntary_cash_transfer_choice`).
+//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”).
 //!
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
 //! names a receiving piece. The receiver's ordinal among its group's holders is counted
@@ -18,7 +17,8 @@ const NOT_THERE: &str =
     "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).";
 const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2).";
 const REPEATS: &str = "Another transfer offered here leaves the same position: pieces of one kind and face are alike (R 4.5.2).";
-const CLOSED: &str = "This build plays Cash transfers until the card settles, and none on cards 20 and 21 (local policy; R 4.5.2).";
+const CLOSED: &str =
+    "This build plays Cash transfers until the card settles (local policy; R 4.5.2).";
 const ASSASSINATE_ASKS: &str =
     "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
 /// Keeps the Cash when a Finish asks its owner.
@@ -302,10 +302,9 @@ pub(crate) fn notice(before: &Observation, after: &Observation, action: &str) ->
 }
 
 impl Game {
-    /// Whether Cash owners may transfer their Cash now: on any turned card until it
-    /// settles.
+    /// Whether Cash owners may transfer their Cash now: on any card until it settles.
     pub(super) fn cash_transfers_open(&self) -> bool {
-        self.is_turned_card() && !self.turned_play_over()
+        !self.card_settled()
     }
 
     /// Whether Assassinate asks where this holder's Cash goes. Its answers are the transfer, and
@@ -466,8 +465,8 @@ impl Game {
     }
 
     /// Ends the finished paid Rally or Construct: asks the next other faction that could
-    /// transfer Cash and has not been asked, or records the Operation. Cards 20 and 21 ask nobody, and
-    /// the other Operations' Finish asks nobody.
+    /// transfer Cash and has not been asked, or records the Operation. The other Operations' Finish
+    /// asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();
         let ask = self.cash_ask.take();
@@ -521,6 +520,7 @@ impl Game {
             .expect("the named holder's space");
         let cash = space.cash.remove(index).cash;
         space.give_cash(&transfer.to, cash);
+        self.fangio_follows_transfer(&transfer);
         if self.cash_ask.is_some() {
             self.record_or_ask_cash_owner();
         }

@@ -1,7 +1,6 @@
 //! A faction's Pass (R 1.8, 2.3.3): what its preview and its commit state, for every
 //! faction on every card, from one place. Its box comes from the Sequence of Play
-//! projection (`Game::project_sequence`), and so do the next decision and the card's end,
-//! except in Syndicate's handoff on card 20, whose words [`Game::pass_handoff`] keeps until #793.
+//! projection (`Game::project_sequence`), and so do the next decision and the card's end.
 use super::{Faction, GOVERNMENT_PASS_INCOME, Game, Next, Preview, RESOURCE_CAP};
 
 impl Game {
@@ -13,27 +12,19 @@ impl Game {
         notes
     }
 
-    /// A Pass's handoff: the next role, or the card's end (R 2.3.3, 2.3.7). On card 20 this build
-    /// stops at the decision that Syndicate's Pass hands over.
+    /// A Pass's handoff: the next role, or the card's end (R 2.3.3, 2.3.7).
     fn pass_handoff(&self, faction: Faction, next: Option<Next>) -> String {
         let name = faction.name();
-        let ends = self.card_end();
-        match (faction, self.current_card) {
-            (Faction::Syndicate, 20) => match self.syndicate_pass_successor() {
-                Some(successor) => format!(
-                    "Syndicate stays Eligible. {} becomes 2nd Eligible, and this build stops at its decision (R 2.3.3).",
-                    successor.name()
-                ),
-                None => format!("Syndicate stays Eligible. {ends} (R 2.3.3, 2.3.7)."),
-            },
-            _ => match next {
-                Some(next) => format!(
-                    "{name} stays Eligible for the next card. {} becomes {} (R 2.3.3).",
-                    next.faction.name(),
-                    next.role,
-                ),
-                None => format!("{name} stays Eligible. {ends} (R 1.8, 2.3.3, 2.3.7)."),
-            },
+        match next {
+            Some(next) => format!(
+                "{name} stays Eligible for the next card. {} becomes {} (R 2.3.3).",
+                next.faction.name(),
+                next.role,
+            ),
+            None => format!(
+                "{name} stays Eligible. {} (R 1.8, 2.3.3, 2.3.7).",
+                self.card_end()
+            ),
         }
     }
 

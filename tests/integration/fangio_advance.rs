@@ -13,8 +13,6 @@
 //! - *Raúl* (card 22) printed order: 26July, Syndicate, Government, Directorio. Dual-use
 //!   Event (R 5.2) with two inactive lasting-effect alternatives in preview: unshaded
 //!   Insurgent Capability (R 5.3) and shaded Government Momentum (R 5.4).
-//! - Syndicate's Pass on card 20 (R 2.3.3) does not end the card: Government remains
-//!   2nd Eligible on *The Twelve* and no `advance-card` is offered.
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};
@@ -163,10 +161,11 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
     assert_eq!(texts.len(), 2);
     assert!(texts.iter().all(|text| text.statement == unstated));
 
-    // Government can inspect both Event texts and its other options on Fangio
-    // (plus inspection-only `cash-transfer` whenever Cash was carried forward).
-    let actions: Vec<&str> = after.choices.iter().map(|c| c.action()).collect();
-    let mut expected = vec![
+    // Government, 1st Eligible, has both Event texts and each Operation; its Special Activities
+    // wait for the Operation that they accompany (R 2.3.4, 4.1).
+    let own = after.choices.iter().filter(|c| c.owner == Government);
+    let actions: Vec<&str> = own.map(|c| c.action()).collect();
+    let expected = [
         "government:pass",
         "event:unshaded",
         "event:shaded",
@@ -178,20 +177,13 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
         "government:air-strike",
         "government:reprisal",
     ];
-    if after.cash_available < cuba_libre_unfolded::CASH_MARKERS {
-        expected.push("cash-transfer");
-    }
     assert_eq!(actions, expected);
     // The setup rolls a 1 for Kidnap and later passes as Government: 6 - 1 + 3.
     assert_eq!(after.resources[Government.index()], 8);
-    for choice in &after.choices {
-        assert_eq!(choice.owner, Government);
-        assert_eq!(
-            choice.supported,
-            matches!(choice.action(), "event:unshaded" | "event:shaded"),
-            "{}",
-            choice.action(),
-        );
+    for choice in after.choices.iter().filter(|c| c.owner == Government) {
+        let waits = ["transport", "air-strike", "reprisal"];
+        let waits = waits.iter().any(|name| choice.action().ends_with(name));
+        assert_eq!(choice.supported, !waits, "{}", choice.action());
         assert!(
             !choice.explanation.contains("cannot pay"),
             "{}",
@@ -199,15 +191,8 @@ fn assert_card_21_invariants(before: &Observation, after: &Observation) {
         );
     }
     let pass = &after.choices[0];
-    assert_eq!(pass.label, "Pass");
+    assert_eq!(pass.label, "Pass · +3 Resources (8 → 11)");
     assert!(pass.explanation.contains("8 → 11"));
-    assert!(pass.explanation.contains("Directorio becomes 1st Eligible"));
-    let assault = &after.choices[6];
-    assert_eq!(assault.label, "Assault · Operation");
-    assert_eq!(
-        assault.explanation,
-        "R 3.2.4. Firm US Alliance: 2 Resources per space (R 6.3.1). Not built yet."
-    );
     let unshaded = after
         .choices
         .iter()
@@ -262,7 +247,7 @@ fn construct_without_profit_advances_to_fangio_and_reopens_without_repeat() {
         "Public record from card 20."
     );
 
-    // Faction seat views expose Fangio and Raúl facts and why Government is 1st Eligible.
+    // Faction seat views expose Fangio and Raúl facts.
     let players = [Player::Agent, Player::Human, Player::Agent, Player::Human];
     let govt_view = View::of(
         &after,
@@ -282,11 +267,6 @@ fn construct_without_profit_advances_to_fangio_and_reopens_without_repeat() {
         govt_json["proclamations"]["published"],
         json!([{"card": 20, "author": "M26", "text": "Public record from card 20."}])
     );
-    assert!(
-        govt_view.decision.note.contains("26July") && govt_view.decision.note.contains("Syndicate"),
-        "{}",
-        govt_view.decision.note
-    );
     assert_eq!(govt_view.choices.len(), 10);
     let dr_view = View::of(
         &after,
@@ -302,14 +282,16 @@ fn construct_without_profit_advances_to_fangio_and_reopens_without_repeat() {
     );
     assert_eq!(dr_view.state.preview_card.as_ref().unwrap().texts.len(), 2);
 
-    // The opening permits only the Event texts. Neither inspection-only choices
-    // nor a repeated or stale advance-card can mutate state or save.
+    // Neither a choice that waits nor a repeated or stale advance-card can mutate state or save.
     let saved = std::fs::read(&path).unwrap();
     for choice in after.choices.iter().filter(|choice| !choice.supported) {
         let refusal = session
             .submit(Government, after.revision, &choice.id)
             .unwrap_err();
-        assert!(matches!(refusal, Submit::Refused(words) if words == choice.explanation));
+        let Submit::Refused(words) = refusal else {
+            panic!("{refusal:?}");
+        };
+        assert!(words.starts_with(&choice.explanation), "{words}");
     }
     for rev in [before.revision, after.revision] {
         let err = session
@@ -333,7 +315,7 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("profit-construct.json");
     let mut session = syndicate_decision(&path);
-    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "syndicate:construct");
     act(&mut session, "construct:las-villas:place");
     act(&mut session, "profit");
     act(&mut session, "profit:place:havana:syndicate:underground");
@@ -352,8 +334,8 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
     assert_card_21_invariants(&before, &after);
 
     // Cash placed in Havana during card 20 Profit carries onto card 21, while card 20's
-    // transient Profit/Construct markers are cleared. Both Government (deciding) and
-    // Syndicate (Cash owner) see inspection-only `cash-transfer` at card 21 opening.
+    // transient Profit/Construct markers are cleared. Syndicate, its owner, may transfer it
+    // while Government decides (R 4.5.2).
     assert_eq!(after.cash_available, 3);
     let havana = after.spaces.iter().find(|s| s.id == "havana").unwrap();
     assert_eq!(havana.cash.len(), 1);
@@ -371,7 +353,7 @@ fn construct_with_profit_carries_cash_forward_onto_fangio() {
         syn_view
             .choices
             .iter()
-            .any(|c| c.id.ends_with(":cash-transfer") && !c.supported)
+            .any(|c| c.id.contains(":cash-transfer:") && c.supported)
     );
 
     drop(session);
@@ -384,7 +366,7 @@ fn construct_with_profit_close_advances_to_fangio_and_reopens() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("profit-close-construct.json");
     let mut session = syndicate_decision(&path);
-    act(&mut session, "syndicate:construct-profit");
+    act(&mut session, "syndicate:construct");
     act(&mut session, "construct:las-villas:place");
     act(&mut session, "profit");
     act(&mut session, "profit:side:close");
@@ -416,28 +398,4 @@ fn construct_with_profit_close_advances_to_fangio_and_reopens() {
     drop(session);
     let reopened = Session::open(&path, None).unwrap();
     assert_eq!(reopened.observe(), after);
-}
-
-#[test]
-fn syndicate_pass_on_card_20_still_stops_at_government_without_advancing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("syndicate-pass.json");
-    let mut session = syndicate_decision(&path);
-    act(&mut session, "syndicate:pass");
-    let stopped = session.observe();
-    assert_eq!((stopped.current_card, stopped.preview_card), (20, Some(21)));
-    assert_eq!(stopped.owner, Government);
-    assert_eq!(stopped.eligibility.second, Some(Government));
-    assert_eq!(stopped.eligibility.next_card, None);
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
-    assert!(stopped.choices.iter().all(|c| c.action() != "advance-card"));
-    let saved = std::fs::read(&path).unwrap();
-    let rev = stopped.revision;
-    assert!(
-        session
-            .submit(Government, rev, &format!("{rev}:advance-card"))
-            .is_err()
-    );
-    assert_eq!(session.observe(), stopped);
-    assert_eq!(std::fs::read(&path).unwrap(), saved);
 }

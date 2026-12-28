@@ -757,7 +757,7 @@ fn operation_effect(choice: &Choice) -> bool {
 /// The decisions that open another faction's Operation on card 17: Directorio's Rally
 /// and Limited Rally, Government's Train, Garrison, Sweep and Assault (Limited or not) and
 /// Syndicate's Construct, with Profit or Limited, and its Rally, Limited or not.
-const OPENINGS: [&str; 14] = [
+const OPENINGS: [&str; 13] = [
     "directorio:attack",
     "directorio:march",
     "directorio:rally",
@@ -768,7 +768,6 @@ const OPENINGS: [&str; 14] = [
     "government:sweep",
     "government:assault",
     "syndicate:construct",
-    "syndicate:construct-profit",
     "syndicate:limited-operation",
     "syndicate:limited-rally",
     "syndicate:rally",
@@ -853,7 +852,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         view.revision, view.executing, view.action, view.resources, view.effected
                     )
                 });
-                // The turned card repeats the roles that card 17 played: it is not followed.
+                // The next card repeats the roles that card 17 played: it is not followed.
                 if since > 1 || view.current_card != 17 {
                     return Expanded {
                         compared,

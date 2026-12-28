@@ -101,7 +101,7 @@ impl Game {
     }
 
     pub(super) fn may_use_infiltrate(&self) -> bool {
-        self.is_turned_card() && self.operations.infiltrate().is_none()
+        self.operations.infiltrate().is_none()
     }
 
     /// What the open Rally or March still has to pay for its cheapest first space once

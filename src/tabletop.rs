@@ -1866,6 +1866,13 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
             None => "Terror ended. Saved.".into(),
         },
+        // Card 17's texts have a step of their own next; the others' spaces are chosen on the map.
+        "event:shaded" | "event:unshaded" if after.event.is_none() => format!(
+            "{} executes the {} Event of {}. Saved.",
+            owner.name(),
+            action.trim_start_matches("event:"),
+            after.cards.current.title
+        ),
         "event:shaded" => format!(
             "{} chose the shaded Event. Resolve it to apply its effects. Saved.",
             owner.name()
@@ -2589,6 +2596,51 @@ mod tests {
             capped,
             "26July passed: +0 Resources (49 → 49) and becomes Ineligible after this card. Government is 2nd Eligible. Saved."
         );
+    }
+
+    /// Choosing an Event says which text of which card its faction executes. Only card 17's shaded
+    /// text has a resolution of its own, and only its unshaded one a beneficiary.
+    #[test]
+    fn the_notice_of_an_event_names_the_text_that_opened() {
+        let chosen = |card, action| {
+            let mut game = crate::Start {
+                current_card: card,
+                draw_deck: vec![],
+                ..crate::Start::standard(1)
+            }
+            .game()
+            .unwrap();
+            noticed(&mut game, action, |_, _| {})
+        };
+        for (card, action, says) in [
+            (
+                17,
+                "event:shaded",
+                "26July chose the shaded Event. Resolve it to apply its effects. Saved.",
+            ),
+            (
+                17,
+                "event:unshaded",
+                "26July chooses who will Rally. Saved.",
+            ),
+            (
+                20,
+                "event:shaded",
+                "26July executes the shaded Event of The Twelve. Saved.",
+            ),
+            (
+                21,
+                "event:shaded",
+                "26July executes the shaded Event of Fangio. Saved.",
+            ),
+            (
+                21,
+                "event:unshaded",
+                "26July executes the unshaded Event of Fangio. Saved.",
+            ),
+        ] {
+            assert_eq!(chosen(card, action), says, "card {card}");
+        }
     }
 
     /// The Pass that settles the last card says that the game ended with it.

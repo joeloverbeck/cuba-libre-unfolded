@@ -90,7 +90,6 @@ impl Game {
             "R 1.4.1, 1.4.5",
             "Return to Construct. Any Casino changes already made stay in effect.",
         ));
-        choices.extend(self.voluntary_cash_transfer_choice());
         choices
     }
 

@@ -24,9 +24,9 @@ pub(crate) use words::listing;
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
     ActionChoice, AssaultResolution, Choice, ConstructPlan, ConstructResolution, Eligibility,
-    EventOutcome, EventProgress, EventText, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
-    Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
-    Resolved, Space, Standing, State, Transfer, title,
+    EventOutcome, EventProgress, Faction, FangioView, Flip, Game, Group, Kidnap, Kind, Manifesto,
+    ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal, Resolved,
+    Space, Standing, State, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -381,8 +381,13 @@ impl Moment {
         if self.passed[faction.index()] {
             return Action::Pass;
         }
-        if self.card == 17 && self.event_executor == Some(faction) {
+        if self.event_executor == Some(faction) {
             return match &self.event {
+                _ if self.manifesto.is_some() => Action::Manifesto,
+                _ if self.the_twelve.is_some() || self.fangio_shaded.is_some() => {
+                    Action::EventShaded
+                }
+                _ if self.fangio.is_some() => Action::EventUnshaded,
                 None => Action::Undecided,
                 Some(
                     EventProgress::ExecuteShaded
@@ -399,8 +404,6 @@ impl Moment {
         }
         match faction {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
-            f if self.manifesto.is_some() && self.event_executor == Some(f) => Action::Manifesto,
-            Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
             f if self.attack.is_some_and(|attack| attack.faction() == f) => Action::Attack,
             f if self.march.as_ref().is_some_and(|m| m.faction() == f) => Action::March,
             Faction::M26 => match self.action {
@@ -409,11 +412,6 @@ impl Moment {
                 ActionChoice::Terror => Action::Terror,
             },
             Faction::Directorio if self.directorio_terror.is_some() => Action::Terror,
-            Faction::Government if self.fangio_shaded.is_some() => Action::EventShaded,
-            Faction::Government if let Some(fangio) = &self.fangio => match fangio.text {
-                EventText::Unshaded => Action::EventUnshaded,
-                EventText::Shaded => Action::EventShaded,
-            },
             Faction::Government if self.train.is_some() => Action::Train,
             Faction::Government if self.garrison.is_some() => Action::Garrison,
             Faction::Government if self.sweep.is_some() => Action::Sweep,
