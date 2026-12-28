@@ -69,3 +69,7 @@ Each line starts with a small picture of the change, its pieces one by one.
 - **Words:** panels 1, 2, 5 and 6 and briefings 3 and 7 hold what the game wrote at `7dbf8456` on boards prepared for these drawings, reworded as each alternative says. The other lines come from 400 shuffled games. The popover leaves out one of its rule notes.
 - **Tool:** FigCraft CLI 0.20.0, rebuilt on 2026-12-11 from `storytold/figcraft@18a522e059` (reflog and timestamp evidence, not a recorded build).
 - **Private material:** no capture or card art is embedded.
+
+## Selection
+
+The owner chose **D · Pieces first** on 2026-12-28, for #820 and #822: "D, as you recommend, is best here in all respects".
