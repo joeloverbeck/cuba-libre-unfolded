@@ -40,6 +40,12 @@ use bevy::ui::widget::NodeImageMode;
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-execution.figcraft`
 /// (the same frame units and panel place as AC-B's, [`acb`]).
 pub(super) mod fig {
+    use super::acb;
+
+    /// The header's heading: AC-B's left and top, and the width it may take on its one line,
+    /// which ends 12 reference px inside the panel's right edge. AC-B's column ends 24 inside
+    /// it, too soon for the longest headings of the ended panel (#832).
+    pub const HEADING: [f32; 3] = [acb::HEADING[0], acb::HEADING[1], 1171.8];
     /// The section labels: name, words and top.
     pub const SECTIONS: [(&str, &str, f32); 3] = [
         (
@@ -814,7 +820,7 @@ fn header(
     commands
         .entity(emblem)
         .insert(Part("execution-heading-emblem".into()));
-    let [x, y, w] = acb::HEADING;
+    let [x, y, w] = fig::HEADING;
     let title = words(
         commands,
         art,
@@ -2021,6 +2027,7 @@ fn name_of(view: &Observation, id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::lettering::{Face, line_width};
     use super::super::results::said;
     use super::*;
 
@@ -4686,6 +4693,121 @@ mod tests {
                     && words == "Government executed the shaded Event (R 2.3.4)."),
             "{notes:?}"
         );
+    }
+
+    /// Every heading that an ended panel can have, for each faction and each action it may take
+    /// (R 2.3.3–2.3.5, 3.2–3.3, 4.2–4.5), stands on one line and ends at least 12 reference px
+    /// inside the panel's right edge. A second line would be drawn over the subtitle (#832).
+    #[test]
+    fn every_ended_heading_takes_one_line_inside_the_panel() {
+        use crate::Operation::{Assault, Attack, Construct, Garrison, March, Rally, Sweep};
+        use crate::Operation::{Terror, Train};
+        use crate::SpecialActivity::{self, *};
+        use crate::{CardAction, CardActionKind, Operation};
+
+        const GOVERNMENT: &[SpecialActivity] = &[Transport, AirStrike, Reprisal];
+        const SYNDICATE: &[SpecialActivity] = &[Profit, Muscle, Bribe];
+        let operations: [(Faction, &[(Operation, &[SpecialActivity])]); 4] = [
+            (
+                Faction::Government,
+                &[
+                    (Train, &[Transport]),
+                    (Garrison, GOVERNMENT),
+                    (Sweep, GOVERNMENT),
+                    (Assault, GOVERNMENT),
+                ],
+            ),
+            (
+                Faction::M26,
+                &[
+                    (Rally, &[Infiltrate]),
+                    (March, &[Infiltrate]),
+                    (Attack, &[Ambush]),
+                    (Terror, &[Kidnap]),
+                ],
+            ),
+            (
+                Faction::Directorio,
+                &[
+                    (Rally, &[Subvert]),
+                    (March, &[Subvert]),
+                    (Attack, &[Ambush]),
+                    (Terror, &[Assassinate]),
+                ],
+            ),
+            (
+                Faction::Syndicate,
+                &[
+                    (Rally, SYNDICATE),
+                    (March, SYNDICATE),
+                    (Terror, &[Bribe]),
+                    (Construct, SYNDICATE),
+                ],
+            ),
+        ];
+
+        // A card settled by a Rally, whose panel is worded from the Rally's own record.
+        let mut start = crate::Start::prepared(5);
+        start.eligible = [false, true, false, false];
+        start.resources = [9; 4];
+        let mut game = start.game().unwrap();
+        for action in ["rally", "paid-rally:oriente:place:1", "paid-rally:finish"] {
+            game.apply(action).unwrap();
+        }
+        let settled = game.observe();
+        let mut headings = std::collections::BTreeSet::new();
+        for (faction, operations) in operations {
+            let other = Faction::ALL.into_iter().find(|f| *f != faction).unwrap();
+            let first = CardAction {
+                faction: other,
+                kind: CardActionKind::OperationOnly(Terror),
+            };
+            let mut ends = |before: Option<CardAction>, kind| {
+                let mut view = settled.clone();
+                view.paid_rally.as_mut().unwrap().faction = faction;
+                view.eligibility.card_actions = before.into_iter().collect();
+                let last = CardAction { faction, kind };
+                view.eligibility.card_actions.push(last);
+                headings.insert(ending(&view).unwrap().heading);
+            };
+            ends(None, CardActionKind::Pass { from: 1, to: 2 });
+            ends(None, CardActionKind::Event(None));
+            for &(operation, activities) in operations {
+                ends(None, CardActionKind::OperationOnly(operation));
+                ends(Some(first), CardActionKind::LimitedOperation(operation));
+                for &special_activity in activities {
+                    let kind = CardActionKind::OperationWithSpecialActivity {
+                        operation,
+                        special_activity,
+                    };
+                    ends(None, kind);
+                }
+            }
+        }
+        for expected in [
+            "Government · passed",
+            "26July · Event complete",
+            "Syndicate · Limited Construct",
+            "Directorio · Limited Rally finished",
+            "Government · Garrison with Air Strike ended",
+            "Government · Garrison with Transport ended",
+        ] {
+            assert!(headings.contains(expected), "{expected}: {headings:#?}");
+        }
+
+        let [left, _, room] = fig::HEADING;
+        let [panel, _, across, _] = PANEL;
+        let wrong: Vec<_> = headings
+            .iter()
+            .map(|heading| {
+                let size = acb::HEADING_SIZE;
+                let wide = line_width(Face::Regular, size, heading);
+                let clear = panel + across - rx(left) - rs(wide);
+                (heading, wide, clear)
+            })
+            .filter(|(_, wide, clear)| *wide > room || *clear < 12.)
+            .collect();
+        assert!(wrong.is_empty(), "wider than {room}: {wrong:#?}");
     }
 
     /// Whoever's action settles card 17, the panel names that action and says that the card
