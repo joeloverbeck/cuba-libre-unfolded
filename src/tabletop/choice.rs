@@ -3558,6 +3558,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
         Refusal::NotBuilt => "Not built yet".into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
+        Refusal::NoSpace if choice.opens_construct() => "No space for Construct".into(),
         Refusal::NoSpace => "No space to Rally in".into(),
         // Only Profit has a side in use.
         Refusal::Chosen => "Profit is on this side".into(),

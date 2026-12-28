@@ -55,7 +55,7 @@ const ALL_ACTIVE: &str = "Every City and Province is at Active Support or Active
 
 /// `row` is refused for want of a space, says so with `rule` and `reason`, the words that a
 /// seat reads, and names no step that would open it.
-fn refused_for_want_of_a_space(played: &Match, row: &str, rule: &str, reason: &str) {
+pub(super) fn refused_for_want_of_a_space(played: &Match, row: &str, rule: &str, reason: &str) {
     let row = offered(played, row);
     assert_eq!(row.refusal, Some(Refusal::NoSpace), "{}", row.label);
     assert!(!row.supported);

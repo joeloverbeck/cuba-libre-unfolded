@@ -93,7 +93,7 @@ impl Game {
         choices
     }
 
-    fn management_refusal(&self, action: &str) -> Option<Said> {
+    pub(super) fn management_refusal(&self, action: &str) -> Option<Said> {
         let activity = self.activity_owing_space();
         if !self.construct_payment_owed() && activity.is_none() {
             return None;

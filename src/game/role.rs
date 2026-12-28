@@ -280,11 +280,8 @@ impl Game {
     /// Syndicate's Construct as 1st Eligible or after the Event (R 2.3.4, 3.3.5), with the
     /// Special Activities that its Rally takes.
     fn syndicate_construct_choice(&self, offered: Offered) -> Choice {
-        self.offer(
+        self.construct_offer(
             construct::OPEN,
-            "Construct · Operation",
-            true,
-            "R 3.3.5",
             Said::words("Pay 5 Resources per distinct Government- or Syndicate-controlled City or Province to open or place a Casino. Profit, Muscle or Bribe may accompany it (R 4.5.1, 4.5.3, 4.5.4).")
                 .cites()
                 .then(format!("{}.", Self::box_words(offered))),

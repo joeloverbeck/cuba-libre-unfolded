@@ -1,0 +1,155 @@
+//! Where the rules leave Syndicate no space for Construct (#834; R 1.4.1, 1.7, 3.3.5, 4.1).
+//! Expected results are worked by hand from the Living Rules, never taken from the game's own
+//! output.
+use super::{
+    any_role::{box_of, open},
+    m26_march::{Prepared, SWEEP, board, playing},
+    rally_space::refused_for_want_of_a_space,
+    random_play::Match,
+};
+use cuba_libre_unfolded::{Faction, Kind, Start, State};
+
+use Faction::{Directorio, Government, M26, Syndicate};
+use Kind::{Casino, Guerrilla, Troops};
+use State::{Closed, Open, Ordinary, Underground};
+
+const NO_SPACE: &str = "Neither Government nor Syndicate Controls a City or Province with a Casino to place or open, so Construct has no space.";
+const OPERATION: &str = "syndicate:construct";
+const LIMITED: &str = "syndicate:limited-operation";
+
+/// Syndicate's action on a map with these pieces alone: as 1st Eligible on Ambassador Smith,
+/// which prints it first, and on Armored Cars as 2nd Eligible after Government's Sweep.
+fn syndicate_acts(pieces: &[Prepared]) -> [Match; 2] {
+    let mut second = playing(start(&[1, 2], pieces));
+    second.play(&SWEEP);
+    second.play(&["pass", "directorio:pass"]);
+    [playing(start(&[40, 1], pieces)), second]
+}
+
+fn start(cards: &[u8], pieces: &[Prepared]) -> Start {
+    let mut start = board(cards, pieces);
+    for space in &mut start.spaces {
+        if pieces.iter().all(|(id, ..)| *id != space.id) {
+            space.pieces.clear();
+        }
+    }
+    start
+}
+
+/// "Select any Cities or Provinces that either the Government or the Syndicate Controls" (R
+/// 3.3.5). A closed Casino gives no Control (R 1.7), and to Bribe 26July's lone Guerrilla away
+/// leaves La Habana to nobody. Syndicate may still Pass or Rally.
+#[test]
+fn syndicate_cannot_open_construct_where_no_space_can_take_a_casino() {
+    let [first, second] = syndicate_acts(&[(
+        "la-habana",
+        0,
+        &[
+            (M26, Guerrilla, Underground, 1),
+            (Syndicate, Casino, Closed, 1),
+        ],
+    )]);
+    refused_for_want_of_a_space(&first, OPERATION, "R 3.3.5", NO_SPACE);
+    refused_for_want_of_a_space(&second, LIMITED, "R 2.3.4–5, 3.3.5", NO_SPACE);
+    for (played, rally) in [
+        (&first, "syndicate:rally"),
+        (&second, "syndicate:limited-rally"),
+    ] {
+        assert!(open(played, "syndicate:pass") && open(played, rally));
+    }
+}
+
+/// One Government Troop or one Syndicate Guerrilla alone Controls its Province, and there Syndicate
+/// places a Casino.
+#[test]
+fn construct_opens_where_government_or_syndicate_controls_a_space() {
+    for piece in [
+        (Government, Troops, Ordinary, 1),
+        (Syndicate, Guerrilla, Underground, 1),
+    ] {
+        let acts = syndicate_acts(&[("matanzas", 0, &[piece])]);
+        for (mut played, (opens, recorded)) in acts.into_iter().zip([
+            (OPERATION, "Operation Only"),
+            (LIMITED, "Limited Operation"),
+        ]) {
+            played.play(&[opens, "construct:matanzas:place", "end-construct"]);
+            assert_eq!(box_of(&played, Syndicate), Some(recorded), "{piece:?}");
+        }
+    }
+}
+
+/// A Special Activity may come "immediately before" the Operation (R 4.1), and Syndicate "may
+/// remove its own pieces" while it executes (R 1.4.1). So Construct stays open where either can
+/// give it a space, and a Limited Operation, which takes no Special Activity (R 2.3.5), where a
+/// removal can.
+#[test]
+fn construct_stays_open_where_syndicate_can_first_make_a_space() {
+    // Beside one Guerrilla of 26July's, Syndicate's Controls nothing until Bribe removes it.
+    let [mut first, second] = syndicate_acts(&[(
+        "matanzas",
+        0,
+        &[
+            (M26, Guerrilla, Underground, 1),
+            (Syndicate, Guerrilla, Underground, 1),
+        ],
+    )]);
+    refused_for_want_of_a_space(&second, LIMITED, "R 2.3.4–5, 3.3.5", NO_SPACE);
+    first.play(&[
+        OPERATION,
+        "bribe",
+        "bribe:remove:matanzas:26july-underground",
+        "bribe:commit",
+        "construct:matanzas:place",
+        "end-construct",
+    ]);
+    let recorded = Some("Operation + Special Activity");
+    assert_eq!(box_of(&first, Syndicate), recorded);
+
+    // Beside one Troop, its removal leaves the Province to Government.
+    for (mut played, opens) in syndicate_acts(&[(
+        "matanzas",
+        0,
+        &[
+            (Government, Troops, Ordinary, 1),
+            (Syndicate, Guerrilla, Underground, 1),
+        ],
+    )])
+    .into_iter()
+    .zip([OPERATION, LIMITED])
+    {
+        played.play(&[
+            opens,
+            "remove",
+            "remove:matanzas:underground:1",
+            "done-removal",
+            "construct:matanzas:place",
+            "end-construct",
+        ]);
+        assert!(box_of(&played, Syndicate).is_some(), "{opens}");
+    }
+
+    // Government Controls Havana, whose 2 Casinos are open: none to open and no room for another
+    // (R 1.4.2) until Syndicate closes one (R 1.4.5).
+    for (mut played, opens) in syndicate_acts(&[(
+        "havana",
+        0,
+        &[
+            (Government, Troops, Ordinary, 4),
+            (Syndicate, Casino, Open, 2),
+            (Directorio, Guerrilla, Underground, 1),
+        ],
+    )])
+    .into_iter()
+    .zip([OPERATION, LIMITED])
+    {
+        played.play(&[
+            opens,
+            "remove",
+            "close-casino:havana:open-casino:1",
+            "done-removal",
+            "construct:havana:open",
+            "end-construct",
+        ]);
+        assert!(box_of(&played, Syndicate).is_some(), "{opens}");
+    }
+}

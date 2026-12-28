@@ -77,6 +77,7 @@ mod cash_transfer;
 mod cash_transfer_offers;
 mod cash_wad;
 mod change_texts;
+mod construct_space;
 mod construct_transfers;
 mod editions;
 mod eligibility;
