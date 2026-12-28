@@ -23,6 +23,9 @@
 //! match that settled card 17 and opened card 18. An unreachable cell fails the check where
 //! one of these matches is offered it; none looks for it, so its reason rests on the rules.
 //! `card_17_legal` says which offers and results of these positions it compares with the rules.
+//!
+//! `Reader` holds a decision to those rules on any card. `whole_games` uses it for the shuffled
+//! deck, where no position of card 17's bounds the table (`Positions::WholeDeck`).
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles},
     card_17_legal::{Compared, asks_for_cash, compare, follows, legal_menu},
@@ -31,6 +34,7 @@ use super::{
     random_play::{Match, play_on},
     routes::{Route, chain},
     session::act,
+    shuffled_deck::order,
 };
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, Choice, EventText, Faction, Kind, Observation, Space, State,
@@ -65,7 +69,7 @@ pub(super) const TEXTS: [&str; 2] = ["Event, unshaded", "Event, shaded"];
 pub(super) const ROLES: [Role; 4] = [First, AfterOperation, AfterActivity, AfterEvent];
 /// The roles that take whole Operations, and those that take Limited ones (R 2.3.4).
 pub(super) const WHOLE: [Role; 2] = [First, AfterEvent];
-pub(super) const LIMITED: [Role; 2] = [AfterOperation, AfterActivity];
+const LIMITED: [Role; 2] = [AfterOperation, AfterActivity];
 /// The roles that may execute the Event (R 2.3.4).
 const EVENT: [Role; 2] = [First, AfterActivity];
 
@@ -405,7 +409,7 @@ pub(super) struct Never {
     pub(super) reason: &'static str,
 }
 
-const NEVER: &[Never] = &[
+pub(super) const NEVER: &[Never] = &[
     // 26July.
     Never {
         faction: M26,
@@ -703,13 +707,21 @@ const NO_LAUNDER: &str = "R 2.3.6: only Profit puts Cash on the map, Syndicate a
     Operation with Profit has executed a Special Activity. After an earlier Operation without one \
     Syndicate takes only a Limited Operation, so no Profit.";
 
+/// The positions that a table is about: over the whole deck, none of card 17's closes a cell.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Positions {
+    Card17,
+    WholeDeck,
+}
+
 /// Every cell the rules name, with the reason it cannot be played, or `None` for playable.
 pub(super) type Table = BTreeMap<Cell, Option<&'static str>>;
 
 /// The cells of `OPERATIONS`, `ACTIVITIES` and the lists above in each role, closed by the
 /// order of play and then by `never`. An entry of `never` that names no playable cell is
-/// itself an error. Over the `whole_deck` no position of card 17 closes a cell.
-pub(super) fn table(never: &[Never], whole_deck: bool) -> Table {
+/// itself an error.
+pub(super) fn table(never: &[Never], positions: Positions) -> Table {
+    let whole_deck = positions == Positions::WholeDeck;
     let mut cells = Table::new();
     let mut name = |faction: Faction, role, family: String, reach: Option<&'static str>| {
         let first = cells.insert((faction.name(), role, family.clone()), reach);
@@ -728,7 +740,7 @@ pub(super) fn table(never: &[Never], whole_deck: bool) -> Table {
             if !whole_deck {
                 name(faction, role, "Launder".into(), Some(NO_LAUNDER));
             }
-            for text in ["Event, unshaded", "Event, shaded"] {
+            for text in TEXTS {
                 if !EVENT.contains(&role) {
                     name(faction, role, text.into(), Some(NO_EVENT));
                     continue;
@@ -1640,14 +1652,30 @@ impl Reader {
                 }
             }
         }
-        let compared = match &self.turn {
+        let compared = self.compared(view);
+        self.compares(self.without_what_waits_for_cash(compared, view));
+        for choice in &supported {
+            let action = choice.action();
+            self.checks_transfer(choice.owner, action);
+            self.waits_for(choice.owner, action);
+            match self.cells(view, choice) {
+                Ok(cells) => self.offered.extend(cells),
+                Err(why) => self.fault(Rule::Named, why),
+            }
+        }
+    }
+
+    /// What `view` offers beside what the rules allow: the menu, or the choices of this turn.
+    fn compared(&self, view: &Observation) -> Vec<Compared> {
+        match &self.turn {
             Some(turn) => compare(turn, view),
             None => {
                 let next = self.order[self.record.len()];
                 let limited = LIMITED.contains(&self.role);
                 // Cash moves at any time (R 4.5.2), so also between two actions.
-                let acts = |c: &&&Choice| !c.action().starts_with("cash-transfer:");
-                let choices = supported.iter().filter(acts).map(|choice| {
+                let acts = |c: &&Choice| !c.action().starts_with("cash-transfer:");
+                let supported = view.choices.iter().filter(|c| c.supported);
+                let choices = supported.filter(acts).map(|choice| {
                     let named = menu(self.role, choice.action());
                     format!("{}: {}", choice.owner.name(), named.unwrap_or_default())
                 });
@@ -1668,16 +1696,6 @@ impl Reader {
                         .map(|name| format!("{}: {name}", next.name()))
                         .collect(),
                 }]
-            }
-        };
-        self.compares(self.without_what_waits_for_cash(compared, view));
-        for choice in &supported {
-            let action = choice.action();
-            self.checks_transfer(choice.owner, action);
-            self.waits_for(choice.owner, action);
-            match self.cells(view, choice) {
-                Ok(cells) => self.offered.extend(cells),
-                Err(why) => self.fault(Rule::Named, why),
             }
         }
     }
@@ -1707,31 +1725,41 @@ impl Reader {
     }
 
     /// `compared` without the missing choices that stage 3 of #785 brings: not every action
-    /// moves, turns over or removes a piece that holds Cash yet (R 4.5.2). A choice that names
-    /// a space waits for that only where Cash lies there or where the piece comes from, which
-    /// for a destination of Muscle is any space.
+    /// moves, turns over or removes a piece that holds Cash yet (R 4.5.2; local policy, "Actions
+    /// that Cash blocks"). Such a choice has to be refused with that reason, in its row or on its space, and Cash
+    /// has to lie on the map: in the space it names or where the piece comes from, which for a
+    /// destination of Muscle is any space.
     fn without_what_waits_for_cash(
         &self,
         mut compared: Vec<Compared>,
         view: &Observation,
     ) -> Vec<Compared> {
-        if self.built.moves_cash {
+        if self.built.moves_cash || compared.iter().all(|c| c.legal.is_subset(&c.offered)) {
             return compared;
         }
+        let mut waiting = view.clone();
+        for choice in &mut waiting.choices {
+            choice.supported |= choice.explanation.contains("holds Cash");
+        }
+        let waiting = self.compared(&waiting);
+        let tags = view.space_reasons.iter();
+        let tags = tags.filter(|tag| tag.reason.contains("Cash"));
+        let tags: BTreeSet<&str> = tags.map(|tag| tag.space.as_str()).collect();
         let from = self.turn.as_ref().map(|turn| turn.from.as_str());
-        for Compared {
-            what,
-            offered,
-            legal,
-        } in &mut compared
-        {
+        for (at, compared) in compared.iter_mut().enumerate() {
+            let Compared {
+                what,
+                offered,
+                legal,
+            } = compared;
             legal.retain(|choice| {
                 let named = choice.split(':').next().unwrap();
                 let is_space =
                     !what.ends_with(": muscle") && view.spaces.iter().any(|s| s.id == named);
                 let here = |s: &Space| !is_space || s.id == named || Some(s.id.as_str()) == from;
                 let held = view.spaces.iter().any(|s| here(s) && !s.cash.is_empty());
-                offered.contains(choice) || !held
+                let told = waiting[at].offered.contains(choice) || tags.contains(named);
+                offered.contains(choice) || !(held && told)
             });
         }
         compared
@@ -1967,9 +1995,12 @@ impl Reader {
             ["train", "place", "cancel"] => {
                 turn.selected.remove(&turn.placing);
             }
-            ["train", "base", "mix", ..] | ["train", "civic", "space" | "step", ..] => {
-                turn.followed_up = true;
+            // Cubes that hold Cash ask first where it goes, and may still be put back.
+            ["train", "base", ..] => {
+                let bases = |view| on_map(view, Government, Kind::Base, None);
+                turn.followed_up |= bases(after) > bases(before);
             }
+            ["train", "civic", "space" | "step", ..] => turn.followed_up = true,
             _ => {}
         }
         if !selects {
@@ -2146,17 +2177,40 @@ impl Reader {
                 self.fault(Rule::Conserved, format!("stacking in {}", there.id));
             }
         }
+        // R 3.3.4, 6.2.1: 20 markers in all, Terror in Provinces and Cities and at most 1
+        // Sabotage in an Economic Center.
+        let terror: u32 = view.spaces.iter().map(|s| u32::from(s.terror)).sum();
+        let sabotage = view.spaces.iter().filter(|s| s.sabotage).count() as u32;
+        let supply = view.marker_supply;
+        let on_map = [supply.terror_on_map, supply.sabotage_on_map].map(u32::from);
+        let misplaced = |s: &Space| {
+            if is_ec(&s.id) {
+                s.terror > 0
+            } else {
+                s.sabotage
+            }
+        };
+        if on_map != [terror, sabotage]
+            || terror + sabotage + u32::from(supply.available) != 20
+            || view.spaces.iter().any(misplaced)
+        {
+            let found = format!("{terror} Terror and {sabotage} Sabotage, with {supply:?}");
+            self.fault(Rule::Conserved, found);
+        }
         if view.resources.iter().any(|&r| r > 49) {
             self.fault(Rule::Conserved, format!("Resources {:?}", view.resources));
         }
     }
 
-    /// The one advance, against R 2.3.7–2.3.8 and the game's action record, which `records`
+    /// The advance to the next card, against R 2.3.7–2.3.8 and the game's action record, which `records`
     /// has compared with the decisions.
-    fn advances(&mut self, settled: &Observation, opening: &Observation) {
+    pub(super) fn advances(&mut self, settled: &Observation, opening: &Observation) {
         let record: Vec<CardAction> = settled.eligibility.card_actions.clone();
-        let eligible = eligible_after(&record);
-        let (first, second) = pact_roles(|faction| eligible[faction.index()]);
+        let eligible = eligible_after(settled.current_card, &record);
+        let mut order = order(opening.current_card)
+            .into_iter()
+            .filter(|faction| eligible[faction.index()]);
+        let (first, second) = (order.next().unwrap(), order.next());
         let mut found = vec![];
         let mut check = |what: &str, holds: bool| {
             if !holds {
@@ -2166,8 +2220,8 @@ impl Reader {
         let choices: Vec<_> = settled.choices.iter().map(|c| c.action()).collect();
         check("the advance alone is offered", choices == ["advance-card"]);
         check(
-            "card 18 is open",
-            (opening.current_card, opening.preview_card) == (18, Some(19)),
+            "the preview is open",
+            Some(opening.current_card) == settled.preview_card,
         );
         check(
             "the deck gave one card",
@@ -2189,7 +2243,7 @@ impl Reader {
                 && (opening.aid, opening.alliance) == (settled.aid, settled.alliance),
         );
         check(
-            "the 1st Eligible may take card 18's decision",
+            "the 1st Eligible may take its decision",
             opening
                 .choices
                 .iter()
@@ -2281,6 +2335,7 @@ impl Play {
             let wrong = reader.wrong.len();
             if action == "advance-card" {
                 reader.advances(before, after);
+                assert_eq!((after.current_card, after.preview_card), (18, Some(19)));
                 self.settled = before.eligibility.card_actions.clone();
                 self.ending = Some(reader.ending());
             } else {
@@ -3127,7 +3182,7 @@ static CARD: LazyLock<Vec<Play>> = LazyLock::new(|| {
             *counts.entry(cell).or_default() += 1;
         }
     }
-    let table = table(NEVER, false);
+    let table = table(NEVER, Positions::Card17);
     let seldom = |cell: &Cell| counts.get(cell).is_none_or(|&count| count < ENOUGH);
     let seldom: Vec<&Cell> = table
         .iter()
@@ -3194,7 +3249,7 @@ fn failures(table: &Table, found: &Found) -> Vec<String> {
 #[test]
 fn every_choice_family_is_played_through_or_is_unreachable_for_its_reason() {
     assert_eq!(wrong(Rule::Named), Vec::<String>::new());
-    let failures = failures(&table(NEVER, false), &FOUND);
+    let failures = failures(&table(NEVER, Positions::Card17), &FOUND);
     assert!(
         failures.is_empty(),
         "{} failures:\n{}",
@@ -3207,7 +3262,7 @@ fn every_choice_family_is_played_through_or_is_unreachable_for_its_reason() {
 /// longer holds.
 #[test]
 fn the_table_fails_without_a_cell_or_with_a_playable_one_called_unreachable() {
-    let mut cells = table(NEVER, false);
+    let mut cells = table(NEVER, Positions::Card17);
     let playable: Vec<Cell> = cells
         .iter()
         .filter(|(_, reach)| reach.is_none())
@@ -3333,15 +3388,14 @@ fn only_an_executing_faction_opens_a_transfer_or_a_removal() {
 /// boxes, the Event's with either text, alone or followed by one of the actions that box leaves
 /// a 2nd Eligible.
 fn endings() -> BTreeSet<Ending> {
-    const EVENTS: [&str; 2] = ["Event, unshaded", "Event, shaded"];
     const WITH: &str = "Operation with a Special Activity";
     let mut endings = BTreeSet::from([vec![]]);
     for (at, first) in ORDER.iter().enumerate() {
         for (action, left) in [
             ("Operation", vec!["Limited Operation"]),
-            (WITH, vec!["Limited Operation", EVENTS[0], EVENTS[1]]),
-            (EVENTS[0], vec!["Operation", WITH]),
-            (EVENTS[1], vec!["Operation", WITH]),
+            (WITH, vec!["Limited Operation", TEXTS[0], TEXTS[1]]),
+            (TEXTS[0], vec!["Operation", WITH]),
+            (TEXTS[1], vec!["Operation", WITH]),
         ] {
             let first = (first.name(), action.to_owned());
             endings.insert(vec![first.clone()]);
@@ -3400,7 +3454,7 @@ fn resumes_everywhere(play: &Play) {
     let settled = session.observe();
     assert_eq!(settled, *game.now(), "{} settled", play.name);
     let record = &settled.eligibility.card_actions;
-    let eligible = eligible_after(record);
+    let eligible = eligible_after(17, record);
     let eligible: Vec<Faction> = [M26, Directorio, Government, Syndicate]
         .into_iter()
         .filter(|faction| eligible[faction.index()])
@@ -3424,7 +3478,7 @@ fn every_ending_resumes_from_each_decision_and_opens_card_18() {
         .iter()
         .map(|play| {
             let last = &play.settled;
-            let eligible = eligible_after(last);
+            let eligible = eligible_after(17, last);
             pact_roles(|faction| eligible[faction.index()]).0.name()
         })
         .collect();
