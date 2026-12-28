@@ -3340,6 +3340,109 @@ fn attack_targets_with_and_without_cash_fit_on_one_line() {
     assert_eq!(view.choices.iter().filter(holders).count(), 4);
     assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
 }
+/// Assassinate names the piece to take, then who gets its Cash, each on one line of its row and of
+/// the commit button, in four arrangements of the four Cash markers in one space (#849). No two
+/// choices of one of its lists read the same there.
+#[test]
+fn assassinate_choices_with_and_without_cash_fit_on_one_line() {
+    use crate::{CashHolder, Group, Kind, State};
+    use Faction::{Directorio, Government, M26, Syndicate};
+    use State::{Active, Ordinary, Underground};
+    let mut start = Start::standard(1);
+    start.random = Start::prepared(5).random;
+    // Rodríguez Loeches prints Directorio first.
+    start.current_card = 26;
+    start.draw_deck.retain(|card| *card != 26);
+    let at = start.spaces.iter().position(|s| s.id == "las-villas");
+    let at = at.unwrap();
+    let guerrillas = Kind::Guerrilla;
+    start.spaces[at].pieces = [
+        (Directorio, guerrillas, Underground, 4),
+        (Directorio, guerrillas, Active, 1),
+        (M26, guerrillas, Underground, 2),
+        (M26, guerrillas, Active, 2),
+        (Syndicate, guerrillas, Underground, 4),
+        (Syndicate, guerrillas, Active, 2),
+        (Government, Kind::Troops, Ordinary, 2),
+        (Government, Kind::Police, Ordinary, 2),
+    ]
+    .map(|(faction, kind, state, count)| Group {
+        faction,
+        kind,
+        state,
+        count,
+    })
+    .to_vec();
+    let mut wrong = vec![];
+    let mut check = |game: &Game| {
+        let view = game.observe();
+        wrong.extend(choice::check_panel_row_and_commit_fit(&view));
+        let own = |c: &&crate::Choice| c.action().starts_with("directorio:assassinate:");
+        let mut labels: Vec<_> = view.choices.iter().filter(own).map(|c| &c.label).collect();
+        labels.sort();
+        let twice = labels.windows(2).filter(|pair| pair[0] == pair[1]);
+        wrong.extend(twice.map(|pair| format!("two choices read {:?}", pair[0])));
+    };
+    let mut assassinated = 0;
+    for held in [
+        // Every face of enemy Guerrilla, with and without Cash.
+        [
+            (M26, guerrillas, Underground),
+            (M26, guerrillas, Active),
+            (Syndicate, guerrillas, Underground),
+            (Syndicate, guerrillas, Active),
+        ],
+        // Directorio's and Government's pieces as the ones that hold Cash already.
+        [
+            (Directorio, guerrillas, Underground),
+            (Directorio, guerrillas, Active),
+            (Government, Kind::Troops, Ordinary),
+            (Government, Kind::Police, Ordinary),
+        ],
+        // The highest numbers that a holder can have, on each side.
+        [(Syndicate, guerrillas, Underground); 4],
+        [
+            (Directorio, guerrillas, Underground),
+            (Directorio, guerrillas, Underground),
+            (Directorio, guerrillas, Underground),
+            (Syndicate, guerrillas, Underground),
+        ],
+    ] {
+        start.spaces[at].cash = held
+            .map(|(faction, kind, state)| CashHolder {
+                faction,
+                kind,
+                state,
+                cash: 1,
+            })
+            .to_vec();
+        let mut game = start.clone().game().unwrap();
+        for action in [
+            "directorio:terror",
+            "directorio:terror:las-villas",
+            "directorio:assassinate",
+            "directorio:assassinate:space:las-villas",
+        ] {
+            explore::choose(&mut game, action);
+        }
+        check(&game);
+        for target in game.observe().choices {
+            let holder = target.action();
+            let numbered = holder.ends_with(|end: char| end.is_ascii_digit());
+            if !(numbered && holder.starts_with("directorio:assassinate:target:")) {
+                continue;
+            }
+            assassinated += 1;
+            let mut game = game.clone();
+            explore::choose(&mut game, holder);
+            check(&game);
+            explore::choose(&mut game, "directorio:assassinate:cash:remove");
+            check(&game);
+        }
+    }
+    assert_eq!(assassinated, 4 + 2 + 4 + 1);
+    assert_eq!(wrong, [""; 0]);
+}
 /// A space with every kind of enemy piece that it can hold (R 1.4.2: 2 Bases or Casinos), and Cash
 /// under 1 of the Troops, or also under 1 of the Syndicate Guerrillas there: the panel that lists them
 /// all for a success, and taking none, beside the Cash transfers, ends above the seat cards. While an
