@@ -113,9 +113,7 @@ fn spaces(view: &Observation, legal: impl Fn(&Space) -> bool) -> BTreeSet<String
 }
 
 /// Every number of each group of its own pieces that `faction` may return to Available while it
-/// executes (R 1.4.1), and for the Syndicate also each open Casino it may close (R 1.4.5). No
-/// piece holds Cash while card 17's Event is open: only Syndicate's Profit places any, and the
-/// Syndicate acts last.
+/// executes (R 1.4.1), and for the Syndicate also each open Casino it may close (R 1.4.5).
 fn returns(view: &Observation, faction: Faction) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for space in &view.spaces {
@@ -213,6 +211,16 @@ fn results_in(
         .collect()
 }
 
+/// Whether `faction` may select `space` for a Rally (R 3.3.1).
+fn rallies_at(faction: Faction, space: &Space) -> bool {
+    let support = match faction {
+        M26 => space.support <= 0,
+        Directorio => space.support.abs() < 2,
+        _ => true,
+    };
+    !is_ec(&space.id) && support
+}
+
 /// What `faction` may choose at its menu, by the rules' names, the Event aside: a Pass, and
 /// each Operation of its aid sheet that the board gives a space (R 2.3.3–2.3.5, 3.1). Its
 /// Resources close none, since it may ask for more once it executes (R 1.5.1).
@@ -223,23 +231,24 @@ pub(super) fn legal_menu(faction: Faction, limited: bool, view: &Observation) ->
     let meets_enemy = |s: &Space| {
         all(s, faction, Guerrilla) > 0 && s.pieces.iter().any(|group| group.faction != faction)
     };
-    // Or that Government would Control once Syndicate, executing, "may remove its own pieces
-    // (including Casinos)" there (R 1.4.1).
-    let constructs = |s: &Space| {
-        let rebels = strength(s, M26) + strength(s, Directorio);
-        let government = !is_ec(&s.id) && strength(s, Government) > rebels;
-        government || controls(s, Syndicate)
+    // R 3.3.1's levels. Subvert may first set a Province that Directorio Controls to Neutral
+    // (R 4.1, 4.4.1), which a Limited Operation cannot (R 2.3.5).
+    let subverts = |s: &Space| {
+        let province = !is_ec(&s.id) && s.terrain != Terrain::City;
+        faction == Directorio && !limited && province && controls(s, Directorio)
     };
+    let rallies = |s: &Space| rallies_at(faction, s) || subverts(s);
+    let rally = ("Rally", view.spaces.iter().any(rallies));
     let operations = match faction {
         Government => ["Train", "Garrison", "Sweep", "Assault"].map(|name| (name, true)),
         Syndicate => [
-            ("Rally", true),
+            rally,
             march,
             terror,
-            ("Construct", view.spaces.iter().any(constructs)),
+            ("Construct", construct_opens(view, limited)),
         ],
         _ => [
-            ("Rally", true),
+            rally,
             march,
             ("Attack", view.spaces.iter().any(meets_enemy)),
             terror,
@@ -250,6 +259,136 @@ pub(super) fn legal_menu(faction: Faction, limited: bool, view: &Observation) ->
     let mut legal = vec!["Pass".to_owned()];
     legal.extend(operations.map(|(name, _)| format!("{limited}{name}")));
     legal
+}
+
+/// How an action changes the strength of each faction in a space, as `Faction::ALL` orders them.
+type Changes = [i32; 4];
+
+/// An open Casino that an action closes in a space or, with `true`, returns to Available.
+type Turned<'a> = Option<(&'a str, bool)>;
+
+/// Whether Government or Syndicate Controls a City or Province with a Casino to place within
+/// stacking, or a closed one to open (R 1.4.2, 3.3.5), after `changes` and `turned`.
+fn builds(view: &Observation, changes: &dyn Fn(&Space) -> Changes, turned: Turned) -> bool {
+    let returns = turned.is_some_and(|(_, returned)| returned);
+    let stock = returns || available(view, Syndicate, Casino) > 0;
+    view.spaces.iter().any(|s| {
+        let changes = changes(s);
+        let [government, m26, directorio, syndicate] =
+            Faction::ALL.map(|f| strength(s, f) as i32 + changes[f.index()]);
+        let here = turned.filter(|(id, _)| *id == s.id);
+        let room = all(s, Syndicate, Casino) < 2 || here.is_some() && returns;
+        let closed = pieces(s, Syndicate, Casino, Some(State::Closed)) > 0;
+        let casino = stock && room || closed || here.is_some_and(|(_, returned)| !returned);
+        !is_ec(&s.id) && casino && (government - syndicate).abs() > m26 + directorio
+    })
+}
+
+/// The cubes that Muscle moves to a space: a City takes Police, a Province or Economic Center
+/// Troops (R 4.5.3).
+fn muscled(to: &Space) -> Kind {
+    if to.terrain == Terrain::City {
+        Police
+    } else {
+        Troops
+    }
+}
+
+/// The spaces that Muscle may protect (R 4.5.3), with such a cube elsewhere.
+fn muscle_spaces(view: &Observation) -> BTreeSet<String> {
+    spaces(view, |s| {
+        let elsewhere = on_map(view, Government, muscled(s), None) > all(s, Government, muscled(s));
+        (is_ec(&s.id) || pieces(s, Syndicate, Casino, Some(Open)) > 0) && elsewhere
+    })
+}
+
+/// Whether Muscle can move one cube, or two, to `to` and leave Construct a space.
+fn muscle_leaves_construct(view: &Observation, to: &str) -> bool {
+    let kind = muscled(space(view, to));
+    let others = view.spaces.iter().filter(|s| s.id != to);
+    let cubes: Vec<&str> = others
+        .flat_map(|s| (0..all(s, Government, kind).min(2)).map(move |_| s.id.as_str()))
+        .collect();
+    let moves = |first: usize, second: usize| {
+        let moved = [first, second];
+        let moved = &moved[..if first == second { 1 } else { 2 }];
+        let changes = |at: &Space| {
+            let left = moved.iter().filter(|&&cube| cubes[cube] == at.id).count();
+            let came = if at.id == to { moved.len() } else { 0 };
+            [came as i32 - left as i32, 0, 0, 0]
+        };
+        builds(view, &changes, None)
+    };
+    (0..cubes.len()).any(|first| (first..cubes.len()).any(|second| moves(first, second)))
+}
+
+/// What a Bribe in `s` may do to the strengths there (R 4.5.4): up to 2 cubes removed, up to 2
+/// Guerrillas removed or turned over, or an enemy Base removed.
+fn bribes(s: &Space) -> Vec<Changes> {
+    let takes = |faction: Faction, count: u32| {
+        let mut taken = [0; 4];
+        taken[faction.index()] = -(count as i32);
+        taken
+    };
+    let guerrillas = Faction::ALL.into_iter().flat_map(|f| {
+        let there = all(s, f, Guerrilla).min(2);
+        (0..there).map(move |_| f)
+    });
+    let guerrillas: Vec<Faction> = guerrillas.collect();
+    let mut bribes = vec![];
+    bribes.extend((1..=cubes(s).min(2)).map(|n| takes(Government, n)));
+    for (at, &one) in guerrillas.iter().enumerate() {
+        bribes.extend([[0; 4], takes(one, 1)]);
+        for &two in &guerrillas[at + 1..] {
+            let mut both = takes(one, 1);
+            both[two.index()] -= 1;
+            bribes.push(both);
+        }
+    }
+    let bases = [Government, M26, Directorio].into_iter();
+    bribes.extend(bases.filter(|&f| all(s, f, Base) > 0).map(|f| takes(f, 1)));
+    bribes
+}
+
+/// Whether Construct has a space, or Syndicate can give it one first: by Profit, Muscle or
+/// Bribe, except in a Limited Operation (R 2.3.5, 4.1), or by removing its own pieces while it
+/// executes (R 1.4.1). Each step before the first paid space has to leave it one (local policy,
+/// "Profit before Construct on card 20" and #215), so what only two steps would do is not there.
+fn construct_opens(view: &Observation, limited: bool) -> bool {
+    let at = |s: &Space, change: Changes| {
+        let id = s.id.clone();
+        move |other: &Space| if other.id == id { change } else { [0; 4] }
+    };
+    let own = |n: u32| [0, 0, 0, -(n as i32)];
+    let open = |s: &Space| pieces(s, Syndicate, Casino, Some(Open));
+    let removes = |s: &Space| {
+        let guerrillas = [Underground, Active].into_iter().any(|state| {
+            let there = pieces(s, Syndicate, Guerrilla, Some(state));
+            (1..=there).any(|n| builds(view, &at(s, own(n)), None))
+        });
+        let casinos = (1..=open(s)).any(|n| {
+            let turned = |returned| builds(view, &at(s, own(n)), Some((&s.id, returned)));
+            turned(false) || turned(true)
+        });
+        // To return a closed one gives no space that opening it would not.
+        guerrillas || casinos
+    };
+    let by_bribe = |s: &Space| {
+        let mut bribes = bribes(s).into_iter();
+        bribes.any(|change| builds(view, &at(s, change), None))
+    };
+    // Profit's closing is a removal's (R 4.5.1).
+    builds(view, &|_| [0; 4], None)
+        || view.spaces.iter().any(removes)
+        || !limited
+            && (view.spaces.iter().any(by_bribe)
+                || (muscle_spaces(view).iter()).any(|to| muscle_leaves_construct(view, to)))
+}
+
+/// Whether a Base exchange waits to hear where the Cash of the Guerrillas it replaces goes.
+pub(super) fn asks_for_cash(view: &Observation) -> bool {
+    let cancel = "paid-rally:exchange:cancel";
+    view.choices.iter().any(|c| c.action() == cancel)
 }
 
 /// What the decision `action` does at once by the rules, `before` and `after` it: the
@@ -276,7 +415,10 @@ pub(super) fn follows(
         (None, [.., "pass"]) => ("a Pass", if actor == Government { 3 } else { 1 }),
         (None, _) => ("a decision without a price", 0),
         // R 3.3.1–3.3.5.
-        (Some(_), ["paid-rally", _, _, _]) => ("a Rally space", -1),
+        // A Base exchange that asks where its Cash goes pays once that is answered.
+        (Some(_), ["paid-rally", _, "base", ..]) if asks_for_cash(after) => ("a question", 0),
+        (Some(_), ["paid-rally", "exchange", "commit"]) => ("a Rally space", -1),
+        (Some(_), ["paid-rally", _, "place" | "flip" | "base", ..]) => ("a Rally space", -1),
         (Some(turn), ["march", "finish" | "resolve-plan"]) => {
             let to: BTreeSet<&String> = turn.groups.iter().map(|(_, to)| to).collect();
             let new = to.into_iter().filter(|to| !turn.entered.contains(*to));
@@ -313,7 +455,7 @@ pub(super) fn follows(
                 .map_or(0, |sweep| sweep.destinations.len());
             ("Sweep's spaces", -cost * destinations as i32)
         }
-        (Some(_), ["assault", _, _]) => ("an Assault space", -cost),
+        (Some(_), ["assault", _, _, ..]) => ("an Assault space", -cost),
         // R 6.3.2.
         (Some(_), ["train", "civic", "step"] | ["train", "civic", "space", _]) => {
             ("Civic Action", -4)
@@ -403,12 +545,17 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         "garrison:cancel-move",
         "sweep:cancel-move",
     ];
-    let top = open && !half.into_iter().any(has);
+    let top = open && !half.into_iter().any(has) && !asks_for_cash(view);
     let cost = u32::from(view.alliance.coin_cost());
     // What a Kidnap before Santiago's Terror still owes it: local policy, "Owed Terror after an
     // early Kidnap" (`docs/local-rule-policies.md`), not R 4.3.3.
-    let owes_santiago =
-        matches!(turn.activity, Some(("Kidnap", _))) && !turn.selected.contains("santiago");
+    // The same policy holds Resources for the Terror space that Assassinate chose first.
+    let owed_space = match turn.activity {
+        Some(("Kidnap", _)) => Some("santiago"),
+        Some(("Assassinate", _)) => Some(turn.from.as_str()),
+        _ => None,
+    };
+    let owed_space = owed_space.filter(|id| !turn.selected.contains(*id));
 
     if turn.name.starts_with("Event") {
         let during = match turn.free_rally {
@@ -443,16 +590,19 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 &format!("own pieces to return during {during}"),
                 listed
                     .filter(|action| removals.iter().any(|start| action.starts_with(start)))
-                    .map(str::to_owned)
+                    // The words after the count say where a holder's Cash goes (R 4.5.2).
+                    .map(|action| action.split(':').take(4).collect::<Vec<_>>().join(":"))
                     .collect(),
                 returns(view, opener),
             );
         }
-        if turn.free_rally.is_some() && turn.side.is_none() {
+        if let Some((by, _)) = turn.free_rally
+            && turn.side.is_none()
+        {
             add(
                 "the free Rally",
                 offered_results(view, "rally:"),
-                results_in(view, M26, |s| all(s, M26, Base) > 0 && unselected(s)),
+                results_in(view, by, |s| all(s, by, Base) > 0 && unselected(s)),
             );
         }
         return compared;
@@ -475,12 +625,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     "Rally",
                     offered_results(view, "paid-rally:"),
                     results_in(view, turn.actor, |s| {
-                        let support = match turn.actor {
-                            M26 => s.support <= 0,
-                            Directorio => s.support.abs() < 2,
-                            _ => true,
-                        };
-                        paid && !is_ec(&s.id) && support && unselected(s)
+                        paid && rallies_at(turn.actor, s) && unselected(s)
                     }),
                 );
             }
@@ -497,7 +642,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     found,
                     spaces(view, |s| {
                         let price = u32::from(!is_ec(&s.id));
-                        let owed = u32::from(owes_santiago && s.id != "santiago");
+                        let owed = owed_space.filter(|id| *id != s.id);
+                        let owed = owed.map_or(0, |id| u32::from(!is_ec(id)));
                         open_spaces
                             && unselected(s)
                             && balance >= price + owed
@@ -822,75 +968,65 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             // Before Construct pays for a space, Profit and Muscle must leave it one that
             // Government or Syndicate Controls after they have changed the pieces there. The
             // rules set no such condition. It is local policy, "Profit before Construct on card
-            // 20", which its paragraph "Muscle on card 17" extends to Muscle. Only their buttons
-            // are checked for it here, not the destinations that Muscle lists. It covers Bribe
-            // too, whose button stays open while a Guerrilla can be turned over: that changes no
-            // Control.
-            let leaves_construct = |changes: &dyn Fn(&Space) -> [i32; 2]| {
-                let controlled = |s: &Space| {
-                    let [mut government, m26, directorio, mut syndicate] =
-                        Faction::ALL.map(|f| strength(s, f) as i32);
-                    let [cubes, casinos] = changes(s);
-                    government += cubes;
-                    syndicate += casinos;
-                    let rebels = m26 + directorio;
-                    !is_ec(&s.id) && (government - syndicate).abs() > rebels
-                };
-                operation != "Construct" || turn.paid > 0 || view.spaces.iter().any(controlled)
+            // 20", which its paragraph "Muscle on card 17" extends to Muscle and Bribe.
+            let leaves_construct = |changes: &dyn Fn(&Space) -> Changes, turned: Turned| {
+                operation != "Construct" || turn.paid > 0 || builds(view, changes, turned)
             };
-            // R 4.5.3: a City takes Police, a Province or Economic Center Troops.
-            let taken = |to: &Space| {
-                if to.terrain == Terrain::City {
-                    Police
-                } else {
-                    Troops
-                }
-            };
-            let elsewhere = |to: &Space| {
-                on_map(view, Government, taken(to), None) > all(to, Government, taken(to))
-            };
-            let legal = spaces(view, |s| {
-                (is_ec(&s.id) || pieces(s, Syndicate, Casino, Some(Open)) > 0) && elsewhere(s)
+            let mut legal = muscle_spaces(view);
+            legal.retain(|to| {
+                operation != "Construct" || turn.paid > 0 || muscle_leaves_construct(view, to)
             });
-            // One cube, or two, from any other spaces.
-            let moves_and_leaves = |to: &String| {
-                let kind = taken(space(view, to));
-                let others = view.spaces.iter().filter(|s| s.id != *to);
-                let cubes: Vec<&String> = others
-                    .flat_map(|s| (0..all(s, Government, kind).min(2)).map(move |_| &s.id))
-                    .collect();
-                let moves = |first: usize, second: usize| {
-                    let moved = [first, second];
-                    let moved = &moved[..if first == second { 1 } else { 2 }];
-                    let changes = |at: &Space| {
-                        let left = moved.iter().filter(|&&cube| *cubes[cube] == at.id).count();
-                        let came = if at.id == *to { moved.len() } else { 0 };
-                        [came as i32 - left as i32, 0]
-                    };
-                    leaves_construct(&changes)
-                };
-                (0..cubes.len())
-                    .any(|first| (first..cubes.len()).any(|second| moves(first, second)))
-            };
-            if !legal.iter().any(moves_and_leaves) {
+            if legal.is_empty() {
                 closed.insert("muscle");
             }
             activities.insert("muscle", (&["muscle:to:"], legal));
+            // The same policy for Rally: Muscle and Profit change no Guerrilla, so what they leave
+            // it is a Guerrilla that is Available now, or an open Casino that Profit does not
+            // close, where Syndicate turns over all its Guerrillas, be they none (R 3.3.1).
+            let first_rally = operation == "Rally" && turn.paid == 0;
+            let places_guerrilla = available(view, Syndicate, Guerrilla) > 0;
+            let leaves_rally = |closes: Option<&Space>| {
+                let kept = |s: &&Space| {
+                    closes.is_none_or(|closed| {
+                        closed.id != s.id || pieces(s, Syndicate, Casino, Some(Open)) > 1
+                    })
+                };
+                !first_rally || places_guerrilla || view.spaces.iter().filter(kept).any(casinos)
+            };
+            if !leaves_rally(None) {
+                closed.insert("muscle");
+            }
             // R 4.5.1: placing Cash needs a piece to hold it, and closing a Casino does not. A
-            // closed one gives no Control. That one open Casino is needed at all is local policy,
-            // "An empty Profit Close": Syndicate has no Cash on the map before its Profit here.
+            // closed one gives no Control. That one open Casino, or Cash that Syndicate owns, is
+            // needed at all is local policy, "An empty Profit Close".
             let legal = spaces(view, |s| {
-                let places = holds_cash(s) && view.cash_available > 0;
-                let closed = |at: &Space| [0, -i32::from(at.id == s.id)];
-                casinos(s) && (places || leaves_construct(&closed))
+                // Placing Cash earns nothing, so the first space's price must be there already.
+                let price = if operation == "Rally" { 1 } else { 5 };
+                let pays = turn.paid > 0 || balance >= price;
+                let unchanged = leaves_construct(&|_| [0; 4], None) && leaves_rally(None);
+                let places = pays && holds_cash(s) && view.cash_available > 0 && unchanged;
+                // "Close any Casinos desired": one of them, or both that stand there.
+                let leaves = |n: u32| {
+                    let closed =
+                        |at: &Space| [0, 0, 0, if at.id == s.id { -(n as i32) } else { 0 }];
+                    leaves_construct(&closed, Some((&s.id, false)))
+                };
+                let open = pieces(s, Syndicate, Casino, Some(Open));
+                let closes = (1..=open).any(leaves) && leaves_rally(Some(s));
+                let owned = s.cash.iter().any(|holder| holder.faction == Syndicate);
+                casinos(s) && (places || closes) || owned && unchanged
             });
             activities.insert("profit", (&[], legal));
-            // R 4.5.4: 3 Resources.
+            // R 4.5.4, for 3 Resources. Before a Rally with no Guerrilla to place or turn over,
+            // only one of Syndicate's own leaves it one.
             let legal = spaces(view, |s| {
+                let leaves = |bribe: &Changes| {
+                    let changes = |at: &Space| if at.id == s.id { *bribe } else { [0; 4] };
+                    leaves_construct(&changes, None)
+                };
                 balance >= 3
-                    && s.pieces
-                        .iter()
-                        .any(|g| g.kind != Casino && !(g.faction == Syndicate && g.kind == Base))
+                    && (leaves_rally(None) || all(s, Syndicate, Guerrilla) > 0)
+                    && bribes(s).iter().any(leaves)
             });
             activities.insert("bribe", (&["bribe:remove:", "bribe:flip:"], legal));
         }
@@ -922,8 +1058,13 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             }
             // R 4.5.4.
             "bribe" => balance.saturating_sub(3),
-            // R 4.5.1: +3 for each Casino closed.
-            "profit" => balance + 3 * on_map(view, Syndicate, Casino, Some(Open)),
+            // R 4.5.1: +3 for each Casino closed and each of Syndicate's Cash removed.
+            "profit" => {
+                let cash = view.spaces.iter().flat_map(|s| &s.cash);
+                let owned = cash.filter(|holder| holder.faction == Syndicate);
+                let owned: u32 = owned.map(|holder| u32::from(holder.cash)).sum();
+                balance + 3 * (on_map(view, Syndicate, Casino, Some(Open)) + owned)
+            }
             _ => balance,
         };
         let mut affordable = turn.paid > 0 || left >= first_space;

@@ -128,4 +128,5 @@ mod terror_token;
 mod the_twelve;
 mod the_twelve_side;
 mod transfers;
+mod whole_games;
 mod withdrawal;

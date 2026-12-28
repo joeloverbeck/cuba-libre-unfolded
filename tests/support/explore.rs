@@ -912,6 +912,15 @@ pub fn shuffled_start(seed: u64) -> Start {
 /// A choice for a random game: each Operation counts as a kind of its own, and what ends or
 /// leaves one is chosen less often.
 pub fn pick_any(view: &Observation, picks: &mut Picks) -> Option<String> {
+    pick_any_of(view, picks, |_| true)
+}
+
+/// The same among the choices that `keep` keeps.
+pub fn pick_any_of(
+    view: &Observation,
+    picks: &mut Picks,
+    keep: impl Fn(&str) -> bool,
+) -> Option<String> {
     let kind = |action: &str| {
         let named = Faction::ALL.iter().any(|f| action.starts_with(f.slug()));
         let parts = action.split(':').take(if named { 2 } else { 1 });
@@ -927,5 +936,5 @@ pub fn pick_any(view: &Observation, picks: &mut Picks) -> Option<String> {
         "remove",
         "back",
     ];
-    pick_by_kind(view, picks, kind, |_| true, &rarely)
+    pick_by_kind(view, picks, kind, keep, &rarely)
 }
