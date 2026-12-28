@@ -1,6 +1,6 @@
 # The Twelve’s shaded Event
 
-The owner selected **A · Quantities by group** for 26July’s shaded Event on *The Twelve* (card 20), in [#298](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/298). Choose a space tied for the most Guerrillas on the map. Its popover names the space, its count, the tie and the quota, then gives one quantity control per faction and face present. **If you remove** previews what returns, what stays and who controls the space. **Back** discards the selection. Only **Remove N Guerrillas** commits, and only once the quantities make a complete legal mix. The [editable FigCraft layout](the-twelve.figcraft) owns the popover design.
+The owner selected **A · Quantities by group** for the shaded Event on *The Twelve* (card 20), then 26July's, in [#298](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/298). Choose a space tied for the most Guerrillas on the map. Its popover names the space, its count, the tie and the quota, then gives one quantity control per faction and face present. **If you remove** previews what returns, what stays and who controls the space. **Back** discards the selection. Only **Remove N Guerrillas** commits, and only once the quantities make a complete legal mix. The [editable FigCraft layout](the-twelve.figcraft) owns the popover design. Since [#793](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/793) any faction may execute the Event with the same popover.
 
 | Figure | What to look for |
 |---|---|
