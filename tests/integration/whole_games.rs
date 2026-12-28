@@ -29,7 +29,7 @@ use std::{
     thread::panicking,
 };
 
-use Faction::{Directorio, M26, Syndicate};
+use Faction::{M26, Syndicate};
 
 /// The texts of the Events that this build plays, as `card_17_whole` names them.
 fn built_texts(card: u8) -> &'static [&'static str] {
@@ -42,13 +42,7 @@ fn built_texts(card: u8) -> &'static [&'static str] {
 }
 
 /// The Operations that stage 2 of #785 brings to every card.
-const LATER: &[(Faction, &str)] = &[
-    (M26, "Attack"),
-    (M26, "Terror"),
-    (Directorio, "Attack"),
-    (Syndicate, "March"),
-    (Syndicate, "Terror"),
-];
+const LATER: &[(Faction, &str)] = &[(M26, "Terror"), (Syndicate, "March"), (Syndicate, "Terror")];
 
 /// What the games have to play.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

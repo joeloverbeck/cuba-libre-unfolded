@@ -60,7 +60,7 @@
 //! Exploring dominates these tests, so a test process explores each start once, in
 //! parallel (`explored`, `all_explored`), and the tests read the same graphs.
 #![allow(dead_code)]
-use super::{Attack, Choice, Faction, Game, Observation, Operation, Start, TransferChoice};
+use super::{Choice, Faction, Game, Observation, Operation, Start, TransferChoice};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -418,10 +418,18 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
             _ => false,
         };
     }
-    if view.attack.is_some() {
-        return choice.action() == "remove"
-            || (choice.action() == "transfer"
-                && (!view.attack.is_some_and(Attack::selecting) || first_payable.is_some()));
+    // Attack resolves one paid space, the first that it can pay for. `attack` and the card-17
+    // tests play several.
+    if let Some(attack) = &view.attack {
+        let paid = !attack.spaces().is_empty();
+        return match choice.action() {
+            "remove" => true,
+            "transfer" => paid || first_payable.is_some(),
+            _ if choice.space().is_some() => {
+                paid || first_payable.is_none_or(|first| first.id != choice.id)
+            }
+            _ => false,
+        };
     }
     if let Some(rally) = view.paid_rally.as_ref().filter(|r| r.payment_open()) {
         // Syndicate's Rally (#556), as its Construct below: no piece management, one paid

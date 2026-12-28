@@ -268,17 +268,14 @@ impl Roll {
 #[derive(Clone, Copy)]
 pub(super) enum Presented<'a> {
     Kidnap(&'a crate::Kidnap),
-    Attack {
-        site: crate::AttackSite,
-        face: u8,
-        strength: u8,
-    },
+    /// An Attack that rolled, with its face.
+    Attack(&'a crate::AttackResult, u8),
 }
 impl Presented<'_> {
     fn face(self) -> u8 {
         match self {
             Self::Kidnap(k) => k.die,
-            Self::Attack { face, .. } => face,
+            Self::Attack(_, face) => face,
         }
     }
     fn detail(self) -> String {
@@ -287,22 +284,15 @@ impl Presented<'_> {
                 "Kidnap: Government → 26July, {}",
                 crate::resources(k.proceeds)
             ),
-            Self::Attack {
-                face: 1,
-                strength: 0,
-                ..
-            } => "Attack fails · captured goods".into(),
-            Self::Attack { face: 1, .. } => {
-                "Attack succeeds · captured goods after removals".into()
+            Self::Attack(result, face) => match (face <= result.strength, face) {
+                (true, 1) if result.remaining == 0 => "Attack succeeds · captured goods",
+                (true, _) if result.remaining == 0 => "Attack succeeds · no piece to remove",
+                (true, 1) => "Attack succeeds · captured goods after removals",
+                (true, _) => "Attack succeeds · choose the pieces to remove",
+                (false, 1) => "Attack fails · captured goods",
+                (false, _) => "Attack fails · no pieces removed",
             }
-            Self::Attack {
-                site,
-                face,
-                strength,
-            } if face <= strength => {
-                format!("Attack succeeds · choose {}", site.target_summary())
-            }
-            Self::Attack { .. } => "Attack fails · no pieces removed".into(),
+            .into(),
         }
     }
 }
@@ -311,26 +301,16 @@ impl Presented<'_> {
 pub(super) fn presented<'a>(
     revision: u64,
     kidnap: Option<&'a crate::Kidnap>,
-    attack: Option<crate::Attack>,
+    attack: Option<&'a crate::Attack>,
     roll: &Roll,
 ) -> Option<Presented<'a>> {
     if roll.closed == Some(revision) {
         return None;
     }
-    if let Some(crate::Attack::Resolved {
-        site,
-        face: Some(face),
-        strength,
-        revision: rolled,
-        ..
-    }) = attack
-        && rolled == revision
+    if let Some(result) = attack.and_then(|attack| attack.resolved_at(revision))
+        && let Some(face) = result.face
     {
-        return Some(Presented::Attack {
-            site,
-            face,
-            strength,
-        });
+        return Some(Presented::Attack(result, face));
     }
     kidnap
         .filter(|k| k.revision == revision)
@@ -357,9 +337,12 @@ pub(super) struct Part(&'static str);
 /// skip it shows the transfer, Government → 26July.
 pub(super) fn ledger(view: &crate::Observation, roll: &Roll) -> crate::Observation {
     let mut shown = view.clone();
-    if let Some(Presented::Kidnap(kidnap)) =
-        presented(view.revision, view.kidnap.as_ref(), view.attack, roll)
-        && !roll.landed
+    if let Some(Presented::Kidnap(kidnap)) = presented(
+        view.revision,
+        view.kidnap.as_ref(),
+        view.attack.as_ref(),
+        roll,
+    ) && !roll.landed
     {
         shown.resources[Faction::Government.index()] = kidnap.government_before;
         shown.resources[Faction::M26.index()] = kidnap.m26_before;
@@ -593,7 +576,7 @@ pub(super) fn present(
     if landed && !roll.landed {
         ui.notice = match result {
             Presented::Kidnap(kidnap) => landed_notice(&play.game().observe(), kidnap),
-            Presented::Attack { face, .. } => super::notice::Notice::success(format!(
+            Presented::Attack(_, face) => super::notice::Notice::success(format!(
                 "Rolled {face}. {}. Saved.",
                 result.detail()
             )),
@@ -672,6 +655,7 @@ pub(super) fn animate(
 pub(super) fn panel(
     commands: &mut Commands,
     art: &Art,
+    view: &crate::Observation,
     outcome: Presented,
     landed: bool,
     scale: f32,
@@ -682,12 +666,14 @@ pub(super) fn panel(
     let [x, y, size] = TITLE;
     let (faction, title) = match outcome {
         Presented::Kidnap(_) => (Faction::M26, "26July · Kidnap · Santiago".into()),
-        Presented::Attack { site, .. } => {
-            let faction = site.faction();
-            (
-                faction,
-                format!("{} · Attack · {}", faction.name(), site.name()),
-            )
+        Presented::Attack(..) => {
+            let attack = view.attack.as_ref();
+            let faction = attack.map_or(view.owner, crate::Attack::faction);
+            let rolled = attack.and_then(|attack| attack.spaces().last());
+            let mut spaces = view.spaces.iter();
+            let space = spaces.find(|space| rolled.is_some_and(|at| at.space == space.id));
+            let space = space.map_or("", |space| space.name.as_str());
+            (faction, format!("{} · Attack · {space}", faction.name()))
         }
     };
     let title = styled(
@@ -765,7 +751,7 @@ pub(super) fn panel(
         },
         match outcome {
             Presented::Kidnap(_) => "Continue Terror",
-            Presented::Attack { .. } => "Continue Attack",
+            Presented::Attack(..) => "Continue Attack",
         },
         true,
         CONTINUE,

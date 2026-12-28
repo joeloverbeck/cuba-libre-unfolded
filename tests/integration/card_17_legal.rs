@@ -23,6 +23,7 @@
 //! - The next space of Rally with its result there, Terror, Attack, Train, Assault and
 //!   Construct; the first origin and destination of March and Garrison, and the first origin
 //!   of Sweep; Sweep's destinations; the spaces for Train's Base and Civic Action.
+//! - Which pieces a successful Attack takes, and when it may stop (R 1.4.1, 3.1, 3.3.3).
 //! - The space of each Special Activity, and its button before, between and after the
 //!   Operation's spaces (R 4.1); where Transport and Reprisal move which pieces.
 //! - The Resources that each decision leaves, and the cube that Infiltrate takes.
@@ -31,7 +32,7 @@
 //!
 //! Not compared here: what follows the first planned move of March, Garrison or Sweep; how
 //! many pieces or which faces move, except in Transport and Reprisal; how many cubes Train
-//! places; which pieces an Attack, Assault, Bribe or Activation affects, and how many; Muscle's
+//! places; which pieces an Assault, Bribe or Activation affects, and how many; Muscle's
 //! origins; which piece Profit puts Cash under, and the Cash transfers offered after it; the
 //! limits of Resource transfers, and removals during an Operation. Other tests assert much of this in positions of
 //! their own.
@@ -697,16 +698,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     }),
                 );
             }
-            "Attack"
-                if ![
-                    "attack:roll",
-                    "attack:troop",
-                    "attack:police",
-                    "attack:guerrilla",
-                ]
-                .into_iter()
-                .any(has) =>
-            {
+            "Attack" if !has("attack:roll") && !lists("attack:remove") && !has("attack:place") => {
                 let mut found = offered(view, "attack:", 1);
                 found.remove("finish");
                 add(
@@ -883,6 +875,53 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             beside
                 .flat_map(|s| groups.iter().map(|group| format!("{}:{group}", s.id)))
                 .collect(),
+        );
+    }
+
+    // R 3.3.3: a success takes enemy pieces there one after the other, a Base after all its
+    // faction's cubes or Guerrillas, and an open Casino once no Syndicate Guerrilla, Troop or
+    // Police is left.
+    if lists("attack:remove") {
+        let attack = view.attack.as_ref().and_then(|attack| attack.open_space());
+        let attacked = attack.expect("a success takes pieces in an open space");
+        let there = space(view, &attacked.space);
+        let mut legal = BTreeMap::new();
+        for group in there.pieces.iter().filter(|g| g.faction != turn.actor) {
+            let guerrillas = all(there, group.faction, Guerrilla);
+            let guards = match (group.kind, group.faction) {
+                (Base, Government) => cubes(there),
+                (Base, _) => guerrillas,
+                (Casino, _) => cubes(there) + all(there, Syndicate, Guerrilla),
+                _ => 0,
+            };
+            if guards == 0 && (group.kind, group.state) != (Casino, State::Closed) {
+                let piece = match (group.kind, group.state) {
+                    (Troops, _) => "troops",
+                    (Police, _) => "police",
+                    (Guerrilla, Active) => "active",
+                    (Guerrilla, _) => "underground",
+                    (Base, _) => "base",
+                    (Casino, _) => "open-casino",
+                };
+                legal.insert(format!("{}:{piece}", group.faction.slug()), group.faction);
+            }
+        }
+        // R 1.4.1, 3.1: once it takes a piece of a faction, it takes what it can of that one.
+        // What holds Cash waits for stage 3 of #785.
+        if there.cash.is_empty() {
+            let removed = &attacked.result.as_ref().unwrap().removed;
+            let owes = |by: &Faction| removed.iter().any(|group| group.faction == *by);
+            let stops = !removed.is_empty() && !legal.values().any(owes);
+            add(
+                "that the Attack may take no more",
+                BTreeSet::from([has("attack:remove-no-more").to_string()]),
+                BTreeSet::from([stops.to_string()]),
+            );
+        }
+        add(
+            "what Attack takes",
+            offered(view, "attack:remove:", 2),
+            legal.into_keys().collect(),
         );
     }
 

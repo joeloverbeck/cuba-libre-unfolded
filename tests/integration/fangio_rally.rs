@@ -212,7 +212,7 @@ fn assert_handoff_menu(obs: &cuba_libre_unfolded::Observation) {
             ("directorio:pass", true),
             ("directorio:rally", true),
             ("directorio:march", true),
-            ("directorio:attack", false),
+            ("directorio:attack", true),
             ("directorio:terror", true),
             ("directorio:subvert", false),
             ("directorio:ambush", false),

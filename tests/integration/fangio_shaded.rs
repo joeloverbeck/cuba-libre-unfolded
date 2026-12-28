@@ -260,7 +260,7 @@ fn mixed_pair_restarts_while_editing_and_after_commit_with_directorio_handoff() 
             ("directorio:pass", true),
             ("directorio:rally", true),
             ("directorio:march", true),
-            ("directorio:attack", false),
+            ("directorio:attack", true),
             ("directorio:terror", true),
             ("directorio:subvert", false),
             ("directorio:ambush", false),

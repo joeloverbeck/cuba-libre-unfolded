@@ -555,8 +555,18 @@ impl Game {
                         continue;
                     }
                     placed.push((faction, kind));
+                    // The one that an Ambush turns in the same commit is a flip.
+                    let turned = self.ambushed_space(action) == Some((faction, &before.id))
+                        && kind == Kind::Guerrilla;
+                    let turned = u8::from(turned);
                     for state in STATES {
-                        let (was, is) = (count(before, Some(state)), count(now, Some(state)));
+                        let mut was = count(before, Some(state));
+                        let is = count(now, Some(state));
+                        match state {
+                            State::Underground => was -= turned,
+                            State::Active => was += turned,
+                            _ => {}
+                        }
                         if is <= was {
                             continue;
                         }

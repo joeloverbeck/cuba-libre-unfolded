@@ -26,7 +26,7 @@ pub enum Refusal {
     NoGuerrilla,
     /// No City or Province is at a level where the faction may Rally, so the rules refuse its Rally
     /// and 26July's Infiltrate with it (R 3.3.1, 4.1); or none is there for Syndicate's Construct
-    /// (R 3.3.5).
+    /// (R 3.3.5), or for an Attack and its Ambush (R 3.3.3, 4.3.2).
     NoSpace,
     /// It is the one already chosen, as the side that Profit is on.
     Chosen,
@@ -39,6 +39,18 @@ impl Choice {
         matches!(
             self.action(),
             super::construct::OPEN | super::construct::LIMITED
+        )
+    }
+
+    /// Whether the choice opens Attack or leads to its Ambush.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn opens_attack(&self) -> bool {
+        matches!(
+            self.action(),
+            "attack"
+                | super::attack::DIRECTORIO_ATTACK
+                | super::attack::AMBUSH
+                | super::attack::DIRECTORIO_AMBUSH
         )
     }
 

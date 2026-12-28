@@ -3,7 +3,7 @@ use super::*;
 
 mod assassinate;
 pub(crate) use assassinate::Assassination;
-pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
+pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX, target_label};
 
 pub(super) const OPEN: &str = "directorio:terror";
 pub(super) const PREFIX: &str = "directorio:terror:";

@@ -2252,10 +2252,13 @@ fn draw_ui(
         false
     };
     if !reviewing {
-        if let Some(kidnap) =
-            die::presented(view.revision, view.kidnap.as_ref(), view.attack, &roll)
-        {
-            die::panel(&mut commands, &art, kidnap, roll.landed(), s, right);
+        if let Some(outcome) = die::presented(
+            view.revision,
+            view.kidnap.as_ref(),
+            view.attack.as_ref(),
+            &roll,
+        ) {
+            die::panel(&mut commands, &art, &view, outcome, roll.landed(), s, right);
         } else {
             execution::panel(&mut commands, &art, &view, &ui, s, right);
         }

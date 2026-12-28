@@ -121,7 +121,8 @@ fn holder_selection(target: &CashPlacement) -> String {
     )
 }
 
-fn target_label(faction: Faction, kind: Kind, state: State) -> String {
+/// An enemy piece as its removal names it: "Government Troop".
+pub(in crate::game) fn target_label(faction: Faction, kind: Kind, state: State) -> String {
     let piece = match (kind, state) {
         (Kind::Troops, _) => "Troop",
         (Kind::Police, _) => "Police",

@@ -181,7 +181,11 @@ fn routes() -> [Route; 11] {
             &["attack"],
             &[&funded[..], &["attack:santiago"]].concat(),
             "attack:ambush",
-            &["attack:troop", "attack:police", "attack:finish"],
+            &[
+                "attack:remove:government:troops",
+                "attack:remove:government:police",
+                "attack:finish",
+            ],
         ),
         route(
             M26,
@@ -205,7 +209,11 @@ fn routes() -> [Route; 11] {
             &["pass"],
             &["directorio:attack", "attack:havana"],
             "attack:ambush",
-            &["attack:troop", "attack:police", "attack:finish"],
+            &[
+                "attack:remove:government:troops",
+                "attack:remove:government:police",
+                "attack:finish",
+            ],
         ),
         route(
             Government,

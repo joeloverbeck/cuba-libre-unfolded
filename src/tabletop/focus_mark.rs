@@ -79,7 +79,14 @@ fn marked(
     if flying || ui.editions.open().is_some() {
         return Marked::default();
     }
-    if die::presented(view.revision, view.kidnap.as_ref(), view.attack, roll).is_some() {
+    if die::presented(
+        view.revision,
+        view.kidnap.as_ref(),
+        view.attack.as_ref(),
+        roll,
+    )
+    .is_some()
+    {
         return Marked {
             pressed: roll
                 .landed()

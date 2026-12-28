@@ -921,8 +921,8 @@ fn government_assault_begins_at_the_directorio_attack_handoff() {
             "directorio:attack",
             "attack:havana",
             "attack:roll",
-            "attack:troop",
-            "attack:police",
+            "attack:remove:government:troops",
+            "attack:remove:government:police",
             "attack:finish",
         ],
     );
@@ -1276,6 +1276,7 @@ fn every_report_of_random_matches_says_what_was_committed() {
                         Action::Construct => (1835, 14),
                         Action::PaidRally => (2269, 15),
                         Action::March => (2221, 18),
+                        Action::Attack => (2502, 21),
                         Action::Manifesto => (2471, 20),
                         _ => (1835, 13),
                     };
@@ -1923,6 +1924,8 @@ mod reader {
         terror: BTreeMap<String, i32>,
         /// The economic centers with a Sabotage marker (R 3.3.4).
         sabotaged: std::collections::BTreeSet<String>,
+        /// How many of an Attack's articles of each title were read, in the order taken.
+        taken: BTreeMap<String, usize>,
     }
 
     impl Position {
@@ -1936,6 +1939,7 @@ mod reader {
                 }
             }
             Self {
+                taken: BTreeMap::new(),
                 resources: seen.resources.map(i32::from),
                 pieces,
                 support: seen
@@ -2091,6 +2095,18 @@ mod reader {
     type Bribed = (String, i32, Vec<(Faction, Kind, State, i32, bool)>);
 
     /// What the decisions of a span did, in order.
+    /// What the decisions did in one Attack space.
+    #[derive(Default)]
+    struct Attacked {
+        city: String,
+        paid: bool,
+        /// The face, or None for Ambush, with the attackers there and how many turned Active.
+        resolution: Option<(Option<u8>, i32, i32)>,
+        targets: Vec<(Faction, Kind, State)>,
+        /// Whether a 1 or an Ambush placed a Guerrilla, once that is settled.
+        goods: Option<bool>,
+    }
+
     #[derive(Default)]
     struct Done {
         transfers: Vec<((Faction, Faction), Between)>,
@@ -2139,19 +2155,14 @@ mod reader {
         /// Reprisal (R 4.2.3): space name and any relocated Guerrilla's destination
         /// name, faction and face.
         reprisal: Option<ReprisalDone>,
-        /// The space and the piece that Assassinate has chosen, then what it did.
-        assassinate_space: Option<String>,
+        /// The piece that Assassinate has chosen, then what it did.
         assassinate_target: Option<CashPiece>,
         assassinated: Option<Assassinated>,
         /// Each voluntary Cash transfer (R 4.5.2), in words.
         cash_moved: Vec<String>,
         /// Where the Cash of each holder that its own faction removed went, in words.
         cash_returned: Vec<String>,
-        attack_paid: bool,
-        attack_city: Option<String>,
-        attack_resolution: Option<(Option<u8>, i32)>,
-        attack_goods: bool,
-        attack_targets: Vec<Kind>,
+        attacks: Vec<Attacked>,
         shaded: bool,
         granted: Option<Faction>,
         /// The beneficiary of a Rally that ended in no space.
@@ -2322,10 +2333,8 @@ mod reader {
                         if let ["directorio", "assassinate", step, rest @ ..] =
                             parts.as_slice() =>
                     {
-                        match (*step, rest) {
-                            ("space", [id]) => done.assassinate_space = Some((*id).to_owned()),
-                            ("target", _) => done.assassinate_target = Some(CashPiece::named(rest)),
-                            _ => {}
+                        if *step == "target" {
+                            done.assassinate_target = Some(CashPiece::named(rest));
                         }
                         // A piece that holds Cash leaves once its Cash has a place (R 4.5.2):
                         // under another piece here, or, if its owner removes it, under one of
@@ -2336,8 +2345,11 @@ mod reader {
                             && (receiver.is_some()
                                 || (*step == "target" && target.holder.is_none()))
                         {
-                            let id = done.assassinate_space.as_ref().unwrap();
-                            let space = seen.spaces.iter().find(|s| s.id == *id).unwrap();
+                            // A report may begin after the space was chosen: it is where the
+                            // piece leaves.
+                            let mut left = seen.spaces.iter().zip(&next.spaces);
+                            let left = left.find(|(was, is)| was.pieces != is.pieces);
+                            let (space, _) = left.expect("the target leaves");
                             let cash = receiver.map(|to| {
                                 format!(
                                     "{} owns {} Cash. It goes {}.",
@@ -2484,46 +2496,56 @@ mod reader {
                         done.kidnapped = true;
                         done.at("Santiago de Cuba");
                     }
-                    ("attack", _) if parts.len() == 2 && parts[1] != "finish" => {
-                        let space_id = match parts[1] {
-                            payment @ ("santiago" | "havana" | "camaguey-province") => payment,
-                            _ => seen
-                                .attack
-                                .and_then(cuba_libre_unfolded::Attack::site)
-                                .expect("Attack step has a paid space")
-                                .id(),
-                        };
-                        let city = name(space_id);
+                    ("attack", _) if parts.len() > 1 && parts[1] != "finish" => {
+                        let attack = next.attack.as_ref().expect("an open Attack");
+                        let attacked = attack.spaces().last().expect("a paid space");
+                        let city = name(&attacked.space);
                         done.at(&city);
-                        done.attack_city = Some(city.clone());
-                        match parts[1] {
-                            "santiago" | "havana" | "camaguey-province" => {
-                                done.attack_paid = true;
+                        if done.attacks.last().is_none_or(|told| told.city != city) {
+                            done.attacks.push(Attacked {
+                                city: city.clone(),
+                                ..Attacked::default()
+                            });
+                        }
+                        let told = done.attacks.last_mut().unwrap();
+                        let hidden = |view: &Observation| {
+                            let space = view.spaces.iter().find(|s| s.id == attacked.space);
+                            let own = (*owner, Kind::Guerrilla, State::Underground);
+                            let own = space.unwrap().pieces.iter().filter(|g| g.piece() == own);
+                            own.map(|g| i32::from(g.count)).sum::<i32>()
+                        };
+                        match parts.as_slice() {
+                            ["attack", how @ ("roll" | "ambush")] => {
+                                let face = attacked.result.as_ref().unwrap().face;
+                                let space = seen.spaces.iter().find(|s| s.id == attacked.space);
+                                let own = space.unwrap().pieces.iter();
+                                let own = own
+                                    .filter(|g| (g.faction, g.kind) == (*owner, Kind::Guerrilla));
+                                let n = own.map(|g| i32::from(g.count)).sum();
+                                let turned = if *how == "roll" { hidden(seen) } else { 1 };
+                                told.resolution = Some((face, n, turned));
+                            }
+                            ["attack", "remove", faction, piece] => {
+                                let faction =
+                                    Faction::ALL.into_iter().find(|f| f.slug() == *faction);
+                                let (kind, state) = match *piece {
+                                    "troops" => (Kind::Troops, State::Ordinary),
+                                    "police" => (Kind::Police, State::Ordinary),
+                                    "base" => (Kind::Base, State::Ordinary),
+                                    "underground" => (Kind::Guerrilla, State::Underground),
+                                    "active" => (Kind::Guerrilla, State::Active),
+                                    "open-casino" => (Kind::Casino, State::Open),
+                                    other => panic!("unexpected Attack target {other}"),
+                                };
+                                told.targets.push((faction.unwrap(), kind, state));
+                            }
+                            ["attack", "place-none"] => told.goods = Some(false),
+                            ["attack", "remove-no-more" | "place"] => {}
+                            ["attack", id] if attacked.space == *id => {
+                                told.paid = true;
                                 done.executed.push((city, held(*owner)));
                             }
-                            "roll" | "ambush" => {
-                                let face = match next.attack {
-                                    Some(cuba_libre_unfolded::Attack::Resolved {
-                                        face, ..
-                                    }) => face,
-                                    _ => panic!("missing committed Attack result"),
-                                };
-                                let n = seen
-                                    .spaces
-                                    .iter()
-                                    .find(|space| space.id == space_id)
-                                    .unwrap()
-                                    .pieces
-                                    .iter()
-                                    .filter(|g| g.faction == *owner && g.kind == Kind::Guerrilla)
-                                    .map(|g| i32::from(g.count))
-                                    .sum();
-                                done.attack_resolution = Some((face, n));
-                            }
-                            "troop" => done.attack_targets.push(Kind::Troops),
-                            "police" => done.attack_targets.push(Kind::Police),
-                            "guerrilla" => done.attack_targets.push(Kind::Guerrilla),
-                            step => panic!("unexpected Attack step {step}"),
+                            _ => panic!("unexpected Attack step {parts:?}"),
                         }
                         let supply = |view: &Observation| {
                             view.available
@@ -2532,7 +2554,9 @@ mod reader {
                                 .map(|g| g.count)
                                 .sum::<u8>()
                         };
-                        done.attack_goods |= supply(next) < supply(seen);
+                        if supply(next) < supply(seen) {
+                            told.goods = Some(true);
+                        }
                     }
                     ("terror", _) if parts.len() == 2 => {
                         done.at(&name(parts[1]));
@@ -3294,6 +3318,7 @@ mod reader {
             position.pay(executor, from - to);
         }
         position.pieces.retain(|_, n| *n != 0);
+        position.taken.clear();
         same("replayed", &position, &Position::of(after))?;
 
         same("rows", &report.standings.len(), &4)?;
@@ -3533,7 +3558,6 @@ mod reader {
         if done.back.is_some() {
             due.push("Back to the action choice".into());
         }
-        let attack_city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
         due.extend(done.march.iter().map(|_| "March".to_owned()));
         if let Some((space, _, _)) = &done.infiltrate {
             due.push(format!("Infiltrate in {space}"));
@@ -3554,17 +3578,19 @@ mod reader {
         if done.reprisal.is_some() {
             due.push("Reprisal".into());
         }
-        if let Some((face, _)) = done.attack_resolution {
-            let procedure = if face.is_some() { "Attack" } else { "Ambush" };
-            due.push(format!("{procedure} in {attack_city}"));
-        }
-        due.extend(
-            done.attack_targets
-                .iter()
-                .map(|_| "Target removed".to_owned()),
-        );
-        if done.attack_goods {
-            due.push(format!("Captured goods in {attack_city}"));
+        for told in &done.attacks {
+            let city = &told.city;
+            if let Some((face, ..)) = told.resolution {
+                let procedure = if face.is_some() { "Attack" } else { "Ambush" };
+                due.push(format!("{procedure} in {city}"));
+            }
+            due.extend(told.targets.iter().map(|(_, kind, _)| match kind {
+                Kind::Casino => format!("Casino closed in {city}"),
+                _ => format!("Target removed in {city}"),
+            }));
+            if told.goods.is_some() {
+                due.push(format!("Captured goods in {city}"));
+            }
         }
         for (pair, told) in &done.transfers {
             if told.moves.len() as i32 + told.unmet + told.withdrawn > 0 {
@@ -3581,7 +3607,7 @@ mod reader {
             due.push("Kidnap in Santiago de Cuba".into());
         }
         let operation = match executor {
-            _ if done.attack_paid => "Attack",
+            _ if done.attacks.iter().any(|told| told.paid) => "Attack",
             Faction::M26 | Faction::Directorio => "Terror",
             Faction::Syndicate => "Construct",
             _ => "Assault",
@@ -4037,66 +4063,77 @@ mod reader {
                 )],
             );
         }
-        let city = done.attack_city.as_deref().unwrap_or("Santiago de Cuba");
-        let attack = format!("Attack in {city}");
-        if title == attack && lines == [format!("{} paid 1 Resource.", reporter.name())] {
-            same("die", &article.die, &None)?;
-            position.pay(reporter, 1);
-            return Ok(());
-        }
-        if title == attack || title == format!("Ambush in {city}") {
-            let (face, strength) = done.attack_resolution.ok_or("no resolution")?;
-            same("face", &article.die, &face)?;
-            let n = if face.is_some() { strength } else { 1 };
-            let mut sentences = vec![format!(
-                "Activated {n} {}.",
-                if n == 1 { "Guerrilla" } else { "Guerrillas" }
-            )];
-            position.turn(city, reporter, State::Underground, State::Active, n);
-            sentences.push(match face {
-                Some(die) => format!(
-                    "Rolled {die} against {strength}: {}.",
-                    if i32::from(die) <= strength {
-                        "success"
-                    } else {
-                        "failure"
-                    }
-                ),
-                None => "Succeeded without rolling.".into(),
-            });
-            return same("sentences", &article.lines, &sentences);
-        }
-        if title == format!("Captured goods in {city}") {
-            same("die", &article.die, &None)?;
-            same(
-                "placement",
-                &lines,
-                &vec![
+        for told in &done.attacks {
+            let city = told.city.as_str();
+            let attack = format!("Attack in {city}");
+            if title == attack && lines == [format!("{} paid 1 Resource.", reporter.name())] {
+                same("die", &article.die, &None)?;
+                position.pay(reporter, 1);
+                return Ok(());
+            }
+            if title == attack || title == format!("Ambush in {city}") {
+                let (face, strength, n) = told.resolution.ok_or("no resolution")?;
+                same("face", &article.die, &face)?;
+                let mut sentences = vec![];
+                if n > 0 {
+                    let guerrillas = if n == 1 { "Guerrilla" } else { "Guerrillas" };
+                    sentences.push(format!("Activated {n} {guerrillas}."));
+                }
+                position.turn(city, reporter, State::Underground, State::Active, n);
+                sentences.push(match face {
+                    Some(die) => format!(
+                        "Rolled {die} against {strength}: {}.",
+                        if i32::from(die) <= strength {
+                            "success"
+                        } else {
+                            "failure"
+                        }
+                    ),
+                    None => "Succeeded without rolling.".into(),
+                });
+                return same("sentences", &article.lines, &sentences);
+            }
+            if title == format!("Captured goods in {city}") {
+                same("die", &article.die, &None)?;
+                let placed = told.goods.ok_or("no captured goods")?;
+                let name = reporter.name();
+                let said = if placed {
+                    position.add(city, reporter, Kind::Guerrilla, State::Underground, 1);
+                    format!("{name} placed one Available Guerrilla Underground.")
+                } else {
+                    format!("{name} placed no Guerrilla: none was Available.")
+                };
+                return same("placement", &article.lines, &vec![said]);
+            }
+            let closes = title == format!("Casino closed in {city}");
+            if closes || title == format!("Target removed in {city}") {
+                same("die", &article.die, &None)?;
+                let at = position.taken.entry(title.into()).or_default();
+                *at += 1;
+                let of_kind =
+                    |(_, kind, _): &&(Faction, Kind, State)| (*kind == Kind::Casino) == closes;
+                let taken = told.targets.iter().filter(of_kind).nth(*at - 1);
+                let &(faction, kind, state) = taken.ok_or("a target too many")?;
+                let name = match kind {
+                    Kind::Troops => "Troop",
+                    Kind::Police => "Police cube",
+                    Kind::Guerrilla => "Guerrilla",
+                    Kind::Base => "Base",
+                    Kind::Casino => "Casino",
+                };
+                let said = if closes {
+                    position.add(city, faction, kind, State::Open, -1);
+                    position.add(city, faction, kind, State::Closed, 1);
+                    "One Syndicate Casino closed in place.".into()
+                } else {
+                    position.add(city, faction, kind, state, -1);
                     format!(
-                        "{} placed one Available Guerrilla Underground.",
-                        reporter.name()
+                        "One {name} returned to {} Available Forces.",
+                        faction.name()
                     )
-                    .as_str(),
-                ],
-            )?;
-            position.add(city, reporter, Kind::Guerrilla, State::Underground, 1);
-            return Ok(());
-        }
-        if title == "Target removed" {
-            let kind = match lines.as_slice() {
-                ["One Troop returned to Government Available Forces."] => Kind::Troops,
-                ["One Police cube returned to Government Available Forces."] => Kind::Police,
-                ["One Guerrilla returned to 26July Available Forces."] => Kind::Guerrilla,
-                _ => return Err("unrecognized Attack target".into()),
-            };
-            same("die", &article.die, &None)?;
-            let (faction, state) = if kind == Kind::Guerrilla {
-                (Faction::M26, State::Underground)
-            } else {
-                (Faction::Government, State::Ordinary)
-            };
-            position.add(city, faction, kind, state, -1);
-            return Ok(());
+                };
+                return same("target", &article.lines, &vec![said]);
+            }
         }
         if !title.starts_with("Kidnap") {
             same("die", &article.die, &None)?;
