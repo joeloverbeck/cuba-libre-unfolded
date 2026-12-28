@@ -181,7 +181,14 @@ fn matanzas_with_cash(holder: Faction) -> Match {
         (Syndicate, Guerrilla, Underground, 1),
         (M26, Guerrilla, Underground, 1),
     ];
-    let mut start = start(&[40, 1], &[("matanzas", 0, pieces)]);
+    playing(with_cash(
+        start(&[40, 1], &[("matanzas", 0, pieces)]),
+        holder,
+    ))
+}
+
+/// `start` with one Cash marker under `holder`'s Underground Guerrilla in Matanzas.
+fn with_cash(mut start: Start, holder: Faction) -> Start {
     let matanzas = start.spaces.iter_mut().find(|s| s.id == "matanzas");
     matanzas.unwrap().cash.push(CashHolder {
         faction: holder,
@@ -189,7 +196,7 @@ fn matanzas_with_cash(holder: Faction) -> Match {
         state: Underground,
         cash: 1,
     });
-    playing(start)
+    start
 }
 
 /// Asserts that `action` is refused for 26July's Cash, which it may hand on (R 4.5.2).
@@ -222,4 +229,24 @@ fn bribe_says_when_only_cash_is_in_its_way() {
     assert!(open(&played, "bribe"));
     played.play(&["cash-transfer:matanzas:syndicate:underground:1:to:26july:underground"]);
     refused_for_cash(&played, "bribe");
+}
+
+/// Inside Bribe mode the same holds for one space. In Oriente one Guerrilla removed gives Syndicate
+/// Control. In Matanzas it takes both of 26July's, and one of them has the Cash (#836).
+#[test]
+fn a_space_in_bribe_mode_says_when_only_cash_is_in_its_way() {
+    let one: &[_] = &[
+        (Syndicate, Guerrilla, Underground, 1),
+        (M26, Guerrilla, Underground, 1),
+    ];
+    let two: &[_] = &[
+        (Syndicate, Guerrilla, Underground, 1),
+        (M26, Guerrilla, Underground, 2),
+    ];
+    let start = start(&[40, 1], &[("oriente", 0, one), ("matanzas", 0, two)]);
+    let mut played = playing(with_cash(start, M26));
+    played.play(&[OPERATION, "bribe"]);
+    let rows = ["oriente", "matanzas"].map(|at| format!("bribe:remove:{at}:26july-underground"));
+    assert!(open(&played, &rows[0]));
+    refused_for_cash(&played, &rows[1]);
 }

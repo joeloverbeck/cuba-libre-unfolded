@@ -40,7 +40,7 @@ impl Game {
             } else if choice.supported || choice.part(Gist::CashBlocks).is_none() {
                 continue;
             }
-            // A Resource transfer that the row already names would open it as well.
+            // Where the row already names a way out, such as a Resource transfer, that stands.
             if choice.remedies.is_empty() {
                 choice.refusal = Some(Refusal::NotBuilt);
             }
@@ -52,8 +52,7 @@ impl Game {
             };
             if let Some((owner, _)) = transfers.iter().find(opens) {
                 let remedy = format!("{} transfers its Cash there", owner.name());
-                choice.remedies.push(remedy);
-                choice.refusal = Some(Refusal::EarlierStep);
+                *choice = choice.clone().after_step(remedy);
             }
         }
     }

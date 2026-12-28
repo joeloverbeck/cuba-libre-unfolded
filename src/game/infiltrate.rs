@@ -221,6 +221,7 @@ impl Game {
         let mut choices = Vec::new();
         let available = total(&self.available, Faction::M26, Kind::Guerrilla) > 0;
         let reach = self.balance_after_transfers(Faction::M26);
+        let without = self.without_cash(|_| true);
         for space in &self.spaces {
             let Ok(cube) = self.infiltrate_cube(space) else {
                 continue;
@@ -239,18 +240,29 @@ impl Game {
                     )
                 };
                 let unpayable = self.unpayable_space_after(space, procedure);
-                let refusal = if procedure == REPLACE && !available {
-                    Some("No 26July Guerrilla is Available.")
+                let leaves_one = |game: &Self| {
+                    let space = game.space_named(&space.id);
+                    game.unpayable_space_after(space, procedure).is_none()
+                };
+                let said = if procedure == REPLACE && !available {
+                    Said::words("No 26July Guerrilla is Available.")
+                } else if unpayable.is_none() {
+                    Said::words(effect)
+                } else if without.as_ref().is_some_and(leaves_one) {
+                    Said::words("It would leave no March that 26July can pay for: the Guerrilla that could March for nothing holds Cash, and this build does not March with Cash yet (R 3.3.2, 4.5.2).")
+                        .gist(Gist::CashBlocks)
                 } else {
-                    unpayable.map(|_| "It would leave no March that 26July can pay for, and Infiltrate accompanies a March in at least 1 space.")
+                    Said::words(
+                        "It would leave no March that 26July can pay for, and Infiltrate accompanies a March in at least 1 space.",
+                    )
                 };
                 let mut choice = self
                     .offer(
                         &format!("infiltrate:{}:{procedure}", space.id),
                         label,
-                        refusal.is_none(),
+                        unpayable.is_none() && (procedure == REMOVE || available),
                         RULE,
-                        refusal.unwrap_or(effect),
+                        said,
                     )
                     .refused_as(Refusal::Rules)
                     .at(&space.id, true);

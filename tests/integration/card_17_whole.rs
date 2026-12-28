@@ -1726,9 +1726,10 @@ impl Reader {
 
     /// `compared` without the missing choices that stage 3 of #785 brings: not every action
     /// moves, turns over or removes a piece that holds Cash yet (R 4.5.2; local policy, "Actions
-    /// that Cash blocks"). Such a choice has to be refused with that reason, in its row or on its space, and Cash
-    /// has to lie on the map: in the space it names or where the piece comes from, which for a
-    /// destination of Muscle is any space.
+    /// that Cash blocks"). Such a choice has to be refused with that reason, in its row or on its
+    /// space, and Cash has to lie on the map: in the space it names or where the piece comes from.
+    /// That is any space for a destination of Muscle, and for Infiltrate, whose March may start
+    /// anywhere.
     fn without_what_waits_for_cash(
         &self,
         mut compared: Vec<Compared>,
@@ -1754,8 +1755,10 @@ impl Reader {
             } = compared;
             legal.retain(|choice| {
                 let named = choice.split(':').next().unwrap();
-                let is_space =
-                    !what.ends_with(": muscle") && view.spaces.iter().any(|s| s.id == named);
+                let anywhere = [": muscle", ": infiltrate"]
+                    .iter()
+                    .any(|w| what.ends_with(w));
+                let is_space = !anywhere && view.spaces.iter().any(|s| s.id == named);
                 let here = |s: &Space| !is_space || s.id == named || Some(s.id.as_str()) == from;
                 let held = view.spaces.iter().any(|s| here(s) && !s.cash.is_empty());
                 let told = waiting[at].offered.contains(choice) || tags.contains(named);
