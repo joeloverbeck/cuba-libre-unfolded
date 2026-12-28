@@ -112,6 +112,12 @@ fn enemy_piece(group: &Group) -> bool {
         && (group.kind != Kind::Casino || group.state == State::Open)
 }
 
+/// A Cash holder's `target_label` without the word "Guerrilla", which its face already says: with
+/// it, the commit button would not fit on one line (#849).
+fn holder_label(target: &str) -> &str {
+    target.trim_end_matches(" Guerrilla")
+}
+
 fn holder_selection(target: &CashPlacement) -> String {
     format!(
         "{}:{}:1:holder:{}",
@@ -293,12 +299,11 @@ impl Game {
                 let label = if held == 0 {
                     format!("{verb} {target}")
                 } else {
-                    format!("{verb} {target} holding no Cash")
+                    format!("{verb} {target}, no Cash")
                 };
                 choices.push(self.offer(&key, label, true, RULE, explanation));
             }
-            // Its face says that it is a Guerrilla; with the word the commit would not fit.
-            let holder = target.trim_end_matches(" Guerrilla");
+            let holder = holder_label(&target);
             for ordinal in 1..=held {
                 choices.push(self.offer(&format!("{key}:{ordinal}"),
                     format!("Remove {holder} · Cash holder {ordinal}"), true, RULE,
@@ -318,14 +323,19 @@ impl Game {
             .filter(|to| !commandeer || to.faction == FACTION)
             .map(|to| {
                 let prefix = if commandeer { COMMANDEER } else { CASH };
-                let verb = if commandeer { "Place" } else { "Transfer" };
+                let verb = if commandeer {
+                    "Place Cash with"
+                } else {
+                    "Transfer Cash to"
+                };
                 let piece = target_label(to.faction, to.kind, to.state);
-                let piece = to
-                    .holder
-                    .map_or(piece.clone(), |n| format!("{piece} · Cash holder {n}"));
+                let piece = match to.holder {
+                    Some(n) => format!("{}, holder {n}", holder_label(&piece)),
+                    None => piece,
+                };
                 self.offer(
                     &format!("{prefix}{}", to.slug()),
-                    format!("{verb} Cash with {piece}"),
+                    format!("{verb} {piece}"),
                     true,
                     "R 4.4.3, 4.5.2",
                     "Return the targeted piece to Available and move its Cash to this piece.",
