@@ -42,6 +42,7 @@ mod assault_side;
 mod attack;
 mod available_forces;
 mod back_after_transfer;
+mod bribe;
 mod card_17_advance;
 mod card_17_air_strike;
 mod card_17_assault;

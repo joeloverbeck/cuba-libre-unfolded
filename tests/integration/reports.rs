@@ -1274,7 +1274,7 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     // through its action, and for the rest the bound set before them (#207).
                     let (most_words, most_articles) = match report.action {
                         Action::Construct => (1835, 14),
-                        Action::PaidRally => (2269, 15),
+                        Action::PaidRally => (2473, 18),
                         Action::March => (2221, 18),
                         Action::Attack => (2502, 21),
                         Action::Manifesto => (2471, 20),

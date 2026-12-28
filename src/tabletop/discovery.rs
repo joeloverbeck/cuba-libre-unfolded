@@ -1057,11 +1057,42 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
     found
 }
 
+/// Before Rally has paid for a space, with every Guerrilla of Syndicate's in Las Villas and no
+/// Casino: Activating one of them leaves Rally no space to pay for, and removing another beside it
+/// gives it one (local policy, #559). None of the explored states has such a Bribe.
+fn a_bribe_that_owes_a_second_piece() -> Observation {
+    let mut start = Start::standard(1);
+    // Ambassador Smith prints Syndicate first.
+    start.current_card = 40;
+    start.draw_deck.retain(|card| *card != 40);
+    for space in &mut start.spaces {
+        space.pieces.retain(|g| g.faction != Faction::Syndicate);
+        if space.id == "las-villas" {
+            space.pieces.push(crate::Group {
+                faction: Faction::Syndicate,
+                kind: crate::Kind::Guerrilla,
+                state: crate::State::Underground,
+                count: 6,
+            });
+        }
+    }
+    let mut game = start.game().unwrap();
+    for action in [
+        "syndicate:rally",
+        "bribe",
+        "bribe:flip:las-villas:syndicate-underground",
+    ] {
+        explore::choose(&mut game, action);
+    }
+    game.observe()
+}
+
 /// #755: a refused row of the decision panel says why in the words its refusal has: INSPECT
 /// and "Not built yet" exactly where this build does not play the choice,
 /// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
 /// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
-/// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
+/// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state` and of
+/// `a_bribe_that_owes_a_second_piece`. On
 /// other cards than 17 each row and button also keeps to one line, as
 /// `choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states` checks in
 /// the explored states.
@@ -1083,6 +1114,9 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
             }
         }
     }
+    let owing = a_bribe_that_owes_a_second_piece();
+    read_refused_rows(&mut rows, &owing);
+    assert_eq!(choice::check_panel_row_and_commit_fit(&owing), [""; 0]);
 
     let wrong: Vec<String> = rows
         .iter()
@@ -1122,7 +1156,6 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
                 ("attack:finish", "Pay for one space first"),
                 ("attack:remove:syndicate:open-casino", "The Casino is safe"),
                 ("bribe", "Bribe is unavailable"),
-                ("bribe:commit", "Choose a second piece first"),
                 ("directorio:ambush", "Choose Attack and pay for a space"),
                 ("directorio:assassinate", "Assassinate is unavailable"),
                 ("directorio:subvert", "Choose Rally or March"),
@@ -1202,6 +1235,7 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
                 ("remove", "Request a Resource transfer"),
             ],
         ),
+        (40, &[("bribe:commit", "Choose a second piece first")]),
     ] {
         for (action, words) in met {
             assert!(
@@ -2963,8 +2997,10 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    let seeds: Vec<u64> = (0..140).collect();
-    let played = explore::parallel(&seeds, |n, &seed| {
+    // Game 1189 has a paid Rally whose Base exchange returns Cash, which few have.
+    let seeds: Vec<u64> = (0..140).chain([1189]).collect();
+    let played = explore::parallel(&seeds, |_, &seed| {
+        let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
         let card = CARDS[n % CARDS.len()];
         let at = card.and_then(|card| start.draw_deck.iter().position(|c| *c == card));
