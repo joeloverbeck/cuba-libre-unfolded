@@ -541,9 +541,16 @@ impl Game {
         space: &Space,
         piece: &BribedPieces,
     ) -> Option<(Said, bool)> {
+        let needs_cash = || {
+            let without = self.without_cash(|_| true);
+            without.is_some_and(|game| {
+                let space = game.space_named(&space.id);
+                game.piece_refusal(selected, space, piece).is_none()
+            })
+        };
         if let Some((reason, clearing_helps)) = selection_refusal(space, selected, piece) {
             let mut reason = Said::words(reason);
-            if here(space, piece) > 0 && bribable(space, piece) == 0 {
+            if here(space, piece) > 0 && bribable(space, piece) == 0 && needs_cash() {
                 reason = reason.gist(Gist::CashBlocks);
             }
             return Some((
@@ -562,12 +569,7 @@ impl Game {
             }
         }
         let refusal = refusal?;
-        let without = self.without_cash(|_| true);
-        let needs_cash = without.is_some_and(|game| {
-            let space = game.space_named(&space.id);
-            game.piece_refusal(selected, space, piece).is_none()
-        });
-        let reason = if needs_cash {
+        let reason = if needs_cash() {
             Said::words(NEEDS_CASH).gist(Gist::CashBlocks)
         } else {
             refusal.into()

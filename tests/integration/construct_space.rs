@@ -11,7 +11,7 @@ use super::{
 use cuba_libre_unfolded::{CashHolder, Faction, Kind, Refusal, Start, State};
 
 use Faction::{Directorio, Government, M26, Syndicate};
-use Kind::{Casino, Guerrilla, Police, Troops};
+use Kind::{Base, Casino, Guerrilla, Police, Troops};
 use State::{Active, Closed, Open, Ordinary, Underground};
 
 const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
@@ -189,15 +189,30 @@ fn matanzas_with_cash(holder: Faction) -> Match {
 }
 
 /// `start` with one Cash marker under `holder`'s Underground Guerrilla in Matanzas.
-fn with_cash(mut start: Start, holder: Faction) -> Start {
+fn with_cash(start: Start, holder: Faction) -> Start {
+    held_in_matanzas(start, (holder, Guerrilla, Underground))
+}
+
+/// `start` with one Cash marker under a Government Troop in Matanzas.
+fn with_troops_cash(start: Start) -> Start {
+    held_in_matanzas(start, (Government, Troops, Ordinary))
+}
+
+fn held_in_matanzas(mut start: Start, (faction, kind, state): (Faction, Kind, State)) -> Start {
     let matanzas = start.spaces.iter_mut().find(|s| s.id == "matanzas");
     matanzas.unwrap().cash.push(CashHolder {
-        faction: holder,
-        kind: Guerrilla,
-        state: Underground,
+        faction,
+        kind,
+        state,
         cash: 1,
     });
     start
+}
+
+/// Why `space` is as the map shows it.
+fn tag<'a>(played: &'a Match, space: &str) -> &'a str {
+    let mut tags = played.now().space_reasons.iter();
+    &tags.find(|tag| tag.space == space).unwrap().reason
 }
 
 /// Asserts that `action` is refused for 26July's Cash, which it may hand on (R 4.5.2).
@@ -252,6 +267,24 @@ fn a_space_in_bribe_mode_says_when_only_cash_is_in_its_way() {
     refused_for_cash(&played, &rows[1]);
 }
 
+/// Before Construct's first space, a Bribe in Oriente could keep it one. In Matanzas none could,
+/// with the Troop's Cash or without it, so the space does not blame the Cash (#836).
+#[test]
+fn a_space_where_no_bribe_could_commit_does_not_blame_the_cash_there() {
+    let oriente: &[_] = &[
+        (Syndicate, Guerrilla, Underground, 1),
+        (M26, Guerrilla, Underground, 1),
+    ];
+    let matanzas: &[_] = &[(Government, Troops, Ordinary, 1), (M26, Base, Ordinary, 2)];
+    let start = start(
+        &[40, 1],
+        &[("oriente", 0, oriente), ("matanzas", 0, matanzas)],
+    );
+    let mut played = playing(with_troops_cash(start));
+    played.play(&[OPERATION, "bribe"]);
+    assert_eq!(tag(&played, "matanzas"), "Bribe cannot commit here");
+}
+
 /// Once Syndicate has selected both Police for Bribe, the space says so, though a Troop there holds
 /// Cash (#836).
 #[test]
@@ -260,18 +293,8 @@ fn a_selected_bribe_is_named_on_its_space_beside_a_troop_with_cash() {
         (Government, Troops, Ordinary, 1),
         (Government, Police, Ordinary, 2),
     ];
-    let mut start = start(&[40, 1], &[("matanzas", 0, cubes)]);
-    let matanzas = start.spaces.iter_mut().find(|s| s.id == "matanzas");
-    matanzas.unwrap().cash.push(CashHolder {
-        faction: Government,
-        kind: Troops,
-        state: Ordinary,
-        cash: 1,
-    });
-    let mut played = playing(start);
+    let mut played = playing(with_troops_cash(start(&[40, 1], &[("matanzas", 0, cubes)])));
     played.play(&["syndicate:rally", "paid-rally:oriente:place:1", "bribe"]);
     played.play(&["bribe:remove:matanzas:police"; 2]);
-    let tags = &played.now().space_reasons;
-    let tag = |space| &tags.iter().find(|tag| tag.space == space).unwrap().reason;
-    assert_eq!(tag("matanzas"), "Selected · 2 pieces");
+    assert_eq!(tag(&played, "matanzas"), "Selected · 2 pieces");
 }
