@@ -581,6 +581,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         });
     };
     let has = |action: &str| view.choices.iter().any(|c| c.action() == action);
+    let allowed = |action: &str| {
+        let mut offered = view.choices.iter();
+        offered.any(|c| c.supported && c.action() == action)
+    };
     let lists = |start: &str| view.choices.iter().any(|c| c.action().starts_with(start));
     let balance = u32::from(view.resources[turn.actor.index()]);
     let limited = turn.name.starts_with("Limited");
@@ -917,21 +921,19 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 legal.insert(format!("{slug}:{piece}"), (group.faction, free));
             }
         }
-        // R 1.4.1, 3.1: once it takes a piece of a faction, it takes what it can of that one before
-        // another's. What holds Cash waits for stage 3 of #785, so the Attack goes on without it.
+        // R 3.3.3: "up to 2", so it may stop before either piece (#850).
+        add(
+            "that the Attack may take no more",
+            BTreeSet::from([allowed("attack:remove-no-more").to_string()]),
+            BTreeSet::from(["true".to_owned()]),
+        );
+        // R 1.4.1, 3.1: once it takes a piece of a faction, a second one is of that faction while it
+        // can be. What holds Cash waits for stage 3 of #785, so the Attack goes on without it.
         let removed = &attacked.result.as_ref().unwrap().removed;
         let first = removed.last().map(|group| group.faction);
         let owed = first.filter(|first| legal.values().any(|left| *left == (*first, true)));
         if let Some(owed) = owed {
             legal.retain(|_, (faction, _)| *faction == owed);
-        }
-        if there.cash.is_empty() {
-            let stops = first.is_some() && owed.is_none();
-            add(
-                "that the Attack may take no more",
-                BTreeSet::from([has("attack:remove-no-more").to_string()]),
-                BTreeSet::from([stops.to_string()]),
-            );
         }
         add(
             "what Attack takes",

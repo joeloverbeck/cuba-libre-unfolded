@@ -809,9 +809,9 @@ fn an_incomplete_deck_makes_no_claim_from_a_whole_one() {
     assert_eq!(deck.words.next_propaganda, "not known");
 }
 
-/// Attack has to remove what it can (R 1.4.1, 3.3.3). Where the only piece left holds Cash, which
-/// this build cannot capture yet, 26July may still go on (local policy) and does not depend on
-/// the Cash's owner to go on.
+/// Where the only piece there holds Cash, which this build cannot capture yet, its removal is
+/// refused. A success may take nothing (local policy, #850), so 26July does not depend on the
+/// Cash's owner to go on.
 #[test]
 fn an_attack_finishes_where_only_a_cash_holder_is_left() {
     let mut start = santiago_holding(&[(State::Underground, 5, 0)]);

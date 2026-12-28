@@ -125,10 +125,58 @@ fn an_attack_in_two_spaces_with_one_ambush_faces_a_base_and_a_protected_casino()
     assert_eq!(next.options, ["Pass", "Limited Operation", "Event"]);
 }
 
+/// A success removes "up to 2 enemy pieces" (R 3.3.3), so the attacker takes both, one or none
+/// of 26July's 2 Guerrillas, and an Ambush is a success without the roll (R 4.3.2; #850). The
+/// Attack is paid and resolved all the same, and a 1 or an Ambush still captures goods.
+#[test]
+fn a_success_stops_after_none_one_or_both_pieces() {
+    let hidden = |faction| (faction, Guerrilla, Underground, 2);
+    let stop = "attack:remove-no-more";
+    // What resolves it, how many Guerrillas that Activates and how many it then places.
+    for (random, method, activated, placed) in [
+        (ROLLS_1, "attack:roll", 2, 1),
+        (ROLLS_2, "attack:roll", 2, 0),
+        (ROLLS_2, "attack:ambush", 1, 1),
+    ] {
+        for taken in 0..=2 {
+            // Card 26, Rodríguez Loeches, prints Directorio first.
+            let mut start = board(
+                &[26, 5],
+                &[("las-villas", 0, &[hidden(M26), hidden(Directorio)])],
+            );
+            start.random = random;
+            let mut played = playing(start);
+            played.play(&["directorio:attack", "attack:las-villas", method]);
+            for _ in 0..taken {
+                assert!(open(&played, stop), "{method}, {taken}");
+                played.play(&["attack:remove:26july:underground"]);
+            }
+            if taken < 2 {
+                played.play(&[stop]);
+            }
+            let left = |faction, state| count(&played, "las-villas", (faction, Guerrilla, state));
+            assert_eq!(left(M26, Underground), 2 - taken, "{method}, {taken}");
+            assert_eq!(left(Directorio, Active), activated, "{method}, {taken}");
+            assert_eq!(
+                left(Directorio, Underground),
+                2 - activated + placed,
+                "{method}, {taken}"
+            );
+            assert_eq!(played.now().resources[Directorio.index()], 4);
+            played.play(&["attack:finish"]);
+            let done = match method {
+                "attack:ambush" => "Operation + Special Activity",
+                _ => "Operation Only",
+            };
+            assert_eq!(box_of(&played, Directorio), Some(done));
+        }
+    }
+}
+
 /// "The 2 pieces may belong to different Factions" (R 3.3.3), Underground Guerrillas included, but
 /// only "if the initial target Faction only has 1 piece in the space" (Oerjan Ariander, developer,
-/// 8 Aug 2025, on R 3.1: <https://boardgamegeek.com/thread/3555816>). A success then may also stop
-/// after the first.
+/// 8 Aug 2025, on R 3.1: <https://boardgamegeek.com/thread/3555816>). The Attack may also stop
+/// before either (#850).
 #[test]
 fn the_second_piece_comes_from_the_same_faction_while_it_has_one() {
     // Card 26, Rodríguez Loeches, prints Directorio first.
@@ -156,7 +204,6 @@ fn the_second_piece_comes_from_the_same_faction_while_it_has_one() {
     let stop = "attack:remove-no-more";
     let from_26july = "attack:remove:26july:underground";
     let from_syndicate = "attack:remove:syndicate:active";
-    let stops = |played: &Match| played.now().choices.iter().any(|c| c.action() == stop);
     let left = |played: &Match| {
         [
             count(played, "las-villas", (M26, Guerrilla, Underground)),
@@ -165,7 +212,7 @@ fn the_second_piece_comes_from_the_same_faction_while_it_has_one() {
             count(played, "las-villas", (Directorio, Guerrilla, Underground)),
         ]
     };
-    assert!(!stops(&played), "a success removes a piece");
+    assert_eq!(offered(&played, stop).label, "Remove nothing here");
     // The commit says so beforehand, at the table and to a faction seat.
     let told = |action: &str| {
         let row = offered(&played, action);
@@ -177,12 +224,14 @@ fn the_second_piece_comes_from_the_same_faction_while_it_has_one() {
         );
         row.rule_notes.join(" ")
     };
-    assert!(told(from_26july).contains("must be 26July's too"));
+    assert!(told(from_26july).contains("would have to be 26July's too"));
     assert_eq!(told(from_syndicate), "");
 
     let mut same = played.clone();
     same.play(&[from_26july]);
-    assert!(!stops(&same), "26July has another piece there");
+    // 26July has another piece there, and the Attack may leave it.
+    assert_eq!(offered(&same, stop).label, "Remove no more here");
+    assert!(open(&same, stop));
     assert!(open(&same, from_26july));
     let row = offered(&same, from_syndicate);
     assert!(
@@ -249,7 +298,7 @@ fn a_base_that_the_first_piece_uncovers_comes_before_another_faction() {
         let taken = taken.filter(|c| c.action().starts_with("attack:remove"));
         taken.map(|c| c.action().to_owned()).collect()
     };
-    assert_eq!(actions(&played), [base]);
+    assert_eq!(actions(&played), [base, "attack:remove-no-more"]);
     played.play(&[base]);
     assert_eq!(count(&played, "la-habana", (Syndicate, Casino, Open)), 1);
     assert_eq!(count(&played, "la-habana", (M26, Guerrilla, Active)), 1);
@@ -336,7 +385,29 @@ fn with_no_guerrilla_available_an_ambush_places_a_returned_one_or_none() {
     played.play(&["attack", "attack:santiago"]);
     let ambush = &offered(&played, "attack:ambush").explanation;
     assert!(ambush.contains("none is Available"), "{ambush}");
-    played.play(&["attack:ambush", "attack:remove:government:police"]);
+    played.play(&["attack:ambush"]);
+    // With nothing taken it waits for a Guerrilla too (#850).
+    let mut stopped = played.clone();
+    stopped.play(&["attack:remove-no-more"]);
+    assert!(!offered(&stopped, "attack:place").supported);
+    let mut declined = stopped.clone();
+    declined.play(&["attack:place-none", "attack:finish"]);
+    stopped.play(&[
+        "remove",
+        "remove:sierra-maestra:underground:1",
+        "done-removal",
+        "attack:place",
+        "attack:finish",
+    ]);
+    for (played, own) in [(&declined, 2), (&stopped, 3)] {
+        assert_eq!(
+            count(played, "santiago", (M26, Guerrilla, Underground)),
+            own
+        );
+        assert_eq!(count(played, "santiago", (Government, Police, Ordinary)), 1);
+    }
+
+    played.play(&["attack:remove:government:police"]);
     let place = offered(&played, "attack:place");
     assert!(!place.supported);
     let said = &place.explanation;
@@ -409,14 +480,18 @@ fn a_piece_with_cash_is_refused_and_the_others_there_stay_open() {
     refused(&played, "attack:remove:syndicate:active");
     played.play(&[police]);
     // Government's other Police would be next (R 3.1). Until its Cash can be captured the Attack
-    // goes on without it: to the piece of another faction that holds none, or to its end (local
-    // policy, "Actions that Cash blocks").
+    // may go on to the piece of another faction that holds none (local policy, "Actions that Cash
+    // blocks"), or stop as anywhere (#850).
     refused(&played, police);
     refused(&played, "attack:remove:syndicate:active");
     let mut other = played.clone();
-    other.play(&["attack:remove:directorio:active", "attack:finish"]);
-    let stop = offered(&played, "attack:remove-no-more");
-    assert!(stop.explanation.contains("Cash") && stop.explanation.contains("local policy"));
+    let turns = "attack:remove:directorio:active";
+    let said = &offered(&other, turns).explanation;
+    assert!(
+        said.contains("still take of Government's pieces there holds Cash")
+            && said.contains("local policy")
+    );
+    other.play(&[turns, "attack:finish"]);
     played.play(&["attack:remove-no-more", "attack:finish"]);
     assert_eq!(
         count(&played, "camaguey-city", (Government, Police, Ordinary)),

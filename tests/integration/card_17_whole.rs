@@ -37,7 +37,7 @@ use super::{
     shuffled_deck::order,
 };
 use cuba_libre_unfolded::{
-    CardAction, CardActionKind, Choice, EventText, Faction, Kind, Observation, Space, State,
+    CardAction, CardActionKind, Choice, EventText, Faction, Group, Kind, Observation, Space, State,
     Terrain, save::Session,
 };
 use std::{
@@ -115,6 +115,8 @@ const ATTACK: &[&str] = &[
     "removes a Guerrilla",
     "removes a Base",
     "closes a Casino",
+    "stops before the first piece",
+    "stops at one piece of several",
     "in two spaces",
 ];
 
@@ -1240,6 +1242,31 @@ fn families(
             "open-casino" => named("closes a Casino"),
             _ => Err(format!("{action} takes no piece this table names")),
         },
+        ["attack", "remove-no-more"] => {
+            let attack = view.attack.as_ref().and_then(|attack| attack.open_space());
+            let attacked = attack.expect("a success ends in an open space");
+            let removed = &attacked.result.as_ref().unwrap().removed;
+            // Its faction has a Guerrilla or cube without Cash, which nothing protects.
+            let there = space(view, &attacked.space);
+            let more = |first: &Group| {
+                let loose = [Kind::Guerrilla, Kind::Troops, Kind::Police];
+                let pieces = there
+                    .pieces
+                    .iter()
+                    .filter(|g| g.faction == first.faction && loose.contains(&g.kind));
+                let pieces: usize = pieces.map(|g| usize::from(g.count)).sum();
+                let holders = there
+                    .cash
+                    .iter()
+                    .filter(|held| held.faction == first.faction);
+                pieces > holders.count()
+            };
+            match removed.last() {
+                None => named("stops before the first piece"),
+                Some(first) if more(first) => named("stops at one piece of several"),
+                Some(_) => Ok(vec![]),
+            }
+        }
         ["attack", id] if ATTACK_STEPS.contains(&id) => Ok(vec![]),
         ["attack", _] if turn.paid > 0 => named("in two spaces"),
         ["attack", _] => Ok(vec![]),

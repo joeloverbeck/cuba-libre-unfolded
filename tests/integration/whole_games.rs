@@ -13,14 +13,15 @@
 //! reason, until stage 3 of #785.
 use super::{
     card_17_whole::{
-        Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, table,
+        Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces,
+        space, table,
     },
     explore::{self, Picks},
     persistence::{record, reseal},
     session::act,
     shuffled_deck::{events, order},
 };
-use cuba_libre_unfolded::{Faction, Game, Observation, Start, save::Session};
+use cuba_libre_unfolded::{Faction, Game, Kind, Observation, Start, Terrain, save::Session};
 use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,7 +30,7 @@ use std::{
     thread::panicking,
 };
 
-use Faction::{M26, Syndicate};
+use Faction::{Government, M26, Syndicate};
 
 /// The texts of the Events that this build plays, as `card_17_whole` names them.
 fn built_texts(card: u8) -> &'static [&'static str] {
@@ -133,6 +134,8 @@ struct Plan {
     rare: Vec<Wanted>,
     /// The missing parts that only a removal of the faction's own pieces plays (R 1.4.1).
     returns: BTreeSet<(&'static str, String)>,
+    /// Whether no game has Trained in a Province with a Government Base yet.
+    trains_at_base: bool,
     /// The rare action that the factions of this card aim at.
     card: Option<Cell>,
     /// What the faction that acts now set out to do.
@@ -145,8 +148,8 @@ struct Plan {
 const LONG: usize = 40;
 
 impl Plan {
-    /// The plan of the game of `seed`, which aims at the `missing` actions. Their parts come by
-    /// chance.
+    /// The plan of the game of `seed`, which aims at the `missing` actions. Most of their parts
+    /// come by chance.
     fn new(seed: u64, missing: &BTreeSet<Wanted>) -> Self {
         let mut tries: BTreeMap<_, Vec<String>> = BTreeMap::new();
         for wanted in wanted() {
@@ -180,6 +183,10 @@ impl Plan {
                     _ => None,
                 })
                 .collect(),
+            trains_at_base: missing.contains(&Wanted::Part(
+                Government.name(),
+                "Train: in a Province with a Government Base".into(),
+            )),
             card: None,
             aim: String::new(),
             spent: 0,
@@ -213,6 +220,7 @@ impl Plan {
             Some(turn) => {
                 self.spent += 1;
                 self.returns(now, turn, picks)
+                    .or_else(|| self.trains(now, picks))
                     .or_else(|| self.continues(now, turn.activity.is_some(), picks))
             }
         };
@@ -294,6 +302,20 @@ impl Plan {
                 ["remove", _, "underground" | "active", _, _, ..] => !base,
                 _ => false,
             }
+        })
+    }
+
+    /// Selects a Province with a Government Base for Train while no game has: of all the spaces that
+    /// Train may select, few games have one, and only where an earlier Train built the Base.
+    fn trains(&self, now: &Observation, picks: &mut Picks) -> Option<String> {
+        if !self.trains_at_base {
+            return None;
+        }
+        explore::pick_any_of(now, picks, |action| {
+            action.strip_prefix("train:select:").is_some_and(|id| {
+                let space = space(now, id);
+                space.terrain != Terrain::City && pieces(space, Government, Kind::Base, None) > 0
+            })
         })
     }
 

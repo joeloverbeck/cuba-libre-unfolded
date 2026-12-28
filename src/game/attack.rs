@@ -17,8 +17,7 @@ pub(super) const FINISH: &str = "attack:finish";
 pub(crate) const REMOVE: &str = "attack:remove:";
 /// After [`REMOVE`] and a target of which only some hold Cash: one of those.
 const HOLDER: &str = ":holder";
-/// Ends the removals in the open space: before the second piece, or, under local policy, where
-/// only pieces that hold Cash are left, there or of the faction that the Attack has targeted.
+/// Ends the removals in the open space, before the first piece or the second (local policy, #850).
 pub(crate) const REMOVE_NO_MORE: &str = "attack:remove-no-more";
 /// The Guerrilla of a roll of 1 or an Ambush, once one is Available again.
 pub(crate) const PLACE: &str = "attack:place";
@@ -617,8 +616,8 @@ impl Game {
         choices
     }
 
-    /// The enemy pieces to take in the open space. One that the rules or its Cash keep there is
-    /// listed with the reason.
+    /// The enemy pieces to take in the open space, and to take no more. One that the rules or its
+    /// Cash keep there is listed with the reason.
     fn attack_removal_choices(
         &self,
         faction: Faction,
@@ -627,6 +626,12 @@ impl Game {
     ) -> Vec<Choice> {
         let found = targets(space, faction);
         let bound = bound_to(&found, result);
+        // The faction that the first piece came from, where all that is left of it to take holds
+        // Cash.
+        let targeted = result.removed.last().map(|group| group.faction);
+        let left =
+            |target: &Target| Some(target.group.faction) == targeted && target.behind.is_none();
+        let blocked = targeted.filter(|_| bound.is_none() && found.iter().any(left));
         let mut choices = vec![];
         for target in &found {
             let Group {
@@ -653,12 +658,17 @@ impl Game {
             let first = bound.filter(|first| *first != faction && behind.is_none());
             let first = first.map(|first| {
                 let first = first.name();
-                Said::words(format!("{first} has another piece there. Once the Attack has targeted {first}, it takes what it can of it before another faction's (R 1.4.1, 3.1; developer clarification, #795).")).gist(Gist::TargetedFirst)
+                Said::words(format!("{first} has another piece there. Once the Attack has targeted {first}, it takes another faction's piece only when {first} has none left to take (R 1.4.1, 3.1; developer clarification, #795).")).gist(Gist::TargetedFirst)
             });
             let mixed = first.is_none() && target.open() && target.holders > 0;
             let open = behind.is_none() && first.is_none();
-            let said =
-                first.unwrap_or_else(|| Said::words(behind.map_or(does, |behind| &behind.said)));
+            let next = blocked.filter(|blocked| *blocked != faction && open);
+            let next = next.map(|blocked| {
+                Said::words(format!("{does} What it could still take of {}'s pieces there holds Cash, which this build does not capture yet (R 4.5.2). That the Attack may turn to another faction's piece is local policy, #795.", blocked.name()))
+            });
+            let said = first
+                .or(next)
+                .unwrap_or_else(|| Said::words(behind.map_or(does, |behind| &behind.said)));
             let mut take = self
                 .offer(
                     &id,
@@ -697,28 +707,23 @@ impl Game {
                 );
             }
         }
-        let any = found.iter().any(Target::open);
-        if !any || bound.is_none() && !result.removed.is_empty() {
-            let first = result.removed.last().map(|group| group.faction);
-            let holder =
-                |target: &&Target| Some(target.group.faction) == first && target.behind.is_none();
-            let said = if !any {
-                "Every piece that it may still take holds Cash, which this build does not capture yet (R 4.5.2). Under local policy the Attack goes on without them.".to_owned()
-            } else if let Some(holder) = found.iter().find(holder) {
-                let name = holder.group.faction.name();
-                format!(
-                    "{name}'s next piece there holds Cash, which this build does not capture yet (R 4.5.2). Under local policy the Attack goes on without it."
-                )
-            } else {
-                "A successful Attack removes up to 2 pieces. No piece that it may take is left of the faction it has targeted (R 1.4.1, 3.1). That it may then stop at one is local policy, #795.".to_owned()
-            };
-            choices.push(self.offer(REMOVE_NO_MORE, "Remove no more here", true, RULE, said));
-        }
+        let (label, stops) = if result.removed.is_empty() {
+            ("Remove nothing here", "take none")
+        } else {
+            ("Remove no more here", "stop at one")
+        };
+        let why = if found.iter().any(Target::open) {
+            "A successful Attack removes up to 2 pieces."
+        } else {
+            "Every piece that it may still take holds Cash, which this build does not capture yet (R 4.5.2)."
+        };
+        let said = format!("{why} That it may {stops} is local policy, #850.");
+        choices.push(self.offer(REMOVE_NO_MORE, label, true, RULE, said));
         choices
     }
 
-    /// What a first removal has left: only a second piece of the same faction, where others have
-    /// pieces there too.
+    /// What a first removal leaves for a second one: only a piece of the same faction, where others
+    /// have pieces there too.
     pub(super) fn second_piece_note(&self) -> Option<String> {
         let attack = self.operations.attack()?;
         let open = attack.open_space()?;
@@ -728,7 +733,7 @@ impl Game {
         let others = found.iter().any(|target| target.group.faction != first);
         let first = first.name();
         others.then(|| {
-            format!("{first} has another piece there, so the second one must be {first}'s too (R 1.4.1, 3.1).")
+            format!("{first} has another piece there, so a second one would have to be {first}'s too (R 1.4.1, 3.1).")
         })
     }
 
@@ -922,8 +927,8 @@ fn ambush_rule(faction: Faction) -> &'static str {
     }
 }
 
-/// The faction that the second piece must come from: the one that the success has targeted, while
-/// it has a piece left that can be taken. "Once targeted, a Faction's pieces are affected to the
+/// The faction that a second piece must come from: the one that the success has targeted, while it
+/// has a piece left that can be taken. "Once targeted, a Faction's pieces are affected to the
 /// maximum extent possible" (R 3.1, 1.4.1), and a different faction's follows only where the first
 /// has no other (developer clarification, #795).
 fn bound_to(found: &[Target], result: &AttackResult) -> Option<Faction> {

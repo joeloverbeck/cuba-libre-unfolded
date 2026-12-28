@@ -2961,16 +2961,22 @@ mod reader {
                             .push((seen.executing.unwrap(), name(parts[1]), None));
                     }
                     ("paid-rally", _) if matches!(parts[1], "finish" | "decline-launder") => {}
+                    // A Base exchange that returns Cash holders pays at its commit, once their
+                    // Cash has somewhere to go.
+                    ("paid-rally", _)
+                        if parts.contains(&"holders")
+                            || parts[1] == "exchange" && parts[2] != "commit" => {}
                     ("paid-rally", _) => {
                         // The open Rally's faction: 26July's or Directorio's on card
                         // 17 (#523) or Syndicate's there (#556), 26July's on card 22,
                         // Directorio's on 19 and 21.
-                        let faction = seen
+                        let rally = seen
                             .paid_rally
                             .as_ref()
-                            .expect("a paid Rally step has its Rally open")
-                            .faction;
-                        let space = name(parts[1]);
+                            .expect("a paid Rally step has its Rally open");
+                        let pending = rally.pending_exchange.as_ref();
+                        let space = name(pending.map_or(parts[1], |exchange| &exchange.space));
+                        let faction = rally.faction;
                         done.at(&space);
                         done.rallies.push((faction, space, Some(held(faction))));
                     }
