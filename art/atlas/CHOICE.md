@@ -113,7 +113,7 @@ The owner chose **D · Pieces to click, by owner** for them (#821, 2026-12-27; [
   - **During the Event,** the free Rally included, line 1 names the faction whose Event it is, as in "Directorio's Event · Sierra Maestra · 0 Resources (R 5.5)".
   - **Otherwise** line 1 describes the faction that executes, such as "1st Eligible on card 17 · 26July has 0 Resources" in 26July's March, or "2nd Eligible on card 17 · Government has 6 Resources" in Government's Limited Train after Directorio's Attack with Ambush (#769).
   - **The Rally Operation** shows the transfer's line alone while a request waits, with a note or without, and keeps its own subtitle while the transfer is composed.
-  - **Attack's subtitle** keeps the executing faction's role and balance throughout. While a request waits, "Syndicate decides the Resource transfer" stands in the place of its instruction, until the request is answered or withdrawn (#769).
+  - **Attack's subtitle** keeps the executing faction's role and balance throughout. While a request waits, "Syndicate decides the Resource transfer" stands in the place of its instruction, until the request is answered or withdrawn (#769). While the faction chooses own pieces to remove or composes a transfer, no instruction stands there (#850).
 - **The question at Syndicate's Finish** has the asked faction's emblem and "Government · Cash", the subtitle "Syndicate has finished its Operation." over "Government transfers its Cash or keeps it.", a rule note that each other faction holding Cash is asked once, "Keep the Cash", and that faction's transfers below it. An agent's question lists "Keep the Cash" alone. It draws no result list.
 
 ## Result lists (D · Ruled headings)

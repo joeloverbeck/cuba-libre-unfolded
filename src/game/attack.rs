@@ -664,7 +664,7 @@ impl Game {
             let open = behind.is_none() && first.is_none();
             let next = blocked.filter(|blocked| *blocked != faction && open);
             let next = next.map(|blocked| {
-                Said::words(format!("{does} What is left of {}'s pieces there holds Cash, which this build does not capture yet (R 4.5.2). That the Attack may turn to another faction's piece is local policy, #795.", blocked.name()))
+                Said::words(format!("{does} What it could still take of {}'s pieces there holds Cash, which this build does not capture yet (R 4.5.2). That the Attack may turn to another faction's piece is local policy, #795.", blocked.name()))
             });
             let said = first
                 .or(next)

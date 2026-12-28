@@ -487,7 +487,10 @@ fn a_piece_with_cash_is_refused_and_the_others_there_stay_open() {
     let mut other = played.clone();
     let turns = "attack:remove:directorio:active";
     let said = &offered(&other, turns).explanation;
-    assert!(said.contains("Government's pieces there holds Cash") && said.contains("local policy"));
+    assert!(
+        said.contains("still take of Government's pieces there holds Cash")
+            && said.contains("local policy")
+    );
     other.play(&[turns, "attack:finish"]);
     played.play(&["attack:remove-no-more", "attack:finish"]);
     assert_eq!(
