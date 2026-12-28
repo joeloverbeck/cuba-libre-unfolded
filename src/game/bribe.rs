@@ -215,7 +215,7 @@ pub struct BribeView {
     pub space: Option<String>,
     /// The selected or affected pieces, as they stood before Bribe.
     pub pieces: Vec<BribedPieces>,
-    /// What the selection still lacks: a first piece, or a second that the rules require.
+    /// What to choose from, while nothing is selected.
     pub unselected: Option<String>,
     /// What the committed Bribe did, as DONE lists it.
     pub done: Vec<ResultItem>,
@@ -315,62 +315,24 @@ fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
     here(space, piece).saturating_sub(u8::try_from(holders).unwrap_or(u8::MAX))
 }
 
-/// Why `bribe`'s one piece does not suffice, or `None` where it does or two are selected.
+/// Why one Bribe may not take both `first` and `second`, or `None` where it may.
 ///
-/// This build's reading of R 1.4.1 (local policy, #559), kept in this one place: once an
-/// enemy faction is targeted, removing or Activating its pieces goes to the extent of
-/// Bribe's ability. So a second piece must follow where the first **removes** an enemy cube
-/// or Guerrilla and that faction has another of that kind here, or **Activates** an enemy
-/// Guerrilla and that faction has another Underground one here. Any legal second piece
-/// serves. Flipping one Underground, and anything done to Syndicate's own, may stop at one.
-fn second_piece_owed(space: &Space, bribe: &Bribe) -> Option<String> {
-    let [only] = &bribe.pieces[..] else {
-        return None;
+/// Once it has targeted an enemy faction, it turns to another only where the first has no other
+/// piece that it could take (R 1.4.1, 3.1; developer clarification, #845). Syndicate chooses which
+/// it targets first, so the two may go together where either faction has no other. Its own pieces
+/// are no enemy's, and every cube is Government's, so only two enemy Guerrillas are refused.
+fn split_refusal(space: &Space, first: &BribedPieces, second: &BribedPieces) -> Option<String> {
+    let has_another = |piece: &BribedPieces| {
+        let faces = [State::Underground, State::Active];
+        let there = faces.map(|state| bribable(space, &BribedPieces { state, ..*piece }));
+        there.iter().sum::<u8>() > 1
     };
-    if only.count > 1 || only.faction == SYNDICATE {
-        return None;
-    }
-    let (others, noun, verb): (Vec<(Kind, State)>, _, _) = match (only.kind, only.effect) {
-        (Kind::Troops | Kind::Police, _) => (
-            vec![
-                (Kind::Troops, State::Ordinary),
-                (Kind::Police, State::Ordinary),
-            ],
-            "cube",
-            "removing",
-        ),
-        (Kind::Guerrilla, BribeEffect::Remove) => (
-            vec![
-                (Kind::Guerrilla, State::Underground),
-                (Kind::Guerrilla, State::Active),
-            ],
-            "Guerrilla",
-            "removing",
-        ),
-        (Kind::Guerrilla, BribeEffect::Flip) if only.state == State::Underground => (
-            vec![(Kind::Guerrilla, State::Underground)],
-            "Underground Guerrilla",
-            "flipping",
-        ),
-        _ => return None,
-    };
-    let eligible: u8 = others
-        .into_iter()
-        .map(|(kind, state)| {
-            bribable(
-                space,
-                &BribedPieces {
-                    kind,
-                    state,
-                    ..*only
-                },
-            )
-        })
-        .sum();
-    (eligible > 1).then(|| {
+    let bound = |piece: &BribedPieces| piece.faction != SYNDICATE && has_another(piece);
+    (first.faction != second.faction && bound(first) && bound(second)).then(|| {
         format!(
-            "{} has another {noun} in {}, so {verb} one obliges Syndicate to choose a second piece (R 1.4.1; this build's reading, #559).",
-            only.faction.name(),
+            "{} and {} each have another Guerrilla in {}. Once Bribe has targeted a faction, it takes what it can of it before another faction's (R 1.4.1, 3.1; developer clarification, #845).",
+            first.faction.name(),
+            second.faction.name(),
             space.name
         )
     })
@@ -428,7 +390,7 @@ fn selection_refusal(
         }
         .to_owned()
     } else {
-        return None;
+        split_refusal(space, chosen, piece)?
     };
     Some((reason, true))
 }
@@ -475,14 +437,9 @@ impl Game {
             committed,
             space: bribe.map(|bribe| bribe.space.clone()),
             pieces: bribe.map_or(vec![], |bribe| bribe.pieces.clone()),
-            unselected: mode
-                .then(|| match bribe {
-                    Some(bribe) => second_piece_owed(self.space_named(&bribe.space), bribe),
-                    None => Some(
-                        "Selected · none yet. In 1 space: up to 2 cubes, up to 2 Guerrillas, or 1 Base of another faction (R 4.5.4).".to_owned(),
-                    ),
-                })
-                .flatten(),
+            unselected: (mode && bribe.is_none()).then(|| {
+                "Selected · none yet. In 1 space: up to 2 cubes, up to 2 Guerrillas, or 1 Base of another faction (R 4.5.4).".to_owned()
+            }),
             done: bribe
                 .filter(|_| committed)
                 .map(|bribe| self.bribe_done(bribe))
@@ -520,13 +477,9 @@ impl Game {
         Ok(after)
     }
 
-    /// Why `bribe` cannot commit now, or `None` where it can: one piece must suffice, and an
-    /// unpaid Operation keeps a space it can pay for after Bribe's cost and effect (local
-    /// policy, #559).
+    /// Why `bribe` cannot commit now, or `None` where it can: an unpaid Operation keeps a space
+    /// it can pay for after Bribe's cost and effect (local policy, #559).
     fn bribe_commit_refusal(&self, bribe: &Bribe) -> Option<String> {
-        if let Some(owed) = second_piece_owed(self.space_named(&bribe.space), bribe) {
-            return Some(owed);
-        }
         match self.after_bribe(bribe) {
             Ok(after) => self.early_activity_refusal(&after, SpecialActivity::Bribe),
             Err(refusal) => Some(refusal),

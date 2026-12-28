@@ -8595,7 +8595,7 @@ mod tests {
     }
 
     /// #559: the panel in each phase of Bribe, inside Rally and inside Construct: the space
-    /// and its pieces, why one is not enough, what the commit does, and the DONE record.
+    /// and its pieces, what the commit does with one and with two, and the DONE record.
     #[test]
     fn syndicate_card_17_panel_follows_bribe_through_each_phase() {
         for (open, name, pay, paid) in [
@@ -8687,20 +8687,23 @@ mod tests {
             let (lines, commit, _) =
                 play(&["bribe:clear", "bribe:remove:santiago:26july-underground"]);
             assert_eq!(
-                lines[0],
-                own(&[(
-                    "bribe-map-line",
-                    "Bribe mode · choose up to 2 pieces in Santiago de Cuba"
-                )])[0]
+                lines,
+                own(&[
+                    (
+                        "bribe-map-line",
+                        "Bribe mode · choose up to 2 pieces in Santiago de Cuba"
+                    ),
+                    ("bribe-pause", &pause),
+                ])
             );
-            assert_eq!(lines[1].0, "bribe-unselected");
-            assert!(
-                lines[1]
-                    .1
-                    .contains("26July has another Guerrilla in Santiago de Cuba"),
-                "{lines:?}"
+            assert_eq!(
+                words(commit),
+                [
+                    "Syndicate Resources 15 → 12",
+                    "Santiago de Cuba: 1 Underground 26July Guerrilla returns to Available",
+                    "Syndicate 3 → 3 (margin -15 → -18)",
+                ]
             );
-            assert!(commit.is_empty());
             let (lines, commit, _) = play(&["bribe:flip:santiago:26july-underground"]);
             assert_eq!(
                 lines,

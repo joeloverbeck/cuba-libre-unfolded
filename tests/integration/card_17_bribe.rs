@@ -384,57 +384,68 @@ fn removing_sierra_maestra_s_base_lowers_26july_s_total_by_one() {
     assert_eq!(available(&table.view()), before + 1);
 }
 
-/// One piece is refused, with the reason and the second piece as its remedy, where it
-/// removes an enemy's cube or Guerrilla and leaves another, or Activates one of two
-/// Underground ones (this build's reading of R 1.4.1, #559).
+/// One piece commits alone where its faction has more there: 2 Troops, 1 Police and 2 26July
+/// Guerrillas in Santiago ("up to 2", R 4.5.4; #845).
 #[test]
-fn one_piece_is_refused_where_the_rules_require_two() {
-    for (route, pick, reason) in [
+fn one_piece_is_enough_where_its_faction_has_more() {
+    for (route, pick, left) in [
         (
             &THREE_PASSES[..],
             "bribe:remove:santiago:troops",
-            "Government has another cube in Santiago de Cuba, so removing one",
+            &[
+                (Government, TROOPS, PLAIN, 1),
+                (Government, POLICE, PLAIN, 1),
+                (M26, Kind::Guerrilla, UNDERGROUND, 2),
+            ][..],
         ),
         (
             &THREE_PASSES[..],
             "bribe:remove:santiago:police",
-            "Government has another cube in Santiago de Cuba, so removing one",
+            &[
+                (Government, TROOPS, PLAIN, 2),
+                (M26, Kind::Guerrilla, UNDERGROUND, 2),
+            ],
         ),
         (
             &THREE_PASSES[..],
             "bribe:remove:santiago:26july-underground",
-            "26July has another Guerrilla in Santiago de Cuba, so removing one",
+            &[
+                (Government, TROOPS, PLAIN, 2),
+                (Government, POLICE, PLAIN, 1),
+                (M26, Kind::Guerrilla, UNDERGROUND, 1),
+            ],
         ),
         (
             &THREE_PASSES[..],
             "bribe:flip:santiago:26july-underground",
-            "26July has another Underground Guerrilla in Santiago de Cuba, so flipping one",
+            &[
+                (Government, TROOPS, PLAIN, 2),
+                (Government, POLICE, PLAIN, 1),
+                (M26, Kind::Guerrilla, UNDERGROUND, 1),
+                (M26, Kind::Guerrilla, ACTIVE, 1),
+            ],
         ),
         (
             &SHADED[..],
             "bribe:remove:santiago:26july-active",
-            "26July has another Guerrilla in Santiago de Cuba, so removing one",
+            &[
+                (Government, TROOPS, PLAIN, 2),
+                (Government, POLICE, PLAIN, 1),
+                (M26, Kind::Guerrilla, ACTIVE, 1),
+            ],
         ),
     ] {
         let mut table = Table::after(route);
         table.play(&["syndicate:rally", "bribe", pick]);
+        let chosen = table.view();
+        let commit = offered(&chosen, "bribe:commit");
+        assert!(commit.supported, "{pick}: {}", commit.explanation);
+        assert_eq!(chosen.bribe.as_ref().unwrap().unselected, None);
+        table.play(&["bribe:commit"]);
         let view = table.view();
-        let commit = offered(&view, "bribe:commit");
-        assert!(!commit.supported, "{pick}");
-        assert!(
-            commit.explanation.contains(reason)
-                && commit
-                    .explanation
-                    .contains("R 1.4.1; this build's reading, #559"),
-            "{pick}: {}",
-            commit.explanation
-        );
-        assert_eq!(commit.remedies, ["Choose a second piece for Bribe"]);
-        assert_eq!(
-            view.bribe.as_ref().unwrap().unselected.as_deref(),
-            Some(commit.explanation.as_str())
-        );
-        assert!(table.refuse("bribe:commit").contains(reason));
+        assert_eq!(pieces(&view, "santiago"), left, "{pick}");
+        assert_eq!(view.resources[3], chosen.resources[3] - 3);
+        table.reopens();
     }
 }
 
@@ -547,8 +558,7 @@ fn two_cubes_leave_santiago_before_construct_pays_in_havana() {
 
 /// The Rally route: Rally places a Guerrilla in Camagüey Province (1 against 1), then Bribe
 /// removes Directorio's there, with or without Activating Syndicate's own. Syndicate then
-/// Controls it. An enemy's lone Guerrilla needs no second piece, and Syndicate's own never
-/// obliges one.
+/// Controls it.
 #[test]
 fn rally_s_new_guerrilla_shares_a_bribe_with_directorio_s() {
     const DIRECTORIO: &str = "bribe:remove:camaguey-province:directorio-underground";
@@ -594,10 +604,10 @@ fn rally_s_new_guerrilla_shares_a_bribe_with_directorio_s() {
     }
 }
 
-/// Removing or Activating Syndicate's own Guerrilla alone is allowed, and it may be the
-/// second piece an enemy's obliges.
+/// Removing or Activating Syndicate's own Guerrilla alone is allowed, and so is taking it
+/// together with one of an enemy's 2 (R 1.4.1 binds "an enemy Faction"; #845).
 #[test]
-fn syndicate_s_own_guerrilla_may_be_bribed_alone_or_as_the_second_piece() {
+fn syndicate_s_own_guerrilla_may_be_bribed_alone_or_beside_an_enemy_s() {
     for (picks, left) in [
         (
             &["bribe:flip:santiago:syndicate-underground"][..],
@@ -751,7 +761,14 @@ fn an_operation_takes_one_special_activity_and_leaving_bribe_closes_none() {
             table.reopens();
         }
         table.play(&["bribe:drop:remove:troops"]);
-        assert!(!supported(&table.view(), "bribe:commit"));
+        let dropped = table.view().bribe.unwrap().pieces;
+        assert_eq!(
+            dropped
+                .iter()
+                .map(|row| (row.kind, row.count))
+                .collect::<Vec<_>>(),
+            [(POLICE, 1)]
+        );
         table.play(&["bribe:drop:remove:police"]);
         assert_eq!(table.view().bribe.as_ref().unwrap().space, None);
         table.play(&["bribe:remove:santiago:troops", "bribe:clear"]);

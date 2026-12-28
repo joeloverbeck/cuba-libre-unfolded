@@ -5,9 +5,10 @@
 //! Syndicate 15), and seed 5's Kidnap die is a 3.
 
 use crate::explore::{self, parallel_chunks};
+use crate::m26_march::board;
 use crate::session::act;
 use cuba_libre_unfolded::{
-    Faction, Game,
+    Faction, Game, Kind, Start, State,
     faction_seats::{Answer, Brief, Host, Player, SeatState, Table, View},
     is_propaganda,
     reports::{Report, Reports},
@@ -94,12 +95,19 @@ impl Sitting {
         Self::seeded(5)
     }
     fn seeded(seed: u64) -> Self {
+        Self::of(|path| Session::create_seeded(path, seed).unwrap())
+    }
+    /// A new match that begins at `start`.
+    fn starting(start: Start) -> Self {
+        Self::of(|path| Session::create_from(path, start).unwrap())
+    }
+    fn of(session: impl FnOnce(&Path) -> Session) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("match.json");
         Self {
             host: Host::new(),
             room: Room {
-                session: Session::create_seeded(&path, seed).unwrap(),
+                session: session(&path),
                 settled: true,
                 commits: vec![],
                 path,
@@ -2949,6 +2957,45 @@ fn syndicate_s_seat_plays_bribe_and_the_affected_factions_see_it() {
             assert!(told.contains(line), "{seat:?}: {line}");
         }
     }
+}
+
+/// #845: Syndicate's seat reads why Bribe does not split two enemy factions that each have
+/// another Guerrilla there, is refused if it submits the second one, and commits with the first
+/// alone.
+#[test]
+fn syndicate_s_seat_is_refused_a_split_bribe_and_commits_one_piece() {
+    let hidden = |faction| (faction, Kind::Guerrilla, State::Underground, 2);
+    // Card 40, Ambassador Smith, prints Syndicate first.
+    let start = board(
+        &[40, 5],
+        &[("las-villas", 0, &[hidden(M26), hidden(Directorio)])],
+    );
+    let mut s = Sitting::starting(start);
+    let syndicate = s.seat(Syndicate);
+    for action in [
+        "syndicate:rally",
+        "bribe",
+        "bribe:remove:las-villas:26july-underground",
+    ] {
+        s.applied(&syndicate, action);
+        same_choices_as_the_table(&mut s, &syndicate, action);
+    }
+    for effect in ["remove", "flip"] {
+        let second = format!("bribe:{effect}:las-villas:directorio-underground");
+        let request = s.choice(&syndicate, &second);
+        let view = s.observe(&syndicate);
+        let choices = view["choices"].as_array().unwrap();
+        let row = choices.iter().find(|c| c["id"] == request["id"]).unwrap();
+        assert_eq!(row["supported"], false, "{row}");
+        let why = row["explanation"].as_str().unwrap();
+        assert!(
+            why.contains("26July and Directorio each have another"),
+            "{why}"
+        );
+        s.refused(request);
+    }
+    s.applied(&syndicate, "bribe:commit");
+    assert_eq!(s.room.session.observe().resources[Syndicate.index()], 12);
 }
 
 /// Syndicate's seat plays Muscle inside Construct with the table's own choices (#558),

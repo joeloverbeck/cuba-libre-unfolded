@@ -368,7 +368,8 @@ fn muscle_leaves_construct(view: &Observation, to: &str) -> bool {
 }
 
 /// What a Bribe in `s` may do to the strengths there (R 4.5.4): up to 2 cubes removed, up to 2
-/// Guerrillas removed or turned over, or an enemy Base removed.
+/// Guerrillas removed or turned over, or an enemy Base removed. The 2 Guerrillas are not of two
+/// enemy factions that each have another there (R 1.4.1; #845).
 fn bribes(s: &Space) -> Vec<Changes> {
     let takes = |faction: Faction, count: u32| {
         let mut taken = [0; 4];
@@ -385,6 +386,10 @@ fn bribes(s: &Space) -> Vec<Changes> {
     for (at, &one) in guerrillas.iter().enumerate() {
         bribes.extend([[0; 4], takes(one, 1)]);
         for &two in &guerrillas[at + 1..] {
+            let more = |f| f != Syndicate && all(s, f, Guerrilla) > 1;
+            if one != two && more(one) && more(two) {
+                continue;
+            }
             let mut both = takes(one, 1);
             both[two.index()] -= 1;
             bribes.push(both);
