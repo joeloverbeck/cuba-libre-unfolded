@@ -5860,6 +5860,9 @@ fn long_played_route_persists_every_decision_and_reopens_identically() {
         session.observe(),
         session.reports(),
         session.proclamations().to_vec(),
+        (0..session.proclamations().len())
+            .map(|i| session.proclamation_is_read(i))
+            .collect::<Vec<_>>(),
     );
     let last_view = session.observe();
     if !last_view.ended {
@@ -5892,5 +5895,8 @@ fn long_played_route_persists_every_decision_and_reopens_identically() {
         assert_eq!(recovered.observe(), before_last.1);
         assert_eq!(recovered.reports(), before_last.2);
         assert_eq!(recovered.proclamations(), before_last.3);
+        for (i, &read) in before_last.4.iter().enumerate() {
+            assert_eq!(recovered.proclamation_is_read(i), read);
+        }
     }
 }

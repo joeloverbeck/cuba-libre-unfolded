@@ -14,11 +14,12 @@
 //! ([ADR 0003](../docs/adr/0003-a-save-opens-by-exact-replay.md)) and publication check.
 //! During a live session, each decision write checks only the newly accepted action from
 //! the last admitted position (requiring the same start, prior history, proclamations,
-//! read state and resulting position), proclamation and read-state writes validate those
-//! fields while preserving start, decisions and position, and rotation reuses validation
-//! only for a `.previous` record whose full decoded payload was already established by a
-//! prior successful write in this session. Unfamiliar disk records still undergo full
-//! exact replay.
+//! read state and resulting position), proclamation, read-state and unchanged writes
+//! validate proclamations and read state while preserving start, decisions and position,
+//! and a post-candidate disk check (`.previous` before rotation, or a changed main file)
+//! reuses validation only when its full decoded payload matches the previous record
+//! established by an earlier successful write in this session. Every unfamiliar disk
+//! record still undergoes full exact replay.
 use crate::{
     Choice, Faction, Game, Observation, Start, assets,
     faction_seats::Stands,
@@ -238,7 +239,7 @@ enum Expected<'a> {
     Decision { action: &'a str },
     /// Same start, decisions and position as admitted; only proclamations or read
     /// markers may change (or nothing, for an unchanged save).
-    Metadata,
+    SamePosition,
 }
 
 /// Write-time [`Format`] for a live [`Session`].
@@ -297,7 +298,7 @@ impl SessionFormat<'_> {
                     .validate_proclamations(&game.cards_since(&payload.start))
                     .map_err(|detail| format!("{REPLAY}{detail}"))
             }
-            Expected::Metadata => {
+            Expected::SamePosition => {
                 if payload.decisions != self.admitted.decisions
                     || payload.position != self.admitted.position
                 {
@@ -573,7 +574,7 @@ impl Session {
         }
         let mut candidate = self.payload.clone();
         candidate.read_proclamations.insert(index);
-        self.commit(candidate, Expected::Metadata)
+        self.commit(candidate, Expected::SamePosition)
     }
     /// A report of each action of the match so far, whole, in order (#207).
     pub fn reports(&self) -> Vec<Report> {
@@ -665,7 +666,7 @@ impl Session {
             card,
             text: text.to_owned(),
         });
-        self.commit(candidate, Expected::Metadata)
+        self.commit(candidate, Expected::SamePosition)
             .map_err(Submit::Save)
     }
     pub fn save(&mut self) -> Result<()> {
@@ -673,14 +674,7 @@ impl Session {
         if self.fixture {
             return Ok(());
         }
-        write_record(
-            &self.path,
-            &mut self.baseline,
-            &self.payload,
-            self.known_previous.as_ref(),
-            &self.payload,
-            Expected::Metadata,
-        )
+        self.write_record(None, Expected::SamePosition)
     }
     fn commit(&mut self, candidate: Payload, expected: Expected<'_>) -> Result<()> {
         #[cfg(test)]
@@ -688,40 +682,29 @@ impl Session {
             self.payload = candidate;
             return Ok(());
         }
-        let changed = candidate != self.payload;
-        write_record(
-            &self.path,
-            &mut self.baseline,
-            &self.payload,
-            self.known_previous.as_ref(),
-            &candidate,
-            expected,
-        )?;
-        if changed {
-            let previous = std::mem::replace(&mut self.payload, candidate);
-            self.known_previous = Some(previous);
-        }
+        self.write_record(Some(&candidate), expected)?;
+        let previous = std::mem::replace(&mut self.payload, candidate);
+        self.known_previous = Some(previous);
         Ok(())
     }
-}
-
-fn write_record(
-    path: &Path,
-    baseline: &mut Baseline,
-    admitted: &Payload,
-    known_previous: Option<&Payload>,
-    candidate: &Payload,
-    expected: Expected<'_>,
-) -> Result<()> {
-    let format = SessionFormat {
-        admitted,
-        known_previous,
-        expected,
-        candidate_checked: Cell::new(false),
-    };
-    save::write(&format, path, baseline, candidate, Write::Replace)
+    fn write_record(&mut self, candidate: Option<&Payload>, expected: Expected<'_>) -> Result<()> {
+        let format = SessionFormat {
+            admitted: &self.payload,
+            known_previous: self.known_previous.as_ref(),
+            expected,
+            candidate_checked: Cell::new(false),
+        };
+        let target = candidate.unwrap_or(&self.payload);
+        save::write(
+            &format,
+            &self.path,
+            &mut self.baseline,
+            target,
+            Write::Replace,
+        )
         .map_err(|error| words(error, Action::Continue))?;
-    Ok(())
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1226,12 +1209,12 @@ mod tests {
         bad.position.resources[0] += 1;
         assert!(check_decision(&bad, "kidnap").is_err());
 
-        // Metadata writes preserve start, decisions and position, and validate proclamations/read state.
-        let check_metadata = |candidate: &Payload| {
+        // Same-position writes preserve start, decisions and position, and validate proclamations/read state.
+        let check_same_position = |candidate: &Payload| {
             let format = SessionFormat {
                 admitted: &admitted,
                 known_previous: None,
-                expected: Expected::Metadata,
+                expected: Expected::SamePosition,
                 candidate_checked: Cell::new(false),
             };
             format.validate(candidate)
@@ -1243,23 +1226,23 @@ mod tests {
             text: "Valid notice.".into(),
         });
         good_meta.read_proclamations.insert(0);
-        assert_eq!(check_metadata(&good_meta), Ok(()));
+        assert_eq!(check_same_position(&good_meta), Ok(()));
 
         let mut bad = good_meta.clone();
         bad.start.random = 19;
-        assert!(check_metadata(&bad).is_err());
+        assert!(check_same_position(&bad).is_err());
 
         let mut bad = good_meta.clone();
         bad.decisions.push("kidnap".into());
-        assert!(check_metadata(&bad).is_err());
+        assert!(check_same_position(&bad).is_err());
 
         let mut bad = good_meta.clone();
         bad.position.resources[0] += 1;
-        assert!(check_metadata(&bad).is_err());
+        assert!(check_same_position(&bad).is_err());
 
         let mut bad = good_meta.clone();
         bad.read_proclamations.insert(1);
-        assert!(check_metadata(&bad).is_err());
+        assert!(check_same_position(&bad).is_err());
 
         let mut bad = admitted.clone();
         bad.proclamations.push(Proclamation {
@@ -1267,7 +1250,7 @@ mod tests {
             author: Faction::M26,
             text: "Future card.".into(),
         });
-        assert!(check_metadata(&bad).is_err());
+        assert!(check_same_position(&bad).is_err());
     }
 
     /// Published proclamations keep the order in which their cards were turned up. Cards
