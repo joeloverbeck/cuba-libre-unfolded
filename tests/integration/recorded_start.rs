@@ -938,12 +938,64 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
     let march = played(&start, &["march"]);
     let infiltrate = offered(&march, "infiltrate");
     assert!(!infiltrate.supported);
-    assert_eq!(infiltrate.refusal, Some(Refusal::NotBuilt));
+    // In the hands of a Troop there, the Cash leaves the Police to be taken.
+    assert_eq!(infiltrate.refusal, Some(Refusal::EarlierStep));
+    assert_eq!(infiltrate.remedies, ["Government transfers its Cash there"]);
     assert!(
         infiltrate.explanation.contains("holds Cash"),
         "{}",
         infiltrate.explanation
     );
+}
+
+/// Where Cash alone keeps Government's Troops from Transport (R 4.2.1), or an Active Guerrilla from
+/// Air Strike (R 4.2.2), the row says so and names the transfer that opens it.
+#[test]
+fn transport_and_air_strike_say_when_cash_is_what_blocks_them() {
+    let assault = ["pass", "directorio:pass", "government:assault"];
+    let mut start = Start::prepared(5);
+    for space in &mut start.spaces {
+        match space.id.as_str() {
+            "havana" => {}
+            "matanzas" => {
+                space.pieces = vec![
+                    group(Faction::Directorio, Kind::Guerrilla, State::Active, 1),
+                    group(Faction::M26, Kind::Guerrilla, State::Underground, 1),
+                ];
+            }
+            _ => space.pieces.clear(),
+        }
+    }
+    let free = played(&start, &assault);
+    assert!(offered(&free, "transport").supported && offered(&free, "air-strike").supported);
+
+    for (id, faction, kind, state) in [
+        ("havana", Faction::Government, Kind::Troops, State::Ordinary),
+        (
+            "matanzas",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+        ),
+    ] {
+        let space = start.spaces.iter_mut().find(|s| s.id == id).unwrap();
+        space.cash.push(CashHolder {
+            faction,
+            kind,
+            state,
+            cash: 1,
+        });
+    }
+    let held = played(&start, &assault);
+    for (row, owner) in [("transport", "Government"), ("air-strike", "Directorio")] {
+        let row = offered(&held, row);
+        assert!(
+            !row.supported && row.explanation.contains("holds Cash"),
+            "{row:?}"
+        );
+        assert_eq!(row.refusal, Some(Refusal::EarlierStep));
+        assert_eq!(row.remedies, [format!("{owner} transfers its Cash there")]);
+    }
 }
 
 /// Where every Guerrilla left holds Cash that nobody beside it could take, no March can go with
@@ -1039,6 +1091,7 @@ fn muscle_says_when_cash_is_what_holds_the_troops_back() {
     let held = played(&start, &rally);
     let refused = offered(&held, to);
     assert!(!refused.supported && refused.explanation.contains("holds Cash"));
+    assert_eq!(refused.remedies, ["Government transfers its Cash there"]);
 
     start.spaces[HAVANA].cash.clear();
     start.spaces[HAVANA]

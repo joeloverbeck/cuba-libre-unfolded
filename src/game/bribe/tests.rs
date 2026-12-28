@@ -358,7 +358,7 @@ fn two_police_beside_two_casinos(game: &mut Game) {
 
 /// Bribe may give Construct the space it lacks: without Directorio's 2 Guerrillas, 3 Police
 /// Control Havana against one open Casino, and Construct pays there. Where no Bribe gives it
-/// one, Bribe is refused with the policy: with 3 Directorio Guerrillas and no Police there,
+/// one, Construct itself does not open: with 3 Directorio Guerrillas and no Police there,
 /// removing 2 leaves 1 against the Casino, and no Control (R 1.7).
 #[test]
 fn an_early_bribe_may_create_construct_s_only_payable_space() {

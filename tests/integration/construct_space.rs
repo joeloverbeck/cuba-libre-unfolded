@@ -11,9 +11,9 @@ use cuba_libre_unfolded::{Faction, Kind, Start, State};
 
 use Faction::{Directorio, Government, M26, Syndicate};
 use Kind::{Casino, Guerrilla, Troops};
-use State::{Closed, Open, Ordinary, Underground};
+use State::{Active, Closed, Open, Ordinary, Underground};
 
-const NO_SPACE: &str = "Neither Government nor Syndicate Controls a City or Province with a Casino to place or open, so Construct has no space.";
+const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
 const OPERATION: &str = "syndicate:construct";
 const LIMITED: &str = "syndicate:limited-operation";
 
@@ -152,4 +152,24 @@ fn construct_stays_open_where_syndicate_can_first_make_a_space() {
         ]);
         assert!(box_of(&played, Syndicate).is_some(), "{opens}");
     }
+}
+
+/// Government's 2 Troops Control Matanzas only once both of Syndicate's Guerrillas are gone (R
+/// 1.7), which one removal cannot do: it takes pieces of one face. The rules let Syndicate make two
+/// (R 1.4.1). Local policy refuses the first, since it would leave Construct no space, and so the
+/// Limited Construct too, and the refusal says so.
+#[test]
+fn what_only_two_removals_would_open_stays_shut_by_local_policy() {
+    let [_, limited] = syndicate_acts(&[(
+        "matanzas",
+        0,
+        &[
+            (Government, Troops, Ordinary, 2),
+            (M26, Guerrilla, Underground, 1),
+            (Syndicate, Guerrilla, Underground, 1),
+            (Syndicate, Guerrilla, Active, 1),
+        ],
+    )]);
+    assert!(NO_SPACE.contains("local policy"));
+    refused_for_want_of_a_space(&limited, LIMITED, "R 2.3.4–5, 3.3.5", NO_SPACE);
 }

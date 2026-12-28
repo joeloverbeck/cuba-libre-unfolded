@@ -34,6 +34,7 @@ pub enum Refusal {
 
 impl Choice {
     /// Whether the choice opens Syndicate's Construct, Limited or not.
+    #[cfg(feature = "tabletop")]
     pub(crate) fn opens_construct(&self) -> bool {
         matches!(
             self.action(),

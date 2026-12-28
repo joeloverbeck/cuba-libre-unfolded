@@ -16,7 +16,8 @@ impl Game {
     /// keeps Cash with its Guerrillas, and Kidnap refuses for itself.
     /// Turning the card is left alone too: it moves no piece, and it reads a face-down card.
     ///
-    /// Where a Cash transfer offered now would open the choice, that is its remedy.
+    /// A row that its own offer refuses for Cash says so with `Gist::CashBlocks`. Where a Cash
+    /// transfer offered now would open a choice that Cash blocks, that is its remedy.
     pub(in crate::game) fn refuse_what_cash_blocks(&self, choices: &mut [Choice]) {
         if self.spaces.iter().all(|space| space.cash.is_empty()) {
             return;
@@ -27,13 +28,17 @@ impl Game {
             .map(|choice| (choice.owner, choice.action().to_owned()))
             .collect();
         let untried = [ADVANCE_CARD, "attack:roll", "kidnap:roll"];
-        let tried = |choice: &&mut Choice| choice.supported && !untried.contains(&choice.action());
-        for choice in choices.iter_mut().filter(tried) {
-            let Some(reason) = self.blocked_by_cash(choice.action()) else {
+        let tried = |choice: &Choice| choice.supported && !untried.contains(&choice.action());
+        for choice in choices {
+            if tried(choice) {
+                let Some(reason) = self.blocked_by_cash(choice.action()) else {
+                    continue;
+                };
+                choice.supported = false;
+                choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
+            } else if choice.supported || choice.part(Gist::CashBlocks).is_none() {
                 continue;
-            };
-            choice.supported = false;
-            choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
+            }
             choice.refusal = Some(Refusal::NotBuilt);
             let opens = |(_, transfer): &&(Faction, String)| {
                 let mut after = self.clone();

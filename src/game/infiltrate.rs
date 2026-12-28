@@ -172,19 +172,31 @@ impl Game {
                     "Infiltrate",
                     false,
                     "R 4.3.1, 4.5.2",
-                    "Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.",
+                    Said::words("Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.")
+                        .gist(Gist::CashBlocks),
                 )
                 .refused_as(Refusal::NotBuilt)
             });
         }
         let balance = self.resources[Faction::M26.index()];
-        let possible = self.spaces.iter().any(|space| {
-            self.infiltrate_cube(space).is_ok()
-                && PROCEDURES.into_iter().any(|procedure| {
-                    self.first_space_cost_after(space, procedure)
-                        .is_some_and(|cost| cost <= balance)
-                })
-        });
+        let leaves_a_space = |game: &Self| {
+            game.spaces.iter().any(|space| {
+                game.infiltrate_cube(space).is_ok()
+                    && PROCEDURES.into_iter().any(|procedure| {
+                        game.first_space_cost_after(space, procedure)
+                            .is_some_and(|cost| cost <= balance)
+                    })
+            })
+        };
+        let possible = leaves_a_space(self);
+        // The March into an economic center, which is free (R 3.3.2), may need such a Guerrilla.
+        let held = !possible && {
+            let mut without = self.clone();
+            for space in &mut without.spaces {
+                space.cash.retain(|held| held.faction != Faction::M26);
+            }
+            leaves_a_space(&without)
+        };
         let mut choice = self.offer(
             OPEN,
             "Infiltrate",
@@ -192,6 +204,8 @@ impl Game {
             RULE,
             if possible {
                 "Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla."
+            } else if held {
+                "Keep an affordable accompanying Operation space before committing Infiltrate. The Guerrilla whose March would cost nothing holds Cash, and this build does not March with Cash yet (R 3.3.2, 4.5.2)."
             } else {
                 "Keep an affordable accompanying Operation space before committing Infiltrate."
             },

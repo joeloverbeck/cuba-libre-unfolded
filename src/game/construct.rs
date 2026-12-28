@@ -31,7 +31,7 @@ pub(super) const FINISH: &str = "end-construct";
 const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
-const NO_SPACE: &str = "Neither Government nor Syndicate Controls a City or Province with a Casino to place or open, so Construct has no space.";
+const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
 
 /// Construct is a Limited Operation when it follows another faction's Operation (R 2.3.4–5).
 pub(crate) fn construct_name(limited: bool) -> &'static str {
@@ -231,7 +231,8 @@ impl Game {
     }
 
     /// The row that opens Construct as `id`, which does what `does` says. It is refused while no
-    /// space is there for it (#834), as Rally is (#818).
+    /// space is there for it (#834), as Rally is (#818). That a space which only two steps would
+    /// give does not open it is local policy, "An ordinary Operation needs an executed space".
     pub(super) fn construct_offer(&self, id: &str, does: Said) -> Choice {
         let (label, rule) = if id == LIMITED {
             ("Construct · Limited Operation", "R 2.3.4–5, 3.3.5")
@@ -243,8 +244,8 @@ impl Game {
             .refused_as(Refusal::NoSpace)
     }
 
-    /// Whether Construct, opened as `id`, has no space to select and nothing that Syndicate does
-    /// inside it first gives it one: a Special Activity (R 4.1) or a removal of its own pieces
+    /// Whether Construct, opened as `id`, has no space to select and no one step that Syndicate
+    /// takes inside it first gives it one: a Special Activity (R 4.1) or a removal of its own pieces
     /// (R 1.4.1). Its Resources do not matter, since a transfer can bring them (R 1.5.1).
     fn lacks_construct_space(&self, id: &str) -> bool {
         if self.can_afford_construct_payment(RESOURCE_CAP) {
