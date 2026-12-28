@@ -32,8 +32,9 @@ const MAX_PIECES: u8 = 2;
 const CLEAR_REMEDY: &str = "Clear Bribe's selection";
 /// The remedy for one piece that cannot commit alone.
 const SECOND_REMEDY: &str = "Choose a second piece for Bribe";
-/// The last part of the commit's explanation: the Special Activity is then used.
+/// Why a piece is refused that Bribe could affect but for the Cash of one that it needs.
 const NEEDS_CASH: &str = "Bribe would need a piece that holds Cash, and this build does not let it affect one (R 4.5.2, 4.5.4; local policy, #559).";
+/// The last part of the commit's explanation: the Special Activity is then used.
 const USED: &str = "Bribe is then used for this action (R 4.1, 4.5.4)";
 
 /// What Bribe does to a piece: removes it to Available Forces, or turns a Guerrilla over.
