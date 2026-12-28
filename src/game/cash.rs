@@ -16,7 +16,8 @@ impl Game {
     /// keeps Cash with its Guerrillas, and Kidnap refuses for itself.
     /// Turning the card is left alone too: it moves no piece, and it reads a face-down card.
     ///
-    /// Where a Cash transfer offered now would open the choice, that is its remedy.
+    /// A row that its own offer refuses for Cash says so with `Gist::CashBlocks`. Where a Cash
+    /// transfer offered now would open a choice that Cash blocks, that is its remedy.
     pub(in crate::game) fn refuse_what_cash_blocks(&self, choices: &mut [Choice]) {
         if self.spaces.iter().all(|space| space.cash.is_empty()) {
             return;
@@ -27,25 +28,56 @@ impl Game {
             .map(|choice| (choice.owner, choice.action().to_owned()))
             .collect();
         let untried = [ADVANCE_CARD, "attack:roll", "kidnap:roll"];
-        let tried = |choice: &&mut Choice| choice.supported && !untried.contains(&choice.action());
-        for choice in choices.iter_mut().filter(tried) {
-            let Some(reason) = self.blocked_by_cash(choice.action()) else {
+        let tried = |choice: &Choice| choice.supported && !untried.contains(&choice.action());
+        for choice in choices {
+            let offered = tried(choice);
+            if offered {
+                let Some(reason) = self.blocked_by_cash(choice.action()) else {
+                    continue;
+                };
+                choice.supported = false;
+                choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
+            } else if choice.supported || choice.part(Gist::CashBlocks).is_none() {
                 continue;
-            };
-            choice.supported = false;
-            choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
-            choice.refusal = Some(Refusal::NotBuilt);
+            }
+            // Where the row already names a way out, such as a Resource transfer, that stands.
+            if choice.remedies.is_empty() {
+                choice.refusal = Some(Refusal::NotBuilt);
+            }
             let opens = |(_, transfer): &&(Faction, String)| {
                 let mut after = self.clone();
                 after.apply_decision(transfer, self.revision + 1).is_ok()
+                    && (offered || after.decides(choice.action()))
                     && after.blocked_by_cash(choice.action()).is_none()
             };
             if let Some((owner, _)) = transfers.iter().find(opens) {
                 let remedy = format!("{} transfers its Cash there", owner.name());
-                choice.remedies.push(remedy);
-                choice.refusal = Some(Refusal::EarlierStep);
+                *choice = choice.clone().after_step(remedy);
             }
         }
+    }
+
+    /// Whether the open decision offers `action`.
+    fn decides(&self, action: &str) -> bool {
+        let choices = self.decision_choices();
+        (choices.iter()).any(|choice| choice.supported && choice.action() == action)
+    }
+
+    /// This position without the Cash whose holders `picked` picks, or `None` where it has none.
+    /// What it allows and this position does not, only that Cash keeps shut.
+    pub(super) fn without_cash(&self, picked: impl Fn(&CashHolder) -> bool) -> Option<Self> {
+        let held = self
+            .spaces
+            .iter()
+            .flat_map(|space| &space.cash)
+            .any(&picked);
+        held.then(|| {
+            let mut without = self.clone();
+            for space in &mut without.spaces {
+                space.cash.retain(|held| !picked(held));
+            }
+            without
+        })
     }
 
     /// Whether Cash alone keeps the choices at one space, `here`, from acting there.

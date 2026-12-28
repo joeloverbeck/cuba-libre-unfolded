@@ -172,28 +172,42 @@ impl Game {
                     "Infiltrate",
                     false,
                     "R 4.3.1, 4.5.2",
-                    "Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.",
+                    Said::words("Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.")
+                        .gist(Gist::CashBlocks),
                 )
                 .refused_as(Refusal::NotBuilt)
             });
         }
         let balance = self.resources[Faction::M26.index()];
-        let possible = self.spaces.iter().any(|space| {
-            self.infiltrate_cube(space).is_ok()
-                && PROCEDURES.into_iter().any(|procedure| {
-                    self.first_space_cost_after(space, procedure)
-                        .is_some_and(|cost| cost <= balance)
-                })
-        });
+        let leaves_a_space = |game: &Self| {
+            game.spaces.iter().any(|space| {
+                game.infiltrate_cube(space).is_ok()
+                    && PROCEDURES.into_iter().any(|procedure| {
+                        game.first_space_cost_after(space, procedure)
+                            .is_some_and(|cost| cost <= balance)
+                    })
+            })
+        };
+        let possible = leaves_a_space(self);
+        // The March into an economic center, which is free (R 3.3.2), may need a Guerrilla that
+        // holds Cash, or the cube of a space from which one could go.
+        let held = !possible
+            && self
+                .without_cash(|_| true)
+                .is_some_and(|g| leaves_a_space(&g));
         let mut choice = self.offer(
             OPEN,
             "Infiltrate",
             possible,
             RULE,
             if possible {
-                "Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla."
+                Said::words("Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla.")
+            } else if held {
+                Said::words("Keep an affordable accompanying Operation space before committing Infiltrate.")
+                    .then("Only with a piece that holds Cash could Infiltrate leave one, and this build neither commandeers Cash nor Marches with it yet (R 3.3.2, 4.3.1, 4.5.2).")
+                    .gist(Gist::CashBlocks)
             } else {
-                "Keep an affordable accompanying Operation space before committing Infiltrate."
+                Said::words("Keep an affordable accompanying Operation space before committing Infiltrate.")
             },
         )
         .refused_as(Refusal::Rules);
@@ -207,6 +221,7 @@ impl Game {
         let mut choices = Vec::new();
         let available = total(&self.available, Faction::M26, Kind::Guerrilla) > 0;
         let reach = self.balance_after_transfers(Faction::M26);
+        let without = self.without_cash(|_| true);
         for space in &self.spaces {
             let Ok(cube) = self.infiltrate_cube(space) else {
                 continue;
@@ -225,18 +240,29 @@ impl Game {
                     )
                 };
                 let unpayable = self.unpayable_space_after(space, procedure);
-                let refusal = if procedure == REPLACE && !available {
-                    Some("No 26July Guerrilla is Available.")
+                let leaves_one = |game: &Self| {
+                    let space = game.space_named(&space.id);
+                    game.unpayable_space_after(space, procedure).is_none()
+                };
+                let said = if procedure == REPLACE && !available {
+                    Said::words("No 26July Guerrilla is Available.")
+                } else if unpayable.is_none() {
+                    Said::words(effect)
+                } else if without.as_ref().is_some_and(leaves_one) {
+                    Said::words("It would leave no March that 26July can pay for: the Guerrilla that could March for nothing holds Cash, and this build does not March with Cash yet (R 3.3.2, 4.5.2).")
+                        .gist(Gist::CashBlocks)
                 } else {
-                    unpayable.map(|_| "It would leave no March that 26July can pay for, and Infiltrate accompanies a March in at least 1 space.")
+                    Said::words(
+                        "It would leave no March that 26July can pay for, and Infiltrate accompanies a March in at least 1 space.",
+                    )
                 };
                 let mut choice = self
                     .offer(
                         &format!("infiltrate:{}:{procedure}", space.id),
                         label,
-                        refusal.is_none(),
+                        unpayable.is_none() && (procedure == REMOVE || available),
                         RULE,
-                        refusal.unwrap_or(effect),
+                        said,
                     )
                     .refused_as(Refusal::Rules)
                     .at(&space.id, true);

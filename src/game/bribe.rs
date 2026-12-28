@@ -32,6 +32,8 @@ const MAX_PIECES: u8 = 2;
 const CLEAR_REMEDY: &str = "Clear Bribe's selection";
 /// The remedy for one piece that cannot commit alone.
 const SECOND_REMEDY: &str = "Choose a second piece for Bribe";
+/// Why a piece is refused that Bribe could affect but for the Cash of one that it needs.
+const NEEDS_CASH: &str = "Bribe would need a piece that holds Cash, and this build does not let it affect one (R 4.5.2, 4.5.4; local policy, #559).";
 /// The last part of the commit's explanation: the Special Activity is then used.
 const USED: &str = "Bribe is then used for this action (R 4.1, 4.5.4)";
 
@@ -538,8 +540,19 @@ impl Game {
         selected: Option<&Bribe>,
         space: &Space,
         piece: &BribedPieces,
-    ) -> Option<(String, bool)> {
+    ) -> Option<(Said, bool)> {
+        let needs_cash = || {
+            let without = self.without_cash(|_| true);
+            without.is_some_and(|game| {
+                let space = game.space_named(&space.id);
+                game.piece_refusal(selected, space, piece).is_none()
+            })
+        };
         if let Some((reason, clearing_helps)) = selection_refusal(space, selected, piece) {
+            let mut reason = Said::words(reason);
+            if here(space, piece) > 0 && bribable(space, piece) == 0 && needs_cash() {
+                reason = reason.gist(Gist::CashBlocks);
+            }
             return Some((
                 reason,
                 clearing_helps && self.piece_refusal(None, space, piece).is_none(),
@@ -555,7 +568,13 @@ impl Game {
                 refusal = self.bribe_commit_refusal(&one.with(&second));
             }
         }
-        refusal.map(|reason| (reason, false))
+        let refusal = refusal?;
+        let reason = if needs_cash() {
+            Said::words(NEEDS_CASH).gist(Gist::CashBlocks)
+        } else {
+            refusal.into()
+        };
+        Some((reason, false))
     }
 
     /// Whether some piece on the map can begin a Bribe that commits.
@@ -568,9 +587,9 @@ impl Game {
     }
 
     /// Why Bribe cannot be used now, with whether a Resource transfer would change that.
-    fn bribe_refusal(&self) -> Option<(String, bool)> {
+    fn bribe_refusal(&self) -> Option<(Said, bool)> {
         if self.transfer.is_some() {
-            return Some(("Finish the Resource transfer first.".to_owned(), false));
+            return Some(("Finish the Resource transfer first.".into(), false));
         }
         let early = self.activity_before_payment();
         let needed = COST + if early { self.activity_cost() } else { 0 };
@@ -596,10 +615,14 @@ impl Game {
                     resources(balance)
                 )
             };
-            return Some((reason, helps));
+            return Some((reason.into(), helps));
         }
         if self.bribe_is_possible() {
             return None;
+        }
+        let without = self.without_cash(|_| true);
+        if without.is_some_and(|game| game.bribe_is_possible()) {
+            return Some((Said::words(NEEDS_CASH).gist(Gist::CashBlocks), false));
         }
         // Some piece is refused for a reason of its own, or none is on the map.
         let reason = self
@@ -637,7 +660,7 @@ impl Game {
                     .cites()
                     .then("Leaving Bribe mode does nothing and costs nothing.")
                 },
-                |(refusal, _)| Said::from(refusal.clone()),
+                |(refusal, _)| refusal.clone(),
             ),
         )
         .refused_as(Refusal::Rules);
@@ -726,12 +749,12 @@ impl Game {
                             BribeEffect::Remove => "to Available Forces".to_owned(),
                             BribeEffect::Flip => format!("to {}", face_word(piece.after())),
                         };
-                        format!(
+                        Said::words(format!(
                             "Select {} in {} to {} {effect} (R 4.5.4). Commit Bribe in the panel.",
                             piece.words(),
                             space.name,
                             piece.effect_slug()
-                        )
+                        ))
                     },
                     |(refusal, _)| refusal.clone(),
                 ),
@@ -888,7 +911,7 @@ impl Game {
                         format!("{} has no such piece for Bribe (R 4.5.4).", space.name)
                     })?;
                 if let Some((refusal, _)) = self.piece_refusal(selected.as_ref(), space, &piece) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 let mut bribe = Bribe::adding(selected.as_ref(), id, &piece);
                 let order = targets(space);

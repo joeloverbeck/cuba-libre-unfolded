@@ -25,13 +25,23 @@ pub enum Refusal {
     /// which its offer refuses for want of an Underground Guerrilla, states `Rules`.
     NoGuerrilla,
     /// No City or Province is at a level where the faction may Rally, so the rules refuse its Rally
-    /// and 26July's Infiltrate with it (R 3.3.1, 4.1).
+    /// and 26July's Infiltrate with it (R 3.3.1, 4.1); or none is there for Syndicate's Construct
+    /// (R 3.3.5).
     NoSpace,
     /// It is the one already chosen, as the side that Profit is on.
     Chosen,
 }
 
 impl Choice {
+    /// Whether the choice opens Syndicate's Construct, Limited or not.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn opens_construct(&self) -> bool {
+        matches!(
+            self.action(),
+            super::construct::OPEN | super::construct::LIMITED
+        )
+    }
+
     /// States why the choice is refused; a supported choice states nothing.
     pub(super) fn refused_as(mut self, refusal: Refusal) -> Self {
         self.refusal = (!self.supported).then_some(refusal);

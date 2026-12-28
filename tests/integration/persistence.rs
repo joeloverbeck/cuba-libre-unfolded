@@ -24,7 +24,7 @@ fn ids_of(view: &Observation) -> Vec<String> {
     view.choices.iter().map(|c| c.action().to_owned()).collect()
 }
 
-fn record(path: &Path) -> serde_json::Value {
+pub(super) fn record(path: &Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 

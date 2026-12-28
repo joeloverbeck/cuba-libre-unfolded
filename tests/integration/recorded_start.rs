@@ -5,7 +5,7 @@
 use super::{card_17_seats::Seats, persistence::reseal, random_play::Match, session::act};
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
-    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Start, State,
+    CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Space, Start, State,
     UsAlliance,
     faction_seats::{Player, View},
     save::Session,
@@ -938,12 +938,179 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
     let march = played(&start, &["march"]);
     let infiltrate = offered(&march, "infiltrate");
     assert!(!infiltrate.supported);
-    assert_eq!(infiltrate.refusal, Some(Refusal::NotBuilt));
+    // In the hands of a Guerrilla there, the Cash leaves the Police to be taken.
+    assert_eq!(infiltrate.refusal, Some(Refusal::EarlierStep));
+    assert_eq!(infiltrate.remedies, ["Government transfers its Cash there"]);
     assert!(
         infiltrate.explanation.contains("holds Cash"),
         "{}",
         infiltrate.explanation
     );
+}
+
+/// A March into an economic center costs nothing (R 3.3.2). Without Resources, 26July could go
+/// there from La Habana after Infiltrate has removed Matanzas's Troop, but its one Guerrilla holds
+/// Cash. The row says so, beside the Resource transfer that would pay for another March.
+#[test]
+fn infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
+    let mut start = Start::prepared(5);
+    start.resources = [0, 0, 5, 10];
+    for space in &mut start.spaces {
+        space.pieces = match space.id.as_str() {
+            "la-habana" => vec![group(Faction::M26, Kind::Guerrilla, State::Underground, 1)],
+            "matanzas" => vec![group(Faction::Government, Kind::Troops, State::Ordinary, 1)],
+            _ => vec![],
+        };
+    }
+    assert!(offered(&played(&start, &["march"]), "infiltrate").supported);
+
+    let habana = start.spaces.iter_mut().find(|s| s.id == "la-habana");
+    habana.unwrap().cash.push(CashHolder {
+        faction: Faction::M26,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        cash: 1,
+    });
+    let held = played(&start, &["march"]);
+    let infiltrate = offered(&held, "infiltrate");
+    assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
+    assert_eq!(infiltrate.refusal, Some(Refusal::NeedsTransfer));
+}
+
+/// The same where the cube holds the Cash. 26July's one Guerrilla is in Santiago, from where a
+/// March costs 1, and it has nothing. In place of Sierra Maestra's Troop, Infiltrate would put one
+/// that Marches into the economic center beside it for nothing (R 3.3.2, 4.3.1).
+#[test]
+fn infiltrate_says_when_the_free_march_needs_a_troop_that_holds_cash() {
+    let mut start = Start::prepared(5);
+    start.resources = [0; 4];
+    let troop = CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Troops,
+        state: State::Ordinary,
+        cash: 1,
+    };
+    for space in &mut start.spaces {
+        space.support = 0;
+        space.pieces = match space.id.as_str() {
+            "santiago" => vec![
+                group(Faction::Government, Kind::Police, State::Ordinary, 1),
+                group(Faction::M26, Kind::Guerrilla, State::Underground, 1),
+            ],
+            "sierra-maestra" => vec![group(troop.faction, troop.kind, troop.state, 1)],
+            _ => vec![],
+        };
+    }
+    assert!(offered(&played(&start, &["march"]), "infiltrate").supported);
+
+    let sierra = start.spaces.iter_mut().find(|s| s.id == "sierra-maestra");
+    sierra.unwrap().cash.push(troop);
+    let held = played(&start, &["march"]);
+    let infiltrate = offered(&held, "infiltrate");
+    assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
+    assert_eq!(infiltrate.refusal, Some(Refusal::NotBuilt));
+    assert!(infiltrate.remedies.is_empty(), "nobody there could take it");
+
+    // With a Guerrilla there to take the Cash, and Resources that Syndicate could give for
+    // another March, both ways out are named.
+    let sierra = start.spaces.iter_mut().find(|s| s.id == "sierra-maestra");
+    let taker = group(Faction::Directorio, Kind::Guerrilla, State::Underground, 1);
+    sierra.unwrap().pieces.push(taker);
+    start.resources = [0, 0, 0, 5];
+    let march = played(&start, &["march"]);
+    let infiltrate = offered(&march, "infiltrate");
+    assert_eq!(infiltrate.refusal, Some(Refusal::NeedsTransfer));
+    let [resources, cash] = &infiltrate.remedies[..] else {
+        panic!("{:?}", infiltrate.remedies);
+    };
+    assert!(resources.contains("transfer") && cash == "Government transfers its Cash there");
+}
+
+/// The same for one space of the open Infiltrate. 26July has nothing, and only a March into an
+/// economic center is free. Matanzas has none beside it, and neither has Santiago's Guerrilla. La
+/// Habana's could go into the one that it shares with Pinar del Río, but for its Cash.
+#[test]
+fn a_space_of_infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
+    let mut start = Start::prepared(5);
+    start.resources = [0; 4];
+    let guerrilla = CashHolder {
+        faction: Faction::M26,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        cash: 1,
+    };
+    for space in &mut start.spaces {
+        space.support = 0;
+        space.pieces = match space.id.as_str() {
+            "la-habana" | "santiago" => {
+                vec![group(guerrilla.faction, guerrilla.kind, guerrilla.state, 1)]
+            }
+            "pinar-del-rio" | "matanzas" => {
+                vec![group(Faction::Government, Kind::Troops, State::Ordinary, 1)]
+            }
+            _ => vec![],
+        };
+    }
+    let opened = ["march", "infiltrate"];
+    assert!(offered(&played(&start, &opened), "infiltrate:matanzas:remove").supported);
+
+    let habana = start.spaces.iter_mut().find(|s| s.id == "la-habana");
+    habana.unwrap().cash.push(guerrilla);
+    let held = played(&start, &opened);
+    assert!(offered(&held, "infiltrate:pinar-del-rio:replace").supported);
+    let matanzas = offered(&held, "infiltrate:matanzas:remove");
+    assert!(!matanzas.supported && matanzas.explanation.contains("holds Cash"));
+    assert_eq!(matanzas.refusal, Some(Refusal::NotBuilt));
+}
+
+/// Where Cash alone keeps Government's Troops from Transport (R 4.2.1), or an Active Guerrilla from
+/// Air Strike (R 4.2.2), the row says so and names the transfer that opens it.
+#[test]
+fn transport_and_air_strike_say_when_cash_is_what_blocks_them() {
+    let assault = ["pass", "directorio:pass", "government:assault"];
+    let mut start = Start::prepared(5);
+    for space in &mut start.spaces {
+        match space.id.as_str() {
+            "havana" => {}
+            "matanzas" => {
+                space.pieces = vec![
+                    group(Faction::Directorio, Kind::Guerrilla, State::Active, 1),
+                    group(Faction::M26, Kind::Guerrilla, State::Underground, 1),
+                ];
+            }
+            _ => space.pieces.clear(),
+        }
+    }
+    let free = played(&start, &assault);
+    assert!(offered(&free, "transport").supported && offered(&free, "air-strike").supported);
+
+    for (id, faction, kind, state) in [
+        ("havana", Faction::Government, Kind::Troops, State::Ordinary),
+        (
+            "matanzas",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            State::Active,
+        ),
+    ] {
+        let space = start.spaces.iter_mut().find(|s| s.id == id).unwrap();
+        space.cash.push(CashHolder {
+            faction,
+            kind,
+            state,
+            cash: 1,
+        });
+    }
+    let held = played(&start, &assault);
+    for (row, owner) in [("transport", "Government"), ("air-strike", "Directorio")] {
+        let row = offered(&held, row);
+        assert!(
+            !row.supported && row.explanation.contains("holds Cash"),
+            "{row:?}"
+        );
+        assert_eq!(row.refusal, Some(Refusal::EarlierStep));
+        assert_eq!(row.remedies, [format!("{owner} transfers its Cash there")]);
+    }
 }
 
 /// Where every Guerrilla left holds Cash that nobody beside it could take, no March can go with
@@ -1001,6 +1168,54 @@ fn subvert_asks_for_no_resources_where_cash_holds_march_back() {
     assert_eq!(subvert.refusal, Some(Refusal::NotBuilt));
     assert!(subvert.explanation.contains("holds Cash"));
     assert!(subvert.remedies.is_empty());
+}
+
+/// Muscle takes Troops from another space to an economic center (R 4.5.3). Where each space that
+/// has any also has Cash under one, which this build does not move yet, the refusal names the Cash
+/// and never says that there are no Troops (#794).
+#[test]
+fn muscle_says_when_cash_is_what_holds_the_troops_back() {
+    let troops = |space: &Space| -> u8 {
+        let troops = space.pieces.iter().filter(|g| g.kind == Kind::Troops);
+        troops.map(|g| g.count).sum()
+    };
+    let to = "muscle:to:ec-pinar-la-habana";
+    let rally = [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "muscle",
+    ];
+    let mut start = Start::prepared(5);
+    for space in &mut start.spaces {
+        if space.id != "havana" {
+            space.pieces.retain(|g| g.kind != Kind::Troops);
+        }
+    }
+    assert!(troops(&start.spaces[HAVANA]) > 1);
+    assert!(offered(&played(&start, &rally), to).supported);
+
+    start.spaces[HAVANA].cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Troops,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    let held = played(&start, &rally);
+    let refused = offered(&held, to);
+    assert!(!refused.supported && refused.explanation.contains("holds Cash"));
+    assert_eq!(refused.remedies, ["Government transfers its Cash there"]);
+
+    start.spaces[HAVANA].cash.clear();
+    start.spaces[HAVANA]
+        .pieces
+        .retain(|g| g.kind != Kind::Troops);
+    let none = played(&start, &rally);
+    let refused = offered(&none, to);
+    let reason = "No other space has Government Troops";
+    assert!(!refused.supported && refused.explanation.starts_with(reason));
 }
 
 /// Las Villas holds one Active Guerrilla of each Insurgent faction, each with Cash.

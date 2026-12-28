@@ -285,7 +285,7 @@ impl Game {
 
     /// Why Air Strike cannot be opened in the open Government Operation, before payment
     /// is considered: Train, a Limited Operation, Embargo, or no target on the map.
-    fn air_strike_refusal(&self) -> Option<(&'static str, String)> {
+    fn air_strike_refusal(&self) -> Option<(&'static str, Said)> {
         if self.operations.train().is_some() {
             Some((
                 TRAIN_RULE,
@@ -301,13 +301,19 @@ impl Game {
                 EMBARGO_RULE,
                 "The US Alliance is Embargoed: no Air Strike (R 4.2.2, 6.3.1).".into(),
             ))
-        } else if !self.air_strike_has_target() {
+        } else if self.air_strike_has_target() {
+            None
+        } else if self.spaces.iter().any(|space| !targets(space).is_empty()) {
+            Some((
+                RULE,
+                Said::words("Every Active Guerrilla that Air Strike could remove holds Cash, and this build does not strike one yet (R 4.2.2, 4.5.2).")
+                    .gist(Gist::CashBlocks),
+            ))
+        } else {
             Some((
                 RULE,
                 "No Province or economic center holds an Active Guerrilla, or a Base or open Casino whose faction has no Guerrilla there (R 4.2.2).".into(),
             ))
-        } else {
-            None
         }
     }
 
@@ -432,7 +438,7 @@ impl Game {
             return Err("Air Strike is not available in this state (R 4.1, 4.2.2).".into());
         }
         if let Some((_, why)) = self.air_strike_refusal() {
-            return Err(why);
+            return Err(why.words_alone());
         }
         if !self.government_operation_paid() && self.resources[FACTION.index()] < self.coin_cost() {
             return Err(format!(

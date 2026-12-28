@@ -23,14 +23,18 @@
 //! match that settled card 17 and opened card 18. An unreachable cell fails the check where
 //! one of these matches is offered it; none looks for it, so its reason rests on the rules.
 //! `card_17_legal` says which offers and results of these positions it compares with the rules.
+//!
+//! `Reader` holds a decision to those rules on any card. `whole_games` uses it for the shuffled
+//! deck, where no position of card 17's bounds the table (`Positions::WholeDeck`).
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles},
-    card_17_legal::{Compared, compare, follows, legal_menu},
+    card_17_legal::{Compared, asks_for_cash, compare, follows, legal_menu},
     card_17_worked::FREE_FLIP,
     explore::{Explored, Picks, all_explored, parallel, pick_by_kind},
     random_play::{Match, play_on},
     routes::{Route, chain},
     session::act,
+    shuffled_deck::order,
 };
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, Choice, EventText, Faction, Kind, Observation, Space, State,
@@ -49,7 +53,7 @@ use Faction::{Directorio, Government, M26, Syndicate};
 /// A faction's place in the Sequence of Play when it acts (R 2.3.4), by what the 1st
 /// Eligible executed. A Pass hands on the same role (R 2.3.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Role {
+pub(super) enum Role {
     First,
     AfterOperation,
     AfterActivity,
@@ -60,15 +64,17 @@ use Role::{AfterActivity, AfterEvent, AfterOperation, First};
 /// The order card 17 prints (R 2.3.2). Each acts or Passes once, so the next to decide is the
 /// one after the last recorded.
 const ORDER: [Faction; 4] = [M26, Directorio, Government, Syndicate];
-const ROLES: [Role; 4] = [First, AfterOperation, AfterActivity, AfterEvent];
+/// The two texts of a dual-use Event (R 5.2).
+pub(super) const TEXTS: [&str; 2] = ["Event, unshaded", "Event, shaded"];
+pub(super) const ROLES: [Role; 4] = [First, AfterOperation, AfterActivity, AfterEvent];
 /// The roles that take whole Operations, and those that take Limited ones (R 2.3.4).
-const WHOLE: [Role; 2] = [First, AfterEvent];
+pub(super) const WHOLE: [Role; 2] = [First, AfterEvent];
 const LIMITED: [Role; 2] = [AfterOperation, AfterActivity];
 /// The roles that may execute the Event (R 2.3.4).
 const EVENT: [Role; 2] = [First, AfterActivity];
 
 /// A faction (by name, as `Faction` has no order), its role and a choice family.
-type Cell = (&'static str, Role, String);
+pub(super) type Cell = (&'static str, Role, String);
 
 /// An Operation of a faction's aid sheet, with the procedures its rule names (R 3.2, 3.3).
 struct Operation {
@@ -395,15 +401,15 @@ const CASH: &[&str] = &[
 ];
 
 /// Why a cell of the table cannot be played, worked from the rules and the position above.
-struct Never {
-    faction: Faction,
-    roles: &'static [Role],
+pub(super) struct Never {
+    pub(super) faction: Faction,
+    pub(super) roles: &'static [Role],
     /// The families, whole or, with a final `*`, by their beginning.
-    families: &'static [&'static str],
-    reason: &'static str,
+    pub(super) families: &'static [&'static str],
+    pub(super) reason: &'static str,
 }
 
-const NEVER: &[Never] = &[
+pub(super) const NEVER: &[Never] = &[
     // 26July.
     Never {
         faction: M26,
@@ -701,13 +707,21 @@ const NO_LAUNDER: &str = "R 2.3.6: only Profit puts Cash on the map, Syndicate a
     Operation with Profit has executed a Special Activity. After an earlier Operation without one \
     Syndicate takes only a Limited Operation, so no Profit.";
 
+/// The positions that a table is about: over the whole deck, none of card 17's closes a cell.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Positions {
+    Card17,
+    WholeDeck,
+}
+
 /// Every cell the rules name, with the reason it cannot be played, or `None` for playable.
-type Table = BTreeMap<Cell, Option<&'static str>>;
+pub(super) type Table = BTreeMap<Cell, Option<&'static str>>;
 
 /// The cells of `OPERATIONS`, `ACTIVITIES` and the lists above in each role, closed by the
 /// order of play and then by `never`. An entry of `never` that names no playable cell is
 /// itself an error.
-fn table(never: &[Never]) -> Table {
+pub(super) fn table(never: &[Never], positions: Positions) -> Table {
+    let whole_deck = positions == Positions::WholeDeck;
     let mut cells = Table::new();
     let mut name = |faction: Faction, role, family: String, reach: Option<&'static str>| {
         let first = cells.insert((faction.name(), role, family.clone()), reach);
@@ -718,13 +732,15 @@ fn table(never: &[Never]) -> Table {
     };
     for faction in Faction::ALL {
         for role in ROLES {
-            if faction == M26 && role != First {
+            if faction == M26 && role != First && !whole_deck {
                 name(faction, role, "any action".into(), Some(NOT_SECOND));
                 continue;
             }
             name(faction, role, "Pass".into(), None);
-            name(faction, role, "Launder".into(), Some(NO_LAUNDER));
-            for text in ["Event, unshaded", "Event, shaded"] {
+            if !whole_deck {
+                name(faction, role, "Launder".into(), Some(NO_LAUNDER));
+            }
+            for text in TEXTS {
                 if !EVENT.contains(&role) {
                     name(faction, role, text.into(), Some(NO_EVENT));
                     continue;
@@ -747,6 +763,7 @@ fn table(never: &[Never]) -> Table {
                 for part in FREE_RALLY {
                     let family = format!("Event, unshaded: {part}");
                     let reach = match *part {
+                        _ if whole_deck => None,
                         "26July flips its Guerrillas Underground"
                             if (faction, role) != (Syndicate, AfterActivity) =>
                         {
@@ -861,8 +878,8 @@ pub(super) struct Turn {
     pub(super) selected: BTreeSet<String>,
     /// Train's Base or Civic Action is under way, so no space may follow (R 3.2.1).
     pub(super) followed_up: bool,
-    /// 26July makes the unshaded text's free Rally, in this many spaces so far.
-    pub(super) free_rally: Option<usize>,
+    /// Who makes the unshaded text's free Rally, and in how many spaces so far.
+    pub(super) free_rally: Option<(Faction, usize)>,
     /// The faction that opened the last removal or Resource transfer.
     pub(super) opener: Option<Faction>,
     /// The removal or the transfer the Event's decisions have opened and not yet closed. Only
@@ -874,10 +891,11 @@ pub(super) struct Turn {
     pub(super) groups: Vec<(String, String)>,
     /// The spaces March has already paid to enter.
     pub(super) entered: BTreeSet<String>,
-    /// The space from which Transport or Reprisal now moves a piece.
+    /// The space from which Transport or Reprisal now moves a piece, or Assassinate's.
     pub(super) from: String,
-    /// The City or Province Train selected, until its cubes are placed and paid for.
-    training: Vec<String>,
+    /// What Train's selected City or Province plays, or a Base exchange that asks where its Cash
+    /// goes, until it is paid for.
+    unpaid: Vec<String>,
     /// The space it selected last.
     pub(super) placing: String,
     /// Bribe's selected pieces: whether each is removed, and its group.
@@ -911,7 +929,7 @@ impl Turn {
             groups: vec![],
             entered: BTreeSet::new(),
             from: String::new(),
-            training: vec![],
+            unpaid: vec![],
             placing: String::new(),
             bribed: vec![],
             cells: vec![],
@@ -921,7 +939,7 @@ impl Turn {
     /// 1.5.1): the actor, and 26July too while it makes the free Rally that the Event grants it.
     /// R 3.1.2 has a free Operation "executed by a Faction other than the one playing an Event".
     pub(super) fn executing(&self) -> Vec<Faction> {
-        let rallying = self.free_rally.map(|_| M26);
+        let rallying = self.free_rally.map(|(faction, _)| faction);
         let rallying = rallying.filter(|&faction| faction != self.actor);
         rallying.into_iter().chain([self.actor]).collect()
     }
@@ -929,22 +947,22 @@ impl Turn {
     /// free Rally belongs to, or the Event's executor beside it.
     fn opens(&self, action: &str) -> Option<Faction> {
         match action {
-            "transfer" | "remove" if self.free_rally.is_some() => Some(M26),
-            "transfer" | "remove" => Some(self.actor),
-            "executor:transfer" | "executor:remove" if self.free_rally.is_some() => {
-                Some(self.actor).filter(|&actor| actor != M26)
+            "transfer" | "remove" => Some(self.free_rally.map_or(self.actor, |(by, _)| by)),
+            "executor:transfer" | "executor:remove" => {
+                let (rallying, _) = self.free_rally?;
+                Some(self.actor).filter(|&actor| actor != rallying)
             }
             _ => None,
         }
     }
     /// The family of `part` when `by` plays it.
     fn part(&self, by: Faction, part: &str) -> String {
-        if self.free_rally.is_none() {
-            format!("{}: {part}", self.name)
-        } else if by == M26 {
-            format!("{}: 26July {part}", self.name)
-        } else {
-            format!("{}: {part} during the free Rally", self.name)
+        match self.free_rally {
+            None => format!("{}: {part}", self.name),
+            Some((rallying, _)) if by == rallying => {
+                format!("{}: {} {part}", self.name, by.name())
+            }
+            Some(_) => format!("{}: {part} during the free Rally", self.name),
         }
     }
 }
@@ -1048,7 +1066,8 @@ const NAVIGATION_WITH: &[&str] = &[
 ];
 
 /// The Special Activity an action opens or commits, by its first word.
-fn activity_of(action: &str) -> Option<&'static str> {
+pub(super) fn activity_of(action: &str) -> Option<&'static str> {
+    let action = action.strip_prefix("directorio:").unwrap_or(action);
     Some(match action.split(':').next().unwrap() {
         "infiltrate" => "Infiltrate",
         "kidnap" => "Kidnap",
@@ -1090,6 +1109,10 @@ fn families(
         return Ok(vec![]);
     }
     if let Some(activity) = activity_of(action) {
+        let words = match words[0] {
+            "directorio" => words[1..].to_vec(),
+            _ => words,
+        };
         let with = format!("{} with {activity}", turn.name);
         let base = || Ok(vec![with.clone()]);
         let part = |part: &str| Ok(vec![with.clone(), format!("{with}: {part}")]);
@@ -1105,11 +1128,17 @@ fn families(
             ["air-strike", "strike", _, _, "casino"] => part("closes a Casino"),
             ["reprisal", "here", _] => part("finds no Guerrilla"),
             ["reprisal", "move", ..] => part("relocates a Guerrilla"),
-            ["profit", "place", _, "government", "troops"] => part("under Troops"),
-            ["profit", "place", _, "government", "police"] => part("under Police"),
-            ["profit", "place", _, "26july", _] => part("under a 26July Guerrilla"),
-            ["profit", "place", _, "directorio", _] => part("under a Directorio Guerrilla"),
-            ["profit", "place", _, "syndicate", _] => part("under a Syndicate Guerrilla"),
+            [
+                "assassinate",
+                "cancel" | "space" | "cash" | "commandeer",
+                ..,
+            ] => Ok(vec![]),
+            ["assassinate", "target", ..] => base(),
+            ["profit", "place", _, "government", "troops", ..] => part("under Troops"),
+            ["profit", "place", _, "government", "police", ..] => part("under Police"),
+            ["profit", "place", _, "26july", ..] => part("under a 26July Guerrilla"),
+            ["profit", "place", _, "directorio", ..] => part("under a Directorio Guerrilla"),
+            ["profit", "place", _, "syndicate", ..] => part("under a Syndicate Guerrilla"),
             ["profit", "close", _, "casino", _] => part("closes a Casino"),
             ["profit", "close", ..] => part("removes Syndicate Cash"),
             ["bribe", "remove", _, "troops" | "police"] => part("removes cubes"),
@@ -1157,10 +1186,10 @@ fn families(
         ["rally", _, "base", _] => named("replaces 2 Guerrillas with a Base"),
         ["rally", _, "flip"] => named("flips its Guerrillas Underground"),
         // Rally.
-        ["paid-rally", "finish"] => Ok(vec![]),
+        ["paid-rally", "finish"] | ["paid-rally", "exchange", ..] => Ok(vec![]),
         ["paid-rally", _, "place" | "flip", "0"] => named("pays and changes nothing"),
         ["paid-rally", _, "flip", _] => named("flips its Guerrillas Underground"),
-        ["paid-rally", _, "base", _] => named("replaces 2 Guerrillas with a Base"),
+        ["paid-rally", _, "base", ..] => named("replaces 2 Guerrillas with a Base"),
         ["paid-rally", id, "place", n] => {
             let at_base = pieces(space(view, id), turn.actor, Kind::Base, None) > 0;
             named(if at_base && n != "1" {
@@ -1220,7 +1249,8 @@ fn families(
                 "in a Province without a Government Base"
             })
         }
-        ["train", "base", "mix", _] => named("replaces 2 cubes with a Base"),
+        ["train", "base", "mix", ..] => named("replaces 2 cubes with a Base"),
+        ["train", "base", "cash", ..] | ["train", "base", "commit"] => Ok(vec![]),
         // R 6.3.2: each 4 Resources remove a Terror marker or, with none left, shift the space.
         ["train", "civic", "space", id] => named(if space(view, id).terror > 0 {
             "Civic Action removes a Terror marker"
@@ -1244,7 +1274,7 @@ fn families(
         // Assault: what it removes is an outcome.
         ["end-assault"] => Ok(vec![]),
         ["assault", _, "none"] => named("removes nothing"),
-        ["assault", _, targets] if targets.contains('+') => {
+        ["assault", _, targets, ..] if targets.contains('+') => {
             named("targets two factions in one space")
         }
         ["assault", _, "26july" | "directorio" | "syndicate"] => Ok(vec![]),
@@ -1382,7 +1412,7 @@ fn outcome(turn: &Turn, before: &Observation, action: &str, after: &Observation)
             }
         }
         ["profit", "commit"] => {
-            return match before.cash_available - after.cash_available {
+            return match before.cash_available.saturating_sub(after.cash_available) {
                 0 => vec![],
                 n => vec![format!("{} with Profit: places {n} Cash", turn.name)],
             };
@@ -1425,8 +1455,9 @@ fn outcome(turn: &Turn, before: &Observation, action: &str, after: &Observation)
 /// The actions that pay for a space, or for Garrison's and Sweep's whole Operation.
 fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
     match *action.split(':').collect::<Vec<_>>().as_slice() {
-        ["paid-rally", _, _, _] | ["construct", _, _] => true,
-        ["assault", _, _] | ["terror", _] => true,
+        ["paid-rally", "exchange", "commit"] | ["construct", _, _] => true,
+        ["paid-rally", _, "place" | "flip" | "base", ..] => true,
+        ["assault", _, _, ..] | ["terror", _] => true,
         ["directorio", "terror", id] => id != "finish",
         ["attack", id] => {
             !["roll", "ambush", "troop", "police", "guerrilla", "finish"].contains(&id)
@@ -1439,36 +1470,51 @@ fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
 
 /// The actions that commit a Special Activity, not the ones that open or select it.
 fn commits_activity(action: &str) -> bool {
+    let action = action.strip_prefix("directorio:").unwrap_or(action);
     match *action.split(':').collect::<Vec<_>>().as_slice() {
         ["profit" | "muscle" | "bribe", "commit"] | ["kidnap", "roll"] | ["attack", "ambush"] => {
             true
         }
         ["infiltrate", _, _] | ["transport", "move", ..] | ["air-strike", "strike", ..] => true,
-        ["reprisal", "here" | "move", ..] | ["assassinate", ..] => true,
+        ["reprisal", "here" | "move", ..] | ["assassinate", "target", ..] => true,
         ["subvert", id] => id != "cancel",
         _ => false,
     }
 }
 
-/// A match read into cells as it is played, with everything found wrong on the way.
-struct Reader {
-    /// The record of card 17 as the decisions alone give it.
-    record: Vec<(Faction, String, Option<&'static str>)>,
-    turn: Option<Turn>,
-    role: Role,
+/// What this build plays of a card and what it leaves to a later stage of #785.
+pub(super) struct Built {
+    /// The texts of the card's Event that it plays, as `menu` names them.
+    pub(super) events: &'static [&'static str],
+    /// The Operations that stage 2 brings, as `menu` names them for 1st Eligible.
+    pub(super) later: &'static [(Faction, &'static str)],
+    /// Whether every action moves, turns over and removes a piece that holds Cash (R 4.5.2),
+    /// which stage 3 brings.
+    pub(super) moves_cash: bool,
+}
+
+/// A card read into cells as it is played, with everything found wrong on the way.
+pub(super) struct Reader {
+    /// The factions that act on the card, in the order it prints (R 2.3.2).
+    order: Vec<Faction>,
+    built: Built,
+    /// The record of the card as the decisions alone give it.
+    pub(super) record: Vec<(Faction, String, Option<&'static str>)>,
+    pub(super) turn: Option<Turn>,
+    pub(super) role: Role,
     /// The faction asked for Resources, while its answer is owed (R 1.5.1).
     asked: Option<Faction>,
     offered: BTreeSet<Cell>,
-    played: BTreeSet<Cell>,
+    pub(super) played: BTreeSet<Cell>,
     waits: BTreeSet<Wait>,
     /// How often each selection was compared with the rules (`card_17_legal`).
     compared: BTreeMap<String, usize>,
-    wrong: Vec<(Rule, String)>,
+    pub(super) wrong: Vec<(Rule, String)>,
 }
 
 /// What each test asserts of every play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Rule {
+pub(super) enum Rule {
     /// An action the table does not name.
     Named,
     /// What `card_17_legal` compares agrees with the rules, or with the local policy it cites.
@@ -1490,12 +1536,13 @@ enum Rule {
 /// The game's own names for the choices a faction makes from its menu, by the Operation or
 /// text they execute. The rules' name depends on the role, so a Limited name in a role that
 /// takes whole Operations stays Limited and is found out.
-fn menu(role: Role, action: &str) -> Result<String, String> {
+pub(super) fn menu(role: Role, action: &str) -> Result<String, String> {
     let word = action.rsplit(':').next().unwrap();
     let operation = match (action, word) {
         (_, "pass") => return Ok("Pass".into()),
         (_, "unshaded") => return Ok("Event, unshaded".into()),
         (_, "shaded") => return Ok("Event, shaded".into()),
+        (_, "event") => return Ok("Event".into()),
         ("directorio:limited-operation" | "syndicate:limited-rally", _) => {
             return Ok("Limited Rally".into());
         }
@@ -1519,8 +1566,11 @@ fn menu(role: Role, action: &str) -> Result<String, String> {
 }
 
 impl Reader {
-    fn new() -> Self {
+    /// At the opening of a card on which `order` acts.
+    pub(super) fn new(order: Vec<Faction>, built: Built) -> Self {
         Self {
+            order,
+            built,
             record: vec![],
             turn: None,
             role: First,
@@ -1531,6 +1581,10 @@ impl Reader {
             compared: BTreeMap::new(),
             wrong: vec![],
         }
+    }
+    /// Who decides once the faction that now decides has acted, by the order the card prints.
+    pub(super) fn following(&self) -> Option<Faction> {
+        self.order.get(self.record.len() + 1).copied()
     }
     /// How card 17 ended, by what the 1st and 2nd Eligible executed.
     fn ending(&self) -> Ending {
@@ -1551,6 +1605,7 @@ impl Reader {
     fn cells(&self, view: &Observation, choice: &Choice) -> Result<Vec<Cell>, String> {
         let action = choice.action();
         let (faction, names) = match &self.turn {
+            None if action.starts_with("cash-transfer:") => return Ok(vec![]),
             None => (choice.owner, vec![menu(self.role, action)?]),
             Some(turn) => (turn.actor, families(turn, view, choice.owner, action)?),
         };
@@ -1565,18 +1620,20 @@ impl Reader {
     }
 
     /// Reads the choices offered at `view`, before one is made.
-    fn offers(&mut self, view: &Observation) {
+    pub(super) fn offers(&mut self, view: &Observation) {
         let supported: Vec<_> = view.choices.iter().filter(|c| c.supported).collect();
         if supported.is_empty() {
             self.fault(Rule::Playable, format!("no choice: {}", view.operation));
         }
         let reasons = view.space_reasons.iter().map(|r| &r.reason);
-        let unbuilt = ["syndicate:march", "syndicate:terror"];
-        let built = view
-            .choices
-            .iter()
-            .filter(|c| !unbuilt.contains(&c.action()));
-        for text in built.map(|c| &c.explanation).chain(reasons) {
+        let built = view.choices.iter().filter(|c| !self.is_later(c));
+        let built: Vec<_> = built.collect();
+        let held = view.spaces.iter().any(|space| !space.cash.is_empty());
+        for (what, text) in built
+            .into_iter()
+            .map(|c| (c.action(), &c.explanation))
+            .chain(reasons.map(|r| ("a space", r)))
+        {
             let text = text.to_lowercase();
             for blame in [
                 "this build offers",
@@ -1586,40 +1643,17 @@ impl Reader {
                 "not built yet",
                 "not supported",
             ] {
-                if text.contains(blame) {
+                let of_cash = !self.built.moves_cash && held && text.contains("cash");
+                if text.contains(blame) && !of_cash {
                     self.fault(
                         Rule::Playable,
-                        format!("a refusal blames the build: {text}"),
+                        format!("the refusal of {what} blames the build: {text}"),
                     );
                 }
             }
         }
-        self.compares(match &self.turn {
-            Some(turn) => compare(turn, view),
-            None => {
-                let next = ORDER[self.record.len()];
-                let choices = supported.iter().map(|choice| {
-                    let named = menu(self.role, choice.action());
-                    format!("{}: {}", choice.owner.name(), named.unwrap_or_default())
-                });
-                vec![Compared {
-                    what: format!("{} {:?}: the menu", next.name(), self.role),
-                    offered: choices.collect(),
-                    legal: legal_menu(next, LIMITED.contains(&self.role), view)
-                        .into_iter()
-                        .chain(
-                            EVENT
-                                .contains(&self.role)
-                                .then_some(["Event, unshaded", "Event, shaded"])
-                                .into_iter()
-                                .flatten()
-                                .map(str::to_owned),
-                        )
-                        .map(|name| format!("{}: {name}", next.name()))
-                        .collect(),
-                }]
-            }
-        });
+        let compared = self.compared(view);
+        self.compares(self.without_what_waits_for_cash(compared, view));
         for choice in &supported {
             let action = choice.action();
             self.checks_transfer(choice.owner, action);
@@ -1629,6 +1663,109 @@ impl Reader {
                 Err(why) => self.fault(Rule::Named, why),
             }
         }
+    }
+
+    /// What `view` offers beside what the rules allow: the menu, or the choices of this turn.
+    fn compared(&self, view: &Observation) -> Vec<Compared> {
+        match &self.turn {
+            Some(turn) => compare(turn, view),
+            None => {
+                let next = self.order[self.record.len()];
+                let limited = LIMITED.contains(&self.role);
+                // Cash moves at any time (R 4.5.2), so also between two actions.
+                let acts = |c: &&Choice| !c.action().starts_with("cash-transfer:");
+                let supported = view.choices.iter().filter(|c| c.supported);
+                let choices = supported.filter(acts).map(|choice| {
+                    let named = menu(self.role, choice.action());
+                    format!("{}: {}", choice.owner.name(), named.unwrap_or_default())
+                });
+                vec![Compared {
+                    what: format!("{} {:?}: the menu", next.name(), self.role),
+                    offered: choices.collect(),
+                    legal: legal_menu(next, limited, view)
+                        .into_iter()
+                        .filter(|name| !self.brings_later(next, name))
+                        .chain(
+                            EVENT
+                                .contains(&self.role)
+                                .then_some(self.built.events)
+                                .into_iter()
+                                .flatten()
+                                .map(|&text| text.to_owned()),
+                        )
+                        .map(|name| format!("{}: {name}", next.name()))
+                        .collect(),
+                }]
+            }
+        }
+    }
+
+    /// Whether a later stage of #785 brings `faction` the action `menu` calls `name`.
+    fn brings_later(&self, faction: Faction, name: &str) -> bool {
+        let name = name.trim_start_matches("Limited ");
+        self.built.later.contains(&(faction, name))
+    }
+
+    /// The same of a choice the menu lists: an Operation, its Special Activity, or the Event.
+    fn is_later(&self, choice: &Choice) -> bool {
+        let action = choice.action();
+        let action = match activity_of(action) {
+            Some("Kidnap") => "terror",
+            Some("Ambush") => "attack",
+            // Their rows in the menu.
+            None if action == "terror:kidnap" => "terror",
+            None if action.ends_with(":ambush") => "attack",
+            _ => action,
+        };
+        self.turn.is_none()
+            && menu(First, action).is_ok_and(|name| {
+                self.brings_later(choice.owner, &name)
+                    || (name.starts_with("Event") && !self.built.events.contains(&name.as_str()))
+            })
+    }
+
+    /// `compared` without the missing choices that stage 3 of #785 brings: not every action
+    /// moves, turns over or removes a piece that holds Cash yet (R 4.5.2; local policy, "Actions
+    /// that Cash blocks"). Such a choice has to be refused with that reason, in its row or on its
+    /// space, and Cash has to lie on the map: in the space it names or where the piece comes from.
+    /// That is any space for a destination of Muscle, and for Infiltrate, whose March may start
+    /// anywhere.
+    fn without_what_waits_for_cash(
+        &self,
+        mut compared: Vec<Compared>,
+        view: &Observation,
+    ) -> Vec<Compared> {
+        if self.built.moves_cash || compared.iter().all(|c| c.legal.is_subset(&c.offered)) {
+            return compared;
+        }
+        let mut waiting = view.clone();
+        for choice in &mut waiting.choices {
+            choice.supported |= choice.explanation.contains("holds Cash");
+        }
+        let waiting = self.compared(&waiting);
+        let tags = view.space_reasons.iter();
+        let tags = tags.filter(|tag| tag.reason.starts_with("Cash "));
+        let tags: BTreeSet<&str> = tags.map(|tag| tag.space.as_str()).collect();
+        let from = self.turn.as_ref().map(|turn| turn.from.as_str());
+        for (at, compared) in compared.iter_mut().enumerate() {
+            let Compared {
+                what,
+                offered,
+                legal,
+            } = compared;
+            legal.retain(|choice| {
+                let named = choice.split(':').next().unwrap();
+                let anywhere = [": muscle", ": infiltrate"]
+                    .iter()
+                    .any(|w| what.ends_with(w));
+                let is_space = !anywhere && view.spaces.iter().any(|s| s.id == named);
+                let here = |s: &Space| !is_space || s.id == named || Some(s.id.as_str()) == from;
+                let held = view.spaces.iter().any(|s| here(s) && !s.cash.is_empty());
+                let told = waiting[at].offered.contains(choice) || tags.contains(named);
+                offered.contains(choice) || !(held && told)
+            });
+        }
+        compared
     }
 
     /// Counts each comparison and keeps those that differ.
@@ -1733,7 +1870,7 @@ impl Reader {
     }
 
     /// Reads the decision `action`, made at `before` with the result `after`.
-    fn decides(&mut self, before: &Observation, action: &str, after: &Observation) {
+    pub(super) fn decides(&mut self, before: &Observation, action: &str, after: &Observation) {
         let actor = before
             .choices
             .iter()
@@ -1751,6 +1888,9 @@ impl Reader {
         }
         let role = self.role;
         let Some(turn) = &mut self.turn else {
+            if action.starts_with("cash-transfer:") {
+                return;
+            }
             match menu(role, action) {
                 Ok(name) => {
                     let mut turn = Turn::new(actor, role, name.clone());
@@ -1805,7 +1945,9 @@ impl Reader {
                 turn.origin.clear();
                 turn.destination.clear();
             }
-            ["transport", "origin", id] | ["reprisal", "space", id] => turn.from = id.into(),
+            ["transport", "origin", id]
+            | ["reprisal", "space", id]
+            | ["directorio", "assassinate", "space", id] => turn.from = id.into(),
             ["march", "undo", n] => {
                 turn.groups.remove(n.parse().unwrap());
             }
@@ -1815,13 +1957,19 @@ impl Reader {
                 turn.origin.clear();
                 turn.destination.clear();
             }
-            ["rally", "beneficiary", "26july"] => turn.free_rally = Some(0),
-            ["rally", "beneficiary", _] => {}
+            ["rally", "beneficiary", "26july"] => turn.free_rally = Some((M26, 0)),
+            // Without a Base it Rallies nowhere, and the Event is over (card 17).
+            ["rally", "beneficiary", _] => {
+                if on_map(before, Directorio, Kind::Base, None) > 0 {
+                    turn.free_rally = Some((Directorio, 0));
+                }
+            }
             ["rally", _, _, ..] => {
-                let spaces = turn.free_rally.as_mut().expect("26July Rallies");
+                let (by, spaces) = turn.free_rally.as_mut().expect("a faction Rallies");
                 *spaces += 1;
                 if *spaces == 2 {
-                    named.push(turn.part(M26, "Rallies in two Base spaces"));
+                    let by = *by;
+                    named.push(turn.part(by, "Rallies in two Base spaces"));
                 }
             }
             ["bribe", "remove", _, group] => turn.bribed.push((true, group.into())),
@@ -1835,6 +1983,11 @@ impl Reader {
             _ => {}
         }
         match *action.split(':').collect::<Vec<_>>().as_slice() {
+            ["paid-rally", "exchange", "cancel"] => {
+                turn.selected.remove(&turn.placing);
+                turn.unpaid.clear();
+            }
+            ["paid-rally", "exchange", ..] => {}
             ["paid-rally" | "rally" | "assault" | "construct", id, _, ..]
             | ["terror" | "attack", id]
             | ["directorio", "terror", id]
@@ -1845,9 +1998,12 @@ impl Reader {
             ["train", "place", "cancel"] => {
                 turn.selected.remove(&turn.placing);
             }
-            ["train", "base", "mix", _] | ["train", "civic", "space" | "step", ..] => {
-                turn.followed_up = true;
+            // Cubes that hold Cash ask first where it goes, and may still be put back.
+            ["train", "base", ..] => {
+                let bases = |view| on_map(view, Government, Kind::Base, None);
+                turn.followed_up |= bases(after) > bases(before);
             }
+            ["train", "civic", "space" | "step", ..] => turn.followed_up = true,
             _ => {}
         }
         if !selects {
@@ -1868,13 +2024,15 @@ impl Reader {
         // Train pays when its cubes are placed, or at once where it places none (R 3.2.1).
         let training = action.starts_with("train:select:") || action == "train:place:confirm";
         let spent = after.resources[Government.index()] < before.resources[Government.index()];
-        if action.starts_with("train:select:") {
-            turn.training = std::mem::take(&mut named);
+        let asks = action.starts_with("paid-rally:") && asks_for_cash(after);
+        let pays = (pays_for_a_space(turn, action) && !asks) || (training && spent);
+        if action.starts_with("train:select:") || (asks && action.contains(":base:")) {
+            turn.unpaid = std::mem::take(&mut named);
         }
-        if training && spent {
-            named.append(&mut turn.training);
+        if pays {
+            named.append(&mut turn.unpaid);
         }
-        if pays_for_a_space(turn, action) || (training && spent) {
+        if pays {
             if let Some((activity, at)) = turn.activity
                 && at > 0
                 && at == turn.paid
@@ -1920,7 +2078,7 @@ impl Reader {
     }
 
     /// Ends the turn once the game records its action, and compares the two records.
-    fn records(&mut self, before: &Observation, after: &Observation) {
+    pub(super) fn records(&mut self, before: &Observation, after: &Observation) {
         let actions = &after.eligibility.card_actions;
         if actions.len() == before.eligibility.card_actions.len() {
             return;
@@ -1970,7 +2128,7 @@ impl Reader {
     }
 
     /// What stays true whatever is chosen (R 1.4.1–1.4.2, 1.8, 4.5.2).
-    fn conserves(&mut self, view: &Observation) {
+    pub(super) fn conserves(&mut self, view: &Observation) {
         // The chart of Available Forces, R p. 20.
         for (faction, kind, all) in [
             (Government, Kind::Troops, 15),
@@ -2022,17 +2180,40 @@ impl Reader {
                 self.fault(Rule::Conserved, format!("stacking in {}", there.id));
             }
         }
+        // R 3.3.4, 6.2.1: 20 markers in all, Terror in Provinces and Cities and at most 1
+        // Sabotage in an Economic Center.
+        let terror: u32 = view.spaces.iter().map(|s| u32::from(s.terror)).sum();
+        let sabotage = view.spaces.iter().filter(|s| s.sabotage).count() as u32;
+        let supply = view.marker_supply;
+        let on_map = [supply.terror_on_map, supply.sabotage_on_map].map(u32::from);
+        let misplaced = |s: &Space| {
+            if is_ec(&s.id) {
+                s.terror > 0
+            } else {
+                s.sabotage
+            }
+        };
+        if on_map != [terror, sabotage]
+            || terror + sabotage + u32::from(supply.available) != 20
+            || view.spaces.iter().any(misplaced)
+        {
+            let found = format!("{terror} Terror and {sabotage} Sabotage, with {supply:?}");
+            self.fault(Rule::Conserved, found);
+        }
         if view.resources.iter().any(|&r| r > 49) {
             self.fault(Rule::Conserved, format!("Resources {:?}", view.resources));
         }
     }
 
-    /// The one advance, against R 2.3.7–2.3.8 and the game's action record, which `records`
+    /// The advance to the next card, against R 2.3.7–2.3.8 and the game's action record, which `records`
     /// has compared with the decisions.
-    fn advances(&mut self, settled: &Observation, opening: &Observation) {
+    pub(super) fn advances(&mut self, settled: &Observation, opening: &Observation) {
         let record: Vec<CardAction> = settled.eligibility.card_actions.clone();
-        let eligible = eligible_after(&record);
-        let (first, second) = pact_roles(|faction| eligible[faction.index()]);
+        let eligible = eligible_after(settled.current_card, &record);
+        let mut order = order(opening.current_card)
+            .into_iter()
+            .filter(|faction| eligible[faction.index()]);
+        let (first, second) = (order.next().unwrap(), order.next());
         let mut found = vec![];
         let mut check = |what: &str, holds: bool| {
             if !holds {
@@ -2042,8 +2223,8 @@ impl Reader {
         let choices: Vec<_> = settled.choices.iter().map(|c| c.action()).collect();
         check("the advance alone is offered", choices == ["advance-card"]);
         check(
-            "card 18 is open",
-            (opening.current_card, opening.preview_card) == (18, Some(19)),
+            "the preview is open",
+            Some(opening.current_card) == settled.preview_card,
         );
         check(
             "the deck gave one card",
@@ -2065,7 +2246,7 @@ impl Reader {
                 && (opening.aid, opening.alliance) == (settled.aid, settled.alliance),
         );
         check(
-            "the 1st Eligible may take card 18's decision",
+            "the 1st Eligible may take its decision",
             opening
                 .choices
                 .iter()
@@ -2083,7 +2264,7 @@ fn records(recorded: &CardAction, role: Role, name: &str, activity: Option<&'sta
         CardActionKind::Pass { .. } => name == "Pass",
         CardActionKind::Event(Some(EventText::Unshaded)) => name == "Event, unshaded",
         CardActionKind::Event(Some(EventText::Shaded)) => name == "Event, shaded",
-        CardActionKind::Event(None) => false,
+        CardActionKind::Event(None) => name == "Event",
         CardActionKind::LimitedOperation(operation) => {
             LIMITED.contains(&role)
                 && name == format!("Limited {}", operation.name())
@@ -2127,7 +2308,14 @@ type Ending = Vec<(&'static str, String)>;
 impl Play {
     /// `played` at its opening.
     fn new(name: String, match_seed: u64, played: &Match) -> Self {
-        let mut reader = Reader::new();
+        let mut reader = Reader::new(
+            ORDER.to_vec(),
+            Built {
+                events: &TEXTS,
+                later: &[(Syndicate, "March"), (Syndicate, "Terror")],
+                moves_cash: true,
+            },
+        );
         reader.conserves(played.now());
         Self {
             name,
@@ -2150,6 +2338,7 @@ impl Play {
             let wrong = reader.wrong.len();
             if action == "advance-card" {
                 reader.advances(before, after);
+                assert_eq!((after.current_card, after.preview_card), (18, Some(19)));
                 self.settled = before.eligibility.card_actions.clone();
                 self.ending = Some(reader.ending());
             } else {
@@ -2996,7 +3185,7 @@ static CARD: LazyLock<Vec<Play>> = LazyLock::new(|| {
             *counts.entry(cell).or_default() += 1;
         }
     }
-    let table = table(NEVER);
+    let table = table(NEVER, Positions::Card17);
     let seldom = |cell: &Cell| counts.get(cell).is_none_or(|&count| count < ENOUGH);
     let seldom: Vec<&Cell> = table
         .iter()
@@ -3063,7 +3252,7 @@ fn failures(table: &Table, found: &Found) -> Vec<String> {
 #[test]
 fn every_choice_family_is_played_through_or_is_unreachable_for_its_reason() {
     assert_eq!(wrong(Rule::Named), Vec::<String>::new());
-    let failures = failures(&table(NEVER), &FOUND);
+    let failures = failures(&table(NEVER, Positions::Card17), &FOUND);
     assert!(
         failures.is_empty(),
         "{} failures:\n{}",
@@ -3076,7 +3265,7 @@ fn every_choice_family_is_played_through_or_is_unreachable_for_its_reason() {
 /// longer holds.
 #[test]
 fn the_table_fails_without_a_cell_or_with_a_playable_one_called_unreachable() {
-    let mut cells = table(NEVER);
+    let mut cells = table(NEVER, Positions::Card17);
     let playable: Vec<Cell> = cells
         .iter()
         .filter(|(_, reach)| reach.is_none())
@@ -3202,15 +3391,14 @@ fn only_an_executing_faction_opens_a_transfer_or_a_removal() {
 /// boxes, the Event's with either text, alone or followed by one of the actions that box leaves
 /// a 2nd Eligible.
 fn endings() -> BTreeSet<Ending> {
-    const EVENTS: [&str; 2] = ["Event, unshaded", "Event, shaded"];
     const WITH: &str = "Operation with a Special Activity";
     let mut endings = BTreeSet::from([vec![]]);
     for (at, first) in ORDER.iter().enumerate() {
         for (action, left) in [
             ("Operation", vec!["Limited Operation"]),
-            (WITH, vec!["Limited Operation", EVENTS[0], EVENTS[1]]),
-            (EVENTS[0], vec!["Operation", WITH]),
-            (EVENTS[1], vec!["Operation", WITH]),
+            (WITH, vec!["Limited Operation", TEXTS[0], TEXTS[1]]),
+            (TEXTS[0], vec!["Operation", WITH]),
+            (TEXTS[1], vec!["Operation", WITH]),
         ] {
             let first = (first.name(), action.to_owned());
             endings.insert(vec![first.clone()]);
@@ -3269,7 +3457,7 @@ fn resumes_everywhere(play: &Play) {
     let settled = session.observe();
     assert_eq!(settled, *game.now(), "{} settled", play.name);
     let record = &settled.eligibility.card_actions;
-    let eligible = eligible_after(record);
+    let eligible = eligible_after(17, record);
     let eligible: Vec<Faction> = [M26, Directorio, Government, Syndicate]
         .into_iter()
         .filter(|faction| eligible[faction.index()])
@@ -3293,7 +3481,7 @@ fn every_ending_resumes_from_each_decision_and_opens_card_18() {
         .iter()
         .map(|play| {
             let last = &play.settled;
-            let eligible = eligible_after(last);
+            let eligible = eligible_after(17, last);
             pact_roles(|faction| eligible[faction.index()]).0.name()
         })
         .collect();

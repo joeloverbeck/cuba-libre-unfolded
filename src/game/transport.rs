@@ -186,7 +186,7 @@ impl Game {
             .iter()
             .any(|space| transport_origin_refusal(space).is_none());
         if !has_origin {
-            return None;
+            return self.transport_held_by_cash();
         }
         let cost = self.coin_cost();
         let balance = self.resources[FACTION.index()];
@@ -213,6 +213,23 @@ impl Game {
             choice.needs_transfer();
         }
         Some(choice)
+    }
+
+    /// Transport's row where Cash alone keeps every origin shut (#785, story 54), and none where
+    /// no origin has Troops.
+    fn transport_held_by_cash(&self) -> Option<Choice> {
+        let held = |space: &Space| is_city_or_govt_base(space) && origin_has_troop_cash(space);
+        self.spaces.iter().any(held).then(|| {
+            self.offer(
+                OPEN,
+                "Transport",
+                false,
+                RULE,
+                Said::words("Wherever Transport could start, a Government Troop holds Cash, and this build does not Transport from there yet (R 4.2.1, 4.5.2).")
+                    .gist(Gist::CashBlocks),
+            )
+            .refused_as(Refusal::NotBuilt)
+        })
     }
 
     /// Concise one-line map tag reason while Transport mode is open.

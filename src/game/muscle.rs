@@ -287,8 +287,26 @@ impl Game {
         }
     }
 
-    /// Why no relocation to `destination` can commit now, or `None` where one can.
-    fn destination_refusal(&self, destination: &Space) -> Option<String> {
+    /// Why no relocation to `destination` can commit now, or `None` where one can. Where one could
+    /// but for the Cash of the cubes it needs, that is the reason.
+    fn destination_refusal(&self, destination: &Space) -> Option<Said> {
+        let refusal = self.relocations_refusal(destination)?;
+        let kind = cube_kind(destination);
+        let without = self.without_cash(|held| (held.faction, held.kind) == (GOVERNMENT, kind));
+        if without.is_some_and(|game| game.relocations_refusal(destination).is_none()) {
+            return Some(
+                Said::words(format!(
+                    "The Government {0} that Muscle needs here stand where one holds Cash, and this build does not move {0} from there yet (R 4.5.2, 4.5.3).",
+                    kind_name(kind)
+                ))
+                .gist(Gist::CashBlocks),
+            );
+        }
+        Some(refusal.into())
+    }
+
+    /// The same of the cubes that this build moves, which are not those beside Cash (`movable`).
+    fn relocations_refusal(&self, destination: &Space) -> Option<String> {
         let mut refusal = Some(format!(
             "No other space has Government {} that Muscle can move (R 4.5.3).",
             kind_name(cube_kind(destination))
@@ -303,9 +321,9 @@ impl Game {
     }
 
     /// Why Muscle cannot be used now, with whether a Resource transfer would change that.
-    fn muscle_refusal(&self) -> Option<(String, bool)> {
+    fn muscle_refusal(&self) -> Option<(Said, bool)> {
         if self.transfer.is_some() {
-            return Some(("Finish the Resource transfer first.".to_owned(), false));
+            return Some(("Finish the Resource transfer first.".into(), false));
         }
         // Muscle neither pays nor gains, so without an Operation's cost no relocation helps.
         if self.activity_before_payment() {
@@ -320,15 +338,20 @@ impl Game {
                         resources(cost),
                         self.activity_operation().name(),
                         self.early_activity_policy(SpecialActivity::Muscle)
-                    ),
+                    )
+                    .into(),
                     after >= cost,
                 ));
             }
         }
-        let mut refusal =
-            "No open Casino or economic center is on the map to protect (R 4.5.3).".to_owned();
+        let mut refusal: Said =
+            "No open Casino or economic center is on the map to protect (R 4.5.3).".into();
         for space in self.spaces.iter().filter(|space| is_destination(space)) {
-            refusal = self.destination_refusal(space)?;
+            let here = self.destination_refusal(space)?;
+            // Of several reasons, the Cash that shuts a destination is the one to act on.
+            if refusal.part_of(Gist::CashBlocks).is_none() {
+                refusal = here;
+            }
         }
         Some((refusal, false))
     }
@@ -354,7 +377,7 @@ impl Game {
                     .cites()
                     .then("Leaving Muscle mode does nothing.")
                 },
-                |(refusal, _)| Said::from(refusal.clone()),
+                |(refusal, _)| refusal.clone(),
             ),
         )
         .refused_as(Refusal::Rules);
@@ -437,6 +460,7 @@ impl Game {
                             "Choose {} as Muscle's destination, then 1 or 2 Government {kind} from other spaces (R 4.5.3). Nothing moves until the commit.",
                             space.name
                         )
+                        .into()
                     }),
                 )
                 .at(&space.id, true)
@@ -522,14 +546,21 @@ impl Game {
                         RULE,
                         refusal.as_ref().map_or_else(
                             || {
-                                format!(
+                                Said::words(format!(
                                     "Select {} in {} to move to {} (R 4.5.3). Commit Muscle in the panel.",
                                     cube_words(kind, count),
                                     space.name,
                                     destination.name
-                                )
+                                ))
                             },
-                            |(refusal, _)| refusal.clone(),
+                            |(refusal, _)| {
+                                let said = Said::words(refusal);
+                                if cubes_hold_cash(space, kind) {
+                                    said.gist(Gist::CashBlocks)
+                                } else {
+                                    said
+                                }
+                            },
                         ),
                     )
                     .at(&space.id, true);
@@ -675,7 +706,7 @@ impl Game {
                     .find(|space| space.id == id && is_destination(space))
                     .ok_or("Muscle's destination needs an open Casino or is an economic center (R 1.4.4, 4.5.3).")?;
                 if let Some(refusal) = self.destination_refusal(space) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 SyndicateActivity::Muscle(MuscleState::SelectingCubes(MuscleMove {
                     destination: id.to_owned(),

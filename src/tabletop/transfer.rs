@@ -1124,6 +1124,11 @@ fn account(
     card
 }
 
+/// What limits a transfer, before its terms are chosen (R 1.5.1, 1.8): any Operation may still owe
+/// a space whose cost the giver keeps (`Game::owed_reserve`).
+const LIMITS_IN_GENERAL: &str =
+    "Limits: the giver's balance, the recipient's 49 cap, the cost of a space still owed";
+
 /// The faction whose account leads the modal: the one executing, or else the
 /// decision's owner.
 fn executor(view: &Observation) -> Faction {
@@ -1979,16 +1984,7 @@ fn amount(
     part(commands, strip, "limits");
     let entries: Vec<(&str, String, bool)> = match terms {
         Some(t) => limits(t, view),
-        None => vec![(
-            "balance",
-            if view.current_card >= 18 {
-                "Limited by the giver’s balance and the recipient’s 49-Resource cap".into()
-            } else {
-                "Limits: the giver's balance, the recipient's 49 cap, the owed-Terror reserve"
-                    .into()
-            },
-            false,
-        )],
+        None => vec![("balance", LIMITS_IN_GENERAL.into(), false)],
     };
     for (icon, text, binding) in entries {
         let item = child(

@@ -171,17 +171,18 @@ pub(super) fn advance_to_pact(
     opening
 }
 
-/// The factions R 2.3.7 leaves Eligible for card 18, worked from card 17's public
-/// action record at settlement: each faction that executed an Operation or Event is
-/// Ineligible, each that Passed or had no decision stays Eligible (all four began card
-/// 17 Eligible), and the executed shaded text keeps 26July Ineligible through card 18.
-pub(super) fn eligible_after(actions: &[CardAction]) -> [bool; 4] {
+/// The factions R 2.3.7 leaves Eligible after `card`, worked from its public action record at
+/// settlement: each faction that executed an Operation or Event is Ineligible and every other is
+/// Eligible. Two of the Events built say otherwise: the executor of card 19's stays Eligible, and
+/// card 17's shaded text keeps 26July Ineligible through the next card.
+pub(super) fn eligible_after(card: u8, actions: &[CardAction]) -> [bool; 4] {
     let mut eligible = [true; 4];
     for action in actions {
-        if !action.kind.is_pass() {
+        let stays = card == 19 && action.kind == CardActionKind::Event(None);
+        if !action.kind.is_pass() && !stays {
             eligible[action.faction.index()] = false;
         }
-        if action.kind == CardActionKind::Event(Some(EventText::Shaded)) {
+        if card == 17 && action.kind == CardActionKind::Event(Some(EventText::Shaded)) {
             eligible[M26.index()] = false;
         }
     }
@@ -224,7 +225,7 @@ fn every_explored_settlement_advances_once_to_its_pact_opening() {
                 panic!("{start}: the advance leads to {:?}", node.next);
             };
             let record = &settled.eligibility.card_actions;
-            let eligible = eligible_after(record);
+            let eligible = eligible_after(17, record);
             let shown: Vec<bool> = settled
                 .eligibility
                 .next_card

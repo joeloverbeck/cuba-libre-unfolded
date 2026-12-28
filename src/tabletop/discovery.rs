@@ -1476,6 +1476,21 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         &[("remove", ("NOT YET", "Subvert a Province first"))],
     );
 
+    // No space for Construct (#834): not a piece on the map.
+    let mut empty = played(&["pass", "directorio:pass", "government:pass"]);
+    let spaces: Vec<String> = empty.spaces.iter().map(|space| space.id.clone()).collect();
+    for space in &spaces {
+        return_pieces(&mut empty, space, |_| true);
+    }
+    reads(
+        &empty,
+        "nobody Controls a space for Construct",
+        &[(
+            "syndicate:construct",
+            ("UNAVAILABLE", "No space for Construct"),
+        )],
+    );
+
     // March: a plan that costs too much, by who could pay for it.
     let march = &["pass", "directorio:march"];
     let one = &[

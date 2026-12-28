@@ -347,9 +347,18 @@ fn an_early_bribe_leaves_construct_its_only_payable_space() {
     }
 }
 
+/// Leaves 2 open Casinos and 2 Police alone in Havana, which nobody Controls. Closing a Casino
+/// leaves it to Government with one to open (R 1.7, 3.3.5). No Bribe gives Construct a space:
+/// without the Police it is Syndicate's, with no room for a Casino and none to open (R 1.4.2).
+fn two_police_beside_two_casinos(game: &mut Game) {
+    deploy(game, "havana", guerrilla(DIRECTORIO, UNDERGROUND), -2);
+    deploy(game, "havana", CASINO, 1);
+    deploy(game, "havana", POLICE, 2);
+}
+
 /// Bribe may give Construct the space it lacks: without Directorio's 2 Guerrillas, 3 Police
 /// Control Havana against one open Casino, and Construct pays there. Where no Bribe gives it
-/// one, Bribe is refused with the policy: with 3 Directorio Guerrillas and no Police there,
+/// one, Construct itself does not open: with 3 Directorio Guerrillas and no Police there,
 /// removing 2 leaves 1 against the Casino, and no Control (R 1.7).
 #[test]
 fn an_early_bribe_may_create_construct_s_only_payable_space() {
@@ -366,8 +375,15 @@ fn an_early_bribe_may_create_construct_s_only_payable_space() {
     refused(&mut game, "end-construct");
     play(&mut game, &["construct:havana:place", "end-construct"]);
 
+    // With 3 Directorio Guerrillas there and no Police, no Bribe gives Construct a space, and
+    // nothing else does either, so it cannot open (R 3.3.5, 4.1; #834).
+    let mut closed = bare();
+    deploy(&mut closed, "havana", guerrilla(DIRECTORIO, UNDERGROUND), 1);
+    let reason = refused(&mut closed, "syndicate:construct");
+    assert!(reason.contains("Construct has no space"), "{reason}");
+
     let mut none = bare();
-    deploy(&mut none, "havana", guerrilla(DIRECTORIO, UNDERGROUND), 1);
+    two_police_beside_two_casinos(&mut none);
     play(&mut none, &["syndicate:construct"]);
     let reason = refused(&mut none, "bribe");
     assert!(!reason.is_empty());
@@ -422,8 +438,7 @@ fn a_cost_refusal_names_a_transfer_only_where_it_helps() {
     for (cubes, helps) in [(3, true), (0, false)] {
         let mut game = bare();
         deploy(&mut game, "las-villas", TROOPS, cubes);
-        // 3 Directorio Guerrillas keep Bribe from giving Syndicate Havana's Control.
-        deploy(&mut game, "havana", guerrilla(DIRECTORIO, UNDERGROUND), 1);
+        two_police_beside_two_casinos(&mut game);
         game.resources[SYNDICATE.index()] = 7;
         game.resources[GOVERNMENT.index()] = 10;
         play(&mut game, &["syndicate:construct"]);

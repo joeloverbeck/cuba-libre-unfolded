@@ -31,6 +31,8 @@ pub(super) const FINISH: &str = "end-construct";
 const BACK: &str = "back-to-choice";
 const SYNDICATE: Faction = Faction::Syndicate;
 const CASINO_LIMIT: u8 = 2;
+const SPACE_BEHIND_CASH: &str = "Construct has no space yet: the step that would give it one needs a piece that holds Cash, and this build does not play that yet (R 3.3.5, 4.1, 4.5.2).";
+const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
 
 /// Construct is a Limited Operation when it follows another faction's Operation (R 2.3.4–5).
 pub(crate) fn construct_name(limited: bool) -> &'static str {
@@ -55,6 +57,15 @@ pub(super) struct Construct {
 }
 
 impl Construct {
+    /// The Construct that `id` opens. The one that is not Limited offers the Special Activities
+    /// inside it (#558).
+    fn opened_as(id: &str) -> Self {
+        Self {
+            paid: vec![],
+            activity: (id == OPEN).then_some(SyndicateActivity::Unused),
+        }
+    }
+
     pub(super) fn committed(&self) -> bool {
         !self.paid.is_empty()
     }
@@ -211,16 +222,57 @@ impl Game {
     }
 
     pub(super) fn limited_construct_choice(&self) -> Choice {
-        self.offer(
+        self.construct_offer(
             LIMITED,
-            "Construct · Limited Operation",
-            true,
-            "R 2.3.4–5, 3.3.5",
             Said::words(
                 "Choose one Government- or Syndicate-controlled City or Province and pay 5 Resources to open or place a Casino. No Special Activity.",
             )
             .cites(),
         )
+    }
+
+    /// The row that opens Construct as `id`, which does what `does` says. It is refused while no
+    /// space is there for it (#834), as Rally is (#818). That a space which only two steps would
+    /// give does not open it is local policy, "An ordinary Operation needs an executed space".
+    pub(super) fn construct_offer(&self, id: &str, does: Said) -> Choice {
+        let (label, rule) = if id == LIMITED {
+            ("Construct · Limited Operation", "R 2.3.4–5, 3.3.5")
+        } else {
+            ("Construct · Operation", "R 3.3.5")
+        };
+        let lacks = |game: &Self| game.lacks_construct_space(id);
+        let refusal = lacks(self).then(|| match self.without_cash(|_| true) {
+            Some(without) if !lacks(&without) => {
+                Said::words(SPACE_BEHIND_CASH).gist(Gist::CashBlocks)
+            }
+            _ => Said::stop(NO_SPACE),
+        });
+        self.offer(id, label, refusal.is_none(), rule, refusal.unwrap_or(does))
+            .refused_as(Refusal::NoSpace)
+    }
+
+    /// Whether Construct, opened as `id`, has no space to select and no one step that Syndicate
+    /// takes inside it first gives it one: a Special Activity (R 4.1) or a removal of its own pieces
+    /// (R 1.4.1). Its Resources do not matter, since a transfer can bring them (R 1.5.1).
+    fn lacks_construct_space(&self, id: &str) -> bool {
+        if self.can_afford_construct_payment(RESOURCE_CAP) {
+            return false;
+        }
+        let mut opened = self.clone();
+        opened.resources[SYNDICATE.index()] = RESOURCE_CAP;
+        opened.begin_operation(Steps::Construct(Construct::opened_as(id)));
+        // Until its first space is paid, Construct leaves open only what keeps or gives it one
+        // (`early_activity_refusal`, `management_refusal`).
+        let activities = [
+            opened.use_profit_choice(),
+            opened.use_muscle_choice(),
+            opened.use_bribe_choice(),
+        ];
+        let removals =
+            opened.syndicate_management_choices(|action| opened.management_refusal(action));
+        !(activities.into_iter().flatten())
+            .chain(removals)
+            .any(|choice| choice.supported)
     }
 
     /// The box that Finish Construct takes now, on any card (R 2.3.4).
@@ -535,11 +587,7 @@ impl Game {
         match action {
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
             OPEN | LIMITED => {
-                self.begin_operation(Steps::Construct(Construct {
-                    paid: vec![],
-                    // The one Construct offers the Special Activities inside it (#558).
-                    activity: (action == OPEN).then_some(SyndicateActivity::Unused),
-                }));
+                self.begin_operation(Steps::Construct(Construct::opened_as(action)));
             }
             _ if Self::is_profit_action(action) => self.apply_profit(action)?,
             _ if Self::is_muscle_action(action) => self.apply_muscle(action)?,

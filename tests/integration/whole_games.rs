@@ -1,0 +1,521 @@
+//! Whole games of 48 Events from the printed standard set-up, played at random to the last card
+//! (#794, the check of #785's first stage). A game's seed is its deck, its rolls and its choices.
+//!
+//! `card_17_whole`'s reader follows the decisions and holds the game to the Living Rules: the
+//! menu each role leaves, the spaces, prices and results that `card_17_legal` works out, the
+//! action recorded, who is Eligible for the next card, and the pieces, Cash, markers and Resources
+//! that no decision may create or lose. Every action that this stage plays has to be played, by
+//! each faction in each role that the rules give it, and so has every part of one that card 17's
+//! positions keep shut in each role (`NEVER`), once by the faction.
+//!
+//! Not read: which choices the Events of cards 19 to 21 offer, and what they do to the map. Tests
+//! of their own assert that. What Cash blocks is let off where the game refuses it for that
+//! reason, until stage 3 of #785.
+use super::{
+    card_17_whole::{
+        Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, table,
+    },
+    explore::{self, Picks},
+    persistence::{record, reseal},
+    session::act,
+    shuffled_deck::{events, order},
+};
+use cuba_libre_unfolded::{Faction, Game, Observation, Start, save::Session};
+use serde_json::json;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    thread::panicking,
+};
+
+use Faction::{Directorio, M26, Syndicate};
+
+/// The texts of the Events that this build plays, as `card_17_whole` names them.
+fn built_texts(card: u8) -> &'static [&'static str] {
+    match card {
+        17 | 21 => &TEXTS,
+        19 => &["Event"],
+        20 => &["Event, shaded"],
+        _ => &[],
+    }
+}
+
+/// The Operations that stage 2 of #785 brings to every card.
+const LATER: &[(Faction, &str)] = &[
+    (M26, "Attack"),
+    (M26, "Terror"),
+    (Directorio, "Attack"),
+    (Syndicate, "March"),
+    (Syndicate, "Terror"),
+];
+
+/// What the games have to play.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Wanted {
+    /// A Pass, or an Operation with a Special Activity or none, by a faction in a role.
+    Action(Cell),
+    /// The Event that a card prints, by a faction in a role.
+    Event(u8, Cell),
+    /// A part of an Operation, by a faction in any role: it is the same in a Limited one.
+    Part(&'static str, String),
+}
+
+impl Wanted {
+    /// What `cell` is, played on `card`.
+    fn on(card: u8, cell: Cell) -> Self {
+        let (by, _, name) = &cell;
+        // A name with a colon or a time is a part of an action (`card_17_whole`).
+        let part = name.contains(": ") || name.ends_with("space") || name.ends_with("spaces");
+        if name.starts_with("Event") {
+            Self::Event(card, cell)
+        } else if part {
+            Self::Part(by, name.trim_start_matches("Limited ").to_owned())
+        } else {
+            Self::Action(cell)
+        }
+    }
+}
+
+/// The actions this stage plays: a Pass, an Event, and an Operation with each Special Activity
+/// that may accompany it or none, by each faction in each role that the rules give it. With them
+/// go the parts of an Operation that no match of card 17 can play.
+fn wanted() -> BTreeSet<Wanted> {
+    // The four cards whose Events are built, 17 and 19 to 21, print 26July first. It is their 1st
+    // Eligible unless it Passed or was Ineligible, and so never follows a built Event.
+    let never = [Never {
+        faction: M26,
+        roles: &[Role::AfterEvent],
+        families: &["*"],
+        reason: "R 2.3.2–2.3.3: no faction acts before 26July on the cards whose Events are built.",
+    }];
+    let playable = |never: &[Never], positions| -> Vec<Cell> {
+        let cells = table(never, positions).into_iter();
+        cells
+            .filter(|(_, closed)| closed.is_none())
+            .map(|(cell, _)| cell)
+            .collect()
+    };
+    let built = |(by, _, name): &Cell| {
+        let action = name.split(": ").next().unwrap();
+        let operation = action.trim_start_matches("Limited ").split(" with ").next();
+        !(LATER.iter()).any(|(faction, later)| faction.name() == *by && Some(*later) == operation)
+    };
+    let on_17 = playable(NEVER, Positions::Card17).into_iter();
+    let on_17: BTreeSet<Wanted> = on_17.map(|cell| Wanted::on(17, cell)).collect();
+    let cells = playable(&never, Positions::WholeDeck)
+        .into_iter()
+        .filter(built);
+    let mut wanted: BTreeSet<Wanted> = cells
+        .filter(|(_, _, name)| !name.starts_with("Event"))
+        .map(|cell| Wanted::on(17, cell))
+        .filter(|wanted| !matches!(wanted, Wanted::Part(..)) || !on_17.contains(wanted))
+        .collect();
+    for card in events() {
+        for (text, faction) in
+            (built_texts(card).iter()).flat_map(|text| Faction::ALL.map(|faction| (text, faction)))
+        {
+            wanted.insert(Wanted::on(
+                card,
+                (faction.name(), Role::First, (*text).into()),
+            ));
+            if faction != M26 {
+                let cell = (faction.name(), Role::AfterActivity, (*text).into());
+                wanted.insert(Wanted::on(card, cell));
+            }
+        }
+    }
+    wanted
+}
+
+/// What the factions of one game set out to do, so that few games do much: free choices would
+/// seldom follow an Event, take a Special Activity or finish what they began. It steers which of
+/// the offered choices is taken and never what is offered.
+struct Plan {
+    seed: u64,
+    /// The actions of each faction and role in the order in which it tries them.
+    tries: BTreeMap<(&'static str, Role), Vec<String>>,
+    /// The missing actions that only a card whose Event is built gives.
+    rare: Vec<Wanted>,
+    /// The missing parts that only a removal of the faction's own pieces plays (R 1.4.1).
+    returns: BTreeSet<(&'static str, String)>,
+    /// The rare action that the factions of this card aim at.
+    card: Option<Cell>,
+    /// What the faction that acts now set out to do.
+    aim: String,
+    /// The decisions of this action so far.
+    spent: usize,
+}
+
+/// How many decisions an action takes before it is brought to its end.
+const LONG: usize = 40;
+
+impl Plan {
+    /// The plan of the game of `seed`, which aims at the `missing` actions. Their parts come by
+    /// chance.
+    fn new(seed: u64, missing: &BTreeSet<Wanted>) -> Self {
+        let mut tries: BTreeMap<_, Vec<String>> = BTreeMap::new();
+        for wanted in wanted() {
+            if let Wanted::Action((faction, role, name)) = wanted
+                && name != "Pass"
+            {
+                tries.entry((faction, role)).or_default().push(name);
+            }
+        }
+        for names in tries.values_mut() {
+            let first = seed as usize % names.len();
+            names.rotate_left(first);
+        }
+        Self {
+            seed,
+            tries,
+            rare: (missing.iter())
+                .filter(|wanted| {
+                    matches!(
+                        wanted,
+                        Wanted::Event(..) | Wanted::Action((_, Role::AfterEvent, _))
+                    )
+                })
+                .cloned()
+                .collect(),
+            returns: (missing.iter())
+                .filter_map(|wanted| match wanted {
+                    Wanted::Part(by, part) if part.contains(": returns ") => {
+                        Some((*by, part.clone()))
+                    }
+                    _ => None,
+                })
+                .collect(),
+            card: None,
+            aim: String::new(),
+            spent: 0,
+        }
+    }
+
+    /// Aims at one of the rare actions that this card can bring about, another in each game.
+    fn aims_at_card(&mut self, card: u8, order: &[Faction]) {
+        let texts = built_texts(card);
+        let possible = |wanted: &Wanted| {
+            let (by, role, name) = match wanted {
+                Wanted::Event(of, cell) if *of == card => cell,
+                // Card 19 alone has an Event of one text, and keeps to that.
+                Wanted::Action(cell) if texts != ["Event"] => cell,
+                _ => return None,
+            };
+            let acts = order.iter().position(|faction| faction.name() == *by)?;
+            let after = usize::from(*role != Role::First);
+            (acts >= after).then(|| (*by, *role, name.clone()))
+        };
+        let possible: Vec<Cell> = self.rare.iter().filter_map(possible).collect();
+        // On cards 20, 21 and 17 a third of the list apart.
+        let first = self.seed as usize + usize::from(card % 5) * possible.len() / 3;
+        self.card = (!texts.is_empty() && !possible.is_empty())
+            .then(|| possible[first % possible.len()].clone());
+    }
+
+    fn pick(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
+        let steered = match &reader.turn {
+            None => self.opens(now, reader, picks),
+            Some(turn) => {
+                self.spent += 1;
+                self.returns(now, turn, picks)
+                    .or_else(|| self.continues(now, turn.activity.is_some(), picks))
+            }
+        };
+        steered.or_else(|| explore::pick_any(now, picks))
+    }
+
+    /// At its menu, a faction does what this card aims at or prepares it for the next faction.
+    /// Otherwise it takes the next of its actions, or Passes, more often when it has few Resources.
+    fn opens(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
+        self.spent = 0;
+        self.aim.clear();
+        let role = reader.role;
+        let owner = now.owner.name();
+        let named = |name: &str| {
+            let mut offered = now.choices.iter().filter(|c| c.supported);
+            let found = offered.find(|c| menu(role, c.action()).is_ok_and(|n| n == name));
+            found.map(|c| c.action().to_owned())
+        };
+        let mut activity = false;
+        match &self.card {
+            Some((by, wanted, name)) if *by == owner && *wanted == role => {
+                self.aim.clone_from(name);
+                self.card = None;
+                return named(self.aim.split(" with ").next().unwrap());
+            }
+            Some((by, wanted, _)) if *by != owner && role == Role::First => {
+                let next = reader.following().is_some_and(|next| next.name() == *by);
+                match wanted {
+                    Role::AfterEvent if next => {
+                        let first = picks.below(2);
+                        let texts = [TEXTS[first], TEXTS[1 - first], "Event"];
+                        return texts.into_iter().find_map(named);
+                    }
+                    Role::AfterActivity if next => activity = true,
+                    _ => return named("Pass"),
+                }
+            }
+            _ => {}
+        }
+        let poor = now.resources[now.owner.index()] < 3;
+        let passes = match (poor, activity) {
+            (true, _) => 8,
+            (false, false) => 4,
+            (false, true) => 1,
+        };
+        if picks.below(16) < passes {
+            return named("Pass");
+        }
+        let names = self.tries.get_mut(&(owner, role))?;
+        for _ in 0..names.len() {
+            names.rotate_left(1);
+            let aim = names.last().unwrap();
+            let action = named(aim.split(" with ").next().unwrap());
+            if action.is_some() && (!activity || aim.contains(" with ")) {
+                self.aim.clone_from(aim);
+                return action;
+            }
+        }
+        None
+    }
+
+    /// Returns what a missing part of this Operation returns, now and then.
+    fn returns(&self, now: &Observation, turn: &Turn, picks: &mut Picks) -> Option<String> {
+        let operation = turn.name.trim_start_matches("Limited ");
+        let missing = |what: &str| {
+            let part = (turn.actor.name(), format!("{operation}: returns {what}"));
+            self.returns.contains(&part)
+        };
+        let base = missing("its Base");
+        if !(base || missing("a Guerrilla that holds Cash")) || picks.below(4) > 0 {
+            return None;
+        }
+        explore::pick_any_of(now, picks, |action| {
+            let words: Vec<&str> = action.split(':').collect();
+            match words[..] {
+                ["remove"] => true,
+                ["remove", _, "base", ..] => base,
+                // The words after the count say where the Cash goes.
+                ["remove", _, "underground" | "active", _, _, ..] => !base,
+                _ => false,
+            }
+        })
+    }
+
+    /// Inside its action, a faction opens the Special Activity it set out to use and no other. It
+    /// seldom goes back, and gives up pieces, Cash and Resources less often than it does the
+    /// rest. Past `LONG` it finishes, or goes back to do so.
+    fn continues(&self, now: &Observation, used: bool, picks: &mut Picks) -> Option<String> {
+        let wanted = self.aim.split(" with ").nth(1).filter(|_| !used);
+        let ends = |action: &str| {
+            let word = action.rsplit(':').next().unwrap();
+            ["finish", "commit", "commit-moves", "resolve-plan"].contains(&word)
+                || action.starts_with("end-")
+        };
+        let backs =
+            |action: &str| action == "back-to-choice" || action.starts_with("sweep:dest:remove:");
+        if self.spent > LONG {
+            return explore::pick_any_of(now, picks, ends)
+                .or_else(|| explore::pick_any_of(now, picks, backs));
+        }
+        if wanted.is_some() && picks.below(2) == 0 {
+            let opened = |action: &str| activity_of(action) == wanted;
+            let opened = explore::pick_any_of(now, picks, opened);
+            if opened.is_some() {
+                return opened;
+            }
+        }
+        let (goes_back, gives_up) = (picks.below(16) == 0, picks.below(4) == 0);
+        explore::pick_any_of(now, picks, |action| {
+            let activity = activity_of(action);
+            let aside = ["remove", "executor:remove"].contains(&action)
+                || ["cash-transfer:", "give:"]
+                    .iter()
+                    .any(|word| action.starts_with(word));
+            (activity.is_none() || activity == wanted)
+                && (goes_back || action != "back-to-choice")
+                && (gives_up || !aside)
+                && !(wanted.is_some() && ends(action) && activity.is_none())
+        })
+    }
+}
+
+/// Names the game that fails, with what a session needs to play it again.
+struct NamesFailure {
+    seed: u64,
+    decisions: Vec<String>,
+}
+
+impl Drop for NamesFailure {
+    fn drop(&mut self) {
+        if panicking() {
+            eprintln!(
+                "The game of seed {} failed after {} decisions: {}",
+                self.seed,
+                self.decisions.len(),
+                self.decisions.join(" ")
+            );
+        }
+    }
+}
+
+/// What a game played to its last Event leaves.
+struct Played {
+    actions: BTreeSet<Wanted>,
+    /// The position at each card's opening and at the end, after how many decisions.
+    stands: Vec<(usize, Game)>,
+}
+
+/// What a decision inside the Events of cards 19 to 21 does to Resources: their texts give and
+/// take none, so only a transfer moves them, from the faction that decides it to the one that it
+/// names or that asked (R 1.5.1).
+fn event_moves_resources(before: &Observation, by: Faction, action: &str, after: &Observation) {
+    let mut expected = before.resources;
+    let mut moves = |to: usize, amount: &str| {
+        let amount: u8 = amount.parse().unwrap();
+        expected[by.index()] -= amount;
+        expected[to] += amount;
+    };
+    match action.split(':').collect::<Vec<_>>()[..] {
+        ["give", to, amount] => moves(to.parse().unwrap(), amount),
+        ["authorize", amount] => {
+            let asked = before.transfer.as_ref().expect("a request is pending");
+            moves(asked.opener().index(), amount);
+        }
+        _ => {}
+    }
+    assert_eq!(after.resources, expected, "Resources after {action}");
+}
+
+/// Plays the game of `route.seed` to its last Event, aims at the `missing` actions, reads each
+/// decision and adds it to `route`.
+fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
+    let seed = route.seed;
+    let mut game = Start::standard(seed).game().unwrap();
+    let mut picks = Picks(seed);
+    let mut plan = Plan::new(seed, missing);
+    let mut played = Played {
+        actions: BTreeSet::new(),
+        stands: vec![(0, game.clone())],
+    };
+    let reads_card = |now: &Observation, plan: &mut Plan| {
+        let printed = order(now.current_card).into_iter();
+        let acting = printed.filter(|faction| now.eligible[faction.index()]);
+        let acting: Vec<Faction> = acting.collect();
+        plan.aims_at_card(now.current_card, &acting);
+        let built = Built {
+            events: built_texts(now.current_card),
+            later: LATER,
+            moves_cash: false,
+        };
+        Reader::new(acting, built)
+    };
+    let mut now = game.observe();
+    let mut reader = reads_card(&now, &mut plan);
+    reader.conserves(&now);
+    while !now.ended {
+        let action = plan
+            .pick(&now, &reader, &mut picks)
+            .expect("somebody has a choice");
+        let choice = now.choices.iter().find(|c| c.action() == action).unwrap();
+        route.decisions.push(action.clone());
+        let by = choice.owner;
+        game.submit(by, now.revision, &choice.id).unwrap();
+        let after = game.observe();
+        // Only the Events of other cards than 17 are not read by the rules' names.
+        let mut turns = reader.turn.iter();
+        let event = turns.any(|turn| turn.name.starts_with("Event"));
+        let advances = action == "advance-card";
+        if advances {
+            reader.advances(&now, &after);
+        } else if event && now.current_card != 17 {
+            event_moves_resources(&now, by, &action, &after);
+            reader.records(&now, &after);
+        } else {
+            reader.offers(&now);
+            reader.decides(&now, &action, &after);
+        }
+        reader.conserves(&after);
+        assert!(reader.wrong.is_empty(), "{:#?}", reader.wrong);
+        if advances || after.ended {
+            let cells = std::mem::take(&mut reader.played).into_iter();
+            let card = now.current_card;
+            (played.actions).extend(cells.map(|cell| Wanted::on(card, cell)));
+            played.stands.push((route.decisions.len(), game.clone()));
+        }
+        if advances {
+            reader = reads_card(&after, &mut plan);
+        }
+        now = after;
+        assert!(route.decisions.len() < 20_000, "the game does not end");
+    }
+    assert_eq!(usize::from(now.piles.played), events().count());
+    played
+}
+
+/// Opens a save of `game` at the opening of its card `at`, plays that card in it and opens it
+/// again, then opens a save of the whole game. A save of the decisions one by one would write each
+/// of them after all those before it, so these are filled in.
+fn saves(route: &NamesFailure, game: &Played, at: usize) {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = |name: &str, (made, position): &(usize, Game)| {
+        let path = dir.path().join(name);
+        let start = Start::standard(route.seed);
+        drop(Session::create_from(&path, start).unwrap());
+        let mut record = record(&path);
+        record["payload"]["decisions"] = json!(route.decisions[..*made]);
+        record["payload"]["position"] = json!(position);
+        fs::write(&path, reseal(&record)).unwrap();
+        path
+    };
+    let opens = |path: &Path, position: &Game| {
+        let session = Session::open(path, None).unwrap();
+        assert_eq!(session.game(), position);
+        assert_eq!(session.observe(), position.observe());
+        session
+    };
+    let [before, after] = [&game.stands[at], &game.stands[at + 1]];
+    let path = saved("card.json", before);
+    let mut session = opens(&path, &before.1);
+    for action in &route.decisions[before.0..after.0] {
+        act(&mut session, action);
+    }
+    drop(session);
+    opens(&path, &after.1);
+    let whole = game.stands.last().unwrap();
+    opens(&saved("whole.json", whole), &whole.1);
+}
+
+/// The games played at once, and how many times. Each time aims at what no game has played yet.
+const GAMES: u64 = 24;
+const BATCHES: u64 = 6;
+/// The card that each of the first games plays in a save, early since a save reads all the
+/// decisions before it again at each one.
+const SAVED: [usize; 3] = [3, 4, 5];
+
+#[test]
+fn whole_games_reach_every_action_by_the_rules_and_reopen_as_they_were() {
+    let mut missing = wanted();
+    for batch in 0..BATCHES {
+        let seeds: Vec<u64> = (batch * GAMES..(batch + 1) * GAMES).collect();
+        let games = explore::parallel(&seeds, |_, &seed| {
+            let mut route = NamesFailure {
+                seed,
+                decisions: vec![],
+            };
+            let game = play(&mut route, &missing);
+            if let Some(&card) = SAVED.get(seed as usize) {
+                saves(&route, &game, card);
+            }
+            game
+        });
+        for game in &games {
+            missing.retain(|action| !game.actions.contains(action));
+        }
+        if missing.is_empty() {
+            return;
+        }
+    }
+    panic!("no game played these actions: {missing:#?}");
+}
