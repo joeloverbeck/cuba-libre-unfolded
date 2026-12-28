@@ -67,7 +67,13 @@ Opening a save first checks its recorded start. The start must keep the game's i
 
 A start may hold Cash that this build cannot yet play with every action. Until #800 to #804 are built, a choice that would leave a marker without its piece is refused where it is offered, with that reason (`Game::refuse_what_cash_blocks`).
 
-It then builds the position at that start and submits each recorded decision at the then-current match revision as the owner of the offered choice. The save opens only when every decision is accepted and the result equals the saved position. Admission also checks that proclamations fit the limit and belong to cards that have been current in this match, in play order and not by card number, with at most one per faction per card, and that each read marker names an existing proclamation. The shared record checks each candidate before it is written and the existing `.previous` before it is rotated.
+It then builds the position at that start and submits each recorded decision at the then-current match revision as the owner of the offered choice. The save opens only when every decision is accepted and the result equals the saved position. Admission also checks that proclamations fit the limit and belong to cards that have been current in this match, in play order and not by card number, with at most one per faction per card, and that each read marker names an existing proclamation. Opening, `play-save` and `--recover-from` always run this full replay.
+
+During a live session, the shared record still checks each candidate before writing and the existing `.previous` before rotating, without replaying prior history on ordinary saves (#837):
+
+- **Decision writes** require the same recorded start, prior decision history, proclamations and read markers as the last admitted state plus exactly the newly accepted action, apply just that action from the last admitted position through the rules, require full position equality and recheck proclamations and read markers before writing.
+- **Proclamation, read-state and unchanged writes** require the same recorded start, decisions and position as the last admitted state and validate proclamations and read markers without replaying decisions. Unchanged saves preserve `.previous` without rotating.
+- **Rotating `.previous` and unfamiliar disk records.** A post-candidate disk check (`.previous` before rotation, or a changed main file) reuses validation only when its entire decoded payload matches the previous record established by an earlier successful replacement in this session; revision, filename or checksum alone is never sufficient, and failed writes confer no new trust. Every unfamiliar disk record—an unseen `.previous` (such as on the first mutating write after reopening), a tampered `.previous`, or a changed main file whose payload differs from that established previous record—undergoes full exact replay. A changed main file that matches the established previous record still fails the baseline check and is refused as changed in another session.
 
 These are refused, leaving the save and its `.previous` byte for byte as they were:
 
@@ -79,7 +85,7 @@ These are refused, leaving the save and its `.previous` byte for byte as they we
 - a missing main record that has recovery history, which is never taken as a fresh start;
 - a failed replacement, which publishes nothing.
 
-A decision whose candidate fails the check before it is written keeps that check's own words: it is a defect in this build, not another build's save. A kept `.previous` that fails it refuses every write in that save with the words for a save another build wrote, although the save itself opened. A write gets the same words, not "changed in another session", when another session has replaced the save with one another build wrote; a replacement that is damaged keeps the words for a malformed save or a failed checksum.
+A decision whose candidate fails the check before it is written keeps that check's own words: it is a defect in this build, not another build's save. A kept `.previous` that fails it refuses every mutating write in that save with the words for a save another build wrote, although the save itself opened. A write gets the same words, not "changed in another session", when another session has replaced the save with one another build wrote; a replacement that is damaged keeps the words for a malformed save or a failed checksum.
 
 ## Recovery
 

@@ -5578,3 +5578,325 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
         );
     }
 }
+
+/// Consecutive decisions, proclamations, read markers and unchanged saves preserve a
+/// pending decision, consumed random result, action reports, proclamations and read state
+/// across restart and recovery to an unused path (#837).
+#[test]
+fn incremental_writes_preserve_pending_decision_random_result_reports_proclamations_and_read_state_across_restart_and_recovery()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("match.json");
+    // Seed 5 rolls 3 on Kidnap (kidnap.rs's shared RNG cases).
+    let mut session = Session::create_seeded(&path, 5).unwrap();
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "transfer",
+        "ask:3:1",
+    ] {
+        act(&mut session, action);
+    }
+    let roll_state = session.game().random_state();
+    assert_eq!(session.observe().kidnap.as_ref().unwrap().die, 3);
+    assert_eq!(session.observe().owner, Faction::Syndicate);
+
+    // Proclamation and read-state writes preserve position and decisions.
+    let rev = session.observe().revision;
+    session
+        .publish(Faction::M26, rev, 17, "Public dispatch from the Sierra.")
+        .unwrap();
+    session
+        .publish_as_human(
+            Faction::Directorio,
+            rev,
+            17,
+            "The Directorate holds Havana.",
+        )
+        .unwrap();
+    assert!(!session.proclamation_is_read(0));
+    assert!(session.proclamation_is_read(1));
+    session.read_proclamation(0).unwrap();
+    assert!(session.proclamation_is_read(0));
+
+    // Rereading and unchanged saves preserve `.previous` byte for byte.
+    let previous_before = std::fs::read(previous_path(&path)).unwrap();
+    session.read_proclamation(0).unwrap();
+    session.save().unwrap();
+    assert_eq!(
+        std::fs::read(previous_path(&path)).unwrap(),
+        previous_before
+    );
+
+    let before_wait = (
+        session.observe(),
+        session.game().random_state(),
+        session.reports(),
+        session.proclamations().to_vec(),
+    );
+    // One more decision rotates `before_wait` into `.previous`, leaving a pending waited transfer.
+    act(&mut session, "wait");
+    let after_wait = (
+        session.observe(),
+        session.game().random_state(),
+        session.reports(),
+        session.proclamations().to_vec(),
+    );
+    assert_eq!(after_wait.1, roll_state);
+    assert_eq!(
+        after_wait.0.transfer,
+        Some(Transfer::Authorizing {
+            giver: Faction::Syndicate,
+            recipient: Faction::M26,
+            amount: 1,
+            waited: true,
+        })
+    );
+    let main_bytes = std::fs::read(&path).unwrap();
+    let prev_bytes = std::fs::read(previous_path(&path)).unwrap();
+    drop(session);
+
+    // Full-replay reopen reproduces the pending decision, roll, reports, proclamations and read state.
+    let mut reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.observe(), after_wait.0);
+    assert_eq!(reopened.game().random_state(), after_wait.1);
+    assert_eq!(reopened.reports(), after_wait.2);
+    assert_eq!(reopened.proclamations(), after_wait.3);
+    assert!(reopened.proclamation_is_read(0));
+    assert!(reopened.proclamation_is_read(1));
+
+    // Recovery into an unused path reproduces the rotated `.previous` and leaves source files untouched.
+    let recovered_path = dir.path().join("recovered.json");
+    let recovered = Session::open(&recovered_path, Some(&path)).unwrap();
+    assert_eq!(recovered.observe(), before_wait.0);
+    assert_eq!(recovered.game().random_state(), before_wait.1);
+    assert_eq!(recovered.reports(), before_wait.2);
+    assert_eq!(recovered.proclamations(), before_wait.3);
+    assert!(recovered.proclamation_is_read(0));
+    assert!(recovered.proclamation_is_read(1));
+    assert_eq!(std::fs::read(&path).unwrap(), main_bytes);
+    assert_eq!(std::fs::read(previous_path(&path)).unwrap(), prev_bytes);
+
+    // Recovery refuses the source, its `.previous`, or an occupied destination.
+    for refused_dest in [&path, &previous_path(&path), &recovered_path] {
+        assert!(Session::open(refused_dest, Some(&path)).is_err());
+    }
+
+    // Continuing after reopen (first write checks unseen `.previous`, second rotates known `.previous`).
+    for action in ["reopen", "authorize:1", "end-terror"] {
+        act(&mut reopened, action);
+    }
+    let finished = (
+        reopened.observe(),
+        reopened.game().random_state(),
+        reopened.reports(),
+        reopened.proclamations().to_vec(),
+    );
+    drop(reopened);
+
+    let final_reopen = Session::open(&path, None).unwrap();
+    assert_eq!(final_reopen.observe(), finished.0);
+    assert_eq!(final_reopen.game().random_state(), finished.1);
+    assert_eq!(final_reopen.reports(), finished.2);
+    assert_eq!(final_reopen.proclamations(), finished.3);
+    assert!(final_reopen.proclamation_is_read(0));
+    assert!(final_reopen.proclamation_is_read(1));
+}
+
+/// Stale writers, failed saves and checksum-valid `.previous` records that fail replay
+/// publish nothing across decisions, proclamations and read markers (#837).
+#[test]
+fn stale_writer_and_failed_writes_publish_nothing_across_decisions_and_proclamations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("guards.json");
+    let mut active = Session::create_seeded(&path, 5).unwrap();
+    act(&mut active, "terror");
+    active
+        .publish(Faction::M26, 1, 17, "First proclamation.")
+        .unwrap();
+    let mut stale = Session::open(&path, None).unwrap();
+
+    // Active session advances, making `stale` outdated.
+    act(&mut active, "kidnap");
+    let disk_main = std::fs::read(&path).unwrap();
+    let disk_prev = std::fs::read(previous_path(&path)).unwrap();
+    let stale_before = (
+        stale.observe(),
+        stale.reports(),
+        stale.proclamations().to_vec(),
+        stale.proclamation_is_read(0),
+    );
+
+    for err in [
+        stale
+            .submit(Faction::M26, 1, "1:kidnap")
+            .unwrap_err()
+            .to_string(),
+        stale
+            .publish(Faction::Directorio, 1, 17, "Stale dispatch.")
+            .unwrap_err()
+            .to_string(),
+        stale.read_proclamation(0).unwrap_err().to_string(),
+        stale.save().unwrap_err().to_string(),
+    ] {
+        assert_eq!(
+            err,
+            "Save changed in another session; reload before continuing"
+        );
+    }
+    assert_eq!(stale.observe(), stale_before.0);
+    assert_eq!(stale.reports(), stale_before.1);
+    assert_eq!(stale.proclamations(), stale_before.2);
+    assert_eq!(stale.proclamation_is_read(0), stale_before.3);
+    assert_eq!(std::fs::read(&path).unwrap(), disk_main);
+    assert_eq!(std::fs::read(previous_path(&path)).unwrap(), disk_prev);
+
+    // Reopen fresh, keep an unseen tampered `.previous`, verify unchanged `save()` does not
+    // rotate or bypass it, and verify decision/proclamation/read writes are all blocked.
+    drop(stale);
+    drop(active);
+    let mut reopened = Session::open(&path, None).unwrap();
+    let mut bad_prev = record(&previous_path(&path));
+    bad_prev["payload"]["position"]["resources"][0] = 49.into();
+    let bad_prev_bytes = reseal(&bad_prev);
+    std::fs::write(previous_path(&path), &bad_prev_bytes).unwrap();
+
+    reopened.save().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), disk_main);
+    assert_eq!(std::fs::read(previous_path(&path)).unwrap(), bad_prev_bytes);
+
+    let before_bad = (
+        reopened.observe(),
+        reopened.reports(),
+        reopened.proclamations().to_vec(),
+        reopened.proclamation_is_read(0),
+    );
+    for err in [
+        reopened
+            .submit(Faction::M26, 2, "2:kidnap:roll")
+            .unwrap_err()
+            .to_string(),
+        reopened
+            .publish(Faction::Directorio, 2, 17, "Blocked dispatch.")
+            .unwrap_err()
+            .to_string(),
+        reopened.read_proclamation(0).unwrap_err().to_string(),
+    ] {
+        assert_another_build(&err);
+    }
+    assert_eq!(reopened.observe(), before_bad.0);
+    assert_eq!(reopened.reports(), before_bad.1);
+    assert_eq!(reopened.proclamations(), before_bad.2);
+    assert_eq!(reopened.proclamation_is_read(0), before_bad.3);
+    assert_eq!(std::fs::read(&path).unwrap(), disk_main);
+    assert_eq!(std::fs::read(previous_path(&path)).unwrap(), bad_prev_bytes);
+
+    // Failed replacement (directory at `.previous`) publishes nothing for proclamation or read writes either.
+    std::fs::remove_file(previous_path(&path)).unwrap();
+    std::fs::create_dir(previous_path(&path)).unwrap();
+    assert!(
+        reopened
+            .publish(Faction::Directorio, 2, 17, "Blocked.")
+            .is_err()
+    );
+    assert!(reopened.read_proclamation(0).is_err());
+    assert_eq!(reopened.proclamations(), before_bad.2);
+    assert_eq!(reopened.proclamation_is_read(0), before_bad.3);
+    assert_eq!(std::fs::read(&path).unwrap(), disk_main);
+}
+
+/// Saving every decision of a long played route across multiple cards, reopening mid-route,
+/// continuing past rotation, and recovering `.previous` all preserve exact state (#837).
+#[test]
+fn long_played_route_persists_every_decision_and_reopens_identically() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long-route.json");
+    let mut session = Session::create_from(&path, Start::standard(7)).unwrap();
+    let mut picks = super::explore::Picks(7);
+    let mut published_cards = std::collections::BTreeSet::new();
+
+    for step in 0..160 {
+        let view = session.observe();
+        if view.ended {
+            break;
+        }
+        if published_cards.len() < 3
+            && published_cards.insert(view.current_card)
+            && session
+                .publish(
+                    view.owner,
+                    view.revision,
+                    view.current_card,
+                    &format!("Notice on card {}.", view.current_card),
+                )
+                .is_ok()
+        {
+            let idx = session.proclamations().len() - 1;
+            if idx.is_multiple_of(2) {
+                session.read_proclamation(idx).unwrap();
+            }
+        }
+        let action = super::explore::pick_any(&view, &mut picks).expect("legal choice");
+        act(&mut session, &action);
+
+        // Reopen once mid-route to exercise full replay on open, unseen `.previous` on the
+        // next write, and known-previous rotation after that.
+        if step == 120 {
+            let expected_game = session.game().clone();
+            let expected_reports = session.reports();
+            let expected_proclamations = session.proclamations().to_vec();
+            drop(session);
+            session = Session::open(&path, None).unwrap();
+            assert_eq!(session.game(), &expected_game);
+            assert_eq!(session.reports(), expected_reports);
+            assert_eq!(session.proclamations(), expected_proclamations);
+        }
+    }
+
+    let before_last = (
+        session.game().clone(),
+        session.observe(),
+        session.reports(),
+        session.proclamations().to_vec(),
+        (0..session.proclamations().len())
+            .map(|i| session.proclamation_is_read(i))
+            .collect::<Vec<_>>(),
+    );
+    let last_view = session.observe();
+    if !last_view.ended {
+        let action = super::explore::pick_any(&last_view, &mut picks).expect("legal choice");
+        act(&mut session, &action);
+    }
+    let final_state = (
+        session.game().clone(),
+        session.observe(),
+        session.reports(),
+        session.proclamations().to_vec(),
+        (0..session.proclamations().len())
+            .map(|i| session.proclamation_is_read(i))
+            .collect::<Vec<_>>(),
+    );
+    drop(session);
+
+    let reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.game(), &final_state.0);
+    assert_eq!(reopened.observe(), final_state.1);
+    assert_eq!(reopened.reports(), final_state.2);
+    assert_eq!(reopened.proclamations(), final_state.3);
+    for (i, &read) in final_state.4.iter().enumerate() {
+        assert_eq!(reopened.proclamation_is_read(i), read);
+    }
+
+    if !last_view.ended {
+        let recovered = Session::open(&dir.path().join("recovered.json"), Some(&path)).unwrap();
+        assert_eq!(recovered.game(), &before_last.0);
+        assert_eq!(recovered.observe(), before_last.1);
+        assert_eq!(recovered.reports(), before_last.2);
+        assert_eq!(recovered.proclamations(), before_last.3);
+        for (i, &read) in before_last.4.iter().enumerate() {
+            assert_eq!(recovered.proclamation_is_read(i), read);
+        }
+    }
+}
