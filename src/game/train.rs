@@ -128,6 +128,14 @@ impl TrainBaseOutcome {
         ResultItem::new(self.summary(space_name))
             .drawn(PieceLine::new(space_name, cubes).into_pieces([base]))
     }
+
+    /// Where the Cash of each cube that it replaced went, one item per holder (R 4.5.2).
+    pub fn cash_done(&self) -> Vec<ResultItem> {
+        self.cash_moves
+            .iter()
+            .map(|moved| results::cash_item(&moved.space, moved.cash, &moved.destination))
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2040,11 +2048,7 @@ impl Game {
         let TrainFollowUp::Base(outcome) = &train.follow_up else {
             return vec![];
         };
-        outcome
-            .cash_moves
-            .iter()
-            .map(|moved| results::cash_item(&moved.space, moved.cash, &moved.destination))
-            .collect()
+        outcome.cash_done()
     }
 }
 

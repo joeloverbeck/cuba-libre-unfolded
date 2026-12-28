@@ -3143,6 +3143,8 @@ pub(super) fn train_done_items(view: &Observation, train: &crate::TrainView) -> 
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
     {
         done.push(("train-base-done".into(), outcome.done(&space.name)));
+        let cash = outcome.cash_done().into_iter().enumerate();
+        done.extend(cash.map(|(n, item)| (format!("train-base-cash:{}", n + 1), item)));
     }
     if let Some(outcome) = &train.civic_action
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
