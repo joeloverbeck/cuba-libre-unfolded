@@ -90,7 +90,7 @@ To move first during March, confirm **Move groups before Infiltrate**. The confi
 
 - **Roll for Attack** Activates all the faction's Guerrillas there and rolls one die. It succeeds on their number or less.
 - **Ambush** stands beside the roll while the space has an Underground Guerrilla. It Activates one of them and succeeds without a roll. One space of an Operation can have it, and a Limited Operation none (R 2.3.5).
-- **Removals.** After a success, choose up to two enemy pieces, one after the other, from one or several factions. A row that is refused says what protects its piece or that the piece holds Cash. **Remove no more here** opens where the rules let you stop ([local policy](local-rule-policies.md#how-many-pieces-attack-removes)).
+- **Removals.** After a success, choose up to two enemy pieces, one after the other. The second comes from the same faction while that one has another piece that you can take. Otherwise it may be another faction's, or you choose **Remove no more here** ([policy](local-rule-policies.md#how-many-pieces-attack-removes)). A row that is refused says why.
 - **The captured goods.** A roll of 1 or an Ambush places an Available Guerrilla once the removals are done. With none Available, the panel says so: return one of your Guerrillas from the map first (**Remove own pieces**), or place none.
 
 **Finish Attack** opens once a space is resolved. Until you pay for the first one you can go back to the action choice, and a piece returned before that keeps a space and its Resource for the Attack ([local policy](local-rule-policies.md#committing-a-voluntary-removal-before-paying-for-attack)).

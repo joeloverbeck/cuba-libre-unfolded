@@ -3973,7 +3973,7 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(opening.owner, M26);
         // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
         // ordered 1st Eligible Operation/Special Activity pairings on card 20. A Special
-        // Activity waits for its Operation; Attack and Terror are not built.
+        // Activity waits for its Operation; Terror is not built.
         let rev = opening.revision;
         let listed: Vec<_> = opening
             .choices

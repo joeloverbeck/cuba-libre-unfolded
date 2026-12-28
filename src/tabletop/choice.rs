@@ -3052,11 +3052,6 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
         .into();
     };
     let space = view.spaces.iter().find(|space| space.id == open.space);
-    let enemies: u8 = space.map_or(0, |space| {
-        let enemy =
-            |g: &&crate::Group| g.faction != attack.faction() && g.state != crate::State::Closed;
-        space.pieces.iter().filter(enemy).map(|g| g.count).sum()
-    });
     let space = space.map_or("", |space| space.name.as_str());
     let Some(result) = &open.result else {
         let or = if offered(attack::AMBUSH) {
@@ -3093,9 +3088,12 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
         _ if offered(attack::REMOVE_NO_MORE) => {
             format!("Remove 1 more enemy piece in {space}, or no more there.")
         }
-        _ if !result.removed.is_empty() => format!("Remove 1 more enemy piece in {space}."),
-        _ if enemies == 1 => format!("Remove 1 enemy piece in {space}."),
-        _ => format!("Choose 2 enemy pieces to remove in {space}, one after the other."),
+        _ => match result.removed.last() {
+            Some(first) => format!("Remove 1 more {} piece in {space}.", first.faction.name()),
+            None => {
+                format!("Choose up to 2 enemy pieces to remove in {space}, one after the other.")
+            }
+        },
     }
 }
 
@@ -3659,13 +3657,16 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     let act = choice.action();
     // Its label names the piece, too long for the button.
     if act.starts_with(attack::REMOVE) {
-        let casino = act.ends_with("casino");
-        return (if casino {
-            "The Casino is safe"
-        } else {
-            "The Base comes last"
-        })
-        .into();
+        let open = view.attack.as_ref().and_then(|attack| attack.open_space());
+        let result = open.and_then(|open| open.result.as_ref());
+        let first = result.and_then(|result| result.removed.last());
+        return match first {
+            Some(first) if choice.part(crate::Gist::TargetedFirst).is_some() => {
+                format!("{}'s pieces come first", first.faction.name())
+            }
+            _ if act.ends_with("casino") => "The Casino is safe".into(),
+            _ => "The Base comes last".into(),
+        };
     }
     if act == "profit" {
         return "Profit is unavailable now".into();

@@ -38,8 +38,8 @@
 //! their own.
 use super::card_17_whole::{Side, Turn, is_ec, on_map, pieces, space};
 use cuba_libre_unfolded::{
-    Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
-    TrainPhaseView,
+    CashHolder, Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView,
+    Terrain, TrainPhaseView,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -903,15 +903,25 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     (Base, _) => "base",
                     (Casino, _) => "open-casino",
                 };
-                legal.insert(format!("{}:{piece}", group.faction.slug()), group.faction);
+                let holds = |held: &&CashHolder| {
+                    (held.faction, held.kind, held.state)
+                        == (group.faction, group.kind, group.state)
+                };
+                let free = usize::from(group.count) > there.cash.iter().filter(holds).count();
+                let slug = group.faction.slug();
+                legal.insert(format!("{slug}:{piece}"), (group.faction, free));
             }
         }
-        // R 1.4.1, 3.1: once it takes a piece of a faction, it takes what it can of that one.
-        // What holds Cash waits for stage 3 of #785.
+        // R 1.4.1, 3.1: once it takes a piece of a faction, it takes what it can of that one before
+        // another's. What holds Cash waits for stage 3 of #785, so the Attack goes on without it.
+        let removed = &attacked.result.as_ref().unwrap().removed;
+        let first = removed.last().map(|group| group.faction);
+        let owed = first.filter(|first| legal.values().any(|left| *left == (*first, true)));
+        if let Some(owed) = owed {
+            legal.retain(|_, (faction, _)| *faction == owed);
+        }
         if there.cash.is_empty() {
-            let removed = &attacked.result.as_ref().unwrap().removed;
-            let owes = |by: &Faction| removed.iter().any(|group| group.faction == *by);
-            let stops = !removed.is_empty() && !legal.values().any(owes);
+            let stops = first.is_some() && owed.is_none();
             add(
                 "that the Attack may take no more",
                 BTreeSet::from([has("attack:remove-no-more").to_string()]),

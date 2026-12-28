@@ -862,6 +862,11 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         // R 3.3.3 keeps a Casino and a Base until what stands before them is gone.
         kept if kept.starts_with("attack:remove:") => match remedy() {
             first if !first.is_empty() => ("NOT YET", first),
+            // R 3.1: the faction that the first piece came from is taken as far as it goes.
+            _ if row.explanation.contains(" has another piece there. ") => {
+                let first = row.explanation.split(" has another").next().unwrap();
+                ("UNAVAILABLE", format!("{first}'s pieces come first"))
+            }
             _ if kept.ends_with("casino") => ("UNAVAILABLE", "The Casino is safe".into()),
             _ => ("UNAVAILABLE", "The Base comes last".into()),
         },
@@ -2483,11 +2488,11 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                         "attack:santiago",
                         "attack:ambush",
                     ],
-                    "Choose 2 enemy pieces to remove in Santiago de Cuba, one after the other.",
+                    "Choose up to 2 enemy pieces to remove in Santiago de Cuba, one after the other.",
                 ),
                 (
                     &["attack:remove:government:police"],
-                    "Remove 1 more enemy piece in Santiago de Cuba.",
+                    "Remove 1 more Government piece in Santiago de Cuba.",
                 ),
                 (
                     &["attack:remove:government:troops"],
@@ -2508,11 +2513,11 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 ),
                 (
                     &["attack:ambush"],
-                    "Choose 2 enemy pieces to remove in Havana, one after the other.",
+                    "Choose up to 2 enemy pieces to remove in Havana, one after the other.",
                 ),
                 (
                     &["attack:remove:government:troops"],
-                    "Remove 1 more enemy piece in Havana.",
+                    "Remove 1 more Government piece in Havana.",
                 ),
                 (
                     &["attack:remove:government:police"],
@@ -2541,7 +2546,7 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 ),
                 (
                     &["attack:roll"],
-                    "Remove 1 enemy piece in Camagüey Province.",
+                    "Choose up to 2 enemy pieces to remove in Camagüey Province, one after the other.",
                 ),
             ],
         ),

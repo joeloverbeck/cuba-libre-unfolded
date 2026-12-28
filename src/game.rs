@@ -3054,6 +3054,8 @@ impl Game {
         let mut notes = said::Notes::default();
         if manifesto::is_placement(action) {
             notes.extend(self.manifesto_placement_notes(after));
+        } else if action.starts_with(attack::REMOVE) {
+            notes.extend(after.second_piece_note());
         } else if let Some(faction) = Faction::from_pass_action(action) {
             notes.extend(self.pass_notes(faction, after));
         } else if action == "end-terror" {

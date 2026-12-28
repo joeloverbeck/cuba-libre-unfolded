@@ -268,14 +268,14 @@ impl Roll {
 #[derive(Clone, Copy)]
 pub(super) enum Presented<'a> {
     Kidnap(&'a crate::Kidnap),
-    /// An Attack that rolled, with its face.
-    Attack(&'a crate::AttackResult, u8),
+    /// The space of an Attack that rolled, with its result and face.
+    Attack(&'a crate::AttackedSpace, &'a crate::AttackResult, u8),
 }
 impl Presented<'_> {
     fn face(self) -> u8 {
         match self {
             Self::Kidnap(k) => k.die,
-            Self::Attack(_, face) => face,
+            Self::Attack(.., face) => face,
         }
     }
     fn detail(self) -> String {
@@ -284,7 +284,7 @@ impl Presented<'_> {
                 "Kidnap: Government → 26July, {}",
                 crate::resources(k.proceeds)
             ),
-            Self::Attack(result, face) => match (face <= result.strength, face) {
+            Self::Attack(_, result, face) => match (face <= result.strength, face) {
                 (true, 1) if result.remaining == 0 => "Attack succeeds · captured goods",
                 (true, _) if result.remaining == 0 => "Attack succeeds · no piece to remove",
                 (true, 1) => "Attack succeeds · captured goods after removals",
@@ -307,10 +307,11 @@ pub(super) fn presented<'a>(
     if roll.closed == Some(revision) {
         return None;
     }
-    if let Some(result) = attack.and_then(|attack| attack.resolved_at(revision))
+    if let Some(rolled) = attack.and_then(|attack| attack.resolved_at(revision))
+        && let Some(result) = &rolled.result
         && let Some(face) = result.face
     {
-        return Some(Presented::Attack(result, face));
+        return Some(Presented::Attack(rolled, result, face));
     }
     kidnap
         .filter(|k| k.revision == revision)
@@ -576,7 +577,7 @@ pub(super) fn present(
     if landed && !roll.landed {
         ui.notice = match result {
             Presented::Kidnap(kidnap) => landed_notice(&play.game().observe(), kidnap),
-            Presented::Attack(_, face) => super::notice::Notice::success(format!(
+            Presented::Attack(.., face) => super::notice::Notice::success(format!(
                 "Rolled {face}. {}. Saved.",
                 result.detail()
             )),
@@ -666,12 +667,10 @@ pub(super) fn panel(
     let [x, y, size] = TITLE;
     let (faction, title) = match outcome {
         Presented::Kidnap(_) => (Faction::M26, "26July · Kidnap · Santiago".into()),
-        Presented::Attack(..) => {
+        Presented::Attack(rolled, ..) => {
             let attack = view.attack.as_ref();
             let faction = attack.map_or(view.owner, crate::Attack::faction);
-            let rolled = attack.and_then(|attack| attack.spaces().last());
-            let mut spaces = view.spaces.iter();
-            let space = spaces.find(|space| rolled.is_some_and(|at| at.space == space.id));
+            let space = view.spaces.iter().find(|space| space.id == rolled.space);
             let space = space.map_or("", |space| space.name.as_str());
             (faction, format!("{} · Attack · {space}", faction.name()))
         }

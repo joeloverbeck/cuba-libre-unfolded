@@ -3,7 +3,7 @@ use super::*;
 
 mod assassinate;
 pub(crate) use assassinate::Assassination;
-pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX, target_label};
+pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
 
 pub(super) const OPEN: &str = "directorio:terror";
 pub(super) const PREFIX: &str = "directorio:terror:";
@@ -47,11 +47,12 @@ impl DirectorioTerror {
     }
 }
 
-fn underground(space: &Space) -> u8 {
+/// How many Underground Guerrillas `faction` has in `space`.
+pub(super) fn underground(space: &Space, faction: Faction) -> u8 {
     space
         .pieces
         .iter()
-        .filter(|group| group.piece() == (FACTION, Kind::Guerrilla, State::Underground))
+        .filter(|group| group.piece() == (faction, Kind::Guerrilla, State::Underground))
         .map(|group| group.count)
         .sum()
 }
@@ -112,7 +113,7 @@ impl Game {
         self.offer(
             OPEN,
             if limited { "Terror · Limited Operation" } else { "Terror · Operation" },
-            self.spaces.iter().any(|space| underground(space) > 0),
+            self.spaces.iter().any(|space| underground(space, FACTION) > 0),
             RULE,
             if limited {
                 "Choose one space with an Underground Directorio Guerrilla. Limited Terror cannot take a Special Activity (R 2.3.5)."
@@ -152,7 +153,7 @@ impl Game {
                 Some("Terror resolved")
             } else if limited && !terror.resolved.is_empty() {
                 Some("Limited Terror already resolved")
-            } else if underground(space) == 0 {
+            } else if underground(space, FACTION) == 0 {
                 Some("No Underground Guerrilla")
             } else if self.resources[FACTION.index()] < price {
                 Some("Terror needs 1 Resource")
@@ -237,7 +238,7 @@ impl Game {
                     target.id == space.id
                         && group.piece() == (FACTION, Kind::Guerrilla, State::Underground)
                 });
-                underground(space) > removed.map_or(0, |(_, group)| group.count)
+                underground(space, FACTION) > removed.map_or(0, |(_, group)| group.count)
             })
             .map(cost)
             .min()
@@ -248,7 +249,7 @@ impl Game {
             return false;
         };
         if group.piece() != (FACTION, Kind::Guerrilla, State::Underground)
-            || underground(space) > group.count
+            || underground(space, FACTION) > group.count
         {
             return false;
         }
@@ -453,7 +454,7 @@ pub(crate) mod tests {
         let space = game.space_named(id);
         assert_eq!(space.terror, MARKER_SUPPLY);
         assert_eq!(space.support, 1);
-        assert_eq!(underground(space), 1);
+        assert_eq!(underground(space, FACTION), 1);
         assert_eq!(game.resources[FACTION.index()], 4);
     }
 

@@ -558,18 +558,18 @@ impl Game {
                         continue;
                     }
                     placed.push((faction, kind));
-                    // The one that an Ambush turns in the same commit is a flip.
-                    let turned = self.ambushed_space(action) == Some((faction, &before.id))
-                        && kind == Kind::Guerrilla;
-                    let turned = u8::from(turned);
+                    // What turns in the same commit has a line of its own, as an Ambush's does.
+                    let turned = |face: fn(&Flip) -> State, state: State| -> u8 {
+                        let flips = preview.flips.iter().filter(|flip| {
+                            flip.space == before.id && (flip.faction, flip.kind) == (faction, kind)
+                        });
+                        let flips = flips.filter(|flip| face(flip) == state);
+                        flips.map(|flip| flip.count).sum()
+                    };
                     for state in STATES {
-                        let mut was = count(before, Some(state));
+                        let was = count(before, Some(state)) + turned(|flip| flip.to, state)
+                            - turned(|flip| flip.from, state);
                         let is = count(now, Some(state));
-                        match state {
-                            State::Underground => was -= turned,
-                            State::Active => was += turned,
-                            _ => {}
-                        }
                         if is <= was {
                             continue;
                         }
@@ -667,6 +667,20 @@ impl Game {
         items.extend(self.train_base_cash_items(after, action));
         items
     }
+}
+
+/// An enemy piece as its removal names it: "Government Troop".
+pub(super) fn target_label(faction: Faction, kind: Kind, state: State) -> String {
+    let piece = match (kind, state) {
+        (Kind::Troops, _) => "Troop",
+        (Kind::Police, _) => "Police",
+        (Kind::Base, _) => "Base",
+        (Kind::Casino, State::Open) => "open Casino",
+        (Kind::Casino, _) => "closed Casino",
+        (Kind::Guerrilla, State::Active) => "Active Guerrilla",
+        (Kind::Guerrilla, _) => "Underground Guerrilla",
+    };
+    format!("{} {piece}", faction.name())
 }
 
 /// "A", "A and B", "A, B and C".

@@ -759,7 +759,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let (title, effect, cost) = if option == "attack" {
                 (
                     "Attack · Operation",
-                    "In each paid space, Activate every 26July Guerrilla and roll: their number or less succeeds. A success takes up to 2 enemy pieces, from one or several factions. A 1 also places an Available Guerrilla.",
+                    "In each paid space, Activate every 26July Guerrilla and roll: their number or less succeeds. A success takes up to 2 enemy pieces, the second from another faction only where the first has none left to take. A 1 also places an Available Guerrilla.",
                     format!(
                         "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
                     ),

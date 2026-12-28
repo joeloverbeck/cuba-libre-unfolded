@@ -2,7 +2,11 @@
 //! own roll, or with Ambush in one of them (R 4.3.2, 4.4.2).
 #[cfg(feature = "tabletop")]
 use super::results::pieces;
-use super::{directorio_terror::target_label, results::either_and, *};
+use super::{
+    directorio_terror::underground,
+    results::{either_and, target_label},
+    *,
+};
 
 pub(super) const DIRECTORIO_ATTACK: &str = "directorio:attack";
 pub(super) const ROLL: &str = "attack:roll";
@@ -14,7 +18,8 @@ pub(super) const FINISH: &str = "attack:finish";
 pub(crate) const REMOVE: &str = "attack:remove:";
 /// After [`REMOVE`] and a target of which only some hold Cash: one of those.
 const HOLDER: &str = ":holder";
-/// Ends the removals in the open space before the second piece.
+/// Ends the removals in the open space: before the second piece, or, under local policy, where
+/// only pieces that hold Cash are left.
 pub(crate) const REMOVE_NO_MORE: &str = "attack:remove-no-more";
 /// The Guerrilla of a roll of 1 or an Ambush, once one is Available again.
 pub(crate) const PLACE: &str = "attack:place";
@@ -121,9 +126,12 @@ impl Attack {
 
     /// The space that rolled or Ambushed at `revision`.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn resolved_at(&self, revision: u64) -> Option<&AttackResult> {
-        let mut results = self.spaces.iter().filter_map(|space| space.result.as_ref());
-        results.find(|result| result.revision == revision)
+    pub(crate) fn resolved_at(&self, revision: u64) -> Option<&AttackedSpace> {
+        let at = |space: &&AttackedSpace| {
+            let result = space.result.as_ref();
+            result.is_some_and(|result| result.revision == revision)
+        };
+        self.spaces.iter().find(at)
     }
 }
 
@@ -162,25 +170,25 @@ impl AttackedSpace {
                 .iter()
                 .map(|g| Shown::pieces(g.faction, g.kind, g.state, g.count));
             lines.push(PieceLine::new(name, shown).say("removed"));
-            let said: Vec<String> = removed.iter().map(|g| said(g)).collect();
-            words.push(format!("removed {}", either_and(&said)));
+            let taken: Vec<String> = removed.iter().map(|g| piece_words(g)).collect();
+            words.push(format!("removed {}", either_and(&taken)));
         }
         if let Some(closed) = result.removed.iter().find(casino) {
             lines.push(PieceLine::closed(name, closed.count));
-            words.push(format!("closed {}", said(closed)));
+            words.push(format!("closed {}", piece_words(closed)));
         }
         let placed = Shown::pieces(faction, Kind::Guerrilla, State::Underground, 1);
-        let mut goods = None;
+        let mut missing = None;
         match result.captured_goods {
-            CapturedGoods::NotEarned => {}
+            // The faction may still return one of its own to place, so nothing is settled yet.
+            CapturedGoods::NotEarned | CapturedGoods::Owed => {}
             CapturedGoods::Placed => {
                 lines.push(PieceLine::new(name, [placed]).say("placed"));
                 words.push("placed 1 Guerrilla".into());
             }
-            CapturedGoods::Owed | CapturedGoods::NoneAvailable => {
-                let none = "no Guerrilla Available";
-                goods = (result.remaining == 0).then_some(none);
-                words.extend(goods.map(str::to_owned));
+            CapturedGoods::NoneAvailable => {
+                missing = Some("no Guerrilla Available".to_owned());
+                words.extend(missing.clone());
             }
         }
         let item = ResultItem::new(words.join(" · "));
@@ -188,14 +196,14 @@ impl AttackedSpace {
             return item;
         };
         first.words.extend([method, paid]);
-        first.words.extend(goods.map(str::to_owned));
+        first.words.extend(missing);
         item.drawn_as(lines)
     }
 }
 
 /// "1 Underground 26July Guerrilla".
 #[cfg(feature = "tabletop")]
-fn said(group: &Group) -> String {
+fn piece_words(group: &Group) -> String {
     pieces(group.faction, group.kind, group.state, group.count)
 }
 
@@ -213,6 +221,8 @@ struct Target<'a> {
 struct Behind {
     /// How many there are.
     guards: u8,
+    /// Whose the first of them is.
+    owner: Faction,
     /// Whether one of them holds Cash, which Attack does not capture yet (#800).
     holding: bool,
     /// "Troops and Police".
@@ -229,7 +239,7 @@ impl Target<'_> {
 }
 
 /// What a success of `faction` does in `space`.
-fn takes(space: &Space, faction: Faction) -> &'static str {
+fn takes_words(space: &Space, faction: Faction) -> &'static str {
     if targets(space, faction).is_empty() {
         "finds no piece to remove, since a closed Casino stays"
     } else {
@@ -299,6 +309,7 @@ fn behind(space: &Space, group: &Group) -> Option<Behind> {
             .iter()
             .map(|(faction, kind, _)| total(&space.pieces, *faction, *kind))
             .sum(),
+        owner: left[0].0,
         holding: space.cash.iter().any(|held| {
             left.iter()
                 .any(|(faction, kind, _)| held.faction == *faction && held.kind == *kind)
@@ -306,12 +317,6 @@ fn behind(space: &Space, group: &Group) -> Option<Behind> {
         names,
         said,
     })
-}
-
-fn underground(space: &Space, faction: Faction) -> u8 {
-    let concealed = (faction, Kind::Guerrilla, State::Underground);
-    let groups = space.pieces.iter().filter(|g| g.piece() == concealed);
-    groups.map(|group| group.count).sum()
 }
 
 impl Game {
@@ -532,9 +537,8 @@ impl Game {
         )
     }
 
-    /// The roll in the paid space, or Ambush there.
     /// What the Guerrilla of a 1 or an Ambush does, once the removals are done.
-    fn goods(&self, faction: Faction) -> &'static str {
+    fn goods_words(&self, faction: Faction) -> &'static str {
         if total(&self.available, faction, Kind::Guerrilla) > 0 {
             "places 1 Available Guerrilla there, Underground."
         } else {
@@ -542,27 +546,36 @@ impl Game {
         }
     }
 
-    /// What Ambush leads to, as the rule note of its commit, which itself only Activates.
+    /// What Ambush leads to, as the rule note of its commit. Where there is nothing to remove, the
+    /// commit itself places the Guerrilla, and its list says so.
     pub(super) fn ambush_note(&self) -> Option<String> {
         let attack = self.operations.attack()?;
         let space = self.space_named(&attack.open_space()?.space);
-        let (takes, goods) = (takes(space, attack.faction), self.goods(attack.faction));
+        let takes = takes_words(space, attack.faction);
+        let placed_at_once = targets(space, attack.faction).is_empty()
+            && total(&self.available, attack.faction, Kind::Guerrilla) > 0;
+        let then = if placed_at_once {
+            ".".to_owned()
+        } else {
+            format!(", then {}", self.goods_words(attack.faction))
+        };
         Some(format!(
-            "The Attack succeeds without a roll and {takes}, then {goods}"
+            "The Attack succeeds without a roll and {takes}{then}"
         ))
     }
 
+    /// The roll in the paid space, or Ambush there.
     fn attack_method_choices(&self, attack: &Attack, space: &Space) -> Vec<Choice> {
         let faction = attack.faction;
         let (name, at) = (faction.name(), &space.name);
-        let takes = takes(space, faction);
+        let takes = takes_words(space, faction);
         let odds = match total(&space.pieces, faction, Kind::Guerrilla) {
             0 => format!("No {name} Guerrilla is left there, so every roll fails."),
             strength @ 1 => format!("A roll of {strength} {takes}."),
             strength @ 2..6 => format!("A roll of {strength} or less {takes}."),
             _ => format!("Every roll succeeds and {takes}."),
         };
-        let goods = self.goods(faction);
+        let goods = self.goods_words(faction);
         let roll = self.offer(
             ROLL,
             "Roll for Attack",
@@ -614,6 +627,7 @@ impl Game {
         result: &AttackResult,
     ) -> Vec<Choice> {
         let found = targets(space, faction);
+        let bound = bound_to(&found, result);
         let mut choices = vec![];
         for target in &found {
             let Group {
@@ -635,9 +649,17 @@ impl Game {
                     "Return it to its Available Forces.",
                 )
             };
-            let mixed = target.open() && target.holders > 0;
             let behind = target.behind.as_ref();
-            let said = behind.map_or(does, |behind| &behind.said);
+            // What protects a piece is told before whose turn it is.
+            let first = bound.filter(|first| *first != faction && behind.is_none());
+            let first = first.map(|first| {
+                let first = first.name();
+                Said::words(format!("{first} has another piece there. Once the Attack has targeted {first}, it takes what it can of it before another faction's (R 1.4.1, 3.1; developer clarification, #795).")).gist(Gist::TargetedFirst)
+            });
+            let mixed = first.is_none() && target.open() && target.holders > 0;
+            let open = behind.is_none() && first.is_none();
+            let said =
+                first.unwrap_or_else(|| Said::words(behind.map_or(does, |behind| &behind.said)));
             let mut take = self
                 .offer(
                     &id,
@@ -646,13 +668,20 @@ impl Game {
                     } else {
                         label.clone()
                     },
-                    behind.is_none(),
+                    open,
                     RULE,
                     said,
                 )
                 .refused_as(Refusal::Rules);
-            // This success may still reach it.
-            if let Some(behind) = behind.filter(|b| b.guards < result.remaining && !b.holding) {
+            // This success may still reach it, unless the last guard's own Base would come first.
+            let base_first = |owner: Faction| {
+                let mut others = found.iter().map(|target| target.group);
+                owner != faction && others.any(|g| (g.faction, g.kind) == (owner, Kind::Base))
+            };
+            let reached = behind.filter(|behind| {
+                behind.guards < result.remaining && !behind.holding && !base_first(behind.owner)
+            });
+            if let Some(behind) = reached {
                 take = take.after_step(format!("Remove {} there first", behind.names));
             }
             choices.push(take);
@@ -669,15 +698,39 @@ impl Game {
                 );
             }
         }
-        if !owes_a_removal(&found, result) {
-            let said = if found.iter().any(Target::open) {
-                "A successful Attack removes up to 2 pieces. No piece that it may take is left of the faction it has targeted (R 1.4.1, 3.1)."
+        let any = found.iter().any(Target::open);
+        if !any || bound.is_none() && !result.removed.is_empty() {
+            let first = result.removed.last().map(|group| group.faction);
+            let holder =
+                |target: &&Target| Some(target.group.faction) == first && target.behind.is_none();
+            let said = if !any {
+                "Every piece that it may still take holds Cash, which this build does not capture yet (R 4.5.2). Under local policy the Attack goes on without them.".to_owned()
+            } else if let Some(holder) = found.iter().find(holder) {
+                let name = holder.group.faction.name();
+                format!(
+                    "{name}'s next piece there holds Cash, which this build does not capture yet (R 4.5.2). Under local policy the Attack goes on without it."
+                )
             } else {
-                "Every piece that it may still take holds Cash, which this build does not capture yet (R 4.5.2). Under local policy the Attack goes on without them."
+                "A successful Attack removes up to 2 pieces. No piece that it may take is left of the faction it has targeted (R 1.4.1, 3.1; developer clarification, #795).".to_owned()
             };
             choices.push(self.offer(REMOVE_NO_MORE, "Remove no more here", true, RULE, said));
         }
         choices
+    }
+
+    /// What a first removal has left: only a second piece of the same faction, where others have
+    /// pieces there too.
+    pub(super) fn second_piece_note(&self) -> Option<String> {
+        let attack = self.operations.attack()?;
+        let open = attack.open_space()?;
+        let result = open.result.as_ref().filter(|result| result.remaining > 0)?;
+        let found = targets(self.space_named(&open.space), attack.faction);
+        let first = bound_to(&found, result)?;
+        let others = found.iter().any(|target| target.group.faction != first);
+        let first = first.name();
+        others.then(|| {
+            format!("{first} has another piece there, so the second one must be {first}'s too (R 1.4.1, 3.1).")
+        })
     }
 
     /// The Guerrilla that a 1 or an Ambush places, while none is Available: the faction may
@@ -870,12 +923,12 @@ fn ambush_rule(faction: Faction) -> &'static str {
     }
 }
 
-/// Whether the Attack still has to take one of `found`: its first piece, and then what it may
-/// take of each faction that it has targeted. "Once targeted, a Faction's pieces are affected to
-/// the maximum extent possible" (R 3.1, 1.4.1).
-fn owes_a_removal(found: &[Target], result: &AttackResult) -> bool {
-    found.iter().filter(|target| target.open()).any(|target| {
-        let targeted = |taken: &Group| taken.faction == target.group.faction;
-        result.removed.is_empty() || result.removed.iter().any(targeted)
-    })
+/// The faction that the second piece must come from: the one that the success has targeted, while
+/// it has a piece left that can be taken. "Once targeted, a Faction's pieces are affected to the
+/// maximum extent possible" (R 3.1, 1.4.1), and a different faction's follows only where the first
+/// has no other (developer clarification, #795).
+fn bound_to(found: &[Target], result: &AttackResult) -> Option<Faction> {
+    let targeted = result.removed.last()?.faction;
+    let left = |target: &Target| target.open() && target.group.faction == targeted;
+    found.iter().any(left).then_some(targeted)
 }
