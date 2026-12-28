@@ -31,7 +31,8 @@ use super::results::{LineKind, OnCommit};
 use super::*;
 use crate::game::actions::WITHDRAW;
 use crate::{
-    ActionChoice, Choice, NoteKind, Observation, Preview, SequenceBox, Transfer, resources,
+    ActionChoice, Choice, NoteKind, Observation, Preview, ResultItem, SequenceBox, Transfer,
+    resources,
 };
 use bevy::text::{Justify, LetterSpacing};
 use bevy::ui::widget::NodeImageMode;
@@ -180,15 +181,15 @@ pub(super) const MAP_LINE_READING: &str =
 /// in the order resolved, then its Special Activity, the rolled Kidnap. The match does
 /// not record whether Kidnap rolled before or after a Terror, so the Special Activity
 /// is listed last whatever its time. Each is `(part name, item)`.
-fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
+fn done(view: &Observation) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     let resolved = view.resolved.iter().filter_map(|r| {
         let space = view.spaces.iter().find(|s| s.id == r.space)?;
-        Some((format!("terror-record:{}", r.space), r.done(space).text))
+        Some((format!("terror-record:{}", r.space), r.done(space)))
     });
     let kidnap = view.kidnap.iter().map(|k| {
         (
             "kidnap-record".to_owned(),
-            k.done(space_name(view, crate::KIDNAP_SPACE)).text,
+            k.done(space_name(view, crate::KIDNAP_SPACE)),
         )
     });
     resolved.chain(kidnap)
@@ -199,7 +200,7 @@ fn done(view: &Observation) -> impl Iterator<Item = (String, String)> + '_ {
 #[cfg(test)]
 pub(super) fn lines(view: &Observation) -> Vec<(String, String)> {
     std::iter::once(("terror-map-line".to_owned(), MAP_LINE.to_owned()))
-        .chain(done(view))
+        .chain(done(view).map(|(part, item)| (part, item.text)))
         .collect()
 }
 
@@ -214,8 +215,8 @@ pub(super) fn column(view: &Observation) -> choice::PanelText {
             words: MAP_LINE.into(),
             top,
         }],
-        lists: vec![],
         bottom: Some(top + height),
+        ..default()
     };
     text.done(done(view));
     text
@@ -1259,7 +1260,7 @@ impl Ended {
         heading: impl Into<String>,
         subtitle: impl Into<String>,
         faction: Faction,
-        done: impl IntoIterator<Item = (String, String)>,
+        done: impl IntoIterator<Item = (String, ResultItem)>,
         notes: Vec<(String, String)>,
     ) -> Self {
         let mut column = choice::PanelText::uninstructed();
@@ -1300,7 +1301,7 @@ fn paid_rally_ended(
     let faction = rally.faction;
     let done = choice::rally_done(view, rally)
         .into_iter()
-        .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
+        .chain(record.map(|record| ("box-record".to_owned(), record.recorded())))
         .chain(super::eligibility::done(card, next_card));
     let mut notes = vec![];
     // A paid space whose Rally moved nothing (OPS-4 resume, item 7).
@@ -1365,12 +1366,12 @@ fn card_complete(view: &Observation) -> String {
 fn recorded_resources(
     view: &Observation,
     faction: Faction,
-) -> impl Iterator<Item = (String, String)> + '_ {
+) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     let own = move |recorded: &&crate::ResourceChange| recorded.faction == faction;
     view.recorded_resources.iter().filter(own).map(|recorded| {
         (
             format!("resources-record:{}", recorded.faction.slug()),
-            recorded.item().text,
+            recorded.item(),
         )
     })
 }
@@ -1479,19 +1480,14 @@ fn settled_by(
     // The standing that a Pass changed through its Resources, as its ON COMMIT list said.
     let standings = standings
         .filter(|s| last.kind.is_pass() && s.faction == faction)
-        .map(|s| {
-            (
-                format!("standing-record:{}", s.faction.slug()),
-                s.item().text,
-            )
-        });
+        .map(|s| (format!("standing-record:{}", s.faction.slug()), s.item()));
     let restriction = e
         .event_restriction
         .filter(|_| matches!(last.kind, crate::CardActionKind::Event(_)))
         .map(|restriction| {
             (
                 "restriction-record".to_owned(),
-                restriction.item(view.current_card).text,
+                restriction.item(view.current_card),
             )
         });
     Ended::new(
@@ -1502,7 +1498,7 @@ fn settled_by(
             .into_iter()
             .chain(recorded_resources(view, faction))
             .chain(standings)
-            .chain(record.map(|record| ("box-record".to_owned(), record.recorded().text)))
+            .chain(record.map(|record| ("box-record".to_owned(), record.recorded())))
             .chain(super::eligibility::done(card, results))
             .chain(restriction),
         notes,
@@ -1510,13 +1506,13 @@ fn settled_by(
 }
 
 /// The DONE items `lines`, each a part of its own.
-fn named(part: &str, lines: Vec<String>) -> choice::Named {
+fn named(part: &str, lines: Vec<ResultItem>) -> choice::Results {
     let parts = (1..).map(|n| format!("{part}:{n}"));
     parts.zip(lines).collect()
 }
 
 /// What the resolved Event did, as DONE items, and its rule notes.
-fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
+fn event_effects(view: &Observation) -> (choice::Results, choice::Named) {
     let mut notes = vec![];
     if let Some(manifesto) = &view.manifesto {
         return choice::manifesto_outcomes(view, manifesto);
@@ -1570,7 +1566,7 @@ fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
                 .map(|(i, flip)| {
                     (
                         format!("shaded-activation:{}", i + 1),
-                        flip.item(space_name(view, &flip.space)).text,
+                        flip.item(space_name(view, &flip.space)),
                     )
                 })
                 .collect()
@@ -1603,8 +1599,7 @@ fn event_effects(view: &Observation) -> (choice::Named, choice::Named) {
                 .filter_map(|step| {
                     Some((
                         format!("rally-record:{}", step.space),
-                        step.free_done(space_name(view, &step.space), rally.beneficiary)?
-                            .text,
+                        step.free_done(space_name(view, &step.space), rally.beneficiary)?,
                     ))
                 })
                 .collect()
@@ -1624,21 +1619,42 @@ pub(super) fn ending(view: &Observation) -> Option<Ended> {
     Some(settled_by(view, last, results))
 }
 
+/// The ended panel as drawn: a DONE list too long for the panel to end above the seat cards
+/// shows one page (#822).
+pub(super) fn ended_shown(view: &Observation, ui: &Interface) -> Option<Ended> {
+    if !(view.card_complete() || view.finished) {
+        return None;
+    }
+    let mut ended = ending(view)?;
+    let lowest = choice::lowest_last(beneath_ended(view, ui), super::pages::SEAT_CARDS);
+    ended.column = ended.column.paged(lowest, ui.choice.done);
+    Some(ended)
+}
+
+/// The authored top and bottom of what stands beneath the ended panel's lines, in reference px:
+/// the card's advance or the inert strip.
+fn beneath_ended(view: &Observation, ui: &Interface) -> (f32, f32) {
+    if super::seat_cards::strip(view, ui).is_some() {
+        (
+            super::seat_cards::strip_top(),
+            super::seat_cards::strip_bottom(),
+        )
+    } else {
+        let [_, top, _, height] = acb::COMMIT;
+        (ry(top), ry(top + height))
+    }
+}
+
 /// How far the ended panel grows below its authored foot, in reference px, so that a long
 /// list stays above what is drawn beneath it, the card's advance or the inert strip, as the
 /// decision panel's rows do ([`choice::panel_growth`]; the owner's choice for #813,
 /// 2026-12-27). A panel whose lines fit does not grow, nor does 26July's open Terror, which
 /// is no ended panel.
 fn ended_growth(view: &Observation, ui: &Interface) -> f32 {
-    let Some(last) = ending(view).and_then(|ended| ended.column.bottom) else {
+    let Some(last) = ended_shown(view, ui).and_then(|ended| ended.column.bottom) else {
         return 0.;
     };
-    let foot = if super::seat_cards::strip(view, ui).is_some() {
-        super::seat_cards::strip_top()
-    } else {
-        ry(acb::COMMIT[1])
-    };
-    choice::growth_past(last, foot)
+    choice::growth_past(last, beneath_ended(view, ui).0)
 }
 
 /// The ended panel: the header, then the column of D's lists, the seat strip and the
@@ -1652,7 +1668,7 @@ fn ended(
     s: f32,
     o: Vec2,
 ) {
-    let Some(ended) = ending(view) else {
+    let Some(ended) = ended_shown(view, ui) else {
         return;
     };
     header(

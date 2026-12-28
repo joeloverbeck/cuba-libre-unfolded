@@ -14,7 +14,8 @@
 use super::choice::{self, Part, fig, rect, rs};
 use super::lettering::{Face, line_width};
 use super::palette::{INK, PAPER, QUIET, RULE};
-use super::planned::{self, Piece};
+use super::pieces::Piece;
+use super::planned;
 use super::*;
 use crate::game::cash_transfer::{self, Held};
 use crate::{CashPlacement, Choice, Observation};

@@ -84,6 +84,14 @@ impl CashTransfer {
         )
     }
 
+    /// The transfer as an ON COMMIT item: who holds the Cash and who receives it, whose
+    /// faction then owns it.
+    fn item(&self, space: &str) -> ResultItem {
+        let held = [Shown::holder(&self.from), Shown::cash(self.cash)];
+        ResultItem::new(self.sentence(space))
+            .drawn(PieceLine::new(space, held).into_pieces([Shown::holder(&self.to)]))
+    }
+
     /// The transfer as its commit states it, beside the lines that draw both pieces:
     /// "Transfer 2 Cash to Directorio Guerrilla".
     pub fn commit_words(&self) -> String {
@@ -437,7 +445,7 @@ impl Game {
         let mut items = vec![];
         if let Some(transfer) = transferred_cash(&self.spaces, action) {
             let space = &self.space_named(&transfer.from.space).name;
-            items.push(ResultItem::new(transfer.sentence(space)));
+            items.push(transfer.item(space));
         }
         if action == KEEP
             && let Some(asked) = self.cash_asked()

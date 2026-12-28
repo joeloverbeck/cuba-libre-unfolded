@@ -40,13 +40,14 @@ impl RallyResolution {
     /// placed 1 Underground Guerrilla". A procedure that moved nothing (placing none,
     /// or flipping none) is no change, so the item states only the payment and a rule
     /// note says what Rally did ([`RallyResolution::paid_note`]; OPS-4 resume, item 7).
-    pub fn paid_done(&self, space_name: &str) -> ResultItem {
+    pub fn paid_done(&self, space_name: &str, faction: Faction) -> ResultItem {
         let paid = format!("{space_name} · paid {}", resources(COST));
-        ResultItem::new(if self.action.changes() {
-            format!("{paid} · {}", self.action.done())
-        } else {
-            paid
-        })
+        if !self.action.changes() {
+            return ResultItem::new(paid);
+        }
+        let line = self.action.line(space_name, faction);
+        ResultItem::new(format!("{paid} · {}", self.action.done()))
+            .drawn(line.say(format!("paid {COST}")))
     }
 
     /// Cash movements committed atomically with a Base exchange, one DONE item per
@@ -54,20 +55,7 @@ impl RallyResolution {
     pub fn paid_cash_done(&self) -> Vec<ResultItem> {
         self.cash_moves
             .iter()
-            .map(|moved| match &moved.destination {
-                CashDestination::Available => ResultItem::new(format!(
-                    "{}: {} goes back to Available",
-                    moved.space,
-                    cash_words(moved.cash)
-                )),
-                CashDestination::Holder(p) => ResultItem::new(format!(
-                    "{}: {} goes {}, {} owns it",
-                    moved.space,
-                    cash_words(moved.cash),
-                    p.under(),
-                    p.faction.name()
-                )),
-            })
+            .map(|moved| results::cash_item(&moved.space, moved.cash, &moved.destination))
             .collect()
     }
 
@@ -1913,50 +1901,39 @@ impl Game {
         vec![]
     }
 
+    /// The Cash that `paid-rally:exchange:commit` moves, holder by holder, and where each goes
+    /// (R 4.5.2).
+    pub(super) fn exchanged_cash(&self, action: &str) -> Vec<(u8, CashDestination)> {
+        let rally = self
+            .operations
+            .rally()
+            .filter(|_| action == EXCHANGE_COMMIT);
+        let moves = rally.and_then(|rally| {
+            let pending = rally.pending_exchange.as_ref()?;
+            self.validate_pending_commit(rally, pending).ok()
+        });
+        let moves = moves.into_iter().flatten();
+        moves.map(|(_, cash, to)| (cash, to)).collect()
+    }
+
     /// Cash movement ON COMMIT items for `paid-rally:exchange:commit` (spec #353, R 4.5.2).
     pub(super) fn paid_rally_exchange_cash_items(
         &self,
         after: &Game,
         action: &str,
     ) -> Vec<ResultItem> {
-        if action != EXCHANGE_COMMIT {
-            return vec![];
-        }
-        let Some(rally) = self.operations.rally() else {
-            return vec![];
-        };
-        let Some(pending) = rally.pending_exchange.as_ref() else {
-            return vec![];
-        };
-        let Ok(moves) = self.validate_pending_commit(rally, pending) else {
+        let rally = self.operations.rally();
+        let Some(pending) = rally.and_then(|rally| rally.pending_exchange.as_ref()) else {
             return vec![];
         };
         let name = &self.space_named(&pending.space).name;
-        let mut items = Vec::new();
-        for (_, cash, dest) in moves {
-            match dest {
-                CashDestination::Available => {
-                    items.push(ResultItem::new(format!(
-                        "{name}: {} goes back to Available",
-                        cash_words(cash)
-                    )));
-                }
-                CashDestination::Holder(p) => {
-                    items.push(ResultItem::new(format!(
-                        "{name}: {} goes {}, {} owns it",
-                        cash_words(cash),
-                        p.under(),
-                        p.faction.name()
-                    )));
-                }
-            }
-        }
-        if self.cash_available() != after.cash_available() {
-            items.push(ResultItem::new(format!(
-                "Cash Available {} → {}",
-                self.cash_available(),
-                after.cash_available()
-            )));
+        let moves = self.exchanged_cash(action).into_iter();
+        let mut items: Vec<ResultItem> = moves
+            .map(|(cash, to)| results::cash_item(name, cash, &to))
+            .collect();
+        let [from, to] = [self.cash_available(), after.cash_available()];
+        if from != to {
+            items.push(results::cash_available_item(from, to));
         }
         items
     }

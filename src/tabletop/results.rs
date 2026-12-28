@@ -12,6 +12,7 @@
 //! and each drawn list, with its heading's part, kind and the authority's items, in
 //! `table.result_lists` (`docs/agents/seat.md`).
 use super::*;
+use crate::ResultItem;
 
 /// What a drawn line is (spec #353, "Kinds").
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,11 +75,11 @@ impl<'a> OnCommit<'a> {
     }
 
     /// Each item as an ON COMMIT line, in the authority's order.
-    pub(super) fn lines(self) -> impl Iterator<Item = (LineKind, String)> + 'a {
+    pub(super) fn lines(self) -> impl Iterator<Item = (LineKind, ResultItem)> + 'a {
         self.choice
             .on_commit()
             .iter()
-            .map(|item| (LineKind::OnCommitResult(Offered(())), item.text.clone()))
+            .map(|item| (LineKind::OnCommitResult(Offered(())), item.clone()))
     }
 }
 
@@ -166,8 +167,8 @@ pub(super) struct Listed {
     /// The heading's part name.
     pub part: String,
     pub kind: LineKind,
-    /// The items in the order drawn, each in the authority's words as it supplied
-    /// them, however the lines break.
+    /// The items in the authority's order and words, however the list draws them: with a line
+    /// of pieces, on another page, or with the lines of pieces first.
     pub items: Vec<String>,
 }
 

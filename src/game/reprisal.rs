@@ -227,6 +227,36 @@ impl ReprisalOutcome {
         parts.join(" · ")
     }
 
+    /// Reprisal as a DONE or ON COMMIT item, in words where it relocated no Guerrilla.
+    pub fn done(&self, space_name: &str, destination_name: Option<&str>) -> ResultItem {
+        let item = ResultItem::new(self.summary(space_name, destination_name));
+        let (Some(moved), Some(to)) = (&self.relocated, destination_name) else {
+            return item;
+        };
+        let guerrilla = Shown::pieces(moved.faction, Kind::Guerrilla, moved.state, 1);
+        // The marker and the level are the space's that the Guerrilla left, so they stand
+        // with the name of what was done there.
+        let mut did = vec!["Reprisal".to_owned()];
+        did.push(if self.marker {
+            "Terror marker".into()
+        } else {
+            "no Terror marker left".into()
+        });
+        if self.support_after != self.support_before {
+            did.push(format!(
+                "{} → {}",
+                support_level(self.support_before),
+                support_level(self.support_after)
+            ));
+        }
+        let pieces = [guerrilla, Shown::cash(moved.cash)];
+        item.drawn(
+            PieceLine::new(to, pieces)
+                .from(space_name)
+                .say(did.join(", ")),
+        )
+    }
+
     /// The newspaper and report sentence: "Government's Reprisal in Camagüey Province
     /// placed a Terror marker, shifted the space from Passive Opposition to Neutral and moved 1
     /// Underground Directorio Guerrilla to Las Villas."
@@ -418,7 +448,11 @@ impl Game {
         }
         after
             .reprisal_outcome()
-            .map(|outcome| ResultItem::new(self.reprisal_summary(outcome)))
+            .map(|outcome| {
+                let to = outcome.relocated.as_ref();
+                let to = to.map(|moved| self.space_named(&moved.destination).name.as_str());
+                outcome.done(&self.space_named(&outcome.space).name, to)
+            })
             .into_iter()
             .collect()
     }

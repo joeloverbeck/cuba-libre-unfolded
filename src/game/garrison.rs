@@ -54,6 +54,17 @@ impl GarrisonMove {
             cube_mix_words(self.troops, self.police)
         )
     }
+
+    /// The move as a DONE item: "Havana → Camagüey City · 1 Troop".
+    pub fn done(&self, origin_name: &str, destination_name: &str) -> ResultItem {
+        ResultItem::new(self.summary(origin_name, destination_name))
+            .drawn(self.line(origin_name, destination_name))
+    }
+
+    fn line(&self, origin_name: &str, destination_name: &str) -> PieceLine {
+        let cubes = Shown::cube_mix(self.troops, self.police);
+        PieceLine::new(destination_name, cubes).from(origin_name)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +86,31 @@ impl GarrisonActivation {
             )
         }
     }
+
+    /// The Activation as a DONE item, in words where it Activated none.
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        activation_item(self.summary(space_name), space_name, &self.activated)
+    }
+}
+
+/// `text`, which says whom an Activation of Garrison's or Sweep's Activated in `space`.
+pub(super) fn activation_item(
+    text: String,
+    space: &str,
+    activated: &[(Faction, u8)],
+) -> ResultItem {
+    let item = ResultItem::new(text);
+    if activated.is_empty() {
+        return item;
+    }
+    item.drawn(PieceLine::new(space, active(activated)).say("Activated"))
+}
+
+/// Active Guerrillas of several factions.
+fn active(guerrillas: &[(Faction, u8)]) -> impl Iterator<Item = Shown> {
+    guerrillas
+        .iter()
+        .map(|&(f, count)| Shown::pieces(f, Kind::Guerrilla, State::Active, count))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +127,12 @@ impl GarrisonAssaultOutcome {
             "{space_name} · free Assault · removed {}",
             faction_guerrilla_list(&self.removed, "Active Guerrilla", "Active Guerrillas")
         )
+    }
+
+    /// The free Assault as a DONE item.
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        let line = PieceLine::new(space_name, active(&self.removed));
+        ResultItem::new(self.summary(space_name)).drawn(line.say("removed").say("free Assault"))
     }
 }
 
@@ -1045,7 +1087,7 @@ impl Game {
             .map(|m| {
                 let from = &self.space_named(&m.origin).name;
                 let to = &self.space_named(&m.destination).name;
-                ResultItem::new(format!("Move {}", m.summary(from, to)))
+                ResultItem::new(format!("Move {}", m.summary(from, to))).drawn(m.line(from, to))
             })
             .collect()
     }

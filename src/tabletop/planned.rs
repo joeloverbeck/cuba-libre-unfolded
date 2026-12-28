@@ -10,15 +10,15 @@
 //! only arranges them; the page shown is presentation state.
 use super::choice::{self, Part, fig, rect, rs, rx, ry, style};
 use super::lettering::{Face, line_width};
+use super::pages::{self, Page, Turn};
 use super::palette::{DESK, INK, PRIMARY, QUIET};
+use super::pieces::Piece;
 use super::results::{self, LineKind};
 use super::*;
 use crate::game::{garrison, march, sweep};
 use crate::{Choice, Observation};
-use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::text::LetterSpacing;
 use std::ops::Range;
-use unfolded_tabletop::camera::wheel_steps;
 
 /// What each Operation calls the choice that removes a planned group, before the group's place
 /// in the plan.
@@ -30,11 +30,6 @@ const UNDO: [&str; 3] = [
 /// The page controls' seat names.
 const PREVIOUS: &str = "planned:previous";
 const NEXT: &str = "planned:next";
-/// The most groups on a page.
-const PAGE_MOST: usize = 15;
-/// The top of the seat cards and Save · quit on a 16:9 window, in reference px
-/// (`atlas-main-view.layout.json`). A wider or taller window leaves the panel more room.
-const SEAT_CARDS: f32 = 1896. * HEIGHT / 2160.;
 
 /// Sizes and places in the panel's frame units, from the node `D · Moves as pieces` in
 /// `art/proposals/long-plans/long-plans.figcraft`, whose panels stand at the frame's scale.
@@ -51,87 +46,15 @@ mod at {
     pub const PIECES: f32 = 77.8;
     /// A piece's place below the line's top, and its height.
     pub const PIECE: [f32; 2] = [5.5, 38.];
-    pub const CYLINDER: f32 = 25.;
-    pub const CUBE: f32 = 36.;
-    /// The Active star on a Guerrilla: its left, top, width and height from the piece's own.
-    pub const STAR: [f32; 4] = [4., 12.5, 17., 16.];
     /// Between a piece and its count, one kind and the next, and the pieces and the route.
     pub const GAPS: [f32; 3] = [8., 14., 20.];
     /// A line's plate: its left, its outline and the bar at its left edge.
     pub const PLATE: [f32; 3] = [14., 4.05, 8.];
-    /// The page line: its words' place below its top, their size, the space between its two
-    /// controls and how far a control reaches past its words.
-    pub const PAGE_LINE: [f32; 4] = [6., 35.1, 48., 12.];
 }
 
 /// Whether `action` removes a planned group.
 pub(super) fn removes(action: &str) -> bool {
     UNDO.iter().any(|undo| action.starts_with(undo))
-}
-
-/// A piece that a group moves, or that holds or may receive Cash, as the Available Forces ledger
-/// draws it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Piece {
-    Underground(Faction),
-    Active(Faction),
-    Troops,
-    Police,
-}
-
-impl Piece {
-    /// The Guerrilla or cube that `at` names.
-    pub(super) fn of(at: &crate::CashPlacement) -> Self {
-        match (at.kind, at.state) {
-            (crate::Kind::Troops, _) => Self::Troops,
-            (crate::Kind::Police, _) => Self::Police,
-            (_, crate::State::Active) => Self::Active(at.faction),
-            _ => Self::Underground(at.faction),
-        }
-    }
-
-    /// Draws it at `place` (frame units), with the Active star where it has one.
-    pub(super) fn draw(
-        self,
-        commands: &mut Commands,
-        art: &Art,
-        place: [f32; 4],
-        part: String,
-        s: f32,
-        o: Vec2,
-    ) {
-        let [x, y, w, h] = place;
-        let icon = picture(commands, art, &self.image(), rect(x, y, w, h), s, o, 5);
-        commands.entity(icon).insert(Part(part));
-        if let Self::Active(_) = self {
-            let [across, down] = [w / at::CYLINDER, h / at::PIECE[1]];
-            let [sx, sy, sw, sh] = at::STAR;
-            let place = rect(x + sx * across, y + sy * down, sw * across, sh * down);
-            picture(commands, art, "atlas-active-star.png", place, s, o, 6);
-        }
-    }
-
-    fn image(self) -> String {
-        match self {
-            Self::Underground(faction) | Self::Active(faction) => {
-                format!("atlas-available-{}-guerrilla.png", faction.slug())
-            }
-            Self::Troops => "atlas-available-troops.png".into(),
-            Self::Police => "atlas-available-police.png".into(),
-        }
-    }
-
-    fn width(self) -> f32 {
-        self.either(at::CUBE, at::CYLINDER)
-    }
-
-    /// `cube` for Troops and Police, `cylinder` for a Guerrilla.
-    pub(super) fn either(self, cube: f32, cylinder: f32) -> f32 {
-        match self {
-            Self::Underground(_) | Self::Active(_) => cylinder,
-            Self::Troops | Self::Police => cube,
-        }
-    }
 }
 
 /// A planned move: the spaces' ids, and its pieces as they arrive, with how many of each.
@@ -197,8 +120,6 @@ pub(super) struct State {
     line: usize,
     /// How many groups the plan had after the last decision.
     groups: usize,
-    /// The pointer is on the list, so the wheel turns its pages and leaves the map alone.
-    pub(super) takes_wheel: bool,
 }
 
 impl State {
@@ -248,7 +169,7 @@ impl PlannedGroup<'_> {
     fn placed(&self) -> impl Iterator<Item = ((Piece, u8), [f32; 2])> + '_ {
         let [count_gap, kind_gap, _] = at::GAPS;
         self.pieces.iter().scan(0., move |x, &(piece, count)| {
-            let counted = *x + piece.width() + count_gap;
+            let counted = *x + piece.size(at::PIECE[1])[0] + count_gap;
             let left = std::mem::replace(
                 x,
                 counted + line_width(Face::Bold, at::SIZE, &count.to_string()) + kind_gap,
@@ -319,13 +240,13 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
     let top = choice::column_bottom(view) + fig::LIST_GAP;
     // How many lines leave the panel's end above the seat cards. Where the plan needs pages, the
     // last of them is the page line's.
-    let first_row = choice::lowest_first_row(view, ui, SEAT_CARDS);
+    let first_row = choice::lowest_first_row(view, ui, pages::SEAT_CARDS);
     let room = first_row - fig::ROWS_GAP - (top + fig::LIST_ITEMS);
     let fits = (room / at::LINE).max(0.) as usize;
-    let per_page = if groups.len() <= fits.min(PAGE_MOST + 1) {
+    let per_page = if groups.len() <= fits.min(pages::MOST + 1) {
         groups.len()
     } else {
-        fits.saturating_sub(1).clamp(1, PAGE_MOST)
+        fits.saturating_sub(1).clamp(1, pages::MOST)
     };
     let last = groups.len() - 1;
     let first = ui.choice.planned.line.min(last) / per_page * per_page;
@@ -398,16 +319,17 @@ impl List<'_> {
             .collect()
     }
 
-    /// The page controls shown: the seat name, the words and the line whose page each shows.
-    fn controls(&self) -> Vec<(&'static str, String, usize)> {
+    /// The page controls shown.
+    pub(super) fn turns_to(&self) -> Vec<Turn> {
         let mut controls = vec![];
         if let Some(before) = self.first.checked_sub(self.per_page) {
-            controls.push((PREVIOUS, format!("‹ Previous {}", self.per_page), before));
+            let words = format!("‹ Previous {}", self.per_page);
+            controls.push((PREVIOUS, words, Page::Planned(before)));
         }
         let after = self.first + self.per_page;
         if after < self.groups.len() {
             let count = (self.groups.len() - after).min(self.per_page);
-            controls.push((NEXT, format!("Next {count} ›"), after));
+            controls.push((NEXT, format!("Next {count} ›"), Page::Planned(after)));
         }
         controls
     }
@@ -418,9 +340,9 @@ impl List<'_> {
             let action = group.choice.action();
             (format!("option:{action}"), Action::Pin(action.into()))
         });
-        let controls = self.controls().into_iter();
+        let turns = self.turns_to().into_iter();
         groups
-            .chain(controls.map(|(name, _, line)| (name.to_owned(), Action::Page(line))))
+            .chain(turns.map(|(name, _, page)| (name.to_owned(), Action::Page(page))))
             .collect()
     }
 }
@@ -438,62 +360,6 @@ pub(super) fn turn(ui: &mut Interface, line: usize) {
         state.focus = None;
     }
     ui.dirty = true;
-}
-
-/// After Enter turned a page from its control: the focus stays on it, or goes to the other
-/// where the page it turned to has none of that name.
-pub(super) fn refocus(view: &Observation, ui: &mut Interface) {
-    let Some(list) = list(view, ui) else { return };
-    let controls = list.controls();
-    let kept = controls
-        .iter()
-        .find(|(name, ..)| ui.choice.focus.as_deref() == Some(name))
-        .or(controls.first());
-    ui.choice.focus = kept.map(|(name, ..)| (*name).to_owned());
-}
-
-/// The mouse wheel over the list turns its page, one page to a notch. This runs before the panel
-/// is redrawn, which takes away the line that the pointer is on: the camera, which looks for that
-/// line later in the frame, reads [`State::takes_wheel`] instead.
-pub(super) fn wheel(
-    scroll: Res<AccumulatedMouseScroll>,
-    mut turned: Local<f32>,
-    hover: Res<HoverMap>,
-    controls: Query<&Control>,
-    play: Res<Play>,
-    mut ui: ResMut<Interface>,
-) {
-    let notches = wheel_steps(&scroll);
-    let over = hover.get(&PointerId::Mouse).is_some_and(|hits| {
-        hits.keys().any(|&entity| {
-            let name = controls.get(entity).map_or("", |control| &control.name);
-            name == PREVIOUS || name == NEXT || name.strip_prefix("option:").is_some_and(removes)
-        })
-    });
-    if ui.choice.planned.takes_wheel != over {
-        ui.choice.planned.takes_wheel = over;
-    }
-    if notches == 0. || !over {
-        if !over {
-            *turned = 0.;
-        }
-        return;
-    }
-    *turned += notches;
-    if turned.abs() < 1. {
-        return;
-    }
-    let name = if *turned > 0. { PREVIOUS } else { NEXT };
-    *turned = 0.;
-    let Some(session) = &play.session else { return };
-    let view = session.observe();
-    let line = list(&view, &ui).and_then(|list| {
-        let mut controls = list.controls().into_iter();
-        controls.find_map(|(control, _, line)| (control == name).then_some(line))
-    });
-    if let Some(line) = line {
-        turn(&mut ui, line);
-    }
 }
 
 /// The pinned, focused or hovered line's plate at `place` (frame units), below the words.
@@ -657,7 +523,7 @@ pub(super) fn draw(
         for (n, ((piece, count), [left, counted])) in (1..).zip(group.placed()) {
             let [below, height] = at::PIECE;
             let x = fig::ROW_X + at::PIECES + left;
-            let place = [x, top + below, piece.width(), height];
+            let place = [x, top + below, piece.size(height)[0], height];
             piece.draw(commands, art, place, format!("{name}-piece:{n}"), s, o);
             words(
                 commands,
@@ -684,29 +550,10 @@ pub(super) fn draw(
             format!("{name}-destination"),
         );
     }
-    if !list.turns() {
-        return;
-    }
-    let [below, size, apart, past] = at::PAGE_LINE;
-    let top = list.page_line();
-    let lines = list.lines();
-    words(
-        commands,
-        &format!("{}–{} of {groups}", lines.start + 1, lines.end),
-        [at::PIECES, top + below, size],
-        (Face::Regular, QUIET),
-        "planned-range".into(),
-    );
-    let mut right = fig::ROW_W;
-    for (name, label, line) in list.controls().into_iter().rev() {
-        let wide = line_width(Face::Bold, size, &label);
-        let x = right - wide;
-        let place = [fig::ROW_X + x - past, top, wide + 2. * past, at::LINE];
-        area(commands, place, name, Action::Page(line));
-        let part = format!("{name}-label");
-        let ink = (Face::Bold, PRIMARY);
-        words(commands, &label, [x, top + below, size], ink, part);
-        right = x - apart;
+    if list.turns() {
+        let place = [at::PIECES, list.page_line()];
+        let shown = (list.lines(), groups);
+        pages::draw(commands, art, shown, list.turns_to(), place, slug, s, o);
     }
 }
 

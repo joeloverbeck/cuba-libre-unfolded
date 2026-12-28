@@ -439,6 +439,15 @@ impl CloseItem {
             ),
         }
     }
+
+    /// What Profit took, as a line of pieces.
+    fn line(&self, space: &str) -> PieceLine {
+        match self.target {
+            CloseTarget::Casino => PieceLine::closed(space, 1),
+            CloseTarget::Cash { .. } => PieceLine::cash(space, 1, &CashDestination::Available),
+        }
+        .say("Profit")
+    }
 }
 
 /// A holder row of Profit's Place side, as the space's popover lists it.
@@ -783,17 +792,24 @@ impl Game {
             }
             _ => None,
         };
-        let record = match state {
+        let record: Vec<(String, PieceLine)> = match state {
             Some(ProfitState::Committed(Selection::Place(placements))) => {
                 placements.iter().map(|p| self.placed_cash(p)).collect()
             }
-            Some(ProfitState::Committed(selection)) => self.selection_sentences(selection),
+            Some(ProfitState::Committed(Selection::Close(items))) => items
+                .iter()
+                .map(|item| {
+                    let space = &self.space_named(&item.space).name;
+                    (item.sentence(space), item.line(space))
+                })
+                .collect(),
             _ => vec![],
         };
         let done = record
             .iter()
-            .map(|sentence| ResultItem::new(format!("Profit · {sentence}")))
+            .map(|(said, line)| ResultItem::new(format!("Profit · {said}")).drawn(line.clone()))
             .collect();
+        let record = record.into_iter().map(|(said, _)| said).collect();
         Some(ProfitView {
             mode,
             committed: self.profit_committed(),
@@ -1158,16 +1174,26 @@ impl Game {
     }
 
     /// The record of Cash that Profit placed: who owns it while that piece still holds
-    /// Cash, or that it has gone since (R 4.5.2).
-    fn placed_cash(&self, placement: &CashPlacement) -> String {
+    /// Cash, or that it has gone since (R 4.5.2); with its line of pieces.
+    fn placed_cash(&self, placement: &CashPlacement) -> (String, PieceLine) {
         let space = self.space_named(&placement.space);
         let piece = (placement.faction, placement.kind, placement.state);
+        let line = PieceLine::cash_under(&space.name, 1, placement).say("Profit");
         if space.cash.iter().any(|held| held.piece() == piece) {
-            placement.sentence(&space.name)
+            (placement.sentence(&space.name), line)
         } else {
             let under = placement.under();
-            format!("{}: placed 1 Cash {under}, since moved", space.name)
+            let said = format!("{}: placed 1 Cash {under}, since moved", space.name);
+            (said, line.say("since moved"))
         }
+    }
+
+    /// 1 Cash that a commit would place under a piece: "Directorio holds 1 Cash in Havana".
+    pub(in crate::game) fn held_cash_item(&self, placement: &CashPlacement) -> ResultItem {
+        let space = &self.space_named(&placement.space).name;
+        let faction = placement.faction.name();
+        ResultItem::new(format!("{faction} holds 1 Cash in {space}"))
+            .drawn(PieceLine::cash_under(space, 1, placement))
     }
 
     /// What `selection` would do, one effect per item, each starting with a capital
@@ -1195,18 +1221,10 @@ impl Game {
         let after = self.profit_after(selection);
         let available = self.available_change(&after);
         let Selection::Close(items) = selection else {
-            return selection
-                .placements()
-                .iter()
-                .map(|p| {
-                    format!(
-                        "{} holds 1 Cash in {}",
-                        p.faction.name(),
-                        self.space_named(&p.space).name
-                    )
-                })
-                .chain([available])
-                .map(ResultItem::new)
+            let placed = selection.placements().iter();
+            return placed
+                .map(|p| self.held_cash_item(p))
+                .chain([ResultItem::new(available)])
                 .collect();
         };
         let open = |game: &Game| {

@@ -116,7 +116,17 @@ impl ConstructResolution {
     /// The payment as the DONE list states it (#357): one item, the space, what it
     /// paid and what Construct did there. `space` is the space's name.
     pub fn done(&self, space: &str) -> ResultItem {
-        ResultItem::new(self.summary(space))
+        let casinos = (SYNDICATE, Kind::Casino);
+        let line = match self.plan {
+            ConstructPlan::Open => {
+                PieceLine::turned(space, casinos, [State::Closed, State::Open], 1).say("opened")
+            }
+            ConstructPlan::Place => {
+                let casino = Shown::pieces(SYNDICATE, Kind::Casino, State::Closed, 1);
+                PieceLine::new(space, [casino]).say("placed")
+            }
+        };
+        ResultItem::new(self.summary(space)).drawn(line.say(format!("paid {}", self.paid)))
     }
 
     pub(crate) fn summary(&self, space: &str) -> String {

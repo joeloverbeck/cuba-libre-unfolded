@@ -81,6 +81,20 @@ impl AirStrikeOutcome {
         )
     }
 
+    /// Air Strike as a DONE or ON COMMIT item.
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        let removed = |kind, state| {
+            let piece = Shown::pieces(self.faction, kind, state, 1);
+            PieceLine::new(space_name, [piece]).say("removed")
+        };
+        let line = match self.target {
+            AirStrikeTarget::Guerrilla => removed(Kind::Guerrilla, State::Active),
+            AirStrikeTarget::Base => removed(Kind::Base, State::Ordinary),
+            AirStrikeTarget::Casino => PieceLine::closed(space_name, 1),
+        };
+        ResultItem::new(self.summary(space_name)).drawn(line.say("Air Strike"))
+    }
+
     /// The newspaper and report sentence: "Government's Air Strike removed 1 Active
     /// 26July Guerrilla in Oriente."
     pub fn sentence(&self, space_name: &str) -> String {
@@ -523,7 +537,7 @@ impl Game {
         }
         after
             .air_strike_outcome()
-            .map(|outcome| ResultItem::new(outcome.summary(&self.space_named(&outcome.space).name)))
+            .map(|outcome| outcome.done(&self.space_named(&outcome.space).name))
             .into_iter()
             .collect()
     }

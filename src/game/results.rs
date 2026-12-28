@@ -1,6 +1,8 @@
 //! Results as items (spec #353): the rules authority states what an action has done,
 //! or what a commit will do, as items in its own words. The interface lists the items
 //! under DONE or ON COMMIT; it never splits a sentence into items.
+use super::construct::cash_words;
+use super::piece_lines::{TO_AVAILABLE, share_lines};
 use super::*;
 
 /// One result of an action, worded by the rules authority: one step's result, such as
@@ -10,11 +12,18 @@ use super::*;
 #[serde(transparent)]
 pub struct ResultItem {
     pub text: String,
+    /// How the interface draws it where it tells of pieces ([`Self::piece_lines`]). Not
+    /// serialized: agents and the development seat read the words.
+    #[serde(skip)]
+    pub(super) lines: Option<Vec<PieceLine>>,
 }
 
 impl ResultItem {
     pub(crate) fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into() }
+        Self {
+            text: text.into(),
+            lines: None,
+        }
     }
 }
 
@@ -117,12 +126,20 @@ impl Flip {
     /// Pieces that changed face in `space_name`, as one item, worded as the space
     /// popovers word them (#362): "Havana: 2 26July Guerrillas Underground → Active".
     pub fn item(&self, space_name: &str) -> ResultItem {
+        let piece = (self.faction, self.kind);
+        let line = PieceLine::turned(space_name, piece, [self.from, self.to], self.count);
         ResultItem::new(format!(
             "{space_name}: {} {}→ {}",
             pieces(self.faction, self.kind, State::Ordinary, self.count),
             face(self.from),
             face(self.to).trim_end()
         ))
+        .drawn(line.say(match self.to {
+            State::Active => "Activated",
+            State::Open => "opened",
+            State::Closed => "closed",
+            _ => "flipped Underground",
+        }))
     }
 }
 
@@ -379,10 +396,44 @@ pub(super) fn returned_item(
     kind: Kind,
     state: State,
     count: u8,
-) -> String {
+) -> ResultItem {
     let returned = pieces(faction, kind, state, count);
     let verb = if count == 1 { "returns" } else { "return" };
-    format!("{space}: {returned} {verb} to Available")
+    let shown = Shown::pieces(faction, kind, state, count);
+    ResultItem::new(format!("{space}: {returned} {verb} to Available"))
+        .drawn(PieceLine::new(space, [shown]).say(TO_AVAILABLE))
+}
+
+/// `faction`'s pieces of one kind and face that a commit places in `space`: "Las Villas: 2
+/// Underground Directorio Guerrillas placed".
+fn placed_item(space: &str, faction: Faction, kind: Kind, state: State, count: u8) -> ResultItem {
+    let shown = Shown::pieces(faction, kind, state, count);
+    let placed = pieces(faction, kind, state, count);
+    ResultItem::new(format!("{space}: {placed} placed"))
+        .drawn(PieceLine::new(space, [shown]).say("placed"))
+}
+
+/// Whether `action` replaces `returned` with a piece of `faction` and `kind` that it places in
+/// the same space: Troops or Police with a Government Base (R 3.2.1), Guerrillas with their
+/// faction's (R 3.3.1), or by Infiltrate a cube with a 26July Guerrilla (R 4.3.1).
+fn replaces(action: &str, returned: &Returned, faction: Faction, kind: Kind) -> bool {
+    match kind {
+        Kind::Base => returned.faction == faction && returned.kind != Kind::Base,
+        Kind::Guerrilla => infiltrate::replaces(action),
+        _ => false,
+    }
+}
+
+/// `cash` that leaves a removed holder in `space`: under the piece that receives it, whose
+/// faction then owns it, or back in Available (R 4.5.2).
+pub(super) fn cash_item(space: &str, cash: u8, to: &CashDestination) -> ResultItem {
+    let words = format!("{space}: {} goes {}", cash_words(cash), to.words());
+    ResultItem::new(words).drawn(PieceLine::cash(space, cash, to))
+}
+
+/// The Cash Available that a commit changes: "Cash Available 4 → 3".
+pub(super) fn cash_available_item(from: u8, to: u8) -> ResultItem {
+    ResultItem::new(format!("Cash Available {from} → {to}"))
 }
 
 /// `count` pieces of one faction, kind and face, as an item names them: "2 Active
@@ -465,28 +516,26 @@ impl Game {
                 .find(|s| s.id == id)
                 .map_or(id.to_owned(), |s| s.name.clone())
         };
-        let mut items: Vec<String> = preview
-            .resources
-            .iter()
-            .map(|r| resources_item(r).text)
-            .collect();
+        let mut items: Vec<ResultItem> = preview.resources.iter().map(resources_item).collect();
         let march = self
             .operations
             .march()
             .filter(|_| matches!(action, march::FINISH | march::RESOLVE_PLAN));
         if let Some(march) = march {
-            items.extend(march.group_texts(&self.spaces));
+            items.extend(march.group_items(&self.spaces));
         }
         items.extend(
             self.transport_commit_items(after, action)
                 .into_iter()
                 .chain(self.air_strike_commit_items(after, action))
                 .chain(self.reprisal_commit_items(after, action))
-                .chain(self.muscle_commit_items(action))
-                .map(|item| item.text),
+                .chain(self.muscle_commit_items(action)),
         );
-        // Pieces placed: a kind whose number in a space grows, each face that grows.
+        let board = items.len();
+        // Pieces placed: a kind whose number in a space grows, each face that grows. Those
+        // that replace others share the line that draws what they replaced.
         let mut placed = vec![];
+        let mut drawn: Vec<&Returned> = vec![];
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
             for faction in Faction::ALL {
                 for kind in KINDS {
@@ -508,13 +557,28 @@ impl Game {
                     placed.push((faction, kind));
                     for state in STATES {
                         let (was, is) = (count(before, Some(state)), count(now, Some(state)));
-                        if is > was {
-                            items.push(format!(
-                                "{}: {} placed",
-                                before.name,
-                                pieces(faction, kind, state, is - was)
-                            ));
+                        if is <= was {
+                            continue;
                         }
+                        let item = placed_item(&before.name, faction, kind, state, is - was);
+                        let replaced: Vec<&Returned> = (preview.removed.iter())
+                            .filter(|r| r.space == before.id)
+                            .filter(|r| replaces(action, r, faction, kind))
+                            .collect();
+                        items.push(if replaced.is_empty() {
+                            item
+                        } else {
+                            let shown = replaced
+                                .iter()
+                                .map(|r| Shown::pieces(r.faction, r.kind, r.state, r.count));
+                            let line = PieceLine::new(&before.name, shown)
+                                .into_pieces([Shown::pieces(faction, kind, state, is - was)]);
+                            drawn.extend(replaced);
+                            item.drawn(match kind {
+                                Kind::Guerrilla => line.say("Infiltrate"),
+                                _ => line,
+                            })
+                        });
                     }
                 }
             }
@@ -527,39 +591,47 @@ impl Game {
                 total(&after.available, faction, kind),
             );
             if from != to {
-                items.push(format!(
+                items.push(ResultItem::new(format!(
                     "{} {} Available {from} → {to}",
                     faction.name(),
                     kinds(kind)
-                ));
+                )));
             }
         }
-        items.extend(preview.flips.iter().map(|f| self.flip_item(f).text));
-        items.extend(
-            (preview.removed.iter())
-                .map(|r| returned_item(&name(&r.space), r.faction, r.kind, r.state, r.count)),
-        );
-        items.extend(
-            preview
-                .terror
-                .iter()
-                .map(|space| format!("{}: Terror marker placed", name(space))),
-        );
-        items.extend(
+        items.extend(preview.flips.iter().map(|f| self.flip_item(f)));
+        items.extend(preview.removed.iter().map(|r| {
+            let item = returned_item(&name(&r.space), r.faction, r.kind, r.state, r.count);
+            if drawn.contains(&r) {
+                item.drawn_as(vec![])
+            } else {
+                item
+            }
+        }));
+        if air_strike::resolves(action) {
+            // Its own item, before these, draws the piece that it removes or closes.
+            for item in &mut items[board..] {
+                item.lines = item.lines.as_ref().map(|_| vec![]);
+            }
+        }
+        share_lines(&mut items[board..]);
+        let mut told: Vec<String> = (preview.terror.iter())
+            .map(|space| format!("{}: Terror marker placed", name(space)))
+            .collect();
+        told.extend(
             self.spaces
                 .iter()
                 .zip(&after.spaces)
                 .filter(|(before, now)| before.terror > now.terror)
                 .map(|(_, now)| format!("{}: Terror marker removed", now.name)),
         );
-        items.extend(
+        told.extend(
             self.spaces
                 .iter()
                 .zip(&after.spaces)
                 .filter(|(before, now)| !before.sabotage && now.sabotage)
                 .map(|(_, now)| format!("{}: Sabotage marker placed", now.name)),
         );
-        items.extend(
+        told.extend(
             preview
                 .support
                 .iter()
@@ -567,7 +639,7 @@ impl Game {
         );
         let control =
             |c: Option<Faction>| c.map_or("none".to_owned(), |f| format!("{} Control", f.name()));
-        items.extend(preview.control.iter().map(|c| {
+        told.extend(preview.control.iter().map(|c| {
             format!(
                 "{}: {} → {}",
                 name(&c.space),
@@ -575,8 +647,8 @@ impl Game {
                 control(c.to)
             )
         }));
-        items.extend(preview.standings.iter().map(|s| s.item().text));
-        let mut items: Vec<ResultItem> = items.into_iter().map(ResultItem::new).collect();
+        items.extend(told.into_iter().map(ResultItem::new));
+        items.extend(preview.standings.iter().map(StandingChange::item));
         items.extend(self.holder_return_items(after, action));
         items.extend(self.paid_rally_exchange_cash_items(after, action));
         items.extend(self.train_base_cash_items(after, action));

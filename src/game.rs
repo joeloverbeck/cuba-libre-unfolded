@@ -37,6 +37,7 @@ use syndicate_activity::{NO_LIMITED_ACTIVITY, SyndicateActivity};
 pub(crate) mod garrison;
 pub(crate) mod paid_rally;
 mod pass;
+mod piece_lines;
 mod pile_facts;
 mod played;
 mod rally;
@@ -124,6 +125,7 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 use paid_rally::PaidRally;
 pub use paid_rally::{PaidRallyView, PendingExchange, PendingHolderCash};
+pub use piece_lines::{PieceLine, Shown, Token};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
     next_propaganda_words,
@@ -2003,6 +2005,10 @@ pub struct Preview {
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub on_commit: Vec<ResultItem>,
+    /// The Cash that a paid Rally's Base exchange moves and where each holder's goes (R 4.5.2),
+    /// for the grid that shows the exchange. Not serialized: `on_commit` words it.
+    #[serde(skip)]
+    pub exchanged_cash: Vec<(u8, CashDestination)>,
     /// Facts with rule references, such as a Resource reserve note, each with what it
     /// tells. They serialize as `notes`, their words, and `note_kinds` (#508).
     #[serde(flatten, serialize_with = "said::notes_with_kinds")]
@@ -2842,6 +2848,7 @@ impl Game {
         }
         preview.notes = self.notes(after, action);
         preview.on_commit = self.on_commit(after, &preview, action);
+        preview.exchanged_cash = self.exchanged_cash(action);
         preview
     }
     /// The card action this step completes: the one `after` has recorded beyond this

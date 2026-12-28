@@ -24,10 +24,11 @@
 //! Atlas status components. Wording is presentation; every fact and number is the
 //! authority's own preview, reason or remedy.
 use super::palette::{INK, PAPER, PRIMARY, QUIET, RULE};
+use super::pieces::{self, Body, Drawn, Setting};
 use super::results::{self, LineKind, OnCommit};
 use super::*;
 use crate::{
-    Choice, Gist, KIDNAP_SPACE, Lead, NoteKind, Observation,
+    Choice, Gist, KIDNAP_SPACE, Lead, NoteKind, Observation, ResultItem,
     targets::{PieceState, PieceTarget, SpaceState},
 };
 use bevy::text::LetterSpacing;
@@ -93,6 +94,25 @@ pub(super) mod frame {
     /// vectorcraft`, CHOICE.md): 7 reference pixels, which the 189-pixel export draws.
     pub const DASH_PERIOD: f32 = 7.;
     pub const DASH_IMAGE: f32 = 189.;
+    /// An item with pieces (#820): the pieces' top and height in their line, for words of
+    /// [`LINE_SIZE`], and the reference px of one of the drawing's units
+    /// (`drawn-results.figcraft`, `D · Pieces first`).
+    pub const PIECE: [f32; 2] = [0.95, 12.95];
+    pub const UNIT: f32 = 1. / 2.7;
+    /// How an item is set across `width`: a line of its type with the gap below it.
+    pub fn item(width: f32) -> super::Setting {
+        super::Setting {
+            column: super::super::lettering::Column {
+                size: LINE_SIZE,
+                width,
+                naming: super::Naming::FirstMention,
+            },
+            line: 1.2 * LINE_SIZE + ITEM_GAP,
+            words: 0.,
+            piece: PIECE,
+            unit: UNIT,
+        }
+    }
 }
 
 /// The production plates of `art/atlas/atlas-popover.figcraft` (frame "Production
@@ -428,6 +448,9 @@ impl Row {
 pub(super) struct Card {
     pub kind: CardKind,
     pub space: String,
+    /// The space's name, which its result lines do not repeat.
+    #[serde(skip)]
+    pub here: String,
     /// The 26July group (`space:group`) of a piece popover or tag.
     pub piece: Option<String>,
     pub revision: u64,
@@ -552,12 +575,12 @@ fn construct(view: &Observation) -> bool {
 }
 
 /// A line of a popover row (spec #353): its kind, which decides its place and style,
-/// and its words. A result's words are the rules authority's item; a rule note's are
-/// its explanation, reason or note.
-pub(super) type Line = (LineKind, String);
+/// and what it says. A result is the rules authority's item; a rule note is its
+/// explanation, reason or note, in words alone.
+pub(super) type Line = (LineKind, ResultItem);
 
 fn note(words: impl Into<String>) -> Line {
-    (LineKind::RuleNote, words.into())
+    (LineKind::RuleNote, ResultItem::new(words))
 }
 
 /// The authority's ON COMMIT list for an offered commit ([`OnCommit`]): its computed
@@ -1065,7 +1088,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             // What the roll did, as the authority's one Kidnap item (shared with the
             // execution panel's DONE list, #361), and that it stays.
             lines: vec![
-                (LineKind::DoneResult, kidnap.done(&place.name).text),
+                (LineKind::DoneResult, kidnap.done(&place.name)),
                 note("The result stays."),
             ],
             ..Row::without_choice(Faction::M26, Mark::Done)
@@ -1191,6 +1214,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     Some(Card {
         kind: CardKind::Space,
         space: space.into(),
+        here: place.name.clone(),
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
@@ -1473,6 +1497,7 @@ pub(super) fn piece_content(
             rally: None,
             twelve: None,
             space: target.space.clone(),
+            here: place.name.clone(),
             piece: Some(key),
             revision: view.revision,
             title,
@@ -1539,6 +1564,7 @@ pub(super) fn piece_content(
         rally: None,
         twelve: None,
         space: target.space.clone(),
+        here: place.name.clone(),
         piece: Some(key),
         revision: view.revision,
         title,
@@ -2046,7 +2072,7 @@ fn lines(
     faction: Faction,
     named: bool,
     bold: &Handle<Font>,
-    (width, s): (f32, f32),
+    (here, width, s): (&str, f32, f32),
 ) {
     let regular = ink.art.font.clone();
     let mut notes = 0;
@@ -2055,9 +2081,9 @@ fn lines(
     let mut seen = [false; 4];
     let mut i = 0;
     while i < lines.len() {
-        let (kind, words_of) = &lines[i];
+        let (kind, item) = &lines[i];
         if kind.heading().is_some() {
-            let items: Vec<String> = lines[i..]
+            let items: Vec<ResultItem> = lines[i..]
                 .iter()
                 .take_while(|(k, _)| k == kind)
                 .map(|(_, w)| w.clone())
@@ -2071,7 +2097,7 @@ fn lines(
                 faction,
                 named,
                 bold,
-                (width, s),
+                (here, width, s),
             );
             continue;
         }
@@ -2081,7 +2107,7 @@ fn lines(
             commands,
             ink,
             parent,
-            words_of,
+            &item.text,
             Naming::Emblems,
             false,
             if note { &ink.art.italic } else { &regular },
@@ -2112,11 +2138,11 @@ fn list(
     commands: &mut Commands,
     ink: &Ink,
     parent: Entity,
-    (kind, items, seen): (LineKind, &[String], &mut [bool; 4]),
+    (kind, items, seen): (LineKind, &[ResultItem], &mut [bool; 4]),
     faction: Faction,
     named: bool,
     bold: &Handle<Font>,
-    (width, s): (f32, f32),
+    (here, width, s): (&str, f32, f32),
 ) {
     let (Some(heading), Some(slug), Some(mark)) = (kind.heading(), kind.slug(), kind.mark()) else {
         return;
@@ -2146,7 +2172,7 @@ fn list(
             results::Listed {
                 part: format!("popover-results-label:{slug}"),
                 kind,
-                items: items.to_vec(),
+                items: items.iter().map(|item| item.text.clone()).collect(),
             },
             Pickable::IGNORE,
             ChildOf(block),
@@ -2213,7 +2239,8 @@ fn list(
             ChildOf(body),
         ))
         .id();
-    for (n, item) in items.iter().enumerate() {
+    let setting = frame::item(width - frame::TEXT_X);
+    for drawn in pieces::drawn(kind, items, &setting, Some(here), seen) {
         let row = commands
             .spawn((
                 Node {
@@ -2240,29 +2267,50 @@ fn list(
                 ChildOf(row),
             ))
             .id();
-        let line = words_after(
-            commands,
-            ink,
-            row,
-            item,
-            (Naming::FirstMention, seen),
-            false,
-            &ink.art.font,
-            frame::LINE_SIZE * s,
-            INK,
-            true,
-            Some((width - frame::TEXT_X) * s),
-        );
-        emblems::segments_after(item, Naming::FirstMention, false, seen);
-        commands.entity(line).insert(kind);
+        let n = drawn.item;
+        let part = named.then(|| drawn.part(&format!("popover-result:{slug}:{n}")));
         if named {
-            commands
-                .entity(image)
-                .insert(Part(format!("popover-results-mark:{slug}:{n}")));
-            commands
-                .entity(line)
-                .insert(Part(format!("popover-result:{slug}:{n}")));
+            let part = drawn.part(&format!("popover-results-mark:{slug}:{n}"));
+            commands.entity(image).insert(Part(part));
         }
+        let laid = match &drawn.body {
+            Body::Pieces(laid) => laid,
+            Body::Words(_) => {
+                let line = words_after(
+                    commands,
+                    ink,
+                    row,
+                    &items[n].text,
+                    (Naming::FirstMention, &drawn.before),
+                    false,
+                    &ink.art.font,
+                    frame::LINE_SIZE * s,
+                    INK,
+                    true,
+                    Some(setting.column.width * s),
+                );
+                commands.entity(line).insert(kind);
+                if let Some(part) = part {
+                    commands.entity(line).insert(Part(part));
+                }
+                continue;
+            }
+        };
+        // The gap between two items is a part of a line's height.
+        let height = setting.line * laid.rows as f32 - frame::ITEM_GAP;
+        let line = commands
+            .spawn((
+                Node {
+                    width: px(setting.column.width * s),
+                    height: px(height * s),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(row),
+            ))
+            .id();
+        let named = (part.as_deref(), kind);
+        laid.draw_in(commands, ink.art, line, frame::LINE_SIZE, named, bold, s);
     }
 }
 
@@ -2464,7 +2512,7 @@ fn space_rows(
             row.owner,
             row.chosen || row.mark == Mark::Done,
             bold,
-            (width, s),
+            (&card.here, width, s),
         );
         if !row.remedies.is_empty() || row.no_remedy.is_some() {
             let remedies = commands
@@ -2749,7 +2797,7 @@ fn piece_body(
         row.owner,
         true,
         bold,
-        (text_width(card), s),
+        (&card.here, text_width(card), s),
     );
     let (Some(label), Some(choice)) = (&row.button, &row.choice) else {
         return;

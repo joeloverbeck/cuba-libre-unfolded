@@ -99,6 +99,21 @@ impl BribedPieces {
         }
     }
 
+    /// What Bribe did to them in `space`, as a line of pieces.
+    fn line(&self, space: &str) -> PieceLine {
+        let piece = (self.faction, self.kind);
+        match self.effect {
+            BribeEffect::Remove => {
+                let removed = Shown::pieces(self.faction, self.kind, self.state, self.count);
+                PieceLine::new(space, [removed]).say("removed")
+            }
+            BribeEffect::Flip => {
+                PieceLine::turned(space, piece, [self.state, self.after()], self.count)
+            }
+        }
+        .say("Bribe")
+    }
+
     /// The end of its choices: "troops", "26july-underground", "directorio-base".
     fn slug(&self) -> String {
         match self.kind {
@@ -477,15 +492,12 @@ impl Game {
     /// result, short enough for one line of the panel.
     fn bribe_done(&self, bribe: &Bribe) -> Vec<ResultItem> {
         let space = &self.space_named(&bribe.space).name;
-        std::iter::once(format!("Bribe in {space} · paid {}", resources(COST)))
-            .chain(
-                bribe
-                    .pieces
-                    .iter()
-                    .map(|row| format!("Bribe · {}", row.result())),
-            )
-            .map(ResultItem::new)
-            .collect()
+        let paid = ResultItem::new(format!("Bribe in {space} · paid {}", resources(COST)));
+        let mut done = vec![paid];
+        done.extend(bribe.pieces.iter().map(|row| {
+            ResultItem::new(format!("Bribe · {}", row.result())).drawn(row.line(space))
+        }));
+        done
     }
 
     /// Each piece's result, then the space: "1 Government Troop removed and 1 Government

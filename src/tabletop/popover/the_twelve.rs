@@ -70,12 +70,30 @@ fn on_commit_lines(card: &Card) -> Vec<&Line> {
     })
 }
 
-/// The words of [`on_commit_lines`].
-fn on_commit_words(card: &Card) -> Vec<String> {
-    on_commit_lines(card)
-        .into_iter()
-        .map(|(_, words)| words.clone())
-        .collect()
+/// The items of [`on_commit_lines`].
+fn on_commit_items(card: &Card) -> Vec<ResultItem> {
+    let lines = on_commit_lines(card).into_iter();
+    lines.map(|(_, item)| item.clone()).collect()
+}
+
+/// The lines that draw them: a faction's first mention keeps its name, followed by its emblem,
+/// and later ones are emblems (#60), as in every result list.
+fn drawn(card: &Card, items: &[ResultItem]) -> Vec<Drawn> {
+    let kind = on_commit_lines(card).first().map(|(kind, _)| *kind);
+    let larger = ITEM.column.size / frame::LINE_SIZE;
+    let setting = Setting {
+        column: Column {
+            naming: Naming::FirstMention,
+            ..ITEM.column
+        },
+        line: RESULT_LINE,
+        words: (RESULT_LINE - 1.2 * ITEM.column.size) / 2.,
+        piece: frame::PIECE.map(|n| n * larger),
+        unit: frame::UNIT * larger,
+    };
+    kind.map_or(vec![], |kind| {
+        pieces::drawn(kind, items, &setting, Some(&card.here), &mut [false; 4])
+    })
 }
 
 /// The card's height: the frame's with two groups, one row's pitch more for each
@@ -85,7 +103,7 @@ pub(super) fn height(card: &Card) -> f32 {
     let Some(quantities) = &card.twelve else {
         return HEIGHT;
     };
-    let wraps = Wraps::of(quantities, &on_commit_words(card));
+    let wraps = Wraps::of(quantities, &drawn(card, &on_commit_items(card)));
     HEIGHT + ROW_PITCH * (quantities.groups.len() as f32 - 2.) + wraps.count + wraps.result()
 }
 
@@ -156,13 +174,13 @@ struct Wraps {
 }
 
 impl Wraps {
-    fn of(quantities: &Quantities, on_commit: &[String]) -> Self {
+    fn of(quantities: &Quantities, on_commit: &[Drawn]) -> Self {
         let count = 22. * (lines(&count_words(quantities), COUNT).len() as f32 - 1.);
         let mut y = 0.;
         let mut items = vec![];
-        for (drawn, _) in item_lines(on_commit) {
+        for drawn in on_commit {
             items.push(y);
-            y += RESULT_LINE * drawn.len() as f32 + ITEM_GAP;
+            y += RESULT_LINE * drawn.rows() as f32 + ITEM_GAP;
         }
         let note = y - ITEM_GAP + NOTE_GAP;
         let height = |words: &str| RESULT_LINE * lines(words, STAYS).len() as f32;
@@ -197,26 +215,6 @@ fn lines(words: &str, column_and_face: ColumnAndFace) -> Vec<String> {
     column_and_face
         .column
         .lines_in(column_and_face.face, words, &[false; 4])
-}
-
-/// Each ON COMMIT item's drawn lines with the factions the list named before it:
-/// a faction's first mention keeps its name, followed by its emblem, and later ones
-/// are emblems (#60), as in every result list.
-fn item_lines(items: &[String]) -> Vec<(Vec<String>, [bool; 4])> {
-    let column = Column {
-        naming: Naming::FirstMention,
-        ..ITEM.column
-    };
-    let mut seen = [false; 4];
-    items
-        .iter()
-        .map(|item| {
-            let before = seen;
-            let drawn = column.lines_in(ITEM.face, item, &seen);
-            super::emblems::segments_after(item, Naming::FirstMention, false, &mut seen);
-            (drawn, before)
-        })
-        .collect()
 }
 
 /// "4 Guerrillas here  ·  Tied with Camagüey Province", as the frame words it.
@@ -352,11 +350,12 @@ pub(super) fn content(
     let lines: Vec<Line> = previewed
         .into_iter()
         .flat_map(|c| super::on_commit(c))
-        .chain((stays.iter().chain(&refused)).map(|words| (LineKind::RuleNote, words.clone())))
+        .chain((stays.iter().chain(&refused)).map(|words| super::note(words.clone())))
         .collect();
     Some(Card {
         kind: CardKind::TheTwelve,
         space: place.id.clone(),
+        here: place.name.clone(),
         piece: None,
         revision: view.revision,
         title: place.name.clone(),
@@ -639,7 +638,7 @@ pub(super) fn draw(
     // The frame's one-unit ink outer rule, then its paper inside it.
     let rule = l.solid(body, [0., 0., WIDTH, full], "twelve-paper", INK);
     l.solid(rule, [1., 1., WIDTH - 2., full - 2.], "", PAPER);
-    let wraps = Wraps::of(quantities, &on_commit_words(card));
+    let wraps = Wraps::of(quantities, &drawn(card, &on_commit_items(card)));
     let band = l.solid(body, [0., 0., WIDTH, 47.], "twelve-heading", INK);
     l.text(
         band,
@@ -780,7 +779,7 @@ pub(super) fn draw(
             // D · Ruled headings (#362): ON COMMIT where design A wrote IF YOU REMOVE,
             // the authority's items beside the executor's dashed rule, then what stays.
             let lines = on_commit_lines(card);
-            let items = on_commit_words(card);
+            let items = on_commit_items(card);
             let kind = lines
                 .first()
                 .map(|(kind, _)| *kind)
@@ -795,7 +794,7 @@ pub(super) fn draw(
             l.commands.entity(label).insert(results::Listed {
                 part: "popover-results-label:on-commit".into(),
                 kind,
-                items: items.clone(),
+                items: items.iter().map(|item| item.text.clone()).collect(),
             });
             let owner = card.rows[0].owner;
             let rule = l.node(
@@ -812,28 +811,34 @@ pub(super) fn draw(
                     stretch_value: tile,
                 });
             l.commands.entity(rule).insert(image);
-            let drawn = item_lines(&items);
-            for (n, (item, top)) in items.iter().zip(&wraps.items).enumerate() {
+            for (drawn, top) in drawn(card, &items).iter().zip(&wraps.items) {
+                let n = drawn.item;
                 let [x, dy, size] = MARK;
                 let mark = l.node(
                     body,
                     [x, below + top + dy, size, size],
-                    &format!("popover-results-mark:on-commit:{n}"),
+                    &drawn.part(&format!("popover-results-mark:on-commit:{n}")),
                 );
                 let file = kind.mark().expect("ON COMMIT has a mark");
                 l.commands
                     .entity(mark)
                     .insert(ImageNode::new(l.art.images[file].clone()));
-                let (broken, before) = &drawn[n];
-                let height = RESULT_LINE * broken.len() as f32;
+                let height = RESULT_LINE * drawn.rows() as f32;
                 let node = l.node(body, [ITEM_X, below + top, ITEM_WIDTH, height], "");
                 let scale = l.scale;
+                let part = drawn.part(&format!("popover-result:on-commit:{n}"));
+                if let Body::Pieces(laid) = &drawn.body {
+                    let named = (Some(&*part), kind);
+                    let size = ITEM.column.size;
+                    laid.draw_in(l.commands, l.art, node, size, named, &bold, scale);
+                    continue;
+                }
                 let words = super::words_after(
                     l.commands,
                     &super::Ink { art: l.art },
                     node,
-                    item,
-                    (Naming::FirstMention, before),
+                    &items[n].text,
+                    (Naming::FirstMention, &drawn.before),
                     false,
                     &regular,
                     ITEM.column.size * scale,
@@ -844,7 +849,7 @@ pub(super) fn draw(
                 l.commands.entity(words).insert((
                     kind,
                     LineHeight::Px(RESULT_LINE * scale),
-                    Part(format!("popover-result:on-commit:{n}")),
+                    Part(part),
                 ));
             }
             let note = l.measured(

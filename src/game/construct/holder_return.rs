@@ -51,6 +51,15 @@ impl CashDestination {
         }
         CashPlacement::from_slug(space, slug).map(Self::Holder)
     }
+
+    /// Where the Cash goes, in words: "back to Available", or "under 26July's Active Guerrilla,
+    /// 26July owns it".
+    pub fn words(&self) -> String {
+        match self {
+            Self::Available => "back to Available".into(),
+            Self::Holder(p) => format!("{}, {} owns it", p.under(), p.faction.name()),
+        }
+    }
 }
 
 /// A return's id without its holder and destination: `remove:<space>:<group>:<n>`.
@@ -413,25 +422,12 @@ impl Game {
             return vec![];
         };
         let name = &self.spaces[taken.space].name;
-        match destination {
-            CashDestination::Available => vec![
-                ResultItem::new(format!(
-                    "{name}: {} goes back to Available",
-                    cash_words(taken.cash)
-                )),
-                ResultItem::new(format!(
-                    "Cash Available {} → {}",
-                    self.cash_available(),
-                    after.cash_available()
-                )),
-            ],
-            CashDestination::Holder(p) => vec![ResultItem::new(format!(
-                "{name}: {} goes {}, {} owns it",
-                cash_words(taken.cash),
-                p.under(),
-                p.faction.name()
-            ))],
+        let mut items = vec![results::cash_item(name, taken.cash, destination)];
+        if *destination == CashDestination::Available {
+            let [from, to] = [self.cash_available(), after.cash_available()];
+            items.push(results::cash_available_item(from, to));
         }
+        items
     }
 
     /// What a holder's return notes besides its items: the rule that moves the Cash,

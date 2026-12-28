@@ -36,6 +36,19 @@ impl TransportOutcome {
             troops_words(self.troops)
         )
     }
+
+    /// Transport as a DONE item.
+    pub fn done(&self, origin_name: &str, destination_name: &str) -> ResultItem {
+        ResultItem::new(self.summary(origin_name, destination_name))
+            .drawn(self.line(origin_name, destination_name))
+    }
+
+    fn line(&self, origin_name: &str, destination_name: &str) -> PieceLine {
+        let troops = Shown::cubes(Kind::Troops, self.troops);
+        PieceLine::new(destination_name, [troops])
+            .from(origin_name)
+            .say("Transport")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -456,21 +469,35 @@ impl Game {
         let dest_before = self.space_named(&outcome.destination);
         let from_t = total(&origin_before.pieces, FACTION, Kind::Troops);
         let to_t = total(&dest_before.pieces, FACTION, Kind::Troops);
-        vec![ResultItem::new(format!(
-            "Transport {} Government {}: {} ({} → {}) → {} ({} → {})",
-            outcome.troops,
-            if outcome.troops == 1 {
-                "Troop"
-            } else {
-                "Troops"
-            },
-            origin_before.name,
-            from_t,
-            from_t - outcome.troops,
-            dest_before.name,
-            to_t,
-            to_t + outcome.troops,
-        ))]
+        vec![
+            ResultItem::new(format!(
+                "Transport {} Government {}: {} ({} → {}) → {} ({} → {})",
+                outcome.troops,
+                if outcome.troops == 1 {
+                    "Troop"
+                } else {
+                    "Troops"
+                },
+                origin_before.name,
+                from_t,
+                from_t - outcome.troops,
+                dest_before.name,
+                to_t,
+                to_t + outcome.troops,
+            ))
+            .drawn(
+                outcome
+                    .line(
+                        &format!(
+                            "{} ({from_t} → {})",
+                            origin_before.name,
+                            from_t - outcome.troops
+                        ),
+                        &dest_before.name,
+                    )
+                    .say(format!("Troops there {to_t} → {}", to_t + outcome.troops)),
+            ),
+        ]
     }
 }
 

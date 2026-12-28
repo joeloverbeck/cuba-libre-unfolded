@@ -74,6 +74,17 @@ impl SweepMove {
             troops_words(self.troops)
         )
     }
+
+    /// The move as a DONE item: "Havana → Camagüey City · 1 Troop".
+    pub fn done(&self, origin_name: &str, destination_name: &str) -> ResultItem {
+        ResultItem::new(self.summary(origin_name, destination_name))
+            .drawn(self.line(origin_name, destination_name))
+    }
+
+    fn line(&self, origin_name: &str, destination_name: &str) -> PieceLine {
+        let troops = Shown::cubes(Kind::Troops, self.troops);
+        PieceLine::new(destination_name, [troops]).from(origin_name)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +105,11 @@ impl SweepActivation {
                 faction_guerrilla_list(&self.activated, "Guerrilla", "Guerrillas")
             )
         }
+    }
+
+    /// The Activation as a DONE item, in words where it Activated none.
+    pub fn done(&self, space_name: &str) -> ResultItem {
+        garrison::activation_item(self.summary(space_name), space_name, &self.activated)
     }
 }
 
@@ -1011,7 +1027,8 @@ impl Game {
             for m in &sweep.moves {
                 let from = &self.space_named(&m.origin).name;
                 let to = &self.space_named(&m.destination).name;
-                items.push(ResultItem::new(format!("Move {}", m.summary(from, to))));
+                let item = ResultItem::new(format!("Move {}", m.summary(from, to)));
+                items.push(item.drawn(m.line(from, to)));
             }
         }
         items

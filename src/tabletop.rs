@@ -80,9 +80,11 @@ mod offshore;
 #[cfg(feature = "occupancy-review")]
 pub use occupancy_review::OccupancyReview;
 mod callouts;
+mod pages;
 mod palette;
 mod piece_flips;
 mod piece_visuals;
+mod pieces;
 mod pile_tags;
 mod piles;
 mod planned;
@@ -327,7 +329,7 @@ enum Action {
     /// A briefing tab during Terror: "terror" or "terror:kidnap".
     Tab(String),
     /// Shows the page of a long plan that holds this line ([`planned`]).
-    Page(usize),
+    Page(pages::Page),
     /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
     Sequence(eligibility::ActionRef),
     Unsupported(String),
@@ -584,7 +586,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 (highlights::markers, highlights::animate_registration).chain(),
                 popover::hover_piece,
                 bind_spaces,
-                (hover_disclosures, planned::wheel).chain(),
+                (hover_disclosures, pages::wheel).chain(),
                 // A playing card advance takes Space and Enter before anything else
                 // reads them, but an open edition, which takes every key. The presented
                 // die takes them too, so the action choice and the modal read the
@@ -2016,7 +2018,7 @@ fn camera_facts(play: &Play, ui: &Interface, roll: &die::Roll) -> TableFacts {
             || ui.editions.open().is_some()
             || ui.composer.is_open()
             || ui.proclamation_reader.is_open(),
-        takes_wheel: ui.choice.planned.takes_wheel,
+        takes_wheel: ui.choice.takes_wheel,
         scene: Scene::WholeWindow,
         ..default()
     }

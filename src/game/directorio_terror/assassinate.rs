@@ -44,12 +44,27 @@ impl Assassination {
             state,
             ..
         } = self.target;
-        let did = if kind == Kind::Casino {
-            format!("closed 1 {} Casino", faction.name())
+        let (did, line) = if kind == Kind::Casino {
+            let line = PieceLine::closed(&space.name, 1);
+            (format!("closed 1 {} Casino", faction.name()), line)
         } else {
-            format!("removed 1 {}", target_label(faction, kind, state))
+            let removed = Shown::pieces(faction, kind, state, 1);
+            (
+                format!("removed 1 {}", target_label(faction, kind, state)),
+                PieceLine::new(&space.name, [removed]).say("removed"),
+            )
         };
         ResultItem::new(format!("Assassinate in {} · {did}", space.name))
+            .drawn(line.say("Assassinate"))
+    }
+
+    /// The Cash that the removed piece held, as a DONE item, where another piece in the space
+    /// received it (R 4.5.2).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn cash_done(&self) -> Option<ResultItem> {
+        let cash = self.cash.as_ref()?;
+        let line = PieceLine::cash(&cash.space, cash.cash, &cash.destination);
+        Some(ResultItem::new(self.cash_effect()?).drawn(line))
     }
 
     pub(crate) fn effect(&self) -> String {

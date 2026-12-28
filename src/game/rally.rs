@@ -83,7 +83,8 @@ impl RallyResolution {
                 "replaced {underground} Underground and {active} Active {f} Guerrillas with a {f} Base"
             ),
         };
-        Some(ResultItem::new(format!("{space_name} · {did}")))
+        let line = self.action.line(space_name, beneficiary);
+        Some(ResultItem::new(format!("{space_name} · {did}")).drawn(line))
     }
 
     /// A free Rally space that changed nothing, as a rule note: "Sierra Maestra: 26July
@@ -107,6 +108,25 @@ impl RallyAction {
     /// none, changes nothing.
     pub(crate) fn changes(self) -> bool {
         !matches!(self, Self::Place(0) | Self::FlipUnderground(0))
+    }
+
+    /// The action's line of pieces in `space`, `faction` being the one whose pieces Rally.
+    pub(super) fn line(self, space: &str, faction: Faction) -> PieceLine {
+        let guerrillas = |faces| PieceLine::new(space, Shown::guerrillas(faction, faces));
+        match self {
+            Self::Place(count) => guerrillas([count, 0]).say("placed"),
+            Self::FlipUnderground(count) => {
+                let faces = [State::Active, State::Underground];
+                PieceLine::turned(space, (faction, Kind::Guerrilla), faces, count)
+            }
+            Self::ReplaceWithBase {
+                underground,
+                active,
+            } => {
+                let base = Shown::pieces(faction, Kind::Base, State::Ordinary, 1);
+                guerrillas([underground, active]).into_pieces([base])
+            }
+        }
     }
 
     /// What the action did, for a DONE item, in the past tense of Construct's

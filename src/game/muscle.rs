@@ -194,10 +194,23 @@ impl Game {
                 }),
             done: relocation
                 .filter(|_| committed)
-                .map(|r| ResultItem::new(format!("Muscle · {}", self.muscle_sentence(r))))
+                .map(|r| {
+                    let lines = r.from.iter().map(|from| self.muscle_line(r, from));
+                    ResultItem::new(format!("Muscle · {}", self.muscle_sentence(r)))
+                        .drawn_as(lines.collect())
+                })
                 .into_iter()
                 .collect(),
         })
+    }
+
+    /// The cubes that `relocation` moves from one of its origins, as a line of pieces.
+    fn muscle_line(&self, relocation: &MuscleMove, from: &CubesFrom) -> PieceLine {
+        let destination = self.space_named(&relocation.destination);
+        let cubes = Shown::cubes(cube_kind(destination), from.count);
+        PieceLine::new(&destination.name, [cubes])
+            .from(&self.space_named(&from.space).name)
+            .say("Muscle")
     }
 
     /// "1 Police from Camagüey City and 1 Police from Santiago de Cuba to Havana".
@@ -757,20 +770,22 @@ impl Game {
             .map(|from| {
                 let space = self.space_named(&from.space);
                 let here = total(&space.pieces, GOVERNMENT, kind);
-                format!(
-                    "Muscle moves {} from {} ({here} → {})",
+                let counts = format!("({here} → {})", here - from.count);
+                let mut line = self.muscle_line(relocation, from);
+                line.from = Some(format!("{} {counts}", space.name));
+                ResultItem::new(format!(
+                    "Muscle moves {} from {} {counts}",
                     cube_words(kind, from.count),
-                    space.name,
-                    here - from.count
-                )
+                    space.name
+                ))
+                .drawn(line)
             })
-            .chain([format!(
+            .chain([ResultItem::new(format!(
                 "{}: Government {} {there} → {}",
                 destination.name,
                 kind_name(kind),
                 there + relocation.cubes()
-            )])
-            .map(ResultItem::new)
+            ))])
             .collect()
     }
 
