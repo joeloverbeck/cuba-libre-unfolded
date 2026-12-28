@@ -1246,9 +1246,20 @@ fn families(
             let attack = view.attack.as_ref().and_then(|attack| attack.open_space());
             let attacked = attack.expect("a success ends in an open space");
             let removed = &attacked.result.as_ref().unwrap().removed;
+            // Its faction has a Guerrilla or cube without Cash, which nothing protects.
+            let there = space(view, &attacked.space);
             let more = |first: &Group| {
-                let mut there = space(view, &attacked.space).pieces.iter();
-                there.any(|g| g.faction == first.faction && g.kind != Kind::Casino && g.count > 0)
+                let loose = [Kind::Guerrilla, Kind::Troops, Kind::Police];
+                let pieces = there
+                    .pieces
+                    .iter()
+                    .filter(|g| g.faction == first.faction && loose.contains(&g.kind));
+                let pieces: usize = pieces.map(|g| usize::from(g.count)).sum();
+                let holders = there
+                    .cash
+                    .iter()
+                    .filter(|held| held.faction == first.faction);
+                pieces > holders.count()
             };
             match removed.last() {
                 None => named("stops before the first piece"),

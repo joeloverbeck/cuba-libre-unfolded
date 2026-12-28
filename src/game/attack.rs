@@ -17,8 +17,7 @@ pub(super) const FINISH: &str = "attack:finish";
 pub(crate) const REMOVE: &str = "attack:remove:";
 /// After [`REMOVE`] and a target of which only some hold Cash: one of those.
 const HOLDER: &str = ":holder";
-/// Ends the removals in the open space: before the second piece, or, under local policy, where
-/// only pieces that hold Cash are left, there or of the faction that the Attack has targeted.
+/// Ends the removals in the open space, before the first piece or the second (local policy, #850).
 pub(crate) const REMOVE_NO_MORE: &str = "attack:remove-no-more";
 /// The Guerrilla of a roll of 1 or an Ambush, once one is Available again.
 pub(crate) const PLACE: &str = "attack:place";
@@ -627,6 +626,12 @@ impl Game {
     ) -> Vec<Choice> {
         let found = targets(space, faction);
         let bound = bound_to(&found, result);
+        // The faction that the first piece came from, where all that is left of it to take holds
+        // Cash.
+        let targeted = result.removed.last().map(|group| group.faction);
+        let left =
+            |target: &Target| Some(target.group.faction) == targeted && target.behind.is_none();
+        let blocked = targeted.filter(|_| bound.is_none() && found.iter().any(left));
         let mut choices = vec![];
         for target in &found {
             let Group {
@@ -657,8 +662,13 @@ impl Game {
             });
             let mixed = first.is_none() && target.open() && target.holders > 0;
             let open = behind.is_none() && first.is_none();
-            let said =
-                first.unwrap_or_else(|| Said::words(behind.map_or(does, |behind| &behind.said)));
+            let next = blocked.filter(|blocked| *blocked != faction && open);
+            let next = next.map(|blocked| {
+                Said::words(format!("{does} What is left of {}'s pieces there holds Cash, which this build does not capture yet (R 4.5.2). That the Attack may turn to another faction's piece is local policy, #795.", blocked.name()))
+            });
+            let said = first
+                .or(next)
+                .unwrap_or_else(|| Said::words(behind.map_or(does, |behind| &behind.said)));
             let mut take = self
                 .offer(
                     &id,
@@ -702,13 +712,12 @@ impl Game {
         } else {
             ("Remove no more here", "stop at one")
         };
-        let said = if found.iter().any(Target::open) {
-            format!(
-                "A successful Attack removes up to 2 pieces. That it may {stops} is local policy, #850."
-            )
+        let why = if found.iter().any(Target::open) {
+            "A successful Attack removes up to 2 pieces."
         } else {
-            "Every piece that it may still take holds Cash, which this build does not capture yet (R 4.5.2).".to_owned()
+            "Every piece that it may still take holds Cash, which this build does not capture yet (R 4.5.2)."
         };
+        let said = format!("{why} That it may {stops} is local policy, #850.");
         choices.push(self.offer(REMOVE_NO_MORE, label, true, RULE, said));
         choices
     }

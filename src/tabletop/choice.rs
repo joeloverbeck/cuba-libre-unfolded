@@ -2163,8 +2163,13 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         return text;
     }
     if let Some(attack) = &view.attack {
-        let mut text =
-            PanelText::instructed("attack instruction", attack_instruction(view, attack));
+        // A side decision offers none of Attack's own steps.
+        let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
+        let mut text = if aside || view.removal.is_some() {
+            PanelText::uninstructed()
+        } else {
+            PanelText::instructed("attack instruction", attack_instruction(view, attack))
+        };
         text.done(committed_done(view));
         return text;
     }

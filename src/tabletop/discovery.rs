@@ -862,7 +862,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         // R 3.3.3 keeps a Casino and a Base until what stands before them is gone.
         kept if kept.starts_with("attack:remove:") => match remedy() {
             first if !first.is_empty() => ("NOT YET", first),
-            // R 3.1: the faction that the first piece came from is taken as far as it goes.
+            // R 3.1: a second piece is another faction's only once the first one's has none left.
             _ if row.explanation.contains(" has another piece there. ") => {
                 let first = row.explanation.split(" has another").next().unwrap();
                 ("UNAVAILABLE", format!("{first}'s pieces come first"))
@@ -2650,6 +2650,75 @@ fn an_attack_left_with_a_cash_holder_is_told_how_to_go_on() {
         line.words.replace('\n', " "),
         "Only pieces that hold Cash are left to remove in Santiago de Cuba. Choose Remove nothing here."
     );
+}
+
+/// Attack's instruction names whose piece may follow the first, in a space where taking the last
+/// Police uncovers Government's Base and 26July has only 1 piece. While the faction chooses pieces
+/// of its own to remove or whom to ask for Resources, no removal is offered and nothing is
+/// instructed (#850). DONE tells a success that took nothing from a failed roll.
+#[test]
+fn an_attack_s_instruction_follows_what_it_may_take() {
+    use crate::{Group, Kind, State};
+    let group = |faction, kind, state, count| Group {
+        faction,
+        kind,
+        state,
+        count,
+    };
+    let habana = |own| {
+        let mut start = Start::standard(1);
+        // Rolls a 3.
+        start.random = Start::prepared(5).random;
+        start.current_card = 26;
+        start.draw_deck.retain(|card| *card != 26);
+        let space = start.spaces.iter_mut().find(|s| s.id == "la-habana");
+        space.unwrap().pieces = vec![
+            group(Faction::Directorio, Kind::Guerrilla, State::Active, own),
+            group(Faction::Government, Kind::Police, State::Ordinary, 1),
+            group(Faction::Government, Kind::Base, State::Ordinary, 1),
+            group(Faction::M26, Kind::Guerrilla, State::Active, 1),
+        ];
+        let mut game = start.game().unwrap();
+        for action in ["directorio:attack", "attack:la-habana", "attack:roll"] {
+            explore::choose(&mut game, action);
+        }
+        game
+    };
+    let after = |game: &Game, action: &str| {
+        let mut game = game.clone();
+        explore::choose(&mut game, action);
+        game
+    };
+    let told = |game: &Game| {
+        let lines = choice::panel_lines(&game.observe()).lines;
+        let words = lines.iter().map(|line| line.words.replace('\n', " "));
+        words.collect::<Vec<_>>()
+    };
+    let game = habana(3);
+    let first = "Choose up to 2 enemy pieces to remove in La Habana, or none.";
+    assert_eq!(told(&game), [first]);
+    for side in ["remove", "transfer"] {
+        assert_eq!(told(&after(&game, side)), [""; 0], "{side}");
+    }
+    assert_eq!(
+        told(&after(&game, "attack:remove:government:police")),
+        ["Remove 1 more Government piece in La Habana, or no more there."]
+    );
+    assert_eq!(
+        told(&after(&game, "attack:remove:26july:active")),
+        ["Remove 1 more enemy piece in La Habana, or no more there."]
+    );
+
+    let done = |game: &Game| {
+        let items = choice::committed_done(&game.observe());
+        items
+            .into_iter()
+            .map(|(_, item)| item.text)
+            .collect::<Vec<_>>()
+    };
+    let stopped = after(&game, "attack:remove-no-more");
+    assert_eq!(done(&stopped), ["La Habana · paid 1 · rolled 3"]);
+    assert_eq!(done(&habana(2)), ["La Habana · paid 1 · rolled 3, failed"]);
 }
 
 /// #775: Government's Assault and Syndicate's Construct on card 17, Limited or not, draw no

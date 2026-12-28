@@ -385,7 +385,29 @@ fn with_no_guerrilla_available_an_ambush_places_a_returned_one_or_none() {
     played.play(&["attack", "attack:santiago"]);
     let ambush = &offered(&played, "attack:ambush").explanation;
     assert!(ambush.contains("none is Available"), "{ambush}");
-    played.play(&["attack:ambush", "attack:remove:government:police"]);
+    played.play(&["attack:ambush"]);
+    // With nothing taken it waits for a Guerrilla too (#850).
+    let mut stopped = played.clone();
+    stopped.play(&["attack:remove-no-more"]);
+    assert!(!offered(&stopped, "attack:place").supported);
+    let mut declined = stopped.clone();
+    declined.play(&["attack:place-none", "attack:finish"]);
+    stopped.play(&[
+        "remove",
+        "remove:sierra-maestra:underground:1",
+        "done-removal",
+        "attack:place",
+        "attack:finish",
+    ]);
+    for (played, own) in [(&declined, 2), (&stopped, 3)] {
+        assert_eq!(
+            count(played, "santiago", (M26, Guerrilla, Underground)),
+            own
+        );
+        assert_eq!(count(played, "santiago", (Government, Police, Ordinary)), 1);
+    }
+
+    played.play(&["attack:remove:government:police"]);
     let place = offered(&played, "attack:place");
     assert!(!place.supported);
     let said = &place.explanation;
@@ -463,7 +485,10 @@ fn a_piece_with_cash_is_refused_and_the_others_there_stay_open() {
     refused(&played, police);
     refused(&played, "attack:remove:syndicate:active");
     let mut other = played.clone();
-    other.play(&["attack:remove:directorio:active", "attack:finish"]);
+    let turns = "attack:remove:directorio:active";
+    let said = &offered(&other, turns).explanation;
+    assert!(said.contains("Government's pieces there holds Cash") && said.contains("local policy"));
+    other.play(&[turns, "attack:finish"]);
     played.play(&["attack:remove-no-more", "attack:finish"]);
     assert_eq!(
         count(&played, "camaguey-city", (Government, Police, Ordinary)),

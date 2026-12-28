@@ -148,8 +148,8 @@ struct Plan {
 const LONG: usize = 40;
 
 impl Plan {
-    /// The plan of the game of `seed`, which aims at the `missing` actions. Their parts come by
-    /// chance.
+    /// The plan of the game of `seed`, which aims at the `missing` actions. Most of their parts
+    /// come by chance.
     fn new(seed: u64, missing: &BTreeSet<Wanted>) -> Self {
         let mut tries: BTreeMap<_, Vec<String>> = BTreeMap::new();
         for wanted in wanted() {

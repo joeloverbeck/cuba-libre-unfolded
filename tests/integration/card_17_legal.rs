@@ -581,6 +581,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         });
     };
     let has = |action: &str| view.choices.iter().any(|c| c.action() == action);
+    let allowed = |action: &str| {
+        let mut offered = view.choices.iter();
+        offered.any(|c| c.supported && c.action() == action)
+    };
     let lists = |start: &str| view.choices.iter().any(|c| c.action().starts_with(start));
     let balance = u32::from(view.resources[turn.actor.index()]);
     let limited = turn.name.starts_with("Limited");
@@ -920,7 +924,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         // R 3.3.3: "up to 2", so it may stop before either piece (#850).
         add(
             "that the Attack may take no more",
-            BTreeSet::from([has("attack:remove-no-more").to_string()]),
+            BTreeSet::from([allowed("attack:remove-no-more").to_string()]),
             BTreeSet::from(["true".to_owned()]),
         );
         // R 1.4.1, 3.1: once it takes a piece of a faction, a second one is of that faction while it
