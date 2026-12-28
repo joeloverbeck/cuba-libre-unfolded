@@ -383,6 +383,22 @@ impl Game {
         }
     }
 
+    /// Voids each pending choice whose piece a return took, until its space is chosen again. The
+    /// board alone would forget it: Cash that moves later can make another piece look like the one
+    /// that left.
+    pub(in crate::game) fn void_lost_fangio_choices(&mut self) {
+        let Some(event) = self.fangio_shaded.as_ref().filter(|event| !event.committed) else {
+            return;
+        };
+        let lost = event.selections.iter().filter(|effect| {
+            !self.fangio_shaded_effect_on_board(effect)
+                && !event.obsolete.iter().any(|space| space == effect.space())
+        });
+        let lost: Vec<String> = lost.map(|effect| effect.space().to_owned()).collect();
+        let event = self.fangio_shaded.as_mut().expect("the Event is open");
+        event.obsolete.extend(lost);
+    }
+
     /// Whether a pending shaded Fangio selection is obsolete after a mid-Event board
     /// change: either the effect is no longer on the board, or its selected Cash holder
     /// was explicitly removed (even if another holder shifted into the same ordinal).

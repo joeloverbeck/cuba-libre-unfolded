@@ -433,6 +433,57 @@ fn a_returned_holder_s_cash_leaves_the_event_s_choice_with_its_piece() {
     );
 }
 
+/// The executor returns the very Guerrilla that it chose for the Event, which held no Cash. The
+/// choice is then void until it chooses again, also when an owner's transfer later makes the
+/// Guerrilla that stays there look like the one that left (R 1.4.1, 4.5.2).
+#[test]
+fn a_choice_whose_piece_left_stays_void_whatever_cash_moves_there() {
+    let holder = |faction, kind, state| CashHolder {
+        faction,
+        kind,
+        state,
+        cash: 1,
+    };
+    for transfer in [
+        // The Guerrilla that stays takes more Cash, and every one of the group holds Cash.
+        "cash-transfer:havana:government:troops:1:to:directorio:underground:1",
+        // It gives its own away, and holds none as the one that left did.
+        "cash-transfer:havana:directorio:underground:1:to:government:police",
+    ] {
+        let mut start = standard();
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.cash = vec![
+            holder(Government, Kind::Troops, State::Ordinary),
+            holder(Directorio, Kind::Guerrilla, State::Underground),
+        ];
+        let mut played = passed_to(&start, Directorio);
+        played.play(&[
+            "event:shaded",
+            "fangio:shaded:cash:la-habana:26july:underground",
+            "fangio:shaded:cash:havana:directorio:underground",
+            "remove",
+            "remove:havana:underground:1",
+            "done-removal",
+        ]);
+        let void = |played: &Match| {
+            played
+                .now()
+                .fangio_shaded
+                .as_ref()
+                .unwrap()
+                .obsolete
+                .clone()
+        };
+        assert_eq!(void(&played), ["havana"], "{transfer}");
+        played.play(&[transfer]);
+        assert_eq!(void(&played), ["havana"], "{transfer}");
+        assert!(!open(&played, "fangio:shaded:commit"), "{transfer}");
+        played.play(&["fangio:shaded:cash:havana:government:police"]);
+        assert!(void(&played).is_empty(), "{transfer}");
+        played.play(&["fangio:shaded:commit"]);
+    }
+}
+
 /// Each commit says what follows the Event: the 2nd Eligible's Operation, the next card, or the
 /// end of the game.
 #[test]

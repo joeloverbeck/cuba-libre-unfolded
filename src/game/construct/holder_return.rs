@@ -352,7 +352,9 @@ impl Game {
     ) -> Result<(), &'static str> {
         if !selection.contains(HOLDER) {
             // Pieces holding no Cash; `return_own_pieces` refuses taking a holder.
-            return self.return_own_pieces(executor, selection);
+            self.return_own_pieces(executor, selection)?;
+            self.void_lost_fangio_choices();
+            return Ok(());
         }
         let action = format!("remove:{selection}");
         let taken = holder_return(&self.spaces, executor, &action).ok_or(
@@ -381,6 +383,7 @@ impl Game {
         if let Some((to, _)) = &appended_to {
             self.fangio_follows_cash(&space_id, to.piece());
         }
+        self.void_lost_fangio_choices();
         self.on_paid_rally_holder_removed(
             &space_id,
             executor,

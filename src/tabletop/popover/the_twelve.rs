@@ -40,8 +40,8 @@ pub(super) struct Quantities {
     /// selection is incomplete. What committing it does is the row's ON COMMIT lines
     /// ([`on_commit_lines`]).
     pub stays: Option<String>,
-    /// Why the authority refuses the complete mix, in its own words (#785, #793); none while it
-    /// allows the mix or the selection is incomplete.
+    /// Why the authority refuses the complete mix, in its own words, and what would allow it
+    /// (#785, #793); none while it allows the mix or the selection is incomplete.
     pub refused: Option<String>,
 }
 
@@ -342,7 +342,10 @@ pub(super) fn content(
     let choice = complete.filter(|c| c.supported);
     let refused = complete
         .filter(|c| !c.supported)
-        .map(|c| c.explanation.clone());
+        .map(|c| match c.remedies.as_slice() {
+            [] => c.explanation.clone(),
+            some => format!("{} In this task: {}.", c.explanation, some.join("; ")),
+        });
     let previewed = choice.filter(|c| c.preview.is_some());
     let stays = previewed
         .and_then(|c| c.preview.as_ref())
@@ -365,9 +368,12 @@ pub(super) fn content(
             chosen: true,
             lines,
             button: Some(format!("Remove {}", plural(target.quota, "Guerrilla"))),
+            // A mix that the authority refuses is named by no choice either: its row
+            // keeps the mark and the remedies, and Remove answers with the reason.
+            choice: choice.map(|c| c.id.clone()),
             // Until the selection meets the quota no choice is named, and the card's
             // controls state what is missing; the row stays selectable.
-            ..choice.map_or_else(
+            ..complete.map_or_else(
                 || Row::without_choice(view.owner, Mark::Selectable),
                 |c| Row::of(c),
             )
@@ -980,16 +986,21 @@ mod tests {
         assert!(refused.explanation.contains("Cash"), "{refused:?}");
         let selected = selected_for(&view, refused);
         let card = super::super::content(&view, "las-villas", selected.as_deref()).unwrap();
-        assert_eq!(
-            card.rows[0].lines,
-            [(LineKind::RuleNote, refused.explanation.clone())]
+        // Las Villas' Troops can take that Cash, which opens the mix (R 4.5.2).
+        let words = format!(
+            "{} In this task: Directorio transfers its Cash there.",
+            refused.explanation
         );
+        let row = &card.rows[0];
+        assert_eq!(row.lines, [(LineKind::RuleNote, words.clone())]);
+        assert_eq!(row.mark, Mark::NotYet);
+        assert_eq!(row.remedies, ["Directorio transfers its Cash there"]);
         let (name, action) = stops(&card).pop().unwrap();
         assert_eq!(name, "popover:commit");
-        assert!(matches!(action, Action::Unsupported(words) if words == refused.explanation));
+        assert!(matches!(action, Action::Unsupported(said) if said == words));
         // The card has room for every line of it.
         let incomplete = super::super::content(&view, "las-villas", None).unwrap();
-        let more = lines(&refused.explanation, STAYS).len() as f32 * RESULT_LINE - RESULT;
+        let more = lines(&words, STAYS).len() as f32 * RESULT_LINE - RESULT;
         assert_eq!(height(&card), height(&incomplete) + more.max(0.));
     }
 
