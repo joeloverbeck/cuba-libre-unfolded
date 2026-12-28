@@ -322,7 +322,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             ("directorio:pass", true),
             ("directorio:rally", true),
             ("directorio:march", true),
-            ("directorio:attack", false),
+            ("directorio:attack", true),
             ("directorio:terror", true),
             ("directorio:subvert", false),
             ("directorio:ambush", false),
@@ -387,7 +387,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
             .submit(
                 Directorio,
                 after.revision,
-                &format!("{}:directorio:attack", after.revision)
+                &format!("{}:directorio:ambush", after.revision)
             )
             .is_err()
     );

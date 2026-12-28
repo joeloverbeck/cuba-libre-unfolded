@@ -433,11 +433,34 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     None => ("Ambush", "Succeeded without rolling.".into()),
                     Some(die) => ("Attack", format!("Rolled {die} against {strength}: {}.", if die <= strength { "success" } else { "failure" })),
                 };
-                let lines = vec![format!("Activated {activated} {}.", if *activated == 1 { "Guerrilla" } else { "Guerrillas" }), outcome];
-                Some(Article { title: format!("{title} in {space}"), lines, die: *face })
+                // Guerrillas that attack while Active stay so.
+                let turned = (*activated > 0).then(|| {
+                    let guerrillas = if *activated == 1 { "Guerrilla" } else { "Guerrillas" };
+                    format!("Activated {activated} {guerrillas}.")
+                });
+                Some(Article { title: format!("{title} in {space}"), lines: turned.into_iter().chain([outcome]).collect(), die: *face })
             }
-            Item::AttackGoods { space } => Some(article(format!("Captured goods in {space}"), vec![format!("{} placed one Available Guerrilla Underground.", faction.name())])),
-            Item::AttackTarget { group, .. } => Some(article("Target removed", vec![format!("One {} returned to {} Available Forces.", super::kind_name(group.kind, 1), group.faction.name())])),
+            Item::AttackGoods { space, placed } => Some(article(
+                format!("Captured goods in {space}"),
+                vec![if *placed {
+                    format!("{} placed one Available Guerrilla Underground.", faction.name())
+                } else {
+                    format!("{} placed no Guerrilla: none was Available.", faction.name())
+                }],
+            )),
+            Item::AttackTarget { space, group } => {
+                let count = match group.count {
+                    1 => "One".to_owned(),
+                    n => n.to_string(),
+                };
+                let kind = super::kind_name(group.kind, group.count);
+                let owner = group.faction.name();
+                Some(if group.kind == Kind::Casino {
+                    article(format!("Casino closed in {space}"), vec![format!("{count} {owner} {kind} closed in place.")])
+                } else {
+                    article(format!("Target removed in {space}"), vec![format!("{count} {kind} returned to {owner} Available Forces.")])
+                })
+            }
             Item::Kidnap { space, kidnap } => Some(kidnapped(space, kidnap)),
             Item::Terror {
                 space,

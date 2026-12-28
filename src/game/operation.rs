@@ -115,7 +115,7 @@ impl Steps {
         match self {
             Steps::M26Terror(terror) => terror.committed(),
             Steps::DirectorioTerror(terror) => terror.committed(),
-            Steps::Attack(attack) => !attack.selecting(),
+            Steps::Attack(attack) => !attack.spaces().is_empty(),
             Steps::March(march) => march.has_moved(),
             Steps::Rally(rally) => rally.committed(),
             // Choosing the Event is not taken back (`event:unshaded`).
@@ -214,9 +214,7 @@ impl OperationInProgress {
             Steps::DirectorioTerror(terror) => terror
                 .assassinated()
                 .then_some(SpecialActivity::Assassinate),
-            // Only Ambush resolves an Attack without a die.
-            Steps::Attack(attack) => matches!(attack, Attack::Resolved { face: None, .. })
-                .then_some(SpecialActivity::Ambush),
+            Steps::Attack(attack) => attack.ambushed().then_some(SpecialActivity::Ambush),
             Steps::Rally(PaidRally {
                 activity: Some(activity),
                 ..

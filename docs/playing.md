@@ -16,20 +16,17 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 | Faction | Operations | Special Activities |
 | --- | --- | --- |
 | Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
-| 26July | [Rally](#26julys-rally), [March](#march) | [Infiltrate](#infiltrate-with-rally-or-march) |
-| Directorio | [Rally](#directorios-rally), [March](#march), [Terror](#directorios-terror) | [Subvert](#subvert-with-directorios-rally-or-march), Assassinate |
+| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush) |
+| Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#directorios-terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), Assassinate |
 | Syndicate | [Rally](#syndicates-rally), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, 26July's Attack, Ambush, Terror and Kidnap, Directorio's Attack and Ambush, and [Syndicate's March and Terror](#syndicates-march-and-terror).
+**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, 26July's Terror and Kidnap, and [Syndicate's March and Terror](#syndicates-march-and-terror).
 
 ### The prepared test position
 
-Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's Attack with Ambush and [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), and [Directorio's Attack](#directorios-attack-in-the-prepared-position), at fixed spaces. Its cards then follow in order and it ends with card 23. They play there as in any deck. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
-
-- **26July's Attack in Santiago.** Choose Attack, request 1 Resource, then select Santiago on the map and pay. Ordinary Attack Activates both Guerrillas and succeeds on a 1 or 2. Ambush Activates one and succeeds without rolling. On either success, remove two Government cubes. Choose both Troops or one Troop and one Police. After the removals, a roll of 1 or an Ambush places one Available Guerrilla Underground in Santiago.
-  Finish Attack to give Directorio its choice. A failed roll still executes the paid Operation. If funding is refused, you can reconsider before your first Operation effect. The [voluntary-removal policy](local-rule-policies.md#committing-a-voluntary-removal-before-26july-pays-for-attack-on-alberto-bayo) explains which choices change when you pay.
+Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), at fixed spaces. Its cards then follow in order and it ends with card 23. They play there as in any deck. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
 
 ## The shuffled deck
 
@@ -87,13 +84,16 @@ Choose **Infiltrate** while 26July is executing Rally or March. In a Limited Ope
 
 To move first during March, confirm **Move groups before Infiltrate**. The confirmed groups move and count against their destinations once. March stays open so you can choose Infiltrate on the changed board, plan any remaining groups, or finish. A Guerrilla that has already moved cannot move again. Finish after Infiltrate to leave the 2nd Eligible faction Pass, a Limited Operation or the Event.
 
-## Directorio's Attack in the prepared position
+## Attack and Ambush
 
-After 26July Passes or plays either Event text, choose **Attack · Operation**. After a 26July Operation, choose **Attack · Limited Operation**. Select Havana on the map by mouse or keyboard and pay one Resource. The Limited Operation pays for one space and offers only the ordinary roll. If 26July's Rally placed its Guerrilla in Camagüey Province, choose either that province or Havana. In Camagüey Province, Directorio's one Guerrilla succeeds on a 1, removing the opposing 26July Guerrilla and placing one Available Directorio Guerrilla Underground.
+26July or Directorio chooses **Attack**, then a space on the map where it has a Guerrilla and another faction has a piece. The space's popover pays 1 Resource for it. The panel then takes the space through its steps, and only then offers the next one:
 
-With both prepared Guerrillas present, the ordinary roll Activates both and succeeds on 1 or 2. Ambush, when offered in the paid unresolved space, Activates one Underground Guerrilla and succeeds without a roll. The six Troops and four Police protect Havana's open Casino. Choose either kind for each of the two removals. A roll of 1 or an Ambush places an Available Directorio Guerrilla Underground when the removals are complete.
+- **Roll for Attack** Activates all the faction's Guerrillas there and rolls one die. It succeeds on their number or less.
+- **Ambush** stands beside the roll while the space has an Underground Guerrilla. It Activates one of them and succeeds without a roll. One space of an Operation can have it, and a Limited Operation none (R 2.3.5).
+- **Removals.** After a success, choose up to two enemy pieces, one after the other. The second comes from the same faction while that one has another piece that you can take. Otherwise it may be another faction's, or you choose **Remove no more here** ([policy](local-rule-policies.md#how-many-pieces-attack-removes)). A row that is refused says why.
+- **The captured goods.** A roll of 1 or an Ambush places an Available Guerrilla once the removals are done. With none Available, the panel says so: return one of your Guerrillas from the map first (**Remove own pieces**), or place none.
 
-After 26July's Pass, **Finish Attack** gives Government Pass or a Limited Operation. If Directorio Ambushed, Government also gets either text of *Alberto Bayo*. If Directorio Attacked as 2nd Eligible, finishing settles card 17. Reopening after an ordinary roll resumes its committed face and outstanding choices.
+**Finish Attack** opens once a space is resolved. Until you pay for the first one you can go back to the action choice, and a piece returned before that keeps a space and its Resource for the Attack ([local policy](local-rule-policies.md#committing-a-voluntary-removal-before-paying-for-attack)).
 
 ## Directorio's Rally
 

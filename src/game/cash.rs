@@ -3,7 +3,7 @@
 //! are recorded in each space's `cash`, so a save records them with the position.
 use super::{results::pieces, *};
 
-const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
+pub(super) const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 /// The space tag's one-line reason row where Cash blocks what would act there.
 pub(super) const CASH_BLOCKS: &str = "Cash blocks it; not built yet";
 const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";

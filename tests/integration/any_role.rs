@@ -266,18 +266,24 @@ fn operations(faction: Faction, limited: bool) -> [Vec<&'static str>; 2] {
             ],
             vec![],
         ],
-        (Faction::M26, _) => [vec!["rally", "march"], vec!["attack", "terror"]],
+        (Faction::M26, _) => [vec!["rally", "march", "attack"], vec!["terror"]],
         (Faction::Directorio, false) => [
-            vec!["directorio:rally", "directorio:march", "directorio:terror"],
-            vec!["directorio:attack"],
+            vec![
+                "directorio:rally",
+                "directorio:march",
+                "directorio:attack",
+                "directorio:terror",
+            ],
+            vec![],
         ],
         (Faction::Directorio, true) => [
             vec![
                 "directorio:limited-operation",
                 "directorio:march",
+                "directorio:attack",
                 "directorio:terror",
             ],
-            vec!["directorio:attack"],
+            vec![],
         ],
         (Faction::Syndicate, false) => [
             vec!["syndicate:rally", "syndicate:construct"],
@@ -318,12 +324,10 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         });
     }
     assert_eq!(of(&|c| c.supported), expected, "{at}");
-    // Ambush and Kidnap wait for the Operation they accompany.
+    // Kidnap waits for the Terror that it accompanies.
     let activities: &[&str] = match faction {
-        _ if limited => &[],
-        Faction::M26 => &["attack:ambush", "terror:kidnap"],
-        Faction::Directorio => &["directorio:ambush"],
-        Faction::Government | Faction::Syndicate => &[],
+        Faction::M26 if !limited => &["terror:kidnap"],
+        _ => &[],
     };
     let refused: BTreeSet<&str> = of(&|c| c.refusal == Some(Refusal::NotBuilt))
         .into_iter()
@@ -564,7 +568,8 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card(
 
 /// R 4.5.2: "The owner may transfer the Cash to another Guerrilla or cube in the same space at
 /// any time". So at every decision of a card, whichever faction takes it, each owner is offered
-/// each other group of cubes or Guerrillas beside its holder, and nobody else's Cash.
+/// each other group of cubes or Guerrillas beside its holder, and nobody else's Cash. Within a
+/// group only a piece that holds Cash itself makes a difference, since the others are alike.
 #[test]
 fn an_owner_may_hand_over_its_cash_at_every_decision_on_any_card() {
     let group = |faction: Faction, kind: Kind, state: State| {
@@ -588,9 +593,12 @@ fn an_owner_may_hand_over_its_cash_at_every_decision_on_any_card() {
         let open = choices.any(|c| c.action() != "advance-card");
         for space in view.spaces.iter().filter(|_| open) {
             let to = |holder: &str| -> Vec<String> {
+                let held = space.cash.iter();
+                let held = held.filter_map(|p| group(p.faction, p.kind, p.state));
+                let several = held.filter(|held| held == holder).count() > 1;
                 let groups = space.pieces.iter();
                 let groups = groups.filter_map(|p| group(p.faction, p.kind, p.state));
-                groups.filter(|to| to != holder).collect()
+                groups.filter(|to| to != holder || several).collect()
             };
             for held in &space.cash {
                 if view.cash_ask.is_some_and(|asked| asked != held.faction) {

@@ -1192,7 +1192,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · {name} {operation} · {}",
             plural(view.resources[faction.index()], "Resource")
         )
-    } else if let Some(attack) = view.attack {
+    } else if let Some(attack) = &view.attack {
         let faction = attack.faction();
         let name = faction.name();
         let operation = super::choice::operation_heading(view, faction, "Attack");

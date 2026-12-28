@@ -12,9 +12,9 @@ pub(super) struct Finishing {
 }
 
 impl Game {
-    /// Whether this is the prepared test position's own card 17. Only there do the fixed Attack,
-    /// Ambush and Terror with Kidnap stay open, for their rule tests, until stage 2 of #785
-    /// brings the real ones.
+    /// Whether this is the prepared test position's own card 17. Only there does 26July's fixed
+    /// Terror with Kidnap stay open, for its rule tests, until stage 2 of #785 brings the real
+    /// one.
     pub(super) fn prepared_position(&self) -> bool {
         self.prepared && self.current_card == 17
     }
@@ -128,6 +128,8 @@ impl Game {
             ),
         );
         let march = self.march_offer(Faction::M26, false);
+        let attack = self.attack_offer(Faction::M26, false);
+        let ambush = self.ambush_row(Faction::M26);
         self.m26_first_operations_and_activities(|action, label| match action {
             M26FirstAction::Rally => Self::m26_row_of(&rally),
             // Without a space for Rally, no step opens it.
@@ -162,21 +164,9 @@ impl Game {
                     vec![]
                 },
             },
+            M26FirstAction::Attack => Self::m26_row_of(&attack),
+            M26FirstAction::AttackAmbush => Self::m26_row_of(&ambush),
             _ if !prepared => Self::m26_inspection(action, label),
-            M26FirstAction::Attack => M26FirstRow {
-                label: label.to_owned(),
-                refusal: None,
-                rule: opening_row_rule("attack"),
-                said: Said::stop("Pay 1 Resource per selected space. Roll for Attack or choose Ambush. On success, remove or close two targeted enemy pieces if possible. Funding is available during execution."),
-                remedies: vec![],
-            },
-            M26FirstAction::AttackAmbush => M26FirstRow {
-                label: format!("{label} · offered once chosen"),
-                refusal: Some(Refusal::EarlierStep),
-                rule: opening_row_rule("attack:ambush"),
-                said: Said::stop("Choose Attack and select a space with an Underground 26July Guerrilla to use Ambush there before resolution."),
-                remedies: vec!["Choose Attack and pay for Santiago".into()],
-            },
             M26FirstAction::Terror => M26FirstRow {
                 label: label.to_owned(),
                 refusal: None,
@@ -238,12 +228,7 @@ impl Game {
         [
             self.limited_rally_choice(Faction::M26),
             self.march_offer(Faction::M26, true),
-            unbuilt(
-                "attack",
-                "Attack",
-                "R 2.3.5, 3.3.3",
-                "pay 1 Resource in a space with a 26July Guerrilla and an enemy piece to roll for removals.",
-            ),
+            self.attack_offer(Faction::M26, true),
             unbuilt(
                 "terror",
                 "Terror",

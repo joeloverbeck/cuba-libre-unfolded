@@ -114,6 +114,7 @@ const ATTACK: &[&str] = &[
     "removes Police",
     "removes a Guerrilla",
     "removes a Base",
+    "closes a Casino",
     "in two spaces",
 ];
 
@@ -440,7 +441,7 @@ pub(super) const NEVER: &[Never] = &[
     Never {
         faction: M26,
         roles: &[First],
-        families: &["Attack: removes a Base"],
+        families: &["Attack: removes a Base", "Attack: closes a Casino"],
         reason: "No enemy Base or Casino is in Santiago, the only Attack space.",
     },
     Never {
@@ -520,7 +521,12 @@ pub(super) const NEVER: &[Never] = &[
     Never {
         faction: Directorio,
         roles: &ROLES,
-        families: &["Attack: removes a Base", "Limited Attack: removes a Base"],
+        families: &[
+            "Attack: removes a Base",
+            "Limited Attack: removes a Base",
+            "Attack: closes a Casino",
+            "Limited Attack: closes a Casino",
+        ],
         reason: "26July can build no Base in Havana or Camagüey Province before Directorio \
             acts, and Havana's cubes protect its Casino (R 3.3.3).",
     },
@@ -1065,6 +1071,9 @@ const NAVIGATION_WITH: &[&str] = &[
     "bribe:drop:",
 ];
 
+/// The steps of an Attack that are neither a space to pay for, a removal nor its Ambush.
+const ATTACK_STEPS: [&str; 5] = ["roll", "remove-no-more", "place", "place-none", "finish"];
+
 /// The Special Activity an action opens or commits, by its first word.
 pub(super) fn activity_of(action: &str) -> Option<&'static str> {
     let action = action.strip_prefix("directorio:").unwrap_or(action);
@@ -1223,11 +1232,15 @@ fn families(
             Ok(found)
         }
         // Attack: what it removes. Its roll is an outcome.
-        ["attack", "roll" | "finish"] => Ok(vec![]),
-        ["attack", "troop"] => named("removes Troops"),
-        ["attack", "police"] => named("removes Police"),
-        ["attack", "guerrilla"] => named("removes a Guerrilla"),
-        ["attack", "base" | "casino"] => named("removes a Base"),
+        ["attack", "remove", _, piece] => match piece {
+            "troops" => named("removes Troops"),
+            "police" => named("removes Police"),
+            "active" | "underground" => named("removes a Guerrilla"),
+            "base" => named("removes a Base"),
+            "open-casino" => named("closes a Casino"),
+            _ => Err(format!("{action} takes no piece this table names")),
+        },
+        ["attack", id] if ATTACK_STEPS.contains(&id) => Ok(vec![]),
         ["attack", _] if turn.paid > 0 => named("in two spaces"),
         ["attack", _] => Ok(vec![]),
         // Terror.
@@ -1294,23 +1307,23 @@ fn outcome(turn: &Turn, before: &Observation, action: &str, after: &Observation)
     };
     let mut found: Vec<&str> = vec![];
     match *words.as_slice() {
-        ["attack", "roll"] => {
-            let removes = |c: &str| ["troop", "police", "guerrilla"].contains(&c);
-            let succeeded = after
-                .choices
-                .iter()
-                .any(|c| c.supported && c.action().strip_prefix("attack:").is_some_and(removes));
-            found.push(if succeeded {
-                "succeeds on its roll"
-            } else {
-                "fails its roll"
-            });
-        }
-        ["attack", "troop" | "police" | "guerrilla"]
-            if turn.activity.is_none() && !fell(turn.actor, Kind::Guerrilla, None) =>
-        {
+        // R 3.3.3: a roll of at most its Guerrillas there succeeds, and a 1 places another,
+        // after the pieces that a success removes.
+        ["attack", "roll" | "remove" | "remove-no-more" | "place", ..] => {
             let own = |view| on_map(view, turn.actor, Kind::Guerrilla, None);
-            if own(after) > own(before) {
+            if words[1] == "roll" {
+                let attack = after.attack.as_ref().unwrap();
+                let attacked = attack.spaces().last().unwrap();
+                let attackers = space(before, &attacked.space);
+                let attackers = pieces(attackers, turn.actor, Kind::Guerrilla, None);
+                let face = attacked.result.as_ref().unwrap().face.unwrap();
+                found.push(if u32::from(face) <= attackers {
+                    "succeeds on its roll"
+                } else {
+                    "fails its roll"
+                });
+            }
+            if turn.activity.is_none() && own(after) > own(before) {
                 found.push("captures goods on a 1");
             }
         }
@@ -1459,9 +1472,7 @@ fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
         ["paid-rally", _, "place" | "flip" | "base", ..] => true,
         ["assault", _, _, ..] | ["terror", _] => true,
         ["directorio", "terror", id] => id != "finish",
-        ["attack", id] => {
-            !["roll", "ambush", "troop", "police", "guerrilla", "finish"].contains(&id)
-        }
+        ["attack", id] => id != "ambush" && !ATTACK_STEPS.contains(&id),
         ["garrison", "commit-moves"] | ["sweep", "commit"] => true,
         ["march", "finish" | "resolve-plan"] => !turn.groups.is_empty(),
         _ => false,
@@ -1803,13 +1814,7 @@ impl Reader {
                 "a payment"
             }
             _ if NAVIGATION_WITH.iter().any(|with| action.starts_with(with)) => "a target choice",
-            _ if matches!(
-                action,
-                "attack:troop" | "attack:police" | "attack:guerrilla"
-            ) =>
-            {
-                "a target choice"
-            }
+            _ if action.starts_with("attack:remove:") => "a target choice",
             _ => return,
         };
         self.waits.insert((owner.name(), kind));
@@ -2386,7 +2391,7 @@ fn kind(action: &str) -> String {
 }
 
 /// How many kinds of comparison `card_17_legal` makes over these plays.
-const KINDS: usize = 175;
+const KINDS: usize = 179;
 
 /// Who a play means to have act 1st and 2nd; the factions before and between them Pass.
 /// Without a plan, Passes would leave Government and Syndicate few plays.
@@ -2765,7 +2770,7 @@ const ROUTES: &[Route] = &[
             "directorio:attack",
             "attack:camaguey-province",
             "attack:roll",
-            "attack:guerrilla",
+            "attack:remove:26july:underground",
             "attack:finish",
         ],
     },
@@ -3117,7 +3122,7 @@ const ROUTES: &[Route] = &[
             "directorio:attack",
             "attack:camaguey-province",
             "attack:roll",
-            "attack:guerrilla",
+            "attack:remove:26july:underground",
             "attack:finish",
         ],
     },

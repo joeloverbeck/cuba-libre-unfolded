@@ -23,10 +23,10 @@ pub(crate) use words::listing;
 
 use crate::game::manifesto::ManifestoOutcome;
 use crate::{
-    ActionChoice, AssaultResolution, Choice, ConstructPlan, ConstructResolution, Eligibility,
-    EventOutcome, EventProgress, Faction, FangioView, Flip, Game, Group, Kidnap, Kind, Manifesto,
-    ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal, Resolved,
-    Space, Standing, State, Transfer, title,
+    ActionChoice, AssaultResolution, CapturedGoods, Choice, ConstructPlan, ConstructResolution,
+    Eligibility, EventOutcome, EventProgress, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
+    Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
+    Resolved, Space, Standing, State, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -311,7 +311,7 @@ impl Moment {
             action: seen.action,
             directorio_terror: seen.directorio_terror.clone(),
             assassination: seen.assassination.clone(),
-            attack: seen.attack,
+            attack: seen.attack.clone(),
             march: seen.march.clone(),
             event_executor: seen.event_executor,
             event: seen.event.clone(),
@@ -404,7 +404,7 @@ impl Moment {
         }
         match faction {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
-            f if self.attack.is_some_and(|attack| attack.faction() == f) => Action::Attack,
+            f if self.attack.as_ref().is_some_and(|a| a.faction() == f) => Action::Attack,
             f if self.march.as_ref().is_some_and(|m| m.faction() == f) => Action::March,
             Faction::M26 => match self.action {
                 ActionChoice::Open => Action::Undecided,
@@ -490,8 +490,10 @@ enum Item {
         strength: u8,
         activated: u8,
     },
+    /// The Guerrilla that a 1 or an Ambush places, or that none was Available.
     AttackGoods {
         space: String,
+        placed: bool,
     },
     AttackTarget {
         space: String,
@@ -905,51 +907,57 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             outcome: outcome.clone(),
         });
     }
-    if let Some(attack) = after.attack
-        && let Some(site) = attack.site()
-        && before.attack != after.attack
-    {
-        let city = site.id();
-        let faction = site.faction();
-        let space = name(city);
-        match (before.attack, attack) {
-            (Some(crate::Attack::Selecting { .. }), crate::Attack::Paid(_)) => {
-                items.push(Item::AttackPayment { space })
+    if let Some(attack) = &after.attack {
+        let earlier = before
+            .attack
+            .as_ref()
+            .map_or(&[][..], crate::Attack::spaces);
+        for (at, now) in attack.spaces().iter().enumerate() {
+            let was = earlier.get(at);
+            if was == Some(now) {
+                continue;
             }
-            (Some(crate::Attack::Paid(_)), crate::Attack::Resolved { face, strength, .. }) => {
-                let active = |moment: &Moment| {
-                    moment
-                        .space(city)
-                        .pieces
-                        .iter()
-                        .filter(|g| g.piece() == (faction, Kind::Guerrilla, State::Active))
-                        .map(|g| g.count)
-                        .sum::<u8>()
-                };
-                items.push(Item::AttackResolution {
-                    space,
-                    face,
-                    strength,
-                    activated: active(after) - active(before),
+            let space = name(&now.space);
+            if was.is_none() {
+                items.push(Item::AttackPayment {
+                    space: space.clone(),
                 });
             }
-            (Some(crate::Attack::Resolved { .. }), crate::Attack::Resolved { .. }) => {
-                for group in lost(before.space(city), after.space(city))
-                    .into_iter()
-                    .filter(|g| g.faction != faction)
-                {
+            let was = was.and_then(|was| was.result.as_ref());
+            let Some(result) = &now.result else {
+                continue;
+            };
+            if was.is_none() {
+                items.push(Item::AttackResolution {
+                    space: space.clone(),
+                    face: result.face,
+                    strength: result.strength,
+                    activated: result.activated,
+                });
+            }
+            for group in &result.removed {
+                let alike = |taken: &&Group| taken.piece() == group.piece();
+                let before = was.and_then(|was| was.removed.iter().find(alike));
+                let count = group.count - before.map_or(0, |before| before.count);
+                if count > 0 {
                     items.push(Item::AttackTarget {
                         space: space.clone(),
-                        group,
+                        group: Group {
+                            count,
+                            ..group.clone()
+                        },
                     });
                 }
             }
-            _ => {}
-        }
-        if crate::game::total(&after.available, faction, Kind::Guerrilla)
-            < crate::game::total(&before.available, faction, Kind::Guerrilla)
-        {
-            items.push(Item::AttackGoods { space: name(city) });
+            let goods = result.captured_goods;
+            if was.is_none_or(|was| was.captured_goods != goods)
+                && matches!(goods, CapturedGoods::Placed | CapturedGoods::NoneAvailable)
+            {
+                items.push(Item::AttackGoods {
+                    space,
+                    placed: goods == CapturedGoods::Placed,
+                });
+            }
         }
     }
     for (faction, resolved, previous) in [
@@ -1480,7 +1488,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
         let here: Vec<&String> = match item {
             Item::AttackPayment { space }
             | Item::AttackResolution { space, .. }
-            | Item::AttackGoods { space }
+            | Item::AttackGoods { space, .. }
             | Item::AttackTarget { space, .. }
             | Item::Infiltrate { space, .. }
             | Item::Subvert { space, .. }

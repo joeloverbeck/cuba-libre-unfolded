@@ -666,7 +666,7 @@ fn alberto_bayo_s_shaded_text_names_no_card_that_the_deck_lacks() {
     }
 }
 
-/// The fixed Attack, Terror and Kidnap of the prepared test position belong to it alone: where a
+/// The fixed Terror and Kidnap of the prepared test position belong to it alone: where a
 /// shuffled deck turns *Alberto Bayo* and *Pact of Caracas* one after the other, 26July and
 /// Directorio have the choices of any other card on both (#792).
 #[test]
@@ -677,13 +677,11 @@ fn a_shuffled_deck_with_cards_17_and_18_in_order_is_not_the_prepared_position() 
             for faction in order(card) {
                 let view = played.now();
                 assert_eq!((view.current_card, view.owner), (card, faction));
-                for name in ["attack", "kidnap", "ambush"] {
-                    let fixed = view.choices.iter().filter(|c| c.action().ends_with(name));
-                    assert!(
-                        fixed.into_iter().all(|c| !c.supported),
-                        "{faction:?} {name}"
-                    );
-                }
+                let mut kidnap = view
+                    .choices
+                    .iter()
+                    .filter(|c| c.action().ends_with("kidnap"));
+                assert!(kidnap.all(|c| !c.supported), "{faction:?}");
                 if faction == Faction::M26 {
                     let mut choices = view.choices.iter();
                     assert!(!choices.any(|c| c.action() == "terror" && c.supported));

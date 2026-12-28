@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::construct::destinations_after_return;
+use crate::game::{construct::destinations_after_return, results::target_label};
 
 pub(in crate::game) const OPEN: &str = "directorio:assassinate";
 pub(in crate::game) const PREFIX: &str = "directorio:assassinate:";
@@ -121,19 +121,6 @@ fn holder_selection(target: &CashPlacement) -> String {
     )
 }
 
-fn target_label(faction: Faction, kind: Kind, state: State) -> String {
-    let piece = match (kind, state) {
-        (Kind::Troops, _) => "Troop",
-        (Kind::Police, _) => "Police",
-        (Kind::Base, _) => "Base",
-        (Kind::Casino, State::Open) => "open Casino",
-        (Kind::Casino, _) => "closed Casino",
-        (Kind::Guerrilla, State::Active) => "Active Guerrilla",
-        (Kind::Guerrilla, _) => "Underground Guerrilla",
-    };
-    format!("{} {piece}", faction.name())
-}
-
 impl Game {
     fn assassination_block(
         &self,
@@ -159,7 +146,7 @@ impl Game {
             Some("No removable enemy piece")
         } else if terror.used(&space.id) {
             None
-        } else if underground(space) == 0 {
+        } else if underground(space, FACTION) == 0 {
             Some("No Underground Guerrilla")
         } else if cost(space) > balance {
             Some("Its Terror needs funding")

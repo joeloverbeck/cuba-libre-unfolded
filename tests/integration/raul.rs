@@ -1680,6 +1680,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
                 "directorio:pass",
                 "directorio:limited-operation",
                 "directorio:march",
+                "directorio:attack",
                 "directorio:terror"
             ]
         );

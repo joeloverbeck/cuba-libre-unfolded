@@ -2162,53 +2162,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         text.done(committed_done(view));
         return text;
     }
-    if let Some(attack) = view.attack {
-        let site = attack.site();
-        let space = site.map_or("", crate::AttackSite::name);
-        let instruction = match attack {
-            // The stage's step cannot be taken while a request waits (#769).
-            _ if let Some(Transfer::Authorizing { giver, .. }) = view.transfer => {
-                giver_decides(giver)
-            }
-            crate::Attack::Selecting { .. } => {
-                "Choose an Attack space on the map. Pay 1 Resource per space.".into()
-            }
-            crate::Attack::Paid(_)
-                if view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == "attack:ambush" && c.supported) =>
-            {
-                format!("{space} is paid. Roll for Attack or choose Ambush.")
-            }
-            crate::Attack::Paid(_) => format!("{space} is paid. Roll for Attack."),
-            crate::Attack::Resolved {
-                face,
-                strength,
-                remaining,
-                ..
-            } => {
-                if let Some(die) = face
-                    && die > strength
-                {
-                    format!("Attack rolled {die} and failed. Finish the Operation.")
-                } else {
-                    let finish = |c: &crate::Choice| c.action() == "attack:finish" && c.supported;
-                    match remaining {
-                        1.. if view.choices.iter().any(finish) => format!(
-                            "Only pieces that hold Cash are left to remove in {space}. Finish Attack."
-                        ),
-                        2 => format!("Choose two Government cubes to remove in {space}."),
-                        1 if site == Some(crate::AttackSite::CamagueyProvince) => {
-                            format!("Remove the 26July Guerrilla in {space}.")
-                        }
-                        1 => format!("Remove the remaining Government cube in {space}."),
-                        _ => "Removals are complete. Finish Attack.".into(),
-                    }
-                }
-            }
-        };
-        return PanelText::instructed("attack instruction", instruction);
+    if let Some(attack) = &view.attack {
+        let mut text =
+            PanelText::instructed("attack instruction", attack_instruction(view, attack));
+        text.done(committed_done(view));
+        return text;
     }
     // Syndicate executes its own Rally (#556), or a Construct that follows
     // another faction's recorded Rally, which keeps its own lines below. Profit mode
@@ -2728,7 +2686,7 @@ pub(super) fn draw_list(
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
     for item in &list.items {
-        if let Some(mark) = list.kind.mark() {
+        if let Some(mark) = item.drawn.mark(list.kind) {
             let at = rect(fig::ROW_X + mx, item.top + my, mw, mh);
             let mark = picture(commands, art, mark, at, s, o, 5);
             commands
@@ -2927,23 +2885,9 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
     {
         return "Special Activity · 0 Resources".into();
     }
-    if let Some(attack) = view.attack {
-        let faction = attack.faction();
-        let role = if view.eligibility.first == faction {
-            "1st Eligible"
-        } else {
-            "2nd Eligible"
-        };
-        let separator = if faction == Faction::Directorio {
-            " · "
-        } else {
-            "\n"
-        };
-        return format!(
-            "Alberto Bayo · {role}{separator}{} has {}",
-            faction.name(),
-            resources(view.resources[faction.index()])
-        );
+    if let Some(attack) = &view.attack {
+        // Its instruction says who decides while a request waits (#769).
+        return executing_line(view, attack.faction());
     }
     if opens_on_the_map(view) {
         return map_event_subtitle(view, agent);
@@ -3016,22 +2960,7 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
         }
         // While a request waits, the owner is its giver, and the role and the balance are
         // still the executing faction's (#769).
-        _ => {
-            // While Government's Assault is open no handoff is pending (#524): the
-            // role is the one it holds on the track.
-            let held = if view.eligibility.first == executor {
-                "1st Eligible"
-            } else {
-                "2nd Eligible"
-            };
-            let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
-            format!(
-                "{role} on card {} · {} has {}",
-                view.current_card,
-                executor.name(),
-                resources(view.resources[executor.index()])
-            )
-        }
+        _ => executing_line(view, executor),
     };
     // The subtitle note of an earlier action on this card occupies line 2, and
     // the rows begin below it. An open Resource transfer's line then stands alone, as
@@ -3078,6 +3007,94 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
         None => "Hover or focus an option for its briefing · click to pin it".into(),
     };
     format!("{position}\n{instruction}")
+}
+
+/// The deciding or executing faction's role and balance: "1st Eligible on card 17 · 26July has
+/// 0 Resources".
+fn executing_line(view: &Observation, executor: Faction) -> String {
+    // While an Operation is open no handoff is pending (#524): the role is the one that its
+    // faction holds on the track.
+    let held = if view.eligibility.first == executor {
+        "1st Eligible"
+    } else {
+        "2nd Eligible"
+    };
+    let role = view.next.as_ref().map_or(held, |n| n.role.as_str());
+    format!(
+        "{role} on card {} · {} has {}",
+        view.current_card,
+        executor.name(),
+        resources(view.resources[executor.index()])
+    )
+}
+
+/// What the panel tells the faction to do now in its Attack.
+fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
+    use crate::{CapturedGoods, game::attack};
+    // The stage's step cannot be taken while a request waits (#769).
+    if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
+        return giver_decides(giver);
+    }
+    let offered = |action: &str| {
+        let mut choices = view.choices.iter();
+        choices.any(|c| c.supported && c.action() == action)
+    };
+    let Some(open) = attack.open_space() else {
+        let more = view
+            .choices
+            .iter()
+            .any(|c| c.supported && c.space().is_some());
+        return match (attack.spaces().is_empty(), more) {
+            (true, _) => "Choose an Attack space on the map. Pay 1 Resource per space.",
+            (false, true) => "Choose another Attack space on the map, or finish Attack.",
+            (false, false) => "Finish Attack to record it.",
+        }
+        .into();
+    };
+    let space = view.spaces.iter().find(|space| space.id == open.space);
+    let space = space.map_or("", |space| space.name.as_str());
+    let Some(result) = &open.result else {
+        let or = if offered(attack::AMBUSH) {
+            " or choose Ambush"
+        } else {
+            ""
+        };
+        return format!("{space} is paid. Roll for Attack{or}.");
+    };
+    let more_to_take = view
+        .choices
+        .iter()
+        .any(|c| c.supported && c.action().starts_with(attack::REMOVE));
+    match result.remaining {
+        0 => {
+            let earned = match result.face {
+                Some(_) => "The roll of 1",
+                None => "Ambush",
+            };
+            let none = result.captured_goods == CapturedGoods::Owed && !offered(attack::PLACE);
+            if none {
+                format!(
+                    "{earned} places a Guerrilla in {space}, and none is Available. Return one from the map first, or place none."
+                )
+            } else {
+                format!("Place the Guerrilla in {space}.")
+            }
+        }
+        _ if !more_to_take => {
+            format!(
+                "Only pieces that hold Cash are left to remove in {space}. Choose Remove no more here."
+            )
+        }
+        _ if offered(attack::REMOVE_NO_MORE) => {
+            format!("Remove 1 more enemy piece in {space}, or no more there.")
+        }
+        _ => match result.removed.last() {
+            Some(first) => format!("Remove 1 more {} piece in {space}.", first.faction.name()),
+            None => {
+                format!("Choose up to 2 enemy pieces to remove in {space}, one after the other.")
+            }
+        },
+    }
 }
 
 /// The `DONE` entries of Government's open Operation, `steps`, with its committed Transport, Air
@@ -3143,6 +3160,8 @@ pub(super) fn train_done_items(view: &Observation, train: &crate::TrainView) -> 
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
     {
         done.push(("train-base-done".into(), outcome.done(&space.name)));
+        let cash = outcome.cash_done().into_iter().enumerate();
+        done.extend(cash.map(|(n, item)| (format!("train-base-cash:{}", n + 1), item)));
     }
     if let Some(outcome) = &train.civic_action
         && let Some(space) = view.spaces.iter().find(|s| s.id == outcome.space)
@@ -3175,6 +3194,9 @@ pub(super) fn committed_done(view: &Observation) -> Results {
             }
             CommittedStep::Terror(terror) => {
                 (format!("directorio-terror-done:{}", terror.space), vec![])
+            }
+            CommittedStep::Attack(_, attacked) => {
+                (format!("attack-done:{}", attacked.space), vec![])
             }
             CommittedStep::Rally(_, paid) => {
                 let moved = paid.paid_cash_done().into_iter().enumerate();
@@ -3431,7 +3453,7 @@ pub(super) fn panel_title(view: &Observation) -> String {
             operation_heading(view, faction, "March")
         );
     }
-    if let Some(attack) = view.attack {
+    if let Some(attack) = &view.attack {
         let faction = attack.faction();
         return format!(
             "{} · {}",
@@ -3559,6 +3581,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         Refusal::NoSpace if choice.opens_construct() => "No space for Construct".into(),
+        Refusal::NoSpace if choice.opens_attack() => "No space for Attack".into(),
         Refusal::NoSpace => "No space to Rally in".into(),
         // Only Profit has a side in use.
         Refusal::Chosen => "Profit is on this side".into(),
@@ -3573,11 +3596,13 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
 /// The pill of a row that waits for an earlier step, and what the commit reads where that is
 /// more exact than its first remedy.
 fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'static str>) {
-    use crate::game::{bribe, fangio_shaded, muscle, special_activities, sweep};
+    use crate::game::{attack, bribe, fangio_shaded, muscle, special_activities, sweep};
     match choice.action() {
         "rally:infiltrate" => ("DURING RALLY", Some("Choose Rally first")),
         "march:infiltrate" => ("DURING MARCH", Some("Choose March first")),
-        "attack:ambush" => ("DURING ATTACK", Some("Select an Attack space first")),
+        attack::AMBUSH if view.attack.is_none() => {
+            ("DURING ATTACK", Some("Select an Attack space first"))
+        }
         "terror:kidnap" => (
             "OFFERED ONCE TERROR IS CHOSEN",
             Some("Kidnap is offered once Terror is chosen"),
@@ -3628,8 +3653,21 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
 /// What the commit reads for a choice that nothing in this decision makes available, naming
 /// it by its label before the " · ", or as the panel names the Special Activity it opens.
 fn unavailable(view: &Observation, choice: &Choice) -> String {
-    use crate::game::{actions, garrison, special_activities, sweep};
+    use crate::game::{actions, attack, garrison, special_activities, sweep};
     let act = choice.action();
+    // Its label names the piece, too long for the button.
+    if act.starts_with(attack::REMOVE) {
+        let open = view.attack.as_ref().and_then(|attack| attack.open_space());
+        let result = open.and_then(|open| open.result.as_ref());
+        let first = result.and_then(|result| result.removed.last());
+        return match first {
+            Some(first) if choice.part(crate::Gist::TargetedFirst).is_some() => {
+                format!("{}'s pieces come first", first.faction.name())
+            }
+            _ if act.ends_with("casino") => "The Casino is safe".into(),
+            _ => "The Base comes last".into(),
+        };
+    }
     if act == "profit" {
         return "Profit is unavailable now".into();
     }
@@ -5301,7 +5339,7 @@ pub(super) fn draw(
             for line in &list.lines {
                 let n = listed + line.item + 1;
                 let part = line.part(&format!("briefing-result:{n}"));
-                if let Some(mark) = kind.mark() {
+                if let Some(mark) = line.mark(kind) {
                     let mark = picture(
                         &mut commands,
                         &art,

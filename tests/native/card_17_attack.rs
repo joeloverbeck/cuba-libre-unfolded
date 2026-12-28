@@ -14,8 +14,8 @@ fn native_limited_attack_after_santiago_attack() {
         "authorize:1",
         "attack:santiago",
         "attack:ambush",
-        "attack:troop",
-        "attack:police",
+        "attack:remove:government:troops",
+        "attack:remove:government:police",
         "attack:finish",
     ] {
         let view = play.observe();
@@ -55,11 +55,17 @@ fn native_limited_attack_after_santiago_attack() {
     assert_eq!(landed["table"]["die"]["face"], 1);
     let rolled = app.revision();
     app.activate("kidnap-die:continue", rolled);
-    check_attack_panel(&app.settled_table(), &["attack:troop", "attack:police"]);
+    check_attack_panel(
+        &app.settled_table(),
+        &[
+            "attack:remove:government:troops",
+            "attack:remove:government:police",
+        ],
+    );
     app.capture("santiago-havana-attack-removals-panel");
-    choose_row(&mut app, "attack:troop");
-    check_attack_panel(&app.settled_table(), &["attack:police"]);
-    choose_row(&mut app, "attack:police");
+    choose_row(&mut app, "attack:remove:government:troops");
+    check_attack_panel(&app.settled_table(), &["attack:remove:government:police"]);
+    choose_row(&mut app, "attack:remove:government:police");
     check_attack_panel(&app.settled_table(), &["attack:finish"]);
     app.capture("santiago-havana-attack-finish-panel");
     choose_row(&mut app, "attack:finish");

@@ -358,6 +358,11 @@ impl Game {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;
+        } else if action == attack::AMBUSH {
+            // What follows the Guerrilla that it Activates.
+            notes.extend(self.ambush_note());
+        } else if action.starts_with(attack::REMOVE) {
+            notes.extend(preview.notes.iter().map(|note| note.text.clone()));
         } else if action == "resolve-shaded" && preview.flips.is_empty() {
             notes.push("No Underground 26July Guerrillas remain.".into());
         } else if action == "event:shaded" {
@@ -555,8 +560,18 @@ impl Game {
                         continue;
                     }
                     placed.push((faction, kind));
+                    // What turns in the same commit has a line of its own, as an Ambush's does.
+                    let turned = |face: fn(&Flip) -> State, state: State| -> u8 {
+                        let flips = preview.flips.iter().filter(|flip| {
+                            flip.space == before.id && (flip.faction, flip.kind) == (faction, kind)
+                        });
+                        let flips = flips.filter(|flip| face(flip) == state);
+                        flips.map(|flip| flip.count).sum()
+                    };
                     for state in STATES {
-                        let (was, is) = (count(before, Some(state)), count(now, Some(state)));
+                        let was = count(before, Some(state)) + turned(|flip| flip.to, state)
+                            - turned(|flip| flip.from, state);
+                        let is = count(now, Some(state));
                         if is <= was {
                             continue;
                         }
@@ -654,6 +669,20 @@ impl Game {
         items.extend(self.train_base_cash_items(after, action));
         items
     }
+}
+
+/// An enemy piece as its removal names it: "Government Troop".
+pub(super) fn target_label(faction: Faction, kind: Kind, state: State) -> String {
+    let piece = match (kind, state) {
+        (Kind::Troops, _) => "Troop",
+        (Kind::Police, _) => "Police",
+        (Kind::Base, _) => "Base",
+        (Kind::Casino, State::Open) => "open Casino",
+        (Kind::Casino, _) => "closed Casino",
+        (Kind::Guerrilla, State::Active) => "Active Guerrilla",
+        (Kind::Guerrilla, _) => "Underground Guerrilla",
+    };
+    format!("{} {piece}", faction.name())
 }
 
 /// "A", "A and B", "A, B and C".

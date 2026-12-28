@@ -30,15 +30,16 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 | `NoGuerrilla`: a March of a faction with no Guerrilla on the map, or 26July's Infiltrate with it | UNAVAILABLE | "No Guerrilla on the map" |
 | `NoSpace`: a Rally of a faction that may not Rally in any City or Province, or 26July's Infiltrate with it (#818) | UNAVAILABLE | "No space to Rally in" |
 | `NoSpace`: Syndicate's Construct where no space can take a Casino (#834) | UNAVAILABLE | "No space for Construct" |
+| `NoSpace`: an Attack of a faction that has no Guerrilla beside an enemy piece, or its Ambush with it (#795) | UNAVAILABLE | "No space for Attack" |
 | `Chosen`: the side that Profit is on | CHOSEN | "Profit is on this side" |
 
 - **`EarlierStep`, more exactly:**
-  - 26July's Special Activities at its action choice: DURING RALLY and DURING MARCH, and at its card-17 opening DURING ATTACK, and "OFFERED ONCE TERROR IS CHOSEN" on the wide plate. The commit reads "Choose Rally first", "Choose March first", "Select an Attack space first" or "Kidnap is offered once Terror is chosen".
-  - Directorio's Ambush at its card-17 action choice: WITH ATTACK.
+  - 26July's Special Activities at its action choice: DURING RALLY, DURING MARCH and DURING ATTACK, and "OFFERED ONCE TERROR IS CHOSEN" on the wide plate. The commit reads "Choose Rally first", "Choose March first", "Select an Attack space first" or "Kidnap is offered once Terror is chosen".
+  - Directorio's Ambush at its action choice: WITH ATTACK.
   - Government's and Syndicate's Special Activities at their card-17 action choice: "Choose an Operation first".
   - Sweep with no space selected: SELECT and "Select a space first".
   - The commits of Profit, Muscle, Bribe and shaded *Fangio*: CHOOSE FIRST, and what to choose. With an obsolete selection, *Fangio*'s reads UPDATE FIRST and "Replace or remove obsolete selection".
-- **`Rules`, more exactly:** a Special Activity inside Government's or Syndicate's Operation goes by its name ("Muscle is unavailable"), Profit reads "Profit is unavailable now", and Cash with nobody beside it to receive it reads "Cash transfer is unavailable" (the owner's words, 2026-12-25). Garrison's and Sweep's commit and removal read "Not enough Resources". In Profit mode no transfer can be asked for, so a side that only the cost refuses reads UNAVAILABLE and "Place Cash is unavailable", not NEED FUNDS.
+- **`Rules`, more exactly:** a piece that Attack may not take yet reads "26July's pieces come first", with the faction that the Attack has targeted, "The Base comes last" or "The Casino is safe" (#795). A Special Activity inside Government's or Syndicate's Operation goes by its name ("Muscle is unavailable"), Profit reads "Profit is unavailable now", and Cash with nobody beside it to receive it reads "Cash transfer is unavailable" (the owner's words, 2026-12-25). Garrison's and Sweep's commit and removal read "Not enough Resources". In Profit mode no transfer can be asked for, so a side that only the cost refuses reads UNAVAILABLE and "Place Cash is unavailable", not NEED FUNDS.
 - Syndicate's March and Terror on card 17 give the rules' reason, though this build plays neither (#557).
 - **Checks** (`src/tabletop/discovery.rs`): `a_refused_row_says_why_in_every_explored_decision_panel`, `a_refused_row_says_why_where_no_walk_goes` and `need_funds_stands_exactly_where_a_transfer_would_pay`.
 
@@ -105,7 +106,7 @@ The owner chose **D · Pieces to click, by owner** for them (#821, 2026-12-27; [
 - **The buttons:** each receiver is a button that pins its transfer, as an option row does. Receivers stand by faction, Troops before Police and Underground before Active, with a wider gap between factions, and the Cash that one has already shows behind it. A pinned button is inked. Under the pointer or the keyboard focus a plate below it, or above it on the last line, names the piece, "to Directorio Guerrilla · Underground", and the briefing opens as for any option.
 - **Names above the lines:** a space's name stands beside its lines where they have the room, and above them where they do not.
 - **Cash that nobody can receive** keeps its line, with "no other Guerrilla or cube is there" or "only pieces like it are there" in place of the receivers. The line opens its briefing and is outlined as a planned group is.
-- **Room:** the tallest lines there can be take 227 reference px with a person deciding and 179 with an agent. With them the panel still ends above the seat cards at each faction's action menu, at each Operation as it opens, at the question of Syndicate's Finish and beside a long plan. A long DONE list beside them [turns pages](#long-lists). Attack, which the shuffled games do not play yet, was not measured.
+- **Room:** the tallest lines there can be take 227 reference px with a person deciding and 179 with an agent. With them the panel still ends above the seat cards at each faction's action menu, at each Operation as it opens, at the question of Syndicate's Finish and beside a long plan. A long DONE list beside them [turns pages](#long-lists). Attack's list of every kind of target fits too, with Cash in two of its groups (#795). With Cash in three groups it does not while an agent decides, nor with Cash in four: a list that long reaches the seat cards ([#846](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/846)).
 - **The commit** of a pinned transfer names the amount and the piece that receives it, "Transfer 2 Cash to Directorio Guerrilla". While an agent decides, it stands in the strip's place, as [SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides) says.
 - **While the human's own Resource transfer window is open** it covers the panel, which then lists none of them, until the human cancels it or sets it aside. While an agent composes or decides the Resource transfer, they stay listed.
 - **The subtitle while a Resource transfer is open,** where the previous action's note has line 2, is the transfer's line alone: "Government decides the Resource transfer" or "Syndicate composes the Resource transfer". Where no note stands, it is line 2, except in Attack and the Rally Operation:
@@ -161,10 +162,11 @@ The owner selected **D · Pieces first** on 2026-12-28 ([proposal](../proposals/
 - **An arrow** between pieces says what became what: a Guerrilla that turned, cubes replaced by a Guerrilla, or Cash and the piece that now holds it.
 - **A move** names its origin, an arrow and, in bold, its destination, as PLANNED does.
 - **An item with several effects** takes a line for each, all under its one tick or clock face: an Assault that removes Guerrillas and closes a Casino has two.
-- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Attack's and Kidnap's items, and those of 26July's Terror under DONE.
+- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Kidnap's items, and those of 26July's Terror under DONE.
 - **Order:** DONE keeps the order in which things happened, Government's Special Activity among its Operation's steps in the open panel and its Finish briefing as in the ended panel. ON COMMIT puts the lines with pieces first, then the others.
 - **One line for several items:** pieces of which neighbouring items say the same in the same space stand together, "[Troops] 1 [Police] 2 **Havana** · to Available", on the first item's line under one mark. The other items have no line of their own.
 - **A popover** leaves its own space's name out of its lines.
+- **Attack** has one item for each space it paid for, with a line for each change there: the Guerrillas that turned, the pieces removed, the Casinos closed and the Guerrilla placed (#795). The first line says how, "rolled 2 · paid 1" or "Ambush · paid 1". A failed roll, or one without a Guerrilla Available to place, says so there.
 - **Directorio's Terror** keeps the words of #813, "marker" or "no marker", so that each space takes one line.
 
 ### Long lists

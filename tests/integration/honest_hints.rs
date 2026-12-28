@@ -180,52 +180,51 @@ fn timing(remedy: &str) -> (&str, Option<&str>) {
 /// limit, which it authorizes in full.
 fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
     match remedy {
-        "Remove the remaining Government cubes" | "Remove the 26July Guerrilla" => {
-            let mut resolving = game.clone();
-            let mut removals = vec![];
-            loop {
-                let view = resolving.observe();
-                let Some(choice) = ["attack:police", "attack:troop", "attack:guerrilla"]
-                    .into_iter()
-                    .find_map(|wanted| {
-                        view.choices
-                            .iter()
-                            .find(|c| c.supported && c.action() == wanted)
-                    })
-                else {
-                    break;
-                };
-                let act = choice.action().to_owned();
-                resolving
-                    .submit(choice.owner, view.revision, &choice.id)
-                    .unwrap_or_else(|e| panic!("{}: {e}", choice.id));
-                removals.push(act);
-            }
-            vec![removals]
+        // R 3.3.3: a Base comes after its faction's cubes or Guerrillas, and a Casino after
+        // Syndicate's Guerrillas and Government's cubes. One removal is left for it.
+        _ if remedy.starts_with("Remove ") && remedy.ends_with(" there first") => {
+            offered_with(game, "attack:remove:")
         }
-        "Choose Attack and pay for Santiago" | "Choose Attack and pay for Havana" => {
-            let (open, pay) = if remedy.ends_with("Havana") {
-                ("directorio:attack", "attack:havana")
-            } else {
-                ("attack", "attack:santiago")
-            };
-            let mut opened = game.clone();
-            choose_supported(&mut opened, open);
-            let funding = if choice_offered(&opened, pay) {
-                vec![vec![]]
-            } else {
-                performances(&opened, "Request a Resource transfer")
-            };
-            funding
+        // A roll of 1 or an Ambush places a Guerrilla, and none is Available (R 1.4.1).
+        "Return a Guerrilla from the map" => {
+            let mut removing = game.clone();
+            choose_supported(&mut removing, "remove");
+            offered_with(&removing, "remove:")
                 .into_iter()
-                .map(|funding| {
-                    let mut decisions = vec![open.into()];
-                    decisions.extend(funding);
-                    decisions.push(pay.into());
-                    decisions
-                })
+                .filter(|act| act[0].contains("active") || act[0].contains("underground"))
+                .map(|act| vec!["remove".into(), act[0].clone(), "done-removal".into()])
                 .collect()
         }
+        "Choose Attack and pay for a space" => {
+            let open = ["attack", "directorio:attack"]
+                .into_iter()
+                .find(|open| choice_offered(game, open))
+                .expect("an Attack to choose");
+            let mut opened = game.clone();
+            choose_supported(&mut opened, open);
+            paid_attack_spaces(&opened)
+                .into_iter()
+                .map(|paid| [vec![open.to_owned()], paid].concat())
+                .collect()
+        }
+        // Finish waits for one space that is paid and resolved.
+        "Pay for one Attack space" => paid_attack_spaces(game)
+            .into_iter()
+            .filter_map(|mut decisions| {
+                let mut resolving = game.clone();
+                for decision in &decisions {
+                    choose_supported(&mut resolving, decision);
+                }
+                while !choice_offered(&resolving, "attack:finish") {
+                    let next = ["attack:roll", "attack:remove", "attack:place"]
+                        .into_iter()
+                        .find_map(|step| offered_with(&resolving, step).into_iter().next())?;
+                    choose_supported(&mut resolving, &next[0]);
+                    decisions.extend(next);
+                }
+                Some(decisions)
+            })
+            .collect(),
         // An Infiltrate that would leave no March to pay for (#791).
         "Go back and request a Resource transfer" => {
             let (back, open) = ("infiltrate:cancel", "infiltrate");
@@ -607,6 +606,34 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
         }
         other => panic!("no performance is known for the remedy {other:?}"),
     }
+}
+
+/// The decisions that pay for each Attack space, after a transfer where none is payable yet.
+fn paid_attack_spaces(game: &Game) -> Vec<Vec<String>> {
+    let payable = |game: &Game| -> Vec<Vec<String>> {
+        let view = game.observe();
+        let paying = view
+            .choices
+            .iter()
+            .filter(|c| c.supported && c.space().is_some());
+        paying
+            .filter(|c| c.action().starts_with("attack:"))
+            .map(|c| vec![c.action().to_owned()])
+            .collect()
+    };
+    let now = payable(game);
+    if !now.is_empty() {
+        return now;
+    }
+    let mut sequences = vec![];
+    for funding in performances(game, "Request a Resource transfer") {
+        let mut funded = game.clone();
+        if funding.iter().all(|step| try_choose(&mut funded, step)) {
+            let paid = payable(&funded);
+            sequences.extend(paid.into_iter().map(|pay| [funding.clone(), pay].concat()));
+        }
+    }
+    sequences
 }
 
 /// Each supported choice whose action starts with `prefix`, as one decision.

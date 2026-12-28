@@ -426,12 +426,12 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         [
             ("Rally", "R 3.3.1", GRANTED_RALLY),
             ("March", "R 3.3.2", EVERY_ROLE),
-            ("Attack", "R 3.3.3", NOT),
+            ("Attack", "R 3.3.3", EVERY_ROLE),
             ("Terror", "R 3.3.4", NOT),
         ],
         [
             ("Infiltrate", "R 4.3.1", "Rally or March", FULL_ROLES),
-            ("Ambush", "R 4.3.2", "Attack", NOT),
+            ("Ambush", "R 4.3.2", "Attack", FULL_ROLES),
             ("Kidnap", "R 4.3.3", "Terror", NOT),
         ],
     ),
@@ -440,12 +440,12 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         [
             ("Rally", "R 3.3.1", GRANTED_RALLY),
             ("March", "R 3.3.2", EVERY_ROLE),
-            ("Attack", "R 3.3.3", NOT),
+            ("Attack", "R 3.3.3", EVERY_ROLE),
             ("Terror", "R 3.3.4", EVERY_ROLE),
         ],
         [
             ("Subvert", "R 4.4.1", "Rally or March", FULL_ROLES),
-            ("Ambush", "R 4.4.2", "Attack", NOT),
+            ("Ambush", "R 4.4.2", "Attack", FULL_ROLES),
             ("Assassinate", "R 4.4.3", "Terror", FULL_ROLES),
         ],
     ),
@@ -890,14 +890,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     } = summary;
     // The prepared position alone opens these fixed actions, for their rule tests, and no game
     // that a player starts does (#790).
-    for (faction, name) in [
-        (M26, "Attack"),
-        (M26, "Ambush"),
-        (M26, "Terror"),
-        (M26, "Kidnap"),
-        (Directorio, "Attack"),
-        (Directorio, "Ambush"),
-    ] {
+    for (faction, name) in [(M26, "Terror"), (M26, "Kidnap")] {
         let prepared = found_ordinary.remove(&(faction.index(), name));
         assert!(prepared, "{faction:?} {name}");
     }

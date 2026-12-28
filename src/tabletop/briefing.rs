@@ -759,7 +759,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             let (title, effect, cost) = if option == "attack" {
                 (
                     "Attack · Operation",
-                    "Activate all friendly Guerrillas and roll. On success, remove or close two targeted enemy pieces if possible. On a 1, then place an Available Guerrilla.",
+                    "In each paid space, Activate every 26July Guerrilla and roll: their number or less succeeds. A success takes up to 2 enemy pieces, the second from another faction only where the first has none left to take. A 1 also places an Available Guerrilla.",
                     format!(
                         "1 Resource per space · 26July has {m26}. A transfer can fund the Operation."
                     ),
@@ -767,7 +767,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             } else {
                 (
                     "Ambush",
-                    "In a paid Attack space, activate one Underground Guerrilla. Succeed without rolling. Remove or close two targeted enemy pieces if possible, then place an Available Guerrilla.",
+                    "In one space of the Attack, instead of its roll, Activate 1 Underground Guerrilla and succeed. Take up to 2 enemy pieces, then place an Available Guerrilla.",
                     free,
                 )
             };
@@ -979,8 +979,8 @@ mod tests {
         let unbuilt: Vec<&Choice> = (view.choices.iter())
             .filter(|c| c.refusal == Some(crate::Refusal::NotBuilt))
             .collect();
-        // Attack and Terror, and the Special Activity listed under each.
-        assert_eq!(unbuilt.len(), 4);
+        // Terror, and the Kidnap listed under it.
+        assert_eq!(unbuilt.len(), 2);
         for choice in unbuilt {
             let briefing = content(&view, choice.action()).unwrap();
             let said = format!("{:?} {}", briefing.entries, briefing.rules);

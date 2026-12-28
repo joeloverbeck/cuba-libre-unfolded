@@ -183,10 +183,12 @@ impl Game {
         let limited = if operation.limited() { "Limited " } else { "" };
         let site = match operation.steps() {
             Steps::EventRally(_) => return format!("{name} executes the Event's free Rally"),
-            Steps::Attack(attack) => attack.site(),
+            Steps::Attack(attack) => attack.open_space(),
             _ => None,
         };
-        let site = site.map_or(String::new(), |site| format!(" in {}", site.name()));
+        let site = site.map_or(String::new(), |site| {
+            format!(" in {}", self.space_named(&site.space).name)
+        });
         format!(
             "{name} executes {limited}{}{site}",
             operation.operation().name()

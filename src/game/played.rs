@@ -22,7 +22,7 @@ fn opening_at_card(card: u8) -> Game {
 }
 
 /// What each faction is offered in each role on a card of the deck, at the opening. The card is
-/// not *Alberto Bayo*, whose prepared position also opens the fixed Attack and Terror.
+/// not *Alberto Bayo*, whose prepared position also opens 26July's fixed Terror.
 static ROLE_MENUS: LazyLock<Vec<(Faction, &'static str, Vec<Choice>)>> = LazyLock::new(|| {
     let game = opening_at_card(23);
     let roles = [
@@ -109,8 +109,10 @@ mod tests {
             (Faction::Government, "Transport", &FULL[..], None),
             (Faction::Government, "Assault", &EVERY[..], None),
             (Faction::M26, "March", &EVERY[..], None),
-            // Not built yet: stage 2 of #785 brings Attack.
-            (Faction::M26, "Attack", &[][..], None),
+            (Faction::M26, "Attack", &EVERY[..], None),
+            (Faction::Directorio, "Ambush", &FULL[..], None),
+            // Not built yet: stage 2 of #785 brings Terror to 26July.
+            (Faction::M26, "Terror", &[][..], None),
         ] {
             assert_eq!(
                 Played::of(faction, name),

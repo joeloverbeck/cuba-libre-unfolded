@@ -15,8 +15,8 @@ use super::{Action, Interface, briefing, choice, popover, status, transfer};
 use crate::routes;
 use crate::waiting_requests::{self, Asking};
 use crate::{
-    ActionChoice, ActiveOperation, Attack, Choice, EventProgress, Faction, Game, Observation,
-    Operation, Start, Transfer, TransferChoice, targets,
+    ActionChoice, ActiveOperation, Choice, EventProgress, Faction, Game, Observation, Operation,
+    Start, Transfer, TransferChoice, targets,
 };
 
 /// Where `choice` is presented in `view`, or `None` when no surface offers it. The step
@@ -829,11 +829,9 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
     let unavailable = |name: &str| ("UNAVAILABLE", format!("{name} is unavailable"));
     let of_limited = row.explanation.contains("A Limited Operation takes no");
     Some(match row.action() {
-        "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct" => {
-            ("PAY FIRST", "Pay for one space first".into())
-        }
+        "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
+        | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
         _ if transfer => ("NEED FUNDS", remedy()),
-        "attack:finish" if remedy().starts_with("Remove the ") => ("NOT YET", remedy()),
         "directorio:terror:finish" => ("NOT YET", "Resolve Terror in one space".into()),
         "march:finish" if row.explanation.starts_with("Choose a moving group") => {
             ("NOT YET", "Plan a March group".into())
@@ -848,7 +846,30 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         | "syndicate:muscle"
         | "syndicate:bribe" => ("NOT YET", "Choose an Operation first".into()),
         "directorio:subvert" => ("NOT YET", "Choose Rally or March".into()),
-        "directorio:ambush" => ("WITH ATTACK", "Choose Attack and pay for Havana".into()),
+        "attack" | "directorio:attack" | "attack:ambush" | "directorio:ambush"
+            if row.refusal == Some(crate::Refusal::NoSpace) =>
+        {
+            ("UNAVAILABLE", "No space for Attack".into())
+        }
+        "attack:ambush" | "directorio:ambush"
+            if of_limited || row.explanation.contains(" Underground ") && remedy().is_empty() =>
+        {
+            unavailable("Ambush")
+        }
+        "attack:ambush" if view.attack.is_some() => ("NOT YET", "Ambush in another space".into()),
+        "directorio:ambush" => ("WITH ATTACK", "Choose Attack and pay for a space".into()),
+        "attack:place" => ("NOT YET", "Return a Guerrilla from the map".into()),
+        // R 3.3.3 keeps a Casino and a Base until what stands before them is gone.
+        kept if kept.starts_with("attack:remove:") => match remedy() {
+            first if !first.is_empty() => ("NOT YET", first),
+            // R 3.1: the faction that the first piece came from is taken as far as it goes.
+            _ if row.explanation.contains(" has another piece there. ") => {
+                let first = row.explanation.split(" has another").next().unwrap();
+                ("UNAVAILABLE", format!("{first}'s pieces come first"))
+            }
+            _ if kept.ends_with("casino") => ("UNAVAILABLE", "The Casino is safe".into()),
+            _ => ("UNAVAILABLE", "The Base comes last".into()),
+        },
         "directorio:assassinate" if remedy() == "Choose Terror" => ("NOT YET", remedy()),
         "directorio:assassinate" => unavailable("Assassinate"),
         "air-strike" | "reprisal" if row.explanation.contains("does not accompany Train") => {
@@ -1098,10 +1119,11 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
                     "Go back and choose Garrison, Sweep or Assault",
                 ),
                 ("attack:ambush", "Select an Attack space first"),
-                ("attack:finish", "Remove the remaining Government cubes"),
+                ("attack:finish", "Pay for one space first"),
+                ("attack:remove:syndicate:open-casino", "The Casino is safe"),
                 ("bribe", "Bribe is unavailable"),
                 ("bribe:commit", "Choose a second piece first"),
-                ("directorio:ambush", "Choose Attack and pay for Havana"),
+                ("directorio:ambush", "Choose Attack and pay for a space"),
                 ("directorio:assassinate", "Assassinate is unavailable"),
                 ("directorio:subvert", "Choose Rally or March"),
                 ("directorio:terror:finish", "Resolve Terror in one space"),
@@ -1197,7 +1219,7 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
 #[test]
 fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
     // The last five reach 4 holders, which few games do.
-    let seeds: Vec<u64> = (0..64).chain([85, 383, 550, 594, 611]).collect();
+    let seeds: Vec<u64> = (0..64).chain([227, 485, 492, 595, 816]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let mut game = Start::standard(1000 + seed).game().unwrap();
         let mut picks = explore::Picks(seed);
@@ -2334,8 +2356,8 @@ const AMBUSH: [&str; 7] = [
     "directorio:attack",
     "attack:havana",
     "attack:ambush",
-    "attack:troop",
-    "attack:police",
+    "attack:remove:government:troops",
+    "attack:remove:government:police",
     "attack:finish",
 ];
 
@@ -2447,12 +2469,9 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 (&["attack"], choose),
                 (
                     &["transfer", "ask:3:1", "authorize:1", "attack:santiago"],
-                    "Santiago is paid. Roll for Attack or choose Ambush.",
+                    "Santiago de Cuba is paid. Roll for Attack or choose Ambush.",
                 ),
-                (
-                    &["attack:roll"],
-                    "Attack rolled 3 and failed. Finish the Operation.",
-                ),
+                (&["attack:roll"], "Finish Attack to record it."),
             ],
         ),
         (
@@ -2469,13 +2488,16 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                         "attack:santiago",
                         "attack:ambush",
                     ],
-                    "Choose two Government cubes to remove in Santiago.",
+                    "Choose up to 2 enemy pieces to remove in Santiago de Cuba, one after the other.",
                 ),
                 (
-                    &["attack:police"],
-                    "Remove the remaining Government cube in Santiago.",
+                    &["attack:remove:government:police"],
+                    "Remove 1 more Government piece in Santiago de Cuba.",
                 ),
-                (&["attack:troop"], "Removals are complete. Finish Attack."),
+                (
+                    &["attack:remove:government:troops"],
+                    "Finish Attack to record it.",
+                ),
             ],
         ),
         // 26July's Pass gives it the 1 Resource that Directorio asks of it.
@@ -2491,13 +2513,16 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 ),
                 (
                     &["attack:ambush"],
-                    "Choose two Government cubes to remove in Havana.",
+                    "Choose up to 2 enemy pieces to remove in Havana, one after the other.",
                 ),
                 (
-                    &["attack:troop"],
-                    "Remove the remaining Government cube in Havana.",
+                    &["attack:remove:government:troops"],
+                    "Remove 1 more Government piece in Havana.",
                 ),
-                (&["attack:police"], "Removals are complete. Finish Attack."),
+                (
+                    &["attack:remove:government:police"],
+                    "Finish Attack to record it.",
+                ),
             ],
         ),
         // A Limited Attack, which takes no Ambush. Seed 19's first roll is a 1.
@@ -2521,7 +2546,7 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 ),
                 (
                     &["attack:roll"],
-                    "Remove the 26July Guerrilla in Camagüey Province.",
+                    "Choose up to 2 enemy pieces to remove in Camagüey Province, one after the other.",
                 ),
             ],
         ),
@@ -2545,7 +2570,7 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                     assert_eq!(view.executing, Some(executor), "{route:?}");
                     let text = choice::panel_lines(&view);
                     assert_eq!(text.lines, [waiting.clone()], "{route:?}");
-                    assert!(text.lists.is_empty(), "{route:?}");
+                    assert_eq!(text.lists.len(), own.lists.len(), "{route:?}");
                 }
                 game.apply("decline").unwrap();
                 assert_eq!(choice::panel_lines(&game.observe()), own, "{route:?}");
@@ -2555,9 +2580,9 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
 }
 
 /// Where only a piece holding Cash is left to remove, which this build cannot do yet, the
-/// instruction points at Finish and not at a removal that is refused (#787). Seed 5 rolls a 3.
+/// instruction points at the way on and not at a removal that is refused (#787). Seed 5 rolls a 3.
 #[test]
-fn an_attack_left_with_a_cash_holder_is_told_to_finish() {
+fn an_attack_left_with_a_cash_holder_is_told_how_to_go_on() {
     use crate::{CashHolder, Group, Kind, State};
     let mut start = crate::Start::prepared(5);
     start.resources[1] = 1;
@@ -2589,7 +2614,7 @@ fn an_attack_left_with_a_cash_holder_is_told_to_finish() {
     };
     assert_eq!(
         line.words.replace('\n', " "),
-        "Only pieces that hold Cash are left to remove in Santiago. Finish Attack."
+        "Only pieces that hold Cash are left to remove in Santiago de Cuba. Choose Remove no more here."
     );
 }
 
@@ -2931,16 +2956,16 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 /// words. Every line is also laid out in the panel, a briefing and each popover
 /// ([`pieces::misdrawn`]).
 ///
-/// Three results are not drawn, by the list on #820: what Profit closes, on commit, whose items
-/// count the open Casinos and name no space; the Guerrilla that 26July's Terror Activated, under
-/// DONE; and what Attack removes. These games have neither 26July's Terror nor Attack.
+/// Two results are not drawn, by the list on #820: what Profit closes, on commit, whose items
+/// count the open Casinos and name no space; and the Guerrilla that 26July's Terror Activated,
+/// under DONE. These games have no Terror of 26July's.
 #[test]
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
     let seeds: Vec<u64> = (0..140).collect();
     let played = explore::parallel(&seeds, |n, &seed| {
-        let mut start = Start::standard(5000 + seed);
+        let mut start = Start::standard(5280 + seed);
         let card = CARDS[n % CARDS.len()];
         let at = card.and_then(|card| start.draw_deck.iter().position(|c| *c == card));
         if let Some(at) = at {
@@ -2955,6 +2980,8 @@ fn drawn_results_are_what_changed_on_the_board() {
         let mut drawn = BTreeSet::new();
         // The DONE list that the panel showed last, and the action it belonged to.
         let mut last = (None, vec![]);
+        // What Attack changed since it paid for its last space, which its one item tells.
+        let mut attacked = Change::new();
         for _ in 0..500 {
             let view = game.observe();
             let Some(action) = explore::pick_any(&view, &mut picks) else {
@@ -2983,7 +3010,21 @@ fn drawn_results_are_what_changed_on_the_board() {
             // Profit's item says later whether its Cash still lies where Profit put it.
             done.retain(|item| action == "profit:commit" || !item.text.starts_with("Profit · "));
             let change = board_change(&view, &after);
-            for (list, items) in [("ON COMMIT", commit.on_commit()), ("DONE", &done)] {
+            let attacks = action.starts_with("attack:") && action != "attack:finish";
+            if attacks {
+                if commit.space().is_some() {
+                    attacked.clear();
+                }
+                for (key, n) in &change {
+                    *attacked.entry(key.clone()).or_default() += n;
+                }
+                attacked.retain(|_, n| *n != 0);
+            }
+            let whole = if attacks { &attacked } else { &change };
+            for (list, items, change) in [
+                ("ON COMMIT", commit.on_commit(), &change),
+                ("DONE", &done[..], whole),
+            ] {
                 let lines = || items.iter().filter_map(|item| item.piece_lines()).flatten();
                 // A Cash transfer is no part of what is done: only its commit lists it.
                 let elsewhere = action.starts_with("cash-transfer:") && list == "DONE";
@@ -2991,7 +3032,7 @@ fn drawn_results_are_what_changed_on_the_board() {
                 if items.is_empty() || elsewhere || undrawn {
                     continue;
                 }
-                let (told, right) = draws(items, &change);
+                let (told, right) = draws(items, change);
                 if !right {
                     wrong.push(format!(
                         "{list} of {action}: drew {told:?}, not {change:?}: {items:#?}"
@@ -3062,10 +3103,11 @@ fn deal_cash(start: &mut Start, n: usize) {
 
 /// The Operations, Special Activities and Events that these games reach and whose commits change
 /// pieces or Cash, as their choices' ids begin: `directorio` is Directorio's Terror, and Assassinate is named apart from it.
-const DRAWN: [&str; 20] = [
+const DRAWN: [&str; 21] = [
     "air-strike",
     "assassinate",
     "assault",
+    "attack",
     "bribe",
     "construct",
     "directorio",
@@ -3152,4 +3194,99 @@ fn done_results(view: &Observation) -> Vec<crate::ResultItem> {
         .into_iter()
         .filter(|list| list.commit.is_none());
     done.flat_map(|list| list.results).collect()
+}
+/// The rows of a group of which only some hold Cash stay on one line, beside the status of the one
+/// that is refused, and so does the commit button. Directorio's and Syndicate's Guerrillas have the
+/// longest names.
+#[test]
+fn attack_targets_with_and_without_cash_fit_on_one_line() {
+    use crate::{CashHolder, Group, Kind, State};
+    let mut start = Start::standard(1);
+    start.random = Start::prepared(5).random;
+    // Operation Fisherman prints 26July first.
+    start.current_card = 14;
+    start.draw_deck.retain(|card| *card != 14);
+    let space = start.spaces.iter_mut().find(|s| s.id == "las-villas");
+    let space = space.unwrap();
+    let group = |faction, state, count| Group {
+        faction,
+        kind: Kind::Guerrilla,
+        state,
+        count,
+    };
+    space.pieces = vec![group(Faction::M26, State::Active, 6)];
+    for faction in [Faction::Directorio, Faction::Syndicate] {
+        for state in [State::Underground, State::Active] {
+            space.pieces.push(group(faction, state, 2));
+            space.cash.push(CashHolder {
+                faction,
+                kind: Kind::Guerrilla,
+                state,
+                cash: 1,
+            });
+        }
+    }
+    let mut game = start.game().unwrap();
+    for action in ["attack", "attack:las-villas", "attack:roll"] {
+        explore::choose(&mut game, action);
+    }
+    let view = game.observe();
+    let holders = |c: &&crate::Choice| c.action().ends_with(":holder");
+    assert_eq!(view.choices.iter().filter(holders).count(), 4);
+    assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
+}
+/// A space with every kind of enemy piece that it can hold (R 1.4.2: 2 Bases or Casinos), and Cash
+/// under 1 of the Troops and 1 of the Syndicate Guerrillas there: the panel that lists them all for
+/// a success, beside the Cash transfers, ends above the seat cards.
+#[test]
+fn every_kind_of_attack_target_fits_above_the_seat_cards() {
+    use crate::{CashHolder, Group, Kind, State};
+    let group = |faction, kind, state, count| Group {
+        faction,
+        kind,
+        state,
+        count,
+    };
+    let mut start = Start::standard(1);
+    start.random = Start::prepared(5).random;
+    // Rodríguez Loeches prints Directorio first.
+    start.current_card = 26;
+    start.draw_deck.retain(|card| *card != 26);
+    let space = start.spaces.iter_mut().find(|s| s.id == "las-villas");
+    let space = space.unwrap();
+    space.pieces = vec![
+        group(Faction::Directorio, Kind::Guerrilla, State::Active, 6),
+        group(Faction::Government, Kind::Troops, State::Ordinary, 2),
+        group(Faction::Government, Kind::Police, State::Ordinary, 2),
+        group(Faction::Government, Kind::Base, State::Ordinary, 1),
+        group(Faction::M26, Kind::Guerrilla, State::Underground, 2),
+        group(Faction::M26, Kind::Guerrilla, State::Active, 2),
+        group(Faction::Syndicate, Kind::Guerrilla, State::Underground, 2),
+        group(Faction::Syndicate, Kind::Guerrilla, State::Active, 2),
+        group(Faction::Syndicate, Kind::Casino, State::Open, 1),
+    ];
+    space.cash = [
+        (Faction::Government, Kind::Troops, State::Ordinary),
+        (Faction::Syndicate, Kind::Guerrilla, State::Underground),
+    ]
+    .map(|(faction, kind, state)| CashHolder {
+        faction,
+        kind,
+        state,
+        cash: 1,
+    })
+    .to_vec();
+    let mut game = start.game().unwrap();
+    for action in ["directorio:attack", "attack:las-villas", "attack:roll"] {
+        explore::choose(&mut game, action);
+    }
+    let view = game.observe();
+    for ui in [Interface::default(), agent_plays(view.owner)] {
+        let rows = choice::panel_rows(&view, &ui);
+        let targets = rows.filter(|(row, _)| row.action().starts_with("attack:remove:"));
+        // The 8 enemy groups, and the holders in 2 of them.
+        assert_eq!(targets.count(), 10);
+        assert!(choice::transfers(&view, &ui).is_some());
+        assert_eq!(choice::over_the_seat_cards(&view, &ui), None);
+    }
 }

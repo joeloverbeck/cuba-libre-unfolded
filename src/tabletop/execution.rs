@@ -2041,8 +2041,8 @@ mod tests {
             "directorio:attack",
             "attack:havana",
             "attack:ambush",
-            "attack:police",
-            "attack:troop",
+            "attack:remove:government:police",
+            "attack:remove:government:troops",
             "attack:finish",
         ] {
             game.apply(action).unwrap();
@@ -2053,14 +2053,23 @@ mod tests {
         assert_eq!(ended.faction, Faction::Directorio);
         assert!(ended.subtitle.contains("Eligibility adjusted"));
         let (done, notes) = read(&ended);
+        // What it did in each space, then the box it took.
         assert_eq!(
-            done[0],
-            (
-                "box-record".to_owned(),
-                "Took the Operation after the Event box (R 2.3.4)".to_owned()
-            )
+            done[..2],
+            [
+                (
+                    "attack-done:havana",
+                    "Havana · paid 1 · Ambush · 1 Activated · removed 1 Government Police cube \
+                     and 1 Government Troop · placed 1 Guerrilla"
+                ),
+                (
+                    "box-record",
+                    "Took the Operation after the Event box (R 2.3.4)"
+                ),
+            ]
+            .map(|(id, text)| (id.to_owned(), text.to_owned()))
         );
-        assert_eq!(done.len(), 5);
+        assert_eq!(done.len(), 6);
         assert!(done.iter().any(|(id, text)| {
             id == "eligibility-record:directorio"
                 && text == "Directorio · Ineligible for card 18 · executed Attack"

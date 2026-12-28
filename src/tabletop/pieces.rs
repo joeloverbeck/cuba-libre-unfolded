@@ -220,6 +220,11 @@ impl Drawn {
         matches!(&self.body, Body::Pieces(laid) if laid.moves)
     }
 
+    /// The mark before it in a list of `kind`: an item of several lines has one, on its first.
+    pub(super) fn mark(&self, kind: LineKind) -> Option<&'static str> {
+        kind.mark().filter(|_| self.nth == 0)
+    }
+
     /// Its words as drawn, one line each.
     #[cfg(test)]
     pub(super) fn words(&self) -> &str {

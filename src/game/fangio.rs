@@ -961,7 +961,7 @@ mod tests {
                 ("directorio:pass", true),
                 ("directorio:rally", true),
                 ("directorio:march", true),
-                ("directorio:attack", false),
+                ("directorio:attack", true),
                 ("directorio:terror", true),
                 ("directorio:subvert", false),
                 ("directorio:ambush", false),

@@ -479,22 +479,19 @@ fn a_kind_with_none_available_takes_pieces_back_after_infiltrate() {
     assert_eq!(available(&rally), [2]);
 }
 
-/// Where Attack has no space to pay for, removing a piece would commit 26July to an Operation
-/// it could neither carry out nor leave (local policy, #543), so the removal is refused.
+/// Attack needs a space with a 26July Guerrilla and an enemy piece (R 3.3.3). Where there is
+/// none, the menu refuses it with that reason, and Ambush with it.
 #[test]
-fn an_attack_without_a_space_refuses_a_removal_and_goes_back() {
+fn an_attack_without_a_space_is_refused_with_its_ambush() {
     let mut start = Start::prepared(5);
     start.spaces[SANTIAGO].pieces.pop();
-    let mut attack = played(&start, &["attack"]);
-    let remove = attack.now().choices.iter().find(|c| c.action() == "remove");
-    let remove = remove.expect("the row stays on the menu");
-    assert!(!remove.supported);
-    assert!(
-        remove.explanation.contains("Attack has no space"),
-        "{}",
-        remove.explanation
-    );
-    attack.play(&["back-to-choice", "march"]);
+    let menu = played(&start, &[]);
+    for action in ["attack", "attack:ambush"] {
+        let row = offered(&menu, action);
+        assert_eq!(row.refusal, Some(Refusal::NoSpace), "{row:?}");
+    }
+    let said = &offered(&menu, "attack").explanation;
+    assert!(said.contains("No space has both"), "{said}");
 }
 
 /// Terror Activates one Underground Guerrilla (R 3.3.4). It joins the Active Guerrillas
@@ -813,7 +810,7 @@ fn an_incomplete_deck_makes_no_claim_from_a_whole_one() {
 }
 
 /// Attack has to remove what it can (R 1.4.1, 3.3.3). Where the only piece left holds Cash, which
-/// this build cannot capture yet, 26July may still finish (local policy) and does not depend on
+/// this build cannot capture yet, 26July may still go on (local policy) and does not depend on
 /// the Cash's owner to go on.
 #[test]
 fn an_attack_finishes_where_only_a_cash_holder_is_left() {
@@ -826,7 +823,7 @@ fn an_attack_finishes_where_only_a_cash_holder_is_left() {
     });
     // Seed 5 rolls a 3, and 5 Guerrillas attack.
     let mut attack = played(&start, &["attack", "attack:santiago", "attack:roll"]);
-    let police = offered(&attack, "attack:police");
+    let police = offered(&attack, "attack:remove:government:police");
     assert!(!police.supported);
     assert!(
         police.explanation.contains("holds Cash"),
@@ -834,7 +831,7 @@ fn an_attack_finishes_where_only_a_cash_holder_is_left() {
         police.explanation
     );
     assert_eq!(police.remedies, ["Government transfers its Cash there"]);
-    attack.play(&["attack:finish"]);
+    attack.play(&["attack:remove-no-more", "attack:finish"]);
     assert_eq!(attack.now().spaces[SANTIAGO].cash.len(), 1);
     assert_eq!(attack.now().owner, Faction::Directorio);
 }

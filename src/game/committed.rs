@@ -2,7 +2,7 @@
 //! under DONE while it is open and once it has ended (#813).
 use super::*;
 
-/// One step that a paid Rally, a March or Directorio's Terror has committed, or 26July's
+/// One step that a paid Rally, a March, an Attack or Directorio's Terror has committed, or 26July's
 /// Infiltrate or Directorio's Subvert or Assassinate in it. The panels list Syndicate's Profit,
 /// Muscle and Bribe after its Rally's spaces themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub(crate) enum CommittedStep {
     MarchPaid(u8),
     MarchMove(Faction, march::MovingGroup),
     Terror(Resolved),
+    /// A space that Attack has paid for, and what it has done there so far.
+    Attack(Faction, AttackedSpace),
     Rally(Faction, RallyResolution),
     Infiltrate(infiltrate::Infiltrated),
     Subvert(subvert::Subverted),
@@ -35,8 +37,13 @@ impl OperationInProgress {
                 let resolved = terror.resolved().iter().cloned();
                 resolved.map(CommittedStep::Terror).collect()
             }
+            Steps::Attack(attack) => {
+                let spaces = attack.spaces().iter().cloned();
+                spaces
+                    .map(|space| CommittedStep::Attack(attack.faction(), space))
+                    .collect()
+            }
             Steps::M26Terror(_)
-            | Steps::Attack(_)
             | Steps::EventRally(_)
             | Steps::Train(_)
             | Steps::Garrison(_)
@@ -115,6 +122,9 @@ impl CommittedStep {
                 march::group_item(*faction, origin, destination, group.count)
             }
             Self::Terror(terror) => terror_done(terror, space(&terror.space)),
+            Self::Attack(faction, attacked) => {
+                attacked.done(*faction, &space(&attacked.space).name)
+            }
             Self::Rally(faction, paid) => paid.paid_done(&space(&paid.space).name, *faction),
             Self::Infiltrate(done) => done.done(space(&done.space)),
             Self::Subvert(done) => ResultItem::new(format!(

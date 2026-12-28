@@ -45,8 +45,8 @@ fn first_eligible_attack_reopens_its_roll_then_earns_governments_limited_offer()
         havana(&rolled, Directorio, Kind::Guerrilla, State::Underground),
         0
     );
-    assert!(offered(&rolled, "attack:troop"));
-    assert!(offered(&rolled, "attack:police"));
+    assert!(offered(&rolled, "attack:remove:government:troops"));
+    assert!(offered(&rolled, "attack:remove:government:police"));
     assert!(!offered(&rolled, "attack:finish"));
     let random_after_roll = play.game().random_state();
     drop(play);
@@ -59,8 +59,8 @@ fn first_eligible_attack_reopens_its_roll_then_earns_governments_limited_offer()
             .is_err()
     );
     assert_eq!(play.observe(), rolled);
-    act(&mut play, "attack:police");
-    act(&mut play, "attack:troop");
+    act(&mut play, "attack:remove:government:police");
+    act(&mut play, "attack:remove:government:troops");
     act(&mut play, "attack:finish");
 
     let done = play.observe();
@@ -100,7 +100,11 @@ fn first_eligible_ambush_keeps_the_earned_offer_through_governments_pass() {
         havana(&resolve, Directorio, Kind::Guerrilla, State::Underground),
         1
     );
-    for action in ["attack:troop", "attack:police", "attack:finish"] {
+    for action in [
+        "attack:remove:government:troops",
+        "attack:remove:government:police",
+        "attack:finish",
+    ] {
         act(&mut play, action);
     }
     let offer = play.observe();
@@ -153,7 +157,11 @@ fn directorio_attacks_after_either_event_and_settles() {
         }
         assert!(offered(&play.observe(), "attack:ambush"));
         if ambush {
-            for action in ["attack:ambush", "attack:police", "attack:police"] {
+            for action in [
+                "attack:ambush",
+                "attack:remove:government:police",
+                "attack:remove:government:police",
+            ] {
                 act(&mut play, action);
             }
         } else {
@@ -161,7 +169,7 @@ fn directorio_attacks_after_either_event_and_settles() {
             // the failed Attack still spends one Resource and counts as executed.
             act(&mut play, "attack:roll");
             let failed = play.observe();
-            assert!(!offered(&failed, "attack:police"));
+            assert!(!offered(&failed, "attack:remove:government:police"));
             assert!(offered(&failed, "attack:finish"));
             assert_eq!(
                 havana(&failed, Directorio, Kind::Guerrilla, State::Active),
@@ -205,8 +213,8 @@ fn limited_attack_has_one_space_and_refuses_ambush() {
             } else {
                 "attack:roll"
             },
-            "attack:troop",
-            "attack:police",
+            "attack:remove:government:troops",
+            "attack:remove:government:police",
             "attack:finish",
             "directorio:attack",
         ] {
@@ -232,8 +240,8 @@ fn limited_attack_has_one_space_and_refuses_ambush() {
 
         act(&mut play, "attack:roll");
         for _ in 0..2 {
-            if offered(&play.observe(), "attack:troop") {
-                act(&mut play, "attack:troop");
+            if offered(&play.observe(), "attack:remove:government:troops") {
+                act(&mut play, "attack:remove:government:troops");
             }
         }
         act(&mut play, "attack:finish");
@@ -332,10 +340,10 @@ fn limited_attack_can_choose_camaguey_after_a_26july_rally_there() {
 
     act(&mut play, "attack:roll");
     let rolled = play.observe();
-    assert!(offered(&rolled, "attack:guerrilla"));
-    assert!(!offered(&rolled, "attack:troop"));
+    assert!(offered(&rolled, "attack:remove:26july:underground"));
+    assert!(!offered(&rolled, "attack:remove:government:troops"));
     assert!(!offered(&rolled, "attack:finish"));
-    act(&mut play, "attack:guerrilla");
+    act(&mut play, "attack:remove:26july:underground");
     act(&mut play, "attack:finish");
     let settled = play.observe();
     let camaguey = settled

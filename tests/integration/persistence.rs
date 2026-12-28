@@ -266,10 +266,11 @@ fn supported(choices: &[cuba_libre_unfolded::Choice]) -> Vec<&str> {
 }
 
 /// What Directorio may choose as 2nd Eligible after the Event (R 2.3.4), of what this build plays.
-const DIRECTORIO_ACTS: [&str; 4] = [
+const DIRECTORIO_ACTS: [&str; 5] = [
     "directorio:pass",
     "directorio:rally",
     "directorio:march",
+    "directorio:attack",
     "directorio:terror",
 ];
 
@@ -902,7 +903,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "57", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "58", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1988,7 +1989,7 @@ fn assert_manifesto_endpoint(mut session: Session, path: &Path, route: &str) {
         (Directorio, "2nd Eligible"),
         "{route}"
     );
-    assert_eq!(supported(&end.choices)[..4], DIRECTORIO_ACTS, "{route}");
+    assert_eq!(supported(&end.choices)[..5], DIRECTORIO_ACTS, "{route}");
     assert_eq!(
         end.standings
             .iter()
@@ -3972,7 +3973,7 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(opening.owner, M26);
         // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
         // ordered 1st Eligible Operation/Special Activity pairings on card 20. A Special
-        // Activity waits for its Operation; Attack and Terror are not built.
+        // Activity waits for its Operation; Terror is not built.
         let rev = opening.revision;
         let listed: Vec<_> = opening
             .choices
@@ -3995,7 +3996,7 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
                 false,
                 Some(format!("{rev}:march")),
             ),
-            (format!("{rev}:attack"), false, None),
+            (format!("{rev}:attack"), true, None),
             (
                 format!("{rev}:attack:ambush"),
                 false,
@@ -5098,11 +5099,15 @@ fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
         assert!(!allowed(&session, "attack:ambush"));
         act(&mut session, "attack:roll");
         let rolled = session.observe();
-        assert!(
-            matches!(rolled.attack, Some(cuba_libre_unfolded::Attack::Resolved {
-        face: Some(die), strength: 0, remaining: 0, ..
-    }) if die == face)
+        let [attacked] = rolled.attack.as_ref().unwrap().spaces() else {
+            panic!("one Attack space")
+        };
+        let result = attacked.result.as_ref().unwrap();
+        assert_eq!(
+            (result.face, result.strength, result.activated),
+            (Some(face), 0, 0)
         );
+        assert!(result.removed.is_empty() && result.remaining == 0);
         let city = rolled
             .spaces
             .iter()
@@ -5121,7 +5126,7 @@ fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
             count(Faction::M26, Kind::Guerrilla, State::Underground),
             u8::from(face == 1)
         );
-        assert!(!allowed(&session, "attack:troop"));
+        assert!(!allowed(&session, "attack:remove:government:troops"));
         assert_eq!(Session::open(&path, None).unwrap().observe(), rolled);
         act(&mut session, "attack:finish");
         assert_eq!(session.observe().owner, Faction::Directorio);
@@ -5132,7 +5137,7 @@ fn santiago_attack_voluntary_removal_preserves_its_owed_space() {
 /// Santiago. Seeds and their first die faces come from the recorded Kidnap cases.
 #[test]
 fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
-    use cuba_libre_unfolded::{Attack, Operation, SequenceBox};
+    use cuba_libre_unfolded::{AttackResult, CapturedGoods, Operation, SequenceBox};
     let dir = tempfile::tempdir().unwrap();
     for (seed, face) in [
         (19, Some(1)),
@@ -5166,14 +5171,24 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         let resolved = session.observe();
         let success = face.is_none_or(|die| die <= 2);
         let hits = if success { 2 } else { 0 };
+        let [attacked] = resolved.attack.as_ref().unwrap().spaces() else {
+            panic!("one Attack space")
+        };
+        assert_eq!((attacked.space.as_str(), attacked.paid), ("santiago", 1));
         assert_eq!(
-            resolved.attack,
-            Some(Attack::Resolved {
-                site: cuba_libre_unfolded::AttackSite::Santiago,
+            attacked.result,
+            Some(AttackResult {
                 face,
                 revision: resolved.revision,
                 strength: 2,
+                activated: if face.is_none() { 1 } else { 2 },
+                removed: vec![],
                 remaining: hits,
+                // A 1 and an Ambush place a Guerrilla, after the removals (R 3.3.3, 4.3.2).
+                captured_goods: match face {
+                    None | Some(1) => CapturedGoods::Owed,
+                    _ => CapturedGoods::NotEarned,
+                },
             })
         );
         let count = |view: &Observation, faction, kind, state| -> u8 {
@@ -5210,7 +5225,10 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
                 .iter()
                 .any(|c| c.action() == action && c.supported)
         };
-        assert_eq!(offered(&session, "attack:police"), success);
+        assert_eq!(
+            offered(&session, "attack:remove:government:police"),
+            success
+        );
         assert!(!offered(&session, "attack:roll") && !offered(&session, "attack:ambush"));
         let refuse_finish = |s: &mut Session| {
             let before = s.observe();
@@ -5221,8 +5239,8 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
         };
         if success {
             refuse_finish(&mut session);
-            act(&mut session, "attack:police");
-            assert!(!offered(&session, "attack:police"));
+            act(&mut session, "attack:remove:government:police");
+            assert!(!offered(&session, "attack:remove:government:police"));
             refuse_finish(&mut session);
             assert_eq!(
                 count(
@@ -5235,8 +5253,8 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
             );
             drop(session);
             session = Session::open(&path, None).unwrap();
-            act(&mut session, "attack:troop");
-            assert!(!offered(&session, "attack:troop"));
+            act(&mut session, "attack:remove:government:troops");
+            assert!(!offered(&session, "attack:remove:government:troops"));
         }
         let complete = session.observe();
         assert_eq!(
@@ -5395,8 +5413,8 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
                 &[
                     "attack:santiago",
                     "attack:ambush",
-                    "attack:troop",
-                    "attack:police",
+                    "attack:remove:government:troops",
+                    "attack:remove:government:police",
                     "attack:finish",
                 ],
             ]
@@ -5454,8 +5472,8 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
                 "directorio:attack",
                 "attack:havana",
                 "attack:ambush",
-                "attack:troop",
-                "attack:police",
+                "attack:remove:government:troops",
+                "attack:remove:government:police",
                 "attack:finish",
             ],
             Directorio,

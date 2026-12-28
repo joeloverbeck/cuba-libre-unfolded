@@ -172,14 +172,14 @@ fn assert_pass_preview_and_settle(
         ]
     );
 
-    // Wrong-seat submissions, and one of an Operation that this build does not play, are refused
-    // without mutation.
+    // Wrong-seat submissions, and one of a Special Activity that waits for its Operation, are
+    // refused without mutation.
     let saved_handoff = std::fs::read(path).unwrap();
     for (seat, action) in [
         (Government, "directorio:pass"),
         (M26, "directorio:pass"),
         (Syndicate, "directorio:pass"),
-        (Directorio, "directorio:attack"),
+        (Directorio, "directorio:ambush"),
     ] {
         assert!(
             session
