@@ -111,9 +111,10 @@ fn one_piece_is_enough_though_its_faction_has_more_there() {
 
 /// Two factions' Guerrillas go together where one of the two has no other there: Syndicate may
 /// target that faction first, and turn to the other with what is left. Its own may go with an
-/// enemy's however many that enemy has, since R 1.4.1 binds "an enemy Faction": Volko Ruhnke
-/// (designer) names the case of removing "an enemy Guerrilla from a space and also flip one of
-/// its own Underground" (7 Sep 2013: <https://boardgamegeek.com/thread/1034449/bribe>).
+/// enemy's, since R 1.4.1 binds "an enemy Faction": Volko Ruhnke (designer) names the case of
+/// removing "an enemy Guerrilla from a space and also flip one of its own Underground" (7 Sep 2013:
+/// <https://boardgamegeek.com/thread/1034449/bribe>). That it may however many that enemy has is
+/// this build's reading.
 #[test]
 fn a_lone_guerrilla_or_syndicate_s_own_goes_with_one_of_several() {
     for (other, slug, more) in [(Directorio, "directorio", 0), (Syndicate, "syndicate", 1)] {

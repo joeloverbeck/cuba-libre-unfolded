@@ -363,7 +363,7 @@ The Operation waits while you choose:
 
 **Leave Bribe mode · nothing done** returns to the Operation with Bribe still unused.
 
-- One piece is always enough. Guerrillas of two other factions go together only where one of the two has no other Guerrilla there; Syndicate's own go with anyone's ([local policy](local-rule-policies.md#how-many-pieces-bribe-takes)).
+- One piece is enough, unless a Bribe before the first paid space needs a second to leave the Operation one to pay for. Guerrillas of two other factions go together only where one of the two has no other Guerrilla there; Syndicate's own go with anyone's ([local policy](local-rule-policies.md#how-many-pieces-bribe-takes)).
 - An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Rally or Limited Construct takes none (R 2.3.5).
 - Before the first paid space, Bribe commits only while the Operation keeps a space it can pay for: at least 4 Resources with Rally and 8 with Construct. Finish then waits for that space ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
 

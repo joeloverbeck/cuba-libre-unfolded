@@ -1114,7 +1114,9 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
             }
         }
     }
-    read_refused_rows(&mut rows, &a_bribe_that_owes_a_second_piece());
+    let owing = a_bribe_that_owes_a_second_piece();
+    read_refused_rows(&mut rows, &owing);
+    assert_eq!(choice::check_panel_row_and_commit_fit(&owing), [""; 0]);
 
     let wrong: Vec<String> = rows
         .iter()

@@ -45,7 +45,8 @@ fn hold(game: &mut Game, space: &str, piece: Piece) {
 fn every_selection_is_accepted_or_refused_as_the_rules_say() {
     for (directorio_active, together) in [(1, 0), (0, 16)] {
         let (accepted, refused) = every_selection(directorio_active);
-        // 26July's 2 faces and 2 effects with as many of Directorio's, in either order.
+        // 26July's 2 faces with 2 effects each, beside each face that Directorio has with its 2,
+        // in either order.
         assert_eq!(accepted, together);
         assert_eq!(refused, if together == 0 { 32 } else { 0 });
     }

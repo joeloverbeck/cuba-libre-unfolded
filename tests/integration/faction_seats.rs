@@ -2960,42 +2960,57 @@ fn syndicate_s_seat_plays_bribe_and_the_affected_factions_see_it() {
 }
 
 /// #845: Syndicate's seat reads why Bribe does not split two enemy factions that each have
-/// another Guerrilla there, is refused if it submits the second one, and commits with the first
-/// alone.
+/// another Guerrilla there, and how to go on, is refused if it submits the second one, and
+/// commits with the first alone. So does one cube of several.
 #[test]
 fn syndicate_s_seat_is_refused_a_split_bribe_and_commits_one_piece() {
-    let hidden = |faction| (faction, Kind::Guerrilla, State::Underground, 2);
-    // Card 40, Ambassador Smith, prints Syndicate first.
-    let start = board(
-        &[40, 5],
-        &[("las-villas", 0, &[hidden(M26), hidden(Directorio)])],
-    );
-    let mut s = Sitting::starting(start);
-    let syndicate = s.seat(Syndicate);
-    for action in [
-        "syndicate:rally",
-        "bribe",
-        "bribe:remove:las-villas:26july-underground",
+    let guerrilla = |faction, state, count| (faction, Kind::Guerrilla, state, count);
+    for (pick, splits) in [
+        ("remove:las-villas:26july-underground", true),
+        ("flip:las-villas:26july-underground", true),
+        ("flip:las-villas:26july-active", true),
+        ("remove:las-villas:troops", false),
     ] {
-        s.applied(&syndicate, action);
-        same_choices_as_the_table(&mut s, &syndicate, action);
-    }
-    for effect in ["remove", "flip"] {
-        let second = format!("bribe:{effect}:las-villas:directorio-underground");
-        let request = s.choice(&syndicate, &second);
-        let view = s.observe(&syndicate);
-        let choices = view["choices"].as_array().unwrap();
-        let row = choices.iter().find(|c| c["id"] == request["id"]).unwrap();
-        assert_eq!(row["supported"], false, "{row}");
-        let why = row["explanation"].as_str().unwrap();
-        assert!(
-            why.contains("26July and Directorio each have another"),
-            "{why}"
+        // Card 40, Ambassador Smith, prints Syndicate first.
+        let start = board(
+            &[40, 5],
+            &[(
+                "las-villas",
+                0,
+                &[
+                    (Government, Kind::Troops, State::Ordinary, 2),
+                    guerrilla(M26, State::Underground, 2),
+                    guerrilla(M26, State::Active, 1),
+                    guerrilla(Directorio, State::Underground, 2),
+                ],
+            )],
         );
-        s.refused(request);
+        let mut s = Sitting::starting(start);
+        let syndicate = s.seat(Syndicate);
+        for action in ["syndicate:rally", "bribe", &format!("bribe:{pick}")] {
+            s.applied(&syndicate, action);
+            same_choices_as_the_table(&mut s, &syndicate, action);
+        }
+        for effect in ["remove", "flip"].iter().filter(|_| splits) {
+            let second = format!("bribe:{effect}:las-villas:directorio-underground");
+            let request = s.choice(&syndicate, &second);
+            let view = s.observe(&syndicate);
+            let choices = view["choices"].as_array().unwrap();
+            let row = choices.iter().find(|c| c["id"] == request["id"]).unwrap();
+            assert_eq!(row["supported"], false, "{row}");
+            assert_eq!(row["remedies"], json!(["Clear Bribe's selection"]), "{row}");
+            let why = row["explanation"].as_str().unwrap();
+            assert!(
+                why.contains("26July and Directorio each have another"),
+                "{why}"
+            );
+            s.refused(request);
+        }
+        s.applied(&syndicate, "bribe:commit");
+        let view = s.room.session.observe();
+        assert!(view.bribe.unwrap().committed, "{pick}");
+        assert_eq!(view.resources[Syndicate.index()], 12, "{pick}");
     }
-    s.applied(&syndicate, "bribe:commit");
-    assert_eq!(s.room.session.observe().resources[Syndicate.index()], 12);
 }
 
 /// Syndicate's seat plays Muscle inside Construct with the table's own choices (#558),
