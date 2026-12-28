@@ -4705,9 +4705,11 @@ mod tests {
         use crate::SpecialActivity::{self, *};
         use crate::{CardAction, CardActionKind};
 
+        /// An Operation and the Special Activities that may accompany it.
+        type Accompanied = (Operation, &'static [SpecialActivity]);
         const GOVERNMENT: &[SpecialActivity] = &[Transport, AirStrike, Reprisal];
         const SYNDICATE: &[SpecialActivity] = &[Profit, Muscle, Bribe];
-        let operations: [(Faction, &[(Operation, &[SpecialActivity])]); 4] = [
+        let operations: [(Faction, &[Accompanied]); 4] = [
             (
                 Faction::Government,
                 &[
