@@ -6,7 +6,7 @@ args = ["mcp", "--headless", "--automation-read-root", ".", "--automation-write-
 
 [mcp_servers.effectcraft-cuba-libre]
 command = "effectcraft-cli"
-args = ["mcp", "--automation-read-root", ".", "--automation-write-root", "art"]
+args = ["mcp", "--headless", "--automation-read-root", ".", "--automation-write-root", "art"]
 
 [mcp_servers.photocraft-cuba-libre]
 command = "photocraft-cli"

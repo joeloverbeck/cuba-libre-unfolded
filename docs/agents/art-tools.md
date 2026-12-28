@@ -37,6 +37,8 @@ On 2026-11-22 the installed VectorCraft 0.24.1 and FigCraft 0.18.1 were rebuilt 
 
 On 2026-12-11 FigCraft was rebuilt as 0.20.0 from the local checkout at `storytold/figcraft@18a522e059` (reflog at 08:02:17, binary at 08:05:01, +01:00). On 2026-12-13 that checkout was clean and had not moved; its state at build time is not recorded. This is reflog and timestamp evidence, not a recorded build.
 
+On 2026-12-28 EffectCraft was rebuilt as 0.27.1 with the install command below, from a clean checkout of `storytold/effectcraft@b2af70654a`. The registrations pass `--headless`, which EffectCraft 0.24.1 and 0.26.0 refuse as an unknown option, so with either of those builds the server does not start. Rebuild it from a current checkout.
+
 An asset's provenance line names that source. For VectorCraft: "VectorCraft CLI 0.24.1, the build installed on 2026-11-27 from a clean checkout of `storytold/vectorcraft@97da102592` (reflog and timestamp evidence, not a recorded build)". Check first that the checkout and binary have not moved since.
 
 If a binary is absent or the selected authoring task needs a newer command, inspect the editor checkout and its own instructions, then use its documented install command from that checkout:
@@ -54,7 +56,7 @@ When the owner selects a visual study, record the choice and the verified source
 
 ## File boundaries
 
-The committed configurations are portable when launched from the checkout root: read root `.`, write root `art`. They explicitly use headless mode where the CLI supports it; EffectCraft's unbridged MCP is headless. They do not attach to or modify a running desktop document. Supply absolute paths in individual save/import commands as required by the editors.
+The committed configurations are portable when launched from the checkout root: read root `.`, write root `art`. They explicitly use headless mode where the CLI supports it. EffectCraft needs the flag too: its plain `mcp` can drive an open EffectCraft window when the ArtCraft Launcher lets agents use it. They do not attach to or modify a running desktop document. Supply absolute paths in individual save/import commands as required by the editors.
 
 The portable project configurations do not grant access to Pictures. For a bounded authoring task, copy needed references into ignored `local/` with their hashes, or add an explicit read-only root in local client settings. The owner's user-level Codex registrations already add `~/Pictures/Cuba Libre Resources` as a read root and retain `art/` as the only write root. A symlink is not an access grant. Never overwrite the source collection. A clean clone without Pictures can still start an empty editor and review the foundations.
 

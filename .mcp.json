@@ -6,7 +6,7 @@
     },
     "effectcraft-cuba-libre": {
       "command": "effectcraft-cli",
-      "args": ["mcp", "--automation-read-root", ".", "--automation-write-root", "art"]
+      "args": ["mcp", "--headless", "--automation-read-root", ".", "--automation-write-root", "art"]
     },
     "photocraft-cuba-libre": {
       "command": "photocraft-cli",
