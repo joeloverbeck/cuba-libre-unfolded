@@ -712,11 +712,22 @@ fn compact_rows(view: &Observation) -> bool {
     view.executing.is_some() || view.cash_ask.is_some() || shown_rally(view).is_some()
 }
 
+/// Whether the action menu lists the card's Event: the 2nd Eligible's does only after an
+/// Operation with a Special Activity (R 2.3.4).
+fn lists_the_event(view: &Observation) -> bool {
+    let mut choices = view.choices.iter();
+    choices.any(|choice| choice.event_text().is_some())
+}
+
 /// The headings that the panel draws among its rows, each with its part's name, its top
-/// (frame units) and its words.
+/// (frame units) and its words. A menu without the Event has its Operations in the Event's place.
 pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
     if compact_rows(view) {
         return vec![];
+    }
+    let [(_, first, _), (operations, _, words)] = fig::SECTIONS;
+    if !lists_the_event(view) {
+        return vec![(operations, first, words.into())];
     }
     fig::SECTIONS
         .into_iter()
@@ -768,9 +779,16 @@ fn rows_from<'a>(
     first: f32,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
     let compact = compact_rows(view);
+    let one_section = !compact && !lists_the_event(view);
     let within_section_pitch = fig::ROWS[2] - fig::ROWS[1];
     let tops = if compact {
         std::array::from_fn(|i| first + i as f32 * within_section_pitch)
+    } else if one_section {
+        // Pass, then the Operations from the first Event row's place on.
+        std::array::from_fn(|i| match i {
+            0 => fig::ROWS[0],
+            _ => fig::ROWS[1] + (i - 1) as f32 * within_section_pitch,
+        })
     } else {
         fig::ROWS
     };
@@ -780,7 +798,7 @@ fn rows_from<'a>(
     let more = (1..).map(move |i| last + i as f32 * within_section_pitch);
     // An Event with a single text leaves the second Event slot empty, so that the
     // Operations still begin at their authored position.
-    let single = !compact && view.cards.current.kind == crate::EventKind::Single;
+    let single = !compact && !one_section && view.cards.current.kind == crate::EventKind::Single;
     let tops = tops
         .into_iter()
         .enumerate()

@@ -2653,12 +2653,15 @@ fn assault_and_construct_draw_no_heading_while_a_request_waits() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// What [`every_heading_in_the_panel_has_a_row_under_it`] reads.
+/// What [`every_heading_in_the_panel_has_its_own_rows_under_it`] reads.
 #[derive(Default)]
 struct Headed {
     /// Each heading with no row between it and the next, or below the last: what is open,
     /// who plays the deciding faction, the heading, and the first revision it was met at.
     empty: std::collections::BTreeMap<(String, &'static str, &'static str), u64>,
+    /// Each row below Pass that stands under a heading not its own, with what is open and the
+    /// first revision it was met at.
+    misplaced: std::collections::BTreeMap<(String, String), u64>,
     /// The Operations met while a request to 26July waits.
     asking_26july: std::collections::BTreeSet<String>,
     /// How many states draw headings.
@@ -2684,7 +2687,21 @@ impl Headed {
         ] {
             // The withdrawal of a waiting request is no row of the action menu, and
             // `panel_rows` leaves it out.
-            let rows: Vec<f32> = choice::panel_rows(&view, &ui).map(|(_, top)| top).collect();
+            let listed: Vec<_> = choice::panel_rows(&view, &ui).collect();
+            let rows: Vec<f32> = listed.iter().map(|&(_, top)| top).collect();
+            for (row, top) in listed.into_iter().skip(1) {
+                let above = headings.iter().rfind(|heading| heading.1 < top);
+                let own = match row.event_text() {
+                    Some(_) => "section:event",
+                    None => "section:operations",
+                };
+                if above.is_some_and(|heading| heading.0 != own) {
+                    let open = format!("card {} {:?}", view.current_card, view.active_operation());
+                    self.misplaced
+                        .entry((open, row.action().to_owned()))
+                        .or_insert(view.revision);
+                }
+            }
             for (i, (name, top, _)) in headings.iter().enumerate() {
                 let next = headings.get(i + 1).map_or(f32::INFINITY, |next| next.1);
                 if !rows.iter().any(|row| (*top..next).contains(row)) {
@@ -2699,9 +2716,9 @@ impl Headed {
 }
 
 /// #775: in every state of `read_every_state`, each heading that the decision panel draws has
-/// a row under it.
+/// a row under it, and each Event and Operation row stands under its own.
 #[test]
-fn every_heading_in_the_panel_has_a_row_under_it() {
+fn every_heading_in_the_panel_has_its_own_rows_under_it() {
     let mut all = Headed::default();
     for found in read_every_state(Headed::read) {
         all.drawn += found.drawn;
@@ -2709,8 +2726,12 @@ fn every_heading_in_the_panel_has_a_row_under_it() {
         for (key, revision) in found.empty {
             all.empty.entry(key).or_insert(revision);
         }
+        for (key, revision) in found.misplaced {
+            all.misplaced.entry(key).or_insert(revision);
+        }
     }
     assert!(all.empty.is_empty(), "{:#?}", all.empty);
+    assert!(all.misplaced.is_empty(), "{:#?}", all.misplaced);
     assert!(all.drawn > 0, "no state draws headings");
     for operation in ["GovernmentAssault", "SyndicateConstruct"] {
         assert!(
