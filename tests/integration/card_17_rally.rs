@@ -292,7 +292,7 @@ fn funded_sierra_maestra_rally_hands_directorio_the_limited_decision_and_settles
     assert!(rallies >= 1);
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
     // 26July's finished Rally is not carried as working state into card 18, where
-    // Directorio opens Pact of Caracas, Government 2nd, and this build stops (#545).
+    // Directorio opens Pact of Caracas, Government 2nd.
     super::card_17_advance::advance_to_pact(
         &mut session,
         &path,

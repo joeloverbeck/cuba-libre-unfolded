@@ -1,6 +1,6 @@
 //! R 1.5.1, 1.8, 2.3.5 and 3.3.5. A willing giver can fund the one required payment.
 use super::session::act;
-use cuba_libre_unfolded::{Faction, Game, Transfer, reports::Reports, save::Session};
+use cuba_libre_unfolded::{Faction, Game, Refusal, Transfer, reports::Reports, save::Session};
 
 const SYNDICATE: Faction = Faction::Syndicate;
 const M26: Faction = Faction::M26;
@@ -63,7 +63,7 @@ fn underfunded_construct() -> Game {
 }
 
 #[test]
-fn government_pass_and_pact_status_remain_accurate_during_construct() {
+fn government_s_pass_remains_accurate_during_construct() {
     let mut game = Game::opening_with_seed(2);
     // Bring Government from 1 to 5 before Pass. A later Resource transfer must not rewrite
     // that 5 → 8 Pass or make it look like a loss of Resources.
@@ -83,20 +83,11 @@ fn government_pass_and_pact_status_remain_accurate_during_construct() {
         choose(&mut game, action);
     }
     let handoff = game.observe();
-    assert!(
-        handoff
-            .cards
-            .current
-            .words
-            .status
-            .contains("Event open to Syndicate")
-    );
-    assert!(
-        handoff
-            .choices
-            .iter()
-            .any(|choice| { choice.label.contains("Pact of Caracas") && !choice.supported })
-    );
+    // The Pact's Event is Syndicate's to take, and this build does not play it (R 2.3.4).
+    let mut choices = handoff.choices.iter();
+    let event = choices.find(|choice| choice.action() == "event").unwrap();
+    assert_eq!(event.owner, Faction::Syndicate);
+    assert_eq!(event.refusal, Some(Refusal::NotBuilt));
     for action in ["syndicate:construct", "transfer", "ask:0:4", "authorize:4"] {
         choose(&mut game, action);
     }
@@ -106,10 +97,6 @@ fn government_pass_and_pact_status_remain_accurate_during_construct() {
     assert_eq!(
         (pass.faction, pass.from, pass.to),
         (Faction::Government, 5, 8)
-    );
-    assert_eq!(
-        constructing.cards.current.words.status,
-        "Event closed: Syndicate chose Operation Only"
     );
 }
 

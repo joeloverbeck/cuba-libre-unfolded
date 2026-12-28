@@ -853,7 +853,8 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                         view.revision, view.executing, view.action, view.resources, view.effected
                     )
                 });
-                if since > 1 {
+                // The turned card repeats the roles that card 17 played: it is not followed.
+                if since > 1 || view.current_card != 17 {
                     return Expanded {
                         compared,
                         wrong,

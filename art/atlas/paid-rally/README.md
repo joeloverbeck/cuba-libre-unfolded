@@ -8,7 +8,7 @@ The procedure and quantity occupy different levels. The selected procedure has a
 
 Immediately above Pay, **If you pay** shows the movement of the affected pieces between **Here** and **Available**, the faction’s Resources, and the effect on Control or standing. A paid choice that moves no pieces explains what the payment accomplishes. The button names the cost and selected effect. The 430 × 539 layout puts Pay in the same place in each of the three illustrated states.
 
-On Raúl, the same layout uses 26July's Atlas emblem and Available Forces
+For 26July's Rally, the same layout uses 26July's Atlas emblem and Available Forces
 images. The recruitment calculation shows twice the local Bases plus twice
 the population before applying the Available Forces limit.
 

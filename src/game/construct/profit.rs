@@ -1527,7 +1527,15 @@ impl Game {
             selection => {
                 let placements = selection.map_or(&[][..], Selection::placements);
                 if let Some(placement) = placements.iter().find(|p| p.space == space.id) {
-                    return format!("Selected · {}", placement.under());
+                    // One line of the space's tag holds no more about a piece with Cash.
+                    return match placement.holder {
+                        None => format!("Selected · {}", placement.under()),
+                        Some(n) => format!(
+                            "Selected · {}'s {}Cash holder",
+                            placement.faction.name(),
+                            nth(n)
+                        ),
+                    };
                 }
                 if !open_casino(space) {
                     return "No open Casino (R 4.5.1)".into();

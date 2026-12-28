@@ -513,11 +513,7 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
-    if matches!(
-        option,
-        "end-construct" | crate::game::CONSTRUCT_DECLINE_LAUNDER
-    ) && !choice.on_commit().is_empty()
-    {
+    if option == "end-construct" && !choice.on_commit().is_empty() {
         // Finish repeats what Construct has done, as the panel lists it.
         let done: Vec<String> = super::choice::construct_done(view)
             .map(|(_, item)| item)
@@ -574,22 +570,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    if view.syndicate_constructs()
-        || view.construct_launder_pending
-        || view.syndicate_activity_mode()
-    {
+    if view.syndicate_constructs() || view.syndicate_activity_mode() {
         return construct_content(view, option);
-    }
-    if view.current_card == 22 {
-        let choice = listed(view, option)?;
-        let (entries, rules) = option_entries(choice, "OPTION");
-        return Some(Briefing {
-            option: option.into(),
-            title: choice.label.clone(),
-            rule: choice.rule,
-            entries,
-            rules,
-        });
     }
     if view.current_card == 21 {
         let choice = listed(view, option)?;
@@ -678,94 +660,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    if view.current_card == 19 {
-        let choice = listed(view, option)?;
-        let (entries, rules) = if choice.on_commit().is_empty() {
-            (vec![entry("OPTION", said(choice))], String::new())
-        } else {
-            option_entries(choice, "OPTION")
-        };
-        return Some(Briefing {
-            option: option.into(),
-            title: if option == "directorio:operation" {
-                "Operation".into()
-            } else {
-                choice.label.clone()
-            },
-            rule: choice.rule,
-            entries,
-            rules,
-        });
-    }
-    if view.current_card == 18 {
-        let choice = listed(view, option)?;
-        if option == "syndicate:pass" {
-            let (entries, rules) = option_entries(choice, "OPTION");
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries,
-                rules,
-            });
-        }
-        if view.passed[Faction::Government.index()] {
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries: vec![
-                    entry("OPTION", said(choice)),
-                    entry(
-                        "WHY SYNDICATE IS FIRST",
-                        "Government Passed. Syndicate is the next Eligible faction in card order and inherits the 1st Eligible options.",
-                    ),
-                ],
-                rules: String::new(),
-            });
-        }
-        if view.eligibility.government_box == Some(crate::SequenceBox::OperationOnly) {
-            return Some(Briefing {
-                option: option.into(),
-                title: choice.label.clone(),
-                rule: choice.rule,
-                entries: vec![
-                    entry("OPTION", said(choice)),
-                    entry(
-                        "2ND ELIGIBLE",
-                        "Government recorded Operation Only.\nSyndicate may Pass or take a Limited Operation.",
-                    ),
-                ],
-                rules: String::new(),
-            });
-        }
-        if view.government_assaults() {
-            return Some(assault_briefing(view, option, choice));
-        }
-        let role = if view.eligibility.event_restriction.is_some() {
-            "26July is Ineligible through card 18 under the shaded Event. Directorio executed the Event."
-        } else {
-            "26July executed Terror and Directorio executed the Event on card 17."
-        };
-        let (mut entries, rules) = option_entries(choice, "OPTION");
-        entries.push(entry(
-                    "WHY GOVERNMENT IS FIRST",
-                    format!(
-                        "{role} Government and Syndicate took no action on card 17. Government's symbol comes before Syndicate's."
-                    ),
-                ));
-        return Some(Briefing {
-            option: option.into(),
-            title: if option == "government:pass" {
-                "Pass".into()
-            } else {
-                choice.label.clone()
-            },
-            rule: choice.rule,
-            entries,
-            rules,
-        });
-    }
     if view.train.is_some() {
         return Some(train_briefing(view, option, listed(view, option)?));
     }
@@ -844,7 +738,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         });
     }
     // What follows this is written for 26July's opening in the prepared test position.
-    if view.is_turned_card() && !(view.prepared_position() && view.owner == Faction::M26) {
+    if view.is_turned_card() && !(view.prepared_position && view.owner == Faction::M26) {
         let choice = listed(view, option)?;
         let (entries, mut rules) = option_entries(choice, "OPTION");
         // An Event's text is chosen before it resolves: what it will do is in its notes.

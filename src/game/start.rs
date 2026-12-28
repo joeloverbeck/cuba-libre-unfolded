@@ -33,14 +33,18 @@ pub struct Start {
     pub spaces: Vec<Space>,
 }
 
+/// The cards after card 17 in the prepared test position. Cards 20 and 21 are among them, which no
+/// shuffled deck holds, so no deal can look like it.
+const PREPARED_LINE: [u8; 6] = [18, 19, 20, 21, 22, 23];
+
 impl Start {
     /// The printed standard set-up (Standard Deployment, p. 20) with the deck of this build
     /// shuffled from `seed`. The first card dealt opens the game, and the shuffle leaves the
     /// random state the game starts with.
     ///
-    /// The deck holds the 43 Events whose play turns onto any other. Cards 18 to 22 still run
-    /// on older code and stay out until their own tickets (#792, #793), and the four
-    /// Propaganda cards until their rounds are played.
+    /// The deck holds the 46 Events whose play turns onto any other. Cards 20 and 21 still run
+    /// on older code and stay out until #793, and the four Propaganda cards until their rounds
+    /// are played.
     pub fn standard(seed: u64) -> Self {
         let mut random = SeededRandom::new(seed);
         let mut deck: Vec<u8> = (1..=EVENT_CARDS).filter(|&card| turns(card)).collect();
@@ -120,12 +124,12 @@ impl Start {
             revision: 0,
             resources: self.resources,
             spaces: self.spaces.clone(),
-            m26_action_ended: false,
             random: self.random,
             held_ineligible: None,
             played: self.played.clone(),
             draw_deck: self.draw_deck.clone(),
             current_card: self.current_card,
+            prepared: self.is_prepared(),
             sequence: Sequence::opened(self.eligible),
             manifesto: None,
             operations: Operations::default(),
@@ -174,14 +178,19 @@ impl Start {
         breaches
     }
 
-    /// The cards still to play that this build cannot turn. Cards 18 to 22 run on code that
-    /// expects the play before them, and each turns only onto the next, from card 17 (#792
-    /// and #793 replace it). The deck is checked here, once: a refusal at a later card would
-    /// tell the players what lies face down, and so this one names no card of the deck.
+    /// The cards still to play that this build cannot turn. Cards 20 and 21 run on code that
+    /// expects the play before them, so only the prepared line may hold them (#793 replaces it).
+    /// The deck is checked here, once: a refusal at a later card would tell the players what lies
+    /// face down, and so this one names no place in the deck.
     fn unplayed_breach(&self) -> Option<String> {
-        let line = self.current_card == 17 && self.draw_deck.starts_with(&[18, 19, 20, 21, 22, 23]);
         let mut unplayed = self.draw_deck.iter().chain([&self.current_card]);
-        (!line && unplayed.any(|&card| !turns(card))).then(|| "This build plays cards 18 to 22 only in that order, from card 17 to card 23, and no Propaganda card, and this start still has such a card to play.".into())
+        (!self.is_prepared() && unplayed.any(|&card| !turns(card))).then(|| "This build plays cards 20 and 21 only where cards 17 to 23 follow in their order, and no Propaganda card, and this start still has such a card to play.".into())
+    }
+
+    /// Whether this is the prepared test position, whatever stands on its map: *Alberto Bayo* with
+    /// the cards after it in their fixed order.
+    fn is_prepared(&self) -> bool {
+        self.current_card == 17 && self.draw_deck.starts_with(&PREPARED_LINE)
     }
 
     /// The 13 spaces stand in the map's order with what the map prints on them.

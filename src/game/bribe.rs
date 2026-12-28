@@ -605,7 +605,7 @@ impl Game {
     }
 
     /// "Use Bribe", while the Operation that carries it is open and has used no Special
-    /// Activity. Cards 18 to 22 do not offer it.
+    /// Activity. Cards 20 and 21 do not offer it.
     pub(super) fn use_bribe_choice(&self) -> Option<Choice> {
         if !self.is_turned_card() || !self.syndicate_activity_unused() {
             return None;

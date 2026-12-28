@@ -20,9 +20,9 @@ use cuba_libre_unfolded::{
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The Events of the deck in this build: cards 18 to 22 stay out until their own tickets.
+/// The Events of the deck in this build: cards 20 and 21 stay out until their own ticket.
 pub(super) fn events() -> impl Iterator<Item = u8> {
-    (1..=48).filter(|card| !(18..=22).contains(card))
+    (1..=48).filter(|card| ![20, 21].contains(card))
 }
 
 /// Each printed faction order, by its initials, and the two cards that print it.
@@ -164,7 +164,7 @@ fn every_event_states_its_printed_title_order_kind_and_boxes() {
     for card in events() {
         shown.insert(card, dealt(&[card]).now().cards.current.clone());
     }
-    // Cards 18 to 22 are read where they are played.
+    // Cards 20 and 21 are read where they are played.
     let game = Game::opening_with_seed(CARDS_17_TO_22.seed);
     let mut played = Match::at(game);
     played.play(CARDS_17_TO_22.decisions);
@@ -366,9 +366,9 @@ fn four_passes_on_every_card_play_a_shuffled_deck_to_its_end() {
         cards.extend(start.draw_deck);
         let end = pass_through(&cards);
         let view = end.now();
-        // 43 cards: 3 for Government on each reaches the cap, and 1 for each other faction.
-        assert_eq!(view.resources, [49, 49, 48, 49]);
-        assert_eq!(view.piles.played, 43);
+        // 46 cards: 3 for Government on each and 1 for each other faction reach the cap of 49.
+        assert_eq!(view.resources, [49; 4]);
+        assert_eq!(view.piles.played, 46);
         assert_eq!((view.piles.deck, view.draw_count), (0, 0));
         assert!(view.ended);
         assert!(view.choices.is_empty());
@@ -379,29 +379,26 @@ fn four_passes_on_every_card_play_a_shuffled_deck_to_its_end() {
 #[test]
 fn any_card_opens_the_game_follows_any_other_and_comes_last() {
     let cards: Vec<u8> = events().collect();
-    // Each round takes every card `step` places on, so each pair of cards meets once and
-    // each card is once first and once last in some round.
+    // A round goes 0, 1, -1, 2, -2 and so on from its own first card. Two neighbours in it
+    // differ by another step each time, so over the rounds each ordered pair of cards meets
+    // once, and each card is once first and once last.
     let count = cards.len();
+    assert_eq!(count % 2, 0, "the steps of an even round all differ");
     let mut met = BTreeSet::new();
     let (mut first, mut last) = (BTreeSet::new(), BTreeSet::new());
-    for step in 1..count {
-        // 43 is prime, so one step visits them all.
+    for start in 0..count {
         let round: Vec<u8> = (0..count)
-            .map(|i| cards[(2 * step + i * step) % count])
+            .map(|i| {
+                let step = i.div_ceil(2);
+                let step = if i % 2 == 1 { step } else { count - step };
+                cards[(start + step) % count]
+            })
             .collect();
         first.insert(round[0]);
         last.insert(round[count - 1]);
-        // The round's own last card, followed by its first, is the one pair it lacks.
-        let seam = vec![round[count - 1], round[0]];
-        for deck in [round, seam] {
-            met.extend(deck.windows(2).map(|pair| (pair[0], pair[1])));
-            pass_through(&deck);
-        }
+        met.extend(round.windows(2).map(|pair| (pair[0], pair[1])));
+        pass_through(&round);
     }
-    first.insert(pass_through(&cards).seen[0].current_card);
-    let mut backwards = cards.clone();
-    backwards.reverse();
-    last.insert(pass_through(&backwards).now().current_card);
     assert_eq!(first.len(), count);
     assert_eq!(last.len(), count);
     assert_eq!(met.len(), count * (count - 1), "every ordered pair");
@@ -467,7 +464,7 @@ fn seen_by(played: &Match, faction: Faction) -> View {
 
 #[test]
 fn an_event_that_is_not_built_says_so_and_nobody_can_execute_it() {
-    for card in events().filter(|card| *card != 17) {
+    for card in events().filter(|card| ![17, 19].contains(card)) {
         let mut played = dealt(&[card, if card == 1 { 2 } else { 1 }]);
         for faction in order(card) {
             let view = played.now().clone();
@@ -632,8 +629,69 @@ fn alberto_bayo_s_shaded_text_names_no_card_that_the_deck_lacks() {
     }
 }
 
-/// Games of a few cards played at random, Alberto Bayo with everything built for it among
-/// them: every position keeps the game's pieces, tells nobody the deck, and opens again.
+/// The fixed Attack, Terror and Kidnap of the prepared test position belong to it alone: where a
+/// shuffled deck turns *Alberto Bayo* and *Pact of Caracas* one after the other, 26July and
+/// Directorio have the choices of any other card on both (#792).
+#[test]
+fn a_shuffled_deck_with_cards_17_and_18_in_order_is_not_the_prepared_position() {
+    for deck in [[17, 18, 23], [17, 18, 19]] {
+        let mut played = dealt(&deck);
+        for card in [17, 18] {
+            for faction in order(card) {
+                let view = played.now();
+                assert_eq!((view.current_card, view.owner), (card, faction));
+                for name in ["attack", "kidnap", "ambush"] {
+                    let fixed = view.choices.iter().filter(|c| c.action().ends_with(name));
+                    assert!(
+                        fixed.into_iter().all(|c| !c.supported),
+                        "{faction:?} {name}"
+                    );
+                }
+                if faction == Faction::M26 {
+                    let mut choices = view.choices.iter();
+                    assert!(!choices.any(|c| c.action() == "terror" && c.supported));
+                }
+                played.play(&[pass(faction)]);
+            }
+            played.play(&["advance-card"]);
+        }
+        assert_eq!(played.now().current_card, deck[2]);
+    }
+}
+
+/// *The Twelve* and *Fangio* still turn only after the play that their tests prepare (#793). After
+/// another, the advance says so and changes nothing. No deck that a player's game shuffles holds
+/// either.
+#[test]
+fn the_twelve_after_an_unprepared_play_says_why_it_cannot_be_turned() {
+    // Every faction Passes on cards 17 to 19, so all four are Eligible for The Twelve.
+    let mut played = Match::opening(5);
+    for card in 17..=19 {
+        for faction in order(card) {
+            played.play(&[pass(faction)]);
+        }
+        if card < 19 {
+            played.play(&["advance-card"]);
+        }
+    }
+    let view = played.now().clone();
+    assert_eq!(view.preview_card, Some(20));
+    let mut choices = view.choices.iter();
+    let advance = choices.find(|c| c.action() == "advance-card").unwrap();
+    assert!(!advance.supported);
+    assert_eq!(
+        advance.explanation,
+        "This build plays The Twelve only after the play its tests prepare, and another Eligibility stands now."
+    );
+    let before = played.now.clone();
+    let submitted = played.now.submit(advance.owner, view.revision, &advance.id);
+    assert!(submitted.is_err());
+    assert_eq!(played.now, before);
+}
+
+/// Games of a few cards played at random, with *Alberto Bayo*, *Pact of Caracas*, the *Manifesto*
+/// or *Raúl* first, in the middle and last among them: every position keeps the game's pieces,
+/// tells nobody the deck, and opens again.
 #[test]
 fn random_games_keep_their_pieces_and_their_deck_secret_to_the_end() {
     let told = |seen: &Observation, faction| {
@@ -648,15 +706,23 @@ fn random_games_keep_their_pieces_and_their_deck_secret_to_the_end() {
         }
         all.into_values().collect()
     };
-    // Two games for each place that Alberto Bayo can have in a deck of six.
-    let seeds: Vec<u64> = (0..12).collect();
-    parallel(&seeds, |_, &seed| {
+    // Two games for each place that Alberto Bayo can have in a deck of six, and one for each place
+    // that each of the other three can have in a deck of three.
+    let bayo = (0..12).map(|seed| (seed, 17, seed as usize % 6, 6));
+    let others = [18, 19, 22]
+        .into_iter()
+        .flat_map(|named| (0..3).map(move |place| (named, place)));
+    let others = others
+        .zip(12..)
+        .map(|((named, place), seed)| (seed, named, place, 3));
+    let games: Vec<(u64, u8, usize, usize)> = bayo.chain(others).collect();
+    parallel(&games, |_, &(seed, named, place, cards)| {
         let mut start = Start::standard(seed);
         let mut deck = vec![start.current_card];
         deck.append(&mut start.draw_deck);
-        deck.retain(|card| *card != 17);
-        deck.truncate(5);
-        deck.insert(seed as usize % 6, 17);
+        deck.retain(|card| *card != named);
+        deck.truncate(cards - 1);
+        deck.insert(place, named);
         start.current_card = deck.remove(0);
         start.draw_deck = deck;
         let mut played = Match::at(start.game().unwrap());
@@ -683,7 +749,7 @@ fn random_games_keep_their_pieces_and_their_deck_secret_to_the_end() {
             "seed {seed} stands at {}",
             played.now().operation
         );
-        assert_eq!(played.now().piles.played, 6);
+        assert_eq!(usize::from(played.now().piles.played), cards);
 
         // The save holds the start and the decisions, and opens on the same position.
         let dir = tempfile::tempdir().unwrap();

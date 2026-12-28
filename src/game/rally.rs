@@ -393,9 +393,6 @@ impl Game {
         let faction = self
             .event_executor
             .expect("unshaded card 17 Event has an executor");
-        if faction == Faction::M26 {
-            self.m26_action_ended = true;
-        }
         self.operations.finish();
         self.sequence.record(
             faction,

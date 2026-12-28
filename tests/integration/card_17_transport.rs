@@ -500,7 +500,7 @@ fn garrison_with_transport_flips_origin_control_to_ec_and_finishes() {
 }
 
 #[test]
-fn limited_government_operations_refuse_transport_and_later_cards_keep_it_inspection_only() {
+fn limited_government_operations_refuse_transport() {
     // 26July executes Operation Only (free March into ec-oriente-sierra); Directorio Passes ->
     // Government has Limited Train, Limited Garrison, Limited Sweep, Limited Assault.
     for op in [
@@ -536,34 +536,6 @@ fn limited_government_operations_refuse_transport_and_later_cards_keep_it_inspec
         assert_eq!(session.observe(), view);
         assert_eq!(std::fs::read(&path).unwrap(), bytes_before);
     }
-
-    // Card 18 (Pact of Caracas): `government:transport` stays inspection-only (no remedy).
-    let (_dir, _path, mut card18) = open();
-    for step in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-    ] {
-        act(&mut card18, step);
-    }
-    let view18 = card18.observe();
-    assert_eq!(view18.current_card, 18);
-    let tr18 = offered(&view18, "government:transport");
-    assert!(!tr18.supported);
-    assert!(tr18.remedies.is_empty());
-
-    // Open card-18 Assault must not offer playable or disabled card-17 `transport`.
-    act(&mut card18, "government:assault");
-    let assault18 = card18.observe();
-    assert!(
-        !assault18.choices.iter().any(|c| c.action() == "transport"),
-        "card-18 Assault must not offer transport"
-    );
 }
 
 #[test]
@@ -610,7 +582,7 @@ fn format_41_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 41 save must be refused"),
     };
     assert!(
-        err.contains("in format 41; this build reads format 56"),
+        err.contains("in format 41; this build reads format 57"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

@@ -495,10 +495,9 @@ fn back_transfers_prepayment_removal_reserve_and_postpayment_recalculation() {
 }
 
 #[test]
-fn sweep_stays_inspection_only_on_card_18_and_government_sa_stay_inspection_only() {
+fn government_s_special_activities_wait_for_an_operation_while_sweep_is_offered() {
     let (_dir, _path, mut session) = open();
-    // On card 17 (Government 1st Eligible), Sweep is playable while Government SAs stay
-    // inspection-only.
+    // R 4.1: a Special Activity accompanies an Operation, so none stands alone.
     act(&mut session, "pass");
     act(&mut session, "directorio:pass");
     let card17 = session.observe();
@@ -511,33 +510,6 @@ fn sweep_stays_inspection_only_on_card_18_and_government_sa_stay_inspection_only
         "government:reprisal",
     ] {
         assert!(!offered(&card17, sa).supported);
-    }
-
-    // Reach card 18 (Pact of Caracas) with Government 1st Eligible (card 21 Fangio is
-    // checked by `fangio_advance::construct_without_profit_advances_to_fangio_and_reopens_without_repeat`).
-    let (_dir2, _path2, mut session2) = open();
-    for step in [
-        "terror",
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
-        "event:shaded",
-        "resolve-shaded",
-        "advance-card",
-    ] {
-        act(&mut session2, step);
-    }
-    let card18 = session2.observe();
-    assert_eq!(card18.current_card, 18);
-    assert_eq!(card18.owner, Government);
-    assert!(!offered(&card18, "government:sweep").supported);
-    for sa in [
-        "government:transport",
-        "government:air-strike",
-        "government:reprisal",
-    ] {
-        assert!(!offered(&card18, sa).supported);
     }
 }
 
@@ -561,7 +533,7 @@ fn format_40_save_is_refused_preserving_save_and_previous() {
         Ok(_) => panic!("Format 40 save must be refused"),
     };
     assert!(
-        err.contains("in format 40; this build reads format 56"),
+        err.contains("in format 40; this build reads format 57"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

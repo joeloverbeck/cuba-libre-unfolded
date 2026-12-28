@@ -627,20 +627,8 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         };
         lines.extend(steady.map(note));
     }
-    let limited_construct =
-        choice.action().starts_with("construct:") && view.eligibility.construct_limited();
-    let mut construct_capped = false;
     for u in &preview.unavailable {
-        if limited_construct && u.choice.starts_with("construct:") {
-            construct_capped = true;
-            continue;
-        }
         lines.push(note(format!("Then unavailable: {}.", u.label)));
-    }
-    if construct_capped {
-        lines.push(note(
-            "Limited Operation: no further space can be paid (R 2.3.5).",
-        ));
     }
     let terror = choice.action().starts_with("terror:");
     if choice.action().starts_with("rally:") {
@@ -1370,9 +1358,13 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
                 .map_or("none", Faction::name)
         )));
     }
-    if view.is_turned_card() && view.event.is_none() {
+    // An Event leaves nothing of an Operation to lose.
+    if view.is_turned_card() && !view.event_pending {
         if preview.unavailable.is_empty() {
-            lines.push(note("Terror and Kidnap: unchanged."));
+            let terror = view.action == crate::ActionChoice::Terror;
+            if terror && view.executing == Some(Faction::M26) {
+                lines.push(note("Terror and Kidnap: unchanged."));
+            }
         } else {
             // Named as a player reads them, not by their panel labels.
             let lost: Vec<String> = preview
@@ -3205,7 +3197,9 @@ pub(super) fn check_card_fit(card: &Card) -> Vec<String> {
         naming: Naming::Emblems,
     };
     let sub_lines = subtitle_col.lines_in(lettering::Face::Regular, &card.subtitle, &[false; 4]);
-    let max_sub_lines = if card.subtitle.contains("Terror is owed") {
+    // The Manifesto's names each kind of piece that qualifies the space (HIGHLIGHTS.md).
+    let two = ["Terror is owed", " has "];
+    let max_sub_lines = if two.iter().any(|words| card.subtitle.contains(words)) {
         2
     } else {
         1
@@ -3648,6 +3642,40 @@ mod tests {
             .find(|p| format!("{}:{}", p.space, p.group) == key)
             .unwrap();
         piece_content(&view, target, quantity, None).unwrap()
+    }
+
+    /// A removal that closes nothing says so of Terror and Kidnap during 26July's Terror, and in no
+    /// other faction's Operation.
+    #[test]
+    fn only_26july_s_terror_says_that_terror_and_kidnap_stay() {
+        let notes = |actions: &[&str], group: &str| {
+            let mut game = Game::opening_with_seed(5);
+            for action in actions {
+                choose(&mut game, action);
+            }
+            of(&piece(&game, group, 1).rows[0], LineKind::RuleNote).join(" ")
+        };
+        let words = "Terror and Kidnap: unchanged.";
+        let terror = [
+            "terror",
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:santiago",
+            "remove",
+        ];
+        let terror = notes(&terror, "sierra-maestra:base");
+        assert!(terror.contains(words), "{terror}");
+        let rally = [
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:rally",
+            "paid-rally:camaguey-province:place:1",
+            "remove",
+        ];
+        let rally = notes(&rally, "havana:underground");
+        assert!(rally.contains("Control: unchanged"), "{rally}");
+        assert!(!rally.contains("Terror"), "{rally}");
     }
 
     /// A-P5 before Kidnap: a stack of 2 with nothing owed offers 1 or 2; each quantity

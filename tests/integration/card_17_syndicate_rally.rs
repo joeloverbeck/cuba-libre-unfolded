@@ -823,33 +823,26 @@ fn closing_a_casino_in_place_commits_rally_before_its_first_space() {
     );
 }
 
-/// Syndicate's Rally stays an inspection on the later cards this build plays.
+/// Syndicate's Rally stays an inspection on card 20, which runs its own play until #793.
 #[test]
-fn syndicate_s_rally_is_inspection_only_after_card_17() {
-    use crate::routes::{CARD_18_ASSAULT, CARDS_17_TO_22};
-    let mut seen = std::collections::BTreeSet::new();
-    for route in [CARDS_17_TO_22, CARD_18_ASSAULT] {
-        let dir = tempfile::tempdir().unwrap();
-        let mut session =
-            Session::create_seeded(&dir.path().join("match.json"), route.seed).unwrap();
-        for action in route.decisions {
-            act(&mut session, action);
-            let view = session.game().observe();
-            if view.current_card == 17 {
-                continue;
-            }
-            for choice in view
-                .choices
-                .iter()
-                .filter(|c| matches!(c.action(), "syndicate:rally" | "syndicate:limited-rally"))
-            {
-                assert_eq!(choice.action(), "syndicate:rally");
-                assert!(!choice.supported, "card {}", view.current_card);
-                seen.insert(view.current_card);
-            }
+fn syndicate_s_rally_is_inspection_only_on_card_20() {
+    use crate::routes::CARDS_17_TO_22;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("match.json");
+    let mut session = Session::create_seeded(&path, CARDS_17_TO_22.seed).unwrap();
+    let mut seen = 0;
+    for action in CARDS_17_TO_22.decisions {
+        act(&mut session, action);
+        let view = session.game().observe();
+        let mut rows = view.choices.iter();
+        if view.current_card == 20
+            && let Some(rally) = rows.find(|c| c.action() == "syndicate:rally")
+        {
+            assert!(!rally.supported);
+            seen += 1;
         }
     }
-    assert_eq!(seen.into_iter().collect::<Vec<_>>(), [18, 20, 22]);
+    assert!(seen > 0, "card 20 lists Syndicate's Rally");
 }
 
 /// The Edition of Syndicate's action reports each Rally space and Profit in order.
@@ -989,7 +982,7 @@ fn a_format_45_save_is_refused_and_both_files_stay() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 45; this build reads format 56"),
+        error.contains("in format 45; this build reads format 57"),
         "{error}"
     );
     let after = (

@@ -308,7 +308,7 @@ fn manifesto_execution_hands_the_first_decline_to_26july() {
 
     let mut game = manifesto();
     let before = game.observe();
-    choose(&mut game, "m26:event");
+    choose(&mut game, "event");
     let pending = game.observe();
     assert_eq!(pending.owner, Faction::M26);
     assert_eq!(pending.executing, Some(Faction::M26));
@@ -342,7 +342,7 @@ fn manifesto_mixed_placement_changes_control_supply_and_standing() {
     use cuba_libre_unfolded::{Faction, Kind, State};
 
     let mut game = manifesto();
-    choose(&mut game, "m26:event");
+    choose(&mut game, "event");
     let before = game.observe();
     let menu = before
         .choices
@@ -445,7 +445,7 @@ fn manifesto_havana_recalculates_government_mixes_after_directorio_and_syndicate
     // Living Rules 1.4, 1.7 and 7.2, playbook pp. 19–20, 33, and the
     // prepared opening. Neither Card 18 Pass changes Havana's pieces.
     let mut game = manifesto();
-    choose(&mut game, "m26:event");
+    choose(&mut game, "event");
     choose(&mut game, "manifesto:decline");
     let directorio = game.observe();
     let plan = directorio

@@ -1,7 +1,6 @@
 //! Which Operations, Special Activities and Events this build plays. Ordinary coverage
-//! comes from the menus offered: by role on every card but 18 to 22, which have their own.
-//! The free Rally and the Manifesto Event use their own declarations of the factions that can
-//! execute them.
+//! comes from the menus offered: by role on every card but 20 and 21, which have their own.
+//! The free Rally uses its own declaration of the factions that can make it.
 use super::*;
 use std::sync::LazyLock;
 
@@ -19,10 +18,10 @@ pub struct PlayedOn {
 /// Where this build lets a faction take an Operation or a Special Activity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Played {
-    /// The roles in which every card but 18 to 22 offers it (R 2.3.4–5): "as 1st Eligible",
+    /// The roles in which every card but 20 and 21 offers it (R 2.3.4–5): "as 1st Eligible",
     /// "as 2nd Eligible after the Event" and "as a Limited Operation after an Operation".
     pub roles: Vec<&'static str>,
-    /// Those of cards 18 to 22 whose offered menu lets the faction take this Operation or
+    /// Those of cards 20 and 21 whose offered menu lets the faction take this Operation or
     /// Special Activity in its turn.
     pub on_cards: Vec<PlayedOn>,
     /// Card whose unshaded Event conditionally grants this faction a free Rally in each
@@ -55,34 +54,18 @@ static ROLE_MENUS: LazyLock<Vec<(Faction, &'static str, Vec<Choice>)>> = LazyLoc
     Faction::ALL.into_iter().flat_map(menu).collect()
 });
 
-/// The action menus of cards 18 to 22, each paired with its faction and card number, in card
+/// The action menus of cards 20 and 21, each paired with its faction and card number, in card
 /// order. Read from `Game::opening()`'s own menu builders on a `Game` whose `current_card`
 /// matches each menu's card, so `Played::of` stays derived from the rules authority's choices.
 static ACTION_MENUS: LazyLock<Vec<(Faction, u8, Vec<Choice>)>> = LazyLock::new(|| {
-    let card_18 = opening_at_card(18);
-    let mut card_18_syndicate = card_18.syndicate_choices();
-    card_18_syndicate.push(card_18.limited_construct_choice());
-    let card_19 = opening_at_card(19);
     let card_20 = opening_at_card(20);
     let card_21 = opening_at_card(21);
-    let mut card_22 = opening_at_card(22);
-    card_22.sequence.set_opening([false, true, true, true]);
     vec![
-        (Faction::Government, 18, card_18.government_choices()),
-        (Faction::Syndicate, 18, card_18_syndicate),
-        (Faction::M26, 19, card_19.manifesto_choices()),
-        (
-            Faction::Directorio,
-            19,
-            card_19.manifesto_directorio_choices(),
-        ),
         (Faction::M26, 20, card_20.the_twelve_choices()),
         (Faction::Syndicate, 20, card_20.twelve_syndicate_choices()),
         (Faction::Government, 20, card_20.twelve_government_choices()),
         (Faction::Government, 21, card_21.fangio_choices()),
         (Faction::Directorio, 21, card_21.fangio_directorio_choices()),
-        (Faction::M26, 22, card_22.raul_choices()),
-        (Faction::Syndicate, 22, card_22.syndicate_options(false)),
     ]
 });
 
@@ -151,16 +134,12 @@ impl Played {
 }
 
 /// The factions that may execute `text` of the Event of `card` in this build.
-/// Preserves existing card-face Event coverage on cards 17, 18, 19 and 21.
 pub(super) fn event_by(card: u8, text: Option<EventText>) -> Vec<Faction> {
-    if card == 19 {
-        return vec![manifesto::EXECUTOR];
-    }
-    if card == 17 {
+    if matches!(card, 17 | 19) {
         // Whichever faction the card's roles leave it to (R 2.3.4).
         return Faction::ALL.to_vec();
     }
-    if !matches!(card, 18 | 21) {
+    if card != 21 {
         return Vec::new();
     }
     Faction::ALL
@@ -182,7 +161,7 @@ mod tests {
     use super::*;
 
     /// An action is played in the roles in which the rules let its faction take it (R 2.3.4–5)
-    /// on any card, a Special Activity in none that is Limited; and on those of cards 18 to 22
+    /// on any card, a Special Activity in none that is Limited; and on those of cards 20 and 21
     /// whose own menus offer it.
     #[test]
     fn an_action_is_played_by_role_and_on_the_cards_with_a_menu_of_their_own() {
@@ -206,21 +185,15 @@ mod tests {
                 Faction::Directorio,
                 "Rally",
                 &EVERY[..],
-                &[(19, None), (21, None)][..],
+                &[(21, None)][..],
                 Some(17),
             ),
-            (
-                Faction::M26,
-                "Rally",
-                &EVERY[..],
-                &[(22, None)][..],
-                Some(17),
-            ),
+            (Faction::M26, "Rally", &EVERY[..], &[][..], Some(17)),
             (
                 Faction::Syndicate,
                 "Construct",
                 &EVERY[..],
-                &[(18, None), (20, Some("Profit")), (22, None)][..],
+                &[(20, Some("Profit"))][..],
                 None,
             ),
             (
@@ -233,13 +206,7 @@ mod tests {
             (Faction::M26, "Infiltrate", &FULL[..], &[][..], None),
             (Faction::Government, "Transport", &FULL[..], &[][..], None),
             // Fangio (card 21) lists Assault to inspect only.
-            (
-                Faction::Government,
-                "Assault",
-                &EVERY[..],
-                &[(18, None)][..],
-                None,
-            ),
+            (Faction::Government, "Assault", &EVERY[..], &[][..], None),
             (Faction::M26, "March", &EVERY[..], &[][..], None),
             // Not built yet: stage 2 of #785 brings Attack.
             (Faction::M26, "Attack", &[][..], &[][..], None),
@@ -277,7 +244,7 @@ mod tests {
             ]
         );
         assert_eq!(event_by(18, None), Vec::<Faction>::new());
-        assert_eq!(event_by(19, None), vec![Faction::M26]);
+        assert_eq!(event_by(19, None), Faction::ALL);
         assert_eq!(event_by(20, Some(EventText::Shaded)), Vec::<Faction>::new());
         assert_eq!(
             event_by(21, Some(EventText::Unshaded)),

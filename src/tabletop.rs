@@ -1709,12 +1709,6 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 syndicate_resumes(after)
             );
         }
-        if after.current_card == 18 {
-            return format!(
-                "Returned {n} {} to Available Forces. Choose Done to review Assault. Saved.",
-                if n == 1 { "piece" } else { "pieces" }
-            );
-        }
         if after.action != crate::ActionChoice::Terror {
             return format!(
                 "Returned {n} {} to Available Forces. Choose Done to return to {}. Saved.",
@@ -1890,7 +1884,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             }
         }
         "event:unshaded" => format!("{} chooses who will Rally. Saved.", owner.name()),
-        crate::game::MANIFESTO_EVENT => format!(
+        crate::game::EVENT => format!(
             "{} executes Sierra Maestra Manifesto. {} decides whether to place. Saved.",
             owner.name(),
             after.owner.name()
@@ -1905,16 +1899,11 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         crate::game::MANIFESTO_DECLINE => {
             let next = match &after.next {
                 Some(next) => format!("{} is {}.", next.faction.name(), next.role),
+                None if after.eligibility.next_card.is_some() => after.settled_words(),
                 None => format!("{} decides whether to place.", after.owner.name()),
             };
             format!("{} declined placement. {next} Saved.", owner.name())
         }
-        // A Pact of Caracas opening this build does not play stops there (#545).
-        "advance-card" if after.current_card == 18 && !after.pact_plays_on => format!(
-            "{} is current. {} is 1st Eligible; this build stops at that decision. Saved.",
-            after.cards.current.title,
-            after.eligibility.first.name(),
-        ),
         "advance-card" => format!(
             "{} is current. {} is 1st Eligible. Saved.",
             after.cards.current.title,
@@ -1922,12 +1911,6 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
         "end-assault" => format!("{}. Saved.", after.operation),
-        "end-construct" if after.construct_launder_pending => {
-            "Construct payments closed. Inspect Launder (R 2.3.6) or finish without laundering. Saved.".into()
-        }
-        crate::game::CONSTRUCT_DECLINE_LAUNDER => {
-            "Finished Construct without laundering. Cash stays with its holders; Eligibility adjusted. Saved.".into()
-        }
         _ if crate::Game::assault_payment_space(action).is_some() => {
             let result = after.assault_paid.last().expect("Assault payment has a record");
             format!("Assault resolved in {}. Saved.", result.space_name())
@@ -1971,14 +1954,12 @@ fn free_rally_named(view: &Observation) -> String {
     }
 }
 
-/// What Syndicate's Done returns to while it manages its pieces: its Event on card 17 or the
-/// free Rally it granted, its own paid Rally, else Construct.
+/// What Syndicate's Done returns to while it manages its pieces: the Manifesto, its Event on
+/// card 17 or the free Rally it granted, its own paid Rally, else Construct.
 fn syndicate_resumes(view: &Observation) -> String {
-    if view
-        .event
-        .as_ref()
-        .is_some_and(crate::EventProgress::pending)
-    {
+    if view.event_pending && view.manifesto.is_some() {
+        "the Manifesto".into()
+    } else if view.event_pending {
         free_rally_named(view)
     } else if view
         .paid_rally
@@ -2420,7 +2401,7 @@ mod tests {
         }
         assert_eq!(
             noticed(&mut funded, "remove:santiago:troops:1", |_, _| {}),
-            "Returned 1 piece to Available Forces. Choose Done to review Assault. Saved."
+            "Returned 1 piece to Available Forces. Choose Done to return to Assault. Saved."
         );
 
         // Card 17 free Rally: removing last qualifying Base makes `done-removal` close the Rally.
@@ -2626,6 +2607,60 @@ mod tests {
         assert_eq!(
             noticed(&mut game, "pass", |_, _| {}),
             "26July passed: +1 Resource (10 → 11) and stays Eligible. Card 40 ended, and the game with it. Saved."
+        );
+    }
+
+    /// Syndicate manages its pieces inside the Manifesto that it executes (R 1.4.1, 1.4.5).
+    #[test]
+    fn syndicate_s_piece_notices_during_the_manifesto_name_it() {
+        let mut game = crate::Start {
+            current_card: 19,
+            draw_deck: vec![42],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for action in ["pass", "directorio:pass", "event", "remove"] {
+            noticed(&mut game, action, |_, _| {});
+        }
+        assert_eq!(
+            noticed(&mut game, "remove:havana:open-casino:1", |_, _| {}),
+            "Returned 1 Casino to Available Forces. Choose Done to return to the Manifesto. Saved."
+        );
+        assert_eq!(
+            noticed(&mut game, "done-removal", |_, _| {}),
+            "Returned to the Manifesto. Piece changes are saved."
+        );
+    }
+
+    /// The Manifesto's last decline hands the card to the next Eligible faction, or settles it.
+    #[test]
+    fn the_notice_of_the_manifesto_s_last_decline_says_what_follows() {
+        let last = |passes: &[&str]| {
+            let mut game = crate::Start {
+                current_card: 19,
+                draw_deck: vec![42],
+                ..crate::Start::standard(1)
+            }
+            .game()
+            .unwrap();
+            for action in passes.iter().chain(&["event", "manifesto:decline"]) {
+                noticed(&mut game, action, |_, _| {});
+            }
+            assert_eq!(
+                noticed(&mut game, "manifesto:decline", |_, _| {}),
+                "Directorio declined placement. Syndicate decides whether to place. Saved."
+            );
+            noticed(&mut game, "manifesto:decline", |_, _| {});
+            noticed(&mut game, "manifesto:decline", |_, _| {})
+        };
+        assert_eq!(
+            last(&["pass"]),
+            "Government declined placement. Syndicate is 2nd Eligible. Saved."
+        );
+        assert_eq!(
+            last(&["pass", "directorio:pass", "syndicate:pass"]),
+            "Government declined placement. Eligibility for card 42 recorded. Saved."
         );
     }
 

@@ -24,13 +24,13 @@
 //! one of these matches is offered it; none looks for it, so its reason rests on the rules.
 //! `card_17_legal` says which offers and results of these positions it compares with the rules.
 use super::{
-    card_17_advance::{advance_to_pact, eligible_after, pact_roles, plays_on},
+    card_17_advance::{advance_to_pact, eligible_after, pact_roles},
     card_17_legal::{Compared, compare, follows, legal_menu},
     card_17_worked::FREE_FLIP,
     explore::{Explored, Picks, all_explored, parallel, pick_by_kind},
     random_play::{Match, play_on},
     routes::{Route, chain},
-    session::{act, try_act},
+    session::act,
 };
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, Choice, EventText, Faction, Kind, Observation, Space, State,
@@ -2064,12 +2064,13 @@ impl Reader {
                 && opening.marker_supply == settled.marker_supply
                 && (opening.aid, opening.alliance) == (settled.aid, settled.alliance),
         );
-        let plays_on = plays_on(&record);
         check(
-            "the one route that plays on",
-            opening.pact_plays_on == plays_on,
+            "the 1st Eligible may take card 18's decision",
+            opening
+                .choices
+                .iter()
+                .any(|c| c.supported && c.owner == first),
         );
-        check("card 18's choices", opening.choices.is_empty() != plays_on);
         for what in found {
             self.fault(Rule::Advanced, what);
         }
@@ -3239,7 +3240,7 @@ fn shortest() -> BTreeMap<&'static Ending, &'static Play> {
 
 /// Plays `play` again as a saved match, opened from disk before every decision: each
 /// position and the last are those of the uninterrupted game, so nothing is repeated,
-/// lost or rolled again. Then card 18 opens once (`advance_to_pact`), or plays on.
+/// lost or rolled again. Then card 18 opens once (`advance_to_pact`).
 fn resumes_everywhere(play: &Play) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("card-17.json");
@@ -3268,15 +3269,6 @@ fn resumes_everywhere(play: &Play) {
     let settled = session.observe();
     assert_eq!(settled, *game.now(), "{} settled", play.name);
     let record = &settled.eligibility.card_actions;
-    if plays_on(record) {
-        act(&mut session, "advance-card");
-        let opening = session.observe();
-        assert_eq!((opening.current_card, opening.owner), (18, Government));
-        assert!(opening.choices.iter().any(|c| c.supported), "{}", play.name);
-        assert!(try_act(&mut session, "advance-card").is_err());
-        assert_eq!(Session::open(&path, None).unwrap().observe(), opening);
-        return;
-    }
     let eligible = eligible_after(record);
     let eligible: Vec<Faction> = [M26, Directorio, Government, Syndicate]
         .into_iter()

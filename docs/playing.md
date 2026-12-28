@@ -20,20 +20,20 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 | Directorio | [Rally](#directorios-rally), [March](#march), [Terror](#directorios-terror) | [Subvert](#subvert-with-directorios-rally-or-march), Assassinate |
 | Syndicate | [Rally](#syndicates-rally), [Construct](#syndicates-construct) | Profit, [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
-Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. Both Event texts of *Alberto Bayo* (card 17) are playable wherever a faction may take the Event. Its shaded text keeps 26July Ineligible through the next card, even if 26July Passed.
+Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. Two Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; and the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible.
 
 **Not built yet,** and refused in those words: every other Event of the deck, 26July's Attack, Ambush, Terror and Kidnap, Directorio's Attack and Ambush, and [Syndicate's March and Terror](#syndicates-march-and-terror).
 
 ### The prepared test position
 
-Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's Attack with Ambush and [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), and [Directorio's Attack](#directorios-attack-in-the-prepared-position), at fixed spaces, and goes on from [Pact of Caracas](#advancing-to-pact-of-caracas) to card 22. The app never opens it by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it. The sections below that name *Alberto Bayo*, *Pact of Caracas*, *El Che*, *The Twelve*, *Fangio* or *Raúl* describe that position.
+Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's Attack with Ambush and [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), and [Directorio's Attack](#directorios-attack-in-the-prepared-position), at fixed spaces. Its cards then follow in order and it ends with card 23. Cards 18, 19, 22 and 23 play there as in any deck; *The Twelve* and *Fangio* have [plays of their own](#the-twelves-shaded-event), and each turns up only if the cards before it left the Eligibility that its play expects. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
 
 - **26July's Attack in Santiago.** Choose Attack, request 1 Resource, then select Santiago on the map and pay. Ordinary Attack Activates both Guerrillas and succeeds on a 1 or 2. Ambush Activates one and succeeds without rolling. On either success, remove two Government cubes. Choose both Troops or one Troop and one Police. After the removals, a roll of 1 or an Ambush places one Available Guerrilla Underground in Santiago.
   Finish Attack to give Directorio its choice. A failed roll still executes the paid Operation. If funding is refused, you can reconsider before your first Operation effect. The [voluntary-removal policy](local-rule-policies.md#committing-a-voluntary-removal-before-26july-pays-for-attack-on-alberto-bayo) explains which choices change when you pay.
 
 ## The shuffled deck
 
-The deck holds 43 Events: neither the four Propaganda cards nor cards 18 to 22 are in it yet ([local policy](local-rule-policies.md#the-shuffled-deck-of-this-build)). To play a deck you can name, write the save with its seed first and then launch on it, with `<N>` a seed of your choice:
+The deck holds 46 Events: neither the four Propaganda cards nor cards 20 and 21 are in it yet ([local policy](local-rule-policies.md#the-shuffled-deck-of-this-build)). To play a deck you can name, write the save with its seed first and then launch on it, with `<N>` a seed of your choice:
 
 ```sh
 cargo run --locked --bin cuba-tools -- replay-save /absolute/path/to/shuffled.json --standard --seed <N>
@@ -244,11 +244,27 @@ Sweep costs the US Alliance rate (`2` Firm, `3` Reluctant, `4` Embargoed, R 6.3.
 
 ## Government's Assault
 
-Government can Assault in three roles ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)). Spaces are chosen on the map as on [Pact of Caracas](#advancing-to-pact-of-caracas), at 2 Resources each.
+Government can Assault in three roles ([#524](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/524)). Each space costs 2 Resources under Firm US Alliance and is resolved once.
 
 - **1st Eligible:** **Assault · Operation**. Pay for any spaces you can afford; Finish needs at least one ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)), and before the first effect **Back to the action choice** returns to the menu. Finish records Operation Only, or Operation + Special Activity with Transport, Air Strike or Reprisal.
 - **2nd Eligible after the 1st Eligible's Event:** **Assault · Operation** (an Assault rather than a Limited Assault, with or without Transport, Air Strike or Reprisal). Finish records it in the Operation after the Event box (R 2.3.4) and settles the card.
 - **2nd Eligible after the 1st Eligible's Operation:** **Assault · Limited Operation**. Pay for exactly one space; no other space is then offered. Finish waits for that payment. Until Government pays for its space or removes a piece, **Back to the action choice** returns to its action choice ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)). Resources given or received stay where they moved and do not close Back, so a Government still short of a space's 2 Resources goes back and may Pass ([Partial funding](local-rule-policies.md#partial-funding-for-limited-construct)). Finish settles the card.
+
+The space is chosen on the map and nowhere else. The map marks every space for the open Assault ([HIGHLIGHTS.md](../art/atlas/HIGHLIGHTS.md) shows how each state is drawn):
+
+- **Selectable:** Assault would remove or close a piece there and Government can pay.
+- **Blocked:** it would, but Government cannot pay. Resource transfers open the space: together the other factions can give it enough.
+- **Veiled:** Assault would remove nothing there, the space was already assaulted in this Operation, or it would act there but Government cannot pay and cannot be given enough. The last still opens, to show what Assault would do and why it cannot be paid; only a space already assaulted does not.
+
+A selectable space's tag says what the best Assault there would do, such as "Can close 1 Casino".
+
+Click a space to open its popover, or reach it with Tab and press Enter ([Camera and keys](#camera-and-keys)). Tab reaches the selectable spaces first, then the blocked ones, then the veiled ones that can still be chosen. The popover lists the space's plans, one row each: the factions a plan targets (exhausting each targeted faction's reachable pieces before leftover capacity spills over to another, with counts shown when multiple distinct spillover outcomes target the same factions), and last the plan that removes nothing. Choose a row to see how many pieces the local Troops, Police and terrain let you affect, what remains protected, and what the payment will do. Looking decides nothing and saves nothing. The one button pays and resolves the space at once: **Pay 2 · Assault in Havana**, or **Pay 2 · Assault removes nothing**.
+
+A veiled space where Assault would remove nothing stays choosable: its popover holds the one plan that removes nothing, which pays the space's cost and changes nothing else (R 3.2.4). A space already assaulted opens nothing (R 3.1), nor does one nothing can pay for; its tag says why.
+
+Voluntary removal of Government cubes can reduce a space's capacity to zero, and the map follows at once. While a transfer is under way or removal mode is open, the map marks no space.
+
+The panel keeps what is not a place: Government's Resources and the cost per space, a DONE item for each space already assaulted, in the order paid, with what it paid and what was removed or closed, and the rows **Finish Assault**, **Resource transfer** and **Remove own pieces**, with **Back to the action choice** before the first effect.
 
 ## Transport with Government's Operations
 
@@ -276,7 +292,7 @@ Government may accompany an ordinary (non-Limited) **Garrison**, **Sweep** or **
 
 1. Open **Reprisal** inside the open Operation, immediately before, during or after it. (Before the Operation's first payment, Reprisal waits until Government holds the US Alliance cost for its Operation and, once committed, closes **Back to the action choice** and reserves that cost in outgoing transfers until payment; [local policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space). Uncommitted Garrison and Sweep move plans stand.)
 2. Click any Government-Controlled Province or City on the map, inside the Operation's spaces or not. Economic Centers are never Controlled, so they never qualify; other spaces say **Not Government-controlled**. Where no Guerrilla is there, **Reprisal in …** commits at once: a Terror marker and Opposition 1 level toward Neutral, nothing relocated ([local policy](local-rule-policies.md#reprisal-without-a-guerrilla-there)). With all 20 markers on the map, it still shifts.
-3. Where Guerrillas are there, **Reprisal here · choose the Guerrilla** asks for the relocation, which is then required: click an adjacent space (City, Province or Economic Center; it says **Relocate here**) and choose **Move 1 26July Underground Guerrilla here** (or another faction or face). The Guerrilla keeps its face. Where some Guerrillas like it hold Cash, the rows read **… without Cash here** and **… holding 1 Cash here** (one row for each Cash count held), and a holder's Cash moves with it (R 4.5.2). Reprisal then commits the marker, the shift and the move; Control updates in both spaces (R 1.7). **Change space** picks another space, and **Back to Operation** leaves Reprisal unused.
+3. Where Guerrillas are there, **Reprisal here · choose the Guerrilla** asks for the relocation, which is then required: click an adjacent space (City, Province or Economic Center; it says **Relocate here**) and choose **Move 1 26July Underground Guerrilla here** (or another faction or face). The Guerrilla keeps its face. Where some Guerrillas like it hold Cash, the rows read **…, no Cash** and **…, 1 Cash** (one row for each Cash count held), and a holder's Cash moves with it (R 4.5.2). Reprisal then commits the marker, the shift and the move; Control updates in both spaces (R 1.7). **Change space** picks another space, and **Back to Operation** leaves Reprisal unused.
 
 A Reprisal changes what the Operation can still do: Garrison's and Sweep's pending Activations and an Assault's targets re-read the board, so a Guerrilla moved away is no longer there to Activate or remove. When Government acts as 1st Eligible, finishing the Operation records **Operation + Special Activity** with Reprisal and opens the Event to the 2nd Eligible faction (R 2.3.4).
 
@@ -287,6 +303,10 @@ Construct costs 5 Resources per City or Province that Government or Syndicate Co
 - **1st Eligible:** **Construct · Operation**. Finish records Operation Only, or Operation + Special Activity once Profit, Muscle or Bribe is committed. Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)), and before the first effect **Back to the action choice** returns to the menu.
 - **2nd Eligible after the 1st Eligible's Event:** **Construct · Operation**, recorded in the Operation after the Event box either way (R 2.3.4).
 - **2nd Eligible after the 1st Eligible's Operation:** **Construct · Limited Operation**. Pay for exactly one space, without Profit, Muscle or Bribe (R 2.3.5); Finish waits for it. **Back to the action choice** is offered until the first paid space or Casino management; a Resource transfer does not close it and stays. It returns to Syndicate's action choice ([local policy](local-rule-policies.md#leaving-limited-construct-on-card-18)).
+
+**Manage own pieces** opens the Syndicate's piece controls. Select an open Casino on the map to compare **Close 1 Casino in place** with **Return 1 Casino to Available**. Closing leaves a closed Casino in that space. Returning frees its slot and increases the Available Forces count. The popover shows changes to Control, open Casinos and the remaining Construct plans. Select a closed Casino to return it, and use the stepper when the selected group holds more than one piece. Tab reaches the group and its controls, and Enter or Space activates each control. **Cancel** or Escape closes the popover without committing. Select **Done** to return to Construct.
+
+An unpaid Limited Construct can refuse a piece action that would leave no affordable legal payment. The popover explains when to pay first. Management stays available after payment, and a paid space remains used even when its Casino changes.
 
 Place Cash reaches the spaces with an open Casino and a Guerrilla or cube beside it. Once Profit places Cash, its owner may [transfer it](#transferring-cash). Launder is not built yet: after a Rally without a Special Activity, while Cash is on the map, it is listed and **Finish without laundering** ends the Rally. In the action choice Syndicate's Profit, Muscle and Bribe say to choose Rally or Construct first.
 
@@ -348,81 +368,25 @@ Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation
 
 A Guerrilla that Rally places beside an open Casino can hold Profit's Cash at once.
 
-## Advancing to Pact of Caracas
+## Sierra Maestra Manifesto's Event
 
-At the completed Alberto Bayo result, inspect the board, the Event effects and each faction's eligibility. Choose **Advance to Pact of Caracas** to play card 18. The advance is saved at once, and then you see it: Pact of Caracas lifts off the draw deck and crosses to the played pile, and the card under it, Sierra Maestra Manifesto, turns over where it lies, its back showing as it turns ([the card advance](../art/atlas/MAIN-VIEW.md#the-card-advance)). The count discs are not shown while a card is in the air; they are back as the cards land, reading 19 and 33. A click anywhere, Space or Enter lands the cards at once and does nothing else. No card or pile tag shows while a card is in the air; a pinned one is back as the cards land. Pact of Caracas then lies on the played pile as the current card and Sierra Maestra Manifesto on the draw deck as the preview, and each card's tag reads it. The Pact's Capability takes effect only if its Event executes.
+Whichever faction earns the Event on card 19 can select **Event** and commit it with **Choose Event**. The placement decision then passes through the four factions in the card's order: 26July, Directorio, Syndicate, Government. A faction decides even if it is Ineligible or has already acted on the card. The faction that executes the Event stays Eligible for the next card; the others' Eligibility follows from what they did.
 
-The advance carries the board, Resources, Cash and its holders, Control and card 17's Event restriction unchanged; each faction's Eligibility on card 18 is the one shown at settlement (R 2.3.7–2.3.8). The 1st Eligible is the leftmost Eligible faction in Pact of Caracas's order (26July, Directorio, Government, Syndicate). Only one ending plays on into card 18: 26July's Terror with Kidnap followed by Directorio's Event, described below. After any other ending, Pact of Caracas opens at its 1st Eligible faction's decision and this build stops there: the table and every faction seat say so, and no faction can act. Depending on the ending, that faction is 26July (after all Pass, for example), Directorio, Government or Syndicate (when the shaded text holds 26July Ineligible after its Pass and Directorio and Government both acted). Restarting resumes the same opening, and a repeated advance is refused.
+Choose a highlighted space, where the deciding faction already has a piece. The popover names its pieces there, including a closed Casino if that is what qualifies the space. Select a mix to see what comes from Available Forces and how Control and standings would change, then **Place these pieces**. The Event places two non-Casino pieces together in one space at no Resource cost. If the faction can place only one, the popover offers that mix with **Place this piece**. Tab reaches the same spaces, mixes and confirmation, and Enter activates them.
 
-After 26July's Terror with Kidnap and Directorio's Event, Government is 1st Eligible and Syndicate is 2nd Eligible: neither had a decision on card 17, whose two acting factions were 26July and Directorio. Terror and the Event made 26July and Directorio Ineligible. On the shaded branch, Alberto Bayo expressly keeps 26July Ineligible through card 18.
+Pin **Decline placement** to see who goes next, then select it to commit. Restarting between decisions restores the pending faction.
 
-Hover or focus Government's options to see what the rules allow and why a choice is unavailable. Pin **Pass** to review the current balance, the 3-Resource income and the balance after the 49-Resource cap. Select the **Pass** button to commit. Government's marker moves to the Pass box, and the next decision shows the credited income.
+During the Event its executor can also pin its own **Remove own pieces** or **Resource transfer**, whoever is placing ([both decide](local-rule-policies.md#who-opens-a-resource-transfer)). If a removal took the executor's only piece in a space, that space no longer qualifies for its placement. Once a removal or a request is done, the same faction resumes its placement.
 
-Syndicate takes over as 1st Eligible on Pact of Caracas. It can Pass, choose Construct as Operation Only, or inspect its other options.
+While the Event is open, the panel lists each placement made so far under DONE, and each decline as a rule note, since it changed nothing. After the last placement the 2nd Eligible faction, if one remains, may Pass or execute an Operation, with a Special Activity if desired, and otherwise the card ends.
 
-Choose **Assault · Operation**. The space is then chosen on the map and nowhere else. The map marks every space for the open Assault ([HIGHLIGHTS.md](../art/atlas/HIGHLIGHTS.md) shows how each state is drawn):
+## Turning the card
 
-- **Selectable:** Assault would remove or close a piece there and Government can pay.
-- **Blocked:** it would, but Government cannot pay. Resource transfers open the space: together the other factions can give it enough.
-- **Veiled:** Assault would remove nothing there, the space was already assaulted in this Operation, or it would act there but Government cannot pay and cannot be given enough. The last still opens, to show what Assault would do and why it cannot be paid; only a space already assaulted does not.
+When a card has settled, inspect the board, what each faction did and its Eligibility for the next card, then choose **Advance to** the card in preview. The advance is saved at once, and then you see it: the preview lifts off the draw deck and crosses to the played pile, and the card under it turns over where it lies, its back showing as it turns ([the card advance](../art/atlas/MAIN-VIEW.md#the-card-advance)). The count discs are not shown while a card is in the air; they are back as the cards land. A click anywhere, Space or Enter lands the cards at once and does nothing else. No card or pile tag shows while a card is in the air; a pinned one is back as the cards land.
 
-A selectable space's tag says what the best Assault there would do, such as "Can close 1 Casino".
+The advance carries the board, Resources, Cash and its holders, and Control unchanged; each faction's Eligibility is the one shown at settlement (R 2.3.7–2.3.8). The 1st Eligible is the leftmost Eligible faction in the new card's order. Restarting resumes the same opening, and a repeated advance is refused.
 
-Click a space to open its popover, or reach it with Tab and press Enter ([Camera and keys](#camera-and-keys)). Tab reaches the selectable spaces first, then the blocked ones, then the veiled ones that can still be chosen. The popover lists the space's plans, one row each: the factions a plan targets (exhausting each targeted faction's reachable pieces before leftover capacity spills over to another, with counts shown when multiple distinct spillover outcomes target the same factions), and last the plan that removes nothing. Choose a row to see how many pieces the local Troops, Police and terrain let you affect, what remains protected, and what the payment will do. Looking decides nothing and saves nothing. The one button pays and resolves the space at once: **Pay 2 · Assault in Havana**, or **Pay 2 · Assault removes nothing**.
-
-A veiled space where Assault would remove nothing stays choosable: its popover holds the one plan that removes nothing, which pays the space's cost and changes nothing else (R 3.2.4). A space already assaulted opens nothing (R 3.1), nor does one nothing can pay for; its tag says why.
-
-With the inherited cubes still in place, targeting Syndicate in Havana closes the open Casino in place. In Santiago, the Event determines whether one or two 26July Guerrillas return to Available Forces. Voluntary removal of Government cubes can reduce either city's capacity to zero, and the map follows at once.
-
-The panel keeps what is not a place: Government's Resources and the cost per space, a DONE item for each space already assaulted, in the order paid, with what it paid and what was removed or closed, and the rows **Finish Assault**, **Resource transfer** and **Remove own pieces**, with **Back to the action choice** before the first effect.
-
-Under Firm US Alliance, each payment costs 2 Resources and resolves that space once. Continue in any order you can afford, or choose **Finish Assault**. **Finish Assault** needs at least one paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)); until then a removal waits until Government holds 2 Resources. Government earns no Pass income. Syndicate can Pass or choose Limited Construct as 2nd Eligible.
-
-Once Government opens Assault, **Resource transfer** lets Government give or request Resources. Pending requests keep their giver's decision across a restart. The authorized amount changes the balance available for the next space, and a blocked space turns selectable as soon as Government can pay. While a transfer is under way or removal mode is open, the map marks no space.
-
-**Remove own pieces** opens the map's voluntary removal controls for Government. Click a marked Troop or Police stack, select a quantity and confirm to return it to Available Forces. Choose **Done** to return to Assault and inspect its removal capacity with the remaining cubes.
-
-### Syndicate passes
-
-Pin **Pass** to preview the balance after gaining 1 Resource, up to 49, and see the four factions’ Eligibility for card 19. Select the **Pass** button to commit. Syndicate, Directorio and 26July are Eligible. Government is Eligible if it Passed and Ineligible if it executed Assault. Pact of Caracas stays current and Sierra Maestra Manifesto stays in preview. The saved result is ready to inspect again after restarting the game.
-
-### Syndicate chooses Construct
-
-After Government Passes, choose **Construct · Operation**. After Government finishes Assault, choose **Construct · Limited Operation**. Click a marked city or province, or reach it with Tab and press Enter. Select **Open 1 closed Casino** or **Place 1 closed Casino** when offered, then use the **Pay 5** button. Check the payment and Casino counts before committing. The preview explains when the other plan is unavailable.
-
-The panel shows the remaining balance and lists each payment under DONE, in order. In Operation Only, select another unpaid space or choose **Finish Construct** once a space is paid ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). Government stays Eligible. In Limited Construct, pay in one space, then choose **Finish Construct**. Government becomes Ineligible. **Back to the action choice** is available in either Construct before the first paid space or Casino management; a Resource transfer does not close it.
-
-Finishing makes Syndicate Ineligible for card 19. A restarted game restores the paid spaces, balance and remaining choices.
-
-**Manage own pieces** opens the Syndicate's piece controls. Select an open Casino on the map to compare **Close 1 Casino in place** with **Return 1 Casino to Available**. Closing leaves a closed Casino in that space. Returning frees its slot and increases the Available Forces count. The popover shows changes to Control, open Casinos and the remaining Construct plans. Select a closed Casino to return it, and use the stepper when the selected group holds more than one piece. Tab reaches the group and its controls, and Enter or Space activates each control. **Cancel** or Escape closes the popover without committing. Select **Done** to return to Construct.
-
-An unpaid Limited Construct can refuse a piece action that would leave no affordable legal payment. The popover explains when to pay first. Management stays available after payment, and a paid space remains used even when its Casino changes.
-
-### Continue to Sierra Maestra Manifesto
-
-After Syndicate Passes or finishes Construct, the panel shows the result and Eligibility for card 19. Select **Advance to Sierra Maestra Manifesto** to continue from that position. The Manifesto crosses to the played pile, **The Twelve** turns face up on the draw deck, and the pile counts settle at 20 and 32. 26July is 1st Eligible. Pin an option to see what the rules allow and what this build supports. Reopen the same save to resume at that decision, with the cards at rest and earlier proclamations in the public record.
-
-Pin **Event** and select **Choose Event**. 26July executes it, and the placement decision passes through 26July, Directorio, Syndicate and Government in that order. A faction decides even if it is Ineligible for the card action.
-
-Choose a highlighted map space where the deciding faction already has a piece. The popover names its pieces there, including a closed Casino if that is what qualifies the space. Select a mix to see what comes from Available Forces and how Control and standings would change. Select **Place these pieces** to commit. The Event places two non-Casino pieces together at no Resource cost. If the faction can place only one, the popover offers that mix with **Place this piece**. Tab reaches the same spaces, mixes and confirmation control, and Enter activates them.
-
-Pin **Decline placement** to see who goes next, then select **Decline placement** to commit. Restarting between decisions restores the pending faction.
-
-While 26July executes the Event, it can also pin **26July · Remove own pieces** or **26July · Resource transfer** and select the matching confirmation. In removal mode, click a marked 26July piece, preview the removal and confirm. If it was the faction’s only piece in a space, that space no longer qualifies for its placement. Select **Done · leave removal mode** to resume the pending placement. On a transfer request, the giver decides the amount or declines. Once the request is answered or withdrawn, the same faction resumes its placement.
-
-While the Event is open, the panel lists each placement made so far under DONE, and each decline as a rule note, since it changed nothing. When the Event ends, Directorio's panel recalls them in order as rule notes and shows that 26July stays Eligible. Directorio is next as 2nd Eligible. Pin **Rally · Operation** and select the matching confirmation to open Rally. Pass and other Operations have inspection briefings.
-
-Choose a highlighted space on the map. In Camagüey Province, placing a Base during the Manifesto gives Directorio a recruitment ceiling of two from one Base and one population, limited by Available Forces. A qualifying space without a Directorio Base offers ordinary single recruitment. Use the quantity controls inside **Recruit Guerrillas** to choose an amount, then read **If you pay**. Tab reaches the same space, quantity controls and Pay button.
-
-Choose **Exchange 2 Guerrillas for 1 Base** when Directorio can return two Guerrillas, has a Base Available and the space has a free Base slot. If there are several mixes of Active and Underground Guerrillas, choose which to return inside the exchange row. With a Directorio Base in the space, **Turn all Guerrillas Underground** shows how many Guerrillas will change face.
-
-During Rally, pin **Resource transfer** or **Remove own pieces** and select its confirmation. A request leaves balances as they were until the giver authorizes an amount. The giver can select **Wait** to set the request aside, and Directorio can [withdraw it](#resource-transfers): its first committed effect is a paid space or a removal, and a Resource transfer is not one. Leaving removal mode refreshes the map and the Rally procedures.
-
-Select **Pay 1** to resolve the chosen procedure and use the space. Recruiting zero or Rallying where all Guerrillas are already Underground still costs 1 Resource and uses the space. The panel lists each payment under DONE, in order. Restarting restores the paid spaces, changed forces and remaining choices.
-
-Pin **Finish Rally**, then select **Finish Rally** to confirm. Finish needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)). The result retains the Manifesto's placements and declines and shows Eligibility for *The Twelve*.
-
-Select **Advance to The Twelve** to continue from that result. *The Twelve* crosses to the played pile and *Fangio* turns face up on the draw deck. 26July is 1st Eligible. Pin either Event text or another action to inspect it. This build plays the shaded Event; the other options are for inspection.
+## The Twelve and Fangio in the prepared position
 
 ### The Twelve's shaded Event
 
@@ -440,7 +404,7 @@ Syndicate may Pass, Construct without a Special Activity, or Construct with Prof
 
 Pin **Pass** to see the gain, 1 Resource up to 49, then select its confirmation. Syndicate stays Eligible, its cylinder goes to the Pass box, and Government becomes 2nd Eligible with its options for inspection. This build ends at Government's decision.
 
-Pin **Construct · Operation** and select its confirmation to open Construct. It works as card 18's Operation Only Construct: the map highlights every City and Province that Government or Syndicate controls, each space's popover offers placing a closed Casino or opening one at Pay 5, and the preview says that a closed Casino counts for neither Control nor Syndicate's open Casinos. Each space is paid once, and **Resource transfer** and **Manage own pieces** stay available. Choose **Finish Construct** when done, after at least one paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)).
+Pin **Construct · Operation** and select its confirmation to open Construct. It works as [Construct on any other card](#syndicates-construct), without a Special Activity.
 
 Pin **Construct · with Profit** instead to Construct with Profit. The panel then also offers **Use Profit**, before the first paid space, between spaces or after the last (R 4.1). It opens Profit mode and pauses Construct until Profit is committed or left. Profit takes one side or the other (R 4.5.1), and the panel's switch states each side's reach: **Place Cash · N spaces** and **Close · up to +X**. Profit mode opens on Place Cash where it can place Cash, else on Close. Switching sides clears the other side's selection.
 
@@ -466,60 +430,13 @@ Finishing Construct (with or without Profit, after at least one paid space) ends
 At Directorio's 2nd Eligible handoff, the panel recalls Government's committed Fangio result and offers **Pass** and **Rally · Operation**, with March, Attack, Terror, Subvert, Ambush and Assassinate (and **Transfer Cash** when Cash is held) listed for inspection:
 
 - **Pass:** grants +1 Resource up to the 49-Resource cap (R 1.8, 2.3.3), records Directorio in the Pass box, keeps Directorio Eligible, and settles card 21 with Eligibility adjusted once for card 22 (*Raúl*, R 2.3.7).
-- **Rally · Operation:** opens ordinary paid Rally (without a Special Activity) on the map (R 3.1, 3.3.1), using the same Neutral/Passive space selection, 1-Resource cost per space, single or Base-limited recruitment, Base exchange, flip recovery, side decisions (**Resource transfer** and **Remove own pieces**), and [executed-space](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space) / [Back and withdrawal](local-rule-policies.md#leaving-directorios-paid-rally) policies as card 19. When no Cash is held on the map, **Finish Rally** settles card 21 directly (recording Operation after the Event and marking Government and Directorio Ineligible while 26July and Syndicate return to Eligible for *Raúl*).
+- **Rally · Operation:** opens ordinary paid Rally (without a Special Activity) on the map (R 3.1, 3.3.1), using the same Neutral/Passive space selection, 1-Resource cost per space, single or Base-limited recruitment, Base exchange, flip recovery, side decisions (**Resource transfer** and **Remove own pieces**), and [executed-space](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space) / [Back and withdrawal](local-rule-policies.md#leaving-directorios-paid-rally) policies as on any other card. When no Cash is held on the map, **Finish Rally** settles card 21 directly (recording Operation after the Event and marking Government and Directorio Ineligible while 26July and Syndicate return to Eligible for *Raúl*).
   - **Cash during Rally (R 4.5.2):** flipping Active Guerrillas Underground carries every Cash marker with them and preserves Directorio ownership. Voluntarily removing a Cash-holding Guerrilla moves its Cash to any surviving Guerrilla or cube in the space or back to Available. Exchanging Guerrillas for a Base distinguishes Cash holders from non-holders, steps through Cash destination selection for each returned holder, returns to the payment preview showing destinations and resulting ownership, and commits payment, returns, Base placement and all Cash movements atomically.
 - **Launder after paid Rally (R 2.3.6):** when at least one space was paid (including a paid no-effect procedure) and any faction holds Cash on the map, **Finish Rally** closes the payment step and opens the pending Launder decision before Eligibility adjusts. Inspect the applicable own-faction and/or other-faction Cash Launder options (explaining the free additional Limited Operation and its Construct exclusion, R 3.3.5), then confirm **Finish without laundering** to settle card 21 while leaving all Cash with its current holders. Taking Launder and another faction's authorization of its Cash stay outside the executable choices.
 
 Once card 21 settles, proclamations close for *Fangio*. Select **Advance to Raúl** as the human host, even if an agent holds a faction seat. Restarting mid-Event, at the handoff, during Rally, or after card 21 settles resumes the same position.
 
-### Raúl (card 22)
-
-*Raúl* becomes current, revealing *Radio Rebelde* in preview, with 23 cards played and 29 in the draw deck. 26July is 1st Eligible and Syndicate is 2nd Eligible. Government is Ineligible, and Directorio stays Eligible if it Passed on *Fangio*.
-
-**Pass** gives 26July 1 Resource up to 49 and preserves its Eligibility for the next card. Syndicate then becomes 1st Eligible. It can inspect Pass, either Event text, and its Operation and Special Activity options. The build stops at this open decision on *Raúl*. Both lasting effects are inactive. Restarting resumes the saved decision.
-
-Select **Rally · Operation** to play without a Special Activity.
-Choose a Neutral or Opposition City or Province on the map. Its popover shows
-the 1-Resource payment and the effects before you commit. With a 26July Base
-there, recruitment can use up to twice the number of Bases plus twice the
-population, limited by Available Guerrillas. The popover also shows the
-applicable Base exchanges and the option to turn Guerrillas Underground.
-Resource transfers and own-piece removal update the available procedures.
-Turning a Guerrilla Underground carries its Cash with it. When a removal or
-Base exchange returns a Cash holder, choose a surviving Guerrilla or cube
-in the same space or return the Cash to Available. The exchange preview shows
-the payment, pieces and resulting Cash ownership together before you commit.
-
-**Finish Rally** needs a paid space ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)) and earns no Pass income. A
-space paid for zero recruits still costs 1 Resource and counts. After a payment, if any faction holds Cash,
-**Finish Rally** opens Launder for inspection. **Finish without laundering**
-leaves the Cash with its current holders. With no Cash held,
-**Finish Rally** goes directly to the handoff. Each finish records Operation Only.
-Syndicate then becomes 2nd Eligible and can **Pass** (+1 Resource up to 49,
-keeping Eligibility), choose **Construct · Limited Operation**, or inspect its
-other Limited Operations in one space. If Directorio Passed on *Fangio*,
-Syndicate's Pass skips Ineligible Government and hands Directorio the open 2nd
-Eligible decision (Pass and Limited Operation for inspection, Eligibility
-adjustment pending). If Directorio rallied on *Fangio*, Syndicate's Pass settles
-*Raúl* once so only 26July is Ineligible for the next card. With **Construct ·
-Limited Operation**, Syndicate chooses one Government- or
-Syndicate-controlled City or Province on the map (by pointer or keyboard) to
-open a closed Casino or place a closed one for 5 Resources; funding, **Back to
-the action choice**, outgoing transfers and **Manage own pieces** follow the
-same Limited Construct policies as card 18 ([leaving Limited
-Construct](local-rule-policies.md#leaving-limited-construct-on-card-18) ·
-[partial funding](local-rule-policies.md#partial-funding-for-limited-construct)).
-With no Cash held on the map,
-**Finish Construct** records Limited Operation and settles *Raúl* once after
-either *Fangio* history so Government and Directorio are Eligible and 26July and
-Syndicate are Ineligible for card 23. When Cash is held on the map after payment
-on *Raúl*, **Finish Construct** closes Construct's payment step and opens the
-pending R 2.3.6 Launder decision so Syndicate can inspect applicable own- or
-other-faction Cash Launder options (and **Transfer Cash** for inspection) and
-explicitly choose **Finish without laundering**, leaving every Cash marker with
-its current holder before adjusting Eligibility for card 23. In every outcome
-*Raúl* stays current and *Radio Rebelde* remains in preview. Restarting resumes
-the saved Rally, handoff, pending request, paid Construct or settled position.
+*Raúl* then plays like any other card of the deck.
 
 ## Handing a faction to an agent
 

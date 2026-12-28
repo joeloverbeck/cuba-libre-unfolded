@@ -10,7 +10,7 @@ fn manifesto(app: &mut Native) {
         app.choose(action);
     }
     app.choose("advance-card");
-    for action in ["m26:event", "manifesto:decline"] {
+    for action in ["event", "manifesto:decline"] {
         let revision = app.revision();
         app.activate(&format!("option:{action}"), revision);
         app.choose(action);

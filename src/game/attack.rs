@@ -418,9 +418,6 @@ impl Game {
                     self.place_attack_goods(site, face)?;
                 }
                 self.finish_operation();
-                if faction == Faction::M26 {
-                    self.m26_action_ended = true;
-                }
             }
             (
                 Attack::Resolved {

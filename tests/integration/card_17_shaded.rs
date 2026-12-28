@@ -20,8 +20,7 @@
 //!   Caracas) despite Passing earlier.
 //! - Settle exactly once when the 2nd acting faction finishes or when the last Eligible
 //!   faction acts, showing the true upcoming order and offering the human's advance
-//!   into Pact of Caracas, which stops at its 1st Eligible faction's decision unless
-//!   26July's Terror with Kidnap preceded Directorio's Event (#545).
+//!   into Pact of Caracas.
 use super::session::{act, refused};
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
@@ -883,7 +882,7 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     assert_eq!(settled_a.eligibility.eligible, [true, false, true, false]);
     assert_eq!(reopen(&path_a).game().observe(), settled_a);
     // Terror with Kidnap, but Syndicate's Event: Directorio opens Pact of Caracas,
-    // Government 2nd, where this build stops (#545).
+    // Government 2nd.
     super::card_17_advance::advance_to_pact(&mut s_a, &path_a, &[Government, Directorio]);
 
     // Branch B: Terror with Kidnap -> Directorio Pass -> Government shaded!
@@ -930,12 +929,11 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
         ])
     );
     // Terror with Kidnap, but Government's Event: Directorio opens Pact of Caracas,
-    // Syndicate 2nd, where this build stops (#545).
+    // Syndicate 2nd.
     super::card_17_advance::advance_to_pact(&mut s_b, &path_b, &[Directorio, Syndicate]);
 
     // Branch C: 26July Pass -> Directorio 1st Eligible shaded -> Gov Pass -> Syndicate Pass.
-    // Even though [Gov, Syndicate] are Eligible for Pact, 26July did NOT take Terror+Kidnap,
-    // so the advance reaches a new Pact opening and stops at Government's decision (#545).
+    // Government opens Pact of Caracas, Syndicate 2nd.
     let path_c = dir.path().join("dr-first-shaded.json");
     let mut s_c = Session::create_seeded(&path_c, 5).unwrap();
     for action in [

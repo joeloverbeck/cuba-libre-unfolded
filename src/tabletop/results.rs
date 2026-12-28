@@ -307,7 +307,17 @@ mod tests {
             .unwrap_or_else(|e| panic!("{action}: {e}"));
     }
 
-    /// The real positions the tests reach on cards 17 to 21, each after the actions
+    /// Decides `action`, and then that each owner asked about its Cash keeps it.
+    fn step(game: &mut Game, route: &str, action: &str, out: &mut Vec<(String, Game)>) {
+        decide(game, action);
+        out.push((format!("{route}:{action}"), game.clone()));
+        while game.observe().cash_ask.is_some() {
+            decide(game, "keep-cash");
+            out.push((format!("{route}:keep-cash"), game.clone()));
+        }
+    }
+
+    /// The real positions the tests reach on cards 17 to 22, each after the actions
     /// that lead to it:
     /// - the played Havana tie (seed `KIDNAP_ROLLS_1`, #300): card 17's Terror with
     ///   Kidnap and the shaded Event, card 18's Passes, card 19's Manifesto and paid
@@ -395,8 +405,7 @@ mod tests {
             "paid-rally:finish",
             "syndicate:pass",
         ] {
-            decide(&mut fangio_rally, action);
-            out.push((format!("raul-settle:{action}"), fangio_rally.clone()));
+            step(&mut fangio_rally, "raul-settle", action, &mut out);
         }
         for action in [
             "event:unshaded",
@@ -416,8 +425,7 @@ mod tests {
             "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
         ] {
-            decide(&mut fangio_unshaded, action);
-            out.push((format!("raul-handoff:{action}"), fangio_unshaded.clone()));
+            step(&mut fangio_unshaded, "raul-handoff", action, &mut out);
         }
         let mut raul_open = fangio_unshaded.clone();
         for action in [
@@ -485,8 +493,8 @@ mod tests {
             decide(&mut fangio_holder, action);
             out.push((format!("fangio-holder:{action}"), fangio_holder.clone()));
         }
-        // Cash-bearing Limited Construct on Raúl: open pending Launder via end-construct
-        // and settle via construct:decline-launder (checking ON COMMIT & PanelExtents).
+        // Cash-bearing Limited Construct on Raúl, with each owner's answer about its Cash
+        // (checking ON COMMIT & PanelExtents).
         let mut raul_cash_construct = fangio_holder;
         for action in [
             "advance-card",
@@ -500,13 +508,13 @@ mod tests {
             "syndicate:limited-operation",
             "construct:havana:place",
             "end-construct",
-            "construct:decline-launder",
         ] {
-            decide(&mut raul_cash_construct, action);
-            out.push((
-                format!("raul-cash-construct:{action}"),
-                raul_cash_construct.clone(),
-            ));
+            step(
+                &mut raul_cash_construct,
+                "raul-cash-construct",
+                action,
+                &mut out,
+            );
         }
         // 26July gives Government 4 of the Kidnap's 5 back, so Government can pay.
         let mut assault = crate::terror_chosen(Game::opening_with_seed(2));
@@ -1127,6 +1135,25 @@ mod tests {
                     && num(n) == Some(held(before) - held(after)),
             );
         }
+        // "Government keeps its Cash", which the question asked of it.
+        if let Some(f) = item.strip_suffix(" keeps its Cash").and_then(faction_named) {
+            let held =
+                |v: &Observation| v.spaces.iter().map(|s| s.cash.clone()).collect::<Vec<_>>();
+            return Some(
+                before.cash_ask == Some(f)
+                    && after.cash_ask != Some(f)
+                    && held(before) == held(after),
+            );
+        }
+        // "Government transfers its Cash or keeps it before Syndicate's action ends".
+        if let Some((who, acts)) = item.split_once(" transfers its Cash or keeps it before ") {
+            let acts = acts.strip_suffix("'s action ends").and_then(faction_named);
+            return Some(
+                after.cash_ask == Some(faction_named(who)?)
+                    && acts.is_some()
+                    && after.executing == acts,
+            );
+        }
         if item == "Profit is then used for this action (R 4.1, 4.5.1)" {
             return Some(after.profit.as_ref().is_some_and(|p| p.committed));
         }
@@ -1181,7 +1208,10 @@ mod tests {
                 let owner = dest
                     .rsplit(", ")
                     .next()
-                    .and_then(|o| o.strip_suffix(" owns it"))
+                    .and_then(|o| {
+                        o.strip_suffix(" still owns it")
+                            .or_else(|| o.strip_suffix(" owns it"))
+                    })
                     .and_then(faction_named)?;
                 let owned = |s: &crate::Space| -> i16 {
                     s.cash
@@ -1190,16 +1220,18 @@ mod tests {
                         .map(|c| i16::from(c.cash))
                         .sum()
                 };
-                let receiver_kind = if dest.contains("Troops") {
+                let kept = dest.ends_with(" still owns it");
+                let receiver = dest.split_once(" to ").map_or(dest, |(_, to)| to);
+                let receiver_kind = if receiver.contains("Troops") {
                     Some(Kind::Troops)
-                } else if dest.contains("Police") {
+                } else if receiver.contains("Police") {
                     Some(Kind::Police)
-                } else if dest.contains("Guerrilla") {
+                } else if receiver.contains("Guerrilla") {
                     Some(Kind::Guerrilla)
                 } else {
                     None
                 };
-                if before.executing == Some(owner) {
+                if kept || before.executing == Some(owner) {
                     total(after, a) == total(before, b)
                         && owned(a) == owned(b)
                         && a.cash.iter().any(|c| {

@@ -274,7 +274,7 @@ fn opening_passes_transfer_first_eligible_and_settle_after_all_four_pass() {
     assert_eq!(reopened.game().observe(), settled);
 
     // All four Passed and stay Eligible: 26July is 1st Eligible on Pact of Caracas and
-    // Directorio 2nd, where this build stops (#545).
+    // Directorio 2nd.
     let opening = super::card_17_advance::advance_to_pact(
         &mut session,
         &path,
@@ -454,13 +454,14 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     );
     assert_eq!(reopen(&kidnap_path).game().observe(), settled);
     // 26July's Terror with Kidnap, then three Passes: Directorio opens Pact of Caracas
-    // and Government is 2nd Eligible; the Kidnap stays recorded (#545).
+    // and Government is 2nd Eligible; the Kidnap's record ended with card 17 (#545, #792).
     let opening = super::card_17_advance::advance_to_pact(
         &mut session,
         &kidnap_path,
         &[Directorio, Government, Syndicate],
     );
-    assert_eq!(opening.kidnap, settled.kidnap);
+    assert!(settled.kidnap.is_some());
+    assert_eq!(opening.kidnap, None);
 
     // Route B: Operation Only control (Terror without Kidnap).
     let op_only_path = dir.path().join("op-only-passes.json");

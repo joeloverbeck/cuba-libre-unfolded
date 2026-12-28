@@ -560,7 +560,6 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                         if matches!(
                             line.name.as_str(),
                             "construct-map-line"
-                                | "construct-launder-line"
                                 | "profit-map-line"
                                 | "muscle-map-line"
                                 | "bribe-map-line"
@@ -679,8 +678,6 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
     let card_22_syndicate_second =
         &routes::CARDS_17_TO_22.decisions[..routes::CARDS_17_TO_22.decisions.len() - 1];
 
-    let card_22_directorio_second = routes::CARDS_17_TO_22.decisions;
-
     let menus: &[(&str, u8, Faction, Observation)] = &[
         (
             "card 18 Government 1st Eligible",
@@ -713,10 +710,7 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
             "card 19 26July 1st Eligible",
             19,
             Faction::M26,
-            replay(
-                routes::HAVANA_TIE.seed,
-                routes::HAVANA_TIE.before("m26:event"),
-            ),
+            replay(routes::HAVANA_TIE.seed, routes::HAVANA_TIE.before("event")),
         ),
         (
             "card 19 Directorio 2nd Eligible after Manifesto",
@@ -781,6 +775,15 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
             Faction::Syndicate,
             replay(routes::CARDS_17_TO_22.seed, card_22_syndicate_second),
         ),
+        (
+            "card 22 Directorio 2nd Eligible after Syndicate's Pass",
+            22,
+            Faction::Directorio,
+            replay(
+                routes::CARDS_17_TO_22.seed,
+                routes::CARDS_17_TO_22.decisions,
+            ),
+        ),
     ];
 
     let mut violations = vec![];
@@ -806,8 +809,7 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         violations.join("\n")
     );
 
-    // Out-of-scope Special Activity and generic placeholder rows remain unchanged
-    // (including card 20 Government and card 22 Directorio placeholder menus).
+    // Card 20 keeps its own rows: Construct with Profit, and Government's placeholders.
     let card_20_syndicate = &menus[6].3;
     let profit = card_20_syndicate
         .choices
@@ -815,14 +817,6 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
         .find(|c| c.action() == "syndicate:construct-profit")
         .expect("card 20 Syndicate offers Construct with Profit");
     assert_eq!(profit.label, "Construct · with Profit");
-
-    let card_19_directorio = &menus[4].3;
-    let generic_op = card_19_directorio
-        .choices
-        .iter()
-        .find(|c| c.action() == "directorio:operation")
-        .expect("card 19 Directorio offers generic Operation placeholder");
-    assert_eq!(generic_op.label, "Operation with optional Special Activity");
 
     let card_20_gov = replay(routes::CARDS_17_TO_22.seed, &card_20_government_second);
     assert_eq!(card_20_gov.current_card, 20);
@@ -847,28 +841,6 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
             .unwrap()
             .label,
         "Operation · with a Special Activity"
-    );
-
-    let card_22_dr = replay(routes::CARDS_17_TO_22.seed, card_22_directorio_second);
-    assert_eq!(card_22_dr.current_card, 22);
-    assert_eq!(card_22_dr.owner, Faction::Directorio);
-    let (dr_seen, dr_errors) = choice::check_operation_menu_labels(&card_22_dr);
-    assert!(
-        dr_seen.is_empty(),
-        "card 22 Directorio uses generic Limited Operation placeholder"
-    );
-    assert!(
-        dr_errors.is_empty(),
-        "card 22 Directorio errors: {dr_errors:?}"
-    );
-    assert_eq!(
-        card_22_dr
-            .choices
-            .iter()
-            .find(|c| c.action() == "directorio:limited-operation")
-            .unwrap()
-            .label,
-        "Limited Operation"
     );
 }
 
@@ -1036,7 +1008,7 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
     }
 }
 
-/// Reads every state of `explore::all_explored()`; on cards 18 to 22, where that graph stops,
+/// Reads every state of `explore::all_explored()`; after card 17, where that graph stops,
 /// the states along the named routes and up to two offered choices off them; and every card
 /// of a shuffled deck while each faction Passes (#789). Returns what each reader found.
 fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> Vec<T> {
@@ -1110,7 +1082,7 @@ fn read_every_state<T: Default + Send>(read: impl Fn(&mut T, &Game) + Sync) -> V
 /// NEED FUNDS exactly where the rules name a Resource transfer first, PAY FIRST on the
 /// Finish of a Rally, Construct, Assault or Train that has paid for nothing, and every other
 /// row as `words_of_a_played_refusal` lists it. Read in the states of `read_every_state`. On
-/// cards 18 to 22 each row and button also keeps to one line, as
+/// other cards than 17 each row and button also keeps to one line, as
 /// `choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states` checks in
 /// the explored states.
 #[test]
@@ -1265,7 +1237,8 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
 /// play yet.
 #[test]
 fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
-    let seeds: Vec<u64> = (0..64).collect();
+    // The last five reach 4 holders, which few games do.
+    let seeds: Vec<u64> = (0..64).chain([85, 383, 550, 594, 611]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let mut game = Start::standard(1000 + seed).game().unwrap();
         let mut picks = explore::Picks(seed);

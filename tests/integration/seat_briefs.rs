@@ -378,17 +378,15 @@ const NOT: &str = "not in this build";
 /// has a Base, as if Neutral; the executing faction selects which (R 5.1).
 const FREE: &str = "on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
 /// R 2.3.4–5: an Operation this build plays is played in each role that the rules give one.
-const EVERY_ROLE: &str = "on every card but 18 to 22 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation";
+const EVERY_ROLE: &str = "on every card but 20 and 21 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation";
 /// A Special Activity accompanies no Limited Operation (R 2.3.5).
 const FULL_ROLES: &str =
-    "on every card but 18 to 22 as 1st Eligible or as 2nd Eligible after the Event";
-/// Cards 19 and 21 have a menu of their own for Directorio's Rally, and card 22 for 26July's.
-const DIRECTORIO_RALLY: &str = "on every card but 18 to 22 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, on card 19, and on card 21 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
-const M26_RALLY: &str = "on every card but 18 to 22 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, and on card 22 as a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
-const GOVERNMENT_ASSAULT: &str = "on every card but 18 to 22 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, and on card 18";
-const CONSTRUCT: &str = "on every card but 18 to 22 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, on card 18, on card 20 (with or without Profit), and on card 22";
-const PROFIT: &str =
-    "on every card but 18 to 22 as 1st Eligible or as 2nd Eligible after the Event, and on card 20";
+    "on every card but 20 and 21 as 1st Eligible or as 2nd Eligible after the Event";
+/// Card 21 has a menu of its own for Directorio's Rally.
+const DIRECTORIO_RALLY: &str = "on every card but 20 and 21 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, and on card 21, each a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const M26_RALLY: &str = "on every card but 20 and 21 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, each a paid Operation; and on card 17, if the Event executor plays the unshaded Event and selects this faction (R 5.1): free, in each space where it has a Base, whatever the Support or Opposition there";
+const CONSTRUCT: &str = "on every card but 20 and 21 as 1st Eligible, as 2nd Eligible after the Event or as a Limited Operation after an Operation, and on card 20 (with or without Profit)";
+const PROFIT: &str = "on every card but 20 and 21 as 1st Eligible or as 2nd Eligible after the Event, and on card 20";
 
 /// A name and its section, with where this build plays it.
 type Operation = (&'static str, &'static str, &'static str);
@@ -404,7 +402,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Train", "R 3.2.1", EVERY_ROLE),
             ("Garrison", "R 3.2.2", EVERY_ROLE),
             ("Sweep", "R 3.2.3", EVERY_ROLE),
-            ("Assault", "R 3.2.4", GOVERNMENT_ASSAULT),
+            ("Assault", "R 3.2.4", EVERY_ROLE),
         ],
         [
             (
@@ -609,8 +607,9 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         march if march.starts_with("march:") => vec![],
         "paid-rally:finish" => vec![],
         paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
-        "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel"
-        | "m26:event" => vec![],
+        "government:pass" | "syndicate:pass" | "directorio:pass" | "kidnap:cancel" | "event" => {
+            vec![]
+        }
         beneficiary if beneficiary.starts_with("rally:beneficiary:") => vec![],
         action => match action.split(':').next().unwrap() {
             "terror" => vec![(choice.owner, "Terror")],
@@ -649,7 +648,7 @@ fn parse_played(played: &str) -> (BTreeSet<u8>, BTreeMap<u8, BTreeSet<String>>, 
             .strip_suffix("; and ")
             .unwrap_or_else(|| panic!("unexpected free Rally joiner: {played}"));
         let prefix = prefix
-            .strip_suffix(" as a paid Operation")
+            .strip_suffix(", each a paid Operation")
             .unwrap_or_else(|| panic!("missing paid Operation distinction: {played}"));
         (prefix, true)
     } else {
@@ -840,6 +839,11 @@ struct OfferedSummary {
 impl OfferedSummary {
     fn record(&mut self, game: &Game) {
         let seen = game.observe();
+        // Card 17 stands for every card but 20 and 21, which all have the same menus.
+        let card = match seen.current_card {
+            card @ (20 | 21) => card,
+            _ => 17,
+        };
         for choice in &seen.choices {
             if seen.current_card == 21
                 && choice.owner == Government
@@ -865,7 +869,7 @@ impl OfferedSummary {
                     self.found_ordinary
                         .entry((faction.index(), name))
                         .or_default()
-                        .insert(seen.current_card);
+                        .insert(card);
                 }
             }
             if choice.action() == "syndicate:construct-profit" {
@@ -905,7 +909,7 @@ impl OfferedSummary {
                     self.dealings
                         .entry(name)
                         .or_default()
-                        .insert((executing.index(), seen.current_card));
+                        .insert((executing.index(), card));
                 }
                 _ => {}
             }
@@ -1032,13 +1036,8 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         (Directorio, 17),
         (Government, 17),
         (Syndicate, 17),
-        (Government, 18),
-        (Syndicate, 18),
-        (Directorio, 19),
         (Syndicate, 20),
         (Directorio, 21),
-        (M26, 22),
-        (Syndicate, 22),
     ]
     .map(|(faction, card)| (faction.index(), card))
     .into();
@@ -1196,7 +1195,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     );
     assert_eq!(
         brief_action(&govt_brief, "operations", "Assault")["played"],
-        GOVERNMENT_ASSAULT,
+        EVERY_ROLE,
         "inspection-only Assault on card 21 must not mark Assault played on card 21"
     );
 
@@ -1311,11 +1310,15 @@ fn the_brief_and_the_authoritys_menus_name_the_same_actions() {
         let seen = game.observe();
         assert_eq!(seen.owner, faction);
         let mut listed: BTreeMap<String, String> = BTreeMap::new();
+        let mut opens = BTreeSet::new();
         for choice in &seen.choices {
             let slug = choice.action().rsplit(':').next().unwrap();
             if !matches!(slug, "pass" | "event" | "unshaded" | "shaded") {
                 let cites = listed.entry(slug.to_owned()).or_default();
                 cites.push_str(&choice.explanation);
+                if choice.supported {
+                    opens.insert(slug.to_owned());
+                }
             }
         }
         let brief = brief(&game, faction);
@@ -1323,9 +1326,9 @@ fn the_brief_and_the_authoritys_menus_name_the_same_actions() {
             let slug = action.name.to_lowercase().replace(' ', "-");
             let cites = listed.remove(&slug).unwrap_or_else(|| panic!("{slug}"));
             let section = action.rule.trim_start_matches("R ");
-            // Assault's opening cites the rules of its cost, not its own section.
+            // What it opens cites the rules of its cost, not its own section.
             assert!(
-                cites.contains(section) || action.name == "Assault",
+                cites.contains(section) || opens.contains(&slug),
                 "{slug}: {cites}"
             );
         }

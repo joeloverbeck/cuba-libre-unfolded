@@ -8,7 +8,7 @@ use crate::explore::{self, parallel_chunks};
 use crate::session::act;
 use cuba_libre_unfolded::{
     Faction, Game,
-    faction_seats::{Answer, Brief, Host, Player, SeatState, Stands, Table, View},
+    faction_seats::{Answer, Brief, Host, Player, SeatState, Table, View},
     is_propaganda,
     reports::{Report, Reports},
     save::{Proclamation, Session},
@@ -1397,13 +1397,7 @@ impl ViewCheckAcc {
                 if choice.preview != whole.preview {
                     assert_eq!(whole.preview, None);
                     assert!(
-                        [
-                            "event:unshaded",
-                            "event:shaded",
-                            "government:event",
-                            "syndicate:event"
-                        ]
-                        .contains(&whole.action()),
+                        ["event", "event:unshaded", "event:shaded"].contains(&whole.action()),
                         "{}",
                         whole.id
                     );
@@ -2013,15 +2007,8 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
     ];
     let eighteen: [Text; 1] = [(
         Value::Null,
-        // R 5.3: a Capability lasts for the rest of the game, unless cancelled as it says.
-        &[
-            "Insurgent Capability",
-            "26July and Directorio",
-            "remove each other's pieces",
-            "Opposition",
-            "2 of its own Bases at once",
-            "stays Eligible for the next card",
-        ],
+        // This build does not play it, so only its box is told (R 5.3).
+        &["does not play this Event yet"],
         "not in this build",
     )];
     let nineteen: [Text; 1] = [(
@@ -2033,7 +2020,7 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
             "already has a piece",
             "stays Eligible",
         ],
-        "in this build, by 26July",
+        "in this build, by Government or 26July or Directorio or Syndicate",
     )];
     let check = |card: &Value, number: u64, title: &str, texts: &[Text]| {
         assert_eq!(card["number"], number);
@@ -2158,35 +2145,24 @@ fn a_view_says_what_each_text_of_the_face_up_cards_does() {
         &nineteen,
     );
     let statement = &view["state"]["current_card"]["texts"][0]["statement"];
-    assert_eq!(notes(&view, "government:event"), json!([statement]));
+    assert_eq!(notes(&view, "event"), json!([statement]));
     // The Syndicate, after the Government's Pass.
     s.applied(&players[Government.index()], "government:pass");
     let view = s.observe(&players[Syndicate.index()]);
-    assert_eq!(notes(&view, "syndicate:event"), json!([statement]));
+    assert_eq!(notes(&view, "event"), json!([statement]));
 }
 
-/// A seat waiting as play ends or the human has to turn the card stays asleep.
+/// A waiting seat stays asleep as a card settles, as the human turns it and as the next card
+/// opens to another faction (R 2.3.7, 2.3.8).
 #[test]
-fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
-    /// Where each case's ending leaves the table.
-    #[derive(PartialEq)]
-    enum Endpoint {
-        /// Card 17 settles; the human's advance opens Pact of Caracas, where the build
-        /// stops at the 1st Eligible's decision (#545).
-        PactStops,
-        /// Card 18 settles on the route this build plays on; the human turns the card.
-        Card18Settles,
-    }
-    use Endpoint::{Card18Settles, PactStops};
-    for (from, ending, decider, endpoint) in [
-        // Two ends settle card 17 without an Event; after the human's advance, Pact of
-        // Caracas opens at its 1st Eligible's decision, where this build stops (R 2.3.3,
-        // 2.3.7–8; #545).
+fn waiting_seats_stay_asleep_while_the_human_turns_the_card() {
+    // Each case's ending, who made it, and the 1st Eligible of the card that follows.
+    for (from, ending, decider, first) in [
         (
             &["pass", "directorio:pass", "government:pass"][..],
             "syndicate:pass",
+            Syndicate,
             M26,
-            PactStops,
         ),
         (
             // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
@@ -2201,8 +2177,8 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
                 "government:pass",
             ][..],
             "syndicate:pass",
+            Syndicate,
             Directorio,
-            PactStops,
         ),
         (
             &[
@@ -2218,7 +2194,7 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
             ],
             "syndicate:pass",
             Syndicate,
-            Card18Settles,
+            M26,
         ),
         (
             &[
@@ -2241,7 +2217,7 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
             ],
             "syndicate:pass",
             Syndicate,
-            Card18Settles,
+            M26,
         ),
     ] {
         let mut s = Sitting::new();
@@ -2255,47 +2231,26 @@ fn waiting_seats_stay_asleep_at_build_ends_and_human_card_advances() {
         s.human(ending);
         s.pass(3600);
         assert!(s.answer(waiting).is_none(), "{ending} woke {decider:?}");
-        if endpoint == PactStops {
-            // Settled card 17 waits for the human's advance, which no seat may take.
-            assert_eq!(s.observe(&player)["decision"]["stands"], "card");
-            let request = s.choice(&player, "advance-card");
-            s.refused(request);
-            s.human("advance-card");
-            s.pass(3600);
-            assert!(s.answer(waiting).is_none(), "the advance woke Government");
-        }
         let view = s.observe(&player);
-        let (stands, state, wire, words) = match endpoint {
-            Card18Settles => (
-                Stands::Card,
-                SeatState::AtTable,
-                "card",
-                "The human turns the card",
-            ),
-            // The 1st Eligible's seat shows where the build ends.
-            PactStops => (
-                Stands::BuildEnds,
-                SeatState::BuildEnds,
-                "build-ends",
-                "You are 1st Eligible on Pact of Caracas. This build stops here",
-            ),
-        };
-        assert_eq!(view["decision"]["stands"], wire, "{ending}");
+        assert_eq!(view["decision"]["stands"], "card", "{ending}");
         assert_eq!(view["decision"]["faction"], json!(decider));
         assert_eq!(view["decision"]["yours"], false);
         let note = view["decision"]["note"].as_str().unwrap();
-        assert!(note.contains(words), "{note}");
-        let supported = view["choices"].as_array().unwrap().iter();
-        assert!(supported.clone().all(|c| c["supported"] == false));
-        assert_eq!(supported.len(), 0, "{ending}");
-        assert_eq!(s.state(decider), state);
-        assert_eq!(Stands::of(s.room.session.game()), stands);
+        assert!(note.contains("The human turns the card"), "{note}");
+        assert_eq!(view["choices"], json!([]), "{ending}");
+        assert_eq!(s.state(decider), SeatState::AtTable);
         // Every other view says so too, and no submission is taken.
-        assert_eq!(s.observe(&government)["decision"]["stands"], wire);
-        if endpoint == Card18Settles {
-            let request = s.choice(&player, "syndicate:pass");
+        assert_eq!(s.observe(&government)["decision"]["stands"], "card");
+        for action in ["advance-card", "syndicate:pass"] {
+            let request = s.choice(&player, action);
             s.refused(request);
         }
+        s.human("advance-card");
+        s.pass(3600);
+        assert!(s.answer(waiting).is_none(), "the advance woke Government");
+        let opened = &s.observe(&government)["decision"];
+        assert_eq!(opened["stands"], "open");
+        assert_eq!(opened["faction"], json!(first));
     }
 }
 

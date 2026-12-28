@@ -2,7 +2,7 @@
 
 An Ubuntu Rust desktop implementation of **Cuba Libre**, the COIN game by Jeff Grossman and Volko Ruhnke, published by GMT Games. The goal is the standard four-faction game: one human, external Claude Code or Codex agents in the other seats, and save/resume ([mission](docs/foundation/01-mission-and-scope.md)).
 
-**Current build** is a native integration candidate. [First task (#8)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/8) · [Card 18 continuation (#127)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/127)
+**Current build** is a native integration candidate. [First task (#8)](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/8)
 
 ## Build and launch
 

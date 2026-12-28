@@ -42,7 +42,6 @@ pub(super) mod fig {
     pub const SCRIM_NOTCH: [f32; 2] = [644. / 2.7, 600. / 2.7];
     /// Padding: top, right, bottom, left.
     pub const HEADER_PAD: [f32; 4] = [12., 20., 12., 20.];
-    pub const BANNER_PAD: [f32; 4] = [8., 20., 8., 20.];
     pub const ACCOUNTS_PAD: [f32; 4] = [18., 24., 14., 24.];
     pub const ACCOUNTS_GAP: f32 = 14.;
     pub const CARD_W: f32 = 210.;
@@ -240,15 +239,12 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
         }) => {
             let terms = view.transfer_terms.first().cloned();
             let offered = offered(format!("authorize:{amount}"));
-            let refusal = terms
-                .as_ref()
-                .and_then(|t| t.refusal(amount, view.current_card))
-                .or_else(|| {
-                    offered
-                        .as_ref()
-                        .filter(|choice| !choice.supported)
-                        .map(|choice| choice.explanation.clone())
-                });
+            let refusal = terms.as_ref().and_then(|t| t.refusal(amount)).or_else(|| {
+                offered
+                    .as_ref()
+                    .filter(|choice| !choice.supported)
+                    .map(|choice| choice.explanation.clone())
+            });
             let commit = offered.filter(|choice| choice.supported);
             Shown {
                 giver: Some(*giver),
@@ -272,9 +268,7 @@ pub(super) fn content(view: &Observation, state: &State) -> Shown {
                 .iter()
                 .find(|t| Some(t.giver) == giver && Some(t.recipient) == recipient)
                 .cloned();
-            let refusal = terms
-                .as_ref()
-                .and_then(|t| t.refusal(amount, view.current_card));
+            let refusal = terms.as_ref().and_then(|t| t.refusal(amount));
             let (label, action) = match (state.counterpart, state.direction) {
                 (None, _) => ("Choose a counterpart".to_owned(), None),
                 (Some(_), None) => ("Choose Give to or Ask from".to_owned(), None),
@@ -1157,7 +1151,6 @@ pub(super) fn activity(view: &Observation) -> &'static str {
             "the free Rally"
         }
         (_, Some(_)) => "Alberto Bayo",
-        (18, None) => "Assault",
         (_, None) => "Terror",
     }
 }
@@ -1267,50 +1260,6 @@ fn modal(
     };
     let note = words(commands, art, header, note, fig::SMALL, false, PAPER, 0., s);
     part(commands, note, "header-note");
-    // The reserved state: a request another faction started, which 26July answers.
-    if let Some(Transfer::Authorizing {
-        giver: Faction::M26,
-        ..
-    }) = view.transfer
-        && view.event.is_none()
-    {
-        let banner = commands
-            .spawn((
-                plate(art, "atlas-transfer-banner.png"),
-                Node {
-                    column_gap: px(8. * s),
-                    align_items: AlignItems::Center,
-                    padding: pad(fig::BANNER_PAD, s),
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(root),
-            ))
-            .id();
-        part(commands, banner, "reserved-banner");
-        words(
-            commands,
-            art,
-            banner,
-            "RESERVED STATE",
-            fig::CAPS,
-            true,
-            INK,
-            fig::CAPS_SPACING,
-            s,
-        );
-        words(
-            commands,
-            art,
-            banner,
-            "for a request another faction's seat starts. Nothing in this task creates one.",
-            fig::ROLE,
-            false,
-            QUIET,
-            0.,
-            s,
-        );
-    }
     // Accounts: the executing faction, the direction and the counterpart.
     let accounts = child(
         commands,
@@ -2476,7 +2425,7 @@ mod tests {
         ];
         let tie = crate::game::the_twelve::HAVANA_TIE_ACTIONS;
         let paid_rally = tie.iter().position(|a| *a == "directorio:rally").unwrap();
-        let manifesto = tie.iter().position(|a| *a == "m26:event").unwrap();
+        let manifesto = tie.iter().position(|a| *a == "event").unwrap();
         let routes: [(&[&[&str]], &str); 10] = [
             (&[&["terror"]], "26July executes Terror"),
             // #530 review fixes: Government's Limited Assault on card 17, and its
@@ -2620,11 +2569,11 @@ mod tests {
         };
         // Prepared position: 26July holds 0, Syndicate 15 (#8's scenario).
         let give = terms(Faction::M26, Faction::Syndicate);
-        assert!(give.refusal(2, view.current_card).is_some());
+        assert!(give.refusal(2).is_some());
         assert_eq!(balances(&give, 2), (-2, 17));
         let ask = terms(Faction::Syndicate, Faction::M26);
         assert_eq!(balances(&ask, 5), (10, 5));
-        assert!(ask.refusal(20, view.current_card).is_some());
+        assert!(ask.refusal(20).is_some());
         assert_eq!(balances(&ask, 20), (-5, 20));
     }
 
@@ -2746,9 +2695,9 @@ mod tests {
     #[test]
     fn the_limits_strip_filters_only_nonbinding_reserve_rows() {
         // Feed the strip terms directly to exercise its later-card visibility rule,
-        // even for commitments that are only offered on card 17 today.
+        // even for commitments that cards 20 and 21 do not offer today.
         let mut view = opened().observe();
-        view.current_card = 18;
+        view.current_card = 20;
         view.executing = Some(Faction::Government);
         view.active_operation = Some(crate::ActiveOperation::GovernmentAssault);
         let cap = TransferTerms {

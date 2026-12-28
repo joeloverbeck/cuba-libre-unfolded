@@ -50,8 +50,8 @@
 //! 28,122 states, counted by a temporary probe over this tree; the cap went from 100,000
 //! to 110,000 with it.
 //! Every settled card 17 offers the advance, so each ending adds its Pact of Caracas
-//! opening decision (#545). The graph stops there and follows no card-18 choice: card
-//! 18's seat documentation uses checked representative paths instead. On the tree #545
+//! opening decision (#545). The graph stops there and follows no card-18 choice: random
+//! games (`shuffled`) and the tests of any card play those instead. On the tree #545
 //! first committed as `0254c988`, the five starts held 76,331, 86,503, 28,486, 1,242 and 28,122
 //! states, of which 12,101, 13,879, 3,884, 78 and 6,126 were card-18 openings: counted
 //! by a temporary, uncommitted test printing each start's node count and its nodes on
@@ -211,6 +211,9 @@ pub fn finish_rally_placing_nothing(game: &mut Game) {
         .any(|c| c.action() == "paid-rally:decline-launder")
     {
         choose(game, "paid-rally:decline-launder");
+    }
+    while game.observe().cash_ask.is_some() {
+        choose(game, "keep-cash");
     }
 }
 
@@ -610,6 +613,12 @@ fn explore(start: Game) -> Vec<Node> {
         let batch: Vec<_> = waiting.drain(..waiting.len().min(BATCH)).collect();
         let expanded = parallel(&batch, |_, (game, transferred)| {
             let view = game.observe();
+            let current_card = view.current_card;
+            let executing = view.executing;
+            // The graph follows card 17 alone, so it judges nothing that card 18 offers.
+            if current_card == 18 {
+                return (current_card, executing, vec![], HashSet::new(), vec![]);
+            }
             let disabled = view
                 .choices
                 .iter()
@@ -622,12 +631,7 @@ fn explore(start: Game) -> Vec<Node> {
                 .filter(|c| c.supported)
                 .map(action)
                 .collect();
-            let current_card = view.current_card;
-            let executing = view.executing;
             let mut next = vec![];
-            if current_card == 18 {
-                return (current_card, executing, disabled, supported, next);
-            }
             for choice in followed(&view.choices) {
                 if !starts_during_event
                     && view.event_executor.is_some()

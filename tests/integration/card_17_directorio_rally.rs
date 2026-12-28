@@ -116,7 +116,7 @@ fn after_m26_rally(session: &mut Session) {
 /// Camagüey Province pays 1 (5 → 4) and places one Guerrilla. A second space is
 /// refused without mutation, Finish records Limited Operation, and the card settles
 /// once with 26July and Directorio Ineligible. Pact of Caracas then opens with Government
-/// 1st Eligible, where this build stops (#545). Stale and wrong-seat submissions and
+/// 1st Eligible. Stale and wrong-seat submissions and
 /// reopening run along the way.
 #[test]
 fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
@@ -317,8 +317,7 @@ fn limited_rally_in_camaguey_after_m26_rally_settles_and_advances_to_pact() {
         Some("Limited Operation")
     );
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
-    // Government is 1st Eligible on a board this build has not played on card 18:
-    // the advance stops at its opening decision (#545).
+    // Government is 1st Eligible on card 18.
     let opening =
         super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
     assert_eq!(opening.resources, settled.resources);
@@ -523,7 +522,7 @@ fn rally_after_the_event_records_its_box_and_settles_once() {
     );
     assert_eq!(Session::open(&path, None).unwrap().observe(), settled);
     // The Event leaves 26July Ineligible through card 18 and Directorio executed Rally:
-    // Government opens Pact of Caracas, where this build stops (#545).
+    // Government opens Pact of Caracas.
     super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
 }
 
@@ -572,8 +571,7 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         Some(SequenceBox::LimitedOperationOrEvent)
     );
     // Terror with Kidnap, but Directorio Rallied instead of executing the Event:
-    // Government is 1st Eligible on a board this build has not played on card 18, so
-    // the advance stops at its opening decision (#545).
+    // Government is 1st Eligible on card 18.
     super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
 
     let path = dir.path().join("card-17-zero-terror.json");
@@ -614,7 +612,7 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         Some(SequenceBox::LimitedOperation)
     );
     // Terror without Kidnap: the same two actors leave Government 1st Eligible and
-    // Syndicate 2nd, and the advance stops at Government's decision (#545).
+    // Syndicate 2nd.
     super::card_17_advance::advance_to_pact(&mut session, &path, &[Government, Syndicate]);
 }
 

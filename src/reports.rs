@@ -81,7 +81,7 @@ pub struct Report {
     /// The Sequence of Play box the action is recorded in, once it is.
     pub recorded: Option<&'static str>,
     /// Construct's name on this card, from the rules state: "Limited Construct" after
-    /// a 1st Eligible Operation Only on card 18 or 22, otherwise "Construct" (R 2.3.4–5).
+    /// a 1st Eligible Operation, otherwise "Construct" (R 2.3.4–5).
     #[serde(skip)]
     pub construct: &'static str,
     /// The revision it starts after, where the previous report ended.
@@ -281,7 +281,6 @@ struct Moment {
     sweep: Option<crate::SweepView>,
     assault_paid: Vec<AssaultResolution>,
     construct_paid: Vec<ConstructResolution>,
-    construct_launder_pending: bool,
     /// This action's committed Profit (R 4.5.1–4.5.2).
     profit: Option<CommittedProfit>,
     /// This action's committed Muscle (R 4.5.3).
@@ -349,7 +348,6 @@ impl Moment {
             sweep: seen.sweep.clone(),
             assault_paid: seen.assault_paid.clone(),
             construct_paid: seen.construct_paid.clone(),
-            construct_launder_pending: seen.construct_launder_pending,
             profit: seen
                 .profit
                 .as_ref()
@@ -401,7 +399,7 @@ impl Moment {
         }
         match faction {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
-            Faction::M26 if self.manifesto.is_some() => Action::Manifesto,
+            f if self.manifesto.is_some() && self.event_executor == Some(f) => Action::Manifesto,
             Faction::M26 if self.the_twelve.is_some() => Action::EventShaded,
             f if self.attack.is_some_and(|attack| attack.faction() == f) => Action::Attack,
             f if self.march.as_ref().is_some_and(|m| m.faction() == f) => Action::March,
@@ -420,11 +418,7 @@ impl Moment {
             Faction::Government if self.garrison.is_some() => Action::Garrison,
             Faction::Government if self.sweep.is_some() => Action::Sweep,
             Faction::Government if self.executing == Some(faction) => Action::Assault,
-            Faction::Syndicate
-                if self.executing == Some(faction) || self.construct_launder_pending =>
-            {
-                Action::Construct
-            }
+            Faction::Syndicate if self.executing == Some(faction) => Action::Construct,
             _ => Action::Undecided,
         }
     }

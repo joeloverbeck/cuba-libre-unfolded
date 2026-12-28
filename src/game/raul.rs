@@ -1,132 +1,7 @@
-use super::{
-    ActionChoice, Choice, EventStatement, EventText, Faction, Game, M26FirstAction, M26FirstRow,
-    NOT_BUILT, Operation, RESOURCE_CAP, Refusal, Said, resources,
-};
+//! *Raúl* (card 22): the rule fixture that Rally's and Launder's tests start from. This build does
+//! not play its Event yet, and everything else on it is any card's.
+use super::{Faction, Game, RESOURCE_CAP};
 
-impl Game {
-    pub(super) fn raul_choices(&self) -> Vec<Choice> {
-        if self.action == ActionChoice::Pass {
-            return self.syndicate_options(true);
-        }
-        if self.card_22_complete() {
-            return vec![];
-        }
-        if self.syndicate_passed() {
-            return self.raul_directorio_choices();
-        }
-        if self.raul_rally_finished() {
-            return self.syndicate_options(false);
-        }
-
-        let balance = self.resources[Faction::M26.index()];
-        let after_pass = Self::pass_balance(Faction::M26, balance);
-        let label = if balance == after_pass {
-            format!("Pass · Resource cap ({balance} → {after_pass})")
-        } else {
-            format!(
-                "Pass · +{} ({balance} → {after_pass})",
-                resources(after_pass - balance)
-            )
-        };
-        let mut choices = vec![self.offer(
-            "pass",
-            label,
-            true,
-            Self::pass_rule(false),
-            Said::words("26July gains 1 Resource up to 49 and stays Eligible for the next card. Syndicate becomes 1st Eligible.").cites(),
-        )];
-        choices.extend(self.raul_event_choices());
-        choices.extend(self.m26_first_operations_and_activities(|action, label| {
-            if matches!(action, M26FirstAction::Rally) {
-                return M26FirstRow {
-                    label: label.to_owned(),
-                    refusal: None,
-                    rule: "R 3.1, 3.3.1",
-                    said: "Pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal forces (R 3.3.1).".into(),
-                    remedies: vec![],
-                };
-            }
-            let (rule, what) = match action {
-                M26FirstAction::Rally => unreachable!("ordinary Rally has its own row"),
-                M26FirstAction::March => ("R 3.3.2", "March moves Guerrillas."),
-                M26FirstAction::Attack => ("R 3.3.3", "Attack targets enemy pieces."),
-                M26FirstAction::Terror => ("R 3.3.4", "Terror places Terror or Sabotage markers."),
-                M26FirstAction::RallyInfiltrate | M26FirstAction::MarchInfiltrate => {
-                    ("R 4.1, 4.3.1", "Infiltrate accompanies Rally or March.")
-                }
-                M26FirstAction::AttackAmbush => ("R 4.1, 4.3.2", "Ambush accompanies Attack."),
-                M26FirstAction::TerrorKidnap => ("R 4.1, 4.3.3", "Kidnap accompanies Terror."),
-            };
-            M26FirstRow {
-            label: label.to_owned(),
-            refusal: Some(Refusal::NotBuilt),
-            rule,
-            said: Said::words(what).cites().then(NOT_BUILT),
-            remedies: vec![],
-            }
-        }));
-        choices
-    }
-
-    pub(super) fn raul_rally_finished(&self) -> bool {
-        self.current_card == 22
-            && self
-                .sequence
-                .action_of(Faction::M26)
-                .is_some_and(|kind| kind.operation() == Some(Operation::Rally))
-    }
-
-    /// Directorio's inspection-only 2nd Eligible options on Raúl after 26July's
-    /// Operation Only Rally and Syndicate's Pass (R 2.3.3–2.3.5).
-    fn raul_directorio_choices(&self) -> Vec<Choice> {
-        let balance = self.resources[Faction::Directorio.index()];
-        let after_pass = Self::pass_balance(Faction::Directorio, balance);
-        let mut choices = vec![
-            self.offer(
-                "directorio:pass",
-                "Pass",
-                false,
-                Self::pass_rule(false),
-                Said::colon(format!(
-                    "Directorio would gain 1 Resource up to {RESOURCE_CAP} ({balance} → {after_pass}) and stay Eligible. Raúl would then end and adjust Eligibility for card 23 (R 2.3.7). {NOT_BUILT}"
-                )),
-            )
-            .refused_as(Refusal::NotBuilt),
-            self.offer(
-                "directorio:limited-operation",
-                "Limited Operation",
-                false,
-                "R 2.3.4–5",
-                Said::colon(format!(
-                    "after 26July's Operation Only and Syndicate's Pass, Directorio is 2nd Eligible and may execute a Limited Operation (Rally, March, Attack or Terror) in 1 space with no Special Activity. {NOT_BUILT}"
-                )),
-            )
-            .refused_as(Refusal::NotBuilt),
-        ];
-        choices.extend(self.voluntary_cash_transfer_choice());
-        choices
-    }
-
-    pub(super) fn raul_event_choices(&self) -> impl Iterator<Item = Choice> {
-        EventStatement::of(22).into_iter().map(|statement| {
-            let (id, label) = match statement.text {
-                Some(EventText::Unshaded) => ("event:unshaded", "Event · unshaded"),
-                Some(EventText::Shaded) => ("event:shaded", "Event · shaded"),
-                None => unreachable!("Raúl is dual-use"),
-            };
-            self.offer(
-                id,
-                label,
-                false,
-                "R 2.3.4, 5.2",
-                format!("{} Not built yet.", statement.statement),
-            )
-            .refused_as(Refusal::NotBuilt)
-        })
-    }
-}
-
-#[cfg(test)]
 impl Game {
     /// Raúl's opening as a rule fixture: 26July 1st Eligible, Government Ineligible.
     pub(crate) fn raul_fixture() -> Self {
@@ -138,7 +13,6 @@ impl Game {
     }
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::paid_rally;
@@ -167,24 +41,6 @@ mod tests {
             .unwrap_or_else(|| panic!("{action} offered"));
         let preview = choice.preview.as_ref().expect("previewed");
         preview.notes.iter().map(|n| n.text.clone()).collect()
-    }
-
-    /// Raúl still opens a Rally where every City and Province has Support (R 3.3.1). A removal
-    /// there would commit it with no space to pay for, so it is refused and Back stays (#818).
-    #[test]
-    fn a_rally_without_a_space_keeps_its_way_back() {
-        let mut game = at_raul();
-        for space in &mut game.spaces {
-            if space.terrain != crate::Terrain::EconomicCenter {
-                space.support = 1;
-            }
-        }
-        game.apply("rally").unwrap();
-        let view = game.observe();
-        let offered = |action| view.choices.iter().find(|c| c.action() == action).unwrap();
-        assert_eq!(offered("remove").refusal, Some(Refusal::NoSpace));
-        assert_eq!(offered("remove").remedies, [""; 0]);
-        assert!(offered("back-to-choice").supported);
     }
 
     /// #510, defect 1: a Finish on Raúl that opens no Launder states paid Rally's own
@@ -241,7 +97,7 @@ mod tests {
         assert_eq!(
             preview_notes(&game, "pass"),
             [
-                "26July stays Eligible for the next card. Syndicate becomes 1st Eligible on Raúl (R 2.3.3).",
+                "26July stays Eligible for the next card. Syndicate becomes 1st Eligible (R 2.3.3).",
                 cap
             ]
         );
@@ -473,28 +329,14 @@ mod tests {
                 assert_eq!(after.eligibility.second, Some(Faction::Directorio));
                 assert!(after.eligibility.next_card.is_none());
                 assert_eq!(after.eligibility.eligible, [false, true, true, true]);
-                assert!(
-                    after
-                        .choices
-                        .iter()
-                        .any(|c| c.action() == "directorio:pass" && !c.supported)
-                );
-                assert!(
-                    after
-                        .choices
-                        .iter()
-                        .any(|c| c.action() == "directorio:limited-operation" && !c.supported)
-                );
-                assert!(
-                    game.submit(
-                        Faction::Directorio,
-                        after.revision,
-                        &format!("{}:directorio:pass", after.revision),
-                    )
-                    .is_err()
-                );
+                for action in ["directorio:pass", "directorio:limited-operation"] {
+                    let mut choices = after.choices.iter();
+                    let choice = choices.find(|c| c.action() == action).unwrap();
+                    assert!(choice.supported && choice.owner == Faction::Directorio);
+                }
             } else {
-                assert!(after.choices.is_empty());
+                let choices: Vec<_> = after.choices.iter().map(|c| c.action()).collect();
+                assert_eq!(choices, ["advance-card"]);
                 assert!(after.next.is_none());
                 assert_eq!(after.eligibility.eligible, [true, false, true, true]);
                 let next_card = after.eligibility.next_card.expect("settled");
@@ -879,7 +721,7 @@ mod tests {
                 .unwrap_err();
             assert!(
                 err.contains("Choose Done and pay for a legal space first")
-                    && err.contains("local policy, #215, #477"),
+                    && err.contains("local policy, #215, #530"),
                 "{err}"
             );
             assert_eq!(last_space, before_mgmt);

@@ -1,15 +1,10 @@
 //! Launder after closing a supported paid Operation (R 2.3.6, 4.5.2).
+use super::paid_rally::{DECLINE_LAUNDER, LAUNDER_OTHER, LAUNDER_OWN};
 use super::{CASH_MARKERS, Choice, Faction, Game, Refusal, Said, results};
 
 /// The rules a Launder inspection falls under: Launder after an Operation without a
 /// Special Activity (2.3.6), with a Cash marker (4.5.2).
 const LAUNDER_RULE: &str = "R 2.3.6, 4.5.2";
-
-pub(super) struct LaunderActions {
-    pub(super) decline: &'static str,
-    pub(super) own: &'static str,
-    pub(super) other: &'static str,
-}
 
 impl Game {
     /// At Finish, the supported route supplies whether it actually paid Resources.
@@ -42,14 +37,12 @@ impl Game {
     pub(super) fn launder_choices(
         &self,
         faction: Faction,
-        operation: &str,
-        actions: LaunderActions,
         decline_rule: &'static str,
         decline_explanation: String,
     ) -> Vec<Choice> {
         let name = faction.name();
         let mut choices = vec![self.offer(
-            actions.decline,
+            DECLINE_LAUNDER,
             "Finish without laundering",
             true,
             decline_rule,
@@ -59,12 +52,12 @@ impl Game {
         if own_count > 0 {
             let places = own_spaces.join(", ");
             choices.push(self.offer(
-                actions.own,
+                LAUNDER_OWN,
                 format!("Launder · {name} Cash"),
                 false,
                 LAUNDER_RULE,
                 Said::colon(format!(
-                    "{name} holds {own_count} Cash in {places} and paid Resources for {operation} without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
+                    "{name} holds {own_count} Cash in {places} and paid Resources for Rally without a Special Activity, so it may remove 1 of its own Cash markers to immediately execute 1 additional, free Limited Operation of any type except Construct (R 3.3.5; at most 1 Cash marker per card). Taking Launder is not executable in this build."
                 )),
             )
             .refused_as(Refusal::NotBuilt));
@@ -94,7 +87,7 @@ impl Game {
                 .collect();
             let summary = results::either_and(&holdings);
             choices.push(self.offer(
-                actions.other,
+                LAUNDER_OTHER,
                 label,
                 false,
                 LAUNDER_RULE,

@@ -92,7 +92,7 @@ fn card_18_in_preview_is_a_capability_not_yet_open() {
         );
         assert_eq!(
             card.words.status,
-            "Event not yet open: this card is played after card 17"
+            "Event not yet open: this card is played after card 17. This build does not play it yet"
         );
         assert_eq!(
             card.words.lasting,
@@ -272,17 +272,8 @@ fn after_the_advance_card_18_opens_to_government_and_19_is_previewed() {
     assert_eq!((card.number, card.title), (18, "Pact of Caracas"));
     // 26July executed an Operation and Directorio the Event, so both are Ineligible
     // (R 2.3.7); Government is the leftmost Eligible faction.
-    assert_eq!(
-        card.status,
-        EventStatus::Open {
-            faction: Government,
-            role: Role::First
-        }
-    );
-    assert_eq!(
-        card.words.status,
-        "Event open to Government as 1st Eligible"
-    );
+    assert_eq!(game.observe().owner, Government);
+    assert_eq!(card.status, EventStatus::NotBuilt);
     assert_eq!(card.rules, ["R 2.3.4", "R 5.1", "R 5.3"]);
     assert_eq!(
         card.words.lasting,
@@ -302,40 +293,8 @@ fn after_the_advance_card_18_opens_to_government_and_19_is_previewed() {
     );
     assert_eq!(next.words.lasting, "None");
 
-    let mut passed = game.clone();
+    let mut passed = game;
     choose(&mut passed, "government:pass");
     let card = current(&passed);
-    assert_eq!(
-        card.status,
-        EventStatus::Open {
-            faction: Syndicate,
-            role: Role::First
-        }
-    );
-    assert_eq!(card.words.status, "Event open to Syndicate as 1st Eligible");
-
-    let mut assault = game;
-    choose(&mut assault, "government:assault");
-    let card = current(&assault);
-    let closed = EventStatus::Closed {
-        executed: Government,
-        second: Some(Syndicate),
-    };
-    assert_eq!(card.status, closed);
-    assert_eq!(
-        card.words.status,
-        "Event not open this card: after Government's Operation Only, Syndicate may take only a Limited Operation"
-    );
-    // Government's 1 Resource cannot pay Assault's 2, and Finish needs a paid space
-    // (#563): Syndicate funds a Havana space that removes nothing.
-    for action in [
-        "transfer",
-        "ask:3:1",
-        "authorize:1",
-        "assault:havana:none",
-        "end-assault",
-    ] {
-        choose(&mut assault, action);
-    }
-    assert_eq!(current(&assault).status, closed);
+    assert_eq!(card.status, EventStatus::NotBuilt);
 }

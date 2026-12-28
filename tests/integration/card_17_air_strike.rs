@@ -403,7 +403,7 @@ fn underground_guerrillas_protect_the_sierra_maestra_base_after_the_unshaded_eve
 /// row stays inspection-only; there Garrison and Sweep are inspection-only rows in this
 /// build, and the one playable of the three, Assault, does not list `air-strike`.
 #[test]
-fn train_limited_operations_and_later_cards_refuse_air_strike() {
+fn train_and_limited_operations_refuse_air_strike() {
     for op in [
         "government:garrison",
         "government:sweep",
@@ -460,40 +460,6 @@ fn train_limited_operations_and_later_cards_refuse_air_strike() {
     act(&mut session, "back-to-choice");
     act(&mut session, "government:garrison");
     assert!(offered(&session.observe(), "air-strike").supported);
-
-    // Card 18: inspection-only. This build offers Garrison and Sweep there for
-    // inspection only, and Assault does not list Air Strike.
-    for op in ["government:assault"] {
-        let (_dir, _path, mut card18) = open();
-        for step in [
-            "terror",
-            "kidnap",
-            "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
-            "event:shaded",
-            "resolve-shaded",
-            "advance-card",
-        ] {
-            act(&mut card18, step);
-        }
-        let view18 = card18.observe();
-        assert_eq!(view18.current_card, 18);
-        let row18 = offered(&view18, "government:air-strike");
-        assert!(!row18.supported);
-        assert!(row18.remedies.is_empty());
-        assert!(!offered(&view18, "government:garrison").supported);
-        assert!(!offered(&view18, "government:sweep").supported);
-        act(&mut card18, op);
-        assert!(
-            !card18
-                .observe()
-                .choices
-                .iter()
-                .any(|c| c.action() == "air-strike"),
-            "{op} on card 18"
-        );
-    }
 }
 
 /// Assault as 1st Eligible after two Passes: an Air Strike before its paid space, then
@@ -604,7 +570,7 @@ fn format_42_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 42 save must be refused"),
     };
     assert!(
-        err.contains("in format 42; this build reads format 56"),
+        err.contains("in format 42; this build reads format 57"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);
@@ -662,7 +628,7 @@ fn the_finished_operation_survives_reopen_and_a_format_43_save_is_refused() {
         Ok(_) => panic!("Format 43 save must be refused"),
     };
     assert!(
-        err.contains("in format 43; this build reads format 56"),
+        err.contains("in format 43; this build reads format 57"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

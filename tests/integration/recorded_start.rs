@@ -180,7 +180,7 @@ fn holder(faction: &str, kind: &str, state: &str, cash: u8) -> Value {
 }
 
 /// What a start that this build cannot play to its end is refused with.
-const UNPLAYED: &str = "This build plays cards 18 to 22 only in that order, from card 17 to card 23, and no Propaganda card, and this start still has such a card to play.";
+const UNPLAYED: &str = "This build plays cards 20 and 21 only where cards 17 to 23 follow in their order, and no Propaganda card, and this start still has such a card to play.";
 
 /// Each start breaks a rule on the pieces, stacking, Cash, the tracks, the markers or the
 /// cards, or is one this build cannot play. The refusal comes before replay, says what is wrong and where, and leaves the save and its `.previous` alone.

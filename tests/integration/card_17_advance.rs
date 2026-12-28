@@ -1,6 +1,6 @@
-//! #545: every settled *Alberto Bayo* (card 17) position advances once into *Pact of
-//! Caracas* (card 18), and a newly reachable position stops at card 18's opening
-//! decision.
+//! Every settled *Alberto Bayo* (card 17) position advances once into *Pact of Caracas*
+//! (card 18), which opens at its 1st Eligible's decision however card 17 was played (#545,
+//! #792).
 //!
 //! Independent expectations from the March 2019 Living Rules:
 //! - R 2.3.7: the settled card's adjustment leaves every faction that executed an
@@ -12,15 +12,10 @@
 //! - R 2.3.2 and card 18's printed order (26July, Directorio, Government, Syndicate):
 //!   the 1st Eligible is the leftmost Eligible faction, the 2nd Eligible the next.
 //! - The advance moves no piece, Resource or Cash and changes no Control.
-//!
-//! Only the route this build already played on card 18 (26July's Terror with Kidnap,
-//! then Directorio's Event) plays on there (`persistence`, `routes::CARD_18_ASSAULT`);
-//! every other route stops at the opening decision (the owner's decision on #545,
-//! 2026-12-12).
 use super::explore::{Explored, all_explored, parallel};
 use cuba_libre_unfolded::{
-    CardAction, CardActionKind, EventText, Faction, Observation, Operation, SpecialActivity,
-    faction_seats::Stands, save::Session,
+    CardAction, CardActionKind, EventText, Faction, Observation, Refusal, faction_seats::Stands,
+    save::Session,
 };
 use std::{collections::HashMap, path::Path};
 use unfolded_record_replacement::previous_path;
@@ -44,8 +39,7 @@ pub(super) fn pact_roles(eligible: impl Fn(Faction) -> bool) -> (Faction, Option
 /// opening against `eligible`, the factions the rules leave Eligible for it, whose
 /// leftmost faction in card 18's order is the 1st Eligible. Returns the opening.
 ///
-/// The position must be newly reachable: the advance stops at card 18's opening
-/// decision, with no faction able to act.
+/// The advance reaches card 18's opening decision, which the 1st Eligible can take.
 #[track_caller]
 pub(super) fn advance_to_pact(
     session: &mut Session,
@@ -151,16 +145,11 @@ pub(super) fn advance_to_pact(
     assert_eq!(opening.construct_box, None);
     assert_eq!(opening.next, None);
 
-    // The build stops at the opening decision: no faction can act.
-    assert!(!opening.pact_plays_on);
-    assert!(opening.choices.is_empty(), "{:?}", opening.choices);
-    assert_eq!(Stands::of(session.game()), Stands::BuildEnds);
+    opens_for(&opening, first);
+    assert_eq!(Stands::of(session.game()), Stands::Open);
     assert_eq!(
         opening.operation,
-        format!(
-            "{} is 1st Eligible on card 18. This build stops at that decision.",
-            first.name()
-        )
+        format!("{} is 1st Eligible on card 18", first.name())
     );
 
     // The advance is saved, and neither it nor the settlement repeats.
@@ -199,39 +188,30 @@ pub(super) fn eligible_after(actions: &[CardAction]) -> [bool; 4] {
     eligible
 }
 
-/// Whether card 17's action record is the one route this build plays on into card 18:
-/// 26July's Terror with Kidnap, then Directorio's Event.
-pub(super) fn plays_on(actions: &[CardAction]) -> bool {
-    matches!(
-        actions,
-        [
-            CardAction {
-                faction: M26,
-                kind: CardActionKind::OperationWithSpecialActivity {
-                    operation: Operation::Terror,
-                    special_activity: SpecialActivity::Kidnap,
-                },
-            },
-            CardAction {
-                faction: Directorio,
-                kind: CardActionKind::Event(_),
-            },
-        ]
-    )
+/// Checks that `first` may take the opening decision of card 18, whose Event this build does
+/// not play: it can always Pass (R 2.3.3).
+#[track_caller]
+fn opens_for(opening: &Observation, first: Faction) {
+    let choice = |action: &str| {
+        let mut choices = opening.choices.iter();
+        choices.find(|c| c.action() == action).unwrap()
+    };
+    let pass = choice(super::shuffled_deck::pass(first));
+    assert!(pass.supported && pass.owner == first, "{pass:?}");
+    assert_eq!(choice("event").refusal, Some(Refusal::NotBuilt));
 }
 
 /// Across the explored card-17 graph, every settled position offers the human's advance
 /// alone, and the card it turns to opens with the leftmost faction R 2.3.7 leaves
-/// Eligible, worked from that settlement's action record (R 2.3.7–8). Only the route this
-/// build already plays on offers a card-18 choice; every other opening stops at its 1st
-/// Eligible's decision. Each faction can open card 18: Syndicate when 26July's Pass is
+/// Eligible, worked from that settlement's action record (R 2.3.7–8), who may take that
+/// decision. Each faction can open card 18: Syndicate when 26July's Pass is
 /// overridden by the shaded text and Directorio and Government both act.
 ///
 /// The graph is in memory: saving and reopening an advance is checked on played routes
 /// (`advance_to_pact`), one or more per ending family.
 #[test]
 fn every_explored_settlement_advances_once_to_its_pact_opening() {
-    let mut openers: HashMap<(Faction, bool), usize> = HashMap::new();
+    let mut openers: HashMap<Faction, usize> = HashMap::new();
     for Explored { start, nodes } in all_explored() {
         let found = parallel(nodes, |_, node| {
             let settled = node.game.observe();
@@ -270,41 +250,19 @@ fn every_explored_settlement_advances_once_to_its_pact_opening() {
                 (first, second),
                 "{start}"
             );
-            let plays_on = plays_on(record);
-            assert_eq!(opening.pact_plays_on, plays_on, "{start}: {record:?}");
-            if plays_on {
-                assert_eq!(first, Government, "{start}");
-                assert!(
-                    !opening.choices.is_empty(),
-                    "{start}: Government's decision"
-                );
-            } else {
-                assert!(opening.choices.is_empty(), "{start}: {:?}", opening.choices);
-            }
+            opens_for(&opening, first);
             assert_eq!(opening.attack, None, "{start}");
             assert_eq!(opening.paid_rally, None, "{start}");
             assert!(opening.assault_paid.is_empty() && opening.construct_paid.is_empty());
-            Some((first, plays_on))
+            Some(first)
         });
         for opener in found.into_iter().flatten() {
             *openers.entry(opener).or_default() += 1;
         }
     }
     let mut reached: Vec<_> = openers.keys().copied().collect();
-    reached.sort_by_key(|&(faction, plays_on)| {
-        (PACT_ORDER.iter().position(|&f| f == faction), plays_on)
-    });
-    assert_eq!(
-        reached,
-        [
-            (M26, false),
-            (Directorio, false),
-            (Government, false),
-            (Government, true),
-            (Syndicate, false),
-        ],
-        "{openers:?}"
-    );
+    reached.sort_by_key(|&faction| PACT_ORDER.iter().position(|&f| f == faction));
+    assert_eq!(reached, PACT_ORDER, "{openers:?}");
 }
 
 /// The one-faction opening: 26July Passes, Directorio executes the shaded text as 1st
