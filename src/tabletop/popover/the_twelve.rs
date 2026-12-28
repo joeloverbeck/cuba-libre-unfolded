@@ -342,10 +342,7 @@ pub(super) fn content(
     let choice = complete.filter(|c| c.supported);
     let refused = complete
         .filter(|c| !c.supported)
-        .map(|c| match c.remedies.as_slice() {
-            [] => c.explanation.clone(),
-            some => format!("{} In this task: {}.", c.explanation, some.join("; ")),
-        });
+        .map(|c| super::super::execution::refusal(c));
     let previewed = choice.filter(|c| c.preview.is_some());
     let stays = previewed
         .and_then(|c| c.preview.as_ref())

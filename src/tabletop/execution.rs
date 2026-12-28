@@ -469,7 +469,7 @@ pub(super) struct Commit {
 }
 
 /// What a disabled step's activation reports: its reason and in-task remedies.
-fn refusal(choice: &Choice) -> String {
+pub(super) fn refusal(choice: &Choice) -> String {
     if choice.remedies.is_empty() {
         choice.explanation.clone()
     } else {
