@@ -490,8 +490,7 @@ fn saves(route: &NamesFailure, game: &Played, at: usize) {
 /// The games played at once, and how many times. Each time aims at what no game has played yet.
 const GAMES: u64 = 24;
 const BATCHES: u64 = 6;
-/// The card that each of the first games plays in a save, early since a save reads all the
-/// decisions before it again at each one.
+/// The card that each of the first games plays through `Session` and reopens.
 const SAVED: [usize; 3] = [3, 4, 5];
 
 #[test]

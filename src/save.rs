@@ -9,12 +9,16 @@
 //! module's words.
 //!
 //! A save holds where the match started, deck included, every decision in order, the
-//! position they produce, public proclamations and the human's read state. Admission
-//! requires a start that the rules allow, exact decision replay from it
-//! ([ADR 0003](../docs/adr/0003-a-save-opens-by-exact-replay.md)) and a valid
-//! publication record.
-//! The shared record runs that check on load, on each candidate before it is
-//! written and on the kept `.previous` before it is rotated.
+//! position they produce, public proclamations and the human's read state. Opening and
+//! recovery admit a save by full exact replay from its recorded start
+//! ([ADR 0003](../docs/adr/0003-a-save-opens-by-exact-replay.md)) and publication check.
+//! During a live session, each decision write checks only the newly accepted action from
+//! the last admitted position (requiring the same start, prior history, proclamations,
+//! read state and resulting position), proclamation and read-state writes validate those
+//! fields while preserving start, decisions and position, and rotation reuses validation
+//! only for a `.previous` record whose full decoded payload was already established by a
+//! prior successful write in this session. Unfamiliar disk records still undergo full
+//! exact replay.
 use crate::{
     Choice, Faction, Game, Observation, Start, assets,
     faction_seats::Stands,
@@ -23,6 +27,7 @@ use crate::{
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::Cell,
     collections::BTreeSet,
     fs,
     io::ErrorKind,
@@ -101,7 +106,7 @@ impl Proclamation {
 }
 
 /// What a save holds inside the shared record's envelope.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Payload {
     /// Where the match started, deck and random state included.
@@ -131,20 +136,13 @@ impl Payload {
     /// submitted at the then-current match revision as the owner of the offered choice,
     /// must be accepted, and the result must equal the saved position.
     fn replay(&self, mut game: Game) -> Result<(), String> {
+        #[cfg(test)]
+        tests::count_full_replay();
         for (index, decision) in self.decisions.iter().enumerate() {
-            game.apply(decision).map_err(|refusal| {
-                format!(
-                    "its decision {} of {}, {decision}, is refused: {refusal}",
-                    index + 1,
-                    self.decisions.len()
-                )
-            })?;
+            apply_checked(&mut game, decision, index + 1, self.decisions.len())?;
         }
         if game != self.position {
-            return Err(match self.decisions.len() {
-                1 => "its 1 decision does not reproduce its position".to_owned(),
-                count => format!("its {count} decisions do not reproduce its position"),
-            });
+            return Err(position_mismatch(self.decisions.len()));
         }
         self.validate_proclamations(&game.cards_since(&self.start))
     }
@@ -180,6 +178,26 @@ impl Payload {
     }
 }
 
+fn apply_checked(
+    game: &mut Game,
+    decision: &str,
+    number: usize,
+    total: usize,
+) -> Result<(), String> {
+    #[cfg(test)]
+    tests::count_decision();
+    game.apply(decision).map_err(|refusal| {
+        format!("its decision {number} of {total}, {decision}, is refused: {refusal}")
+    })
+}
+
+fn position_mismatch(count: usize) -> String {
+    match count {
+        1 => "its 1 decision does not reproduce its position".to_owned(),
+        count => format!("its {count} decisions do not reproduce its position"),
+    }
+}
+
 struct Cuba;
 impl Cuba {
     /// The one identity this build writes and accepts. Art is admitted at launch,
@@ -209,6 +227,109 @@ impl Format for Cuba {
         payload
             .replay(game)
             .map_err(|detail| format!("{REPLAY}{detail}"))
+    }
+}
+
+/// What a live session write expects its candidate payload to change relative to
+/// the session's last admitted payload.
+enum Expected<'a> {
+    /// One accepted decision appended to the admitted history, with start,
+    /// proclamations and read markers unchanged.
+    Decision { action: &'a str },
+    /// Same start, decisions and position as admitted; only proclamations or read
+    /// markers may change (or nothing, for an unchanged save).
+    Metadata,
+}
+
+/// Write-time [`Format`] for a live [`Session`].
+///
+/// The first `validate` call inside `save::write` checks the candidate being encoded
+/// against `admitted` and `expected`. Any subsequent `validate` call in the same write
+/// checks a disk record (`.previous` before rotation, or a changed main file): it skips
+/// full replay only when the entire decoded payload equals `known_previous` established
+/// by an earlier successful rotation in this session, and runs full exact replay via
+/// [`Cuba`] otherwise.
+struct SessionFormat<'a> {
+    admitted: &'a Payload,
+    known_previous: Option<&'a Payload>,
+    expected: Expected<'a>,
+    candidate_checked: Cell<bool>,
+}
+
+impl SessionFormat<'_> {
+    fn validate_candidate(&self, payload: &Payload) -> Result<(), String> {
+        if payload.start != self.admitted.start {
+            return Err(format!("{START}the candidate changes the recorded start"));
+        }
+        match self.expected {
+            Expected::Decision { action } => {
+                let prefix = self.admitted.decisions.len();
+                if payload.decisions.len() != prefix + 1
+                    || payload.decisions[..prefix] != self.admitted.decisions[..]
+                    || payload.decisions[prefix] != action
+                {
+                    return Err(format!(
+                        "{REPLAY}the candidate does not continue the admitted decisions with {action}"
+                    ));
+                }
+                if payload.proclamations != self.admitted.proclamations
+                    || payload.read_proclamations != self.admitted.read_proclamations
+                {
+                    return Err(format!(
+                        "{REPLAY}a decision write cannot alter proclamations or read state"
+                    ));
+                }
+                let mut game = self.admitted.position.clone();
+                apply_checked(
+                    &mut game,
+                    action,
+                    payload.decisions.len(),
+                    payload.decisions.len(),
+                )
+                .map_err(|detail| format!("{REPLAY}{detail}"))?;
+                if game != payload.position {
+                    return Err(format!(
+                        "{REPLAY}{}",
+                        position_mismatch(payload.decisions.len())
+                    ));
+                }
+                payload
+                    .validate_proclamations(&game.cards_since(&payload.start))
+                    .map_err(|detail| format!("{REPLAY}{detail}"))
+            }
+            Expected::Metadata => {
+                if payload.decisions != self.admitted.decisions
+                    || payload.position != self.admitted.position
+                {
+                    return Err(format!(
+                        "{REPLAY}a proclamation or read-state write cannot alter decisions or position"
+                    ));
+                }
+                payload
+                    .validate_proclamations(&payload.position.cards_since(&payload.start))
+                    .map_err(|detail| format!("{REPLAY}{detail}"))
+            }
+        }
+    }
+}
+
+impl Format for SessionFormat<'_> {
+    type Payload = Payload;
+    const LIMIT: u64 = LIMIT;
+    fn identity(&self, _: &Payload) -> Identity {
+        Cuba::accepted()
+    }
+    fn accepts(&self, identity: &Identity) -> bool {
+        *identity == Cuba::accepted()
+    }
+    fn validate(&self, payload: &Payload) -> Result<(), String> {
+        if !self.candidate_checked.replace(true) {
+            return self.validate_candidate(payload);
+        }
+        if self.known_previous == Some(payload) {
+            return Ok(());
+        }
+        Cuba.validate(payload)
     }
 }
 
@@ -357,6 +478,9 @@ pub struct Session {
     path: PathBuf,
     baseline: Baseline,
     payload: Payload,
+    /// The `.previous` payload established by the last successful replacement in this
+    /// session. Absent on open, creation or recovery until this session rotates a save.
+    known_previous: Option<Payload>,
     /// What the decisions did (#207). In no save: an opened one's follow from its own.
     reports: Reports,
     /// A source-derived rule fixture: a position for a rule case the played routes do
@@ -411,6 +535,7 @@ impl Session {
             baseline,
             reports: Reports::replayed(started, &payload.decisions),
             payload,
+            known_previous: None,
             #[cfg(test)]
             fixture: false,
         }
@@ -448,9 +573,7 @@ impl Session {
         }
         let mut candidate = self.payload.clone();
         candidate.read_proclamations.insert(index);
-        self.persist(&candidate)?;
-        self.payload = candidate;
-        Ok(())
+        self.commit(candidate, Expected::Metadata)
     }
     /// A report of each action of the match so far, whole, in order (#207).
     pub fn reports(&self) -> Vec<Report> {
@@ -479,8 +602,8 @@ impl Session {
         // Accepted, so `choice` is an offered choice's id.
         let action = Choice::action_of(choice);
         candidate.decisions.push(action.to_owned());
-        self.persist(&candidate).map_err(Submit::Save)?;
-        self.payload = candidate;
+        self.commit(candidate, Expected::Decision { action })
+            .map_err(Submit::Save)?;
         self.reports.record_decision(&self.observe(), action);
         Ok(())
     }
@@ -542,33 +665,610 @@ impl Session {
             card,
             text: text.to_owned(),
         });
-        self.persist(&candidate).map_err(Submit::Save)?;
-        self.payload = candidate;
-        Ok(())
+        self.commit(candidate, Expected::Metadata)
+            .map_err(Submit::Save)
     }
     pub fn save(&mut self) -> Result<()> {
-        self.persist(&self.payload.clone())
-    }
-    fn persist(&mut self, candidate: &Payload) -> Result<()> {
         #[cfg(test)]
         if self.fixture {
             return Ok(());
         }
-        save::write(
-            &Cuba,
+        write_record(
             &self.path,
             &mut self.baseline,
-            candidate,
-            Write::Replace,
+            &self.payload,
+            self.known_previous.as_ref(),
+            &self.payload,
+            Expected::Metadata,
         )
-        .map_err(|error| words(error, Action::Continue))?;
+    }
+    fn commit(&mut self, candidate: Payload, expected: Expected<'_>) -> Result<()> {
+        #[cfg(test)]
+        if self.fixture {
+            self.payload = candidate;
+            return Ok(());
+        }
+        let changed = candidate != self.payload;
+        write_record(
+            &self.path,
+            &mut self.baseline,
+            &self.payload,
+            self.known_previous.as_ref(),
+            &candidate,
+            expected,
+        )?;
+        if changed {
+            let previous = std::mem::replace(&mut self.payload, candidate);
+            self.known_previous = Some(previous);
+        }
         Ok(())
     }
+}
+
+fn write_record(
+    path: &Path,
+    baseline: &mut Baseline,
+    admitted: &Payload,
+    known_previous: Option<&Payload>,
+    candidate: &Payload,
+    expected: Expected<'_>,
+) -> Result<()> {
+    let format = SessionFormat {
+        admitted,
+        known_previous,
+        expected,
+        candidate_checked: Cell::new(false),
+    };
+    save::write(&format, path, baseline, candidate, Write::Replace)
+        .map_err(|error| words(error, Action::Continue))?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct Counts {
+        full_replays: usize,
+        decisions: usize,
+    }
+
+    thread_local! {
+        static VALIDATION_COUNTS: Cell<Counts> = const { Cell::new(Counts { full_replays: 0, decisions: 0 }) };
+    }
+
+    pub(super) fn count_full_replay() {
+        VALIDATION_COUNTS.with(|counts| {
+            let mut value = counts.get();
+            value.full_replays += 1;
+            counts.set(value);
+        });
+    }
+
+    pub(super) fn count_decision() {
+        VALIDATION_COUNTS.with(|counts| {
+            let mut value = counts.get();
+            value.decisions += 1;
+            counts.set(value);
+        });
+    }
+
+    fn take_counts() -> Counts {
+        VALIDATION_COUNTS.with(|counts| counts.replace(Counts::default()))
+    }
+
+    fn act(session: &mut Session, action: &str) {
+        let view = session.observe();
+        let choice = view
+            .choices
+            .iter()
+            .find(|choice| choice.action() == action)
+            .unwrap_or_else(|| panic!("{action} not offered at revision {}", view.revision));
+        session
+            .submit(choice.owner, view.revision, &choice.id)
+            .unwrap_or_else(|error| panic!("{action} failed: {error}"));
+    }
+
+    #[test]
+    fn ordinary_decisions_and_known_previous_rotation_replay_no_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("match.json");
+        let _ = take_counts();
+
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 0,
+            }
+        );
+
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+        ] {
+            act(&mut session, action);
+            assert_eq!(
+                take_counts(),
+                Counts {
+                    full_replays: 0,
+                    decisions: 1,
+                },
+                "unexpected replay work while writing {action}"
+            );
+        }
+
+        let expected = session.observe();
+        drop(session);
+
+        let reopened = Session::open(&path, None).unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 5,
+            }
+        );
+        assert_eq!(reopened.observe(), expected);
+    }
+
+    fn reseal_json(record: &serde_json::Value) -> Vec<u8> {
+        let identity = serde_json::from_value(record["identity"].clone()).unwrap();
+        save::seal(&identity, &record["payload"])
+    }
+
+    fn read_json(path: &Path) -> serde_json::Value {
+        serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn proclamations_read_markers_and_unchanged_saves_replay_zero_decisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("proclamations.json");
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        for action in ["terror", "kidnap", "kidnap:roll", "terror:santiago"] {
+            act(&mut session, action);
+        }
+        let _ = take_counts();
+
+        session
+            .publish(Faction::M26, 4, 17, "Radio Rebelde speaks.")
+            .unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 0,
+            }
+        );
+
+        session.read_proclamation(0).unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 0,
+            }
+        );
+
+        let before_reread_previous = fs::read(previous_path(&path)).unwrap();
+        session.read_proclamation(0).unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 0,
+            }
+        );
+        assert_eq!(
+            fs::read(previous_path(&path)).unwrap(),
+            before_reread_previous
+        );
+
+        session
+            .publish_as_human(Faction::Directorio, 4, 17, "The Directorate answers.")
+            .unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 0,
+            }
+        );
+
+        let previous_before_save = fs::read(previous_path(&path)).unwrap();
+        session.save().unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 0,
+            }
+        );
+        assert_eq!(
+            fs::read(previous_path(&path)).unwrap(),
+            previous_before_save
+        );
+
+        // Unchanged `save()` kept `known_previous` intact, so the next decision rotates without full replay.
+        act(&mut session, "end-terror");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 1,
+            }
+        );
+
+        let expected = session.observe();
+        let expected_proclamations = session.proclamations().to_vec();
+        drop(session);
+
+        let reopened = Session::open(&path, None).unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 5,
+            }
+        );
+        assert_eq!(reopened.observe(), expected);
+        assert_eq!(reopened.proclamations(), expected_proclamations);
+        assert!(reopened.proclamation_is_read(0));
+        assert!(reopened.proclamation_is_read(1));
+    }
+
+    #[test]
+    fn reopened_session_replays_unseen_previous_once_then_skips_known_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reopen.json");
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago",
+            "end-terror",
+        ] {
+            act(&mut session, action);
+        }
+        drop(session);
+        let _ = take_counts();
+
+        let mut reopened = Session::open(&path, None).unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 5,
+            }
+        );
+
+        // An unchanged save preserves the unseen `.previous` and checks zero decisions.
+        let unseen_previous = fs::read(previous_path(&path)).unwrap();
+        reopened.save().unwrap();
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 0,
+            }
+        );
+        assert_eq!(fs::read(previous_path(&path)).unwrap(), unseen_previous);
+
+        // First real write after reopen checks 1 candidate decision + full replay of unseen `.previous` (4 decisions).
+        act(&mut reopened, "event:shaded");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 1 + 4,
+            }
+        );
+
+        // Second write rotates the payload this session established: zero historical decisions.
+        act(&mut reopened, "resolve-shaded");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 1,
+            }
+        );
+
+        // Recovery still runs full exact replay on `.previous` (6 decisions).
+        let recovered_path = dir.path().join("recovered.json");
+        let recovered = Session::open(&recovered_path, Some(&path)).unwrap();
+        let counts = take_counts();
+        assert!(counts.full_replays >= 1, "{counts:?}");
+        assert!(counts.decisions >= 6, "{counts:?}");
+        assert_eq!(recovered.observe().revision, 6);
+    }
+
+    #[test]
+    fn failed_writes_confer_no_new_trust() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("failed.json");
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        for action in ["terror", "kidnap", "kidnap:roll", "terror:santiago"] {
+            act(&mut session, action);
+        }
+        drop(session);
+
+        let mut reopened = Session::open(&path, None).unwrap();
+        let valid_main = fs::read(&path).unwrap();
+        let valid_previous = fs::read(previous_path(&path)).unwrap();
+        let published = reopened.observe();
+        let _ = take_counts();
+
+        // Fail 1: checksum-valid `.previous` that fails replay blocks rotation.
+        let mut forged_prev = read_json(&previous_path(&path));
+        forged_prev["payload"]["position"]["resources"][0] = 49.into();
+        let forged_prev_bytes = reseal_json(&forged_prev);
+        fs::write(previous_path(&path), &forged_prev_bytes).unwrap();
+
+        let err = reopened
+            .submit(Faction::M26, 4, "4:end-terror")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Another build wrote this save"), "{err}");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 1 + 3,
+            }
+        );
+        assert_eq!(reopened.observe(), published);
+        assert_eq!(fs::read(&path).unwrap(), valid_main);
+        assert_eq!(fs::read(previous_path(&path)).unwrap(), forged_prev_bytes);
+
+        // Restore valid `.previous`, then fail 2: another process holds the sidecar lock.
+        fs::write(previous_path(&path), &valid_previous).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(unfolded_record_replacement::lock_path(&path))
+            .unwrap();
+        lock.try_lock().unwrap();
+        assert!(reopened.submit(Faction::M26, 4, "4:end-terror").is_err());
+        let _ = take_counts();
+        drop(lock);
+        assert_eq!(reopened.observe(), published);
+
+        // After both failed writes, `.previous` is still unseen and still gets a full replay.
+        act(&mut reopened, "end-terror");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 1 + 3,
+            }
+        );
+
+        // Next write rotates the now-established `.previous` without full replay.
+        act(&mut reopened, "event:shaded");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 0,
+                decisions: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn tampered_previous_or_changed_main_still_runs_full_replay_and_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tamper.json");
+        let mut session = Session::create_seeded(&path, 5).unwrap();
+        for action in ["terror", "kidnap", "kidnap:roll"] {
+            act(&mut session, action);
+        }
+        // `known_previous` is now established at revision 2.
+        let main_bytes = fs::read(&path).unwrap();
+        let valid_prev_bytes = fs::read(previous_path(&path)).unwrap();
+        let valid_prev_json = read_json(&previous_path(&path));
+        let published = session.observe();
+        let _ = take_counts();
+
+        // Tamper `.previous` at the same revision with a valid checksum across different fields.
+        let mut forged_pos = valid_prev_json.clone();
+        forged_pos["payload"]["position"]["resources"][0] = 49.into();
+        let mut forged_start = valid_prev_json.clone();
+        forged_start["payload"]["start"]["resources"][0] = 7.into();
+        let mut forged_decision = valid_prev_json.clone();
+        forged_decision["payload"]["decisions"][1] = "back-to-choice".into();
+        let mut forged_proclamation = valid_prev_json.clone();
+        forged_proclamation["payload"]["proclamations"] = serde_json::json!([{
+            "card": 18,
+            "author": "M26",
+            "text": "Future card."
+        }]);
+        let mut forged_read = valid_prev_json.clone();
+        forged_read["payload"]["read_proclamations"] = serde_json::json!([0]);
+
+        for (label, tampered) in [
+            ("position", forged_pos),
+            ("start", forged_start),
+            ("decision", forged_decision),
+            ("proclamation", forged_proclamation),
+            ("read_proclamations", forged_read),
+        ] {
+            let bytes = reseal_json(&tampered);
+            fs::write(previous_path(&path), &bytes).unwrap();
+            let err = session
+                .submit(Faction::M26, 3, "3:terror:santiago")
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("Another build wrote this save"),
+                "{label}: {err}"
+            );
+            let counts = take_counts();
+            assert_eq!(counts.full_replays, 1, "{label}: {counts:?}");
+            assert_eq!(session.observe(), published, "{label}");
+            assert_eq!(fs::read(&path).unwrap(), main_bytes, "{label}");
+            assert_eq!(fs::read(previous_path(&path)).unwrap(), bytes, "{label}");
+        }
+
+        // Restore valid `.previous`. Another session makes the exact same next decision on disk.
+        fs::write(previous_path(&path), &valid_prev_bytes).unwrap();
+        let mut other = Session::open(&path, None).unwrap();
+        act(&mut other, "terror:santiago");
+        let other_main = fs::read(&path).unwrap();
+        let _ = take_counts();
+
+        // Even though the changed main equals our candidate, `admit` runs full replay and refuses as stale.
+        let stale = session
+            .submit(Faction::M26, 3, "3:terror:santiago")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            stale,
+            "Save changed in another session; reload before continuing"
+        );
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 1 + 4,
+            }
+        );
+        assert_eq!(session.observe(), published);
+        assert_eq!(fs::read(&path).unwrap(), other_main);
+
+        // If `main` was replaced with an unreproducible record, full replay reports another build, not stale.
+        let mut bad_main = read_json(&path);
+        bad_main["payload"]["position"]["resources"][1] = 49.into();
+        let bad_main_bytes = reseal_json(&bad_main);
+        fs::write(&path, &bad_main_bytes).unwrap();
+        let _ = take_counts();
+
+        let err = session
+            .submit(Faction::M26, 3, "3:terror:santiago")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Another build wrote this save"), "{err}");
+        assert_eq!(
+            take_counts(),
+            Counts {
+                full_replays: 1,
+                decisions: 1 + 4,
+            }
+        );
+        assert_eq!(session.observe(), published);
+        assert_eq!(fs::read(&path).unwrap(), bad_main_bytes);
+    }
+
+    #[test]
+    fn session_format_rejects_mismatched_candidates() {
+        let start = Start::prepared(5);
+        let mut admitted = Payload::at(start).unwrap();
+        admitted.position.apply("terror").unwrap();
+        admitted.decisions.push("terror".into());
+
+        let mut next = admitted.clone();
+        next.position.apply("kidnap").unwrap();
+        next.decisions.push("kidnap".into());
+
+        let check_decision = |candidate: &Payload, action: &str| {
+            let format = SessionFormat {
+                admitted: &admitted,
+                known_previous: None,
+                expected: Expected::Decision { action },
+                candidate_checked: Cell::new(false),
+            };
+            format.validate(candidate)
+        };
+        assert_eq!(check_decision(&next, "kidnap"), Ok(()));
+
+        // Altered start.
+        let mut bad = next.clone();
+        bad.start.random = 19;
+        assert!(check_decision(&bad, "kidnap").is_err());
+
+        // Altered prior history.
+        let mut bad = next.clone();
+        bad.decisions[0] = "pass".into();
+        assert!(check_decision(&bad, "kidnap").is_err());
+
+        // Missing or extra decision.
+        assert!(check_decision(&admitted, "kidnap").is_err());
+        let mut bad = next.clone();
+        bad.decisions.push("kidnap:roll".into());
+        assert!(check_decision(&bad, "kidnap").is_err());
+
+        // Different action than expected.
+        assert!(check_decision(&next, "transfer").is_err());
+
+        // Altered proclamation or read state on a decision write.
+        let mut bad = next.clone();
+        bad.proclamations.push(Proclamation {
+            card: 17,
+            author: Faction::M26,
+            text: "Sneaked in.".into(),
+        });
+        assert!(check_decision(&bad, "kidnap").is_err());
+        let mut bad = next.clone();
+        bad.read_proclamations.insert(0);
+        assert!(check_decision(&bad, "kidnap").is_err());
+
+        // Altered position.
+        let mut bad = next.clone();
+        bad.position.resources[0] += 1;
+        assert!(check_decision(&bad, "kidnap").is_err());
+
+        // Metadata writes preserve start, decisions and position, and validate proclamations/read state.
+        let check_metadata = |candidate: &Payload| {
+            let format = SessionFormat {
+                admitted: &admitted,
+                known_previous: None,
+                expected: Expected::Metadata,
+                candidate_checked: Cell::new(false),
+            };
+            format.validate(candidate)
+        };
+        let mut good_meta = admitted.clone();
+        good_meta.proclamations.push(Proclamation {
+            card: 17,
+            author: Faction::M26,
+            text: "Valid notice.".into(),
+        });
+        good_meta.read_proclamations.insert(0);
+        assert_eq!(check_metadata(&good_meta), Ok(()));
+
+        let mut bad = good_meta.clone();
+        bad.start.random = 19;
+        assert!(check_metadata(&bad).is_err());
+
+        let mut bad = good_meta.clone();
+        bad.decisions.push("kidnap".into());
+        assert!(check_metadata(&bad).is_err());
+
+        let mut bad = good_meta.clone();
+        bad.position.resources[0] += 1;
+        assert!(check_metadata(&bad).is_err());
+
+        let mut bad = good_meta.clone();
+        bad.read_proclamations.insert(1);
+        assert!(check_metadata(&bad).is_err());
+
+        let mut bad = admitted.clone();
+        bad.proclamations.push(Proclamation {
+            card: 18,
+            author: Faction::M26,
+            text: "Future card.".into(),
+        });
+        assert!(check_metadata(&bad).is_err());
+    }
 
     /// Published proclamations keep the order in which their cards were turned up. Cards
     /// 22, 5 and 17, turned in that order, are in order, and by number they are not. No game
