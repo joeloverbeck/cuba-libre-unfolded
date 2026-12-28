@@ -3195,6 +3195,46 @@ fn done_results(view: &Observation) -> Vec<crate::ResultItem> {
         .filter(|list| list.commit.is_none());
     done.flat_map(|list| list.results).collect()
 }
+/// The rows of a group of which only some hold Cash stay on one line, beside the status of the one
+/// that is refused, and so does the commit button. Directorio's and Syndicate's Guerrillas have the
+/// longest names.
+#[test]
+fn attack_targets_with_and_without_cash_fit_on_one_line() {
+    use crate::{CashHolder, Group, Kind, State};
+    let mut start = Start::standard(1);
+    start.random = Start::prepared(5).random;
+    // Operation Fisherman prints 26July first.
+    start.current_card = 14;
+    start.draw_deck.retain(|card| *card != 14);
+    let space = start.spaces.iter_mut().find(|s| s.id == "las-villas");
+    let space = space.unwrap();
+    let group = |faction, state, count| Group {
+        faction,
+        kind: Kind::Guerrilla,
+        state,
+        count,
+    };
+    space.pieces = vec![group(Faction::M26, State::Active, 6)];
+    for faction in [Faction::Directorio, Faction::Syndicate] {
+        for state in [State::Underground, State::Active] {
+            space.pieces.push(group(faction, state, 2));
+            space.cash.push(CashHolder {
+                faction,
+                kind: Kind::Guerrilla,
+                state,
+                cash: 1,
+            });
+        }
+    }
+    let mut game = start.game().unwrap();
+    for action in ["attack", "attack:las-villas", "attack:roll"] {
+        explore::choose(&mut game, action);
+    }
+    let view = game.observe();
+    let holders = |c: &&crate::Choice| c.action().ends_with(":holder");
+    assert_eq!(view.choices.iter().filter(holders).count(), 4);
+    assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
+}
 /// A space with every kind of enemy piece that it can hold (R 1.4.2: 2 Bases or Casinos), and Cash
 /// under 1 of the Troops and 1 of the Syndicate Guerrillas there: the panel that lists them all for
 /// a success, beside the Cash transfers, ends above the seat cards.

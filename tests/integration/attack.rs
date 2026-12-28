@@ -404,7 +404,7 @@ fn a_piece_with_cash_is_refused_and_the_others_there_stay_open() {
         assert!(!row.supported && said.contains("holds Cash"), "{row:?}");
     };
     let police = "attack:remove:government:police";
-    assert!(offered(&played, police).label.contains("holding no Cash"));
+    assert!(offered(&played, police).label.contains(", no Cash"));
     refused(&played, &format!("{police}:holder"));
     refused(&played, "attack:remove:syndicate:active");
     played.play(&[police]);

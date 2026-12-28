@@ -663,7 +663,7 @@ impl Game {
                 .offer(
                     &id,
                     if mixed {
-                        format!("{label} holding no Cash")
+                        format!("{label}, no Cash")
                     } else {
                         label.clone()
                     },
@@ -688,7 +688,7 @@ impl Game {
                 choices.push(
                     self.offer(
                         &format!("{id}{HOLDER}"),
-                        format!("{label} with Cash"),
+                        format!("{piece} with Cash"),
                         false,
                         RULE,
                         Said::words(cash::LEFT_BEHIND).gist(Gist::CashBlocks),
