@@ -178,7 +178,7 @@ impl AttackedSpace {
                 words.push("placed 1 Guerrilla".into());
             }
             CapturedGoods::Owed | CapturedGoods::NoneAvailable => {
-                let none = "no Guerrilla Available to place";
+                let none = "no Guerrilla Available";
                 goods = (result.remaining == 0).then_some(none);
                 words.extend(goods.map(str::to_owned));
             }
@@ -187,9 +187,8 @@ impl AttackedSpace {
         let Some(first) = lines.first_mut() else {
             return item;
         };
-        first.words.push(method);
+        first.words.extend([method, paid]);
         first.words.extend(goods.map(str::to_owned));
-        first.words.push(paid);
         item.drawn_as(lines)
     }
 }
@@ -226,6 +225,15 @@ impl Target<'_> {
     /// Whether one can be taken now without the Cash of the piece that holds it.
     fn open(&self) -> bool {
         self.behind.is_none() && usize::from(self.group.count) > self.holders
+    }
+}
+
+/// What a success of `faction` does in `space`.
+fn takes(space: &Space, faction: Faction) -> &'static str {
+    if targets(space, faction).is_empty() {
+        "finds no piece to remove, since a closed Casino stays"
+    } else {
+        "removes or closes up to 2 enemy pieces"
     }
 }
 
@@ -525,26 +533,36 @@ impl Game {
     }
 
     /// The roll in the paid space, or Ambush there.
+    /// What the Guerrilla of a 1 or an Ambush does, once the removals are done.
+    fn goods(&self, faction: Faction) -> &'static str {
+        if total(&self.available, faction, Kind::Guerrilla) > 0 {
+            "places 1 Available Guerrilla there, Underground."
+        } else {
+            "would place a Guerrilla, and none is Available."
+        }
+    }
+
+    /// What Ambush leads to, as the rule note of its commit, which itself only Activates.
+    pub(super) fn ambush_note(&self) -> Option<String> {
+        let attack = self.operations.attack()?;
+        let space = self.space_named(&attack.open_space()?.space);
+        let (takes, goods) = (takes(space, attack.faction), self.goods(attack.faction));
+        Some(format!(
+            "The Attack succeeds without a roll and {takes}, then {goods}"
+        ))
+    }
+
     fn attack_method_choices(&self, attack: &Attack, space: &Space) -> Vec<Choice> {
         let faction = attack.faction;
         let (name, at) = (faction.name(), &space.name);
-        let takes = if targets(space, faction).is_empty() {
-            "finds no piece to remove, since a closed Casino stays"
-        } else {
-            "removes or closes up to 2 enemy pieces"
-        };
+        let takes = takes(space, faction);
         let odds = match total(&space.pieces, faction, Kind::Guerrilla) {
             0 => format!("No {name} Guerrilla is left there, so every roll fails."),
             strength @ 1 => format!("A roll of {strength} {takes}."),
             strength @ 2..6 => format!("A roll of {strength} or less {takes}."),
             _ => format!("Every roll succeeds and {takes}."),
         };
-        let available = total(&self.available, faction, Kind::Guerrilla) > 0;
-        let goods = if available {
-            "places 1 Available Guerrilla there, Underground."
-        } else {
-            "would place a Guerrilla, and none is Available."
-        };
+        let goods = self.goods(faction);
         let roll = self.offer(
             ROLL,
             "Roll for Attack",
@@ -570,7 +588,7 @@ impl Game {
                 refusal.is_none(),
                 ambush_rule(faction),
                 refusal.unwrap_or_else(|| {
-                    format!("Activate 1 Underground {name} Guerrilla in {at} only. It succeeds without a roll and {takes}, then {goods}")
+                    format!("Activate 1 Underground {name} Guerrilla in {at} only. The Attack succeeds without a roll and {takes}, then {goods}")
                 }),
             )
             .refused_as(Refusal::Rules);

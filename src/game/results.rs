@@ -358,6 +358,9 @@ impl Game {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;
+        } else if action == attack::AMBUSH {
+            // What follows the Guerrilla that it Activates.
+            notes.extend(self.ambush_note());
         } else if action == "resolve-shaded" && preview.flips.is_empty() {
             notes.push("No Underground 26July Guerrillas remain.".into());
         } else if action == "event:shaded" {

@@ -2686,7 +2686,7 @@ pub(super) fn draw_list(
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
     for item in &list.items {
-        if let Some(mark) = list.kind.mark() {
+        if let Some(mark) = item.drawn.mark(list.kind) {
             let at = rect(fig::ROW_X + mx, item.top + my, mw, mh);
             let mark = picture(commands, art, mark, at, s, o, 5);
             commands
@@ -5338,7 +5338,7 @@ pub(super) fn draw(
             for line in &list.lines {
                 let n = listed + line.item + 1;
                 let part = line.part(&format!("briefing-result:{n}"));
-                if let Some(mark) = kind.mark() {
+                if let Some(mark) = line.mark(kind) {
                     let mark = picture(
                         &mut commands,
                         &art,
