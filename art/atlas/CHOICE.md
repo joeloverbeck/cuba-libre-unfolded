@@ -30,7 +30,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 | `NoGuerrilla`: a March of a faction with no Guerrilla on the map, or 26July's Infiltrate with it | UNAVAILABLE | "No Guerrilla on the map" |
 | `NoSpace`: a Rally of a faction that may not Rally in any City or Province, or 26July's Infiltrate with it (#818) | UNAVAILABLE | "No space to Rally in" |
 | `NoSpace`: Syndicate's Construct where no space can take a Casino (#834) | UNAVAILABLE | "No space for Construct" |
-| `NoSpace`: an Attack of a faction that has no Guerrilla beside an enemy piece, or 26July's Ambush with it (#795) | UNAVAILABLE | "No space for Attack" |
+| `NoSpace`: an Attack of a faction that has no Guerrilla beside an enemy piece, or its Ambush with it (#795) | UNAVAILABLE | "No space for Attack" |
 | `Chosen`: the side that Profit is on | CHOSEN | "Profit is on this side" |
 
 - **`EarlierStep`, more exactly:**

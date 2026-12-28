@@ -296,6 +296,15 @@ pub fn inventory(faction: Faction, kind: Kind) -> u8 {
         .find(|&&(f, k, _)| f == faction && k == kind)
         .map_or(0, |&(_, _, total)| total)
 }
+/// How many Underground Guerrillas `faction` has in `space`.
+fn underground(space: &Space, faction: Faction) -> u8 {
+    space
+        .pieces
+        .iter()
+        .filter(|group| group.piece() == (faction, Kind::Guerrilla, State::Underground))
+        .map(|group| group.count)
+        .sum()
+}
 /// How many pieces of `kind` `faction` these groups hold, in any state.
 pub(crate) fn total<'a>(
     groups: impl IntoIterator<Item = &'a Group>,

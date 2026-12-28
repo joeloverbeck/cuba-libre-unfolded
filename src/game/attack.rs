@@ -3,7 +3,6 @@
 #[cfg(feature = "tabletop")]
 use super::results::pieces;
 use super::{
-    directorio_terror::underground,
     results::{either_and, target_label},
     *,
 };
@@ -19,7 +18,7 @@ pub(crate) const REMOVE: &str = "attack:remove:";
 /// After [`REMOVE`] and a target of which only some hold Cash: one of those.
 const HOLDER: &str = ":holder";
 /// Ends the removals in the open space: before the second piece, or, under local policy, where
-/// only pieces that hold Cash are left.
+/// only pieces that hold Cash are left, there or of the faction that the Attack has targeted.
 pub(crate) const REMOVE_NO_MORE: &str = "attack:remove-no-more";
 /// The Guerrilla of a roll of 1 or an Ambush, once one is Available again.
 pub(crate) const PLACE: &str = "attack:place";
@@ -711,7 +710,7 @@ impl Game {
                     "{name}'s next piece there holds Cash, which this build does not capture yet (R 4.5.2). Under local policy the Attack goes on without it."
                 )
             } else {
-                "A successful Attack removes up to 2 pieces. No piece that it may take is left of the faction it has targeted (R 1.4.1, 3.1; developer clarification, #795).".to_owned()
+                "A successful Attack removes up to 2 pieces. No piece that it may take is left of the faction it has targeted (R 1.4.1, 3.1). That it may then stop at one is local policy, #795.".to_owned()
             };
             choices.push(self.offer(REMOVE_NO_MORE, "Remove no more here", true, RULE, said));
         }

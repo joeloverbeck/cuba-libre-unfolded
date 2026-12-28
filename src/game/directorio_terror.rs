@@ -47,16 +47,6 @@ impl DirectorioTerror {
     }
 }
 
-/// How many Underground Guerrillas `faction` has in `space`.
-pub(super) fn underground(space: &Space, faction: Faction) -> u8 {
-    space
-        .pieces
-        .iter()
-        .filter(|group| group.piece() == (faction, Kind::Guerrilla, State::Underground))
-        .map(|group| group.count)
-        .sum()
-}
-
 fn cost(space: &Space) -> u8 {
     u8::from(space.terrain != Terrain::EconomicCenter)
 }
