@@ -3013,6 +3013,39 @@ fn syndicate_s_seat_is_refused_a_split_bribe_and_commits_one_piece() {
     }
 }
 
+/// #850: a faction's seat ends its success before the first piece or after one of two, with the
+/// table's own choices, whether it rolled or Ambushed.
+#[test]
+fn directorio_s_seat_stops_an_attack_before_the_first_piece_and_after_one() {
+    let hidden = |faction| (faction, Kind::Guerrilla, State::Underground, 2);
+    for method in ["attack:roll", "attack:ambush"] {
+        for taken in 0..2 {
+            // Card 26, Rodríguez Loeches, prints Directorio first.
+            let mut start = board(
+                &[26, 5],
+                &[("las-villas", 0, &[hidden(M26), hidden(Directorio)])],
+            );
+            // The first roll of this random state is a 1.
+            start.random = 19;
+            let mut s = Sitting::starting(start);
+            let directorio = s.seat(Directorio);
+            let mut decisions = vec!["directorio:attack", "attack:las-villas", method];
+            decisions.extend(vec!["attack:remove:26july:underground"; taken]);
+            decisions.push("attack:remove-no-more");
+            for action in decisions {
+                s.applied(&directorio, action);
+                same_choices_as_the_table(&mut s, &directorio, action);
+            }
+            let view = s.room.session.observe();
+            let there = view.spaces.iter().find(|s| s.id == "las-villas").unwrap();
+            let left = there.pieces.iter().filter(|group| group.faction == M26);
+            let left: usize = left.map(|group| usize::from(group.count)).sum();
+            assert_eq!(left, 2 - taken, "{method}, {taken}");
+            s.applied(&directorio, "attack:finish");
+        }
+    }
+}
+
 /// Syndicate's seat plays Muscle inside Construct with the table's own choices (#558),
 /// and Government's seat then sees where its cubes went, on the map and in the report.
 #[test]

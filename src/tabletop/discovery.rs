@@ -2522,11 +2522,11 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                         "attack:santiago",
                         "attack:ambush",
                     ],
-                    "Choose up to 2 enemy pieces to remove in Santiago de Cuba, one after the other.",
+                    "Choose up to 2 enemy pieces to remove in Santiago de Cuba, or none.",
                 ),
                 (
                     &["attack:remove:government:police"],
-                    "Remove 1 more Government piece in Santiago de Cuba.",
+                    "Remove 1 more Government piece in Santiago de Cuba, or no more there.",
                 ),
                 (
                     &["attack:remove:government:troops"],
@@ -2547,11 +2547,11 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 ),
                 (
                     &["attack:ambush"],
-                    "Choose up to 2 enemy pieces to remove in Havana, one after the other.",
+                    "Choose up to 2 enemy pieces to remove in Havana, or none.",
                 ),
                 (
                     &["attack:remove:government:troops"],
-                    "Remove 1 more Government piece in Havana.",
+                    "Remove 1 more Government piece in Havana, or no more there.",
                 ),
                 (
                     &["attack:remove:government:police"],
@@ -2580,7 +2580,7 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
                 ),
                 (
                     &["attack:roll"],
-                    "Choose up to 2 enemy pieces to remove in Camagüey Province, one after the other.",
+                    "Choose up to 2 enemy pieces to remove in Camagüey Province, or none.",
                 ),
             ],
         ),
@@ -2648,7 +2648,7 @@ fn an_attack_left_with_a_cash_holder_is_told_how_to_go_on() {
     };
     assert_eq!(
         line.words.replace('\n', " "),
-        "Only pieces that hold Cash are left to remove in Santiago de Cuba. Choose Remove no more here."
+        "Only pieces that hold Cash are left to remove in Santiago de Cuba. Choose Remove nothing here."
     );
 }
 
@@ -3272,8 +3272,9 @@ fn attack_targets_with_and_without_cash_fit_on_one_line() {
     assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
 }
 /// A space with every kind of enemy piece that it can hold (R 1.4.2: 2 Bases or Casinos), and Cash
-/// under 1 of the Troops and 1 of the Syndicate Guerrillas there: the panel that lists them all for
-/// a success, beside the Cash transfers, ends above the seat cards.
+/// under 1 of the Troops, or also under 1 of the Syndicate Guerrillas there: the panel that lists them
+/// all for a success, and taking none, beside the Cash transfers, ends above the seat cards. While an
+/// agent decides, a second group with Cash is too many (#846).
 #[test]
 fn every_kind_of_attack_target_fits_above_the_seat_cards() {
     use crate::{CashHolder, Group, Kind, State};
@@ -3288,9 +3289,9 @@ fn every_kind_of_attack_target_fits_above_the_seat_cards() {
     // Rodríguez Loeches prints Directorio first.
     start.current_card = 26;
     start.draw_deck.retain(|card| *card != 26);
-    let space = start.spaces.iter_mut().find(|s| s.id == "las-villas");
-    let space = space.unwrap();
-    space.pieces = vec![
+    let at = start.spaces.iter().position(|s| s.id == "las-villas");
+    let at = at.unwrap();
+    start.spaces[at].pieces = vec![
         group(Faction::Directorio, Kind::Guerrilla, State::Active, 6),
         group(Faction::Government, Kind::Troops, State::Ordinary, 2),
         group(Faction::Government, Kind::Police, State::Ordinary, 2),
@@ -3301,7 +3302,7 @@ fn every_kind_of_attack_target_fits_above_the_seat_cards() {
         group(Faction::Syndicate, Kind::Guerrilla, State::Active, 2),
         group(Faction::Syndicate, Kind::Casino, State::Open, 1),
     ];
-    space.cash = [
+    let holders = [
         (Faction::Government, Kind::Troops, State::Ordinary),
         (Faction::Syndicate, Kind::Guerrilla, State::Underground),
     ]
@@ -3310,19 +3311,22 @@ fn every_kind_of_attack_target_fits_above_the_seat_cards() {
         kind,
         state,
         cash: 1,
-    })
-    .to_vec();
-    let mut game = start.game().unwrap();
-    for action in ["directorio:attack", "attack:las-villas", "attack:roll"] {
-        explore::choose(&mut game, action);
-    }
-    let view = game.observe();
-    for ui in [Interface::default(), agent_plays(view.owner)] {
-        let rows = choice::panel_rows(&view, &ui);
-        let targets = rows.filter(|(row, _)| row.action().starts_with("attack:remove:"));
-        // The 8 enemy groups, and the holders in 2 of them.
-        assert_eq!(targets.count(), 10);
-        assert!(choice::transfers(&view, &ui).is_some());
-        assert_eq!(choice::over_the_seat_cards(&view, &ui), None);
+    });
+    let (person, agent) = (Interface::default(), agent_plays(Faction::Directorio));
+    for (cash, uis) in [(1, &[&person, &agent][..]), (2, &[&person])] {
+        start.spaces[at].cash = holders[..cash].to_vec();
+        let mut game = start.clone().game().unwrap();
+        for action in ["directorio:attack", "attack:las-villas", "attack:roll"] {
+            explore::choose(&mut game, action);
+        }
+        let view = game.observe();
+        for ui in uis {
+            let rows = choice::panel_rows(&view, ui);
+            let removals = rows.filter(|(row, _)| row.action().starts_with("attack:remove"));
+            // The 8 enemy groups, the holders in some of them, and taking none.
+            assert_eq!(removals.count(), 9 + cash);
+            assert!(choice::transfers(&view, ui).is_some());
+            assert_eq!(choice::over_the_seat_cards(&view, ui), None, "{cash}");
+        }
     }
 }

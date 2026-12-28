@@ -3061,10 +3061,10 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
         };
         return format!("{space} is paid. Roll for Attack{or}.");
     };
-    let more_to_take = view
-        .choices
-        .iter()
-        .any(|c| c.supported && c.action().starts_with(attack::REMOVE));
+    let takes = |start: &str| {
+        let mut choices = view.choices.iter();
+        choices.any(|c| c.supported && c.action().starts_with(start))
+    };
     match result.remaining {
         0 => {
             let earned = match result.face {
@@ -3080,18 +3080,23 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
                 format!("Place the Guerrilla in {space}.")
             }
         }
-        _ if !more_to_take => {
-            format!(
-                "Only pieces that hold Cash are left to remove in {space}. Choose Remove no more here."
-            )
-        }
-        _ if offered(attack::REMOVE_NO_MORE) => {
-            format!("Remove 1 more enemy piece in {space}, or no more there.")
+        _ if !takes(attack::REMOVE) => {
+            let mut choices = view.choices.iter();
+            let stop = choices.find(|c| c.action() == attack::REMOVE_NO_MORE);
+            let stop = stop.map_or("", |choice| &choice.label);
+            format!("Only pieces that hold Cash are left to remove in {space}. Choose {stop}.")
         }
         _ => match result.removed.last() {
-            Some(first) => format!("Remove 1 more {} piece in {space}.", first.faction.name()),
-            None => {
-                format!("Choose up to 2 enemy pieces to remove in {space}, one after the other.")
+            None => format!("Choose up to 2 enemy pieces to remove in {space}, or none."),
+            Some(first) => {
+                // While its faction has another to take, a second piece can only be one of those.
+                let another = takes(&format!("{}{}:", attack::REMOVE, first.faction.slug()));
+                let whose = if another {
+                    first.faction.name()
+                } else {
+                    "enemy"
+                };
+                format!("Remove 1 more {whose} piece in {space}, or no more there.")
             }
         },
     }

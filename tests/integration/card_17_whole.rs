@@ -37,7 +37,7 @@ use super::{
     shuffled_deck::order,
 };
 use cuba_libre_unfolded::{
-    CardAction, CardActionKind, Choice, EventText, Faction, Kind, Observation, Space, State,
+    CardAction, CardActionKind, Choice, EventText, Faction, Group, Kind, Observation, Space, State,
     Terrain, save::Session,
 };
 use std::{
@@ -115,6 +115,8 @@ const ATTACK: &[&str] = &[
     "removes a Guerrilla",
     "removes a Base",
     "closes a Casino",
+    "stops before the first piece",
+    "stops at one piece of several",
     "in two spaces",
 ];
 
@@ -1240,6 +1242,20 @@ fn families(
             "open-casino" => named("closes a Casino"),
             _ => Err(format!("{action} takes no piece this table names")),
         },
+        ["attack", "remove-no-more"] => {
+            let attack = view.attack.as_ref().and_then(|attack| attack.open_space());
+            let attacked = attack.expect("a success ends in an open space");
+            let removed = &attacked.result.as_ref().unwrap().removed;
+            let more = |first: &Group| {
+                let mut there = space(view, &attacked.space).pieces.iter();
+                there.any(|g| g.faction == first.faction && g.kind != Kind::Casino && g.count > 0)
+            };
+            match removed.last() {
+                None => named("stops before the first piece"),
+                Some(first) if more(first) => named("stops at one piece of several"),
+                Some(_) => Ok(vec![]),
+            }
+        }
         ["attack", id] if ATTACK_STEPS.contains(&id) => Ok(vec![]),
         ["attack", _] if turn.paid > 0 => named("in two spaces"),
         ["attack", _] => Ok(vec![]),
