@@ -3341,8 +3341,8 @@ fn attack_targets_with_and_without_cash_fit_on_one_line() {
     assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
 }
 /// Assassinate names the piece to take, then who gets its Cash, each on one line of its row and of
-/// the commit button, wherever the four Cash markers stand in the space (#849). No two choices of
-/// one list read the same.
+/// the commit button, in four arrangements of the four Cash markers in one space (#849). No two
+/// choices of one of its lists read the same there.
 #[test]
 fn assassinate_choices_with_and_without_cash_fit_on_one_line() {
     use crate::{CashHolder, Group, Kind, State};

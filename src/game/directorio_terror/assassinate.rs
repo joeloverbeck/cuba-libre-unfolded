@@ -112,10 +112,11 @@ fn enemy_piece(group: &Group) -> bool {
         && (group.kind != Kind::Casino || group.state == State::Open)
 }
 
-/// A Cash holder's `target_label` without the word "Guerrilla", which its face already says: with
-/// it, the commit button would not fit on one line (#849).
-fn holder_label(target: &str) -> &str {
-    target.trim_end_matches(" Guerrilla")
+/// `label`, a Cash holder's `target_label`, without the word "Guerrilla", which its face already
+/// says: with it, an Underground one's commit button would not fit on one line (#849). A cube's
+/// label stays as it is.
+fn holder_label(label: &str) -> &str {
+    label.trim_end_matches(" Guerrilla")
 }
 
 fn holder_selection(target: &CashPlacement) -> String {
@@ -323,7 +324,7 @@ impl Game {
             .filter(|to| !commandeer || to.faction == FACTION)
             .map(|to| {
                 let prefix = if commandeer { COMMANDEER } else { CASH };
-                let verb = if commandeer {
+                let lead = if commandeer {
                     "Place Cash with"
                 } else {
                     "Transfer Cash to"
@@ -335,7 +336,7 @@ impl Game {
                 };
                 self.offer(
                     &format!("{prefix}{}", to.slug()),
-                    format!("{verb} {piece}"),
+                    format!("{lead} {piece}"),
                     true,
                     "R 4.4.3, 4.5.2",
                     "Return the targeted piece to Available and move its Cash to this piece.",
