@@ -563,7 +563,7 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
 }
 
 /// Reading text replacing `fangio-map-line`'s imperative prompt while an agent holds
-/// Government during unshaded or shaded Fangio (matching [`super::execution::MAP_LINE_READING`]).
+/// the executor of either text of Fangio (matching [`super::execution::MAP_LINE_READING`]).
 const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
 const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
 
@@ -625,7 +625,7 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
 }
 
 /// Whether an Event of *The Twelve* or *Fangio* is open: its spaces are chosen on the map.
-fn opens_on_the_map(view: &Observation) -> bool {
+pub(super) fn opens_on_the_map(view: &Observation) -> bool {
     view.event_pending
         && (view.the_twelve.is_some() || view.fangio.is_some() || view.fangio_shaded.is_some())
 }

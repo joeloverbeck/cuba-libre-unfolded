@@ -48,26 +48,15 @@ pub struct TwelveRemoval {
 }
 
 impl TwelveRemoval {
-    /// What returned, one item for each group, as a commit's ON COMMIT list words it: "Las
-    /// Villas: 2 Underground Directorio Guerrillas return to Available".
+    /// What returned, one item for each group, as a commit's ON COMMIT list words it.
     #[cfg(feature = "tabletop")]
     pub(crate) fn items(&self, spaces: &[Space]) -> Vec<String> {
         let space = spaces.iter().find(|s| Some(&s.id) == self.space.as_ref());
         let Some(space) = space else {
             return vec![];
         };
-        let returned = |group: &Group| {
-            format!(
-                "{}: {} {} to Available",
-                space.name,
-                results::pieces(group.faction, group.kind, group.state, group.count),
-                if group.count == 1 {
-                    "returns"
-                } else {
-                    "return"
-                }
-            )
-        };
+        let returned =
+            |g: &Group| results::returned_item(&space.name, g.faction, g.kind, g.state, g.count);
         self.pieces.iter().map(returned).collect()
     }
 }
@@ -541,9 +530,8 @@ pub(crate) const HAVANA_TIE_ACTIONS: &[&str] = &crate::routes::HAVANA_TIE_DECISI
 ///
 /// Some of these cases are also reached in play, and the integration tests play them:
 /// no Guerrilla when the Event is selected, a sole five (Havana) and a quota lowered
-/// by 26July's own removal. Others are not: in this build only 26July's Guerrillas
-/// turn Active (card 17's Terror and shaded Event), so a Directorio or Syndicate
-/// Active group, and with it a space with more than four groups, never occurs in play.
+/// by 26July's own removal. Others, such as six groups in one space, take a long game to
+/// reach.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::*;

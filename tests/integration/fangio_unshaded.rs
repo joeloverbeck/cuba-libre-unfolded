@@ -16,8 +16,8 @@
 //!     -> stops at Active Opposition (-2) (1-level remainder), Total Support unchanged,
 //!     Total Opposition +1 (26July +1, margin +1).
 //! - Committing records Government's Event (`eligibility.government_box == Some(Event)`),
-//!   makes Government Ineligible for card 22, and hands play to Directorio (2nd Eligible)
-//!   with Pass and Operation with optional Special Activity for inspection (R 2.3.3–2.3.4).
+//!   makes Government Ineligible for card 22, and hands play to Directorio (2nd Eligible,
+//!   R 2.3.3–2.3.4).
 //! - Preserves Editions, action reports, public Proclamations, exact-replay reopen during
 //!   the Event and at the handoff, and refusal of wrong-seat, repeated, and stale
 //!   submissions without mutation.

@@ -609,9 +609,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         return construct_content(view, option);
     }
     // The open Event of The Twelve or Fangio: its own steps, and its executor's side decisions.
-    if view.event_pending
-        && (view.the_twelve.is_some() || view.fangio.is_some() || view.fangio_shaded.is_some())
-    {
+    if super::choice::opens_on_the_map(view) {
         return Some(map_event_briefing(view, option, listed(view, option)?));
     }
     if view.train.is_some() {
@@ -1469,28 +1467,26 @@ mod tests {
     #[test]
     fn card_20_s_construct_briefings_fill_the_line_after_government_or() {
         let view = card_20().observe();
-        {
-            let option = "syndicate:construct";
-            let briefing = content(&view, option).unwrap();
-            let lines = value_lines(&briefing);
-            let at = lines
-                .iter()
-                .position(|(line, _, _)| line.contains("Government- or"))
-                .unwrap_or_else(|| panic!("{option}: {lines:?}"));
-            let (line, seen, face) = &lines[at];
-            let fits =
-                |more: &str| VALUES.width_in(*face, &format!("{line}{more}"), seen) <= VALUES.width;
-            assert!(fits(""), "{line}");
-            let next = &lines[at + 1].0;
-            if line.ends_with("Government- or Syndicate-") {
-                assert!(next.starts_with("controlled City or Province"), "{next}");
-                assert!(!fits("controlled"), "{option}: {line}controlled fits");
-            } else {
-                assert!(
-                    line.contains("Government- or Syndicate-controlled"),
-                    "{option}: {lines:?}"
-                );
-            }
+        let option = "syndicate:construct";
+        let briefing = content(&view, option).unwrap();
+        let lines = value_lines(&briefing);
+        let at = lines
+            .iter()
+            .position(|(line, _, _)| line.contains("Government- or"))
+            .unwrap_or_else(|| panic!("{option}: {lines:?}"));
+        let (line, seen, face) = &lines[at];
+        let fits =
+            |more: &str| VALUES.width_in(*face, &format!("{line}{more}"), seen) <= VALUES.width;
+        assert!(fits(""), "{line}");
+        let next = &lines[at + 1].0;
+        if line.ends_with("Government- or Syndicate-") {
+            assert!(next.starts_with("controlled City or Province"), "{next}");
+            assert!(!fits("controlled"), "{option}: {line}controlled fits");
+        } else {
+            assert!(
+                line.contains("Government- or Syndicate-controlled"),
+                "{option}: {lines:?}"
+            );
         }
         // The owner's photograph: the Construct briefing's first line ended at
         // "Government- or" with room to spare. It now ends with "Syndicate-".

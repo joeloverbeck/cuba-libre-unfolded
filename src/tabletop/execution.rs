@@ -860,9 +860,7 @@ fn header(
 /// its rows, rather than the execution or ended panel.
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
-        && (!(view.action == ActionChoice::Terror && !view.finished)
-            || view.event_pending
-            || (!view.finished && matches!(view.action, ActionChoice::Open)))
+        && (!(view.action == ActionChoice::Terror && !view.finished) || view.event_pending)
 }
 
 /// The operation panel: AC-B at the action choice, EX-A during Terror, and the ended

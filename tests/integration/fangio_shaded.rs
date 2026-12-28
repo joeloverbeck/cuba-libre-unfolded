@@ -10,7 +10,7 @@
 //!   no pieces, Cash, Resources, Control or standings until the single commit.
 //! - Commit applies every selected effect atomically, awards no Profit income, records
 //!   Government's Event (Ineligible for card 22), and hands play to Directorio (2nd
-//!   Eligible) with Pass and Operation + optional Special Activity for inspection.
+//!   Eligible).
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Brief, Player, Stands, View};

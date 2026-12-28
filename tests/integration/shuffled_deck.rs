@@ -7,13 +7,9 @@ use super::{
     random_play::{Match, play_on},
     session::act,
 };
-use crate::{
-    explore::{Picks, parallel, pick_by_kind},
-    routes::CARDS_17_TO_22,
-};
+use crate::explore::{Picks, parallel, pick_by_kind};
 use cuba_libre_unfolded::{
-    CardFacts, EventKind, Faction, Game, Group, Kind, Observation, Refusal, Start, State,
-    UsAlliance,
+    CardFacts, EventKind, Faction, Group, Kind, Observation, Refusal, Start, State, UsAlliance,
     faction_seats::{Player, Stands, View},
     save::Session,
 };
@@ -158,19 +154,60 @@ pub(super) fn deal(cards: &[u8]) -> Start {
     }
 }
 
+/// The Pass that ends a card says that no Event was executed only where none was (R 2.3.3,
+/// 2.3.7).
+#[test]
+fn the_last_pass_says_that_a_card_ends_without_an_event_only_when_nobody_executed_it() {
+    const DECLINE: &str = "manifesto:decline";
+    let events: [(u8, &[&str]); 5] = [
+        (17, &["event:shaded", "resolve-shaded"]),
+        (19, &["event", DECLINE, DECLINE, DECLINE, DECLINE]),
+        (
+            20,
+            &[
+                "event:shaded",
+                "the-twelve:remove:havana:directorio-underground-1",
+            ],
+        ),
+        (21, &["event:unshaded", "fangio:shift:havana"]),
+        (
+            21,
+            &[
+                "event:shaded",
+                "fangio:shaded:cash:havana:government:police",
+                "fangio:shaded:cash:la-habana:26july:underground",
+                "fangio:shaded:commit",
+            ],
+        ),
+    ];
+    for (card, event) in events {
+        for executed in [true, false] {
+            let mut played = dealt(&[card, 42]);
+            let at = format!("card {card}, the Event executed: {executed}");
+            if executed {
+                played.play(event);
+            }
+            let last = loop {
+                let view = played.now();
+                let action = pass(view.owner);
+                let row = view.choices.iter().find(|c| c.action() == action);
+                let said = row.unwrap_or_else(|| panic!("{at}")).explanation.clone();
+                played.play(&[action]);
+                if played.now().eligibility.next_card.is_some() {
+                    break said;
+                }
+            };
+            assert!(last.contains(&format!("Card {card} ends")), "{at}: {last}");
+            assert_eq!(last.contains("without an Event"), !executed, "{at}: {last}");
+        }
+    }
+}
+
 #[test]
 fn every_event_states_its_printed_title_order_kind_and_boxes() {
     let mut shown: BTreeMap<u8, CardFacts> = BTreeMap::new();
     for card in events() {
         shown.insert(card, dealt(&[card]).now().cards.current.clone());
-    }
-    // Cards 20 and 21 are read where they are played.
-    let game = Game::opening_with_seed(CARDS_17_TO_22.seed);
-    let mut played = Match::at(game);
-    played.play(CARDS_17_TO_22.decisions);
-    for view in &played.seen {
-        let current = view.cards.current.clone();
-        shown.entry(current.number).or_insert(current);
     }
     assert!(shown.keys().copied().eq(1..=48));
     for (card, facts) in shown {

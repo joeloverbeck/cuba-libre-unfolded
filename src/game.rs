@@ -3935,7 +3935,7 @@ impl Game {
         let then = match next {
             Some(successor) => format!("{} becomes {role}.", successor.name()),
             None => {
-                let without = if self.event.is_some() {
+                let without = if self.event_executor.is_some() {
                     ""
                 } else {
                     " without an Event"
@@ -3965,14 +3965,14 @@ impl Game {
         )
     }
 
-    pub(super) fn directorio_operations_and_activities(&self, rally: Choice) -> [Choice; 7] {
+    pub(super) fn directorio_operations_and_activities(&self, offered: Offered) -> [Choice; 7] {
         let inspect = |id: &str, label: &str, rule: &'static str, what: &str| {
             self.offer(id, label, false, rule, Said::colon(what).then(NOT_BUILT))
                 .refused_as(Refusal::NotBuilt)
         };
         let [march, attack, terror] = self.directorio_other_operations(false);
         [
-            rally,
+            self.directorio_rally_choice(offered),
             march,
             attack,
             terror,
@@ -4068,25 +4068,10 @@ impl Game {
         ]
     }
 
-    /// One of 26July's eight rows where this build does not play it.
+    /// 26July's Attack, its Terror or a Special Activity of either, which this build plays only in
+    /// the prepared test position.
     fn m26_inspection(action: M26FirstAction, label: &str) -> M26FirstRow {
         let (rule, what) = match action {
-            M26FirstAction::Rally => (
-                "R 3.3.1",
-                "pay 1 Resource per Neutral or Opposition City or Province to place 26July forces or turn its Guerrillas Underground where it has a Base.",
-            ),
-            M26FirstAction::RallyInfiltrate => (
-                "R 4.1, 4.3.1",
-                "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla. Rally can place or turn a Guerrilla Underground before Infiltrate.",
-            ),
-            M26FirstAction::March => (
-                "R 3.3.2",
-                "move 26July Guerrillas to adjacent spaces. Pay 1 Resource per destination City or Province, or 0 for an Economic Center.",
-            ),
-            M26FirstAction::MarchInfiltrate => (
-                "R 4.1, 4.3.1",
-                "Infiltrate in a space without Support that has or is adjacent to an Underground 26July Guerrilla.",
-            ),
             M26FirstAction::Attack => (
                 "R 3.3.3",
                 "pay 1 Resource per space with a 26July Guerrilla and an enemy piece to roll for removals.",
@@ -4103,6 +4088,10 @@ impl Game {
                 "R 4.1, 4.3.3",
                 "select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
             ),
+            M26FirstAction::Rally
+            | M26FirstAction::RallyInfiltrate
+            | M26FirstAction::March
+            | M26FirstAction::MarchInfiltrate => unreachable!("this build plays {label}"),
         };
         M26FirstRow {
             label: label.to_owned(),
@@ -4519,18 +4508,12 @@ impl Game {
         ]
     }
 
-    fn government_first_operations_and_activities(
-        &self,
-        train: Choice,
-        garrison: Choice,
-        sweep: Choice,
-        assault: Choice,
-    ) -> [Choice; 7] {
+    fn government_first_operations_and_activities(&self) -> [Choice; 7] {
         [
-            train,
-            garrison,
-            sweep,
-            assault,
+            self.train_opening(false),
+            self.garrison_opening(false),
+            self.sweep_opening(false),
+            self.assault_opening(),
             self.government_transport_preview(),
             self.government_air_strike_preview(),
             self.government_reprisal_preview(),

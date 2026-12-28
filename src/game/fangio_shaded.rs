@@ -347,23 +347,38 @@ impl Game {
                     std::cmp::Ordering::Greater => Some(selected - 1),
                 };
             }
-            // With every piece of the group holding Cash now, the selected one that held none is
-            // the one that took it, last in their order.
-            if piece == moved.to.piece() && placement.holder.is_none() {
-                let holders = space
-                    .cash
-                    .iter()
-                    .filter(|held| held.piece() == piece)
-                    .count();
-                let pieces: u8 = space
-                    .pieces
-                    .iter()
-                    .filter(|group| group.piece() == piece)
-                    .map(|group| group.count)
-                    .sum();
-                if holders == usize::from(pieces) {
-                    placement.holder = u8::try_from(holders).ok();
-                }
+        }
+        let (space, piece) = (space.id.clone(), moved.to.piece());
+        self.fangio_follows_cash(&space, piece);
+    }
+
+    /// Keeps a pending placement with the piece it names once Cash has come to `piece` in
+    /// `space_id`. With every piece of the group holding Cash now, the selected one that held none
+    /// is the one that took it, last in their order.
+    pub(in crate::game) fn fangio_follows_cash(
+        &mut self,
+        space_id: &str,
+        piece: (Faction, Kind, State),
+    ) {
+        let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
+            return;
+        };
+        let space = self.spaces.iter().find(|s| s.id == space_id);
+        let space = space.expect("the space of the Cash");
+        let held = space.cash.iter().filter(|held| held.piece() == piece);
+        let holders = held.count();
+        let group = space.pieces.iter().filter(|group| group.piece() == piece);
+        let pieces: u8 = group.map(|group| group.count).sum();
+        if holders != usize::from(pieces) {
+            return;
+        }
+        for effect in &mut event.selections {
+            if let ShadedEffect::PlaceCash(placement) = effect
+                && placement.space == space_id
+                && placement.piece() == piece
+                && placement.holder.is_none()
+            {
+                placement.holder = u8::try_from(holders).ok();
             }
         }
     }

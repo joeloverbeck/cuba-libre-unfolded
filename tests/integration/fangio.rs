@@ -399,6 +399,40 @@ fn an_owner_hands_its_cash_over_while_another_faction_executes_fangio() {
     assert_eq!(played.now().cash_available, 0);
 }
 
+/// The executor returns its own Cash holder in the middle of the Event and hands the Cash to the
+/// Guerrilla that it chose for the Event (R 1.4.1, 4.5.2). That Guerrilla still stands there, so
+/// the choice stands too, and the Event adds its Cash to it.
+#[test]
+fn a_returned_holder_s_cash_leaves_the_event_s_choice_with_its_piece() {
+    let mut start = standard();
+    let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    havana.cash = vec![CashHolder {
+        faction: Directorio,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        cash: 1,
+    }];
+    let mut played = passed_to(&start, Directorio);
+    played.play(&[
+        "event:shaded",
+        "fangio:shaded:cash:la-habana:26july:underground",
+        "fangio:shaded:cash:havana:directorio:underground",
+        "remove",
+        "remove:havana:underground:1:holder:1:cash:directorio:underground",
+        "done-removal",
+    ]);
+    let event = played.now().fangio_shaded.as_ref().unwrap();
+    assert!(event.obsolete.is_empty(), "{:?}", event.obsolete);
+    played.play(&["fangio:shaded:commit"]);
+    assert_eq!(
+        held(&played),
+        [
+            ("havana".into(), Directorio, Kind::Guerrilla, 2),
+            ("la-habana".into(), M26, Kind::Guerrilla, 1),
+        ]
+    );
+}
+
 /// Each commit says what follows the Event: the 2nd Eligible's Operation, the next card, or the
 /// end of the game.
 #[test]

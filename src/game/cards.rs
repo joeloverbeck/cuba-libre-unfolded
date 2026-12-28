@@ -297,7 +297,9 @@ pub struct EventStatement {
 
 /// Whether this build plays the Event of `card`, or one of its texts.
 fn is_played(card: u8) -> bool {
-    matches!(card, 17 | 19 | 20 | 21)
+    let texts = [None, Some(EventText::Unshaded), Some(EventText::Shaded)];
+    let built = |text| !super::played::event_by(card, text).is_empty();
+    texts.into_iter().any(built)
 }
 
 impl EventStatement {

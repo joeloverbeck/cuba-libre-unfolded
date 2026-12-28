@@ -465,8 +465,8 @@ impl Game {
     }
 
     /// Ends the finished paid Rally or Construct: asks the next other faction that could
-    /// transfer Cash and has not been asked, or records the Operation. Cards 20 and 21 ask nobody, and
-    /// the other Operations' Finish asks nobody.
+    /// transfer Cash and has not been asked, or records the Operation. The other Operations' Finish
+    /// asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();
         let ask = self.cash_ask.take();

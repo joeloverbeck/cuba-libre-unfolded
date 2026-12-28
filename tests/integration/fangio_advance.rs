@@ -13,8 +13,6 @@
 //! - *Raúl* (card 22) printed order: 26July, Syndicate, Government, Directorio. Dual-use
 //!   Event (R 5.2) with two inactive lasting-effect alternatives in preview: unshaded
 //!   Insurgent Capability (R 5.3) and shaded Government Momentum (R 5.4).
-//! - Syndicate's Pass on card 20 (R 2.3.3) does not end the card: Government remains
-//!   2nd Eligible on *The Twelve* and no `advance-card` is offered.
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
 use cuba_libre_unfolded::faction_seats::{Player, Stands, View};

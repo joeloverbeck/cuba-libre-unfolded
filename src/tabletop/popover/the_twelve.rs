@@ -40,6 +40,9 @@ pub(super) struct Quantities {
     /// selection is incomplete. What committing it does is the row's ON COMMIT lines
     /// ([`on_commit_lines`]).
     pub stays: Option<String>,
+    /// Why the authority refuses the complete mix, in its own words (#785, #793); none while it
+    /// allows the mix or the selection is incomplete.
+    pub refused: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -162,9 +165,12 @@ impl Wraps {
             y += RESULT_LINE * drawn.len() as f32 + ITEM_GAP;
         }
         let note = y - ITEM_GAP + NOTE_GAP;
-        let end = quantities.stays.as_deref().map_or(RESULT, |stays| {
-            note + RESULT_LINE * lines(stays, STAYS).len() as f32
-        });
+        let height = |words: &str| RESULT_LINE * lines(words, STAYS).len() as f32;
+        let end = match (&quantities.stays, &quantities.refused) {
+            (Some(stays), _) => note + height(stays),
+            (None, Some(refused)) => height(refused).max(RESULT),
+            (None, None) => RESULT,
+        };
         Self {
             count,
             items,
@@ -314,7 +320,7 @@ pub(super) fn content(
             }
         })
         .collect::<Vec<_>>();
-    // The complete mix, if the authority offers it.
+    // The complete mix, which the authority allows or refuses.
     let mix: Vec<Group> = target
         .groups
         .iter()
@@ -325,29 +331,28 @@ pub(super) fn content(
             ..g.clone()
         })
         .collect();
-    let choice = (total == target.quota)
+    let complete = (total == target.quota)
         .then(|| {
             here.iter().find(|c| {
-                c.supported
-                    && crate::game::the_twelve::mix(c.action())
-                        .is_some_and(|(space, groups)| space == place.id && groups == mix)
+                crate::game::the_twelve::mix(c.action())
+                    .is_some_and(|(space, groups)| space == place.id && groups == mix)
             })
         })
         .flatten();
+    let choice = complete.filter(|c| c.supported);
+    let refused = complete
+        .filter(|c| !c.supported)
+        .map(|c| c.explanation.clone());
     let previewed = choice.filter(|c| c.preview.is_some());
     let stays = previewed
         .and_then(|c| c.preview.as_ref())
         .map(|preview| stays(place, &target.groups, &chosen, preview));
     // The row's lines carry the kinds the seat reads (spec #353): the commit's whole
-    // ON COMMIT list ([`OnCommit`]), then what stays.
+    // ON COMMIT list ([`OnCommit`]), then what stays; or why the mix is refused.
     let lines: Vec<Line> = previewed
         .into_iter()
         .flat_map(|c| super::on_commit(c))
-        .chain(
-            stays
-                .iter()
-                .map(|words| (LineKind::RuleNote, words.clone())),
-        )
+        .chain((stays.iter().chain(&refused)).map(|words| (LineKind::RuleNote, words.clone())))
         .collect();
     Some(Card {
         kind: CardKind::TheTwelve,
@@ -379,6 +384,7 @@ pub(super) fn content(
             groups,
             selected: total,
             stays,
+            refused,
         }),
     })
 }
@@ -441,6 +447,7 @@ fn commit(card: &Card, quantities: &Quantities) -> Option<Action> {
     row.button.as_ref()?;
     Some(match &row.choice {
         Some(choice) => Action::Submit(row.owner, card.revision, choice.clone()),
+        None if let Some(refused) = &quantities.refused => Action::Unsupported(refused.clone()),
         None => Action::Unsupported(format!(
             "Select {} to return: {} of {} selected.",
             plural(quantities.quota, "Guerrilla"),
@@ -848,6 +855,19 @@ pub(super) fn draw(
                 .entity(note)
                 .insert((LineKind::RuleNote, LineHeight::Px(RESULT_LINE * l.scale)));
         }
+        _ if let Some(refused) = &quantities.refused => {
+            // Why the complete mix is refused, a rule note in the result's place.
+            let note = l.measured(
+                body,
+                [21., below, 440., wraps.end],
+                refused,
+                (STAYS, &italic, QUIET),
+                "popover-note:0",
+            );
+            l.commands
+                .entity(note)
+                .insert((LineKind::RuleNote, LineHeight::Px(RESULT_LINE * l.scale)));
+        }
         _ => {
             // While the selection is incomplete, an instruction in design A's place.
             let left = quantities.quota - quantities.selected;
@@ -917,6 +937,60 @@ mod tests {
 
     fn stops(card: &Card) -> Vec<(String, Action)> {
         focusable(card, card.twelve.as_ref().unwrap())
+    }
+
+    /// A complete selection that would take a Guerrilla holding Cash is refused with the
+    /// authority's reason, on the card and by its button (#785, #793), and never as if the
+    /// selection were incomplete.
+    #[test]
+    fn a_mix_that_cash_blocks_gives_the_reason_on_the_card() {
+        let mut start = crate::Start {
+            current_card: 20,
+            draw_deck: vec![],
+            ..crate::Start::standard(1)
+        };
+        for space in &mut start.spaces {
+            space.pieces.retain(|p| p.kind != Kind::Guerrilla);
+        }
+        let place = start.spaces.iter_mut().find(|s| s.id == "las-villas");
+        let place = place.unwrap();
+        for faction in [Faction::Directorio, Faction::Syndicate] {
+            place.pieces.push(Group {
+                faction,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                count: 2,
+            });
+        }
+        place.cash = vec![crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        }];
+        let holder = place.cash[0].clone();
+        place.cash.push(holder);
+        let mut game = start.game().unwrap();
+        game.apply("event:shaded").unwrap();
+        let view = game.observe();
+        // Both of Directorio's hold Cash, so 2 of the 4 can go only as Syndicate's 2.
+        let id = "the-twelve:remove:las-villas:directorio-underground-1,syndicate-underground-1";
+        let refused = view.choices.iter().find(|c| c.action() == id).unwrap();
+        assert!(!refused.supported);
+        assert!(refused.explanation.contains("Cash"), "{refused:?}");
+        let selected = selected_for(&view, refused);
+        let card = super::super::content(&view, "las-villas", selected.as_deref()).unwrap();
+        assert_eq!(
+            card.rows[0].lines,
+            [(LineKind::RuleNote, refused.explanation.clone())]
+        );
+        let (name, action) = stops(&card).pop().unwrap();
+        assert_eq!(name, "popover:commit");
+        assert!(matches!(action, Action::Unsupported(words) if words == refused.explanation));
+        // The card has room for every line of it.
+        let incomplete = super::super::content(&view, "las-villas", None).unwrap();
+        let more = lines(&refused.explanation, STAYS).len() as f32 * RESULT_LINE - RESULT;
+        assert_eq!(height(&card), height(&incomplete) + more.max(0.));
     }
 
     /// A crowded list, a rule fixture: one Guerrilla of each faction and face in

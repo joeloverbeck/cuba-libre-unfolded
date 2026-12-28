@@ -378,6 +378,9 @@ impl Game {
         };
         self.return_own_pieces(executor, plain(selection))?;
         self.on_holder_removed(&space_id, executor, taken.kind, taken.state, taken.ordinal);
+        if let Some((to, _)) = &appended_to {
+            self.fangio_follows_cash(&space_id, to.piece());
+        }
         self.on_paid_rally_holder_removed(
             &space_id,
             executor,

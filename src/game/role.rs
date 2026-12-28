@@ -36,14 +36,7 @@ impl Game {
         let limited = offered.limited();
         choices.extend(match faction {
             Faction::Government if limited => self.government_limited_operations().to_vec(),
-            Faction::Government => self
-                .government_first_operations_and_activities(
-                    self.train_opening(false),
-                    self.garrison_opening(false),
-                    self.sweep_opening(false),
-                    self.assault_opening(),
-                )
-                .to_vec(),
+            Faction::Government => self.government_first_operations_and_activities().to_vec(),
             Faction::M26 if limited => self.m26_limited_operations().to_vec(),
             Faction::M26 => self.m26_operations_and_activities().to_vec(),
             Faction::Directorio if limited => {
@@ -51,9 +44,7 @@ impl Game {
                 choices.extend(self.directorio_other_operations(true));
                 choices
             }
-            Faction::Directorio => self
-                .directorio_operations_and_activities(self.directorio_rally_choice(offered))
-                .to_vec(),
+            Faction::Directorio => self.directorio_operations_and_activities(offered).to_vec(),
             Faction::Syndicate if limited => self
                 .syndicate_operations(
                     true,
@@ -264,7 +255,7 @@ impl Game {
 
     /// Directorio's Rally as 1st Eligible or after the Event, with Subvert if desired
     /// (R 2.3.4, 3.3.1, 4.4.1).
-    fn directorio_rally_choice(&self, offered: Offered) -> Choice {
+    pub(super) fn directorio_rally_choice(&self, offered: Offered) -> Choice {
         self.rally_offer(
             paid_rally::START,
             Faction::Directorio,

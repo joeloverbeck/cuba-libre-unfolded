@@ -35,16 +35,6 @@ impl Fangio {
             Self::Unshaded { shift } => shift.is_none(),
         }
     }
-
-    pub fn is_resolved(&self) -> bool {
-        !self.is_open()
-    }
-
-    pub fn shift(&self) -> Option<&FangioShift> {
-        match self {
-            Self::Unshaded { shift } => shift.as_ref(),
-        }
-    }
 }
 
 /// The committed City shift of unshaded *Fangio* and any resulting standing changes.

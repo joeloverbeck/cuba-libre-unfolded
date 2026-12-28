@@ -863,10 +863,8 @@ impl Game {
 
     /// The open paid Rally's choices.
     ///
-    /// Precedence: pending Launder (with voluntary Cash transfer inspection) →
-    /// voluntary removal (whose `removal_menu` already appends voluntary Cash transfer once) →
-    /// open Resource transfer → ordinary payment or pending Base exchange (with voluntary
-    /// Cash transfer inspection).
+    /// Precedence: pending Launder → voluntary removal → open Resource transfer → ordinary
+    /// payment or pending Base exchange.
     pub(super) fn open_paid_rally_choices(&self, rally: &PaidRally) -> Vec<Choice> {
         if rally.launder_pending {
             return self.paid_rally_launder_choices(rally);
