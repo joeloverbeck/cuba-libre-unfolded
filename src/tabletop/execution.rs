@@ -44,7 +44,8 @@ pub(super) mod fig {
 
     /// The header's heading: AC-B's left and top, and the width it may take on its one line,
     /// which ends 12 reference px inside the panel's right edge. AC-B's column ends 24 inside
-    /// it, too soon for the longest headings of the ended panel (#832).
+    /// it, too soon for the longest headings of the ended panel. No frame draws this width:
+    /// the owner let those headings run into the margin (#832).
     pub const HEADING: [f32; 3] = [acb::HEADING[0], acb::HEADING[1], 1171.8];
     /// The section labels: name, words and top.
     pub const SECTIONS: [(&str, &str, f32); 3] = [
@@ -4696,14 +4697,13 @@ mod tests {
     }
 
     /// Every heading that an ended panel can have, for each faction and each action it may take
-    /// (R 2.3.3–2.3.5, 3.2–3.3, 4.2–4.5), stands on one line and ends at least 12 reference px
+    /// (R 2.3.3–2.3.5, 3.2–3.3, 4.1–4.5), stands on one line and ends at least 12 reference px
     /// inside the panel's right edge. A second line would be drawn over the subtitle (#832).
     #[test]
     fn every_ended_heading_takes_one_line_inside_the_panel() {
-        use crate::Operation::{Assault, Attack, Construct, Garrison, March, Rally, Sweep};
-        use crate::Operation::{Terror, Train};
+        use crate::Operation::{self, *};
         use crate::SpecialActivity::{self, *};
-        use crate::{CardAction, CardActionKind, Operation};
+        use crate::{CardAction, CardActionKind};
 
         const GOVERNMENT: &[SpecialActivity] = &[Transport, AirStrike, Reprisal];
         const SYNDICATE: &[SpecialActivity] = &[Profit, Muscle, Bribe];
@@ -4757,10 +4757,17 @@ mod tests {
         let settled = game.observe();
         let mut headings = std::collections::BTreeSet::new();
         for (faction, operations) in operations {
-            let other = Faction::ALL.into_iter().find(|f| *f != faction).unwrap();
+            let (other, operation) = match faction {
+                Faction::Government => (Faction::M26, Terror),
+                _ => (Faction::Government, Train),
+            };
             let first = CardAction {
                 faction: other,
-                kind: CardActionKind::OperationOnly(Terror),
+                kind: CardActionKind::OperationOnly(operation),
+            };
+            let event = CardAction {
+                faction: other,
+                kind: CardActionKind::Event(None),
             };
             let mut ends = |before: Option<CardAction>, kind| {
                 let mut view = settled.clone();
@@ -4775,6 +4782,14 @@ mod tests {
             for &(operation, activities) in operations {
                 ends(None, CardActionKind::OperationOnly(operation));
                 ends(Some(first), CardActionKind::LimitedOperation(operation));
+                let taken = activities.iter().copied().map(Some);
+                for special_activity in taken.chain([None]) {
+                    let kind = CardActionKind::OperationAfterEvent {
+                        operation,
+                        special_activity,
+                    };
+                    ends(Some(event), kind);
+                }
                 for &special_activity in activities {
                     let kind = CardActionKind::OperationWithSpecialActivity {
                         operation,
