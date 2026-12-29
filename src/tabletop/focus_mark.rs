@@ -347,10 +347,14 @@ mod tests {
         assert_eq!(mark(&view, &ui), primary(true));
         ui.transfer.focus = Some("2:back".into());
         assert_eq!(mark(&view, &ui), pressed("2:back"));
-        // Focus elsewhere on the table does not reach through the modal.
+        // Focus elsewhere on the table does not reach through the modal, but for a card's
+        // question.
         ui.transfer.focus = None;
         ui.choice.focus = Some("quit".into());
         assert_eq!(mark(&view, &ui), primary(false));
+        ui.choosing = Some(Faction::Directorio);
+        ui.choice.focus = Some("seat:directorio:claude".into());
+        assert_eq!(mark(&view, &ui), pressed("seat:directorio:claude"));
     }
 
     /// A dragged slider changes the choice Enter would submit at once, and the drawn

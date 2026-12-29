@@ -4474,7 +4474,7 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
 /// focus opens as hover does (#160); Draft dispatch when available; the current and preview card (#139) and
 /// the two piles (#144), whose tags it opens too; the card's editions (#208); the seat
 /// controls (#206); and last Save · quit, whose tag focus opens too and which Enter
-/// activates (#174).
+/// activates (#174). Over the transfer modal, [`keys`] keeps to a card's question.
 pub(super) fn focusable(
     view: &Observation,
     ui: &Interface,

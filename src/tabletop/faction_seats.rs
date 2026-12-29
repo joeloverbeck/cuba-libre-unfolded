@@ -8,7 +8,7 @@
 //! take the faction back. F1 to F4 ask which agent is to play one, as its card does, and
 //! take it back. The agents' socket opens at the first start and closes with the table. That
 //! ends every session and closes every client.
-use super::seat_cards::{Press, Recovery, focus_after};
+use super::seat_cards::{Press, Recovery, answers, focus_after};
 use super::*;
 use crate::agent_clients::{Agents, Asked, Became, Client, News, Refused, Rooms};
 use crate::faction_seats::{self as seats, Answer, Host, Player, SeatState, Stands};
@@ -72,10 +72,16 @@ impl FactionSeats {
         waker: &Option<Waker>,
         now: Instant,
     ) -> Option<notice::Notice> {
+        // A click answers the question without moving the keyboard focus that it has.
+        let focus = ui.choice.focus.as_deref();
+        if focus.is_some_and(|it| answers(ui, it)) {
+            ui.choice.focus = None;
+        }
         ui.choosing = None;
         match press {
             Press::Choose(faction) if self.host.player(faction) == Player::Human => {
                 ui.choosing = Some(faction);
+                ui.choice.focus = focus_after(press);
                 None
             }
             Press::Launch(faction, client) if self.host.player(faction) == Player::Human => {
@@ -503,8 +509,7 @@ pub(super) fn serve(world: &mut World) {
 }
 
 /// What the human pressed in this frame: the seat controls, then F1 to F4, each as its card's
-/// **Hand over** or **Take back**. The question of the first takes keyboard focus, so the key
-/// asks nothing under the proclamation composer, whose page covers the cards.
+/// **Hand over** or **Take back**. The first asks nothing under the proclamation composer, whose page covers the cards.
 fn pressed(ui: &mut Interface, keys: &ButtonInput<KeyCode>, host: &Host<Reply>) -> Vec<Press> {
     let mut pressed = std::mem::take(&mut ui.presses);
     for faction in Faction::ALL {
@@ -515,9 +520,7 @@ fn pressed(ui: &mut Interface, keys: &ButtonInput<KeyCode>, host: &Host<Reply>) 
             if ui.composer.is_open() {
                 continue;
             }
-            let asks = Press::Choose(faction);
-            ui.choice.focus = focus_after(asks);
-            asks
+            Press::Choose(faction)
         } else {
             Press::TakeBack(faction)
         });
@@ -1381,7 +1384,11 @@ pub(super) mod tests {
             action
         }
         /// Click the middle of the control `name`, which stands at the place given.
-        fn click(&mut self, name: &str, [left, top, width, height]: [f32; 4]) {
+        fn click(&mut self, name: &str, place: [f32; 4]) {
+            let action = self.offered(name);
+            self.click_on(name, action, place);
+        }
+        fn click_on(&mut self, name: &str, action: Action, [left, top, width, height]: [f32; 4]) {
             use bevy::camera::NormalizedRenderTarget;
             use bevy::picking::backend::HitData;
             use bevy::picking::events::Pointer;
@@ -1389,7 +1396,7 @@ pub(super) mod tests {
             let control = Control {
                 name: name.into(),
                 choice: false,
-                action: self.offered(name),
+                action,
             };
             let middle = Vec2::new(left + width / 2., top + height / 2.);
             let node = ComputedNode {
@@ -1532,6 +1539,39 @@ pub(super) mod tests {
         screen.waits();
         screen.key(KeyCode::Escape);
         assert_eq!(screen.revision(), revision + 1, "the modal's own Escape");
+    }
+
+    /// So has one that a click asked. A click on the modal puts it away, and the modal has the
+    /// keyboard again; a click on an answer leaves no focus on what the click was not on.
+    #[test]
+    fn a_click_on_the_transfer_modal_takes_the_keyboard_back_from_a_question() {
+        let mut screen = held(&["terror", "transfer"], Faction::Government);
+        let revision = screen.revision();
+        for _ in 0..2 {
+            screen.click("seat:directorio:hand-over", FIRST);
+            screen.waits();
+            assert_eq!(
+                screen.ui().choice.focus.as_deref(),
+                Some("seat:directorio:claude")
+            );
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.ui().choosing, None);
+            assert_eq!(screen.revision(), revision, "the transfer is still open");
+            screen.waits();
+        }
+        screen.click("seat:directorio:hand-over", FIRST);
+        screen.waits();
+        let field = Action::Transfer(transfer::Input::Field);
+        screen.click_on(transfer::FIELD, field, SECOND);
+        assert_eq!(screen.ui().choosing, None);
+        screen.key(KeyCode::Digit1);
+        assert_eq!(screen.ui().transfer.amount(), 1);
+        screen.waits();
+        screen.click("seat:directorio:hand-over", FIRST);
+        screen.waits();
+        screen.click("seat:directorio:codex", SECOND);
+        assert_eq!(screen.ui().choice.focus, None);
+        assert_eq!(screen.revision(), revision, "the transfer is still open");
     }
 
     /// The composer's page covers the cards, and Enter there could publish.
