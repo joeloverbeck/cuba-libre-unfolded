@@ -31,7 +31,8 @@ pub enum Became {
     Failed(Refused),
     /// Its client runs, and nothing has come of it. It may still sit down.
     Silent(Refused),
-    /// Its session was to go on and is in the middle of a turn, so it was told nothing.
+    /// Its session was to go on, and its client did not come back to its prompt, so it was
+    /// told nothing.
     AtWork(Refused),
 }
 
@@ -64,8 +65,8 @@ struct Agent {
     /// Whether its start was given up for silent, and the table has not heard from its
     /// session since.
     unheard: bool,
-    /// Whether it was to be told to go on since the table last heard from it. One that was
-    /// then found at work was told nothing, and does not count.
+    /// Whether it was to be told to go on since the table last heard from it. One whose client
+    /// did not come back to its prompt was told nothing, and does not count.
     woken: bool,
 }
 
@@ -146,8 +147,8 @@ impl Agents {
         work.is_some_and(|it| it.asked == Asked::Wake)
     }
 
-    /// Whether it was to be told so since the table last [heard](Self::heard) from it, and was
-    /// not found at work then.
+    /// Whether it was to be told so since the table last [heard](Self::heard) from it, and its
+    /// client did not stay away from its prompt.
     pub fn woken(&self, faction: Faction) -> bool {
         self.agent(faction).is_some_and(|it| it.woken)
     }

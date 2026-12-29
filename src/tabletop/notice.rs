@@ -99,8 +99,9 @@ impl Notice {
 
 /// What went wrong with the agent that the table started for a faction. It waits for the
 /// slip until the human puts it away or does something else about that faction's agent,
-/// until the table hears from the agent, or until the match can go no further. One that says
-/// that the client runs is over, too, once that has ended.
+/// or until the table hears from the agent. It is over, too, once the match can go no
+/// further, unless the faction is the human's again, and one that says that the client runs
+/// once that has ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Trouble {
     pub faction: Faction,
