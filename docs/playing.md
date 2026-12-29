@@ -427,7 +427,7 @@ Claude Code or Codex can play a faction for you. The four cards along the bottom
 
 You can also [open the session yourself](#opening-a-session): F1 to F4 hand Government, 26July, Directorio and Syndicate over to a session that you start, and take them back too. **Copy its line** then copies the one line to paste.
 
-- **Starting takes some seconds,** and the table stays usable meanwhile. The card says "Agent is starting" until the agent looks at the table. When the client does not get ready, the faction is yours again and the notice says why and what to do about it. When it is ready and its agent does not look at the table, as when your plan's allowance is used up, the faction stays with it and the notice says so: take it back to end the client. The game never goes over to another client, to paid use or to a session of yours by itself.
+- **Starting takes some seconds,** and the table stays usable meanwhile. The card says "Agent is starting" until the agent looks at the table. When the client does not get ready, the faction is yours again and the notice says why and what to do about it. When it is ready and its agent does not look at the table, as when your plan's allowance is used up, the faction stays with it and the notice says so: take it back to end the client. With several agents started in a row, the notice keeps what went wrong with each until you press something on that faction's card or put the notice away. The game never goes over to another client, to paid use or to a session of yours by itself.
 - **An agent whose client ends** leaves its faction and its open decision as they were. Its card says "Its agent has gone": take the faction back to go on.
 - **One running game at a time** can start agents for a save.
 
