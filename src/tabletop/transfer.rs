@@ -660,6 +660,8 @@ fn slide(change: On<ValueChange<f32>>, mut ui: ResMut<Interface>, play: Res<Play
     let limit = content(&view, &ui.transfer).terms.map_or(0, |t| t.limit);
     let amount = (change.value.round().max(0.) as u8).min(limit);
     if ui.transfer.amount() != amount || ui.transfer.entry.is_empty() {
+        // As a click on another of the modal's controls does.
+        super::seat_cards::put_away(&mut ui);
         ui.transfer.set(amount);
         ui.dirty = true;
     }

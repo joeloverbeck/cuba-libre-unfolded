@@ -1429,8 +1429,8 @@ fn click(
     };
     ui.clicked = true;
     // The transfer modal has the keyboard again, which a card's question had.
-    if transfer::shown(view.transfer.as_ref(), view.owner, &ui) {
-        seat_cards::put_away(&mut ui);
+    if transfer::shown(view.transfer.as_ref(), view.owner, &ui) && seat_cards::put_away(&mut ui) {
+        ui.dirty = true;
     }
     match &control.action {
         // Hover disclosures never change a decision.
