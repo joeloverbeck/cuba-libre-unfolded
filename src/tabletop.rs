@@ -240,6 +240,8 @@ struct Interface {
     /// Each faction's seat, indexed like `Faction::ALL`: the human's input submits nothing
     /// for one that is not the human's (`faction_seats`).
     seats: [crate::faction_seats::SeatState; 4],
+    /// What each seat's card offers for an agent that does not play.
+    recoveries: [Option<seat_cards::Recovery>; 4],
     /// The host has both a human faction and a faction claimed by an agent.
     mixed_seats: bool,
     /// The seat controls pressed in this frame, until `faction_seats::serve` reads them.
@@ -366,7 +368,8 @@ enum Action {
     /// A transfer modal control that decides nothing: a counterpart tab, the
     /// direction, a quick value, the amount field or the pending tab's Open.
     Transfer(transfer::Input),
-    /// A seat control (#206): hands a faction over, takes it back or copies its line.
+    /// A seat control (#206): hands a faction over, takes it back, recovers its agent or
+    /// copies its line.
     Seat(seat_cards::Press),
     /// The newspaper (#208): puts the open edition away, turns to another or takes the
     /// latest from the pile. Decides nothing.

@@ -26,6 +26,11 @@
 //! fill (`agent_clients`): only the session that has the launch's key sits there, and only
 //! while its client's program keeps a request of its own open. Answering that request, or
 //! the table's end, closes the client.
+//!
+//! **Recovery** (unfolded-tabletop#306). A launched session that stops, or whose client ends,
+//! leaves its faction handed over and its decision open. [`Host::start_fresh`] puts another
+//! launch in its place: the old key, session, held choice and client count for nothing from
+//! then on, whatever still comes of them.
 
 mod brief;
 mod view;
@@ -74,12 +79,18 @@ pub enum SeatState {
     /// The client of the table's agent has ended, or its session has, and its faction is
     /// still handed over.
     Gone,
-    /// A session holds it, and nothing is asked of it.
+    /// A session holds it, and nothing is asked of it. One of the table's own waits, or was
+    /// heard from in the last minute.
     AtTable,
     /// Its session's decision is open.
     Thinking,
-    /// Its session's decision is open, and the session was not heard from for this long.
+    /// It was not heard from for this long, and does not wait: a session whose decision is
+    /// open, or one of the table's own while the match goes on. The window also says this of
+    /// a client that runs and whose session never looked.
     Silent { minutes: u64 },
+    /// The table is having its silent agent go on, and has not heard from it since. The
+    /// window says this (`tabletop::faction_seats`), and the [`Host`] never does.
+    Waking,
     /// It is the deciding faction, and this build plays none of its options.
     BuildEnds,
 }
@@ -247,7 +258,7 @@ pub struct Host<R> {
     seats: Seats<Faction, Chosen, R, (Chosen, Standing)>,
     sessions: Vec<Session>,
     launched: BTreeMap<usize, Launched<R>>,
-    /// The waits of launched sessions that were taken back. An answer would cost each
+    /// The waits of launched sessions that the table ended. An answer would cost each
     /// another turn of its model's, so they stay open until the client is closed.
     let_go: Vec<R>,
     hung_up: fn(&R) -> bool,
@@ -383,12 +394,49 @@ impl<R> Host<R> {
         launched.is_some_and(|it| it.program.open().is_some())
     }
 
+    /// Have the launch with `key` take the place of `faction`'s launch before it, whose
+    /// session ends as [`take_back`](Self::take_back) says. The faction is the human's at no
+    /// moment, and its decision stays open for the session of the new launch. Nothing changes
+    /// where the table starts no agent.
+    #[must_use = "The answers to the ended session's held requests"]
+    pub fn start_fresh(&mut self, faction: Faction, key: &str) -> Vec<Answer<R>> {
+        if !self.launched(faction) {
+            return Vec::new();
+        }
+        let now = format!("Another session plays {} now", faction.name());
+        let answers = self.end_session(faction, &now);
+        self.launch(faction, key);
+        answers
+    }
+
+    /// The client of `faction`'s launch is of no use: it is closed, or does not start any
+    /// more, and the faction stays handed over with its decision open.
+    #[must_use = "The answers to the ended session's held requests"]
+    pub fn dismiss(&mut self, faction: Faction) -> Vec<Answer<R>> {
+        let Some(launched) = self.launched.get_mut(&faction.index()) else {
+            return Vec::new();
+        };
+        let open = std::mem::replace(&mut launched.program, Program::Ended).into_open();
+        let left = self.leave_seat(faction);
+        self.let_go.extend(left.into_iter().map(|(reply, _)| reply));
+        open.map(|request| (request, closed(UNWANTED)))
+            .into_iter()
+            .collect()
+    }
+
     /// The human plays `faction` again. The session that held it ends: its wait, and each
     /// later request by its identity, is answered that it ended, and a choice of its that
     /// was held is not applied. The client of a launched one is closed instead of having its
     /// wait answered.
     #[must_use = "The answers to the ended session's held requests"]
     pub fn take_back(&mut self, faction: Faction) -> Vec<Answer<R>> {
+        let now = format!("The human plays {} now", faction.name());
+        self.end_session(faction, &now)
+    }
+
+    /// End `faction`'s session, and its launch, because of what is so `now`. The faction is
+    /// the human's.
+    fn end_session(&mut self, faction: Faction, now: &str) -> Vec<Answer<R>> {
         let held = match self.seats.holder(&faction) {
             Holder::Session(id) => self
                 .seats
@@ -397,10 +445,7 @@ impl<R> Host<R> {
                 .unwrap_or_default(),
             _ => String::new(),
         };
-        let reason = format!(
-            "The human plays {} now, so your session ended: stop.{held}",
-            faction.name()
-        );
+        let reason = format!("{now}, so your session ended: stop.{held}");
         let ended = self.seats.take_back(&faction, &reason);
         let mut answers = self.ended(ended, &reason);
         if let Some(launched) = self.launched.remove(&faction.index()) {
@@ -458,7 +503,10 @@ impl<R> Host<R> {
             }
             Holder::Session(_) => {}
         }
-        if decides(game) != Some(faction) {
+        let decides = decides(game) == Some(faction);
+        // One of the table's own waits for as long as something can still come. The human sees
+        // to a session of theirs.
+        if !decides && !(self.launched(faction) && Stands::of(game).goes_on()) {
             return SeatState::AtTable;
         }
         let silence = self
@@ -466,14 +514,10 @@ impl<R> Host<R> {
             .silence(&faction, self.decision(faction, game), now)
             .unwrap_or_default();
         match silence.as_secs() / 60 {
-            0 => SeatState::Thinking,
+            0 if decides => SeatState::Thinking,
+            0 => SeatState::AtTable,
             minutes => SeatState::Silent { minutes },
         }
-    }
-
-    /// What the table shows of every seat, in `Faction::ALL`'s order.
-    pub fn states(&self, game: &Game, now: Instant) -> [SeatState; 4] {
-        Faction::ALL.map(|faction| self.state(faction, game, now))
     }
 
     /// Whether `faction`'s session has a choice that waits for the table to settle.
@@ -720,8 +764,7 @@ impl<R> Host<R> {
             launched.is_some_and(|it| it.key == key && it.program.open().is_some())
         });
         let Some(faction) = known else {
-            let why =
-                "The table did not start this session's client, or has taken its faction back.";
+            let why = "The table did not start this session's client, or wants it no more.";
             return vec![(reply, refused(why.into()))];
         };
         let mut answers = self.leave_seat(faction);

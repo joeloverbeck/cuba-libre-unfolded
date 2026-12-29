@@ -98,18 +98,22 @@ impl Notice {
 }
 
 /// What went wrong with the agent that the table started for a faction. It waits for the
-/// slip until the human puts it away, hands that faction over again or takes it back, or
-/// until its agent sits down.
+/// slip until the human puts it away or does something else about that faction's agent,
+/// or until the table hears from the agent. It is over, too, once the match can go no
+/// further, unless the faction is the human's again, and one that says that the client runs
+/// once that has ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Trouble {
     pub faction: Faction,
     pub text: String,
+    /// Whether it tells of a client that runs, so that it is over once that client ends.
+    pub client_runs: bool,
 }
 
-/// Keeps `text` as what went wrong with `faction`'s agent, in place of what was kept before.
-pub(super) fn keep_trouble(ui: &mut Interface, faction: Faction, text: String) {
-    forget_trouble(ui, faction);
-    ui.troubles.push(Trouble { faction, text });
+/// Keeps `trouble` in place of what was kept of that faction's agent before.
+pub(super) fn keep_trouble(ui: &mut Interface, trouble: Trouble) {
+    forget_trouble(ui, trouble.faction);
+    ui.troubles.push(trouble);
     ui.dirty = true;
 }
 
@@ -450,8 +454,17 @@ mod tests {
         let mut play = play(dir.path().join("task.json"));
         let mut ui = Interface::default();
         let error = |text: &str| Some((Kind::Error, text.to_owned()));
-        keep_trouble(&mut ui, Faction::Directorio, "Directorio's.".into());
-        keep_trouble(&mut ui, Faction::Syndicate, "Syndicate's.".into());
+        for (faction, text) in [
+            (Faction::Directorio, "Directorio's."),
+            (Faction::Syndicate, "Syndicate's."),
+        ] {
+            let trouble = Trouble {
+                faction,
+                text: text.into(),
+                client_runs: false,
+            };
+            keep_trouble(&mut ui, trouble);
+        }
         assert_eq!(shown(&play, &ui), error("Directorio's."));
 
         submit(&mut play, &mut ui, Faction::M26, 0, "0:terror").unwrap();

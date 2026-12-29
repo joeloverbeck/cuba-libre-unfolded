@@ -1,7 +1,6 @@
-//! One hand-over of a faction to an agent that the table starts: what its session is
-//! started with, and the two programs that read that. It stands in a file that only the
-//! owner can read, beside the folder that the session runs in. The session itself has no
-//! tool that reads a file.
+//! One start of an agent of the table's for a faction: what its session is started with, and
+//! the two programs that read that. It stands in a file that only the owner can read, beside
+//! the folder that the session runs in. The session itself has no tool that reads a file.
 
 use super::official::launcher;
 use super::profile::{GAME, MARKER, instructions};

@@ -125,20 +125,70 @@ pub(super) fn not_up(client: Client) -> Refused {
     ))
 }
 
-/// The client runs, and its session does not come to the table. Several things look like
-/// this from here, so the owner reads what each would take.
-pub(super) fn silent(client: Client) -> Refused {
+/// The client runs, and nothing comes from its session. A lost sign-in explains that. Nothing
+/// else that the checks before play `found` does, and several things look like this from
+/// here, so the owner reads what each would take.
+pub(super) fn silent(found: &Readiness) -> Refused {
+    let client = found.client;
+    unmoved(lost_sign_in(found).unwrap_or_else(|| {
+        (
+            format!(
+                "{} is running, and nothing comes from its agent. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
+                client.title()
+            ),
+            format!(
+                "Look at {} what is left. {OR_BACK}",
+                usage_page(client)
+            ),
+        )
+    }))
+}
+
+/// The client was to be told to go on, and did not come back to its prompt.
+pub(super) fn at_work(found: &Readiness) -> Refused {
+    unmoved(lost_sign_in(found).unwrap_or_else(|| {
+        (
+            format!(
+                "{} did not come back to its prompt, so its agent was not woken. It may still be at work.",
+                found.client.title()
+            ),
+            "Give it more time, then wake it again from the faction's card. While it is being woken, the card also offers a fresh start.".into(),
+        )
+    }))
+}
+
+const OR_BACK: &str = "Then try again from the faction's card, or take the faction back.";
+
+/// A running client's sign-in that the checks before play `found` missing by now.
+fn lost_sign_in(found: &Readiness) -> Option<(String, String)> {
+    let lost = found.refused.iter().find(|it| {
+        matches!(
+            it,
+            Refusal::SignedOut
+                | Refusal::OtherSignIn { .. }
+                | Refusal::ApiKey
+                | Refusal::NotChatGpt
+        )
+    })?;
+    let (why, remedy) = cause(lost, found.client);
+    Some((why, format!("{remedy} {OR_BACK}")))
+}
+
+/// Why an agent whose client runs does not go on.
+fn unmoved((why, remedy): (String, String)) -> Refused {
     Refused {
-        why: format!(
-            "{} is running, and its agent has not sat down. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
-            client.title()
-        ),
-        remedy: format!(
-            "Look at {} what is left. Take the faction back to end the client.",
-            usage_page(client)
-        ),
+        why,
+        remedy,
         client_runs: true,
     }
+}
+
+/// The client was to be told to go on, and has ended.
+pub(super) fn gone(client: Client) -> Refused {
+    refused((
+        format!("{} has ended.", client.title()),
+        "Start fresh on the faction's card, or take the faction back.".into(),
+    ))
 }
 
 pub(super) fn not_signed_in_again(client: Client) -> Refused {
@@ -158,8 +208,7 @@ pub(super) fn no_file(why: &std::io::Error) -> Refused {
     ))
 }
 
-const AGAIN: &str =
-    "Hand the faction over again. If that fails too, this client has to be checked with the game.";
+const AGAIN: &str = "Try again. If that fails too, this client has to be checked with the game.";
 
 /// How the owner signs this client in for the game.
 fn sign_in(client: Client) -> String {
@@ -301,7 +350,7 @@ fn cause(cause: &Refusal, client: Client) -> (String, String) {
         ),
         Refusal::RuntimeRemoved { .. } => (
             "The faction's last session was still ending.".into(),
-            "Hand the faction over again.".into(),
+            "Try again.".into(),
         ),
         Refusal::RuntimeNotPrivate { folder } => (
             format!("{} is open to others on this computer.", folder.display()),
@@ -357,6 +406,40 @@ mod tests {
                 .contains("--test clients -- check claude --record")
         );
         assert!(!told.remedy.contains("After that"), "{told}");
+    }
+
+    /// A sign-in that is gone explains why nothing comes from a running client. A version that
+    /// was installed meanwhile does not, and what is only possible is said to be so.
+    #[test]
+    fn a_silence_is_explained_by_a_lost_sign_in_alone() {
+        let installed = "9.9.9".to_owned();
+        let other = || Refusal::OtherVersion {
+            installed: installed.clone(),
+        };
+        let told = silent(&found(vec![other(), Refusal::SignedOut]));
+        assert!(told.client_runs);
+        assert!(told.why.contains("is not signed in"), "{told}");
+        assert!(told.remedy.contains("scripts/play sign-in claude"));
+        for unexplained in [vec![], vec![other()]] {
+            let told = silent(&found(unexplained)).to_string();
+            assert!(told.contains("allowance may be used up"), "{told}");
+            assert!(!told.contains("9.9.9"), "{told}");
+        }
+    }
+
+    /// So it is when the client is not at its prompt to be woken. Else the notice says no
+    /// more than that.
+    #[test]
+    fn a_client_that_is_not_at_its_prompt_is_told_of_a_lost_sign_in() {
+        let told = at_work(&found(vec![Refusal::SignedOut]));
+        assert!(told.client_runs);
+        assert!(told.why.contains("is not signed in"), "{told}");
+        let told = at_work(&found(vec![]));
+        assert!(
+            told.why.contains("did not come back to its prompt"),
+            "{told}"
+        );
+        assert!(told.remedy.contains("wake it again"), "{told}");
     }
 
     /// With several missing, the first is told and the others are counted.

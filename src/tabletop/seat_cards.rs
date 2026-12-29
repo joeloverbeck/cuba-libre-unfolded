@@ -82,8 +82,40 @@ pub(super) enum Press {
     /// Hand it over to a session that the human starts, with its line to paste.
     HandOver(Faction),
     TakeBack(Faction),
+    /// Tell its silent agent to go on.
+    Wake(Faction),
+    /// Have a fresh session of the same client take its agent's place.
+    StartFresh(Faction),
     /// Copy the line that seats an agent as the faction.
     Copy(Faction),
+}
+
+/// What a card offers beside **Take back** for an agent of the table's that does not play:
+/// first that the same session goes on, then a fresh one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Recovery {
+    Wake,
+    StartFresh,
+}
+
+/// What a card shows of its seat.
+#[derive(Clone, Copy, Debug, Default)]
+struct Shown {
+    state: SeatState,
+    /// Whether it asks which agent is to play the faction.
+    asks: bool,
+    recovery: Option<Recovery>,
+}
+
+impl Shown {
+    fn of(ui: &Interface, faction: Faction) -> Self {
+        Self {
+            state: ui.seats[faction.index()],
+            asks: asks(ui, faction),
+            recovery: ui.recoveries[faction.index()],
+        }
+    }
 }
 
 /// The open line sheet.
@@ -145,6 +177,7 @@ fn state_words(state: SeatState) -> (String, Color) {
         SeatState::Gone => ("Its agent has gone".into(), QUIET),
         SeatState::Thinking => ("Thinking".into(), INK),
         SeatState::Silent { minutes } => (format!("Silent · {minutes} min"), PRIMARY),
+        SeatState::Waking => ("Waking its agent".into(), QUIET),
         SeatState::BuildEnds => ("Build ends here".into(), QUIET),
     }
 }
@@ -156,7 +189,7 @@ fn state_slug(state: SeatState) -> &'static str {
         SeatState::Awaiting | SeatState::Starting | SeatState::Gone => "awaiting",
         SeatState::AtTable => "at-table",
         SeatState::Thinking => "thinking",
-        SeatState::Silent { .. } => "silent",
+        SeatState::Silent { .. } | SeatState::Waking => "silent",
         SeatState::BuildEnds => "build-ends",
     }
 }
@@ -184,13 +217,9 @@ pub(super) fn put_away(ui: &mut Interface) -> bool {
 }
 
 /// A card's buttons: each one's seat name, words, press and width, and whether it is the
-/// filled one. A card that `asks` which agent is to play it has one for each client, where
-/// a waiting seat has its two.
-fn buttons(
-    faction: Faction,
-    state: SeatState,
-    asks: bool,
-) -> Vec<(String, &'static str, Press, f32, bool)> {
+/// filled one. A card that asks which agent is to play it has one for each client, and one
+/// that offers a recovery has that and **Take back**, where a waiting seat has its two.
+fn buttons(faction: Faction, shown: Shown) -> Vec<(String, &'static str, Press, f32, bool)> {
     let name = |what: &str| format!("seat:{}:{what}", faction.slug());
     let take_back = (
         name("take-back"),
@@ -199,8 +228,18 @@ fn buttons(
         fig::TAKE_BACK,
         false,
     );
-    match state {
-        SeatState::Human if asks => [fig::WIDE, fig::TAKE_BACK]
+    let recovery = shown.recovery.map(|it| match it {
+        Recovery::Wake => (name("wake"), "Wake", Press::Wake(faction), fig::WIDE, true),
+        Recovery::StartFresh => (
+            name("start-fresh"),
+            "Start fresh",
+            Press::StartFresh(faction),
+            fig::WIDE,
+            true,
+        ),
+    });
+    match shown.state {
+        SeatState::Human if shown.asks => [fig::WIDE, fig::TAKE_BACK]
             .into_iter()
             .zip(Client::ALL)
             .map(|(width, client)| {
@@ -225,7 +264,7 @@ fn buttons(
             ),
             take_back,
         ],
-        _ => vec![take_back],
+        _ => recovery.into_iter().chain([take_back]).collect(),
     }
 }
 
@@ -243,10 +282,16 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
             "atlas-seat-round-awaiting.png",
             QUIET,
             if state == SeatState::Gone {
-                "Take the faction back to go on."
+                "Start fresh on its card, or take it back."
             } else {
                 "It has not sat down yet."
             },
+        ),
+        SeatState::Waking => (
+            "atlas-seat-strip-quiet.png",
+            "atlas-seat-round-silent.png",
+            QUIET,
+            "The game is telling it to go on.",
         ),
         SeatState::BuildEnds => (
             "atlas-seat-strip-quiet.png",
@@ -275,7 +320,7 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
 pub(super) fn focusable(ui: &Interface) -> Vec<(String, Action)> {
     let mut stops: Vec<(String, Action)> = Faction::ALL
         .into_iter()
-        .flat_map(|faction| buttons(faction, ui.seats[faction.index()], asks(ui, faction)))
+        .flat_map(|faction| buttons(faction, Shown::of(ui, faction)))
         .map(|(name, _, press, ..)| (name, Action::Seat(press)))
         .collect();
     if let Some(line) = &ui.line {
@@ -296,7 +341,8 @@ pub(super) fn strip_focusable(view: &Observation, ui: &Interface) -> Option<(Str
 }
 
 /// Where keyboard focus goes after `press`: the card's button that replaces the pressed
-/// one, or the same one after copying.
+/// one, or nowhere when that keeps its place, after copying or, for a moment, a
+/// [recovery](follow_recovery).
 pub(super) fn focus_after(press: Press) -> Option<String> {
     let name = |faction: Faction, what: &str| format!("seat:{}:{what}", faction.slug());
     match press {
@@ -304,7 +350,26 @@ pub(super) fn focus_after(press: Press) -> Option<String> {
         Press::Launch(faction, _) => Some(name(faction, "take-back")),
         Press::HandOver(faction) => Some(name(faction, "copy")),
         Press::TakeBack(faction) => Some(name(faction, "hand-over")),
-        Press::Copy(_) => None,
+        Press::Wake(_) | Press::StartFresh(_) | Press::Copy(_) => None,
+    }
+}
+
+/// Move keyboard focus from a recovery that its card no longer offers to the button that
+/// took its place.
+pub(super) fn follow_recovery(ui: &mut Interface) {
+    let next = Faction::ALL.into_iter().find_map(|faction| {
+        let focus = ui.choice.focus.as_deref()?;
+        let what = focus
+            .strip_prefix("seat:")?
+            .strip_prefix(faction.slug())?
+            .strip_prefix(':')?;
+        let shown = buttons(faction, Shown::of(ui, faction));
+        let left =
+            matches!(what, "wake" | "start-fresh") && !shown.iter().any(|(name, ..)| name == focus);
+        left.then(|| shown[0].0.clone())
+    });
+    if next.is_some() {
+        ui.choice.focus = next;
     }
 }
 
@@ -446,7 +511,7 @@ pub(super) fn draw(
             commands,
             art,
             faction,
-            (ui.seats[faction.index()], asks(ui, faction)),
+            Shown::of(ui, faction),
             forward,
             row.at(by),
             ui.proclamation_reader.is_open(),
@@ -461,7 +526,7 @@ fn card(
     commands: &mut Commands,
     art: &Art,
     faction: Faction,
-    (state, asks): (SeatState, bool),
+    shown: Shown,
     forward: bool,
     place: Place,
     reading: bool,
@@ -482,7 +547,7 @@ fn card(
     }
     let emblem = place.picture(commands, art, &emblems::image(faction), fig::EMBLEM, 3);
     part(commands, emblem, "-emblem", None);
-    let chair = format!("atlas-seat-chair-{}.png", state_slug(state));
+    let chair = format!("atlas-seat-chair-{}.png", state_slug(shown.state));
     let chair = place.picture(commands, art, &chair, fig::CHAIR, 3);
     part(commands, chair, "-chair", None);
     let room = fig::CHAIR[0] - fig::NAME[0];
@@ -498,16 +563,16 @@ fn card(
         4,
     );
     part(commands, name, "-name", Some(faction.name()));
-    let (words, color) = if asks {
+    let (words, color) = if shown.asks {
         (WHICH.into(), QUIET)
     } else {
-        state_words(state)
+        state_words(shown.state)
     };
     let [x, y, size] = fig::STATE;
     let says = place.words(commands, art, &words, false, color, [x, y, room], size, 4);
     part(commands, says, "-state", Some(&words));
     let [mut left, top, height] = fig::BUTTONS;
-    for (name, words, press, width, filled) in buttons(faction, state, asks) {
+    for (name, words, press, width, filled) in buttons(faction, shown) {
         let rect = [left, top, width, height];
         // The reader leaves the seat-card takeover buttons at their authored
         // positions and above its hit surface.
@@ -915,7 +980,7 @@ mod tests {
                 assert_eq!([left, top], [x + place[0], y + place[1]], "{seat}{what}");
             }
             let [mut left, top, height] = fig::BUTTONS;
-            for (name, _, _, width, _) in buttons(faction, state, false) {
+            for (name, _, _, width, _) in buttons(faction, plain(state)) {
                 assert_eq!(rect("parts", &name), at([left, top, width, height]));
                 let [lx, ly, lw, lh] = rect("text", &format!("{name}-label"));
                 let inset = (height - fig::BUTTON_LINE) / 2.;
@@ -984,7 +1049,12 @@ mod tests {
         }
     }
 
-    const STATES: [SeatState; 8] = [
+    /// A card with nothing to offer beyond its state's buttons.
+    fn plain(state: SeatState) -> Shown {
+        Shown { state, ..default() }
+    }
+
+    const STATES: [SeatState; 9] = [
         SeatState::Human,
         SeatState::Awaiting,
         SeatState::Starting,
@@ -992,6 +1062,7 @@ mod tests {
         SeatState::AtTable,
         SeatState::Thinking,
         SeatState::Silent { minutes: 12 },
+        SeatState::Waking,
         SeatState::BuildEnds,
     ];
 
@@ -1007,13 +1078,14 @@ mod tests {
             "Agent at the table",
             "Thinking",
             "Silent · 12 min",
+            "Waking its agent",
             "Build ends here",
         ];
         for (state, words) in STATES.into_iter().zip(words) {
             assert_eq!(state_words(state).0, words);
             let chair = format!("atlas-seat-chair-{}.png", state_slug(state));
             assert!(crate::assets::SEATS_MANIFEST.contains(&chair), "{chair}");
-            let presses: Vec<Press> = buttons(Faction::M26, state, false)
+            let presses: Vec<Press> = buttons(Faction::M26, plain(state))
                 .into_iter()
                 .map(|(_, _, press, ..)| press)
                 .collect();
@@ -1053,8 +1125,8 @@ mod tests {
                 "seat:syndicate:hand-over"
             ]
         );
-        let asked = buttons(Faction::M26, SeatState::Human, true);
-        let waiting = buttons(Faction::M26, SeatState::Awaiting, false);
+        let asked = buttons(Faction::M26, Shown::of(&ui, Faction::M26));
+        let waiting = buttons(Faction::M26, plain(SeatState::Awaiting));
         assert_eq!(asked.len(), waiting.len());
         for (asked, waiting) in asked.iter().zip(&waiting) {
             assert_eq!(asked.3, waiting.3, "{} in {}'s place", asked.1, waiting.1);
@@ -1087,10 +1159,50 @@ mod tests {
             let drawn = width(words, fig::STATE[2]);
             assert!(drawn <= room, "{words}: {drawn} of {room}");
         }
-        for (_, words, _, plate, _) in buttons(Faction::M26, SeatState::Human, true) {
-            let drawn = width(words, fig::BUTTON_SIZE);
-            assert!(drawn + 16. <= plate, "{words}: {drawn} of {plate}");
+        let asks = Shown {
+            asks: true,
+            ..default()
+        };
+        let recovers = [Recovery::Wake, Recovery::StartFresh].map(|it| Shown {
+            state: SeatState::Gone,
+            recovery: Some(it),
+            ..default()
+        });
+        for shown in [asks].into_iter().chain(recovers) {
+            for (_, words, _, plate, _) in buttons(Faction::M26, shown) {
+                let drawn = width(words, fig::BUTTON_SIZE);
+                assert!(drawn + 16. <= plate, "{words}: {drawn} of {plate}");
+            }
         }
+        for state in STATES {
+            let note = strip_look(state).3;
+            let room = fig::STRIP_BUTTON[0] - fig::STRIP_NOTE[0];
+            let drawn = width(note, fig::STRIP_NOTE[2]);
+            assert!(drawn <= room, "{note}: {drawn} of {room}");
+        }
+    }
+
+    /// unfolded-tabletop#306: **Wake** and **Start fresh** stand in turn where a waiting
+    /// seat's **Copy its line** does, beside **Take back**.
+    #[test]
+    fn a_card_offers_one_recovery_beside_take_back() {
+        let mut ui = Interface::default();
+        ui.seats[Faction::M26.index()] = SeatState::Silent { minutes: 3 };
+        let waiting = buttons(Faction::M26, plain(SeatState::Awaiting));
+        let mut offers = |recovery| {
+            ui.recoveries[Faction::M26.index()] = Some(recovery);
+            let shown = buttons(Faction::M26, Shown::of(&ui, Faction::M26));
+            assert_eq!(shown.len(), 2);
+            assert_eq!([shown[0].3, shown[1].3], [waiting[0].3, waiting[1].3]);
+            assert_eq!(shown[1].2, Press::TakeBack(Faction::M26));
+            let stops = focusable(&ui);
+            assert!(stops.iter().any(|(name, _)| *name == shown[0].0));
+            (shown[0].1, shown[0].2)
+        };
+        let wake = ("Wake", Press::Wake(Faction::M26));
+        assert_eq!(offers(Recovery::Wake), wake);
+        let fresh = ("Start fresh", Press::StartFresh(Faction::M26));
+        assert_eq!(offers(Recovery::StartFresh), fresh);
     }
 
     /// The strip is an agent's deciding faction's, whoever else the human plays; the card

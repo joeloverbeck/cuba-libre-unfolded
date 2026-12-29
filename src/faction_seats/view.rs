@@ -216,6 +216,11 @@ impl Stands {
         Self::among(&game.choices(), game.ended())
     }
 
+    /// Whether something can still be asked of a faction.
+    pub(crate) fn goes_on(self) -> bool {
+        matches!(self, Self::Open | Self::Card)
+    }
+
     /// Proclamations are open while a faction can play on the card.
     pub(crate) fn permits_proclamation(self, card_complete: bool) -> bool {
         !card_complete && self == Self::Open

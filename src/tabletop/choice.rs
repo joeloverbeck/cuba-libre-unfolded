@@ -4830,7 +4830,7 @@ pub(super) fn keys(
         // Enter or Space on the pile takes its latest edition (#208).
         Action::Edition(press) => super::newspaper::press(&mut ui, press),
         // `faction_seats::serve` reads it in this frame. Focus moves to the button that
-        // takes the pressed one's place on the card.
+        // takes the pressed one's place on the card, if one does at once.
         Action::Seat(press) => {
             ui.presses.push(press);
             if focused.starts_with("seat:")
