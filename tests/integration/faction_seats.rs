@@ -98,7 +98,7 @@ impl Sitting {
         Self::of(|path| Session::create_seeded(path, seed).unwrap())
     }
     /// A new match that begins at `start`.
-    fn starting(start: Start) -> Self {
+    pub(super) fn starting(start: Start) -> Self {
         Self::of(|path| Session::create_from(path, start).unwrap())
     }
     fn of(session: impl FnOnce(&Path) -> Session) -> Self {
@@ -126,7 +126,7 @@ impl Sitting {
         }
         sitting
     }
-    fn collect(&mut self, answers: Vec<Answer<u32>>) {
+    pub(super) fn collect(&mut self, answers: Vec<Answer<u32>>) {
         for (reply, answer) in answers {
             assert_hidden(&answer, self.room.session.game());
             let twice = self.answers.insert(reply, answer);
@@ -164,7 +164,7 @@ impl Sitting {
         self.collect(answers);
     }
     /// Let this much time pass.
-    fn pass(&mut self, seconds: u64) {
+    pub(super) fn pass(&mut self, seconds: u64) {
         self.now += Duration::from_secs(seconds);
         self.poll();
     }

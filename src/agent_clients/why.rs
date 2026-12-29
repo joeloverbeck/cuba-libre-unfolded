@@ -125,20 +125,50 @@ pub(super) fn not_up(client: Client) -> Refused {
     ))
 }
 
-/// The client runs, and its session does not come to the table. Several things look like
-/// this from here, so the owner reads what each would take.
+/// The client runs, and nothing comes from its session. Several things look like this from
+/// here, so the owner reads what each would take.
 pub(super) fn silent(client: Client) -> Refused {
     Refused {
         why: format!(
-            "{} is running, and its agent has not sat down. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
+            "{} is running, and nothing comes from its agent. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
             client.title()
         ),
         remedy: format!(
-            "Look at {} what is left. Take the faction back to end the client.",
+            "Look at {} what is left. Then try again from the faction's card, or take the faction back.",
             usage_page(client)
         ),
         client_runs: true,
     }
+}
+
+/// The client runs, nothing comes from its session, and this is known to be missing.
+pub(super) fn stopped(found: &Readiness) -> Refused {
+    let Refused { why, remedy, .. } = not_ready(found);
+    Refused {
+        why,
+        remedy: format!("{remedy} Then start fresh on the faction's card."),
+        client_runs: true,
+    }
+}
+
+/// The client was to be told to go on, and is not at its prompt.
+pub(super) fn at_work(client: Client) -> Refused {
+    Refused {
+        why: format!(
+            "{} is still at work, so its agent was not woken.",
+            client.title()
+        ),
+        remedy: "Give it more time, or start fresh on the faction's card.".into(),
+        client_runs: true,
+    }
+}
+
+/// The client was to be told to go on, and has ended.
+pub(super) fn gone(client: Client) -> Refused {
+    refused((
+        format!("{} has ended.", client.title()),
+        "Start fresh on the faction's card, or take the faction back.".into(),
+    ))
 }
 
 pub(super) fn not_signed_in_again(client: Client) -> Refused {
@@ -158,8 +188,7 @@ pub(super) fn no_file(why: &std::io::Error) -> Refused {
     ))
 }
 
-const AGAIN: &str =
-    "Hand the faction over again. If that fails too, this client has to be checked with the game.";
+const AGAIN: &str = "Try again. If that fails too, this client has to be checked with the game.";
 
 /// How the owner signs this client in for the game.
 fn sign_in(client: Client) -> String {
@@ -301,7 +330,7 @@ fn cause(cause: &Refusal, client: Client) -> (String, String) {
         ),
         Refusal::RuntimeRemoved { .. } => (
             "The faction's last session was still ending.".into(),
-            "Hand the faction over again.".into(),
+            "Try again.".into(),
         ),
         Refusal::RuntimeNotPrivate { folder } => (
             format!("{} is open to others on this computer.", folder.display()),
@@ -357,6 +386,17 @@ mod tests {
                 .contains("--test clients -- check claude --record")
         );
         assert!(!told.remedy.contains("After that"), "{told}");
+    }
+
+    /// What stopped a client that runs is told as before a start, and the client is not taken
+    /// for one that never ran.
+    #[test]
+    fn a_running_client_that_is_signed_out_is_told_so() {
+        let told = stopped(&found(vec![Refusal::SignedOut]));
+        assert!(told.client_runs);
+        assert!(told.why.contains("is not signed in"), "{told}");
+        assert!(told.remedy.contains("scripts/play sign-in claude"));
+        assert!(told.remedy.ends_with("start fresh on the faction's card."));
     }
 
     /// With several missing, the first is told and the others are counted.

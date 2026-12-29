@@ -227,3 +227,172 @@ fn the_tables_end_closes_every_client_it_started() {
     assert_eq!(s.answer(runs).unwrap()["status"], "closed");
     assert_eq!(s.answer(wait).unwrap()["status"], "closed");
 }
+
+// --- Recovery (unfolded-tabletop#306) ---------------------------------------------------
+
+const FRESH: &str = "fedcba9876543210";
+
+impl Sitting {
+    /// Have a fresh launch take the place of `faction`'s agent.
+    fn start_fresh(&mut self, faction: cuba_libre_unfolded::Faction) {
+        let answers = self.host.start_fresh(faction, FRESH);
+        self.collect(answers);
+    }
+}
+
+/// The session that stopped answers for nothing any more, and the one in its place finds the
+/// same decision, which takes effect once.
+#[test]
+fn a_fresh_session_takes_over_the_open_decision_and_the_old_one_is_refused() {
+    let mut s = Sitting::at_the_handoff();
+    let (runs, old) = s.launched(Directorio);
+    let before = s.standing();
+    s.start_fresh(Directorio);
+    assert_eq!(s.answer(runs).unwrap()["status"], "closed");
+    assert_eq!(
+        s.standing().0,
+        before.0,
+        "the decision is as open as it was"
+    );
+    assert_eq!(s.state(Directorio), SeatState::Starting);
+    assert_eq!(
+        s.host.player(Directorio),
+        Player::Nobody,
+        "never the human's"
+    );
+
+    // Its client starts late, its tool server starts again, and its model answers late.
+    for op in ["runs", "wanted"] {
+        let late = s.ask(json!({"op":op,"key":KEY}));
+        assert_eq!(late["status"], "closed", "{op}: {late}");
+    }
+    s.refused(json!({"op":"sit","key":KEY}));
+    let late = s.choose(&old, "directorio:pass");
+    assert_eq!(late["status"], "closed", "{late}");
+    let why = late["reason"].as_str().unwrap();
+    assert!(
+        why.contains("Another session plays Directorio now"),
+        "{why}"
+    );
+    let left = s.ask(json!({"op":"leave","player":old}));
+    assert_eq!(left["status"], "closed", "{left}");
+
+    s.runs(FRESH);
+    let sat = s.sit(FRESH);
+    let player = sat["player"].as_str().unwrap().to_owned();
+    s.refused(json!({"op":"sit","key":KEY}));
+    let look = s.ask(json!({"op":"observe","player":player}));
+    assert_eq!(look["brief"]["faction"], json!(Directorio));
+    assert_eq!(look["view"]["decision"]["yours"], true);
+    assert_eq!(s.applied(&player, "directorio:pass")["view"]["revision"], 6);
+    assert_eq!(s.choose(&old, "directorio:pass")["status"], "closed");
+    assert_eq!(s.room.commits.len(), 1);
+}
+
+/// A move of the old session's that the table still held is not made, and its open call
+/// costs its model no turn.
+#[test]
+fn a_fresh_start_cancels_the_held_choice() {
+    let mut s = Sitting::at_the_handoff();
+    let (runs, old) = s.launched(Directorio);
+    s.room.settled = false;
+    let held = s.choose_and_wait(&old, "directorio:pass");
+    s.start_fresh(Directorio);
+    assert_eq!(s.answer(runs).unwrap()["status"], "closed");
+    s.room.settled = true;
+    s.poll();
+    assert!(s.answer(held).is_none());
+    assert_eq!((s.revision(), s.room.commits.len()), (5, 0));
+    let late = s.ask(json!({"op":"observe","player":old}));
+    let why = late["reason"].as_str().unwrap();
+    assert!(why.contains("was not applied"), "{why}");
+}
+
+/// There is nothing to start fresh where the human plays, or a session that they started.
+#[test]
+fn only_the_tables_own_agent_is_started_fresh() {
+    let mut s = Sitting::new();
+    s.start_fresh(Directorio);
+    assert_eq!(s.host.player(Directorio), Player::Human);
+    s.host.hand_over(Government);
+    let joined = s.ask(json!({"op":"join","faction":"Government"}));
+    s.start_fresh(Government);
+    let seen = s.ask(json!({"op":"observe","player":joined["player"]}));
+    assert_eq!(seen["status"], "observed");
+}
+
+/// A client that turned out to be of no use is closed. Nobody else is given its faction, and
+/// it does not come back late.
+#[test]
+fn a_client_of_no_use_is_dismissed_and_its_faction_stays_handed_over() {
+    let mut s = Sitting::at_the_handoff();
+    s.host.launch(Directorio, KEY);
+    let answers = s.host.dismiss(Directorio);
+    s.collect(answers);
+    assert_eq!(s.state(Directorio), SeatState::Gone);
+    let late = s.ask(json!({"op":"runs","key":KEY}));
+    assert_eq!(late["status"], "closed", "a window that opens late: {late}");
+
+    s.start_fresh(Directorio);
+    let runs = s.runs(FRESH);
+    let answers = s.host.dismiss(Directorio);
+    s.collect(answers);
+    assert_eq!(s.answer(runs).unwrap()["status"], "closed");
+    assert_eq!(s.state(Directorio), SeatState::Gone);
+    assert_eq!(s.host.player(Directorio), Player::Nobody);
+    s.refused(json!({"op":"sit","key":FRESH}));
+    assert_eq!(s.revision(), 5);
+}
+
+/// An agent of the table's that does not wait has stopped, whoever decides. One that waits
+/// on another player has not, however long that takes.
+#[test]
+fn an_agent_that_stopped_waiting_is_silent_and_one_that_waits_is_not() {
+    let mut s = Sitting::new();
+    let (_, player) = s.launched(Directorio);
+    let wait = s.wait(&player);
+    s.pass(3600);
+    assert_eq!(s.state(Directorio), SeatState::AtTable);
+    // Its call is cut off.
+    s.hang_up(wait);
+    s.pass(59);
+    assert_eq!(s.state(Directorio), SeatState::AtTable);
+    s.pass(1);
+    assert_eq!(s.state(Directorio), SeatState::Silent { minutes: 1 });
+    // Its decision comes, and is there as it looks and as it waits again.
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago",
+        "end-terror",
+    ] {
+        s.human(action);
+    }
+    s.pass(60);
+    assert_eq!(s.state(Directorio), SeatState::Silent { minutes: 2 });
+    let look = s.ask(json!({"op":"observe","player":player}));
+    assert_eq!(look["view"]["decision"]["yours"], true);
+    assert_eq!(s.state(Directorio), SeatState::Thinking);
+    let wait = s.wait(&player);
+    assert_eq!(s.answer(wait).unwrap()["status"], "decision");
+}
+
+/// Nothing more is asked of anyone once the match has ended, so an agent that ended its turn
+/// has not stopped.
+#[test]
+fn an_agent_is_not_silent_at_a_match_that_has_ended() {
+    let mut s = Sitting::starting(crate::shuffled_deck::deal(&[23, 17]));
+    s.launched(Directorio);
+    for card in [23, 17] {
+        for faction in crate::shuffled_deck::order(card) {
+            s.human(crate::shuffled_deck::pass(faction));
+        }
+        if card == 23 {
+            s.human("advance-card");
+        }
+    }
+    assert!(s.room.session.observe().ended);
+    s.pass(600);
+    assert_eq!(s.state(Directorio), SeatState::AtTable);
+}

@@ -4,15 +4,18 @@ use super::launch::{Launch, Rooms};
 use super::profile::{GAME, MARKER};
 use super::why::{self, Refused};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use unfolded_client_launch::{Launcher, Machine, start_of};
-use unfolded_client_terminals::{Heard, Missing, Terminals, Window};
+use std::time::{Duration, Instant};
+use unfolded_client_launch::{Client, Launcher, Machine, start_of};
+use unfolded_client_terminals::{Arriving, Heard, Missing, Terminals, Window};
 
 /// How long a client may take to have its tools and show its prompt.
 const TO_ARRIVE: Duration = Duration::from_secs(60);
 
 /// How long its session may take from there to its first call of the table's tools.
 const TO_CALL: Duration = Duration::from_secs(180);
+
+/// How long a session may be at work before it is told to go on.
+const TO_BE_IDLE: Duration = Duration::from_secs(90);
 
 /// Whether an attempt has been given up.
 pub type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -27,6 +30,14 @@ pub trait Clients: Send + Sync + 'static {
     /// with why it does not. This takes a while. Once `stopped` says so it gives up, and what
     /// it says goes nowhere.
     fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused>;
+
+    /// Have the session of `launch` go on, whose client runs and which has ended its turn, and
+    /// come back once it has called the table, or with why it does not. It takes a while, and
+    /// gives up as [`start`](Self::start) does.
+    fn wake(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused>;
+
+    /// Come back once the client of `launch`, which the table wants no more, has ended.
+    fn end(&self, launch: &Launch);
 }
 
 /// The clients of this computer that are signed in for the game.
@@ -51,6 +62,47 @@ impl Official {
             program,
         }
     }
+
+    /// Hear the first call that the session of `launch` makes from now on, or why none comes.
+    /// A client that ends without a reason of its own has `ended`.
+    fn first_call(
+        &self,
+        launch: &Launch,
+        arriving: &Arriving,
+        patience: Duration,
+        ended: Says,
+        stopped: Stopped,
+    ) -> Result<(), Refused> {
+        let client = launch.client;
+        let mut came = Ok(());
+        let mut hear = |heard| match heard {
+            Heard::Ended => came = Err(reason(launch, ended)),
+            Heard::Silent => came = Err(self.stalled(client, why::silent)),
+            _ => {}
+        };
+        Terminals::of(&launch.terminals).first_call(arriving, patience, stopped, &mut hear);
+        came
+    }
+
+    /// Why a session whose client runs does not go on: what the checks before play find
+    /// missing by now, such as a sign-in, or else what it `looks` like. What the client shows
+    /// in its window is no evidence here.
+    fn stalled(&self, client: Client, looks: Says) -> Refused {
+        let found = self.launcher.readiness(client);
+        match found.ready() {
+            true => looks(client),
+            false => why::stopped(&found),
+        }
+    }
+}
+
+/// One of the things to say of a client.
+type Says = fn(Client) -> Refused;
+
+/// Why the client of `launch` has ended: what its window's program said, or else that it has
+/// `ended`.
+fn reason(launch: &Launch, ended: Says) -> Refused {
+    launch.reason().unwrap_or_else(|| ended(launch.client))
 }
 
 impl Clients for Official {
@@ -79,24 +131,48 @@ impl Clients for Official {
             marker: MARKER,
         });
         let arriving = opened.map_err(|error| why::no_window(&error))?;
-        let ended = || launch.reason().unwrap_or_else(|| why::ended(client));
         let mut came = Ok(());
         let mut hear = |heard| match heard {
-            Heard::Ended => came = Err(ended()),
+            Heard::Ended => came = Err(reason(launch, why::ended)),
             Heard::NotReady(Missing::Tools) => came = Err(why::no_tools(client)),
             Heard::NotReady(_) => came = Err(why::not_up(client)),
-            Heard::Silent => came = Err(why::silent(client)),
             _ => {}
         };
         terminals.arrive(&arriving, TO_ARRIVE, &stopped, &mut hear);
         came?;
-        let mut came = Ok(());
-        let mut hear = |heard| match heard {
-            Heard::Ended => came = Err(ended()),
-            Heard::Silent => came = Err(why::silent(client)),
-            _ => {}
-        };
-        terminals.first_call(&arriving, TO_ARRIVE + TO_CALL, &stopped, &mut hear);
-        came
+        let patience = TO_ARRIVE + TO_CALL;
+        self.first_call(launch, &arriving, patience, why::ended, stopped)
+    }
+
+    fn wake(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
+        let terminals = Terminals::of(&launch.terminals);
+        let (window, client) = (launch.window.as_str(), launch.client);
+        let since = Instant::now();
+        while !terminals.is_idle(window, client) {
+            if stopped() {
+                return Ok(());
+            }
+            if !terminals.is_open(window) {
+                return Err(reason(launch, why::gone));
+            }
+            if since.elapsed() >= TO_BE_IDLE {
+                return Err(self.stalled(client, why::at_work));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if stopped() {
+            return Ok(());
+        }
+        let arriving = terminals.wake(window, client, GAME.returning);
+        let arriving = arriving.ok_or_else(|| why::gone(client))?;
+        self.first_call(launch, &arriving, TO_CALL, why::gone, stopped)
+    }
+
+    fn end(&self, launch: &Launch) {
+        let terminals = Terminals::of(&launch.terminals);
+        if terminals.is_open(&launch.window) {
+            // The window's own program closes it as well, once the table has told it.
+            terminals.close(std::slice::from_ref(&launch.window));
+        }
     }
 }
