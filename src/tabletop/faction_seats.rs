@@ -592,9 +592,23 @@ pub(super) fn serve(world: &mut World) {
         return;
     }
     let now = Instant::now();
-    let mut pressed = std::mem::take(&mut world.resource_mut::<Interface>().presses);
-    let keys = world.resource::<ButtonInput<KeyCode>>();
-    let host = &world.resource::<FactionSeats>().host;
+    let pressed = world.resource_scope(|world, mut ui: Mut<Interface>| {
+        let host = &world.resource::<FactionSeats>().host;
+        pressed(&mut ui, world.resource(), host)
+    });
+    let settled = holding(world).is_some_and(|holding| holding.is_empty());
+    let waker = window_waker(world);
+    world.resource_scope(|world, mut seats: Mut<FactionSeats>| {
+        world.resource_scope(|world, mut play: Mut<Play>| {
+            let mut ui = world.resource_mut::<Interface>();
+            seats.frame(&mut play, &mut ui, pressed, settled, &waker, now);
+        });
+    });
+}
+
+/// What the human pressed in this frame: the seat controls, then F1 to F4.
+fn pressed(ui: &mut Interface, keys: &ButtonInput<KeyCode>, host: &Host<Reply>) -> Vec<Press> {
+    let mut pressed = std::mem::take(&mut ui.presses);
     pressed.extend(
         Faction::ALL
             .into_iter()
@@ -604,14 +618,7 @@ pub(super) fn serve(world: &mut World) {
                 _ => Press::TakeBack(faction),
             }),
     );
-    let settled = holding(world).is_some_and(|holding| holding.is_empty());
-    let waker = window_waker(world);
-    world.resource_scope(|world, mut seats: Mut<FactionSeats>| {
-        world.resource_scope(|world, mut play: Mut<Play>| {
-            let mut ui = world.resource_mut::<Interface>();
-            seats.frame(&mut play, &mut ui, pressed, settled, &waker, now);
-        });
-    });
+    pressed
 }
 
 /// Settle what the seats' states settle, have the window show them, and put the sheet away
@@ -957,18 +964,22 @@ mod tests {
     }
 
     impl Evening {
-        /// 26July, whose decision is the first of the match, is handed to Codex.
-        fn handed_over(does: Does) -> Self {
+        /// The human plays every faction.
+        fn begun(does: Does) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let (seats, clients) = seats_with(dir.path(), does);
-            let mut evening = Self {
+            Self {
                 seats,
                 clients,
                 play: test_play(dir.path().join("match.json")),
                 ui: Interface::default(),
                 now: Instant::now(),
                 _dir: dir,
-            };
+            }
+        }
+        /// 26July, whose decision is the first of the match, is handed to Codex.
+        fn handed_over(does: Does) -> Self {
+            let mut evening = Self::begun(does);
             evening.press(Press::Launch(PLAYED, Client::Codex));
             evening.news();
             evening
@@ -1395,5 +1406,281 @@ mod tests {
         assert!(told[0].contains("another running game"), "{told:?}");
         assert_eq!(second.host.player(PLAYED), Player::Human);
         assert_eq!(first.host.player(PLAYED), Player::Nobody);
+    }
+
+    /// The places of a card's two buttons and of the strip's, as `atlas-seats.figcraft` has
+    /// them: left, top, width and height. The panel's commit covers the strip's middle.
+    const FIRST: [f32; 4] = [22., 130., 190., 48.];
+    const SECOND: [f32; 4] = [226., 130., 170., 48.];
+    const STRIP: [f32; 4] = [3545., 1453., 164., 60.];
+
+    /// An evening whose input goes the way of the app's: a click through [`click`], a key
+    /// through the systems that read the keyboard, and then the seats' frame. No time passes
+    /// between two inputs, however slow the computer, until the test [waits](Self::waits).
+    struct Screen {
+        app: App,
+        seats: FactionSeats,
+        _clients: StandIn,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Screen {
+        fn of(evening: Evening) -> Self {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .add_message::<AppExit>()
+                .insert_resource(evening.play)
+                .insert_resource(evening.ui)
+                .init_resource::<die::Roll>()
+                .init_resource::<highlights::Targeting>()
+                .init_resource::<popover::Popover>()
+                .init_resource::<piles::Advance>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .add_systems(
+                    Update,
+                    (double_press::keys, choice::keys, transfer::keys).chain(),
+                );
+            let mut screen = Self {
+                app,
+                seats: evening.seats,
+                _clients: evening.clients,
+                _dir: evening._dir,
+            };
+            screen.frame();
+            screen
+        }
+        fn ui(&self) -> &Interface {
+            self.app.world().resource()
+        }
+        fn client(&self) -> Option<Client> {
+            self.seats.agents.as_ref().unwrap().client(PLAYED)
+        }
+        fn frame(&mut self) {
+            self.app.update();
+            let seats = &mut self.seats;
+            let world = self.app.world_mut();
+            world.resource_scope(|world, mut play: Mut<Play>| {
+                world.resource_scope(|world, mut ui: Mut<Interface>| {
+                    let pressed = pressed(&mut ui, world.resource(), &seats.host);
+                    if let Some(press) = &mut ui.seat_press {
+                        press.lasts();
+                    }
+                    seats.frame(&mut play, &mut ui, pressed, true, &None, Instant::now());
+                });
+            });
+        }
+        /// Let the half second after a press go by.
+        fn waits(&mut self) {
+            let mut ui = self.app.world_mut().resource_mut::<Interface>();
+            ui.seat_press.as_mut().unwrap().is_over();
+        }
+        fn revision(&self) -> u64 {
+            self.app.world().resource::<Play>().observe().revision
+        }
+        /// What the control `name` does, which the window offers now.
+        fn offered(&self, name: &str) -> Action {
+            let world = self.app.world();
+            let view = world.resource::<Play>().observe();
+            let mut offered =
+                choice::focusable(&view, self.ui(), world.resource(), world.resource(), false)
+                    .into_iter();
+            let Some((_, action)) = offered.find(|(it, _)| it == name) else {
+                panic!("{name} is not offered")
+            };
+            action
+        }
+        /// Click the middle of the control `name`, which stands at `place`.
+        fn click(&mut self, name: &str, [left, top, width, height]: [f32; 4]) {
+            use bevy::camera::NormalizedRenderTarget;
+            use bevy::picking::backend::HitData;
+            use bevy::picking::events::Pointer;
+            use bevy::picking::pointer::{Location, PointerButton};
+            let control = Control {
+                name: name.into(),
+                choice: false,
+                action: self.offered(name),
+            };
+            let middle = Vec2::new(left + width / 2., top + height / 2.);
+            let node = ComputedNode {
+                size: Vec2::new(width, height),
+                inverse_scale_factor: 1.,
+                ..default()
+            };
+            let world = self.app.world_mut();
+            let entity = world
+                .spawn((control, node, UiGlobalTransform::from_translation(middle)))
+                .observe(click)
+                .id();
+            let location = Location {
+                target: NormalizedRenderTarget::None {
+                    width: 3840,
+                    height: 2160,
+                },
+                position: middle,
+            };
+            world.trigger(PointerClick {
+                entity,
+                pointer: Pointer::new(PointerId::Mouse, location),
+                button: PointerButton::Primary,
+                hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+                duration: Duration::ZERO,
+                count: 1,
+            });
+            world.despawn(entity);
+            self.frame();
+        }
+        /// Press a key, and let it go.
+        fn key(&mut self, key: KeyCode) {
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            self.app.insert_resource(keys);
+            self.frame();
+            self.app.insert_resource(ButtonInput::<KeyCode>::default());
+        }
+        /// Press Enter on the control `name`, which has keyboard focus.
+        fn enter(&mut self, name: &str) {
+            self.offered(name);
+            assert_eq!(self.ui().choice.focus.as_deref(), Some(name));
+            self.key(KeyCode::Enter);
+        }
+        /// Give keyboard focus to the control `name`, as Tab does in the end.
+        fn focus(&mut self, name: &str) {
+            self.offered(name);
+            let mut ui = self.app.world_mut().resource_mut::<Interface>();
+            ui.choice.focus = Some(name.into());
+        }
+    }
+
+    /// #856: a double click on a card's control is one press. The control that takes its place
+    /// is there at once, and takes a click half a second later.
+    #[test]
+    fn a_double_click_on_a_card_is_one_press() {
+        let mut screen = Screen::of(Evening::begun(Does::Waits));
+        screen.click("seat:26july:hand-over", FIRST);
+        screen.click("seat:26july:claude", FIRST);
+        assert_eq!(screen.client(), None);
+        assert_eq!(screen.ui().choosing, Some(PLAYED));
+        screen.waits();
+        screen.click("seat:26july:claude", FIRST);
+        screen.click("seat:26july:take-back", FIRST);
+        assert_eq!(screen.client(), Some(Client::ClaudeCode));
+        screen.waits();
+        screen.click("seat:26july:take-back", FIRST);
+        assert!(screen.ui().plays(PLAYED));
+        screen.click("seat:26july:hand-over", FIRST);
+        assert_eq!(screen.ui().choosing, None);
+    }
+
+    /// So is a double Enter, whose second half finds focus on another control. **Codex** is
+    /// not in **Take back**'s place, but focus goes from one to the other.
+    #[test]
+    fn a_double_enter_on_a_card_is_one_press() {
+        let mut screen = Screen::of(Evening::begun(Does::Waits));
+        screen.focus("seat:26july:hand-over");
+        screen.enter("seat:26july:hand-over");
+        screen.enter("seat:26july:claude");
+        assert_eq!(screen.client(), None);
+        assert_eq!(screen.ui().choosing, Some(PLAYED));
+        screen.waits();
+        screen.enter("seat:26july:claude");
+        screen.enter("seat:26july:take-back");
+        assert_eq!(screen.client(), Some(Client::ClaudeCode));
+        screen.waits();
+        screen.enter("seat:26july:take-back");
+        assert!(screen.ui().plays(PLAYED));
+        screen.enter("seat:26july:hand-over");
+        assert_eq!(screen.ui().choosing, None);
+        screen.waits();
+        screen.enter("seat:26july:hand-over");
+        // Whoever goes on to another control means the next Enter.
+        screen.key(KeyCode::Tab);
+        screen.enter("seat:26july:codex");
+        screen.enter("seat:26july:take-back");
+        assert_eq!(screen.client(), Some(Client::Codex));
+    }
+
+    /// The other controls need no wait: the second client after **Hand over**, and F1 to F4,
+    /// which take a faction back at any moment.
+    #[test]
+    fn a_press_on_a_card_holds_up_no_other_control() {
+        let mut screen = Screen::of(Evening::begun(Does::Waits));
+        screen.click("seat:26july:hand-over", FIRST);
+        screen.click("seat:26july:codex", SECOND);
+        assert_eq!(screen.client(), Some(Client::Codex));
+        screen.key(KEYS[PLAYED.index()]);
+        assert!(screen.ui().plays(PLAYED));
+        assert_eq!(screen.client(), None);
+    }
+
+    /// #856: positions whose decision an agent has, with what the human pinned to read and
+    /// the commit that takes the strip's place once they took the faction back.
+    const HELD: [(&[&str], Option<&str>, &str); 4] = [
+        (&[], Some("option:pass"), "0:pass"),
+        (&["terror"], Some("step:kidnap"), "1:kidnap"),
+        (&["terror", "kidnap"], None, "2:kidnap:roll"),
+        (
+            &["terror", "transfer", "ask:3:1", "authorize:1", "remove"],
+            None,
+            "5:done-removal",
+        ),
+    ];
+
+    /// The evening after `actions`, with `faction` handed over to an agent.
+    fn held(actions: &[&str], faction: Faction) -> Screen {
+        let mut evening = Evening::begun(Does::Waits);
+        let session = evening.play.session.as_mut().unwrap();
+        for action in actions {
+            let seen = session.observe();
+            let id = format!("{}:{action}", seen.revision);
+            session.submit(seen.owner, seen.revision, &id).unwrap();
+        }
+        evening.press(Press::Launch(faction, Client::Codex));
+        Screen::of(evening)
+    }
+
+    /// A double click on the strip's **Take back** commits nothing, though the panel's commit
+    /// takes its place, live for what the human pinned or for the step that is open.
+    #[test]
+    fn a_double_click_on_the_strip_commits_nothing() {
+        for (actions, pin, commit) in HELD {
+            let mut screen = held(actions, PLAYED);
+            if let Some(pin) = pin {
+                screen.click(pin, [3000., 900., 600., 40.]);
+            }
+            let before = screen.revision();
+            screen.click("seat-strip:take-back", STRIP);
+            assert!(screen.ui().plays(PLAYED));
+            screen.click(commit, STRIP);
+            assert_eq!(screen.revision(), before, "{commit}");
+            screen.waits();
+            screen.click(commit, STRIP);
+            assert_eq!(screen.revision(), before + 1, "{commit}");
+        }
+    }
+
+    /// Nor does a double Enter. The last position is a request that Government's agent was to
+    /// answer: the transfer modal opens for the human, and Enter there presses its primary
+    /// button wherever focus was.
+    #[test]
+    fn a_double_enter_on_the_strip_commits_nothing() {
+        let asked: &[&str] = &["terror", "transfer", "ask:0:1"];
+        let held_by_26july = HELD.map(|(actions, pin, _)| (actions, pin, PLAYED));
+        for (actions, pin, faction) in
+            held_by_26july
+                .into_iter()
+                .chain([(asked, None, Faction::Government)])
+        {
+            let mut screen = held(actions, faction);
+            if let Some(pin) = pin {
+                screen.focus(pin);
+                screen.enter(pin);
+            }
+            let before = screen.revision();
+            screen.focus("seat-strip:take-back");
+            screen.enter("seat-strip:take-back");
+            assert!(screen.ui().plays(faction));
+            screen.key(KeyCode::Enter);
+            assert_eq!(screen.revision(), before, "{actions:?}");
+        }
     }
 }

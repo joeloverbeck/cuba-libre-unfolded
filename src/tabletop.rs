@@ -26,6 +26,7 @@ use bevy::{
         renderer::{RenderQueue, render_system},
         texture::GpuImage,
     },
+    ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
 use emblems::Prose;
@@ -36,7 +37,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use unfolded_hover::Hover;
 use unfolded_tabletop::{
@@ -59,6 +60,7 @@ mod choice;
 pub mod die;
 #[cfg(test)]
 mod discovery;
+mod double_press;
 mod eligibility;
 mod emblems;
 mod execution;
@@ -246,6 +248,8 @@ struct Interface {
     mixed_seats: bool,
     /// The seat controls pressed in this frame, until `faction_seats::serve` reads them.
     presses: Vec<seat_cards::Press>,
+    /// The last of them, whose double click or double Enter presses nothing more (#856).
+    seat_press: Option<double_press::SeatPress>,
     /// The open sheet with a seat's line to copy.
     line: Option<seat_cards::Line>,
     /// The human's faction whose card asks which agent is to play it.
@@ -597,6 +601,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 // keyboard first and stand aside while it is shown. A decision any of
                 // them applied may have played a card, or have an edition to open.
                 (
+                    double_press::keys,
                     proclamation_reader::keys,
                     proclamation_composer::keys,
                     newspaper::keys,
@@ -1358,6 +1363,7 @@ fn hover_eligible(target: Option<&Target>, popover_open: bool) -> bool {
 fn click(
     mut event: On<PointerClick>,
     controls: Query<&Control>,
+    places: Query<(&ComputedNode, &UiGlobalTransform)>,
     mut play: ResMut<Play>,
     mut ui: ResMut<Interface>,
     mut exit: MessageWriter<AppExit>,
@@ -1372,6 +1378,19 @@ fn click(
     if event.button != bevy::picking::pointer::PointerButton::Primary || play.session.is_none() {
         return;
     }
+    // Whatever took the place of a seat control that was just pressed (#856).
+    let (at, now) = (event.pointer.position, Instant::now());
+    if ui.seat_press.is_some_and(|it| it.is_doubled_at(at, now)) {
+        return;
+    }
+    let press_seat = |ui: &mut Interface, press| {
+        ui.clicked = true;
+        ui.presses.push(press);
+        ui.seat_press = places.get(event.entity).ok().map(|(node, at)| {
+            let [left, top, right, bottom] = seat::logical_bounds(node, at);
+            double_press::SeatPress::click(Rect::new(left, top, right, bottom), now)
+        });
+    };
     if ui.proclamation_reader.is_open() {
         if let Ok(control) = controls.get(event.entity) {
             match control.action {
@@ -1379,10 +1398,7 @@ fn click(
                     let session = play.session.as_mut().expect("An admitted match");
                     proclamation_reader::press(&mut ui, press, session);
                 }
-                Action::Seat(press @ seat_cards::Press::TakeBack(_)) => {
-                    ui.clicked = true;
-                    ui.presses.push(press);
-                }
+                Action::Seat(press @ seat_cards::Press::TakeBack(_)) => press_seat(&mut ui, press),
                 _ => {}
             }
         }
@@ -1395,9 +1411,7 @@ fn click(
         ..
     }) = controls.get(event.entity)
     {
-        ui.clicked = true;
-        ui.presses.push(*press);
-        return;
+        return press_seat(&mut ui, *press);
     }
     // A click while a played card is in the air lands the cards and does nothing
     // else (presentation only: the advance was saved before anything moved).

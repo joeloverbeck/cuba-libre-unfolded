@@ -4475,7 +4475,7 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
 /// the two piles (#144), whose tags it opens too; the card's editions (#208); the seat
 /// controls (#206); and last Save · quit, whose tag focus opens too and which Enter
 /// activates (#174).
-fn focusable(
+pub(super) fn focusable(
     view: &Observation,
     ui: &Interface,
     targeting: &Targeting,
@@ -4649,6 +4649,10 @@ pub(super) fn pressed(
         .find(|(name, _)| name == focus)
 }
 
+/// The keys that press the control with keyboard focus.
+pub(super) const ACTIVATION_KEYS: [KeyCode; 3] =
+    [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
+
 /// Keyboard reach: Tab and Shift+Tab move focus through the options, the commit, the
 /// ribbon and its tabs, the spaces the map offers and an open space popover's rows and
 /// button; Enter or Space activates the focused one as a click would; Escape unpins
@@ -4666,9 +4670,8 @@ pub(super) fn keys(
     time: Res<Time>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let activation_keys = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
     let tab = keys.just_pressed(KeyCode::Tab);
-    let enter = keys.any_just_pressed(activation_keys);
+    let enter = keys.any_just_pressed(ACTIVATION_KEYS);
     let escape = keys.just_pressed(KeyCode::Escape);
     if !(tab || enter || escape) || play.session.is_none() {
         return;
@@ -4744,7 +4747,7 @@ pub(super) fn keys(
     };
     // An activated control can open a modal in this update. Its next decision
     // needs a fresh key press, even though the modal's input system runs below.
-    for key in activation_keys {
+    for key in ACTIVATION_KEYS {
         keys.clear_just_pressed(key);
     }
     match action {
@@ -4833,6 +4836,7 @@ pub(super) fn keys(
         // takes the pressed one's place on the card, if one does at once.
         Action::Seat(press) => {
             ui.presses.push(press);
+            ui.seat_press = Some(super::double_press::SeatPress::key(Instant::now()));
             if focused.starts_with("seat:")
                 && let Some(next) = super::seat_cards::focus_after(press)
             {
