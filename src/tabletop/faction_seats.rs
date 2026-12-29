@@ -98,7 +98,8 @@ impl FactionSeats {
     }
 
     /// Do what the human pressed, and what the notice of it is. The card shows a
-    /// hand-over, a take-back and a copied line, so only a failure is drawn.
+    /// hand-over, a take-back and a copied line, so only a failure is drawn. An agent that
+    /// cannot be started is a [trouble](notice::Trouble).
     fn press(
         &mut self,
         press: Press,
@@ -112,12 +113,23 @@ impl FactionSeats {
                 None
             }
             Press::Launch(faction, client) if self.host.player(faction) == Player::Human => {
-                Some(self.launch(faction, client, waker))
+                notice::forget_trouble(ui, faction);
+                match self.launch(faction, client, waker) {
+                    Ok(notice) => Some(notice),
+                    Err(why) => {
+                        let text = format!("{} is still yours. {why}", faction.name());
+                        eprintln!("Faction seats: {text}");
+                        notice::keep_trouble(ui, faction, text);
+                        None
+                    }
+                }
             }
             Press::HandOver(faction) if self.host.player(faction) == Player::Human => {
+                notice::forget_trouble(ui, faction);
                 Some(self.hand_over(faction, waker))
             }
             Press::TakeBack(faction) if self.host.player(faction) != Player::Human => {
+                notice::forget_trouble(ui, faction);
                 self.take_back(faction);
                 Some(notice::Notice::success(format!(
                     "You play {} again.",
@@ -157,10 +169,12 @@ impl FactionSeats {
         faction: Faction,
         client: Client,
         waker: &Option<Waker>,
-    ) -> notice::Notice {
+    ) -> Result<notice::Notice, String> {
         let Some(agents) = &mut self.agents else {
-            return notice::Notice::error(
-                "Cannot start an agent: this computer names no home directory for the game's data.",
+            return Err(
+                "Cannot start an agent: this computer names no home directory for the \
+                        game's data."
+                    .into(),
             );
         };
         if self.launched.is_none() {
@@ -175,10 +189,7 @@ impl FactionSeats {
                     Transport::open(&rooms.socket(), PlayerProtocol, waker.clone())
                         .map_err(|refused| unopened_for_agents(&refused))
                 });
-            match opened {
-                Ok(transport) => self.launched = Some(transport),
-                Err(why) => return notice::Notice::error(why),
-            }
+            self.launched = Some(opened?);
         }
         let wake = waker.clone();
         let started = agents.start(faction, client, move || {
@@ -186,38 +197,37 @@ impl FactionSeats {
                 wake();
             }
         });
-        match started {
-            Ok(key) => {
-                self.host.launch(faction, &key);
-                notice::Notice::success(format!(
-                    "{} is starting to play {}.",
-                    client.title(),
-                    faction.name()
-                ))
-            }
-            Err(why) => notice::Notice::error(why.to_string()),
-        }
+        self.host
+            .launch(faction, &started.map_err(|why| why.to_string())?);
+        Ok(notice::Notice::success(format!(
+            "{} is starting to play {}.",
+            client.title(),
+            faction.name()
+        )))
     }
 
-    /// What became of the agents that were started, and what the human is told of it. A
-    /// faction whose agent cannot play is theirs again.
-    fn hear(&mut self) -> Vec<notice::Notice> {
+    /// Hear what became of the agents that were started, and keep what went wrong for the
+    /// human to read. A faction whose agent cannot play is theirs again. One that was silent
+    /// may sit down after all, and then nothing is wrong with it.
+    fn hear(&mut self, ui: &mut Interface) {
         let news = self.agents.as_mut().map(Agents::news).unwrap_or_default();
-        let mut notices = Vec::new();
         for News { faction, became } in news {
-            match became {
-                Became::Called => {}
+            let text = match became {
+                Became::Called => continue,
                 Became::Failed(why) => {
                     self.take_back(faction);
-                    notices.push(notice::Notice::error(format!(
-                        "{} is yours again. {why}",
-                        faction.name()
-                    )));
+                    format!("{} is yours again. {why}", faction.name())
                 }
-                Became::Silent(why) => notices.push(notice::Notice::error(why.to_string())),
+                Became::Silent(why) => format!("{}: {why}", faction.name()),
+            };
+            eprintln!("Faction seats: {text}");
+            notice::keep_trouble(ui, faction, text);
+        }
+        for faction in Faction::ALL {
+            if self.host.player(faction) == Player::Agent {
+                notice::forget_trouble(ui, faction);
             }
         }
-        notices
     }
 
     /// The sockets that are open.
@@ -432,11 +442,7 @@ pub(super) fn serve(world: &mut World) {
                 }
                 ui.dirty = true;
             }
-            for notice in seats.hear() {
-                eprintln!("Faction seats: {}", notice.text);
-                ui.notice = notice;
-                ui.dirty = true;
-            }
+            seats.hear(&mut ui);
             let arrived: Vec<_> = seats.open().map(Transport::take).collect();
             if arrived.is_empty() {
                 return;
@@ -587,18 +593,23 @@ pub(super) fn observe(world: &mut World) -> Value {
 mod tests {
     use super::*;
     use crate::agent_clients::{Clients, Launch, Refused, Stopped};
-    use std::sync::Arc;
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    use std::sync::{Arc, Mutex};
 
     /// A computer on which no client may play, until the attempt is given up.
     struct NotReady {
         waits: bool,
         /// Whether a client runs all the same, and says nothing.
         runs: bool,
+        /// The key of the last launch.
+        key: Arc<Mutex<String>>,
     }
 
     impl Clients for NotReady {
         fn clear(&self, _: &Rooms) {}
-        fn start(&self, _: &Launch, stopped: Stopped) -> Result<(), Refused> {
+        fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
+            self.key.lock().unwrap().clone_from(&launch.key);
             while self.waits && !stopped() {
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -611,16 +622,24 @@ mod tests {
     }
 
     fn seats(dir: &Path, waits: bool) -> FactionSeats {
-        seats_with(dir, NotReady { waits, runs: false })
+        seats_with(dir, waits, false).0
     }
 
-    fn seats_with(dir: &Path, clients: NotReady) -> FactionSeats {
+    /// The seats, and where the key of the last launch is.
+    fn seats_with(dir: &Path, waits: bool, runs: bool) -> (FactionSeats, Arc<Mutex<String>>) {
+        let key = Arc::default();
+        let clients = NotReady {
+            waits,
+            runs,
+            key: Arc::clone(&key),
+        };
         let rooms = Rooms {
             data: dir.join("data"),
             save: dir.join("match.json"),
         };
         let agents = Agents::new(rooms, Arc::new(clients));
-        FactionSeats::with(Some(dir.join("players.sock")), true, Some(agents))
+        let seats = FactionSeats::with(Some(dir.join("players.sock")), true, Some(agents));
+        (seats, key)
     }
 
     fn until(mut done: impl FnMut() -> bool) {
@@ -632,6 +651,10 @@ mod tests {
     }
 
     const PLAYED: Faction = Faction::M26;
+
+    fn troubles(ui: &Interface) -> Vec<&str> {
+        ui.troubles.iter().map(|it| it.text.as_str()).collect()
+    }
 
     /// **Hand over** starts nothing until a client is chosen, and a client that may not play
     /// gives the faction back with the reason and the remedy. The pasted route stays shut.
@@ -651,12 +674,10 @@ mod tests {
         assert_eq!(ui.choosing, None);
         assert_eq!(seats.host.player(PLAYED), Player::Nobody);
         until(|| seats.agents.as_ref().unwrap().has_news());
-        let told = seats.hear();
-        assert_eq!(told.len(), 1);
-        assert_eq!(told[0].kind, notice::Kind::Error);
+        seats.hear(&mut ui);
         assert_eq!(
-            told[0].text,
-            "26July is yours again. Codex is not signed in. Sign it in."
+            troubles(&ui),
+            ["26July is yours again. Codex is not signed in. Sign it in."]
         );
         assert_eq!(seats.host.player(PLAYED), Player::Human);
         assert!(seats.transport.is_none(), "no pasted session may join");
@@ -667,20 +688,87 @@ mod tests {
     #[test]
     fn a_silent_client_keeps_the_faction_and_says_so() {
         let dir = tempfile::tempdir().unwrap();
-        let silent = NotReady {
-            waits: false,
-            runs: true,
-        };
-        let mut seats = seats_with(dir.path(), silent);
+        let mut seats = seats_with(dir.path(), false, true).0;
         let mut ui = Interface::default();
         seats.press(Press::Launch(PLAYED, Client::Codex), &mut ui, &None);
         until(|| seats.agents.as_ref().unwrap().has_news());
-        let told = seats.hear();
-        assert_eq!(told.len(), 1);
-        assert_eq!(told[0].kind, notice::Kind::Error);
-        assert!(!told[0].text.contains("yours again"), "{}", told[0].text);
+        seats.hear(&mut ui);
+        assert_eq!(
+            troubles(&ui),
+            ["26July: Codex is not signed in. Sign it in."]
+        );
         assert_eq!(seats.host.player(PLAYED), Player::Nobody);
-        assert_eq!(seats.hear(), []);
+        notice::put_away(&mut ui);
+        seats.hear(&mut ui);
+        assert_eq!(troubles(&ui), [""; 0]);
+    }
+
+    /// unfolded-tabletop#305: with several agents started in a row, what went wrong with each
+    /// is kept until that faction is handed over again.
+    #[test]
+    fn each_failed_start_is_kept_while_others_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut seats = seats(dir.path(), false);
+        let mut ui = Interface::default();
+        let fails = |seats: &mut FactionSeats, ui: &mut Interface, faction| {
+            seats.press(Press::Launch(faction, Client::Codex), ui, &None);
+            until(|| seats.agents.as_ref().unwrap().has_news());
+            seats.hear(ui);
+        };
+        let why = |faction: Faction| {
+            let name = faction.name();
+            format!("{name} is yours again. Codex is not signed in. Sign it in.")
+        };
+        fails(&mut seats, &mut ui, Faction::Directorio);
+        fails(&mut seats, &mut ui, Faction::Syndicate);
+        let both = [Faction::Directorio, Faction::Syndicate].map(why);
+        assert_eq!(troubles(&ui), both);
+
+        // Asking which client is to play starts nothing, and the reason is still there to read.
+        seats.press(Press::Choose(Faction::Directorio), &mut ui, &None);
+        assert_eq!(troubles(&ui), both);
+        let again = Press::Launch(Faction::Directorio, Client::ClaudeCode);
+        seats.press(again, &mut ui, &None);
+        assert_eq!(troubles(&ui), [why(Faction::Syndicate)]);
+    }
+
+    /// A silent agent's client still runs, so its session may sit down after all.
+    #[test]
+    fn nothing_is_wrong_with_a_silent_agent_that_sits_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut seats, key) = seats_with(dir.path(), false, true);
+        let mut play = test_play(dir.path().join("match.json"));
+        let mut ui = Interface::default();
+        seats.press(Press::Launch(PLAYED, Client::Codex), &mut ui, &None);
+        until(|| seats.agents.as_ref().unwrap().has_news());
+        seats.hear(&mut ui);
+        assert_eq!(troubles(&ui).len(), 1);
+
+        let socket = seats.agents.as_ref().unwrap().rooms().socket();
+        let mut calls = Vec::new();
+        for op in ["runs", "sit"] {
+            let mut call = UnixStream::connect(&socket).unwrap();
+            let request = serde_json::json!({"op": op, "key": *key.lock().unwrap()});
+            writeln!(call, "{request}").unwrap();
+            calls.push(call);
+            until(|| {
+                let arrived: Vec<_> = seats.open().flat_map(Transport::take).collect();
+                let mut sitting = Sitting {
+                    play: &mut play,
+                    ui: &mut ui,
+                    settled: true,
+                };
+                let come = !arrived.is_empty();
+                for it in arrived {
+                    let now = Instant::now();
+                    send(seats.host.receive(&it.line, it.reply, &mut sitting, now));
+                }
+                come
+            });
+        }
+        assert_eq!(seats.host.player(PLAYED), Player::Agent);
+        seats.hear(&mut ui);
+        assert_eq!(troubles(&ui), [""; 0]);
     }
 
     /// A start that is taken back tells nothing later, and leaves the faction the human's.
@@ -693,7 +781,8 @@ mod tests {
         seats.press(Press::TakeBack(PLAYED), &mut ui, &None);
         assert_eq!(seats.host.player(PLAYED), Player::Human);
         until(|| seats.agents.as_ref().unwrap().has_news());
-        assert_eq!(seats.hear(), []);
+        seats.hear(&mut ui);
+        assert_eq!(troubles(&ui), [""; 0]);
     }
 
     /// Two running games with one match open cannot both start agents for it, so neither
@@ -705,13 +794,11 @@ mod tests {
         let mut ui = Interface::default();
         let launch = Press::Launch(PLAYED, Client::Codex);
         first.press(launch, &mut ui, &None);
-        let notice = second.press(launch, &mut ui, &None).unwrap();
-        assert_eq!(notice.kind, notice::Kind::Error);
-        assert!(
-            notice.text.contains("another running game"),
-            "{}",
-            notice.text
-        );
+        assert_eq!(second.press(launch, &mut ui, &None), None);
+        let told = troubles(&ui);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].starts_with("26July is still yours. "), "{told:?}");
+        assert!(told[0].contains("another running game"), "{told:?}");
         assert_eq!(second.host.player(PLAYED), Player::Human);
         assert_eq!(first.host.player(PLAYED), Player::Nobody);
     }
