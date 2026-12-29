@@ -232,6 +232,8 @@ struct Interface {
     /// The latest notice and its kind (#174): the seat reads every one, the slip
     /// draws a refusal or an error.
     notice: notice::Notice,
+    /// What went wrong with the agents that the table started, in the order it came.
+    troubles: Vec<notice::Trouble>,
     dirty: bool,
     /// The action choice's pinned option, keyboard focus and briefing ribbon.
     choice: choice::State,
@@ -1501,7 +1503,7 @@ fn click(
             }
         }
         Action::Unsupported(reason) => notice::refuse(&mut ui, reason.clone()),
-        Action::DismissNotice => ui.notice.dismiss(),
+        Action::DismissNotice => notice::put_away(&mut ui),
         Action::Transfer(input) => transfer::input(&mut ui, &play.game().observe(), *input),
         // Presentation only: the roll was saved before the die moved.
         Action::SkipDie => roll.skip(),

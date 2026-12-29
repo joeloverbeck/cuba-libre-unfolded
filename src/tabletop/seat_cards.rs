@@ -86,19 +86,6 @@ pub(super) enum Press {
     Copy(Faction),
 }
 
-impl Press {
-    /// The faction whose card was pressed.
-    pub(super) fn faction(self) -> Faction {
-        match self {
-            Self::Choose(faction)
-            | Self::Launch(faction, _)
-            | Self::HandOver(faction)
-            | Self::TakeBack(faction)
-            | Self::Copy(faction) => faction,
-        }
-    }
-}
-
 /// The open line sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Line {

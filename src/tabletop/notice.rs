@@ -15,6 +15,11 @@
 //! edge and its foot keep their distance from the window's bottom-right corner, and it
 //! grows upward with its lines. It takes the pointer over its own rectangle, and a click on
 //! it dismisses it; the next notice replaces it.
+//!
+//! What went wrong with an agent that the table started waits apart from the notices, since
+//! it comes when it comes and other agents play on meanwhile. The slip shows it when no
+//! notice is drawn, one faction's at a time, so that its foot never covers the decision
+//! panel's (unfolded-tabletop#305).
 use super::palette::INK;
 use super::*;
 use emblems::Naming;
@@ -75,8 +80,12 @@ impl Notice {
             crate::save::Submit::Save(_) => Self::error(failure.to_string()),
         }
     }
-    pub(super) fn dismiss(&mut self) {
+    fn dismiss(&mut self) {
         self.dismissed = true;
+    }
+    /// Whether the slip draws it.
+    fn shown(&self) -> bool {
+        self.kind.drawn() && !self.dismissed && !self.text.is_empty()
     }
     /// A new selection in a popover, such as one of The Twelve's quantity steps,
     /// puts away a refusal of the previous one, which no longer describes the card:
@@ -85,6 +94,37 @@ impl Notice {
         if self.kind == Kind::Refusal {
             self.dismissed = true;
         }
+    }
+}
+
+/// What went wrong with the agent that the table started for a faction. It waits for the
+/// slip until the human puts it away or acts on that faction, or its agent sits down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Trouble {
+    pub faction: Faction,
+    pub text: String,
+}
+
+/// Keeps `text` as what went wrong with `faction`'s agent, in place of what was kept before.
+pub(super) fn trouble(ui: &mut Interface, faction: Faction, text: String) {
+    forget_trouble(ui, faction);
+    ui.troubles.push(Trouble { faction, text });
+    ui.dirty = true;
+}
+
+/// Forgets what went wrong with `faction`'s agent.
+pub(super) fn forget_trouble(ui: &mut Interface, faction: Faction) {
+    let kept = ui.troubles.len();
+    ui.troubles.retain(|it| it.faction != faction);
+    ui.dirty |= ui.troubles.len() != kept;
+}
+
+/// Puts away what the slip shows: the latest notice, else the first of the troubles.
+pub(super) fn put_away(ui: &mut Interface) {
+    if ui.notice.shown() {
+        ui.notice.dismiss();
+    } else if !ui.troubles.is_empty() {
+        ui.troubles.remove(0);
     }
 }
 
@@ -104,7 +144,7 @@ pub(super) const EDITION_FIRST: &str =
 
 /// What the slip shows, if anything: a launch error, else the loading state until the
 /// match opens, else the latest notice when it is a refusal or an error that has not
-/// been dismissed.
+/// been dismissed, else the first trouble with an agent.
 pub(super) fn slip(play: &Play, ui: &Interface) -> Option<Notice> {
     if let Some(error) = &play.error {
         return Some(Notice::error(error.clone()));
@@ -112,8 +152,11 @@ pub(super) fn slip(play: &Play, ui: &Interface) -> Option<Notice> {
     if !play.admitted() {
         return Some(Notice::new(Kind::Loading, LOADING));
     }
-    let notice = &ui.notice;
-    (notice.kind.drawn() && !notice.dismissed && !notice.text.is_empty()).then(|| notice.clone())
+    if ui.notice.shown() {
+        return Some(ui.notice.clone());
+    }
+    let trouble = ui.troubles.first();
+    trouble.map(|it| Notice::error(it.text.clone()))
 }
 
 /// The slip's geometry in reference pixels: the space popover's text inset, space below
@@ -384,7 +427,7 @@ mod tests {
             shown(&play, &ui),
             Some((Kind::Refusal, "Not offered yet.".into()))
         );
-        ui.notice.dismiss();
+        put_away(&mut ui);
         assert_eq!(shown(&play, &ui), None);
         assert_eq!(
             ui.notice.text, "Not offered yet.",
@@ -396,5 +439,32 @@ mod tests {
             Some((Kind::Refusal, "Not offered yet.".into())),
             "a new notice is shown again"
         );
+    }
+
+    /// unfolded-tabletop#305: what went wrong with an agent outlasts the notices of what the
+    /// others play meanwhile, and a refusal on top of it, until the human puts it away.
+    #[test]
+    fn a_trouble_with_an_agent_waits_for_the_human_one_faction_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut play = play(dir.path().join("task.json"));
+        let mut ui = Interface::default();
+        let error = |text: &str| Some((Kind::Error, text.to_owned()));
+        trouble(&mut ui, Faction::Directorio, "Directorio's.".into());
+        trouble(&mut ui, Faction::Syndicate, "Syndicate's.".into());
+        assert_eq!(shown(&play, &ui), error("Directorio's."));
+
+        submit(&mut play, &mut ui, Faction::M26, 0, "0:terror").unwrap();
+        assert_eq!(ui.notice.kind, Kind::Success);
+        assert_eq!(shown(&play, &ui), error("Directorio's."));
+        refuse(&mut ui, "Not offered yet.");
+        let refusal = Some((Kind::Refusal, "Not offered yet.".into()));
+        assert_eq!(shown(&play, &ui), refusal);
+        put_away(&mut ui);
+        assert_eq!(shown(&play, &ui), error("Directorio's."));
+
+        put_away(&mut ui);
+        assert_eq!(shown(&play, &ui), error("Syndicate's."));
+        put_away(&mut ui);
+        assert_eq!(shown(&play, &ui), None);
     }
 }

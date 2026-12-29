@@ -51,7 +51,7 @@ impl Clients for StandIn {
     }
 }
 
-/// A match with one faction handed to an agent, as the window hands it.
+/// A match whose factions are handed to agents, as the window hands them.
 struct Evening {
     table: Option<AgentTable>,
     agents: Agents,
@@ -427,7 +427,7 @@ fn of_three_agents_only_the_giver_grants_a_transfer() {
     }
     assert_eq!(s.saved(), saved);
     assert!(s.waits(M26) && s.waits(Directorio), "their waits go on");
-    // Neither does a stranger get in, by a faction's name or a launch's key.
+    // Neither does a stranger get in, by a faction's name, a made-up key or a seat's name.
     let socket = s.evening.agents.rooms().socket();
     for request in [
         json!({"op": "join", "faction": "Syndicate"}),
