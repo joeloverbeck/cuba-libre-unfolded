@@ -125,12 +125,43 @@ pub(super) fn not_up(client: Client) -> Refused {
     ))
 }
 
-/// The client runs, and nothing comes from its session. A sign-in that the checks before play
-/// `found` missing by now explains that. Nothing else that they find does, and several things
-/// look like this from here, so the owner reads what each would take.
+/// The client runs, and nothing comes from its session. A lost sign-in explains that. Nothing
+/// else that the checks before play `found` does, and several things look like this from
+/// here, so the owner reads what each would take.
 pub(super) fn silent(found: &Readiness) -> Refused {
     let client = found.client;
-    let signed_out = |it: &&Refusal| {
+    unmoved(lost_sign_in(found).unwrap_or_else(|| {
+        (
+            format!(
+                "{} is running, and nothing comes from its agent. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
+                client.title()
+            ),
+            format!(
+                "Look at {} what is left. {OR_BACK}",
+                usage_page(client)
+            ),
+        )
+    }))
+}
+
+/// The client was to be told to go on, and did not come back to its prompt.
+pub(super) fn at_work(found: &Readiness) -> Refused {
+    unmoved(lost_sign_in(found).unwrap_or_else(|| {
+        (
+            format!(
+                "{} did not come back to its prompt, so its agent was not woken. It may still be at work.",
+                found.client.title()
+            ),
+            "Give it more time, then wake it again from the faction's card. While it is being woken, the card also offers a fresh start.".into(),
+        )
+    }))
+}
+
+const OR_BACK: &str = "Then try again from the faction's card, or take the faction back.";
+
+/// A running client's sign-in that the checks before play `found` missing by now.
+fn lost_sign_in(found: &Readiness) -> Option<(String, String)> {
+    let lost = found.refused.iter().find(|it| {
         matches!(
             it,
             Refusal::SignedOut
@@ -138,34 +169,16 @@ pub(super) fn silent(found: &Readiness) -> Refused {
                 | Refusal::ApiKey
                 | Refusal::NotChatGpt
         )
-    };
-    let (why, remedy) = match found.refused.iter().find(signed_out) {
-        Some(refusal) => cause(refusal, client),
-        None => (
-            format!(
-                "{} is running, and nothing comes from its agent. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
-                client.title()
-            ),
-            format!("Look at {} what is left.", usage_page(client)),
-        ),
-    };
-    Refused {
-        why,
-        remedy: format!(
-            "{remedy} Then try again from the faction's card, or take the faction back."
-        ),
-        client_runs: true,
-    }
+    })?;
+    let (why, remedy) = cause(lost, found.client);
+    Some((why, format!("{remedy} {OR_BACK}")))
 }
 
-/// The client was to be told to go on, and is not at its prompt.
-pub(super) fn at_work(client: Client) -> Refused {
+/// Why an agent whose client runs does not go on.
+fn unmoved((why, remedy): (String, String)) -> Refused {
     Refused {
-        why: format!(
-            "{} is still at work, so its agent was not woken.",
-            client.title()
-        ),
-        remedy: "Give it more time, then wake it again from the faction's card. While it is being woken, the card also offers a fresh start.".into(),
+        why,
+        remedy,
         client_runs: true,
     }
 }
@@ -412,6 +425,21 @@ mod tests {
             assert!(told.contains("allowance may be used up"), "{told}");
             assert!(!told.contains("9.9.9"), "{told}");
         }
+    }
+
+    /// So it is when the client is not at its prompt to be woken. Else the notice says no
+    /// more than that.
+    #[test]
+    fn a_client_that_is_not_at_its_prompt_is_told_of_a_lost_sign_in() {
+        let told = at_work(&found(vec![Refusal::SignedOut]));
+        assert!(told.client_runs);
+        assert!(told.why.contains("is not signed in"), "{told}");
+        let told = at_work(&found(vec![]));
+        assert!(
+            told.why.contains("did not come back to its prompt"),
+            "{told}"
+        );
+        assert!(told.remedy.contains("wake it again"), "{told}");
     }
 
     /// With several missing, the first is told and the others are counted.

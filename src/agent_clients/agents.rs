@@ -64,7 +64,8 @@ struct Agent {
     /// Whether its start was given up for silent, and the table has not heard from its
     /// session since.
     unheard: bool,
-    /// Whether it was told to go on since the table last heard from it.
+    /// Whether it was to be told to go on since the table last heard from it. One that was
+    /// then found at work was told nothing, and does not count.
     woken: bool,
 }
 
@@ -145,7 +146,8 @@ impl Agents {
         work.is_some_and(|it| it.asked == Asked::Wake)
     }
 
-    /// Whether it was told so since the table last [heard](Self::heard) from it.
+    /// Whether it was to be told so since the table last [heard](Self::heard) from it, and was
+    /// not found at work then.
     pub fn woken(&self, faction: Faction) -> bool {
         self.agent(faction).is_some_and(|it| it.woken)
     }

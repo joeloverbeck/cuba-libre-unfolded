@@ -26,12 +26,12 @@ use unfolded_tabletop::seat::socket::Unclaimable;
 /// The key of each faction's seat, in `Faction::ALL`'s order.
 pub(super) const KEYS: [KeyCode; 4] = [KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4];
 
+/// The same keys' names.
+pub(super) const KEY_NAMES: [&str; 4] = ["F1", "F2", "F3", "F4"];
+
 /// How long a recovery that was pressed keeps its place on the card and does nothing there,
 /// so that the second half of a double click presses no other control.
 const DOUBLE_CLICK: Duration = Duration::from_secs(1);
-
-/// The same keys' names.
-pub(super) const KEY_NAMES: [&str; 4] = ["F1", "F2", "F3", "F4"];
 
 #[derive(Resource)]
 pub(super) struct FactionSeats {
@@ -139,7 +139,7 @@ impl FactionSeats {
                 let agents = self.agents.as_mut()?;
                 match agents.wake(faction, now, ringing(waker)) {
                     Ok(()) => Some(notice::Notice::success(format!(
-                        "{}'s agent is told to go on.",
+                        "The game is telling {}'s agent to go on.",
                         faction.name()
                     ))),
                     Err(why) => {
@@ -266,8 +266,8 @@ impl FactionSeats {
     }
 
     /// Nothing is wrong any more with an agent that the table hears from, and it needs no
-    /// waking. What was wrong with a client that ran is over once it has ended, and once the
-    /// match can go no further.
+    /// waking. What was wrong with a client that ran is over once it has ended, and nothing is
+    /// left to do about an agent's once the match can go no further.
     fn settle_troubles(&mut self, game: &Game, ui: &mut Interface, now: Instant) {
         let goes_on = Stands::of(game).goes_on();
         for faction in Faction::ALL {
@@ -278,7 +278,9 @@ impl FactionSeats {
                     }
                     notice::forget_trouble(ui, faction);
                 }
-                state if state == SeatState::Gone || !goes_on => {
+                SeatState::Human => {}
+                _ if !goes_on => notice::forget_trouble(ui, faction),
+                SeatState::Gone => {
                     let ran = |it: &notice::Trouble| it.faction == faction && it.client_runs;
                     if ui.troubles.iter().any(ran) {
                         notice::forget_trouble(ui, faction);
@@ -651,6 +653,7 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
             );
         }
     }
+    super::seat_cards::follow_recovery(ui);
     if ui
         .line
         .as_ref()
@@ -778,10 +781,13 @@ mod tests {
         does: Arc<Mutex<Does>>,
         /// The key of the last launch.
         key: Arc<Mutex<String>>,
+        /// Held while nothing may become of it, as in the frame of a press.
+        held: Arc<Mutex<()>>,
     }
 
     impl StandIn {
         fn comes(&self, stopped: Stopped) -> Result<(), Refused> {
+            drop(self.held.lock().unwrap());
             let does = *self.does.lock().unwrap();
             while matches!(does, Does::Waits) && !stopped() {
                 std::thread::sleep(Duration::from_millis(1));
@@ -821,6 +827,7 @@ mod tests {
         let clients = StandIn {
             does: Arc::new(Mutex::new(does)),
             key: Arc::default(),
+            held: Arc::default(),
         };
         let rooms = Rooms {
             data: dir.join("data"),
@@ -970,7 +977,21 @@ mod tests {
             let (play, ui) = (&mut self.play, &mut self.ui);
             self.seats.frame(play, ui, pressed, true, &None, self.now);
         }
+        /// The agent has looked at the table, and its client is lost.
+        fn lost() -> Self {
+            let mut evening = Self::handed_over(Does::Calls);
+            let key = evening.key();
+            let (runs, _) = evening.looks(&key);
+            drop(runs);
+            until(|| {
+                evening.frame(vec![]);
+                evening.card().0 == SeatState::Gone
+            });
+            evening
+        }
         fn press(&mut self, press: Press) {
+            let held = Arc::clone(&self.clients.held);
+            let _held = held.lock().unwrap();
             self.frame(vec![press]);
         }
         /// Click the place of the first button on the card.
@@ -983,6 +1004,22 @@ mod tests {
                 panic!("a card with no button")
             };
             self.press(press);
+        }
+        /// Press Enter on the control that has keyboard focus, as [`choice::keys`] does.
+        fn enter(&mut self) {
+            use super::super::seat_cards::{focus_after, focusable};
+            let stops = focusable(&self.ui).into_iter();
+            let mut focused = stops.filter(|(name, _)| self.focus() == Some(name));
+            let Some((_, Action::Seat(press))) = focused.next() else {
+                panic!("focus on no control: {:?}", self.focus())
+            };
+            if let Some(next) = focus_after(press) {
+                self.ui.choice.focus = Some(next);
+            }
+            self.press(press);
+        }
+        fn focus(&self) -> Option<&str> {
+            self.ui.choice.focus.as_deref()
         }
         /// Play the match to its end, whoever holds the seats.
         fn plays_to_the_end(&mut self) {
@@ -1172,6 +1209,40 @@ mod tests {
         assert_eq!(evening.card(), (SeatState::Human, None));
     }
 
+    /// So is a double Enter. Focus is always on a control that is there, and follows the
+    /// recovery to what takes its place.
+    #[test]
+    fn a_double_enter_on_a_recovery_is_one_press() {
+        let mut evening = Evening::handed_over(Does::Calls);
+        let key = evening.key();
+        let _kept = evening.looks(&key);
+        evening.pass(60);
+        evening.does(Does::IsAtWork);
+        evening.ui.choice.focus = Some("seat:26july:wake".into());
+        evening.enter();
+        evening.enter();
+        assert_eq!(evening.focus(), Some("seat:26july:wake"));
+        until(|| {
+            evening.frame(vec![]);
+            !evening.troubles().is_empty()
+        });
+        evening.pass(1);
+        assert_eq!(evening.focus(), Some("seat:26july:wake"));
+        evening.does(Does::Waits);
+        evening.enter();
+        evening.pass(1);
+        assert_eq!(evening.card().0, SeatState::Waking);
+        assert_eq!(evening.focus(), Some("seat:26july:start-fresh"));
+        evening.enter();
+        evening.enter();
+        assert_eq!(evening.card().0, SeatState::Starting);
+        evening.pass(1);
+        assert_eq!(evening.focus(), Some("seat:26july:take-back"));
+        evening.enter();
+        assert_eq!(evening.card().0, SeatState::Human);
+        assert_eq!(evening.focus(), Some("seat:26july:hand-over"));
+    }
+
     /// A session in the middle of a turn was told nothing, so it can be woken later.
     #[test]
     fn an_agent_that_was_at_work_can_still_be_woken() {
@@ -1188,40 +1259,46 @@ mod tests {
         assert_eq!(evening.troubles().len(), 1);
     }
 
-    /// Once the match has ended there is nothing to recover an agent for.
+    /// Once the match has ended there is nothing to recover an agent for, whether its client
+    /// runs or not.
     #[test]
     fn nothing_is_recovered_at_a_match_that_has_ended() {
-        let mut evening = Evening::handed_over(Does::IsSilent);
-        assert_eq!(evening.card().1, Some(Recovery::Wake));
-        evening.play.session = Some(
-            Session::create_from(
-                &evening.play.options.save.with_file_name("last-card.json"),
-                crate::Start {
-                    current_card: 23,
-                    draw_deck: vec![17],
-                    ..crate::Start::standard(1)
-                },
-            )
-            .unwrap(),
-        );
-        evening.plays_to_the_end();
-        assert_eq!(evening.card().1, None);
-        assert_eq!(evening.troubles(), [""; 0]);
+        for lost in [false, true] {
+            let mut evening = match lost {
+                false => Evening::handed_over(Does::IsSilent),
+                true => Evening::lost(),
+            };
+            if lost {
+                evening.does(Does::IsNotReady);
+                evening.press(Press::StartFresh(PLAYED));
+                evening.news();
+                evening.pass(1);
+            }
+            assert!(evening.card().1.is_some());
+            assert_eq!(evening.troubles().len(), 1);
+            evening.play.session = Some(
+                Session::create_from(
+                    &evening.play.options.save.with_file_name("last-card.json"),
+                    crate::Start {
+                        current_card: 23,
+                        draw_deck: vec![17],
+                        ..crate::Start::standard(1)
+                    },
+                )
+                .unwrap(),
+            );
+            evening.plays_to_the_end();
+            assert_eq!(evening.card().1, None);
+            assert_eq!(evening.troubles(), [""; 0]);
+        }
     }
 
     /// The client is lost and a fresh one may not play: the reason is there to read, the
     /// faction stays handed over, and **Take back** works from there.
     #[test]
     fn a_refused_fresh_start_makes_no_move_and_changes_no_player() {
-        let mut evening = Evening::handed_over(Does::Calls);
-        let key = evening.key();
-        let (runs, _) = evening.looks(&key);
-        drop(runs);
+        let mut evening = Evening::lost();
         let gone = (SeatState::Gone, Some(Recovery::StartFresh));
-        until(|| {
-            evening.frame(vec![]);
-            evening.card() == gone
-        });
         evening.does(Does::IsNotReady);
         for _ in 0..2 {
             evening.press(Press::StartFresh(PLAYED));

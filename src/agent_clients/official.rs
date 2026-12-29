@@ -146,7 +146,7 @@ impl Clients for Official {
                 return Became::Failed(reason(launch, why::gone));
             }
             if since.elapsed() >= TO_BE_IDLE {
-                return Became::AtWork(why::at_work(client));
+                return Became::AtWork(why::at_work(&self.launcher.readiness(client)));
             }
             std::thread::sleep(Duration::from_millis(500));
         }

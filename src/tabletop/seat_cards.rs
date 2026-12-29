@@ -341,7 +341,8 @@ pub(super) fn strip_focusable(view: &Observation, ui: &Interface) -> Option<(Str
 }
 
 /// Where keyboard focus goes after `press`: the card's button that replaces the pressed
-/// one, or the same one after copying.
+/// one, or nowhere when that keeps its place, after copying or, for a moment, a
+/// [recovery](follow_recovery).
 pub(super) fn focus_after(press: Press) -> Option<String> {
     let name = |faction: Faction, what: &str| format!("seat:{}:{what}", faction.slug());
     match press {
@@ -349,9 +350,26 @@ pub(super) fn focus_after(press: Press) -> Option<String> {
         Press::Launch(faction, _) => Some(name(faction, "take-back")),
         Press::HandOver(faction) => Some(name(faction, "copy")),
         Press::TakeBack(faction) => Some(name(faction, "hand-over")),
-        Press::Wake(faction) => Some(name(faction, "start-fresh")),
-        Press::StartFresh(faction) => Some(name(faction, "take-back")),
-        Press::Copy(_) => None,
+        Press::Wake(_) | Press::StartFresh(_) | Press::Copy(_) => None,
+    }
+}
+
+/// Move keyboard focus from a recovery that its card no longer offers to the button that
+/// took its place.
+pub(super) fn follow_recovery(ui: &mut Interface) {
+    let next = Faction::ALL.into_iter().find_map(|faction| {
+        let focus = ui.choice.focus.as_deref()?;
+        let what = focus
+            .strip_prefix("seat:")?
+            .strip_prefix(faction.slug())?
+            .strip_prefix(':')?;
+        let shown = buttons(faction, Shown::of(ui, faction));
+        let left =
+            matches!(what, "wake" | "start-fresh") && !shown.iter().any(|(name, ..)| name == focus);
+        left.then(|| shown[0].0.clone())
+    });
+    if next.is_some() {
+        ui.choice.focus = next;
     }
 }
 
@@ -1165,7 +1183,7 @@ mod tests {
     }
 
     /// unfolded-tabletop#306: **Wake** and **Start fresh** stand in turn where a waiting
-    /// seat's **Copy its line** does, beside **Take back**, and a press leaves focus on what follows.
+    /// seat's **Copy its line** does, beside **Take back**.
     #[test]
     fn a_card_offers_one_recovery_beside_take_back() {
         let mut ui = Interface::default();
@@ -1179,16 +1197,12 @@ mod tests {
             assert_eq!(shown[1].2, Press::TakeBack(Faction::M26));
             let stops = focusable(&ui);
             assert!(stops.iter().any(|(name, _)| *name == shown[0].0));
-            (shown[0].0.clone(), shown[0].1, shown[0].2)
+            (shown[0].1, shown[0].2)
         };
-        let (_, words, wake) = offers(Recovery::Wake);
-        assert_eq!((words, wake), ("Wake", Press::Wake(Faction::M26)));
-        let (name, words, fresh) = offers(Recovery::StartFresh);
-        assert_eq!(words, "Start fresh");
-        assert_eq!(fresh, Press::StartFresh(Faction::M26));
-        assert_eq!(focus_after(wake), Some(name));
-        let next = focus_after(fresh);
-        assert_eq!(next.as_deref(), Some("seat:26july:take-back"));
+        let wake = ("Wake", Press::Wake(Faction::M26));
+        assert_eq!(offers(Recovery::Wake), wake);
+        let fresh = ("Start fresh", Press::StartFresh(Faction::M26));
+        assert_eq!(offers(Recovery::StartFresh), fresh);
     }
 
     /// The strip is an agent's deciding faction's, whoever else the human plays; the card
