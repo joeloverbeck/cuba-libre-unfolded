@@ -6,6 +6,7 @@
 
 use crate::explore::{self, parallel_chunks};
 use crate::m26_march::board;
+use crate::seated;
 use crate::session::act;
 use cuba_libre_unfolded::{
     Faction, Game, Kind, Start, State,
@@ -168,13 +169,11 @@ impl Sitting {
         self.now += Duration::from_secs(seconds);
         self.poll();
     }
-    /// Hand `faction` over and join as it: the session's identity.
+    /// Hand `faction` over to an agent, whose session sits: its identity.
     fn seat(&mut self, faction: Faction) -> String {
-        self.host.hand_over(faction);
-        let joined = self.ask(json!({"op":"join","faction":faction.name()}));
-        assert_eq!(joined["status"], "joined", "{joined}");
-        assert_eq!(joined["view"]["faction"], json!(faction));
-        joined["player"].as_str().unwrap().to_owned()
+        self.sent += 1;
+        let (host, table) = (&mut self.host, &mut self.room);
+        seated::seat(host, faction, self.sent, table, self.now)
     }
     pub(super) fn take_back(&mut self, faction: Faction) {
         let answers = self.host.take_back(faction);
@@ -276,14 +275,16 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
         sitting.human(action);
     }
     let giver = sitting.seat(Syndicate);
+    let before = sitting.observe(&giver);
     let revision = sitting.revision();
     sitting.room.settled = false;
     let pending = sitting.choose_and_wait(&giver, "authorize:2");
     assert!(sitting.answer(pending).is_none());
     assert!(sitting.host.holds_choice(Syndicate));
+    // It is kept as it was written, with its line break and the spaces at its end.
+    let wording = "--  Havana, mañana.\n  We authorize two Resources.  ";
     let publication = json!({
-        "op": "publish", "player": giver, "revision": revision, "card": 17,
-        "text": "We authorize two Resources."
+        "op": "publish", "player": giver, "revision": revision, "card": 17, "text": wording
     });
     let mut impersonation = publication.clone();
     impersonation["author"] = json!("Government");
@@ -294,10 +295,17 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
     let published = sitting.ask(publication);
     assert_eq!(published["status"], "published");
     assert_eq!(
-        published["view"]["proclamations"]["published"][0]["author"],
-        "Syndicate"
+        published["view"]["proclamations"],
+        json!({
+            "limit": 400,
+            "can_publish": false,
+            "note": "Public faction speech (R 1.5.1). Agreements are nonbinding.",
+            "published": [{"card": 17, "author": "Syndicate", "text": wording}]
+        })
     );
-    assert_eq!(published["view"]["revision"], revision);
+    for field in ["revision", "decision", "choices", "state", "results"] {
+        assert_eq!(published["view"][field], before[field], "{field}");
+    }
     assert!(sitting.host.holds_choice(Syndicate));
     assert!(sitting.answer(pending).is_none());
     sitting.room.settled = true;
@@ -1614,50 +1622,29 @@ fn a_planted_leak_is_found() {
 fn every_seat_is_the_humans_until_handed_over_and_one_session_holds_it() {
     let mut s = Sitting::new();
     assert_eq!(s.host.players(), [Player::Human; 4]);
-    let answer = s.refused(json!({"op":"join","faction":"Directorio"}));
-    assert!(
-        error(&answer).contains("has not handed it over"),
-        "{answer}"
-    );
-    assert!(error(&answer).contains("stop"), "{answer}");
+    let sit = |faction| json!({"op":"sit","key":seated::key(faction)});
+    s.refused(sit(Directorio));
 
-    s.host.hand_over(Directorio);
-    s.host.hand_over(Government);
-    assert_eq!(s.host.player(Directorio), Player::Nobody);
-    let answer = s.refused(json!({"op":"join","faction":"M26"}));
-    assert!(
-        error(&answer).contains("Open to a session now: Government, Directorio."),
-        "{answer}"
-    );
-    s.refused(json!({"op":"join","faction":"Batista"}));
-    s.refused(json!({"op":"join"}));
-
-    // Two claims of one seat: the first holds it.
-    let first = s.send(json!({"op":"join","faction":"directorio","session":"tool=1"}));
-    let second = s.send(json!({"op":"join","faction":"directorio","session":"tool=2"}));
-    let first = s.answer(first).unwrap();
-    let player = first["player"].as_str().unwrap().to_owned();
-    assert_eq!(first["status"], "joined");
-    let second = s.answer(second).unwrap();
-    assert!(
-        error(&second).contains("Another session already plays"),
-        "{second}"
-    );
-    assert!(second.get("view").is_none(), "a stranger is told no view");
-    assert_eq!(s.host.player(Directorio), Player::Agent);
-
-    // One session, one seat: by its identity and by its tool's identifiers.
-    let again = s.refused(json!({"op":"join","faction":"Government","player":player}));
-    assert!(error(&again).contains("one session plays one faction"));
-    assert_eq!(again["view"]["faction"], "Directorio");
-    let again = s.refused(json!({"op":"join","faction":"Government","session":"tool=1"}));
-    assert!(error(&again).contains("already plays Directorio"));
-    assert!(!again.to_string().contains(&player), "no identity is told");
+    // One handed over is nobody's until its own session sits.
+    s.host.launch(Government, &seated::key(Government));
     assert_eq!(s.host.player(Government), Player::Nobody);
+    let directorio = s.seat(Directorio);
+    let players = [Player::Nobody, Player::Human, Player::Agent, Player::Human];
+    assert_eq!(s.host.players(), players);
 
-    // Two sessions hold two seats.
-    let joined = s.ask(json!({"op":"join","faction":"Government","session":"tool=2"}));
-    assert_eq!(joined["status"], "joined");
+    // One session, one seat: Directorio's opens no other, by its key or its identity.
+    let stranger = s.refused(json!({"op":"sit","key":directorio}));
+    assert!(stranger.get("view").is_none(), "a stranger is told no view");
+    s.refused(sit(Government));
+    s.refused(sit(M26));
+    assert_eq!(s.host.players(), players);
+    assert_eq!(s.observe(&directorio)["faction"], "Directorio");
+
+    // Two sessions hold two seats, each its own.
+    let syndicate = s.seat(Syndicate);
+    assert_ne!(syndicate, directorio);
+    assert_eq!(s.observe(&syndicate)["faction"], "Syndicate");
+    assert_eq!(s.observe(&directorio)["faction"], "Directorio");
 }
 
 /// Assignments are the running table's: a new host, as after a restart, has none.
@@ -1671,7 +1658,7 @@ fn a_restart_returns_every_faction_to_the_human() {
     s.host = Host::new();
     assert_eq!(s.host.players(), [Player::Human; 4]);
     s.refused(json!({"op":"observe","player":player}));
-    s.refused(json!({"op":"join","faction":"M26","player":player}));
+    s.refused(json!({"op":"sit","key":seated::key(M26)}));
 }
 
 /// While held 26July executes The Twelve's shaded Event, its request wakes the held
@@ -2299,39 +2286,6 @@ fn a_wait_reports_the_replacement_committed_when_the_table_settles() {
 }
 
 #[test]
-fn a_wait_that_expires_reports_the_replacement_still_held() {
-    let mut s = Sitting::at_the_handoff();
-    let player = s.seat(Directorio);
-    s.room.settled = false;
-    let before = decisions(&s.room.path);
-    let mut request = s.choice(&player, "event:shaded");
-    request["wait"] = json!(true);
-    request["timeout_seconds"] = json!(10);
-    let waiting = s.send(request);
-    assert!(s.answer(waiting).is_none());
-    assert_eq!(s.choose(&player, "event:unshaded")["status"], "held");
-
-    s.pass(10);
-    assert!(s.room.commits.is_empty());
-    assert_eq!(decisions(&s.room.path), before);
-    let answer = s.answer(waiting).expect("The wait expired");
-    assert_eq!(answer["status"], "nothing_yet");
-
-    s.room.settled = true;
-    s.poll();
-    assert_eq!(s.room.commits.len(), 1);
-    assert_eq!(s.room.commits[0].1, "5:event:unshaded");
-    assert_eq!(
-        decisions(&s.room.path).last().map(String::as_str),
-        Some("event:unshaded")
-    );
-    assert_eq!(
-        answer["choice"],
-        json!({"id":"5:event:unshaded","label":"Event · unshaded","status":"held"})
-    );
-}
-
-#[test]
 fn a_choice_waits_for_the_table_and_is_applied_when_it_settles() {
     let mut s = Sitting::at_the_handoff();
     let player = s.seat(Directorio);
@@ -2447,7 +2401,8 @@ fn taking_back_cancels_a_held_choice_and_ends_the_session() {
     let player = s.seat(Directorio);
     let waiting = s.wait(&player);
     s.take_back(Directorio);
-    let told = s.answer(waiting).unwrap();
+    assert!(s.answer(waiting).is_none(), "its client is closed instead");
+    let told = s.ask(json!({"op":"observe","player":player}));
     assert_eq!(told["status"], "closed");
     assert!(
         told["reason"]
@@ -2465,7 +2420,8 @@ fn taking_back_cancels_a_held_choice_and_ends_the_session() {
     let sent = s.choose_and_wait(&player, "event:shaded");
     let before = s.standing().0;
     s.take_back(Directorio);
-    let told = s.answer(sent).unwrap();
+    assert!(s.answer(sent).is_none(), "its client is closed instead");
+    let told = s.ask(json!({"op":"observe","player":player}));
     assert_eq!(told["status"], "closed");
     assert!(
         told["reason"]
@@ -2509,8 +2465,10 @@ fn a_session_that_leaves_gives_its_seat_to_the_next() {
     s.pass(600);
     assert_eq!(s.revision(), 5, "an empty seat never acts");
     s.refused(json!({"op":"observe","player":player}));
-    let joined = s.ask(json!({"op":"join","faction":"Directorio"}));
-    assert_eq!(joined["status"], "joined");
+    // The next is its client's next tool server.
+    let sat = s.ask(json!({"op":"sit","key":seated::key(Directorio)}));
+    assert_eq!(sat["status"], "joined");
+    assert_ne!(sat["player"], json!(player));
 }
 
 #[test]
@@ -2561,7 +2519,7 @@ fn a_decision_is_told_once() {
 }
 
 #[test]
-fn joining_and_observing_show_a_decision_without_telling_it() {
+fn sitting_and_observing_show_a_decision_without_telling_it() {
     let mut s = Sitting::at_the_handoff();
     let player = s.seat(Directorio);
     s.observe(&player);
@@ -2588,15 +2546,13 @@ fn a_submission_that_waits_is_answered_with_what_comes_next() {
     // A newer wait takes its place.
     let newer = s.wait(&player);
     assert_eq!(s.answer(sent).unwrap()["status"], "replaced");
-    // With a period, it ends with it.
-    let timed = s.send(json!({"op":"wait","player":player,"timeout_seconds":30}));
-    assert_eq!(s.answer(newer).unwrap()["status"], "replaced");
-    s.pass(29);
-    assert!(s.answer(timed).is_none());
-    s.pass(1);
-    assert_eq!(s.answer(timed).unwrap()["status"], "nothing_yet");
+    // It has no period.
+    s.refused(json!({"op":"wait","player":player,"timeout_seconds":30}));
+    s.pass(3600);
+    assert!(s.answer(newer).is_none());
     // 26July's request to Directorio needs it, and names nothing it submitted.
     let waiting = s.wait(&player);
+    assert_eq!(s.answer(newer).unwrap()["status"], "replaced");
     s.human("transfer");
     s.human("ask:2:1");
     let told = s.answer(waiting).unwrap();
@@ -2647,9 +2603,10 @@ fn a_dead_clients_wait_ends_and_its_event_is_told_to_the_next() {
 fn each_seats_state_is_shown() {
     let mut s = Sitting::new();
     assert_eq!(s.state(Directorio), SeatState::Human);
-    s.host.hand_over(Directorio);
-    assert_eq!(s.state(Directorio), SeatState::Awaiting);
+    s.host.launch(Directorio, &seated::key(Directorio));
+    assert_eq!(s.state(Directorio), SeatState::Starting);
     let player = s.seat(Directorio);
+    let waiting = s.wait(&player);
     s.pass(600);
     assert_eq!(
         s.state(Directorio),
@@ -2659,7 +2616,9 @@ fn each_seats_state_is_shown() {
     for action in HANDOFF {
         s.human(action);
     }
-    // Not heard from since it joined, 600 s before its decision came.
+    assert_eq!(s.answer(waiting).unwrap()["status"], "decision");
+    assert_eq!(s.state(Directorio), SeatState::Thinking);
+    s.pass(600);
     assert_eq!(s.state(Directorio), SeatState::Silent { minutes: 10 });
     s.observe(&player);
     assert_eq!(s.state(Directorio), SeatState::Thinking);
@@ -2667,10 +2626,10 @@ fn each_seats_state_is_shown() {
     assert_eq!(s.state(Directorio), SeatState::Thinking);
     s.pass(1);
     assert_eq!(s.state(Directorio), SeatState::Silent { minutes: 1 });
-    // Awaiting a session at its own decision, it never acts.
+    // With no session at its own decision, it never acts.
     s.ask(json!({"op":"leave","player":player}));
     s.pass(3600);
-    assert_eq!(s.state(Directorio), SeatState::Awaiting);
+    assert_eq!(s.state(Directorio), SeatState::Gone);
     assert_eq!(s.revision(), 5);
 }
 
@@ -2765,8 +2724,8 @@ fn a_giver_that_set_its_decision_aside_is_held_and_not_told_again() {
     assert!(s.answer(sent).is_none());
     // A request set aside by someone else is a new session's to be told of.
     s.ask(json!({"op":"leave","player":syndicate}));
-    let next = s.seat(Syndicate);
-    let waiting = s.wait(&next);
+    let next = s.ask(json!({"op":"sit","key":seated::key(Syndicate)}));
+    let waiting = s.wait(next["player"].as_str().unwrap());
     assert_eq!(s.answer(waiting).unwrap()["status"], "decision");
 }
 
@@ -3260,49 +3219,49 @@ fn a_session_that_lost_its_answer_comes_back_with_its_identity() {
     s.applied(&player, "resolve-shaded");
 }
 
-/// A session is given its own faction's brief as it joins, and again, as the match then
-/// stands, when it asks with its identity whether its seat is still its own: a restarted
-/// session need not remember it. No other answer holds one.
+/// A session is given its own faction's brief with its first view, and again, as the match
+/// then stands, each time it asks for one: a compacted session need not remember it. No
+/// other answer holds one.
 #[test]
-fn a_session_is_given_its_seat_brief_as_it_joins() {
+fn a_session_is_given_its_seat_brief_as_it_looks() {
     let mut s = Sitting::new();
     for faction in Faction::ALL {
-        s.host.hand_over(faction);
-        let joined = s.ask(json!({"op":"join","faction":faction.name()}));
-        assert_eq!(joined["status"], "joined", "{joined}");
+        let player = s.seat(faction);
+        let looked = s.ask(json!({"op":"observe","player":player}));
+        assert_eq!(looked["status"], "observed", "{looked}");
         let brief = Brief::of(&s.room.session.observe(), faction);
-        assert_eq!(joined["brief"], serde_json::to_value(&brief).unwrap());
-        assert_eq!(joined["brief"]["revision"], joined["view"]["revision"]);
+        assert_eq!(looked["brief"], serde_json::to_value(&brief).unwrap());
+        assert_eq!(looked["brief"]["revision"], looked["view"]["revision"]);
     }
 
     let mut s = Sitting::new();
     let directorio = s.seat(Directorio);
     let m26 = s.seat(M26);
+    for player in [&directorio, &m26] {
+        s.observe(player);
+    }
     for action in HANDOFF {
         let applied = s.applied(&m26, action);
         assert!(applied.get("brief").is_none(), "{applied}");
     }
     let waited = s.wait(&directorio);
     assert!(s.answer(waited).unwrap().get("brief").is_none());
-    let seen = s.ask(json!({"op":"observe","player":directorio}));
-    assert!(seen.get("brief").is_none());
 
-    // It comes back after a compacted context: the brief of now, at 26July's 8 − 15.
-    for named in ["Directorio", "Government"] {
-        let again = s.refused(json!({"op":"join","faction":named,"player":directorio}));
-        assert_eq!(again["brief"]["faction"], "Directorio");
-        assert_eq!(again["brief"]["revision"], 5);
-        let rivals = again["brief"]["rivals"].as_array().unwrap();
-        let m26 = rivals.iter().find(|r| r["name"] == "26July").unwrap();
-        assert_eq!(m26["standing"]["margin"], -7);
+    // It looks after a compacted context: the brief of now, at 26July's 8 − 15.
+    let again = s.ask(json!({"op":"observe","player":directorio}));
+    assert_eq!(again["brief"]["faction"], "Directorio");
+    assert_eq!(again["brief"]["revision"], 5);
+    let rivals = again["brief"]["rivals"].as_array().unwrap();
+    let m26 = rivals.iter().find(|r| r["name"] == "26July").unwrap();
+    assert_eq!(m26["standing"]["margin"], -7);
+    // A stranger is told no brief, nor is a tool server as it takes the seat.
+    for player in ["directorio", "the key of Directorio's launch"] {
+        let stranger = s.refused(json!({"op":"observe","player":player}));
+        assert!(stranger.get("brief").is_none(), "{stranger}");
     }
-    // A stranger, and a session that does not give its identity, are told no brief.
-    let stranger = s.refused(json!({"op":"join","faction":"Directorio"}));
-    assert!(stranger.get("brief").is_none(), "{stranger}");
-    s.host.hand_over(Government);
-    s.ask(json!({"op":"join","faction":"Government","session":"tool=1"}));
-    let same = s.refused(json!({"op":"join","faction":"Government","session":"tool=1"}));
-    assert!(same.get("brief").is_none(), "{same}");
+    let sat = s.ask(json!({"op":"sit","key":seated::key(Directorio)}));
+    assert_eq!(sat["status"], "joined");
+    assert!(sat.get("brief").is_none(), "{sat}");
 }
 
 /// The save the sessions made is, byte for byte, the one the same decisions by hand

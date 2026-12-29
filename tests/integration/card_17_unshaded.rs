@@ -22,6 +22,7 @@
 //! - Partial execution and handback retain real owners across observations, briefs,
 //!   factual reports and Editions.
 use super::session::{act, refused};
+use crate::seated;
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EventOutcome, EventProgress,
     EventStatus, EventText, Faction, Game, Kind, Rally, SequenceBox, State,
@@ -934,15 +935,11 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
         next_id: 0,
         answers: BTreeMap::new(),
     };
-    for faction in [M26, Directorio, Government] {
-        d.host.hand_over(faction);
-    }
     let mut players = HashMap::new();
     for faction in [M26, Directorio, Government] {
-        let req = d.send(json!({"op":"join","faction":faction.name()}));
-        let joined = d.answers.remove(&req).unwrap();
-        assert_eq!(joined["status"], "joined");
-        players.insert(faction, joined["player"].as_str().unwrap().to_owned());
+        d.next_id += 1;
+        let player = seated::seat(&mut d.host, faction, d.next_id, &mut d.room, d.now);
+        players.insert(faction, player);
     }
 
     // Brief::of for 26July must not hardcode "if Directorio executes the unshaded Event".

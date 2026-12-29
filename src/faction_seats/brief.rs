@@ -1,5 +1,5 @@
 //! The seat brief (#204): what a faction's player knows at the table, from that faction's
-//! side, given to its session when it joins. Its rules are those of the March 2019 Living
+//! side, given to its session with its first view. Its rules are those of the March 2019 Living
 //! Rules; each statement names its own. Its numbers are the rules authority's. It gives no
 //! advice, and tells nothing that the faction may not know.
 

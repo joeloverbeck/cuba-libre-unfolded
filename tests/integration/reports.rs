@@ -24,6 +24,7 @@ use crate::{
     },
     longest::{self, CARD_18, HANDOFF},
     random_play::{Match, play_on, walk},
+    seated,
 };
 use cuba_libre_unfolded::{
     Choice, CloseTarget, EventStatus, Faction, Game, Kind, Observation, Space, State, Terrain,
@@ -1382,7 +1383,7 @@ fn settled_cards_never_leave_event_open_or_build_ends_seat_state() {
         if obs.choices.is_empty() {
             for faction in Faction::ALL {
                 let mut host: Host<usize> = Host::new();
-                host.hand_over(faction);
+                host.launch(faction, &seated::key(faction));
                 let seat_state = host.state(faction, game, now);
                 assert_ne!(
                     seat_state,

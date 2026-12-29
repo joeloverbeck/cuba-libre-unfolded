@@ -1,12 +1,11 @@
 //! The seat controls in the window (#206): selected A1 · Tarjetas, a place card for each
-//! faction on the sea along the bottom, with the sheet that shows a seat's line to copy,
-//! and the strip that stands where the decision panel's commit was while an agent's
-//! faction decides (A2's panel, "same panel, inert").
+//! faction on the sea along the bottom, and the strip that stands where the decision
+//! panel's commit was while an agent's faction decides (A2's panel, "same panel, inert").
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-seats.figcraft` owns the structure,
 //! places and sizes; [`fig`] copies its frame's numbers, which `atlas-seats.layout.json`
-//! records (SEATS.md). The cards and the marks are VectorCraft
-//! exports and the plates FigCraft's (`seats.sha256`).
+//! records (SEATS.md). The cards and the marks are VectorCraft exports and the plates
+//! FigCraft's (`seats.sha256`).
 //!
 //! What a seat's state is, and who may be handed over, is `faction_seats`'s; this module
 //! draws it, and what a control was pressed waits in `Interface::presses` until that
@@ -16,13 +15,11 @@ use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::*;
 use crate::agent_clients::Client;
 use crate::faction_seats::SeatState;
-use bevy::text::{Justify, LineBreak, LineHeight};
-use bevy::ui::widget::NodeImageMode;
+use bevy::text::{Justify, LineHeight};
 use serde_json::json;
 
 /// Node coordinates of `art/atlas/atlas-seats.figcraft`'s 16:9 frame, in its units: the
-/// owner's display. A card's parts are measured from the card's own corner, the sheet's
-/// from the sheet's.
+/// owner's display. A card's parts are measured from the card's own corner.
 mod fig {
     /// The main view's area, from whose corner the row is measured, and its width.
     pub const AREA: &str = "seats";
@@ -45,22 +42,6 @@ mod fig {
     pub const BUTTON_GAP: f32 = 14.;
     pub const BUTTON_SIZE: f32 = 24.;
     pub const BUTTON_LINE: f32 = 30.;
-    /// The line sheet: its width, and how far its foot is from the area's top.
-    pub const SHEET: f32 = 900.;
-    pub const SHEET_FOOT: f32 = -6.;
-    pub const SHEET_RULE: f32 = 8.;
-    /// How far the sheet's shadow reaches past it: left, top, right, bottom.
-    pub const SHEET_SHADOW: [f32; 4] = [42., 32., 42., 52.];
-    pub const SHEET_PAD: f32 = 28.;
-    /// Above the title, above the line's box, and above the button.
-    pub const SHEET_GAPS: [f32; 3] = [18., 14., 12.];
-    pub const TITLE: [f32; 2] = [28., 34.];
-    /// The line's box: its least height, which holds three lines, and its padding to the
-    /// sides, above and below. Then the line's type and line height.
-    pub const BOX: [f32; 4] = [106., 16., 12., 10.];
-    pub const LINE: [f32; 2] = [23., 28.];
-    pub const NOTE: [f32; 2] = [6., 24.];
-    pub const COPY_AGAIN: [f32; 2] = [200., 46.];
     /// The strip, in the frame: the plate, its mark, title, note and button.
     pub const STRIP: [f32; 4] = [2969., 1424., 764., 118.];
     pub const STRIP_MARK: [f32; 4] = [2993., 1447., 72., 72.];
@@ -79,15 +60,11 @@ pub(super) enum Press {
     Choose(Faction),
     /// Have the table start this client for it.
     Launch(Faction, Client),
-    /// Hand it over to a session that the human starts, with its line to paste.
-    HandOver(Faction),
     TakeBack(Faction),
     /// Tell its silent agent to go on.
     Wake(Faction),
     /// Have a fresh session of the same client take its agent's place.
     StartFresh(Faction),
-    /// Copy the line that seats an agent as the faction.
-    Copy(Faction),
 }
 
 /// What a card offers beside **Take back** for an agent of the table's that does not play:
@@ -118,31 +95,12 @@ impl Shown {
     }
 }
 
-/// The open line sheet.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Line {
-    pub faction: Faction,
-    pub text: String,
-    /// Why it is not on the clipboard, when it is not.
-    pub failed: Option<String>,
-}
-
-impl Line {
-    fn note(&self) -> String {
-        match &self.failed {
-            None => "Copied. One session plays one seat.".into(),
-            Some(why) => format!("Not copied: {why}"),
-        }
-    }
-}
-
 /// Whether the development seat's component `name` is a control of this module, which
 /// works at any time.
 pub(super) fn is_control(name: &str) -> bool {
-    name.starts_with("seat:") || name == COPY_AGAIN || name == STRIP_TAKE_BACK
+    name.starts_with("seat:") || name == STRIP_TAKE_BACK
 }
 
-const COPY_AGAIN: &str = "seat-line:copy";
 const STRIP_TAKE_BACK: &str = "seat-strip:take-back";
 
 /// The agent's faction that decides now, with its seat's state. `None` while the human's
@@ -171,7 +129,6 @@ pub(super) fn strip(view: &Observation, ui: &Interface) -> Option<(Faction, Seat
 fn state_words(state: SeatState) -> (String, Color) {
     match state {
         SeatState::Human => ("You play it".into(), INK),
-        SeatState::Awaiting => ("Awaiting an agent".into(), QUIET),
         SeatState::Starting => ("Agent is starting".into(), QUIET),
         SeatState::AtTable => ("Agent at the table".into(), QUIET),
         SeatState::Gone => ("Its agent has gone".into(), QUIET),
@@ -185,8 +142,8 @@ fn state_words(state: SeatState) -> (String, Color) {
 fn state_slug(state: SeatState) -> &'static str {
     match state {
         SeatState::Human => "human",
-        // Nobody sits there: one chair says all three.
-        SeatState::Awaiting | SeatState::Starting | SeatState::Gone => "awaiting",
+        // Nobody sits there: one chair says both.
+        SeatState::Starting | SeatState::Gone => "awaiting",
         SeatState::AtTable => "at-table",
         SeatState::Thinking => "thinking",
         SeatState::Silent { .. } | SeatState::Waking => "silent",
@@ -202,23 +159,32 @@ fn asks(ui: &Interface, faction: Faction) -> bool {
     ui.choosing == Some(faction) && ui.plays(faction)
 }
 
-/// Put away what the seat controls have open over the table, if anything is: a seat's line,
-/// or the question which agent is to play a faction.
+/// Whether the control `name` answers the question that a card asks.
+pub(super) fn answers(ui: &Interface, name: &str) -> bool {
+    ui.choosing
+        .filter(|faction| asks(ui, *faction))
+        .is_some_and(|faction| {
+            let shown = buttons(faction, Shown::of(ui, faction));
+            shown.iter().any(|(it, ..)| it == name)
+        })
+}
+
+/// Put away the question which agent is to play a faction, if a card asks it.
 pub(super) fn put_away(ui: &mut Interface) -> bool {
-    let asked = ui.choosing.take();
-    if let Some(faction) = asked {
-        let of_its_card = format!("seat:{}:", faction.slug());
-        let focus = ui.choice.focus.as_mut();
-        if let Some(focus) = focus.filter(|focus| focus.starts_with(&of_its_card)) {
-            *focus = format!("{of_its_card}hand-over");
-        }
+    let Some(faction) = ui.choosing.take() else {
+        return false;
+    };
+    let of_its_card = format!("seat:{}:", faction.slug());
+    let focus = ui.choice.focus.as_mut();
+    if let Some(focus) = focus.filter(|focus| focus.starts_with(&of_its_card)) {
+        *focus = format!("{of_its_card}hand-over");
     }
-    asked.is_some() | ui.line.take().is_some()
+    true
 }
 
 /// A card's buttons: each one's seat name, words, press and width, and whether it is the
 /// filled one. A card that asks which agent is to play it has one for each client, and one
-/// that offers a recovery has that and **Take back**, where a waiting seat has its two.
+/// that offers a recovery has that and **Take back** in the same two places.
 fn buttons(faction: Faction, shown: Shown) -> Vec<(String, &'static str, Press, f32, bool)> {
     let name = |what: &str| format!("seat:{}:{what}", faction.slug());
     let take_back = (
@@ -254,16 +220,6 @@ fn buttons(faction: Faction, shown: Shown) -> Vec<(String, &'static str, Press, 
             fig::WIDE,
             false,
         )],
-        SeatState::Awaiting => vec![
-            (
-                name("copy"),
-                "Copy its line",
-                Press::Copy(faction),
-                fig::WIDE,
-                true,
-            ),
-            take_back,
-        ],
         _ => recovery.into_iter().chain([take_back]).collect(),
     }
 }
@@ -271,12 +227,6 @@ fn buttons(faction: Faction, shown: Shown) -> Vec<(String, &'static str, Press, 
 /// The strip's plate, mark and title colour, and its note.
 fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static str) {
     match state {
-        SeatState::Awaiting => (
-            "atlas-seat-strip-quiet.png",
-            "atlas-seat-round-awaiting.png",
-            QUIET,
-            "No agent has joined yet.",
-        ),
         SeatState::Starting | SeatState::Gone => (
             "atlas-seat-strip-quiet.png",
             "atlas-seat-round-awaiting.png",
@@ -316,17 +266,13 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
     }
 }
 
-/// The controls Tab moves through: each card's buttons, then the open sheet's.
+/// The controls Tab moves through: each card's buttons.
 pub(super) fn focusable(ui: &Interface) -> Vec<(String, Action)> {
-    let mut stops: Vec<(String, Action)> = Faction::ALL
+    Faction::ALL
         .into_iter()
         .flat_map(|faction| buttons(faction, Shown::of(ui, faction)))
         .map(|(name, _, press, ..)| (name, Action::Seat(press)))
-        .collect();
-    if let Some(line) = &ui.line {
-        stops.push((COPY_AGAIN.into(), Action::Seat(Press::Copy(line.faction))));
-    }
-    stops
+        .collect()
 }
 
 /// The strip's stop at the panel's foot, while it has one.
@@ -341,16 +287,15 @@ pub(super) fn strip_focusable(view: &Observation, ui: &Interface) -> Option<(Str
 }
 
 /// Where keyboard focus goes after `press`: the card's button that replaces the pressed
-/// one, or nowhere when that keeps its place, after copying or, for a moment, a
-/// [recovery](follow_recovery).
+/// one, or nowhere when that keeps its place for a moment, as a
+/// [recovery](follow_recovery) does.
 pub(super) fn focus_after(press: Press) -> Option<String> {
     let name = |faction: Faction, what: &str| format!("seat:{}:{what}", faction.slug());
     match press {
         Press::Choose(faction) => Some(name(faction, Client::ALL[0].name())),
         Press::Launch(faction, _) => Some(name(faction, "take-back")),
-        Press::HandOver(faction) => Some(name(faction, "copy")),
         Press::TakeBack(faction) => Some(name(faction, "hand-over")),
-        Press::Wake(_) | Press::StartFresh(_) | Press::Copy(_) => None,
+        Press::Wake(_) | Press::StartFresh(_) => None,
     }
 }
 
@@ -477,13 +422,11 @@ impl Place {
 }
 
 const BUTTON_PLATES: [&str; 2] = ["atlas-seat-button.png", "atlas-seat-button-primary.png"];
-/// The plates' corner slices in frame units, clear of their corners' radius and, on the
-/// sheet, of its shadow. The exports are 2 px per unit.
+/// The button plates' corner slices in frame units, clear of their corners' radius. The
+/// exports are 2 px per unit.
 const BUTTON_SLICE: f32 = 8.;
-const BOX_SLICE: f32 = 8.;
-const SHEET_SLICE: f32 = 90.;
 
-/// Draws the four cards and the open sheet in the main view's `seats` area. The transfer
+/// Draws the four cards in the main view's `seats` area. The transfer
 /// modal's scrim covers the area, and the seats stay over it.
 pub(super) fn draw(
     commands: &mut Commands,
@@ -516,9 +459,6 @@ pub(super) fn draw(
             row.at(by),
             ui.proclamation_reader.is_open(),
         );
-    }
-    if let Some(line) = &ui.line {
-        sheet(commands, art, line, row, window);
     }
 }
 
@@ -587,217 +527,6 @@ fn card(
         button.button(commands, art, &name, (words, press), rect, filled);
         left += width + fig::BUTTON_GAP;
     }
-}
-
-/// The sheet of `line`: over its own card, kept inside the row. It grows upward with the
-/// line.
-fn sheet(commands: &mut Commands, art: &Art, line: &Line, row: Place, window: &Window) {
-    let u = row.unit;
-    let left = (line.faction.index() as f32 * fig::PITCH).min(fig::ROW - fig::SHEET);
-    let foot = row.origin.y + fig::SHEET_FOOT * u;
-    let z = row.z + 5;
-    let node = |commands: &mut Commands, parent: Entity, node: Node| {
-        commands
-            .spawn((node, Pickable::IGNORE, ChildOf(parent)))
-            .id()
-    };
-    let words = |commands: &mut Commands,
-                 parent: Entity,
-                 name: &str,
-                 content: &str,
-                 bold: bool,
-                 color: Color,
-                 [size, line]: [f32; 2]| {
-        let face = if bold { &art.bold } else { &art.font };
-        let words = commands.spawn((
-            Text::new(content),
-            emblems::Plain(content.into()),
-            TextFont {
-                font: face.clone().into(),
-                font_size: (size * u).into(),
-                ..default()
-            },
-            LineHeight::Px(line * u),
-            TextLayout {
-                linebreak: LineBreak::WordOrCharacter,
-                ..default()
-            },
-            TextColor(color),
-            Part(name.into(), Some(content.into())),
-            Pickable::IGNORE,
-            ChildOf(parent),
-        ));
-        words.id()
-    };
-    let sheet = commands
-        .spawn((
-            UiRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(row.origin.x + left * u),
-                bottom: px(window.height() - foot),
-                width: px(fig::SHEET * u),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            GlobalZIndex(z),
-            // The sheet takes the pointer over its own rectangle, as an area does.
-            Control {
-                name: "seat-line".into(),
-                choice: false,
-                action: Action::Area,
-            },
-            Part("seat-line".into(), None),
-        ))
-        .id();
-    let [l, t, r, b] = fig::SHEET_SHADOW.map(|reach| px(-reach * u));
-    commands.spawn((
-        ImageNode::new(art.images["atlas-seat-line.png"].clone()).with_mode(sliced(SHEET_SLICE, u)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: l,
-            top: t,
-            right: r,
-            bottom: b,
-            ..default()
-        },
-        Pickable::IGNORE,
-        ChildOf(sheet),
-    ));
-    commands.spawn((
-        ImageNode::new(art.images[popover::plate::RULE_PRIMARY].clone())
-            .with_mode(NodeImageMode::Stretch),
-        Node {
-            height: px(fig::SHEET_RULE * u),
-            flex_shrink: 0.,
-            ..default()
-        },
-        Part("seat-line-rule".into(), None),
-        Pickable::IGNORE,
-        ChildOf(sheet),
-    ));
-    let [above_title, above_box, above_button] = fig::SHEET_GAPS.map(|gap| px(gap * u));
-    let pad = px(fig::SHEET_PAD * u);
-    let title = node(
-        commands,
-        sheet,
-        Node {
-            margin: UiRect::new(pad, pad, above_title, px(0.)),
-            height: px(fig::TITLE[1] * u),
-            ..default()
-        },
-    );
-    words(
-        commands,
-        title,
-        "seat-line-title",
-        "Paste this in a terminal, in a Claude Code or Codex session",
-        true,
-        INK,
-        fig::TITLE,
-    );
-    let [least, side, top, foot_pad] = fig::BOX;
-    let boxed = node(
-        commands,
-        sheet,
-        Node {
-            margin: UiRect::new(pad, pad, above_box, px(0.)),
-            padding: UiRect::new(px(side * u), px(side * u), px(top * u), px(foot_pad * u)),
-            min_height: px(least * u),
-            ..default()
-        },
-    );
-    commands
-        .entity(boxed)
-        .insert(Part("seat-line-box".into(), None));
-    commands.spawn((
-        ImageNode::new(art.images["atlas-seat-line-box.png"].clone())
-            .with_mode(sliced(BOX_SLICE, u)),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            left: px(0.),
-            top: px(0.),
-            ..default()
-        },
-        Pickable::IGNORE,
-        ChildOf(boxed),
-    ));
-    words(
-        commands,
-        boxed,
-        "seat-line-text",
-        &line.text,
-        false,
-        INK,
-        fig::LINE,
-    );
-    let foot = node(
-        commands,
-        sheet,
-        Node {
-            margin: UiRect::new(pad, pad, above_button, above_button),
-            justify_content: JustifyContent::SpaceBetween,
-            ..default()
-        },
-    );
-    let [above_note, size] = fig::NOTE;
-    let note = node(
-        commands,
-        foot,
-        Node {
-            margin: UiRect::top(px(above_note * u)),
-            ..default()
-        },
-    );
-    words(
-        commands,
-        note,
-        "seat-line-note",
-        &line.note(),
-        false,
-        QUIET,
-        [size, 29.],
-    );
-    let [w, h] = fig::COPY_AGAIN;
-    let again = commands
-        .spawn((
-            ImageNode::new(art.images[BUTTON_PLATES[0]].clone()).with_mode(sliced(BUTTON_SLICE, u)),
-            Node {
-                width: px(w * u),
-                height: px(h * u),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            Control {
-                name: COPY_AGAIN.into(),
-                choice: false,
-                action: Action::Seat(Press::Copy(line.faction)),
-            },
-            Part(COPY_AGAIN.into(), None),
-            ChildOf(foot),
-        ))
-        .observe(click)
-        .id();
-    let label = words(
-        commands,
-        again,
-        "seat-line:copy-label",
-        "Copy again",
-        true,
-        INK,
-        [fig::BUTTON_SIZE, fig::BUTTON_LINE],
-    );
-    commands.entity(label).insert((
-        TextLayout::justify(Justify::Center),
-        Node {
-            width: percent(100),
-            ..default()
-        },
-    ));
 }
 
 /// The top of the inert strip's hint, the first line it draws beneath a panel's rows, in
@@ -902,7 +631,7 @@ pub(super) fn hint(faction: Faction) -> String {
 }
 
 /// The drawn seats for the development seat: each part's rectangle in logical window
-/// pixels and its words, and the open line sheet.
+/// pixels and its words.
 pub(super) fn observe(world: &mut World) -> serde_json::Value {
     let mut parts = world
         .query::<(&Part, &ComputedNode, &bevy::ui::UiGlobalTransform)>()
@@ -915,14 +644,8 @@ pub(super) fn observe(world: &mut World) -> serde_json::Value {
         })
         .collect::<Vec<_>>();
     parts.sort_by(|a, b| a.0.cmp(&b.0));
-    let line = world
-        .resource::<Interface>()
-        .line
-        .as_ref()
-        .map(|line| json!({"faction": line.faction, "text": line.text, "note": line.note()}));
     json!({
         "parts": parts.into_iter().map(|(_, part)| part).collect::<Vec<_>>(),
-        "line": line,
     })
 }
 
@@ -941,7 +664,7 @@ mod tests {
     }
 
     /// The constants are the layout record's: each card's parts from its own corner, the
-    /// sheet's from the sheet's, the strip's in the frame.
+    /// strip's in the frame.
     #[test]
     fn the_numbers_are_the_layout_record_s() {
         let origin: [f32; 2] = serde_json::from_value(record()["origin"].clone()).unwrap();
@@ -954,15 +677,20 @@ mod tests {
         assert_eq!(area[2], fig::ROW);
         assert_eq!(area[2], 3. * fig::PITCH + fig::CARD[0]);
         assert_eq!(area[3], fig::CARD[1] + fig::FORWARD);
-        // The frame draws Government waiting, 26July human, Directorio deciding and
-        // Syndicate at the table.
+        // The frame draws 26July human, Directorio deciding and Syndicate at the table.
+        // Government is drawn as a hand-started session's seat was until
+        // unfolded-tabletop#307: a filled button beside **Take back**, where a recovery is.
+        let gone = Shown {
+            recovery: Some(Recovery::StartFresh),
+            ..plain(SeatState::Gone)
+        };
         let drawn = [
-            (Faction::Government, SeatState::Awaiting),
-            (Faction::M26, SeatState::Human),
-            (Faction::Directorio, SeatState::Thinking),
-            (Faction::Syndicate, SeatState::AtTable),
+            (Faction::Government, gone),
+            (Faction::M26, plain(SeatState::Human)),
+            (Faction::Directorio, plain(SeatState::Thinking)),
+            (Faction::Syndicate, plain(SeatState::AtTable)),
         ];
-        for (faction, state) in drawn {
+        for (faction, shown) in drawn {
             let seat = format!("seat:{}", faction.slug());
             let forward = faction == Faction::Directorio;
             let x = origin[0] + faction.index() as f32 * fig::PITCH;
@@ -980,7 +708,8 @@ mod tests {
                 assert_eq!([left, top], [x + place[0], y + place[1]], "{seat}{what}");
             }
             let [mut left, top, height] = fig::BUTTONS;
-            for (name, _, _, width, _) in buttons(faction, plain(state)) {
+            for (name, _, _, width, _) in buttons(faction, shown) {
+                let name = name.replace("start-fresh", "copy");
                 assert_eq!(rect("parts", &name), at([left, top, width, height]));
                 let [lx, ly, lw, lh] = rect("text", &format!("{name}-label"));
                 let inset = (height - fig::BUTTON_LINE) / 2.;
@@ -988,37 +717,6 @@ mod tests {
                 left += width + fig::BUTTON_GAP;
             }
         }
-        // The sheet over Government's card, with its three lines.
-        let [x, y, w, h] = rect("parts", "seat-line");
-        assert_eq!(
-            [x, w, y + h],
-            [origin[0], fig::SHEET, origin[1] + fig::SHEET_FOOT]
-        );
-        assert_eq!(rect("parts", "seat-line-rule"), [x, y, w, fig::SHEET_RULE]);
-        let [above_title, above_box, above_button] = fig::SHEET_GAPS;
-        let title = y + fig::SHEET_RULE + above_title;
-        assert_eq!(rect("text", "seat-line-title")[1], title);
-        assert_eq!(rect("text", "seat-line-title")[3], fig::TITLE[1]);
-        let top = title + fig::TITLE[1] + above_box;
-        let [bx, by, bw, bh] = rect("parts", "seat-line-box");
-        assert_eq!(
-            [bx, by, bw, bh],
-            [
-                x + fig::SHEET_PAD,
-                top,
-                w - 2. * fig::SHEET_PAD,
-                fig::BOX[0]
-            ]
-        );
-        let [tx, ty, tw, th] = rect("text", "seat-line-text");
-        assert_eq!([tx, ty], [bx + fig::BOX[1], by + fig::BOX[2]]);
-        assert_eq!([tw, th], [bw - 2. * fig::BOX[1], 3. * fig::LINE[1]]);
-        assert_eq!(bh, fig::BOX[2] + th + fig::BOX[3]);
-        let [cx, cy, cw, ch] = rect("parts", COPY_AGAIN);
-        assert_eq!([cw, ch], fig::COPY_AGAIN);
-        assert_eq!([cx + cw, cy], [bx + bw, by + bh + above_button]);
-        assert_eq!(cy + ch + above_button, y + h);
-        assert_eq!(rect("text", "seat-line-note")[1], cy + fig::NOTE[0]);
         // The strip, in the decision panel.
         assert_eq!(rect("parts", "seat-strip"), fig::STRIP);
         assert_eq!(rect("parts", "seat-strip-mark"), fig::STRIP_MARK);
@@ -1033,7 +731,7 @@ mod tests {
         assert_eq!(rect("text", "seat-strip-hint")[..3], fig::HINT[..3]);
     }
 
-    /// Every export the cards, the sheet and the strip place is the record's, with its
+    /// Every export the cards and the strip place is the record's, with its
     /// size, and admitted.
     #[test]
     fn the_exports_are_the_record_s_and_admitted() {
@@ -1054,9 +752,8 @@ mod tests {
         Shown { state, ..default() }
     }
 
-    const STATES: [SeatState; 9] = [
+    const STATES: [SeatState; 8] = [
         SeatState::Human,
-        SeatState::Awaiting,
         SeatState::Starting,
         SeatState::Gone,
         SeatState::AtTable,
@@ -1072,7 +769,6 @@ mod tests {
     fn each_state_has_its_words_its_mark_and_its_buttons() {
         let words = [
             "You play it",
-            "Awaiting an agent",
             "Agent is starting",
             "Its agent has gone",
             "Agent at the table",
@@ -1091,9 +787,6 @@ mod tests {
                 .collect();
             let expected = match state {
                 SeatState::Human => vec![Press::Choose(Faction::M26)],
-                SeatState::Awaiting => {
-                    vec![Press::Copy(Faction::M26), Press::TakeBack(Faction::M26)]
-                }
                 _ => vec![Press::TakeBack(Faction::M26)],
             };
             assert_eq!(presses, expected, "{state:?}");
@@ -1104,8 +797,8 @@ mod tests {
         }
     }
 
-    /// **Hand over** asks which client is to play, in the places of a waiting seat's two
-    /// buttons, on that card alone. Escape or a click on the map puts the question away.
+    /// **Hand over** asks which client is to play, in the places of a recovery and **Take
+    /// back**, on that card alone. Escape or a click on the map puts the question away.
     #[test]
     fn handing_over_asks_which_client_plays() {
         let mut ui = Interface {
@@ -1126,11 +819,8 @@ mod tests {
             ]
         );
         let asked = buttons(Faction::M26, Shown::of(&ui, Faction::M26));
-        let waiting = buttons(Faction::M26, plain(SeatState::Awaiting));
-        assert_eq!(asked.len(), waiting.len());
-        for (asked, waiting) in asked.iter().zip(&waiting) {
-            assert_eq!(asked.3, waiting.3, "{} in {}'s place", asked.1, waiting.1);
-        }
+        assert_eq!(asked.len(), 2);
+        assert_eq!([asked[0].3, asked[1].3], [fig::WIDE, fig::TAKE_BACK]);
         assert_eq!([asked[0].1, asked[1].1], ["Claude Code", "Codex"]);
         assert_eq!(asked[1].2, Press::Launch(Faction::M26, Client::Codex));
 
@@ -1182,18 +872,17 @@ mod tests {
         }
     }
 
-    /// unfolded-tabletop#306: **Wake** and **Start fresh** stand in turn where a waiting
-    /// seat's **Copy its line** does, beside **Take back**.
+    /// unfolded-tabletop#306: **Wake** and **Start fresh** stand in turn beside **Take
+    /// back**.
     #[test]
     fn a_card_offers_one_recovery_beside_take_back() {
         let mut ui = Interface::default();
         ui.seats[Faction::M26.index()] = SeatState::Silent { minutes: 3 };
-        let waiting = buttons(Faction::M26, plain(SeatState::Awaiting));
         let mut offers = |recovery| {
             ui.recoveries[Faction::M26.index()] = Some(recovery);
             let shown = buttons(Faction::M26, Shown::of(&ui, Faction::M26));
             assert_eq!(shown.len(), 2);
-            assert_eq!([shown[0].3, shown[1].3], [waiting[0].3, waiting[1].3]);
+            assert_eq!([shown[0].3, shown[1].3], [fig::WIDE, fig::TAKE_BACK]);
             assert_eq!(shown[1].2, Press::TakeBack(Faction::M26));
             let stops = focusable(&ui);
             assert!(stops.iter().any(|(name, _)| *name == shown[0].0));
@@ -1225,14 +914,14 @@ mod tests {
 
         // The human's 26July asks an agent's Government: its withdrawal is the human's.
         ui.seats = [SeatState::Human; 4];
-        ui.seats[Faction::Government.index()] = SeatState::Awaiting;
+        ui.seats[Faction::Government.index()] = SeatState::Gone;
         game.apply("transfer").unwrap();
         game.apply("ask:0:3").unwrap();
         ui.choice.pinned = None;
         let view = game.observe();
         assert_eq!(
             strip(&view, &ui),
-            Some((Faction::Government, SeatState::Awaiting))
+            Some((Faction::Government, SeatState::Gone))
         );
         // Back withdraws the request; End Terror is refused before a resolved space (#563).
         ui.choice.pinned = Some("back-to-choice".into());

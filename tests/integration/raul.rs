@@ -4,6 +4,7 @@ use super::{
     routes::HAVANA_TIE_DECISIONS,
     session::{act, refused_action},
 };
+use crate::seated;
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, Choice, Faction, Game, HeldCash, Kind, LastingEffect, Observation,
     Operation, ResourceChange, SequenceBox, State, Transfer,
@@ -2154,21 +2155,14 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
 
         // Commit Finish through a held Syndicate faction seat and check Edition & Host::state.
         let mut host: Host<usize> = Host::new();
-        host.hand_over(Faction::Syndicate);
-        let joined = host.receive(
-            r#"{"op":"join","faction":"syndicate"}"#,
-            1,
-            &mut SessionTable(&mut session),
-            now,
-        );
-        assert_eq!(joined[0].1["status"], "joined", "{joined:?}");
+        let table = &mut SessionTable(&mut session);
+        let player = seated::seat(&mut host, Faction::Syndicate, 100, table, now);
         assert_eq!(
             host.state(Faction::Syndicate, session.game(), now),
             SeatState::Thinking
         );
         let mut editions = Editions::from(&paid);
         let mut agent_reports = Reports::new(&paid);
-        let player = joined[0].1["player"].as_str().expect("player token");
         let submit_msg = format!(
             r#"{{"op":"choose","player":"{player}","revision":{},"id":"{}:end-construct"}}"#,
             paid.revision, paid.revision
@@ -2226,10 +2220,10 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
             host.state(Faction::Syndicate, session.game(), now),
             SeatState::AtTable
         );
-        host.hand_over(Faction::M26);
+        host.launch(Faction::M26, &seated::key(Faction::M26));
         assert_eq!(
             host.state(Faction::M26, session.game(), now),
-            SeatState::Awaiting
+            SeatState::Starting
         );
 
         let settled_view = View::of(
@@ -2521,15 +2515,8 @@ fn raul_limited_construct_underfunded_withdrawal_declines_and_proclamation() {
     // Public proclamation alone changes no balance; giver still controls the amount.
     let now = Instant::now();
     let mut host: Host<usize> = Host::new();
-    host.hand_over(Faction::M26);
-    let m26_join = host.receive(
-        r#"{"op":"join","faction":"26july"}"#,
-        1,
-        &mut SessionTable(&mut session),
-        now,
-    );
-    assert_eq!(m26_join[0].1["status"], "joined", "{m26_join:?}");
-    let m26_player = m26_join[0].1["player"].as_str().unwrap().to_owned();
+    let table = &mut SessionTable(&mut session);
+    let m26_player = seated::seat(&mut host, Faction::M26, 100, table, now);
     let publish_msg = format!(
         r#"{{"op":"publish","player":"{m26_player}","revision":{},"card":22,"text":"26July promises Syndicate two Resources on Raúl."}}"#,
         asked.revision
@@ -2719,22 +2706,9 @@ fn raul_limited_construct_partial_funding_management_transfers_and_settlement() 
     act(&mut session, "ask:1:2");
 
     let mut host: Host<usize> = Host::new();
-    host.hand_over(Faction::M26);
-    host.hand_over(Faction::Directorio);
-    let m26_join = host.receive(
-        r#"{"op":"join","faction":"26july"}"#,
-        1,
-        &mut SessionTable(&mut session),
-        now,
-    );
-    let dr_join = host.receive(
-        r#"{"op":"join","faction":"directorio"}"#,
-        2,
-        &mut SessionTable(&mut session),
-        now,
-    );
-    let m26_player = m26_join[0].1["player"].as_str().unwrap().to_owned();
-    let dr_player = dr_join[0].1["player"].as_str().unwrap().to_owned();
+    let table = &mut SessionTable(&mut session);
+    let m26_player = seated::seat(&mut host, Faction::M26, 100, table, now);
+    let dr_player = seated::seat(&mut host, Faction::Directorio, 101, table, now);
 
     // 26July's seat authorizes 1, short of the 2 asked: it moves at once (R 1.5.1; #530).
     let ask_m26_rev = session.observe().revision;
@@ -3040,7 +3014,7 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
     };
 
     // Helper: verify leave + rejoin (preserving role/state/revision) and human take_back
-    // (closing old session for observe/choose/publish and refusing fresh join) without save mutation.
+    // (closing old session for observe/choose/publish and refusing its key) without save mutation.
     let check_rejoin_and_take_back =
         |session: &mut Session,
          path: &Path,
@@ -3049,22 +3023,15 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
          expected_stands: &str,
          expected_faction: Option<&str>,
          expected_can_publish: bool| {
-            let slug = faction.slug();
             let saved_before = std::fs::read(path).unwrap();
             let rev = session.observe().revision;
             let mut host: Host<usize> = Host::new();
-            host.hand_over(faction);
-            let joined = ask(
-                &mut host,
-                session,
-                1,
-                json!({"op": "join", "faction": slug}),
-            );
-            assert_eq!(joined["status"], "joined", "{joined}");
-            let p1 = joined["player"].as_str().unwrap().to_owned();
+            let sit = json!({"op": "sit", "key": seated::key(faction)});
+            let table = &mut SessionTable(session);
+            let p1 = seated::seat(&mut host, faction, 100, table, now);
             assert_eq!(host.state(faction, session.game(), now), expected_state);
 
-            // Leave and rejoin under a new player id.
+            // Leave, and sit again under a new player id.
             let left = ask(&mut host, session, 2, json!({"op": "leave", "player": p1}));
             assert_eq!(left["status"], "left", "{left}");
             let old_obs = ask(
@@ -3075,15 +3042,16 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
             );
             assert_eq!(old_obs["status"], "refused", "{old_obs}");
 
+            let sat = ask(&mut host, session, 4, sit.clone());
+            assert_eq!(sat["status"], "joined", "{sat}");
+            let p2 = sat["player"].as_str().unwrap().to_owned();
+            assert_ne!(p2, p1);
             let rejoined = ask(
                 &mut host,
                 session,
-                4,
-                json!({"op": "join", "faction": slug}),
+                5,
+                json!({"op": "observe", "player": p2}),
             );
-            assert_eq!(rejoined["status"], "joined", "{rejoined}");
-            let p2 = rejoined["player"].as_str().unwrap().to_owned();
-            assert_ne!(p2, p1);
             assert_eq!(rejoined["view"]["revision"], rev);
             assert_eq!(rejoined["view"]["decision"]["stands"], expected_stands);
             assert_eq!(
@@ -3096,14 +3064,11 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
             );
             assert_eq!(host.state(faction, session.game(), now), expected_state);
 
-            // Duplicate join is refused.
-            let dup = ask(
-                &mut host,
-                session,
-                5,
-                json!({"op": "join", "faction": slug}),
-            );
+            // Another key is refused, and the seat stays its session's.
+            let other = json!({"op": "sit", "key": p2});
+            let dup = ask(&mut host, session, 5, other);
             assert_eq!(dup["status"], "refused", "{dup}");
+            assert_eq!(host.state(faction, session.game(), now), expected_state);
 
             // Human takeover ends p2 and returns seat to Human without mutating save.
             let _ = host.take_back(faction);
@@ -3116,12 +3081,7 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
                 let reply = ask(&mut host, session, 6, closed_req);
                 assert_eq!(reply["status"], "closed", "{reply}");
             }
-            let rejoin_refused = ask(
-                &mut host,
-                session,
-                7,
-                json!({"op": "join", "faction": slug}),
-            );
+            let rejoin_refused = ask(&mut host, session, 7, sit);
             assert_eq!(rejoin_refused["status"], "refused", "{rejoin_refused}");
             assert_eq!(std::fs::read(path).unwrap(), saved_before);
         };
@@ -3131,15 +3091,8 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
     let mut session_pass = played_no_cash_raul_open_with_closed_las_villas(&path_pass, true);
     act(&mut session_pass, "rally");
     let mut wake_host: Host<usize> = Host::new();
-    wake_host.hand_over(Faction::Syndicate);
-    let syn_join = ask(
-        &mut wake_host,
-        &mut session_pass,
-        10,
-        json!({"op": "join", "faction": "syndicate"}),
-    );
-    assert_eq!(syn_join["status"], "joined", "{syn_join}");
-    let syn_player = syn_join["player"].as_str().unwrap().to_owned();
+    let table = &mut SessionTable(&mut session_pass);
+    let syn_player = seated::seat(&mut wake_host, Faction::Syndicate, 100, table, now);
     let wait_replies = wake_host.receive(
         &json!({"op": "wait", "player": syn_player}).to_string(),
         11,
@@ -3180,16 +3133,15 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
     let dir_obs_before = session_pass.observe();
     {
         let mut dir_host: Host<usize> = Host::new();
-        dir_host.hand_over(Faction::Directorio);
-        let dir_joined = ask(
+        let table = &mut SessionTable(&mut session_pass);
+        let dir_player = seated::seat(&mut dir_host, Faction::Directorio, 100, table, now);
+        let looked = ask(
             &mut dir_host,
             &mut session_pass,
             20,
-            json!({"op": "join", "faction": "directorio"}),
+            json!({"op": "observe", "player": dir_player}),
         );
-        assert_eq!(dir_joined["status"], "joined");
-        assert_eq!(dir_joined["view"]["proclamations"]["can_publish"], true);
-        let dir_player = dir_joined["player"].as_str().unwrap().to_owned();
+        assert_eq!(looked["view"]["proclamations"]["can_publish"], true);
         let pub_reply = ask(
             &mut dir_host,
             &mut session_pass,
@@ -3235,14 +3187,8 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
         let saved = std::fs::read(&path_settled_pass).unwrap();
         let rev = session_settled_pass.observe().revision;
         let mut host: Host<usize> = Host::new();
-        host.hand_over(Faction::Syndicate);
-        let j = ask(
-            &mut host,
-            &mut session_settled_pass,
-            30,
-            json!({"op": "join", "faction": "syndicate"}),
-        );
-        let syn_id = j["player"].as_str().unwrap().to_owned();
+        let table = &mut SessionTable(&mut session_settled_pass);
+        let syn_id = seated::seat(&mut host, Faction::Syndicate, 100, table, now);
         let refused_pub = ask(
             &mut host,
             &mut session_settled_pass,
@@ -3319,14 +3265,8 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
         let saved = std::fs::read(&path_cash).unwrap();
         let rev = session_cash.observe().revision;
         let mut host: Host<usize> = Host::new();
-        host.hand_over(Faction::Syndicate);
-        let j = ask(
-            &mut host,
-            &mut session_cash,
-            40,
-            json!({"op": "join", "faction": "syndicate"}),
-        );
-        let syn_id = j["player"].as_str().unwrap().to_owned();
+        let table = &mut SessionTable(&mut session_cash);
+        let syn_id = seated::seat(&mut host, Faction::Syndicate, 100, table, now);
         let refused_pub = ask(
             &mut host,
             &mut session_cash,

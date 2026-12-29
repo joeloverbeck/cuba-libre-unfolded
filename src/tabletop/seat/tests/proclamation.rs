@@ -6,7 +6,6 @@ use super::*;
 use bevy::picking::pointer::PointerButton;
 use std::{
     io::{BufRead, BufReader, Write},
-    net::Shutdown,
     os::unix::net::UnixStream,
     time::Instant,
 };
@@ -101,7 +100,6 @@ fn queue_faction_request(
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     writeln!(connection, "{request}").unwrap();
-    connection.shutdown(Shutdown::Write).unwrap();
     // The test's own connection acts on the table, which no reply shows yet.
     table_changed(app);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -120,25 +118,48 @@ fn faction_reply(connection: UnixStream, status: &str) -> Value {
     reply
 }
 
+/// Directorio's agent at the table.
+struct Claimed {
+    /// Where the table listens for it.
+    socket: PathBuf,
+    /// Its session's identity.
+    player: Value,
+    /// What its client keeps open for as long as it runs.
+    _runs: UnixStream,
+}
+
+/// Hand Directorio to an agent whose client is a stand-in, and let its session sit.
 fn claim_directorio(
     app: &mut App,
     seat: &mut shared::Seat<Table>,
-    socket: &std::path::Path,
+    directory: &std::path::Path,
     revision: u64,
-) -> Value {
-    ask(
-        seat,
-        app,
-        json!({"op":"key","revision":revision,"key":"F3"}),
-    );
-    let join = queue_faction_request(
-        app,
-        seat,
-        socket,
-        json!({"op":"join","faction":"directorio"}),
-    );
+) -> Claimed {
+    use super::super::super::faction_seats::tests::{Does, seats_with};
+    let (seats, clients) = seats_with(directory, Does::Waits);
+    let socket = seats.socket();
+    app.insert_resource(seats);
+    for control in ["seat:directorio:hand-over", "seat:directorio:codex"] {
+        let pressed = ask(
+            seat,
+            app,
+            json!({"op":"activate","revision":revision,"component":control}),
+        );
+        assert_eq!(pressed["status"], "activated", "{pressed}");
+        settled(seat, app);
+    }
+    let key = clients.launched();
+    let runs = json!({"op":"runs","key":key});
+    let runs = queue_faction_request(app, seat, &socket, runs);
     ask(seat, app, json!({"op":"advance","steps":1}));
-    faction_reply(join, "joined")
+    let sit = json!({"op":"sit","key":key});
+    let sit = queue_faction_request(app, seat, &socket, sit);
+    ask(seat, app, json!({"op":"advance","steps":1}));
+    Claimed {
+        socket,
+        player: faction_reply(sit, "joined")["player"].clone(),
+        _runs: runs,
+    }
 }
 
 #[test]
@@ -150,7 +171,7 @@ fn native_dispatch_yields_until_the_presented_kidnap_die_is_closed() {
     let directory = tempfile::tempdir().unwrap();
     let save = directory.path().join("table.json");
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
-    claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), 0);
+    let _directorio = claim_directorio(&mut app, &mut seat, directory.path(), 0);
     settled(&mut seat, &mut app);
     // With no focus set, the window has it. Otherwise the desktop's accessibility tree
     // lacked the Dispatch button until the first Tab.
@@ -221,10 +242,9 @@ fn native_proclamation_publish_raced_by_delivery_requires_explicit_retry() {
         .into();
     let directory = tempfile::tempdir().unwrap();
     let save = directory.path().join("table.json");
-    let socket = save.with_extension("sock");
     let revision = pending_giver(&save).observe().revision;
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
-    let joined = claim_directorio(&mut app, &mut seat, &socket, revision);
+    let directorio = claim_directorio(&mut app, &mut seat, directory.path(), revision);
     let before = open_composer(&mut seat, &mut app, revision);
     // Typed before the race, since the seat presses no key while the faction request is
     // due. Backspace, which types no text, is the race frame's pending edit.
@@ -235,9 +255,9 @@ fn native_proclamation_publish_raced_by_delivery_requires_explicit_retry() {
     let incoming = queue_faction_request(
         &mut app,
         &mut seat,
-        &socket,
+        &directorio.socket,
         json!({
-            "op":"publish","player":joined["player"],"revision":revision,
+            "op":"publish","player":directorio.player,"revision":revision,
             "card":17,"text":"We heard your request.",
         }),
     );
@@ -307,7 +327,7 @@ fn native_proclamation_editor_keeps_same_frame_edits() {
     let save = directory.path().join("table.json");
     let revision = pending_giver(&save).observe().revision;
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
-    claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), revision);
+    let _directorio = claim_directorio(&mut app, &mut seat, directory.path(), revision);
 
     let opened = open_composer(&mut seat, &mut app, revision);
     assert_eq!(
@@ -369,7 +389,7 @@ fn native_proclamation_opening_consumes_the_giver_confirmation() {
         .unwrap();
     drop(session);
     let (mut app, mut seat) = table(&cards, &save, UVec2::new(1920, 1080));
-    claim_directorio(&mut app, &mut seat, &save.with_extension("sock"), revision);
+    let _directorio = claim_directorio(&mut app, &mut seat, directory.path(), revision);
     let tab = ask(
         &mut seat,
         &mut app,

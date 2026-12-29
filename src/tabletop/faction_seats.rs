@@ -5,19 +5,17 @@
 //!
 //! The controls have the table start an agent for Government, 26July, Directorio or
 //! Syndicate (`crate::agent_clients`), wake that agent or put a fresh one in its place, and
-//! take the faction back. F1 to F4 hand one over to a session that the human starts, and
-//! take it back too. Each way has a socket of its own, which opens at the first hand-over
-//! and closes with the table. That ends every session, and closes every client that the
-//! table started.
-use super::seat_cards::{Line, Press, Recovery};
+//! take the faction back. F1 to F4 ask which agent is to play one, as its card does, and
+//! take it back. The agents' socket opens at the first start and closes with the table. That
+//! ends every session and closes every client.
+use super::seat_cards::{Press, Recovery, answers, focus_after};
 use super::*;
 use crate::agent_clients::{Agents, Asked, Became, Client, News, Refused, Rooms};
 use crate::faction_seats::{self as seats, Answer, Host, Player, SeatState, Stands};
-use crate::player_folders::Places;
 use crate::reports::Report;
 use crate::save::{Proclamation, Submit};
 use serde_json::{Value, json};
-use std::{path::Path, time::Instant};
+use std::time::Instant;
 use unfolded_tabletop::agent_transport::{
     Protocol, Reply, Transport, Unopened, Waker, window_waker,
 };
@@ -36,47 +34,16 @@ const DOUBLE_CLICK: Duration = Duration::from_secs(1);
 #[derive(Resource)]
 pub(super) struct FactionSeats {
     host: Host<Reply>,
-    /// Open from the first hand-over to a session of the human's on.
-    transport: Option<Transport>,
-    socket: PathBuf,
     /// Open from the first start of an agent on.
-    launched: Option<Transport>,
+    transport: Option<Transport>,
     /// The agents that the table starts. `None` where the game has no data directory.
     agents: Option<Agents>,
-    clipboard: Clipboard,
-}
-
-/// Where a seat's line is copied to.
-enum Clipboard {
-    /// The desktop's, opened at the first copy. It holds the text while the table runs.
-    Desktop(Option<arboard::Clipboard>),
-    /// The windowless table's own: what was copied last. It never reaches the desktop's.
-    Own(Option<String>),
-}
-
-impl Clipboard {
-    fn copy(&mut self, text: &str) -> Result<(), String> {
-        match self {
-            Self::Desktop(clipboard) => {
-                let clipboard = match clipboard {
-                    Some(clipboard) => clipboard,
-                    None => clipboard
-                        .insert(arboard::Clipboard::new().map_err(|error| error.to_string())?),
-                };
-                clipboard.set_text(text).map_err(|error| error.to_string())
-            }
-            Self::Own(copied) => {
-                *copied = Some(text.to_owned());
-                Ok(())
-            }
-        }
-    }
 }
 
 impl FactionSeats {
-    pub(super) fn new(options: &Options, windowless: bool) -> Self {
-        let rooms = Places::here().map(|places| Rooms {
-            data: places.data().to_owned(),
+    pub(super) fn new(options: &Options) -> Self {
+        let rooms = crate::data_directory::here().map(|data| Rooms {
+            data,
             save: options.save.clone(),
         });
         // Asked now: once the game is built anew, its path no longer says where it is.
@@ -84,21 +51,14 @@ impl FactionSeats {
         let agents = rooms
             .zip(program)
             .map(|(rooms, program)| Agents::official(rooms, program));
-        Self::with(options.players.clone(), windowless, agents)
+        Self::with(agents)
     }
 
-    fn with(socket: Option<PathBuf>, windowless: bool, agents: Option<Agents>) -> Self {
+    fn with(agents: Option<Agents>) -> Self {
         Self {
             host: Host::with_hung_up(Reply::hung_up),
             transport: None,
-            socket: socket.unwrap_or_else(seats::default_socket),
-            launched: None,
             agents,
-            clipboard: if windowless {
-                Clipboard::Own(None)
-            } else {
-                Clipboard::Desktop(None)
-            },
         }
     }
 
@@ -112,10 +72,16 @@ impl FactionSeats {
         waker: &Option<Waker>,
         now: Instant,
     ) -> Option<notice::Notice> {
+        // A click answers the question without moving the keyboard focus that it has.
+        let focus = ui.choice.focus.as_deref();
+        if focus.is_some_and(|it| answers(ui, it)) {
+            ui.choice.focus = None;
+        }
         ui.choosing = None;
         match press {
             Press::Choose(faction) if self.host.player(faction) == Player::Human => {
                 ui.choosing = Some(faction);
+                ui.choice.focus = focus_after(press);
                 None
             }
             Press::Launch(faction, client) if self.host.player(faction) == Player::Human => {
@@ -163,10 +129,6 @@ impl FactionSeats {
                     }
                 }
             }
-            Press::HandOver(faction) if self.host.player(faction) == Player::Human => {
-                notice::forget_trouble(ui, faction);
-                Some(self.hand_over(faction, waker))
-            }
             Press::TakeBack(faction) if self.host.player(faction) != Player::Human => {
                 notice::forget_trouble(ui, faction);
                 self.take_back(faction);
@@ -174,20 +136,6 @@ impl FactionSeats {
                     "You play {} again.",
                     faction.name()
                 )))
-            }
-            Press::Copy(faction) if self.host.player(faction) == Player::Nobody => {
-                let text = seats::line(faction, &self.socket, Places::here().as_ref());
-                let failed = self.clipboard.copy(&text).err();
-                if let Some(failed) = &failed {
-                    // The sheet says so, and shows the line to type.
-                    eprintln!("Faction seats: the line was not copied: {failed}");
-                }
-                ui.line = Some(Line {
-                    faction,
-                    text,
-                    failed,
-                });
-                None
             }
             // The seat changed before the press was read.
             _ => None,
@@ -217,7 +165,7 @@ impl FactionSeats {
                     .into(),
             );
         };
-        if self.launched.is_none() {
+        if self.transport.is_none() {
             let rooms = agents.rooms();
             let opened = rooms
                 .make()
@@ -227,9 +175,9 @@ impl FactionSeats {
                 })
                 .and_then(|()| {
                     Transport::open(&rooms.socket(), PlayerProtocol, waker.clone())
-                        .map_err(|refused| unopened_for_agents(&refused))
+                        .map_err(|refused| unopened(&refused))
                 });
-            self.launched = Some(opened?);
+            self.transport = Some(opened?);
         }
         let started = agents.start(faction, client, now, ringing(waker));
         self.host
@@ -351,14 +299,13 @@ impl FactionSeats {
             ui.dirty = true;
         }
         self.hear(ui);
-        let arrived: Vec<_> = self.open().map(Transport::take).collect();
-        if arrived.is_empty() {
+        let Some(arrived) = self.transport.as_ref().map(Transport::take) else {
             return;
-        }
+        };
         // What the human handed over takes none of their input from this frame on.
         show(self, play, ui, now);
         let mut sitting = Sitting { play, ui, settled };
-        for incoming in arrived.into_iter().flatten() {
+        for incoming in arrived {
             let answers = self
                 .host
                 .receive(&incoming.line, incoming.reply, &mut sitting, now);
@@ -368,39 +315,22 @@ impl FactionSeats {
         show(self, play, ui, now);
     }
 
-    /// The sockets that are open.
-    fn open(&self) -> impl Iterator<Item = &Transport> {
-        self.transport.iter().chain(&self.launched)
+    /// Where the table listens for the agents that it starts.
+    #[cfg(test)]
+    pub(super) fn socket(&self) -> std::path::PathBuf {
+        self.agents.as_ref().unwrap().rooms().socket()
     }
 
-    fn hand_over(&mut self, faction: Faction, waker: &Option<Waker>) -> notice::Notice {
-        if self.transport.is_none() {
-            match Transport::open(&self.socket, PlayerProtocol, waker.clone()) {
-                Ok(transport) => self.transport = Some(transport),
-                Err(refused) => return notice::Notice::error(unopened(&refused)),
-            }
-        }
-        self.host.hand_over(faction);
-        notice::Notice::success(format!(
-            "{} is handed over, and an agent session may join as it on {}.",
-            faction.name(),
-            self.socket.display()
-        ))
-    }
-
-    /// End every session, every client that the table started, and the sockets.
+    /// End every session, every client that the table started, and the socket.
     fn close(&mut self) {
         const REASON: &str = "The table closed.";
         if let Some(agents) = &mut self.agents {
             Faction::ALL.into_iter().for_each(|it| agents.give_up(it));
         }
         send(self.host.close(REASON));
-        let open = self
-            .transport
-            .take()
-            .into_iter()
-            .chain(self.launched.take());
-        open.for_each(Transport::close);
+        if let Some(transport) = self.transport.take() {
+            transport.close();
+        }
     }
 }
 
@@ -455,19 +385,6 @@ fn send(answers: Vec<Answer<Reply>>) {
 
 fn unopened(refused: &Unopened) -> String {
     match refused {
-        Unopened::Unclaimed(refused) => match refused.cause() {
-            Unclaimable::Answered => format!(
-                "Cannot hand a faction over: another game answers on {}. Close it, or start this one with --player-socket.",
-                refused.path().display()
-            ),
-            _ => format!("Cannot hand a faction over: {refused}"),
-        },
-        other => format!("Cannot hand a faction over: {other}"),
-    }
-}
-
-fn unopened_for_agents(refused: &Unopened) -> String {
-    match refused {
         Unopened::Unclaimed(claim) if matches!(claim.cause(), Unclaimable::Answered) => {
             "Cannot start an agent: another running game has this match open, with agents of its own. Close it first.".into()
         }
@@ -475,8 +392,7 @@ fn unopened_for_agents(refused: &Unopened) -> String {
     }
 }
 
-/// The transport's own words: the table's end, and a wait with a period at a table that
-/// runs no frames to end it.
+/// The transport's own words: the table's end.
 struct PlayerProtocol;
 
 impl Protocol for PlayerProtocol {
@@ -486,20 +402,6 @@ impl Protocol for PlayerProtocol {
 
     fn closed(&self) -> String {
         seats::closed("The table closed.").to_string()
-    }
-
-    fn unanswered(&self, request: &str) -> Option<(Duration, String)> {
-        let request: Value = serde_json::from_str(request).ok()?;
-        let period = Duration::from_secs(request["timeout_seconds"].as_u64()?);
-        let mut answer = seats::nothing_yet(request["player"].as_str()?);
-        if request["op"] == "choose" {
-            // The table may never have read the choice.
-            answer["choice"] = json!({"id": request["id"], "status": "unknown"});
-        }
-        Some((
-            period.saturating_add(Duration::from_secs(5)),
-            answer.to_string(),
-        ))
     }
 }
 
@@ -606,23 +508,27 @@ pub(super) fn serve(world: &mut World) {
     });
 }
 
-/// What the human pressed in this frame: the seat controls, then F1 to F4.
+/// What the human pressed in this frame: the seat controls, then F1 to F4, each as its card's
+/// **Hand over** or **Take back**. The first asks nothing under the proclamation composer, whose page covers the cards.
 fn pressed(ui: &mut Interface, keys: &ButtonInput<KeyCode>, host: &Host<Reply>) -> Vec<Press> {
     let mut pressed = std::mem::take(&mut ui.presses);
-    pressed.extend(
-        Faction::ALL
-            .into_iter()
-            .filter(|faction| keys.just_pressed(KEYS[faction.index()]))
-            .map(|faction| match host.player(faction) {
-                Player::Human => Press::HandOver(faction),
-                _ => Press::TakeBack(faction),
-            }),
-    );
+    for faction in Faction::ALL {
+        if !keys.just_pressed(KEYS[faction.index()]) {
+            continue;
+        }
+        pressed.push(if host.player(faction) == Player::Human {
+            if ui.composer.is_open() {
+                continue;
+            }
+            Press::Choose(faction)
+        } else {
+            Press::TakeBack(faction)
+        });
+    }
     pressed
 }
 
-/// Settle what the seats' states settle, have the window show them, and put the sheet away
-/// once its seat no longer waits for a session.
+/// Settle what the seats' states settle, and have the window show them.
 fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant) {
     let Some(session) = &play.session else {
         return;
@@ -661,14 +567,6 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
         }
     }
     super::seat_cards::follow_recovery(ui);
-    if ui
-        .line
-        .as_ref()
-        .is_some_and(|line| states[line.faction.index()] != SeatState::Awaiting)
-    {
-        ui.line = None;
-        ui.dirty = true;
-    }
     if ui.choosing.is_some_and(|faction| !ui.plays(faction)) {
         ui.choosing = None;
         ui.dirty = true;
@@ -684,7 +582,7 @@ pub(super) fn close(mut exits: MessageReader<AppExit>, mut seats: ResMut<Faction
 
 /// What holds an agent's choice, when an agent can make one.
 fn holding(world: &mut World) -> Option<Vec<String>> {
-    world.resource::<FactionSeats>().open().next()?;
+    world.resource::<FactionSeats>().transport.as_ref()?;
     Some(settled::holding(world))
 }
 
@@ -711,7 +609,7 @@ pub(super) fn due(world: &mut World) -> bool {
     let mut shown = Faction::ALL
         .into_iter()
         .zip(seats.shown(session.game(), now));
-    seats.open().any(Transport::waiting)
+    seats.transport.as_ref().is_some_and(Transport::waiting)
         || seats.agents.as_ref().is_some_and(Agents::has_news)
         || !shown.all(shows)
         || seats
@@ -752,16 +650,11 @@ pub(super) fn observe(world: &mut World) -> Value {
         "factions": factions,
         "awaits": awaited,
         "holding": holding,
-        "socket": seats.transport.as_ref().map(|_| Path::new(&seats.socket)),
-        "copied": match &seats.clipboard {
-            Clipboard::Own(copied) => copied.as_deref(),
-            Clipboard::Desktop(_) => None,
-        },
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::agent_clients::{Clients, Launch, Refused, Stopped};
     use std::io::{BufRead, BufReader, Write};
@@ -770,7 +663,7 @@ mod tests {
 
     /// What the clients of a computer do.
     #[derive(Clone, Copy)]
-    enum Does {
+    pub(in crate::tabletop) enum Does {
         /// None may play.
         IsNotReady,
         /// The same, found out only once the attempt is given up.
@@ -784,7 +677,7 @@ mod tests {
     }
 
     #[derive(Clone)]
-    struct StandIn {
+    pub(in crate::tabletop) struct StandIn {
         does: Arc<Mutex<Does>>,
         /// The key of the last launch.
         key: Arc<Mutex<String>>,
@@ -793,6 +686,11 @@ mod tests {
     }
 
     impl StandIn {
+        /// The key of the last launch, once it has come to this.
+        pub(in crate::tabletop) fn launched(&self) -> String {
+            until(|| !self.key.lock().unwrap().is_empty());
+            self.key.lock().unwrap().clone()
+        }
         fn comes(&self, stopped: Stopped) -> Result<(), Refused> {
             drop(self.held.lock().unwrap());
             let does = *self.does.lock().unwrap();
@@ -830,7 +728,7 @@ mod tests {
         seats_with(dir, does).0
     }
 
-    fn seats_with(dir: &Path, does: Does) -> (FactionSeats, StandIn) {
+    pub(in crate::tabletop) fn seats_with(dir: &Path, does: Does) -> (FactionSeats, StandIn) {
         let clients = StandIn {
             does: Arc::new(Mutex::new(does)),
             key: Arc::default(),
@@ -841,7 +739,7 @@ mod tests {
             save: dir.join("match.json"),
         };
         let agents = Agents::new(rooms, Arc::new(clients.clone()));
-        let seats = FactionSeats::with(Some(dir.join("players.sock")), true, Some(agents));
+        let seats = FactionSeats::with(Some(agents));
         (seats, clients)
     }
 
@@ -860,7 +758,8 @@ mod tests {
     }
 
     /// **Hand over** starts nothing until a client is chosen, and a client that may not play
-    /// gives the faction back with the reason and the remedy. The pasted route stays shut.
+    /// gives the faction back with the reason and the remedy. Its card then offers the same
+    /// **Hand over** and nothing else.
     #[test]
     fn a_failed_prerequisite_gives_the_faction_back_with_its_remedy() {
         let dir = tempfile::tempdir().unwrap();
@@ -886,7 +785,13 @@ mod tests {
             ["26July is yours again. Codex is not signed in. Sign it in."]
         );
         assert_eq!(seats.host.player(PLAYED), Player::Human);
-        assert!(seats.transport.is_none(), "no pasted session may join");
+        let offered = super::super::seat_cards::focusable(&ui);
+        let card = format!("seat:{}:", PLAYED.slug());
+        let mut offered = offered.iter().filter(|(name, _)| name.starts_with(&card));
+        assert!(matches!(
+            (offered.next(), offered.next()),
+            (Some((_, Action::Seat(Press::Choose(PLAYED)))), None)
+        ));
     }
 
     /// A client that runs and says nothing keeps the faction, which it may still play. The
@@ -1061,10 +966,14 @@ mod tests {
         }
         /// Ask the table at the agents' socket, and leave the request open.
         fn asks(&mut self, request: &Value) -> UnixStream {
-            let socket = self.seats.agents.as_ref().unwrap().rooms().socket();
-            let mut call = UnixStream::connect(socket).unwrap();
+            let mut call = UnixStream::connect(self.seats.socket()).unwrap();
             writeln!(call, "{request}").unwrap();
-            until(|| self.seats.open().any(Transport::waiting));
+            until(|| {
+                self.seats
+                    .transport
+                    .as_ref()
+                    .is_some_and(Transport::waiting)
+            });
             self.frame(vec![]);
             call
         }
@@ -1352,22 +1261,6 @@ mod tests {
         }
     }
 
-    /// A session that the human started is theirs to look after: its card offers no more
-    /// than **Take back**.
-    #[test]
-    fn a_pasted_session_is_only_taken_back() {
-        let mut evening = Evening::handed_over(Does::Calls);
-        evening.press(Press::TakeBack(PLAYED));
-        evening.press(Press::HandOver(PLAYED));
-        let mut call = UnixStream::connect(&evening.seats.socket).unwrap();
-        writeln!(call, "{}", json!({"op": "join", "faction": PLAYED.name()})).unwrap();
-        until(|| evening.seats.open().any(Transport::waiting));
-        evening.pass(0);
-        evening.pass(300);
-        let silent = SeatState::Silent { minutes: 5 };
-        assert_eq!(evening.card(), (silent, None));
-    }
-
     /// A start that is taken back tells nothing later, and leaves the faction the human's.
     #[test]
     fn a_start_that_is_taken_back_is_not_heard_of_again() {
@@ -1491,7 +1384,11 @@ mod tests {
             action
         }
         /// Click the middle of the control `name`, which stands at the place given.
-        fn click(&mut self, name: &str, [left, top, width, height]: [f32; 4]) {
+        fn click(&mut self, name: &str, place: [f32; 4]) {
+            let action = self.offered(name);
+            self.click_on(name, action, place);
+        }
+        fn click_on(&mut self, name: &str, action: Action, [left, top, width, height]: [f32; 4]) {
             use bevy::camera::NormalizedRenderTarget;
             use bevy::picking::backend::HitData;
             use bevy::picking::events::Pointer;
@@ -1499,7 +1396,7 @@ mod tests {
             let control = Control {
                 name: name.into(),
                 choice: false,
-                action: self.offered(name),
+                action,
             };
             let middle = Vec2::new(left + width / 2., top + height / 2.);
             let node = ComputedNode {
@@ -1598,6 +1495,98 @@ mod tests {
         screen.enter("seat:26july:codex");
         screen.enter("seat:26july:take-back");
         assert_eq!(screen.client(), Some(Client::Codex));
+    }
+
+    /// F1 to F4 are the cards' **Hand over** and **Take back**. The first asks which agent is
+    /// to play, and hands nothing over until one is chosen.
+    #[test]
+    fn a_key_asks_which_agent_is_to_play_as_its_card_does() {
+        let mut screen = Screen::of(Evening::begun(Does::Waits));
+        let key = KEYS[PLAYED.index()];
+        screen.key(key);
+        assert!(screen.ui().plays(PLAYED));
+        assert_eq!(screen.ui().choosing, Some(PLAYED));
+        assert!(screen.seats.transport.is_none(), "nobody may come yet");
+        screen.enter("seat:26july:claude");
+        assert_eq!(screen.client(), Some(Client::ClaudeCode));
+        screen.key(key);
+        assert!(screen.ui().plays(PLAYED));
+        assert_eq!(screen.client(), None);
+    }
+
+    /// A card's question has the keyboard over the transfer modal: what answers it or puts it
+    /// away decides nothing about the transfer, whose own keys go on once it is gone.
+    #[test]
+    fn a_question_over_the_transfer_modal_has_the_keyboard() {
+        use Faction::{Directorio, Government};
+        let mut screen = held(&["terror", "transfer"], Government);
+        let revision = screen.revision();
+        let key = KEYS[Directorio.index()];
+        screen.key(key);
+        assert_eq!(screen.ui().choosing, Some(Directorio));
+        screen.key(KeyCode::Escape);
+        assert_eq!(screen.ui().choosing, None);
+        assert_eq!(screen.revision(), revision, "the transfer is still open");
+        screen.key(key);
+        for next in ["seat:directorio:codex", "seat:directorio:claude"] {
+            screen.key(KeyCode::Tab);
+            assert_eq!(screen.ui().choice.focus.as_deref(), Some(next));
+        }
+        screen.enter("seat:directorio:claude");
+        let agents = screen.seats.agents.as_ref().unwrap();
+        assert_eq!(agents.client(Directorio), Some(Client::ClaudeCode));
+        assert_eq!(screen.revision(), revision, "the transfer is still open");
+        screen.waits();
+        screen.key(KeyCode::Escape);
+        assert_eq!(screen.revision(), revision + 1, "the modal's own Escape");
+    }
+
+    /// So has one that a click asked. A click on the modal puts it away, and the modal has the
+    /// keyboard again; a click on an answer leaves no focus on what the click was not on.
+    #[test]
+    fn a_click_on_the_transfer_modal_takes_the_keyboard_back_from_a_question() {
+        let mut screen = held(&["terror", "transfer"], Faction::Government);
+        let revision = screen.revision();
+        for _ in 0..2 {
+            screen.click("seat:directorio:hand-over", FIRST);
+            screen.waits();
+            assert_eq!(
+                screen.ui().choice.focus.as_deref(),
+                Some("seat:directorio:claude")
+            );
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.ui().choosing, None);
+            assert_eq!(screen.revision(), revision, "the transfer is still open");
+            screen.waits();
+        }
+        screen.click("seat:directorio:hand-over", FIRST);
+        screen.waits();
+        let field = Action::Transfer(transfer::Input::Field);
+        screen.click_on(transfer::FIELD, field, SECOND);
+        assert_eq!(screen.ui().choosing, None);
+        screen.key(KeyCode::Digit1);
+        assert_eq!(screen.ui().transfer.amount(), 1);
+        screen.waits();
+        screen.click("seat:directorio:hand-over", FIRST);
+        screen.waits();
+        screen.click("seat:directorio:codex", SECOND);
+        assert_eq!(screen.ui().choice.focus, None);
+        assert_eq!(screen.revision(), revision, "the transfer is still open");
+    }
+
+    /// The composer's page covers the cards, and Enter there could publish.
+    #[test]
+    fn a_key_only_takes_back_while_a_proclamation_is_written() {
+        use Faction::{Directorio, Government};
+        let mut screen = held(&["terror"], Government);
+        let world = screen.app.world_mut();
+        world.resource_scope(|world, mut ui: Mut<Interface>| {
+            proclamation_composer::open(world.resource::<Play>(), &mut ui);
+        });
+        screen.key(KEYS[Directorio.index()]);
+        assert_eq!(screen.ui().choosing, None);
+        screen.key(KEYS[Government.index()]);
+        assert!(screen.ui().plays(Government));
     }
 
     /// The other controls need no wait: the second client after **Hand over**, and F1 to F4,

@@ -4,6 +4,7 @@
 //! the brief's own tables: each number's rule is beside it. That no brief holds anything
 //! hidden is `faction_seats`' test, with the views.
 
+use crate::seated;
 use crate::{explore, faction_seats::later_positions};
 use cuba_libre_unfolded::{
     Choice, Faction, Game, Kind, State,
@@ -943,40 +944,32 @@ impl Table for ReadOnlyTable<'_> {
         true
     }
     fn commit(&mut self, _: Faction, _: u64, _: &str) -> Result<(), String> {
-        unreachable!("join/rejoin brief inspection does not submit")
+        unreachable!("brief inspection does not submit")
     }
     fn publish(&mut self, _: Faction, _: u64, _: u8, _: &str) -> Result<(), String> {
-        unreachable!("join/rejoin brief inspection does not publish")
+        unreachable!("brief inspection does not publish")
     }
 }
 
-fn join_and_rejoin_brief(game: &Game, faction: Faction) -> (Value, Value) {
+fn first_and_second_look(game: &Game, faction: Faction) -> (Value, Value) {
     let mut host = Host::new();
-    host.hand_over(faction);
     let mut table = ReadOnlyTable(game);
     let now = Instant::now();
-    let mut ask = |request: Value| -> Value {
-        let mut answers = host.receive(&request.to_string(), 1usize, &mut table, now);
+    let player = seated::seat(&mut host, faction, 1usize, &mut table, now);
+    let mut look = || -> Value {
+        let request = json!({"op": "observe", "player": player});
+        let mut answers = host.receive(&request.to_string(), 2, &mut table, now);
         assert_eq!(answers.len(), 1, "{answers:?}");
-        answers.pop().unwrap().1
+        let looked = answers.pop().unwrap().1;
+        assert_eq!(looked["status"], "observed", "{looked}");
+        looked
     };
-    let joined = ask(json!({"op": "join", "faction": faction.name()}));
-    assert_eq!(joined["status"], "joined", "{joined}");
-    let player = joined["player"].as_str().unwrap().to_owned();
-    let rejoined = ask(json!({"op": "join", "faction": faction.name(), "player": player}));
-    assert_eq!(rejoined["status"], "refused", "{rejoined}");
-    assert!(
-        rejoined["error"]
-            .as_str()
-            .unwrap()
-            .contains("You already play"),
-        "{rejoined}"
-    );
+    let (first, second) = (look(), look());
     assert_eq!(
-        joined["brief"], rejoined["brief"],
-        "identity rejoin must return the same seat brief"
+        first["brief"], second["brief"],
+        "a second look must return the same seat brief"
     );
-    (joined["view"].clone(), joined["brief"].clone())
+    (first["view"].clone(), first["brief"].clone())
 }
 
 fn brief_action<'a>(brief: &'a Value, group: &str, name: &str) -> &'a Value {
@@ -989,7 +982,7 @@ fn brief_action<'a>(brief: &'a Value, group: &str, name: &str) -> &'a Value {
 }
 
 /// At each reached handoff on cards 19, 20 and 21 (including both Fangio Event texts),
-/// join and identity rejoin deliver the production seat brief beside the live offered
+/// a first and a second look deliver the production seat brief beside the live offered
 /// choices, and the brief reconciles with those offers while keeping build-wide support
 /// distinct from the present decision.
 #[test]
@@ -1012,7 +1005,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
                 .any(|c| c.action() == "directorio:rally" && c.supported),
             "{label} must offer supported directorio:rally"
         );
-        let (view, dr_brief) = join_and_rejoin_brief(game, Directorio);
+        let (view, dr_brief) = first_and_second_look(game, Directorio);
         assert!(
             view["choices"].as_array().unwrap().iter().any(|c| c["id"]
                 .as_str()
@@ -1029,7 +1022,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
             "{label}"
         );
         // 26July's ordinary paid Rally on Raúl and its conditional free grant are distinct.
-        let (_, m26_brief) = join_and_rejoin_brief(game, M26);
+        let (_, m26_brief) = first_and_second_look(game, M26);
         assert_eq!(
             brief_action(&m26_brief, "operations", "Rally")["played"],
             GRANTED_RALLY,
@@ -1042,7 +1035,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     let seen_20 = card_20.observe();
     assert_eq!(seen_20.current_card, 20);
     assert_eq!(seen_20.owner, Syndicate);
-    let (syn_view, syn_brief) = join_and_rejoin_brief(card_20, Syndicate);
+    let (syn_view, syn_brief) = first_and_second_look(card_20, Syndicate);
     let syn_choices = syn_view["choices"].as_array().unwrap();
     assert!(syn_choices.iter().any(|c| {
         c["id"].as_str().unwrap().ends_with(":syndicate:construct") && c["supported"] == true
@@ -1056,7 +1049,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
 
     // 3. Card 21 Government opening on Fangio.
     let card_21_govt = &routes["card 21 Fangio Government opening"];
-    let (govt_view, govt_brief) = join_and_rejoin_brief(card_21_govt, Government);
+    let (govt_view, govt_brief) = first_and_second_look(card_21_govt, Government);
     assert!(
         govt_view["choices"]
             .as_array()
@@ -1080,7 +1073,7 @@ fn production_brief_reconciles_with_live_offers_at_manifesto_twelve_and_fangio_h
     assert_eq!(seen_22.current_card, 22);
     assert_eq!(seen_22.owner, M26);
     assert!(seen_22.cash_available < 4, "Cash must be on the map");
-    let (m26_view, m26_brief) = join_and_rejoin_brief(card_22_cash, M26);
+    let (m26_view, m26_brief) = first_and_second_look(card_22_cash, M26);
     assert!(
         m26_view["choices"]
             .as_array()

@@ -1,8 +1,7 @@
-//! #206: the seat controls in the window. The sessions are the real client's and run no model
-//! (`faction_seats`).
+//! #206: the seat controls in the window. The sessions run no model (`faction_seats`).
 use super::{
     available_forces::start,
-    faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE, seat},
+    faction_seats::{GOVERNMENT, M26, seat},
     *,
 };
 
@@ -50,7 +49,7 @@ fn controls(view: &Value, prefix: &str) -> Vec<String> {
 
 impl Native {
     /// Presses a seat control with the pointer, at whatever the table is doing.
-    fn press(&mut self, control: &str) -> Value {
+    pub(super) fn press(&mut self, control: &str) -> Value {
         let revision = self.revision();
         self.request(
             json!({"op":"activate","revision":revision,"component":control}),
@@ -172,45 +171,21 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
                 "{size}: which card stands forward"
             );
             // A socket where another table answers refuses the hand-over, as an error.
-            let other = std::os::unix::net::UnixListener::bind(app.player_socket()).unwrap();
-            let view = app.key(GOVERNMENT);
+            app.rooms().make().unwrap();
+            let socket = app.rooms().socket();
+            let other = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            app.key(GOVERNMENT);
+            let view = app.press("seat:government:codex");
             assert_eq!(view["table"]["slip"]["kind"], "error", "{size}");
             let slip = rect_of(&view["table"]["slip"]["bounds"]);
             clear_of_the_cards(&view, "slip", slip);
             app.capture(&format!("slip-{owner}-{size}"));
             drop(other);
-            std::fs::remove_file(app.player_socket()).unwrap();
+            std::fs::remove_file(socket).unwrap();
             app.activate(
                 "notice-slip",
                 view["observation"]["revision"].as_u64().unwrap(),
             );
-
-            // Directorio's and Syndicate's line sheets reach past the slip's left edge, and
-            // the slip stands in front of them, so its words are read.
-            for (seat, key) in [("directorio", DIRECTORIO), ("syndicate", SYNDICATE)] {
-                if owner == "Syndicate" {
-                    break;
-                }
-                app.key(key);
-                app.press(&format!("seat:{seat}:copy"));
-                super::activate_inspection_only(&mut app);
-                app.activate("choice-commit", 0);
-                let view = app.settled_table();
-                let [left, _, _, foot] = rect_of(&view["table"]["slip"]["bounds"]);
-                let sheet = parts(&view)["seat-line"].1;
-                assert!(sheet[0] < left && left < sheet[2] && foot < sheet[3]);
-                let name = format!("slip-before-the-sheet-of-{seat}");
-                app.capture(&name);
-                let capture = image::open(app.root.join(format!("{name}.png"))).unwrap();
-                let capture = capture.to_rgb8();
-                let edge = (0..3).any(|x| {
-                    let pixel = capture.get_pixel(left as u32 + x, foot as u32 - 60);
-                    pixel.0.iter().map(|&c| u32::from(c)).sum::<u32>() < 560
-                });
-                assert!(edge, "{seat}'s sheet covers the slip's left edge");
-                app.activate("notice-slip", 0);
-                app.press(&format!("seat:{seat}:take-back"));
-            }
 
             let view = app.point("quit");
             assert_eq!(view["table"]["top"]["item"], "save-quit", "{size}");
@@ -239,7 +214,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     assert_eq!(revision, 4);
     let before = app.save_bytes();
 
-    app.key(M26);
+    app.hand_over(M26, "26july");
     // Going back withdraws; End Terror is refused before a resolved space (#563).
     {
         let action = "back-to-choice";
@@ -292,12 +267,12 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     for action in ["terror", "transfer", "ask:0:1", "wait"] {
         app.choose(action);
     }
-    app.key(M26);
+    app.hand_over(M26, "26july");
     app.choose("reopen");
     app.choose("decline");
     let declined = app.table();
     assert_eq!(declined["observation"]["transfer"], Value::Null);
-    assert_eq!(seat(&declined, "M26")["state"], "awaiting");
+    assert_eq!(seat(&declined, "M26")["state"], "starting");
 
     // In the reverse assignment, 26July can end Terror while Government waits, once
     // Terror has resolved a space (#563): Syndicate funds Oriente's first.
@@ -306,7 +281,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
         app.choose(action);
     }
     app.choose("transfer");
-    app.key(GOVERNMENT);
+    app.hand_over(GOVERNMENT, "government");
     app.choose("ask:0:1");
     let pinned = app.press_by_keyboard("step:end-terror");
     assert_eq!(pinned["observation"]["owner"], "Government");

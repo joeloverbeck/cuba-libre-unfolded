@@ -93,7 +93,6 @@ pub(super) struct Sheet {
 
 fn writing_window(view: &Observation, ui: &Interface, roll: &die::Roll, flying: bool) -> bool {
     ui.mixed_seats
-        && ui.line.is_none()
         && !ui.editions.holds()
         && !ui.proclamation_reader.is_open()
         && ui.played.is_none()

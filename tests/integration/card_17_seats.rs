@@ -6,6 +6,7 @@
 //!
 //! Card 17's order is 26July, Directorio, Government, Syndicate (R 2.3.2); each Pass
 //! hands the 1st Eligible role to the next faction (R 2.3.3).
+use crate::seated;
 use cuba_libre_unfolded::{
     Faction, Game,
     faction_seats::{Host, Table},
@@ -68,7 +69,7 @@ impl Seats {
         Self::at(Session::create_seeded(&dir.join("seats.json"), 5).unwrap())
     }
 
-    /// Four joined seats at the table of `session`.
+    /// Four sessions at the table of `session`.
     pub(super) fn at(session: Session) -> Self {
         let mut seats = Self {
             host: Host::new(),
@@ -79,13 +80,9 @@ impl Seats {
             players: HashMap::new(),
         };
         for faction in Faction::ALL {
-            seats.host.hand_over(faction);
-        }
-        for faction in Faction::ALL {
-            let req = seats.send(json!({"op":"join","faction":faction.name()}));
-            let joined = seats.answers.remove(&req).unwrap();
-            assert_eq!(joined["status"], "joined");
-            let player = joined["player"].as_str().unwrap().to_owned();
+            seats.next_id += 1;
+            let (host, table) = (&mut seats.host, &mut seats.room);
+            let player = seated::seat(host, faction, seats.next_id, table, seats.now);
             seats.players.insert(faction, player);
         }
         seats

@@ -14,6 +14,7 @@
 //! - R 2.3.7: After all Eligible factions Pass (or after both acting factions
 //!   finish), adjust Eligibility once for Pact of Caracas (card 18).
 use super::session::{act, refused};
+use crate::seated;
 use cuba_libre_unfolded::{
     CardEndEligibility, EligibilityReason, EventStatus, Faction, Game, Role, SequenceBox,
     faction_seats::{Host, SeatState, Table},
@@ -634,16 +635,14 @@ fn faction_seat_host_wakes_each_passer_and_credits_reports() {
         answers: BTreeMap::new(),
     };
 
-    for faction in Faction::ALL {
-        d.host.hand_over(faction);
-    }
     let mut players = HashMap::new();
     for faction in Faction::ALL {
-        let req = d.send(json!({"op":"join","faction":faction.name()}));
-        let joined = d.answers.remove(&req).unwrap();
-        assert_eq!(joined["status"], "joined");
-        assert_eq!(joined["brief"]["faction"], json!(faction));
-        players.insert(faction, joined["player"].as_str().unwrap().to_owned());
+        d.next_id += 1;
+        let player = seated::seat(&mut d.host, faction, d.next_id, &mut d.room, d.now);
+        let looked = d.send(json!({"op":"observe","player":player}));
+        let looked = d.answers.remove(&looked).unwrap();
+        assert_eq!(looked["brief"]["faction"], json!(faction));
+        players.insert(faction, player);
     }
 
     // Directorio, Government, Syndicate wait while 26July decides.

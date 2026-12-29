@@ -19,13 +19,14 @@
 //!   finishes card 21 directly in the box "Operation after the Event" (R 2.3.4;
 //!   Government & Directorio Ineligible, 26July & Syndicate Eligible, Raúl in preview),
 //!   closes proclamations, leaves held seats at `AtTable` /
-//!   `Awaiting`, preserves `.previous` as the exact pre-Finish save, and supports reopen.
+//!   `Starting`, preserves `.previous` as the exact pre-Finish save, and supports reopen.
 //! - A Finish with zero payments is refused with nothing changed (#563), also after giving
 //!   away the last Resource; after removing a needed piece, a paid space then finishes
 //!   Rally with that removal kept.
 use super::persistence::{SPLIT, havana_tie};
 use super::raul::keep_cash;
 use super::session::act;
+use crate::seated;
 use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Host, Player, SeatState, Stands, Table, View};
 use cuba_libre_unfolded::reports::{Action, Report};
@@ -634,21 +635,21 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
         ])
     );
 
-    // Settled card 21 closes proclamations, clears decision.faction, and keeps held seats AtTable/Awaiting.
+    // Settled card 21 closes proclamations, clears decision.faction, and keeps held seats AtTable/Starting.
     let mut host: Host<usize> = Host::new();
     let now = Instant::now();
-    host.hand_over(Directorio);
+    host.launch(Directorio, &seated::key(Directorio));
     assert_eq!(
         host.state(Directorio, session.game(), now),
-        SeatState::Awaiting
+        SeatState::Starting
     );
-    let join = host.receive(
-        r#"{"op":"join","faction":"directorio"}"#,
+    seated::seat(
+        &mut host,
+        Directorio,
         1,
         &mut SessionTable(&mut session),
         now,
     );
-    assert_eq!(join[0].1["status"], "joined", "{join:?}");
     assert_eq!(
         host.state(Directorio, session.game(), now),
         SeatState::AtTable

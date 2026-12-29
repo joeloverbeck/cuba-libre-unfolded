@@ -135,7 +135,6 @@ pub(super) fn keys(
         if keys.just_pressed(KeyCode::KeyR)
             && !ui.composer.is_open()
             && ui.editions.open().is_none()
-            && ui.line.is_none()
             && count > 0
         {
             press(&mut ui, Press::Open, session);

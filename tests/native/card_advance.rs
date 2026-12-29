@@ -846,8 +846,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     fs::write(&app.save, &checkpoint).unwrap();
     app.launch_size("3840x2160");
     let directorio = app.seat_agent("F3", "directorio");
-    let (status, seen) = app.ask(&["observe", &directorio]);
-    assert_eq!(status, 0);
+    let seen = app.look(&directorio);
     let exchange_id = format!("{revision}:{EXCHANGE}");
     let offer = |seen: &Value| {
         seen["choices"]
@@ -861,8 +860,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     assert_eq!(offer(&seen["view"]), offer(&before));
     app.decide(&directorio, EXCHANGE, "applied");
     assert_eq!(&app.table()["observation"], after);
-    let (status, told) = app.ask(&["observe", &directorio]);
-    assert_eq!(status, 0);
+    let told = app.look(&directorio);
     for field in ["paid_rally", "available", "resources", "standings"] {
         assert_eq!(told["view"]["state"][field], after[field], "{field}");
     }
@@ -893,8 +891,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
     app.launch_size("3840x2160");
     assert_eq!(app.observe()["observation"], before);
     let directorio = app.seat_agent("F3", "directorio");
-    let (status, seen) = app.ask(&["observe", &directorio]);
-    assert_eq!(status, 0);
+    let seen = app.look(&directorio);
     for action in [EXCHANGE, RECOVER] {
         let offers = seen["view"]["choices"].as_array().unwrap();
         let choice = offers
@@ -914,8 +911,7 @@ fn native_paid_rally_exchanges_and_recovers_in_camaguey() {
         recovered["paid_rally"]["resolutions"],
         json!([{"space":"camaguey-province","action":{"FlipUnderground":0},"carried_cash":0,"cash_moves":[]}])
     );
-    let (status, told) = app.ask(&["observe", &directorio]);
-    assert_eq!(status, 0);
+    let told = app.look(&directorio);
     assert_eq!(told["view"]["state"]["paid_rally"], recovered["paid_rally"]);
     assert!(
         told["view"]["choices"]
@@ -1558,7 +1554,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
     // and a mix from a space below the maximum are refused without effect.
     let player = app.seat_agent("F2", "26july");
     let syndicate = app.seat_agent("F4", "syndicate");
-    let (_, seen) = app.ask(&["observe", &player]);
+    let seen = app.look(&player);
     let view = &seen["view"];
     assert_eq!(view["decision"]["stands"], "open");
     assert_eq!(view["decision"]["yours"], true);
@@ -1705,7 +1701,7 @@ fn native_the_twelve_removes_a_chosen_havana_mix_and_hands_play_to_syndicate() {
         .unwrap();
     assert_eq!(strip["text"], "Syndicate: Thinking");
     app.capture("the-twelve-syndicate-handoff");
-    let (_, told) = app.ask(&["observe", &syndicate]);
+    let told = app.look(&syndicate);
     let view = &told["view"];
     assert_eq!(view["decision"]["stands"], "open");
     assert_eq!(view["decision"]["yours"], true);

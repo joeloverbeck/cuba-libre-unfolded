@@ -74,12 +74,6 @@ fn assert_inspection_only(app: &mut Native) {
     );
 }
 
-/// Pins the inspection-only option once `assert_inspection_only` holds.
-fn activate_inspection_only(app: &mut Native) {
-    assert_inspection_only(app);
-    app.activate(&inspection_only_option(), 0);
-}
-
 fn choice_part<'a>(view: &'a Value, name: &str) -> &'a Value {
     view["table"]["choice_parts"]
         .as_array()
@@ -147,6 +141,7 @@ impl Native {
         assert!(!self.live, "{label}: quit the running app first");
         let output = Command::new(env!("CARGO_BIN_EXE_cuba-libre"))
             .args(args)
+            .envs(self.env())
             .output()
             .unwrap();
         std::fs::write(
@@ -190,12 +185,6 @@ impl Native {
         let cards = self.cards.to_str().unwrap().to_owned();
         let save = self.save.to_str().unwrap().to_owned();
         let socket = self.socket.to_str().unwrap().to_owned();
-        let players = self
-            .socket
-            .with_file_name("players.sock")
-            .to_str()
-            .unwrap()
-            .to_owned();
         self.spawn_seat(
             &[
                 "--cards",
@@ -207,8 +196,6 @@ impl Native {
                 size,
                 "--socket",
                 &socket,
-                "--player-socket",
-                &players,
             ],
             "launch",
         );
@@ -243,6 +230,14 @@ impl Native {
         std::fs::write(&response_path, &output.stdout).unwrap();
         std::fs::write(&request_path, serde_json::to_vec(request).unwrap()).unwrap();
         self.step += 1;
+        // The table hears at any moment what became of an agent's start, and asks to be
+        // settled then. A request that it refuses for that did nothing.
+        let busy = b"The table is busy (faction seats); settle first.";
+        let refused = success && !output.status.success();
+        if refused && output.stdout.windows(busy.len()).any(|it| it == busy) {
+            self.send(&json!({"op":"settle"}), true);
+            return self.send(request, true);
+        }
         assert_eq!(
             output.status.success(),
             success,

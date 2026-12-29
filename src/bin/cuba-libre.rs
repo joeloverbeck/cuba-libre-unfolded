@@ -16,7 +16,6 @@ fn run() -> Result<(), String> {
         save: PathBuf::new(),
         recover: None,
         socket: None,
-        players: None,
         agent: false,
         #[cfg(feature = "occupancy-review")]
         occupancy_review: None,
@@ -40,9 +39,6 @@ fn run() -> Result<(), String> {
                 )
             }
             "--socket" => options.socket = Some(args.next().ok_or("--socket needs a path")?.into()),
-            "--player-socket" => {
-                options.players = Some(args.next().ok_or("--player-socket needs a path")?.into());
-            }
             "--agent-seat" => options.agent = true,
             "--seat-size" => {
                 sized_seat = true;
@@ -59,11 +55,11 @@ fn run() -> Result<(), String> {
             }
             "--help" => {
                 println!(
-                    "cuba-libre --cards DIRECTORY --save FILE [--art art/atlas] [--recover-from ORIGINAL] [--player-socket SOCKET] [--agent-seat [--socket SOCKET] [--seat-size WIDTHxHEIGHT]]\nPrepared Terror task candidate. Recovery reads ORIGINAL.previous into an unused FILE. Development sessions idle out after 30 minutes. --player-socket is where agent sessions play the factions handed over."
+                    "cuba-libre --cards DIRECTORY --save FILE [--art art/atlas] [--recover-from ORIGINAL] [--agent-seat [--socket SOCKET] [--seat-size WIDTHxHEIGHT]]\nPrepared Terror task candidate. Recovery reads ORIGINAL.previous into an unused FILE. Development sessions idle out after 30 minutes."
                 );
                 #[cfg(feature = "occupancy-review")]
                 println!(
-                    "--occupancy-review CASE:SPACE opens a read-only native comparison. Supply --cards and omit --save, --recover-from and --player-socket."
+                    "--occupancy-review CASE:SPACE opens a read-only native comparison. Supply --cards and omit --save and --recover-from."
                 );
                 return Ok(());
             }
@@ -74,12 +70,8 @@ fn run() -> Result<(), String> {
     let reading_occupancy = options.occupancy_review.is_some();
     #[cfg(not(feature = "occupancy-review"))]
     let reading_occupancy = false;
-    if reading_occupancy
-        && (!options.save.as_os_str().is_empty()
-            || options.recover.is_some()
-            || options.players.is_some())
-    {
-        return Err("Occupancy review has no save, recovery or faction player socket.".into());
+    if reading_occupancy && (!options.save.as_os_str().is_empty() || options.recover.is_some()) {
+        return Err("Occupancy review has no save or recovery.".into());
     }
     if options.cards.as_os_str().is_empty()
         || (!reading_occupancy && options.save.as_os_str().is_empty())

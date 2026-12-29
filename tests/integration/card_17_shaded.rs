@@ -22,6 +22,7 @@
 //!   faction acts, showing the true upcoming order and offering the human's advance
 //!   into Pact of Caracas.
 use super::session::{act, refused};
+use crate::seated;
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
     EventProgress, EventStatus, EventText, Faction, Game, Kind, Operation, SpecialActivity, State,
@@ -1108,15 +1109,11 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
         next_id: 0,
         answers: BTreeMap::new(),
     };
-    for faction in [M26, Directorio, Government] {
-        d.host.hand_over(faction);
-    }
     let mut players = HashMap::new();
     for faction in [M26, Directorio, Government] {
-        let req = d.send(json!({"op":"join","faction":faction.name()}));
-        let joined = d.answers.remove(&req).unwrap();
-        assert_eq!(joined["status"], "joined");
-        players.insert(faction, joined["player"].as_str().unwrap().to_owned());
+        d.next_id += 1;
+        let player = seated::seat(&mut d.host, faction, d.next_id, &mut d.room, d.now);
+        players.insert(faction, player);
     }
 
     let gov_wait = d.send(json!({"op":"wait","player":players[&Government]}));

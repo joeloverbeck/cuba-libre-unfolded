@@ -7,7 +7,6 @@ use super::profile::{GAME, MARKER, instructions};
 use super::tools;
 use super::why::{self, Refused};
 use crate::Faction;
-use crate::player_folders::Places;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::ffi::OsString;
@@ -216,9 +215,8 @@ pub fn run_again(words: &[String]) -> Option<Result<(), String>> {
 
 /// The game's data directory on this computer.
 pub(super) fn data() -> Result<PathBuf, String> {
-    let places = Places::here();
-    let places = places.ok_or("this computer names no home directory for the game's data")?;
-    Ok(places.data().to_owned())
+    crate::data_directory::here()
+        .ok_or_else(|| "this computer names no home directory for the game's data".into())
 }
 
 /// Keep `value` in a new file that only the owner can read.

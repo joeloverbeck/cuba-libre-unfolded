@@ -543,7 +543,7 @@ impl SeatGame for Table {
         table["profit_tags"] = profit_tags;
         table["focus_mark"] = focus_mark;
         table["faction_seats"] = seats;
-        // #206: the drawn seat cards, the open line sheet and the panel's strip.
+        // #206: the drawn seat cards and the panel's strip.
         table["seat_cards"] = cards;
         // #208: the newspaper.
         table["newspaper"] = newspaper;
@@ -717,7 +717,7 @@ impl SeatGame for Table {
             return focus;
         }
         let game = world.resource::<Play>().game();
-        let modal = transfer::shown(game.transfer.as_ref(), game.owner(), ui);
+        let modal = transfer::has_keyboard(game.transfer.as_ref(), game.owner(), ui);
         let focused = if modal {
             ui.transfer.focus.clone()
         } else {
@@ -954,7 +954,6 @@ mod tests {
                 save: save.into(),
                 recover: None,
                 socket: None,
-                players: Some(save.with_extension("sock")),
                 agent: true,
                 #[cfg(feature = "occupancy-review")]
                 occupancy_review: None,
@@ -1464,7 +1463,6 @@ mod tests {
                 save: save.clone(),
                 recover: None,
                 socket: None,
-                players: None,
                 agent: true,
                 #[cfg(feature = "occupancy-review")]
                 occupancy_review: None,

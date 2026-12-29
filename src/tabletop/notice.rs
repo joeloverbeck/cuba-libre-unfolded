@@ -204,8 +204,7 @@ pub(super) fn draw(
                 padding: UiRect::new(px(s), px(s), px(s), px((frame::BOTTOM + 1.) * s)),
                 ..default()
             },
-            // In front of a seat's open line sheet, which reaches past its left edge.
-            GlobalZIndex(6),
+            GlobalZIndex(5),
             Control {
                 name: "notice-slip".into(),
                 choice: false,
@@ -378,7 +377,7 @@ mod tests {
         let save = dir.path().join("task.json");
         let mut play = play(save.clone());
         let mut ui = Interface::default();
-        ui.seats[Faction::M26.index()] = SeatState::Awaiting;
+        ui.seats[Faction::M26.index()] = SeatState::Starting;
         let before = std::fs::read(&save).unwrap();
         decide(&mut play, &mut ui, Faction::M26, 0, "0:terror");
         assert_eq!(
