@@ -275,12 +275,13 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
         sitting.human(action);
     }
     let giver = sitting.seat(Syndicate);
+    let before = sitting.observe(&giver);
     let revision = sitting.revision();
     sitting.room.settled = false;
     let pending = sitting.choose_and_wait(&giver, "authorize:2");
     assert!(sitting.answer(pending).is_none());
     assert!(sitting.host.holds_choice(Syndicate));
-    // It is kept as it was written, with the spaces at its ends and its line break.
+    // It is kept as it was written, with its line break and the spaces at its end.
     let wording = "--  Havana, mañana.\n  We authorize two Resources.  ";
     let publication = json!({
         "op": "publish", "player": giver, "revision": revision, "card": 17, "text": wording
@@ -302,7 +303,9 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
             "published": [{"card": 17, "author": "Syndicate", "text": wording}]
         })
     );
-    assert_eq!(published["view"]["revision"], revision);
+    for field in ["revision", "decision", "choices", "state", "results"] {
+        assert_eq!(published["view"][field], before[field], "{field}");
+    }
     assert!(sitting.host.holds_choice(Syndicate));
     assert!(sitting.answer(pending).is_none());
     sitting.room.settled = true;

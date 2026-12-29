@@ -95,7 +95,7 @@ fn marked(
         };
     }
     let dispatch = proclamation_composer::entry_available(view, ui, roll, flying);
-    if transfer::shown(view.transfer.as_ref(), view.owner, ui) {
+    if transfer::has_keyboard(view.transfer.as_ref(), view.owner, ui) {
         return Marked {
             pressed: Some(match transfer::pressed(view, ui, dispatch) {
                 transfer::Pressed::Primary(_) => Target::Primary,

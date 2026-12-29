@@ -490,7 +490,7 @@ pub(super) fn serve(world: &mut World) {
     let now = Instant::now();
     let pressed = world.resource_scope(|world, mut ui: Mut<Interface>| {
         let host = &world.resource::<FactionSeats>().host;
-        pressed(&mut ui, world.resource(), host, world.resource())
+        pressed(&mut ui, world.resource(), host)
     });
     let settled = holding(world).is_some_and(|holding| holding.is_empty());
     let waker = window_waker(world);
@@ -504,21 +504,15 @@ pub(super) fn serve(world: &mut World) {
 
 /// What the human pressed in this frame: the seat controls, then F1 to F4, each as its card's
 /// **Hand over** or **Take back**. The question of the first takes keyboard focus, so the key
-/// asks nothing while the transfer modal or the proclamation composer has the keyboard.
-fn pressed(
-    ui: &mut Interface,
-    keys: &ButtonInput<KeyCode>,
-    host: &Host<Reply>,
-    play: &Play,
-) -> Vec<Press> {
+/// asks nothing under the proclamation composer, whose page covers the cards.
+fn pressed(ui: &mut Interface, keys: &ButtonInput<KeyCode>, host: &Host<Reply>) -> Vec<Press> {
     let mut pressed = std::mem::take(&mut ui.presses);
     for faction in Faction::ALL {
         if !keys.just_pressed(KEYS[faction.index()]) {
             continue;
         }
         pressed.push(if host.player(faction) == Player::Human {
-            let game = play.game();
-            if ui.composer.is_open() || transfer::shown(game.transfer.as_ref(), game.owner(), ui) {
+            if ui.composer.is_open() {
                 continue;
             }
             let asks = Press::Choose(faction);
@@ -1358,7 +1352,7 @@ pub(super) mod tests {
             let world = self.app.world_mut();
             world.resource_scope(|world, mut play: Mut<Play>| {
                 world.resource_scope(|world, mut ui: Mut<Interface>| {
-                    let pressed = pressed(&mut ui, world.resource(), &seats.host, &play);
+                    let pressed = pressed(&mut ui, world.resource(), &seats.host);
                     if let Some(press) = &mut ui.seat_press {
                         press.hold();
                     }
@@ -1513,26 +1507,46 @@ pub(super) mod tests {
         assert_eq!(screen.client(), None);
     }
 
-    /// The transfer modal and the proclamation composer have the keyboard while they are open,
-    /// so Enter would press what they show and not answer the card.
+    /// A card's question has the keyboard over the transfer modal: what answers it or puts it
+    /// away decides nothing about the transfer, whose own keys go on once it is gone.
     #[test]
-    fn a_key_asks_nothing_while_the_modal_or_the_composer_has_the_keyboard() {
+    fn a_question_over_the_transfer_modal_has_the_keyboard() {
         use Faction::{Directorio, Government};
-        let mut modal = held(&["terror", "transfer"], Government);
-        let mut composer = held(&["terror"], Government);
-        composer
-            .app
-            .world_mut()
-            .resource_scope(|world, mut ui: Mut<Interface>| {
-                proclamation_composer::open(world.resource::<Play>(), &mut ui);
-            });
-        for screen in [&mut modal, &mut composer] {
-            screen.key(KEYS[Directorio.index()]);
-            assert_eq!(screen.ui().choosing, None);
-            assert!(!screen.ui().plays(Government));
-            screen.key(KEYS[Government.index()]);
-            assert!(screen.ui().plays(Government), "a faction is taken back");
+        let mut screen = held(&["terror", "transfer"], Government);
+        let revision = screen.revision();
+        let key = KEYS[Directorio.index()];
+        screen.key(key);
+        assert_eq!(screen.ui().choosing, Some(Directorio));
+        screen.key(KeyCode::Escape);
+        assert_eq!(screen.ui().choosing, None);
+        assert_eq!(screen.revision(), revision, "the transfer is still open");
+        screen.key(key);
+        for next in ["seat:directorio:codex", "seat:directorio:claude"] {
+            screen.key(KeyCode::Tab);
+            assert_eq!(screen.ui().choice.focus.as_deref(), Some(next));
         }
+        screen.enter("seat:directorio:claude");
+        let agents = screen.seats.agents.as_ref().unwrap();
+        assert_eq!(agents.client(Directorio), Some(Client::ClaudeCode));
+        assert_eq!(screen.revision(), revision, "the transfer is still open");
+        screen.waits();
+        screen.key(KeyCode::Escape);
+        assert_eq!(screen.revision(), revision + 1, "the modal's own Escape");
+    }
+
+    /// The composer's page covers the cards, and Enter there could publish.
+    #[test]
+    fn a_key_only_takes_back_while_a_proclamation_is_written() {
+        use Faction::{Directorio, Government};
+        let mut screen = held(&["terror"], Government);
+        let world = screen.app.world_mut();
+        world.resource_scope(|world, mut ui: Mut<Interface>| {
+            proclamation_composer::open(world.resource::<Play>(), &mut ui);
+        });
+        screen.key(KEYS[Directorio.index()]);
+        assert_eq!(screen.ui().choosing, None);
+        screen.key(KEYS[Government.index()]);
+        assert!(screen.ui().plays(Government));
     }
 
     /// The other controls need no wait: the second client after **Hand over**, and F1 to F4,

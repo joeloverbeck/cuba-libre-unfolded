@@ -717,7 +717,7 @@ impl SeatGame for Table {
             return focus;
         }
         let game = world.resource::<Play>().game();
-        let modal = transfer::shown(game.transfer.as_ref(), game.owner(), ui);
+        let modal = transfer::has_keyboard(game.transfer.as_ref(), game.owner(), ui);
         let focused = if modal {
             ui.transfer.focus.clone()
         } else {

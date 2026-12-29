@@ -159,6 +159,16 @@ fn asks(ui: &Interface, faction: Faction) -> bool {
     ui.choosing == Some(faction) && ui.plays(faction)
 }
 
+/// Whether the control `name` answers the question that a card asks.
+pub(super) fn answers(ui: &Interface, name: &str) -> bool {
+    ui.choosing
+        .filter(|faction| asks(ui, *faction))
+        .is_some_and(|faction| {
+            let shown = buttons(faction, Shown::of(ui, faction));
+            shown.iter().any(|(it, ..)| it == name)
+        })
+}
+
 /// Put away the question which agent is to play a faction, if a card asks it.
 pub(super) fn put_away(ui: &mut Interface) -> bool {
     let Some(faction) = ui.choosing.take() else {

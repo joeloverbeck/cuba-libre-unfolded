@@ -195,6 +195,13 @@ pub(super) fn shown(transfer: Option<&Transfer>, decides: Faction, ui: &Interfac
         }
 }
 
+/// Whether the modal has the keyboard: it is shown, and keyboard focus is not on the answers
+/// to a card's question, which stands above its scrim.
+pub(super) fn has_keyboard(transfer: Option<&Transfer>, decides: Faction, ui: &Interface) -> bool {
+    let focus = ui.choice.focus.as_deref();
+    shown(transfer, decides, ui) && !focus.is_some_and(|it| super::seat_cards::answers(ui, it))
+}
+
 /// The giver's colour key, or "ink" while the executing faction composes.
 fn tone(view: &Observation) -> &'static str {
     match &view.transfer {
@@ -555,7 +562,7 @@ fn activate(play: &mut Play, ui: &mut Interface, view: &Observation, name: &str)
     }
 }
 
-/// Keyboard reach while the modal is shown: digits and Backspace edit the amount, Tab
+/// Keyboard reach while the modal [has the keyboard](has_keyboard): digits and Backspace edit the amount, Tab
 /// and Shift+Tab move focus through the modal's controls, Enter activates the focused
 /// control or else the primary button, and Escape cancels the open transfer or, in
 /// the giver's decision, waits.
@@ -572,7 +579,7 @@ pub(super) fn keys(
     }
     let view = play.game().observe();
     ui.transfer.sync(view.revision, view.transfer.as_ref());
-    if !shown(view.transfer.as_ref(), view.owner, &ui) {
+    if !has_keyboard(view.transfer.as_ref(), view.owner, &ui) {
         return;
     }
     const DIGITS: [(KeyCode, KeyCode, char); 10] = [

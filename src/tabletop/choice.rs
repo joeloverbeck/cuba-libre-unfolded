@@ -4676,10 +4676,10 @@ pub(super) fn keys(
     if !(tab || enter || escape) || play.session.is_none() {
         return;
     }
-    // The transfer modal takes the keyboard while it is shown (`transfer::keys`), and so
-    // does a presented Kidnap die: Space or Enter skips it, then continues (#74).
+    // The transfer modal takes the keyboard (`transfer::keys`) but from a card's question, and
+    // a presented Kidnap die takes it too: Space or Enter skips it, then continues (#74).
     let game = play.game();
-    if super::transfer::shown(game.transfer.as_ref(), game.owner(), &ui)
+    if super::transfer::has_keyboard(game.transfer.as_ref(), game.owner(), &ui)
         || super::die::presented(game.revision, game.kidnap(), game.attack(), &roll).is_some()
     {
         return;
@@ -4693,6 +4693,8 @@ pub(super) fn keys(
         }
         // Then what the seat controls have open, and alone (#206).
         if super::seat_cards::put_away(&mut ui) {
+            // The transfer modal has the keyboard again, and reads it after this.
+            keys.clear_just_pressed(KeyCode::Escape);
             ui.dirty = true;
             return;
         }
@@ -4727,7 +4729,11 @@ pub(super) fn keys(
     }
     let flying = advance.in_the_air(&view, time.elapsed_secs_f64());
     let dispatch = proclamation_composer::entry_available(&view, &ui, &roll, flying);
-    let order = focusable(&view, &ui, &targeting, &popover, dispatch);
+    let mut order = focusable(&view, &ui, &targeting, &popover, dispatch);
+    if super::transfer::shown(view.transfer.as_ref(), view.owner, &ui) {
+        // Nothing beneath its scrim.
+        order.retain(|(name, _)| super::seat_cards::answers(&ui, name));
+    }
     if order.is_empty() {
         return;
     }
