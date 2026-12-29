@@ -118,7 +118,8 @@ impl FactionSeats {
                     Ok(notice) => Some(notice),
                     Err(why) => {
                         let text = format!("{} is still yours. {why}", faction.name());
-                        notice::trouble(ui, faction, text);
+                        eprintln!("Faction seats: {text}");
+                        notice::keep_trouble(ui, faction, text);
                         None
                     }
                 }
@@ -220,7 +221,7 @@ impl FactionSeats {
                 Became::Silent(why) => format!("{}: {why}", faction.name()),
             };
             eprintln!("Faction seats: {text}");
-            notice::trouble(ui, faction, text);
+            notice::keep_trouble(ui, faction, text);
         }
         for faction in Faction::ALL {
             if self.host.player(faction) == Player::Agent {
@@ -703,7 +704,7 @@ mod tests {
     }
 
     /// unfolded-tabletop#305: with several agents started in a row, what went wrong with each
-    /// is kept until the human acts on that faction.
+    /// is kept until that faction is handed over again.
     #[test]
     fn each_failed_start_is_kept_while_others_start() {
         let dir = tempfile::tempdir().unwrap();

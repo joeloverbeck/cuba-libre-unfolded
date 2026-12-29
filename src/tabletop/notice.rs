@@ -18,8 +18,8 @@
 //!
 //! What went wrong with an agent that the table started waits apart from the notices, since
 //! it comes when it comes and other agents play on meanwhile. The slip shows it when no
-//! notice is drawn, one faction's at a time, so that its foot never covers the decision
-//! panel's (unfolded-tabletop#305).
+//! notice is drawn, one faction's at a time: it clears the decision panel only up to nine
+//! lines (unfolded-tabletop#305).
 use super::palette::INK;
 use super::*;
 use emblems::Naming;
@@ -98,7 +98,8 @@ impl Notice {
 }
 
 /// What went wrong with the agent that the table started for a faction. It waits for the
-/// slip until the human puts it away or acts on that faction, or its agent sits down.
+/// slip until the human puts it away, hands that faction over again or takes it back, or
+/// until its agent sits down.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Trouble {
     pub faction: Faction,
@@ -106,7 +107,7 @@ pub(super) struct Trouble {
 }
 
 /// Keeps `text` as what went wrong with `faction`'s agent, in place of what was kept before.
-pub(super) fn trouble(ui: &mut Interface, faction: Faction, text: String) {
+pub(super) fn keep_trouble(ui: &mut Interface, faction: Faction, text: String) {
     forget_trouble(ui, faction);
     ui.troubles.push(Trouble { faction, text });
     ui.dirty = true;
@@ -449,8 +450,8 @@ mod tests {
         let mut play = play(dir.path().join("task.json"));
         let mut ui = Interface::default();
         let error = |text: &str| Some((Kind::Error, text.to_owned()));
-        trouble(&mut ui, Faction::Directorio, "Directorio's.".into());
-        trouble(&mut ui, Faction::Syndicate, "Syndicate's.".into());
+        keep_trouble(&mut ui, Faction::Directorio, "Directorio's.".into());
+        keep_trouble(&mut ui, Faction::Syndicate, "Syndicate's.".into());
         assert_eq!(shown(&play, &ui), error("Directorio's."));
 
         submit(&mut play, &mut ui, Faction::M26, 0, "0:terror").unwrap();
