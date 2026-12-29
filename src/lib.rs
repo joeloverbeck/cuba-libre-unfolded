@@ -1,6 +1,7 @@
 //! The accepted prepared Cuba Libre tactical task; not a full game.
 pub mod game;
 pub use game::*;
+pub mod agent_clients;
 pub mod assets;
 pub mod editions;
 pub mod faction_seats;

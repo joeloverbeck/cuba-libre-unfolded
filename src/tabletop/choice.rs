@@ -4688,8 +4688,8 @@ pub(super) fn keys(
             ui.dirty = true;
             return;
         }
-        // Then the sheet with a seat's line, and alone (#206).
-        if ui.line.take().is_some() {
+        // Then what the seat controls have open, and alone (#206).
+        if super::seat_cards::put_away(&mut ui) {
             ui.dirty = true;
             return;
         }

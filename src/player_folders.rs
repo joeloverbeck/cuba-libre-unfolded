@@ -39,6 +39,11 @@ impl Places {
             .map(|data| Self::of(&data.join("cuba-libre-unfolded")))
     }
 
+    /// The data directory itself.
+    pub fn data(&self) -> &Path {
+        &self.data
+    }
+
     /// The directory of the two tools' folders.
     pub fn folders(&self) -> PathBuf {
         self.data.join("player")

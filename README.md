@@ -29,7 +29,7 @@ The launcher uses `saves/task.json` in the per-user data directory when this bui
 
 ## Playing this build
 
-To have a Claude Code or Codex session play a faction, run `cargo build --locked && cargo run --locked --bin cuba-tools -- player-folders` once and after each update, then [open a session with one pasted line](docs/playing.md#opening-a-session).
+To have Claude Code or Codex play a faction, [prepare the client once](docs/playing.md#preparing-an-agent), then hand the faction over in the game.
 
 [Playing this build](docs/playing.md) covers the decisions, table, controls and save/resume.
 

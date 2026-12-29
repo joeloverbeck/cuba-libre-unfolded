@@ -33,11 +33,11 @@ use std::{
 use Faction::{Directorio, Government, M26, Syndicate};
 
 /// The table a session plays at: a real save, and whether the table is still.
-struct Room {
-    session: Session,
-    settled: bool,
+pub(super) struct Room {
+    pub(super) session: Session,
+    pub(super) settled: bool,
     /// Each commit of a session's, with the decisions on disk as it was made.
-    commits: Vec<(Faction, String, Vec<String>)>,
+    pub(super) commits: Vec<(Faction, String, Vec<String>)>,
     path: PathBuf,
 }
 
@@ -80,9 +80,9 @@ fn decisions(path: &Path) -> Vec<String> {
     serde_json::from_value(record["payload"]["decisions"].clone()).unwrap()
 }
 
-struct Sitting {
-    host: Host<u32>,
-    room: Room,
+pub(super) struct Sitting {
+    pub(super) host: Host<u32>,
+    pub(super) room: Room,
     now: Instant,
     sent: u32,
     answers: BTreeMap<u32, Value>,
@@ -91,7 +91,7 @@ struct Sitting {
 
 impl Sitting {
     /// A new match of seed 5, whose Kidnap die is a 3.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::seeded(5)
     }
     fn seeded(seed: u64) -> Self {
@@ -119,7 +119,7 @@ impl Sitting {
         }
     }
     /// A new match played by the human to Directorio's handoff, at revision 5.
-    fn at_the_handoff() -> Self {
+    pub(super) fn at_the_handoff() -> Self {
         let mut sitting = Self::new();
         for action in HANDOFF {
             sitting.human(action);
@@ -139,19 +139,28 @@ impl Sitting {
         self.collect(answers);
         self.sent
     }
-    fn send(&mut self, request: Value) -> u32 {
+    pub(super) fn send(&mut self, request: Value) -> u32 {
         self.send_line(&request.to_string())
     }
-    fn answer(&mut self, sent: u32) -> Option<Value> {
+    pub(super) fn answer(&mut self, sent: u32) -> Option<Value> {
         self.answers.remove(&sent)
     }
     /// The answer to a request the host answers at once.
-    fn ask(&mut self, request: Value) -> Value {
+    pub(super) fn ask(&mut self, request: Value) -> Value {
         let sent = self.send(request);
         self.answer(sent).expect("answered at once")
     }
-    fn poll(&mut self) {
+    pub(super) fn poll(&mut self) {
         let answers = self.host.poll(&mut self.room, |_| false, self.now);
+        self.collect(answers);
+    }
+    /// The client that sent this request ends.
+    pub(super) fn hang_up(&mut self, sent: u32) {
+        let answers = self.host.poll(&mut self.room, |it| *it == sent, self.now);
+        self.collect(answers);
+    }
+    pub(super) fn close(&mut self) {
+        let answers = self.host.close("The table closed.");
         self.collect(answers);
     }
     /// Let this much time pass.
@@ -167,7 +176,7 @@ impl Sitting {
         assert_eq!(joined["view"]["faction"], json!(faction));
         joined["player"].as_str().unwrap().to_owned()
     }
-    fn take_back(&mut self, faction: Faction) {
+    pub(super) fn take_back(&mut self, faction: Faction) {
         let answers = self.host.take_back(faction);
         self.collect(answers);
     }
@@ -182,37 +191,37 @@ impl Sitting {
             "op":"choose","player":player,"revision":revision,"id":format!("{revision}:{action}"),
         })
     }
-    fn choose(&mut self, player: &str, action: &str) -> Value {
+    pub(super) fn choose(&mut self, player: &str, action: &str) -> Value {
         let request = self.choice(player, action);
         self.ask(request)
     }
     /// Submit, then wait: the request, held or answered.
-    fn choose_and_wait(&mut self, player: &str, action: &str) -> u32 {
+    pub(super) fn choose_and_wait(&mut self, player: &str, action: &str) -> u32 {
         let mut request = self.choice(player, action);
         request["wait"] = json!(true);
         self.send(request)
     }
-    fn applied(&mut self, player: &str, action: &str) -> Value {
+    pub(super) fn applied(&mut self, player: &str, action: &str) -> Value {
         let answer = self.choose(player, action);
         assert_eq!(answer["status"], "applied", "{action}: {answer}");
         answer
     }
-    fn wait(&mut self, player: &str) -> u32 {
+    pub(super) fn wait(&mut self, player: &str) -> u32 {
         self.send(json!({"op":"wait","player":player}))
     }
     /// The human's own decision, as whichever faction the rules offer it to.
-    fn human(&mut self, action: &str) {
+    pub(super) fn human(&mut self, action: &str) {
         act(&mut self.room.session, action);
         self.poll();
     }
-    fn revision(&self) -> u64 {
+    pub(super) fn revision(&self) -> u64 {
         self.room.session.observe().revision
     }
-    fn state(&self, faction: Faction) -> SeatState {
+    pub(super) fn state(&self, faction: Faction) -> SeatState {
         self.host.state(faction, self.room.session.game(), self.now)
     }
     /// Everything a refusal must leave as it was.
-    fn standing(&self) -> (Game, Vec<u8>, u64, [Player; 4]) {
+    pub(super) fn standing(&self) -> (Game, Vec<u8>, u64, [Player; 4]) {
         (
             self.room.session.game().clone(),
             std::fs::read(&self.room.path).unwrap(),
@@ -220,7 +229,7 @@ impl Sitting {
             self.host.players(),
         )
     }
-    fn refused(&mut self, request: Value) -> Value {
+    pub(super) fn refused(&mut self, request: Value) -> Value {
         let before = self.standing();
         let answer = self.ask(request.clone());
         assert_eq!(answer["status"], "refused", "{request}: {answer}");

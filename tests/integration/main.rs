@@ -6,6 +6,9 @@
 //! Run one module with a name filter, e.g.
 //! `cargo test --locked --test integration seat_brief::`.
 
+/// A running table for the sessions that it launches, which `tests/clients.rs` opens too.
+#[path = "../support/agent_table.rs"]
+mod agent_table;
 /// The task's reachable states, which several tests share. It
 /// is loaded once here: Clippy refuses one file loaded as two modules of a binary.
 #[path = "../support/explore.rs"]
@@ -95,6 +98,8 @@ mod highlights;
 mod honest_hints;
 mod kidnap;
 mod kidnap_die;
+mod launched_agent;
+mod launched_seats;
 mod m26_march;
 mod main_view;
 mod manifesto;

@@ -78,109 +78,32 @@ fn seat_wait_returns_for_the_human_and_for_what_holds_a_choice() {
 #[cfg(feature = "tabletop")]
 mod over_the_socket {
     use super::*;
+    use crate::agent_table::AgentTable;
     use crate::session::act;
     use cuba_libre_unfolded::{
         Faction, Game,
-        faction_seats::{Answer, Host, Player, Table, closed},
-        save::{Proclamation, Session},
+        faction_seats::{Host, Player},
+        save::Session,
     };
     use std::{
         process::Child,
-        sync::mpsc,
         thread,
         time::{Duration, Instant},
     };
-    use unfolded_tabletop::agent_transport::{Protocol, Reply, Transport};
+    use unfolded_tabletop::agent_transport::Reply;
 
-    struct Words;
-    impl Protocol for Words {
-        fn players(&self) -> &str {
-            "Faction seats"
-        }
-        fn closed(&self) -> String {
-            closed("The table closed.").to_string()
-        }
-    }
-
-    struct Room(Session);
-    impl Table for Room {
-        fn game(&self) -> &Game {
-            self.0.game()
-        }
-        fn reports(&self) -> Vec<cuba_libre_unfolded::reports::Report> {
-            self.0.reports()
-        }
-        fn proclamations(&self) -> &[Proclamation] {
-            self.0.proclamations()
-        }
-        fn settled(&self) -> bool {
-            true
-        }
-        fn commit(&mut self, faction: Faction, revision: u64, choice: &str) -> Result<(), String> {
-            let submitted = self.0.submit(faction, revision, choice);
-            submitted.map(drop).map_err(|refused| refused.to_string())
-        }
-        fn publish(
-            &mut self,
-            faction: Faction,
-            revision: u64,
-            card: u8,
-            text: &str,
-        ) -> Result<(), String> {
-            self.0
-                .publish(faction, revision, card, text)
-                .map_err(|refused| refused.to_string())
-        }
-    }
-
-    /// What the human does between frames.
-    type Human = Box<dyn FnOnce(&mut Host<Reply>, &mut Session) + Send>;
-
-    /// A table whose frames a thread runs until it is dropped.
-    struct Running {
-        human: Option<mpsc::Sender<Human>>,
-        frames: Option<thread::JoinHandle<()>>,
-    }
+    /// A running table, as the tests here ask about it.
+    struct Running(AgentTable);
     impl Running {
         fn open(socket: &Path, session: Session) -> Self {
-            let transport = Transport::open(socket, Words, None).unwrap();
-            let (human, asked) = mpsc::channel::<Human>();
-            let frames = thread::spawn(move || {
-                let mut room = Room(session);
-                let mut host = Host::with_hung_up(Reply::hung_up);
-                let send = |answers: Vec<Answer<Reply>>| {
-                    for (reply, answer) in answers {
-                        reply.send(answer.to_string());
-                    }
-                };
-                loop {
-                    match asked.recv_timeout(Duration::from_millis(5)) {
-                        Ok(act) => act(&mut host, &mut room.0),
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                    let now = Instant::now();
-                    for incoming in transport.take() {
-                        send(host.receive(&incoming.line, incoming.reply, &mut room, now));
-                    }
-                    send(host.poll(&mut room, Reply::hung_up, now));
-                }
-                send(host.close("The table closed."));
-            });
-            Self {
-                human: Some(human),
-                frames: Some(frames),
-            }
+            Self(AgentTable::at(socket, session))
         }
         /// What `act` finds between two frames.
         fn human<T: Send + 'static>(
             &self,
             act: impl FnOnce(&mut Host<Reply>, &mut Session) -> T + Send + 'static,
         ) -> T {
-            let (done, found) = mpsc::channel();
-            let act: Human = Box::new(move |host, session| done.send(act(host, session)).unwrap());
-            self.human.as_ref().unwrap().send(act).unwrap();
-            found.recv().unwrap()
+            self.0.human(|host, room| act(host, &mut room.session))
         }
         fn until_it_waits(&self, waits: bool) {
             self.until_waits(Faction::Directorio, waits);
@@ -211,16 +134,6 @@ mod over_the_socket {
             });
         }
     }
-    impl Drop for Running {
-        fn drop(&mut self) {
-            drop(self.human.take());
-            let ended = self.frames.take().unwrap().join();
-            if !thread::panicking() {
-                ended.unwrap();
-            }
-        }
-    }
-
     fn spawn(socket: &Path, args: &[&str]) -> Child {
         client(socket, args).spawn().unwrap()
     }

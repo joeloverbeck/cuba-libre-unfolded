@@ -1,7 +1,14 @@
+use cuba_libre_unfolded::agent_clients;
 use cuba_libre_unfolded::tabletop::{self, Options};
 use std::path::PathBuf;
+
 fn run() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let done = agent_clients::run_again(&words).or_else(|| agent_clients::take_step(&words));
+    if let Some(done) = done {
+        return done;
+    }
+    let mut args = words.into_iter();
     let mut sized_seat = false;
     let mut options = Options {
         art: PathBuf::from("art/atlas"),

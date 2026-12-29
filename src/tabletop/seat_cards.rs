@@ -14,6 +14,7 @@
 //! transfer modal's scrim and while a card or a die is in the air.
 use super::palette::{INK, PAPER, PRIMARY, QUIET};
 use super::*;
+use crate::agent_clients::Client;
 use crate::faction_seats::SeatState;
 use bevy::text::{Justify, LineBreak, LineHeight};
 use bevy::ui::widget::NodeImageMode;
@@ -74,6 +75,11 @@ mod fig {
 /// What the human pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Press {
+    /// Ask which agent is to play the faction.
+    Choose(Faction),
+    /// Have the table start this client for it.
+    Launch(Faction, Client),
+    /// Hand it over to a session that the human starts, with its line to paste.
     HandOver(Faction),
     TakeBack(Faction),
     /// Copy the line that seats an agent as the faction.
@@ -134,7 +140,9 @@ fn state_words(state: SeatState) -> (String, Color) {
     match state {
         SeatState::Human => ("You play it".into(), INK),
         SeatState::Awaiting => ("Awaiting an agent".into(), QUIET),
+        SeatState::Starting => ("Agent is starting".into(), QUIET),
         SeatState::AtTable => ("Agent at the table".into(), QUIET),
+        SeatState::Gone => ("Its agent has gone".into(), QUIET),
         SeatState::Thinking => ("Thinking".into(), INK),
         SeatState::Silent { minutes } => (format!("Silent · {minutes} min"), PRIMARY),
         SeatState::BuildEnds => ("Build ends here".into(), QUIET),
@@ -144,7 +152,8 @@ fn state_words(state: SeatState) -> (String, Color) {
 fn state_slug(state: SeatState) -> &'static str {
     match state {
         SeatState::Human => "human",
-        SeatState::Awaiting => "awaiting",
+        // Nobody sits there: one chair says all three.
+        SeatState::Awaiting | SeatState::Starting | SeatState::Gone => "awaiting",
         SeatState::AtTable => "at-table",
         SeatState::Thinking => "thinking",
         SeatState::Silent { .. } => "silent",
@@ -152,9 +161,36 @@ fn state_slug(state: SeatState) -> &'static str {
     }
 }
 
+/// What the card of the human's faction says while it asks which agent is to play it.
+const WHICH: &str = "Choose its agent";
+
+/// Whether the card of `faction` asks which agent is to play it.
+fn asks(ui: &Interface, faction: Faction) -> bool {
+    ui.choosing == Some(faction) && ui.plays(faction)
+}
+
+/// Put away what the seat controls have open over the table, if anything is: a seat's line,
+/// or the question which agent is to play a faction.
+pub(super) fn put_away(ui: &mut Interface) -> bool {
+    let asked = ui.choosing.take();
+    if let Some(faction) = asked {
+        let of_its_card = format!("seat:{}:", faction.slug());
+        let focus = ui.choice.focus.as_mut();
+        if let Some(focus) = focus.filter(|focus| focus.starts_with(&of_its_card)) {
+            *focus = format!("{of_its_card}hand-over");
+        }
+    }
+    asked.is_some() | ui.line.take().is_some()
+}
+
 /// A card's buttons: each one's seat name, words, press and width, and whether it is the
-/// filled one.
-fn buttons(faction: Faction, state: SeatState) -> Vec<(String, &'static str, Press, f32, bool)> {
+/// filled one. A card that `asks` which agent is to play it has one for each client, where
+/// a waiting seat has its two.
+fn buttons(
+    faction: Faction,
+    state: SeatState,
+    asks: bool,
+) -> Vec<(String, &'static str, Press, f32, bool)> {
     let name = |what: &str| format!("seat:{}:{what}", faction.slug());
     let take_back = (
         name("take-back"),
@@ -164,10 +200,18 @@ fn buttons(faction: Faction, state: SeatState) -> Vec<(String, &'static str, Pre
         false,
     );
     match state {
+        SeatState::Human if asks => [fig::WIDE, fig::TAKE_BACK]
+            .into_iter()
+            .zip(Client::ALL)
+            .map(|(width, client)| {
+                let press = Press::Launch(faction, client);
+                (name(client.name()), client.title(), press, width, false)
+            })
+            .collect(),
         SeatState::Human => vec![(
             name("hand-over"),
             "Hand over",
-            Press::HandOver(faction),
+            Press::Choose(faction),
             fig::WIDE,
             false,
         )],
@@ -194,6 +238,16 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
             QUIET,
             "No agent has joined yet.",
         ),
+        SeatState::Starting | SeatState::Gone => (
+            "atlas-seat-strip-quiet.png",
+            "atlas-seat-round-awaiting.png",
+            QUIET,
+            if state == SeatState::Gone {
+                "Take the faction back to go on."
+            } else {
+                "It has not sat down yet."
+            },
+        ),
         SeatState::BuildEnds => (
             "atlas-seat-strip-quiet.png",
             "atlas-seat-round-build-ends.png",
@@ -206,7 +260,7 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
             PRIMARY,
             "Its choice is still open to it.",
         ),
-        // A deciding seat is in one of these four states; a session that holds it and is
+        // Otherwise a deciding seat is in one of these states; a session that holds it and is
         // at the table has the decision.
         SeatState::Thinking | SeatState::AtTable | SeatState::Human => (
             "atlas-seat-strip-thinking.png",
@@ -221,7 +275,7 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
 pub(super) fn focusable(ui: &Interface) -> Vec<(String, Action)> {
     let mut stops: Vec<(String, Action)> = Faction::ALL
         .into_iter()
-        .flat_map(|faction| buttons(faction, ui.seats[faction.index()]))
+        .flat_map(|faction| buttons(faction, ui.seats[faction.index()], asks(ui, faction)))
         .map(|(name, _, press, ..)| (name, Action::Seat(press)))
         .collect();
     if let Some(line) = &ui.line {
@@ -246,6 +300,8 @@ pub(super) fn strip_focusable(view: &Observation, ui: &Interface) -> Option<(Str
 pub(super) fn focus_after(press: Press) -> Option<String> {
     let name = |faction: Faction, what: &str| format!("seat:{}:{what}", faction.slug());
     match press {
+        Press::Choose(faction) => Some(name(faction, Client::ALL[0].name())),
+        Press::Launch(faction, _) => Some(name(faction, "take-back")),
         Press::HandOver(faction) => Some(name(faction, "copy")),
         Press::TakeBack(faction) => Some(name(faction, "hand-over")),
         Press::Copy(_) => None,
@@ -390,7 +446,7 @@ pub(super) fn draw(
             commands,
             art,
             faction,
-            ui.seats[faction.index()],
+            (ui.seats[faction.index()], asks(ui, faction)),
             forward,
             row.at(by),
             ui.proclamation_reader.is_open(),
@@ -405,7 +461,7 @@ fn card(
     commands: &mut Commands,
     art: &Art,
     faction: Faction,
-    state: SeatState,
+    (state, asks): (SeatState, bool),
     forward: bool,
     place: Place,
     reading: bool,
@@ -442,12 +498,16 @@ fn card(
         4,
     );
     part(commands, name, "-name", Some(faction.name()));
-    let (words, color) = state_words(state);
+    let (words, color) = if asks {
+        (WHICH.into(), QUIET)
+    } else {
+        state_words(state)
+    };
     let [x, y, size] = fig::STATE;
     let says = place.words(commands, art, &words, false, color, [x, y, room], size, 4);
     part(commands, says, "-state", Some(&words));
     let [mut left, top, height] = fig::BUTTONS;
-    for (name, words, press, width, filled) in buttons(faction, state) {
+    for (name, words, press, width, filled) in buttons(faction, state, asks) {
         let rect = [left, top, width, height];
         // The reader leaves the seat-card takeover buttons at their authored
         // positions and above its hit surface.
@@ -855,7 +915,7 @@ mod tests {
                 assert_eq!([left, top], [x + place[0], y + place[1]], "{seat}{what}");
             }
             let [mut left, top, height] = fig::BUTTONS;
-            for (name, _, _, width, _) in buttons(faction, state) {
+            for (name, _, _, width, _) in buttons(faction, state, false) {
                 assert_eq!(rect("parts", &name), at([left, top, width, height]));
                 let [lx, ly, lw, lh] = rect("text", &format!("{name}-label"));
                 let inset = (height - fig::BUTTON_LINE) / 2.;
@@ -924,9 +984,11 @@ mod tests {
         }
     }
 
-    const STATES: [SeatState; 6] = [
+    const STATES: [SeatState; 8] = [
         SeatState::Human,
         SeatState::Awaiting,
+        SeatState::Starting,
+        SeatState::Gone,
         SeatState::AtTable,
         SeatState::Thinking,
         SeatState::Silent { minutes: 12 },
@@ -940,6 +1002,8 @@ mod tests {
         let words = [
             "You play it",
             "Awaiting an agent",
+            "Agent is starting",
+            "Its agent has gone",
             "Agent at the table",
             "Thinking",
             "Silent · 12 min",
@@ -949,12 +1013,12 @@ mod tests {
             assert_eq!(state_words(state).0, words);
             let chair = format!("atlas-seat-chair-{}.png", state_slug(state));
             assert!(crate::assets::SEATS_MANIFEST.contains(&chair), "{chair}");
-            let presses: Vec<Press> = buttons(Faction::M26, state)
+            let presses: Vec<Press> = buttons(Faction::M26, state, false)
                 .into_iter()
                 .map(|(_, _, press, ..)| press)
                 .collect();
             let expected = match state {
-                SeatState::Human => vec![Press::HandOver(Faction::M26)],
+                SeatState::Human => vec![Press::Choose(Faction::M26)],
                 SeatState::Awaiting => {
                     vec![Press::Copy(Faction::M26), Press::TakeBack(Faction::M26)]
                 }
@@ -965,6 +1029,67 @@ mod tests {
             for file in [plate, mark] {
                 assert!(crate::assets::SEATS_MANIFEST.contains(file), "{file}");
             }
+        }
+    }
+
+    /// **Hand over** asks which client is to play, in the places of a waiting seat's two
+    /// buttons, on that card alone. Escape or a click on the map puts the question away.
+    #[test]
+    fn handing_over_asks_which_client_plays() {
+        let mut ui = Interface {
+            choosing: Some(Faction::M26),
+            ..default()
+        };
+        let stops = |ui: &Interface| -> Vec<String> {
+            focusable(ui).into_iter().map(|(name, _)| name).collect()
+        };
+        assert_eq!(
+            stops(&ui),
+            [
+                "seat:government:hand-over",
+                "seat:26july:claude",
+                "seat:26july:codex",
+                "seat:directorio:hand-over",
+                "seat:syndicate:hand-over"
+            ]
+        );
+        let asked = buttons(Faction::M26, SeatState::Human, true);
+        let waiting = buttons(Faction::M26, SeatState::Awaiting, false);
+        assert_eq!(asked.len(), waiting.len());
+        for (asked, waiting) in asked.iter().zip(&waiting) {
+            assert_eq!(asked.3, waiting.3, "{} in {}'s place", asked.1, waiting.1);
+        }
+        assert_eq!([asked[0].1, asked[1].1], ["Claude Code", "Codex"]);
+        assert_eq!(asked[1].2, Press::Launch(Faction::M26, Client::Codex));
+
+        ui.choice.focus = focus_after(Press::Choose(Faction::M26));
+        assert_eq!(ui.choice.focus.as_deref(), Some("seat:26july:claude"));
+        assert!(put_away(&mut ui));
+        assert_eq!(ui.choice.focus.as_deref(), Some("seat:26july:hand-over"));
+        assert!(stops(&ui).contains(&"seat:26july:hand-over".to_owned()));
+        assert!(!put_away(&mut ui));
+    }
+
+    /// What a card says has room left of the chair, and what a button says in its plate.
+    #[test]
+    fn the_words_of_a_card_fit() {
+        let width = |line: &str, size: f32| {
+            let column = super::super::lettering::Column {
+                size,
+                width: 0.,
+                naming: super::super::emblems::Naming::Names,
+            };
+            column.width(line, &[true; 4])
+        };
+        let states = STATES.map(|state| state_words(state).0);
+        for words in states.iter().map(String::as_str).chain([WHICH]) {
+            let room = fig::CHAIR[0] - fig::STATE[0];
+            let drawn = width(words, fig::STATE[2]);
+            assert!(drawn <= room, "{words}: {drawn} of {room}");
+        }
+        for (_, words, _, plate, _) in buttons(Faction::M26, SeatState::Human, true) {
+            let drawn = width(words, fig::BUTTON_SIZE);
+            assert!(drawn + 16. <= plate, "{words}: {drawn} of {plate}");
         }
     }
 

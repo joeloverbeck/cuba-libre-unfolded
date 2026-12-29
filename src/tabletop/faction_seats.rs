@@ -3,18 +3,23 @@
 //! is the library's (`crate::faction_seats`), driven here once per frame; the windowless
 //! table hosts it the same way, on the frames its seat's requests run.
 //!
-//! The controls and F1 to F4 hand Government, 26July, Directorio and Syndicate over, and
-//! take them back. The socket opens at the first hand-over and closes with the table,
-//! which ends every session.
+//! The controls have the table start an agent for Government, 26July, Directorio or
+//! Syndicate (`crate::agent_clients`), and take the faction back. F1 to F4 hand one over to
+//! a session that the human starts, and take it back too. Each way has a socket of its own,
+//! which opens at the first hand-over and closes with the table. That ends every session,
+//! and closes every client that the table started.
 use super::seat_cards::{Line, Press};
 use super::*;
+use crate::agent_clients::{Agents, Became, Client, News, Rooms};
 use crate::faction_seats::{self as seats, Answer, Host, Player, SeatState, Stands};
 use crate::player_folders::Places;
 use crate::reports::Report;
 use crate::save::{Proclamation, Submit};
 use serde_json::{Value, json};
 use std::{path::Path, time::Instant};
-use unfolded_tabletop::agent_transport::{Protocol, Reply, Transport, Unopened, window_waker};
+use unfolded_tabletop::agent_transport::{
+    Protocol, Reply, Transport, Unopened, Waker, window_waker,
+};
 use unfolded_tabletop::seat::socket::Unclaimable;
 
 /// The key of each faction's seat, in `Faction::ALL`'s order.
@@ -26,9 +31,13 @@ pub(super) const KEY_NAMES: [&str; 4] = ["F1", "F2", "F3", "F4"];
 #[derive(Resource)]
 pub(super) struct FactionSeats {
     host: Host<Reply>,
-    /// Open from the first hand-over on.
+    /// Open from the first hand-over to a session of the human's on.
     transport: Option<Transport>,
     socket: PathBuf,
+    /// Open from the first start of an agent on.
+    launched: Option<Transport>,
+    /// The agents that the table starts. `None` where the game has no data directory.
+    agents: Option<Agents>,
     clipboard: Clipboard,
 }
 
@@ -60,11 +69,26 @@ impl Clipboard {
 }
 
 impl FactionSeats {
-    pub(super) fn new(socket: Option<PathBuf>, windowless: bool) -> Self {
+    pub(super) fn new(options: &Options, windowless: bool) -> Self {
+        let rooms = Places::here().map(|places| Rooms {
+            data: places.data().to_owned(),
+            save: options.save.clone(),
+        });
+        // Asked now: once the game is built anew, its path no longer says where it is.
+        let program = std::env::current_exe().ok();
+        let agents = rooms
+            .zip(program)
+            .map(|(rooms, program)| Agents::official(rooms, program));
+        Self::with(options.players.clone(), windowless, agents)
+    }
+
+    fn with(socket: Option<PathBuf>, windowless: bool, agents: Option<Agents>) -> Self {
         Self {
             host: Host::with_hung_up(Reply::hung_up),
             transport: None,
             socket: socket.unwrap_or_else(seats::default_socket),
+            launched: None,
+            agents,
             clipboard: if windowless {
                 Clipboard::Own(None)
             } else {
@@ -78,15 +102,23 @@ impl FactionSeats {
     fn press(
         &mut self,
         press: Press,
-        line: &mut Option<Line>,
-        waker: impl FnOnce() -> Option<unfolded_tabletop::agent_transport::Waker>,
+        ui: &mut Interface,
+        waker: &Option<Waker>,
     ) -> Option<notice::Notice> {
+        ui.choosing = None;
         match press {
+            Press::Choose(faction) if self.host.player(faction) == Player::Human => {
+                ui.choosing = Some(faction);
+                None
+            }
+            Press::Launch(faction, client) if self.host.player(faction) == Player::Human => {
+                Some(self.launch(faction, client, waker))
+            }
             Press::HandOver(faction) if self.host.player(faction) == Player::Human => {
                 Some(self.hand_over(faction, waker))
             }
             Press::TakeBack(faction) if self.host.player(faction) != Player::Human => {
-                send(self.host.take_back(faction));
+                self.take_back(faction);
                 Some(notice::Notice::success(format!(
                     "You play {} again.",
                     faction.name()
@@ -99,7 +131,7 @@ impl FactionSeats {
                     // The sheet says so, and shows the line to type.
                     eprintln!("Faction seats: the line was not copied: {failed}");
                 }
-                *line = Some(Line {
+                ui.line = Some(Line {
                     faction,
                     text,
                     failed,
@@ -111,13 +143,91 @@ impl FactionSeats {
         }
     }
 
-    fn hand_over(
+    fn take_back(&mut self, faction: Faction) {
+        if let Some(agents) = &mut self.agents {
+            agents.give_up(faction);
+        }
+        send(self.host.take_back(faction));
+    }
+
+    /// Hand `faction` to an agent, and start `client` for it. Whether it can play is found
+    /// out on another thread, and is [news](Self::hear).
+    fn launch(
         &mut self,
         faction: Faction,
-        waker: impl FnOnce() -> Option<unfolded_tabletop::agent_transport::Waker>,
+        client: Client,
+        waker: &Option<Waker>,
     ) -> notice::Notice {
+        let Some(agents) = &mut self.agents else {
+            return notice::Notice::error(
+                "Cannot start an agent: this computer names no home directory for the game's data.",
+            );
+        };
+        if self.launched.is_none() {
+            let rooms = agents.rooms();
+            let opened = rooms
+                .make()
+                .map_err(|error| {
+                    let data = rooms.data.display();
+                    format!("Cannot start an agent: {data} cannot be written ({error}).")
+                })
+                .and_then(|()| {
+                    Transport::open(&rooms.socket(), PlayerProtocol, waker.clone())
+                        .map_err(|refused| unopened_for_agents(&refused))
+                });
+            match opened {
+                Ok(transport) => self.launched = Some(transport),
+                Err(why) => return notice::Notice::error(why),
+            }
+        }
+        let wake = waker.clone();
+        let started = agents.start(faction, client, move || {
+            if let Some(wake) = wake {
+                wake();
+            }
+        });
+        match started {
+            Ok(key) => {
+                self.host.launch(faction, &key);
+                notice::Notice::success(format!(
+                    "{} is starting to play {}.",
+                    client.title(),
+                    faction.name()
+                ))
+            }
+            Err(why) => notice::Notice::error(why.to_string()),
+        }
+    }
+
+    /// What became of the agents that were started, and what the human is told of it. A
+    /// faction whose agent cannot play is theirs again.
+    fn hear(&mut self) -> Vec<notice::Notice> {
+        let news = self.agents.as_mut().map(Agents::news).unwrap_or_default();
+        let mut notices = Vec::new();
+        for News { faction, became } in news {
+            match became {
+                Became::Called => {}
+                Became::Failed(why) => {
+                    self.take_back(faction);
+                    notices.push(notice::Notice::error(format!(
+                        "{} is yours again. {why}",
+                        faction.name()
+                    )));
+                }
+                Became::Silent(why) => notices.push(notice::Notice::error(why.to_string())),
+            }
+        }
+        notices
+    }
+
+    /// The sockets that are open.
+    fn open(&self) -> impl Iterator<Item = &Transport> {
+        self.transport.iter().chain(&self.launched)
+    }
+
+    fn hand_over(&mut self, faction: Faction, waker: &Option<Waker>) -> notice::Notice {
         if self.transport.is_none() {
-            match Transport::open(&self.socket, PlayerProtocol, waker()) {
+            match Transport::open(&self.socket, PlayerProtocol, waker.clone()) {
                 Ok(transport) => self.transport = Some(transport),
                 Err(refused) => return notice::Notice::error(unopened(&refused)),
             }
@@ -130,13 +240,19 @@ impl FactionSeats {
         ))
     }
 
-    /// End every session and the socket.
+    /// End every session, every client that the table started, and the sockets.
     fn close(&mut self) {
         const REASON: &str = "The table closed.";
-        send(self.host.close(REASON));
-        if let Some(transport) = self.transport.take() {
-            transport.close();
+        if let Some(agents) = &mut self.agents {
+            Faction::ALL.into_iter().for_each(|it| agents.give_up(it));
         }
+        send(self.host.close(REASON));
+        let open = self
+            .transport
+            .take()
+            .into_iter()
+            .chain(self.launched.take());
+        open.for_each(Transport::close);
     }
 }
 
@@ -162,6 +278,15 @@ fn unopened(refused: &Unopened) -> String {
             _ => format!("Cannot hand a faction over: {refused}"),
         },
         other => format!("Cannot hand a faction over: {other}"),
+    }
+}
+
+fn unopened_for_agents(refused: &Unopened) -> String {
+    match refused {
+        Unopened::Unclaimed(claim) if matches!(claim.cause(), Unclaimable::Answered) => {
+            "Cannot start an agent: another running game has this match open, with agents of its own. Close it first.".into()
+        }
+        other => format!("Cannot start an agent: {other}"),
     }
 }
 
@@ -301,15 +426,21 @@ pub(super) fn serve(world: &mut World) {
             let mut ui = world.resource_mut::<Interface>();
             let seats = &mut *seats;
             for press in pressed {
-                if let Some(notice) = seats.press(press, &mut ui.line, || waker.clone()) {
+                if let Some(notice) = seats.press(press, &mut ui, &waker) {
                     eprintln!("Faction seats: {}", notice.text);
                     ui.notice = notice;
                 }
                 ui.dirty = true;
             }
-            let Some(transport) = &seats.transport else {
+            for notice in seats.hear() {
+                eprintln!("Faction seats: {}", notice.text);
+                ui.notice = notice;
+                ui.dirty = true;
+            }
+            let arrived: Vec<_> = seats.open().map(Transport::take).collect();
+            if arrived.is_empty() {
                 return;
-            };
+            }
             // What the human handed over takes none of their input from this frame on.
             show(seats, &play, &mut ui, now);
             let mut sitting = Sitting {
@@ -317,7 +448,7 @@ pub(super) fn serve(world: &mut World) {
                 ui: &mut ui,
                 settled,
             };
-            for incoming in transport.take() {
+            for incoming in arrived.into_iter().flatten() {
                 send(
                     seats
                         .host
@@ -370,6 +501,10 @@ fn show(seats: &FactionSeats, play: &Play, ui: &mut Interface, now: Instant) {
         ui.line = None;
         ui.dirty = true;
     }
+    if ui.choosing.is_some_and(|faction| !ui.plays(faction)) {
+        ui.choosing = None;
+        ui.dirty = true;
+    }
 }
 
 /// The table closes with the app, and its sessions are told before the app is gone.
@@ -381,7 +516,7 @@ pub(super) fn close(mut exits: MessageReader<AppExit>, mut seats: ResMut<Faction
 
 /// What holds an agent's choice, when an agent can make one.
 fn holding(world: &mut World) -> Option<Vec<String>> {
-    world.resource::<FactionSeats>().transport.as_ref()?;
+    world.resource::<FactionSeats>().open().next()?;
     Some(settled::holding(world))
 }
 
@@ -401,7 +536,8 @@ pub(super) fn due(world: &mut World) -> bool {
         .into_iter()
         .any(|faction| seats.host.holds_choice(faction));
     let now = Instant::now();
-    seats.transport.as_ref().is_some_and(Transport::waiting)
+    seats.open().any(Transport::waiting)
+        || seats.agents.as_ref().is_some_and(Agents::has_news)
         || world.resource::<Interface>().seats != seats.host.states(session.game(), now)
         || seats
             .host
@@ -426,6 +562,9 @@ pub(super) fn observe(world: &mut World) -> Value {
             seat["faction"] = json!(faction);
             seat["waits"] = json!(seats.host.waits(faction));
             seat["holds_choice"] = json!(seats.host.holds_choice(faction));
+            let client = seats.agents.as_ref().and_then(|it| it.client(faction));
+            seat["client"] = json!(client.map(Client::name));
+            seat["client_runs"] = json!(seats.host.client_runs(faction));
             seat
         })
         .collect();
@@ -442,4 +581,138 @@ pub(super) fn observe(world: &mut World) -> Value {
             Clipboard::Desktop(_) => None,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_clients::{Clients, Launch, Refused, Stopped};
+    use std::sync::Arc;
+
+    /// A computer on which no client may play, until the attempt is given up.
+    struct NotReady {
+        waits: bool,
+        /// Whether a client runs all the same, and says nothing.
+        runs: bool,
+    }
+
+    impl Clients for NotReady {
+        fn clear(&self, _: &Rooms) {}
+        fn start(&self, _: &Launch, stopped: Stopped) -> Result<(), Refused> {
+            while self.waits && !stopped() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(Refused {
+                why: "Codex is not signed in.".into(),
+                remedy: "Sign it in.".into(),
+                client_runs: self.runs,
+            })
+        }
+    }
+
+    fn seats(dir: &Path, waits: bool) -> FactionSeats {
+        seats_with(dir, NotReady { waits, runs: false })
+    }
+
+    fn seats_with(dir: &Path, clients: NotReady) -> FactionSeats {
+        let rooms = Rooms {
+            data: dir.join("data"),
+            save: dir.join("match.json"),
+        };
+        let agents = Agents::new(rooms, Arc::new(clients));
+        FactionSeats::with(Some(dir.join("players.sock")), true, Some(agents))
+    }
+
+    fn until(mut done: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < end, "it never came");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    const PLAYED: Faction = Faction::M26;
+
+    /// **Hand over** starts nothing until a client is chosen, and a client that may not play
+    /// gives the faction back with the reason and the remedy. The pasted route stays shut.
+    #[test]
+    fn a_failed_prerequisite_gives_the_faction_back_with_its_remedy() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut seats = seats(dir.path(), false);
+        let mut ui = Interface::default();
+        assert_eq!(seats.press(Press::Choose(PLAYED), &mut ui, &None), None);
+        assert_eq!(ui.choosing, Some(PLAYED));
+        assert_eq!(seats.host.player(PLAYED), Player::Human);
+        assert!(!dir.path().join("data").exists(), "nothing is prepared yet");
+
+        let launch = Press::Launch(PLAYED, Client::Codex);
+        let notice = seats.press(launch, &mut ui, &None).unwrap();
+        assert_eq!(notice.kind, notice::Kind::Success, "{}", notice.text);
+        assert_eq!(ui.choosing, None);
+        assert_eq!(seats.host.player(PLAYED), Player::Nobody);
+        until(|| seats.agents.as_ref().unwrap().has_news());
+        let told = seats.hear();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].kind, notice::Kind::Error);
+        assert_eq!(
+            told[0].text,
+            "26July is yours again. Codex is not signed in. Sign it in."
+        );
+        assert_eq!(seats.host.player(PLAYED), Player::Human);
+        assert!(seats.transport.is_none(), "no pasted session may join");
+    }
+
+    /// A client that runs and says nothing keeps the faction, which it may still play. The
+    /// human reads what may be wrong, once.
+    #[test]
+    fn a_silent_client_keeps_the_faction_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let silent = NotReady {
+            waits: false,
+            runs: true,
+        };
+        let mut seats = seats_with(dir.path(), silent);
+        let mut ui = Interface::default();
+        seats.press(Press::Launch(PLAYED, Client::Codex), &mut ui, &None);
+        until(|| seats.agents.as_ref().unwrap().has_news());
+        let told = seats.hear();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].kind, notice::Kind::Error);
+        assert!(!told[0].text.contains("yours again"), "{}", told[0].text);
+        assert_eq!(seats.host.player(PLAYED), Player::Nobody);
+        assert_eq!(seats.hear(), []);
+    }
+
+    /// A start that is taken back tells nothing later, and leaves the faction the human's.
+    #[test]
+    fn a_start_that_is_taken_back_is_not_heard_of_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut seats = seats(dir.path(), true);
+        let mut ui = Interface::default();
+        seats.press(Press::Launch(PLAYED, Client::ClaudeCode), &mut ui, &None);
+        seats.press(Press::TakeBack(PLAYED), &mut ui, &None);
+        assert_eq!(seats.host.player(PLAYED), Player::Human);
+        until(|| seats.agents.as_ref().unwrap().has_news());
+        assert_eq!(seats.hear(), []);
+    }
+
+    /// Two running games with one match open cannot both start agents for it, so neither
+    /// clears the other's clients away.
+    #[test]
+    fn another_game_with_the_match_open_starts_no_agents() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut first, mut second) = (seats(dir.path(), true), seats(dir.path(), true));
+        let mut ui = Interface::default();
+        let launch = Press::Launch(PLAYED, Client::Codex);
+        first.press(launch, &mut ui, &None);
+        let notice = second.press(launch, &mut ui, &None).unwrap();
+        assert_eq!(notice.kind, notice::Kind::Error);
+        assert!(
+            notice.text.contains("another running game"),
+            "{}",
+            notice.text
+        );
+        assert_eq!(second.host.player(PLAYED), Player::Human);
+        assert_eq!(first.host.player(PLAYED), Player::Nobody);
+    }
 }

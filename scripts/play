@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage='Usage: scripts/play [--card-source DIRECTORY] [--save FILE]'
+usage='Usage: scripts/play [--card-source DIRECTORY] [--save FILE]
+       scripts/play sign-in|confirm-no-charges claude|codex'
 if [[ ${1:-} == --help && $# == 1 ]]; then
   printf '%s\n' "$usage"
   exit
@@ -10,6 +11,11 @@ fi
 data="${XDG_DATA_HOME:-$HOME/.local/share}/cuba-libre-unfolded"
 card_source=()
 save=
+# What the owner does once for each client that plays a faction (docs/playing.md).
+if [[ ${1:-} == sign-in || ${1:-} == confirm-no-charges ]]; then
+  cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+  exec cargo run --locked --quiet --features tabletop --bin cuba-libre -- "$@"
+fi
 while (($#)); do
   if [[ $# -lt 2 || -z $2 || $2 == --* ]]; then
     echo "$usage" >&2
