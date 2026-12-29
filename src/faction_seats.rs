@@ -1,13 +1,13 @@
 //! Faction seats (#203, foundation 5): what an external agent session may do and see at
-//! a running match, with no window. A session joins as one faction the human handed
-//! over, waits until that faction has a decision, observes its view, makes a choice at
-//! the revision it saw, and leaves. The table hosts the socket and drives the [`Host`]
-//! once per frame (`tabletop::faction_seats`).
+//! a running match, with no window. The session of an agent that the table started sits as
+//! the one faction it was started for, waits until that faction has a decision, observes
+//! its view, makes a choice at the revision it saw, and leaves. The table hosts the socket
+//! and drives the [`Host`] once per frame (`tabletop::faction_seats`).
 //!
 //! Who holds each seat, the held choices and the waits are `unfolded_agent_players::seats`,
 //! which no game owns. What follows here is Cuba Libre's: who decides, what a faction may
-//! know ([`View`]), what it is told as it joins or first looks ([`Brief`]), the requests and the answers'
-//! words.
+//! know ([`View`]), what it is told as it first looks ([`Brief`]), the requests and the
+//! answers' words.
 //!
 //! **Who decides** is asked of the rules authority for each choice, never for the
 //! position as a whole: while a giver decides a Transfer request, the withdrawal stays the
@@ -21,11 +21,10 @@
 //! at once when the table is settled, and held otherwise. Who plays which faction is
 //! runtime state, in no save.
 //!
-//! **Two ways to a seat.** A faction [handed over](Host::hand_over) is joined by name, by a
-//! session the human started. One that is [launched](Host::launch) is the table's own to
-//! fill (`agent_clients`): only the session that has the launch's key sits there, and only
-//! while its client's program keeps a request of its own open. Answering that request, or
-//! the table's end, closes the client.
+//! **The one way to a seat.** The human hands a faction over by having the table start an
+//! agent for it (`agent_clients`), which [launches](Host::launch) it here. Only the session
+//! that has the launch's key sits there, and only while its client's program keeps a request
+//! of its own open. Answering that request, or the table's end, closes the client.
 //!
 //! **Recovery** (unfolded-tabletop#306). A launched session that stops, or whose client ends,
 //! leaves its faction handed over and its decision open. [`Host::start_fresh`] puts another
@@ -38,20 +37,13 @@ mod view;
 pub use brief::{Brief, Pieces};
 pub use view::{Stands, View};
 
-use crate::{
-    Faction, Game, Observation, Transfer, player_folders::Places, reports::Report,
-    save::Proclamation,
-};
+use crate::{Faction, Game, Observation, Transfer, reports::Report, save::Proclamation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, time::Instant};
 use unfolded_agent_players::seats::{
-    self, Accepted, AfterSubmit, ClaimRefused, Ended, Event, Heard, Holder, Joining, Outcome,
-    Pending, Refusal, Released, Seats, Submitted, Then, Told, Waiting,
+    self, Accepted, AfterSubmit, Ended, Event, Heard, Holder, Joining, Outcome, Pending, Refusal,
+    Released, Seats, Submitted, Then, Told, Waiting,
 };
 
 /// Who plays a faction.
@@ -60,7 +52,7 @@ use unfolded_agent_players::seats::{
 pub enum Player {
     /// The human at the table.
     Human,
-    /// Handed over, and no session has joined as it. It waits and never acts.
+    /// Handed over, and no session of its agent's sits there. It waits and never acts.
     Nobody,
     /// An agent session.
     Agent,
@@ -72,21 +64,18 @@ pub enum Player {
 pub enum SeatState {
     #[default]
     Human,
-    /// Handed over, and waiting for a session to join.
-    Awaiting,
     /// The table starts its agent, whose session has not sat down yet.
     Starting,
     /// The client of the table's agent has ended, or its session has, and its faction is
     /// still handed over.
     Gone,
-    /// A session holds it, and nothing is asked of it. One of the table's own waits, or was
-    /// heard from in the last minute.
+    /// Its session holds it, and nothing is asked of it. It waits, was heard from in the last
+    /// minute, or the match can go no further.
     AtTable,
     /// Its session's decision is open.
     Thinking,
-    /// It was not heard from for this long, and does not wait: a session whose decision is
-    /// open, or one of the table's own while the match goes on. The window also says this of
-    /// a client that runs and whose session never looked.
+    /// Its session was not heard from for this long, and does not wait, while the match goes
+    /// on. The window also says this of a client that runs and whose session never looked.
     Silent { minutes: u64 },
     /// The table is having its silent agent go on, and has not heard from it since. The
     /// window says this (`tabletop::faction_seats`), and the [`Host`] never does.
@@ -152,17 +141,9 @@ struct Session {
     /// The revision its own Wait on a Transfer request made, while nothing else has
     /// happened: its faction still decides, and it has no new decision.
     set_aside: Option<u64>,
-    brief: Briefing,
-}
-
-/// When a session is told its seat brief.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Briefing {
-    /// As it joins, and again when it joins with its identity.
-    Joining,
-    /// With its first view and with each one it asks for. The join of a launched session is
-    /// its tool server's, and its model reads nothing of that.
-    Viewing { told: bool },
+    /// Whether it was told its seat brief, which comes with its first view and with each one
+    /// that it asks for. Its tool server takes the seat, and its model reads nothing of that.
+    briefed: bool,
 }
 
 /// A faction whose agent the table starts itself.
@@ -214,19 +195,8 @@ enum Request {
     Sit {
         key: String,
     },
-    Join {
-        faction: String,
-        /// The identity an earlier join gave the session, if it has one.
-        #[serde(default)]
-        player: Option<String>,
-        /// Its tool's identifiers of the session, when the tool gives any.
-        #[serde(default)]
-        session: Option<String>,
-    },
     Wait {
         player: String,
-        #[serde(default)]
-        timeout_seconds: Option<u64>,
     },
     Observe {
         player: String,
@@ -244,8 +214,6 @@ enum Request {
         /// Then wait, on the same answer, for what needs the session next.
         #[serde(default)]
         wait: bool,
-        #[serde(default)]
-        timeout_seconds: Option<u64>,
     },
     Leave {
         player: String,
@@ -364,11 +332,6 @@ impl<R> Host<R> {
         Faction::ALL.map(|faction| self.player(faction))
     }
 
-    /// Hand `faction` over, for a session to join as.
-    pub fn hand_over(&mut self, faction: Faction) {
-        self.seats.hand_over(&faction);
-    }
-
     /// Hand `faction` over to an agent that the table starts itself: to the one session that
     /// has `key`, a secret of this launch. A faction that is not the human's stays as it is.
     pub fn launch(&mut self, faction: Faction, key: &str) {
@@ -383,11 +346,6 @@ impl<R> Host<R> {
         }
     }
 
-    /// Whether the table starts `faction`'s agent itself.
-    pub fn launched(&self, faction: Faction) -> bool {
-        self.launched.contains_key(&faction.index())
-    }
-
     /// Whether the client of `faction`'s launch runs, or is about to.
     pub fn client_runs(&self, faction: Faction) -> bool {
         let launched = self.launched.get(&faction.index());
@@ -397,10 +355,10 @@ impl<R> Host<R> {
     /// Have the launch with `key` take the place of `faction`'s launch before it, whose
     /// session ends as [`take_back`](Self::take_back) says. The faction is the human's at no
     /// moment, and its decision stays open for the session of the new launch. Nothing changes
-    /// where the table starts no agent.
+    /// where the human plays.
     #[must_use = "The answers to the ended session's held requests"]
     pub fn start_fresh(&mut self, faction: Faction, key: &str) -> Vec<Answer<R>> {
-        if !self.launched(faction) {
+        if self.player(faction) == Player::Human {
             return Vec::new();
         }
         let now = format!("Another session plays {} now", faction.name());
@@ -424,10 +382,10 @@ impl<R> Host<R> {
             .collect()
     }
 
-    /// The human plays `faction` again. The session that held it ends: its wait, and each
-    /// later request by its identity, is answered that it ended, and a choice of its that
-    /// was held is not applied. The client of a launched one is closed instead of having its
-    /// wait answered.
+    /// The human plays `faction` again. The session that held it ends: its client is closed,
+    /// each later request by its identity is answered that it ended, and a choice of its that
+    /// was held is not applied. A wait of its stays unanswered, since an answer would cost a
+    /// turn of its model's.
     #[must_use = "The answers to the ended session's held requests"]
     pub fn take_back(&mut self, faction: Faction) -> Vec<Answer<R>> {
         let now = format!("The human plays {} now", faction.name());
@@ -496,17 +454,17 @@ impl<R> Host<R> {
             }
             Holder::Unclaimed => {
                 return match self.launched.get(&faction.index()) {
-                    None => SeatState::Awaiting,
-                    Some(it) if it.sat || matches!(it.program, Program::Ended) => SeatState::Gone,
-                    Some(_) => SeatState::Starting,
+                    Some(it) if !it.sat && !matches!(it.program, Program::Ended) => {
+                        SeatState::Starting
+                    }
+                    _ => SeatState::Gone,
                 };
             }
             Holder::Session(_) => {}
         }
         let decides = decides(game) == Some(faction);
-        // One of the table's own waits for as long as something can still come. The human sees
-        // to a session of theirs.
-        if !decides && !(self.launched(faction) && Stands::of(game).goes_on()) {
+        // A session waits for as long as something can still come.
+        if !decides && !Stands::of(game).goes_on() {
             return SeatState::AtTable;
         }
         let silence = self
@@ -571,7 +529,7 @@ impl<R> Host<R> {
                     .ok()
                     .and_then(|value| value["player"].as_str().map(str::to_owned));
                 let reason = format!(
-                    "Not a request ({error}). A player may join, wait, observe, publish, choose or leave."
+                    "Not a request ({error}). A session may sit, wait, observe, publish, choose or leave."
                 );
                 let answer = if let Some(id) = player.as_deref()
                     && let Heard::Seated(&faction) = self.seats.hear(id, now)
@@ -584,21 +542,10 @@ impl<R> Host<R> {
             }
         };
         let id = match &request {
-            Request::Join {
-                faction,
-                player,
-                session,
-            } => {
-                let joining = Joining {
-                    identity: player.as_deref(),
-                    session: session.as_deref(),
-                };
-                return vec![(reply, self.join(faction, joining, table, now))];
-            }
             Request::Runs { key } => return self.runs(key, reply),
             Request::Wanted { key } => return vec![(reply, self.wanted(key))],
             Request::Sit { key } => return self.sit(key, reply, now),
-            Request::Wait { player, .. }
+            Request::Wait { player }
             | Request::Observe { player }
             | Request::Publish { player, .. }
             | Request::Choose { player, .. }
@@ -611,16 +558,13 @@ impl<R> Host<R> {
                 return vec![(
                     reply,
                     refused(format!(
-                        "No session {id} holds a seat at this table. Join first; an identity ends with its session."
+                        "No session {id} holds a seat at this table. An identity ends with its session."
                     )),
                 )];
             }
         };
         match request {
-            Request::Join { .. }
-            | Request::Runs { .. }
-            | Request::Wanted { .. }
-            | Request::Sit { .. } => {
+            Request::Runs { .. } | Request::Wanted { .. } | Request::Sit { .. } => {
                 unreachable!("Answered above")
             }
             Request::Observe { .. } => {
@@ -647,13 +591,10 @@ impl<R> Host<R> {
                 ));
                 answers
             }
-            Request::Wait {
-                timeout_seconds, ..
-            } => {
+            Request::Wait { .. } => {
                 self.settle(table);
                 let pending = self.pending(faction, table.game());
-                let period = timeout_seconds.map(Duration::from_secs);
-                match self.seats.wait(&id, reply, period, pending, now) {
+                match self.seats.wait(&id, reply, None, pending, now) {
                     Waiting::Refused(reply) => {
                         let reason =
                             "You were told of this decision, and it waits for you: choose.";
@@ -676,15 +617,10 @@ impl<R> Host<R> {
                 revision,
                 id: choice,
                 wait,
-                timeout_seconds,
                 ..
             } => {
                 let submitted = self.choose(&id, revision, &choice, table);
-                let then = if wait {
-                    Then::Wait(timeout_seconds.map(Duration::from_secs))
-                } else {
-                    Then::Answer
-                };
+                let then = if wait { Then::Wait(None) } else { Then::Answer };
                 self.submitted((&id, reply), faction, submitted, then, table, now)
             }
         }
@@ -716,12 +652,7 @@ impl<R> Host<R> {
             let (status, reason) = match woken.told {
                 Told::Decision { .. } => ("decision", None),
                 Told::Released { released, .. } => ("released", Some(unapplied(&released))),
-                Told::Elapsed => {
-                    let mut answer = nothing_yet(&woken.identity);
-                    said_of(&mut answer, woken.following);
-                    answers.push((woken.reply, answer));
-                    continue;
-                }
+                Told::Elapsed => unreachable!("No wait has a period"),
                 Told::News(nothing) => match nothing {},
             };
             let seen = seen.get_or_insert_with(|| game.observe());
@@ -779,7 +710,7 @@ impl<R> Host<R> {
         self.sessions.push(Session {
             id: id.clone(),
             set_aside: None,
-            brief: Briefing::Viewing { told: false },
+            briefed: false,
         });
         if let Some(launched) = self.launched.get_mut(&faction.index()) {
             launched.sat = true;
@@ -811,67 +742,6 @@ impl<R> Host<R> {
                 drop(self.leave_seat(faction));
             }
         }
-    }
-
-    /// Seat one session as the faction it names, at once or not at all.
-    fn join(&mut self, named: &str, joining: Joining, table: &impl Table, now: Instant) -> Value {
-        match (self.seats.recognise(joining), joining.identity) {
-            (Err(ClaimRefused::Holds(faction)), Some(id)) => {
-                let reason = format!(
-                    "You already play {}, and one session plays one faction. Nothing changed: go on with your identity.",
-                    faction.name()
-                );
-                let _ = self.seats.hear(id, now);
-                return self.briefed(id, faction, "refused", Some(reason), table);
-            }
-            (Err(ClaimRefused::SameSession(faction)), _) => {
-                return refused(format!(
-                    "This session already plays {}, and one session plays one faction. Nothing changed: go on with the identity your join gave you.",
-                    faction.name()
-                ));
-            }
-            _ => {}
-        }
-        let open: Vec<&str> = Faction::ALL
-            .into_iter()
-            .filter(|faction| self.player(*faction) == Player::Nobody && !self.launched(*faction))
-            .map(Faction::name)
-            .collect();
-        let refuse = |why: String| {
-            refused(match open[..] {
-                [] => format!(
-                    "{why} No faction is open to a session now: there is nothing for you to play, so stop."
-                ),
-                _ => format!("{why} Open to a session now: {}.", open.join(", ")),
-            })
-        };
-        let Some(faction) = Faction::named(named) else {
-            return refuse(format!("There is no faction \"{named}\"."));
-        };
-        if self.launched(faction) {
-            return refuse(format!(
-                "The table starts {}'s agent itself.",
-                faction.name()
-            ));
-        }
-        let id = match self.seats.claim(&faction, joining, now) {
-            Ok(id) => id,
-            Err(ClaimRefused::Held) => {
-                return refuse(format!("Another session already plays {}.", faction.name()));
-            }
-            Err(_) => {
-                return refuse(format!(
-                    "The human plays {} and has not handed it over.",
-                    faction.name()
-                ));
-            }
-        };
-        self.sessions.push(Session {
-            id: id.clone(),
-            set_aside: None,
-            brief: Briefing::Joining,
-        });
-        self.briefed(&id, faction, "joined", None, table)
     }
 
     fn choose(
@@ -1016,21 +886,6 @@ impl<R> Host<R> {
         answer
     }
 
-    /// An answer to a join by a session that holds a seat, with its seat brief: as it
-    /// joins, and again when it joins with its identity, for it may have lost the first.
-    fn briefed(
-        &mut self,
-        id: &str,
-        faction: Faction,
-        status: &str,
-        error: Option<String>,
-        table: &impl Table,
-    ) -> Value {
-        let mut answer = self.answer(id, faction, status, error, table);
-        answer["brief"] = json!(Brief::of(&table.game().observe(), faction));
-        answer
-    }
-
     fn view_answer(
         &mut self,
         id: &str,
@@ -1044,8 +899,7 @@ impl<R> Host<R> {
             "view": View::of(seen, table.reports(), table.proclamations(), faction, self.players()),
         });
         if let Some(session) = self.session_mut(id)
-            && let Briefing::Viewing { told } = &mut session.brief
-            && (!std::mem::replace(told, true) || status == "observed")
+            && (!std::mem::replace(&mut session.briefed, true) || status == "observed")
         {
             answer["brief"] = json!(Brief::of(seen, faction));
         }
@@ -1081,11 +935,6 @@ pub fn closed(reason: &str) -> Value {
     json!({"ok": true, "mode": MODE, "status": "closed", "reason": reason})
 }
 
-/// The answer to a wait whose period ended.
-pub fn nothing_yet(player: &str) -> Value {
-    json!({"ok": true, "mode": MODE, "status": "nothing_yet", "player": player})
-}
-
 fn replaced_by(player: &str) -> Value {
     json!({
         "ok": true, "mode": MODE, "status": "replaced", "player": player,
@@ -1118,30 +967,4 @@ fn unapplied(released: &Released<Chosen>) -> String {
         Refusal::Game(reason) => reason,
     };
     format!("{} was not applied: {why}", released.choice.label)
-}
-
-/// Where a table hosts its faction seats unless it is told otherwise:
-/// `$CUBA_LIBRE_PLAYER_SOCKET`, else `cuba-libre-players.sock` in `$XDG_RUNTIME_DIR` or,
-/// without it, the temporary directory. The player's client finds the same path.
-pub fn default_socket() -> PathBuf {
-    if let Some(path) = std::env::var_os("CUBA_LIBRE_PLAYER_SOCKET") {
-        return PathBuf::from(path);
-    }
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map_or_else(std::env::temp_dir, PathBuf::from)
-        .join("cuba-libre-players.sock")
-}
-
-/// The one line the human pastes, in a session started in its tool's folder, to seat that
-/// session as `faction` at `socket`'s table (#205).
-pub fn line(faction: Faction, socket: &Path, places: Option<&Places>) -> String {
-    let folders = places.map_or_else(
-        || "your data directory's cuba-libre-unfolded/player".to_owned(),
-        Places::folders_in_short,
-    );
-    format!(
-        "Play {} in Cuba Libre at the socket {}, by the instructions in {folders}: claude-code/CLAUDE.md or codex/AGENTS.md.",
-        faction.name(),
-        socket.display()
-    )
 }

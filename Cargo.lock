@@ -2361,7 +2361,6 @@ name = "cuba-libre-unfolded"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "arboard",
  "bevy",
  "image",
  "serde",

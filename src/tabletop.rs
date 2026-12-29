@@ -114,8 +114,6 @@ pub struct Options {
     pub save: PathBuf,
     pub recover: Option<PathBuf>,
     pub socket: Option<PathBuf>,
-    /// Where agent sessions play handed-over factions, instead of the default.
-    pub players: Option<PathBuf>,
     pub agent: bool,
     #[cfg(feature = "occupancy-review")]
     pub occupancy_review: Option<OccupancyReview>,
@@ -250,8 +248,6 @@ struct Interface {
     presses: Vec<seat_cards::Press>,
     /// The last of them, whose double click or double Enter presses nothing more (#856).
     seat_press: Option<double_press::SeatPress>,
-    /// The open sheet with a seat's line to copy.
-    line: Option<seat_cards::Line>,
     /// The human's faction whose card asks which agent is to play it.
     choosing: Option<Faction>,
     /// The current card's editions (#208): while one is due or open nothing is decided.
@@ -520,7 +516,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             cash,
             labels: labels.labels,
         })
-        .insert_resource(faction_seats::FactionSeats::new(&options, windowless))
+        .insert_resource(faction_seats::FactionSeats::new(&options))
         .insert_resource(die_art)
         .insert_resource(main_view)
         .init_resource::<areas::Island>()
@@ -2318,7 +2314,6 @@ fn test_play(save: PathBuf) -> Play {
             save,
             recover: None,
             socket: None,
-            players: None,
             agent: false,
             #[cfg(feature = "occupancy-review")]
             occupancy_review: None,
@@ -3122,7 +3117,6 @@ mod tests {
                 save,
                 recover: None,
                 socket: None,
-                players: None,
                 agent: false,
                 #[cfg(feature = "occupancy-review")]
                 occupancy_review: None,

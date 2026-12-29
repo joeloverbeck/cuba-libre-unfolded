@@ -4,7 +4,7 @@
 //! ticket's; the positions are `faction_seats`'s.
 use crate::faction_seats::Sitting;
 use cuba_libre_unfolded::{
-    Faction::{Directorio, Government, M26, Syndicate},
+    Faction::{Directorio, M26, Syndicate},
     faction_seats::{Player, SeatState},
 };
 use serde_json::{Value, json};
@@ -36,14 +36,7 @@ fn only_the_session_of_the_launch_sits_and_only_then_is_it_at_the_table() {
     assert_eq!(s.host.player(Directorio), Player::Nobody);
     assert_eq!(s.state(Directorio), SeatState::Starting);
 
-    // A pasted line does not seat a session there, nor is the faction named as open.
-    s.host.hand_over(Government);
-    let pasted = s.refused(json!({"op":"join","faction":"Directorio"}));
-    let why = pasted["error"].as_str().unwrap();
-    assert!(why.contains("starts Directorio's agent itself"), "{why}");
-    assert!(why.contains("Open to a session now: Government."), "{why}");
-
-    // Nor does a wrong key, or the right one before its client runs.
+    // A wrong key seats nobody, nor does the right one before its client runs.
     s.refused(json!({"op":"sit","key":"fedcba9876543210"}));
     s.refused(json!({"op":"sit","key":KEY}));
     let stranger = s.ask(json!({"op":"runs","key":"fedcba9876543210"}));
@@ -68,7 +61,6 @@ fn only_the_session_of_the_launch_sits_and_only_then_is_it_at_the_table() {
     );
     assert_eq!(s.host.player(Directorio), Player::Agent);
     assert_eq!(s.state(Directorio), SeatState::AtTable);
-    assert!(!s.host.launched(Government) && s.host.launched(Directorio));
 }
 
 #[test]
@@ -308,17 +300,13 @@ fn a_fresh_start_cancels_the_held_choice() {
     assert!(why.contains("was not applied"), "{why}");
 }
 
-/// There is nothing to start fresh where the human plays, or a session that they started.
+/// There is nothing to start fresh where the human plays.
 #[test]
-fn only_the_tables_own_agent_is_started_fresh() {
+fn a_faction_that_the_human_plays_is_not_started_fresh() {
     let mut s = Sitting::new();
     s.start_fresh(Directorio);
     assert_eq!(s.host.player(Directorio), Player::Human);
-    s.host.hand_over(Government);
-    let joined = s.ask(json!({"op":"join","faction":"Government"}));
-    s.start_fresh(Government);
-    let seen = s.ask(json!({"op":"observe","player":joined["player"]}));
-    assert_eq!(seen["status"], "observed");
+    s.refused(json!({"op":"sit","key":FRESH}));
 }
 
 /// A client that turned out to be of no use is closed. Nobody else is given its faction, and
@@ -395,4 +383,30 @@ fn an_agent_is_not_silent_at_a_match_that_has_ended() {
     assert!(s.room.session.observe().ended);
     s.pass(600);
     assert_eq!(s.state(Directorio), SeatState::AtTable);
+}
+
+/// unfolded-tabletop#307: a session sits by the key of its launch alone. Naming a faction
+/// opens no seat, whoever plays it, nor after its agent could not play or has gone.
+#[test]
+fn a_factions_name_seats_nobody() {
+    let mut s = Sitting::new();
+    let names_seat_nobody = |s: &mut Sitting| {
+        for faction in ["Directorio", "directorio", "Government"] {
+            let named = s.refused(json!({"op":"join","faction":faction}));
+            let why = named["error"].as_str().unwrap();
+            assert!(why.starts_with("Not a request"), "{why}");
+            assert!(named.get("view").is_none() && named.get("brief").is_none());
+        }
+    };
+    names_seat_nobody(&mut s);
+    s.host.launch(Directorio, KEY);
+    assert_eq!(s.state(Directorio), SeatState::Starting);
+    names_seat_nobody(&mut s);
+    let answers = s.host.dismiss(Directorio);
+    s.collect(answers);
+    assert_eq!(s.state(Directorio), SeatState::Gone);
+    names_seat_nobody(&mut s);
+    s.take_back(Directorio);
+    names_seat_nobody(&mut s);
+    assert_eq!(s.host.players(), [Player::Human; 4]);
 }

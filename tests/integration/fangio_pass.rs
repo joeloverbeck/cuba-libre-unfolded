@@ -26,6 +26,7 @@
 //!   refused without mutating the match or save.
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
+use crate::seated;
 use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Host, Player, SeatState, Stands, Table, View};
 use cuba_libre_unfolded::reports::{Action, Report};
@@ -319,21 +320,15 @@ fn assert_pass_preview_and_settle(
     // context, and Directorio's Pass report.
     let players = [Player::Human, Player::Human, Player::Agent, Player::Human];
     // Settled card 21 closes proclamations, clears decision.faction, and keeps held seats
-    // at AtTable / Awaiting rather than BuildEnds (#433 spec review).
+    // at AtTable / Starting rather than BuildEnds (#433 spec review).
     let mut host: Host<usize> = Host::new();
     let now = Instant::now();
-    host.hand_over(Directorio);
+    host.launch(Directorio, &seated::key(Directorio));
     assert_eq!(
         host.state(Directorio, session.game(), now),
-        SeatState::Awaiting
+        SeatState::Starting
     );
-    let join = host.receive(
-        r#"{"op":"join","faction":"directorio"}"#,
-        1,
-        &mut SessionTable(session),
-        now,
-    );
-    assert_eq!(join[0].1["status"], "joined", "{join:?}");
+    seated::seat(&mut host, Directorio, 1, &mut SessionTable(session), now);
     assert_eq!(
         host.state(Directorio, session.game(), now),
         SeatState::AtTable

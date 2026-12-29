@@ -1,11 +1,6 @@
 use anyhow::{Context, Result, anyhow, bail};
 use cuba_libre_unfolded::{
-    Start,
-    assets::prepare_play_cards,
-    layout_record,
-    player_folders::{CLIENT, Places},
-    save::Session,
-    seat_brief::BriefWriter,
+    Start, assets::prepare_play_cards, layout_record, save::Session, seat_brief::BriefWriter,
     seat_wait,
 };
 use std::{
@@ -21,7 +16,6 @@ use unfolded_seat_client::{
 
 const USAGE: &str = "Usage: cuba-tools seat [--brief] SOCKET [JSON_REQUEST ...]
        cuba-tools seat-wait SOCKET [--timeout SECONDS]
-       cuba-tools player-folders
        cuba-tools prepare-play DATA_DIRECTORY [CARD_SOURCE]
        cuba-tools play-save SAVE_DIRECTORY [EXPLICIT_SAVE]
        cuba-tools replay-save OUTPUT [[--standard] [--seed N] | --start FILE] [--stdin | - | DECISION ...]
@@ -31,8 +25,6 @@ seat: Without requests, reads JSON lines from stdin. Exits nonzero for refused/m
 --brief prints each reply as one short JSON line: its status, revision, settled and error, and each rules choice's id, label and supported, with the explanation of an unsupported one.
 
 seat-wait: keeps a held seat's windowless table running, so that agent sessions can play its handed-over factions, and answers nothing itself. Prints a line whenever the revision, the faction the table waits for or what holds an agent's choice changes, and returns when the table needs this seat: no agent's faction is awaited, or something opened here holds an agent's choice. Exits 0 then, 3 when the time (240 s unless given) is up, 4 when no seat listens there, 1 otherwise.
-
-player-folders: writes the folders an agent player's sessions run in, one for Claude Code and one for Codex, and installs their client, the cuba-player beside this program. Refuses, and names, any file it did not write.
 
 prepare-play: checks the installed private cards and installs missing verified copies from the configured source. Supplying CARD_SOURCE records that directory after successful preparation.
 
@@ -122,27 +114,6 @@ fn wait(args: &[String]) -> Result<u8> {
             4
         }
     })
-}
-
-fn player_folders() -> Result<u8> {
-    let places = Places::here().context("Cannot find the data directory: set HOME.")?;
-    let built = std::env::current_exe()?.with_file_name(CLIENT);
-    if !built.is_file() {
-        bail!(
-            "{} is missing. Build it: cargo build --locked --bin {CLIENT}",
-            built.display()
-        );
-    }
-    places.write(&built)?;
-    println!(
-        "Claude Code's folder: {}\nCodex's folder: {}\nClient: {}\n\nIn a new terminal for each seat, run either command:\n  cd -- '{}' && claude\n  cd -- '{}' && codex\nThen paste that faction's copied game line at the player prompt.",
-        places.claude_code().display(),
-        places.codex().display(),
-        places.client().display(),
-        places.claude_code().display(),
-        places.codex().display()
-    );
-    Ok(0)
 }
 
 fn layout_record(args: &[String]) -> Result<u8> {
@@ -411,7 +382,6 @@ fn run() -> Result<u8> {
     match command.as_str() {
         "seat" => seat(args),
         "seat-wait" => wait(&args),
-        "player-folders" if args.is_empty() => player_folders(),
         "prepare-play" if (1..=2).contains(&args.len()) => {
             prepare_play_cards(Path::new(&args[0]), args.get(1).map(Path::new))?;
             Ok(0)

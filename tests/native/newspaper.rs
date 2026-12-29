@@ -1,8 +1,7 @@
-//! #208: the newspaper in the window. The sessions are the real client's and run no model
-//! (`faction_seats`).
+//! #208: the newspaper in the window. The sessions run no model (`faction_seats`).
 use super::{
     available_forces::unlaunched,
-    faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE},
+    faction_seats::{DIRECTORIO, GOVERNMENT, M26, SYNDICATE, choice},
     *,
 };
 use cuba_libre_unfolded::save::Session;
@@ -22,7 +21,7 @@ const SEATS: [(&str, &str, &str); 4] = [
     ("Syndicate", "syndicate", SYNDICATE),
 ];
 
-/// A run whose new match rolls by `seed`, in which `agents` are handed over and joined.
+/// A run whose new match rolls by `seed`, in which `agents` are handed over and sit.
 fn start(prefix: &str, size: &str, seed: u64, agents: &[&str]) -> (NativeRun, Sessions) {
     let app = unlaunched(prefix, "issue-208");
     drop(Session::create_seeded(&app.save, seed).unwrap());
@@ -33,13 +32,13 @@ fn launch_with_agents(mut app: NativeRun, size: &str, agents: &[&str]) -> (Nativ
     app.launch_as_is(size);
     let mut sessions = Sessions::default();
     for agent in agents {
-        sessions.join(&mut app, agent);
+        sessions.seat(&mut app, agent);
     }
     (app, sessions)
 }
 
 impl Sessions {
-    fn join(&mut self, app: &mut Native, faction: &str) {
+    fn seat(&mut self, app: &mut Native, faction: &str) {
         let (_, name, key) = SEATS.iter().find(|seat| seat.0 == faction).unwrap();
         let player = app.seat_agent(key, name);
         self.0.insert(faction.into(), player);
@@ -71,8 +70,8 @@ fn native_an_edition_opens_while_a_hover_dwells() {
         json!({"op":"point","revision":0,"component":"space:las-villas"}),
         true,
     );
-    let mut sent = app.player("p", &["choose", &m26, "0", "0:pass"]);
-    let (_, answer) = app.answered_while(&mut sent, 1, "hover dwell");
+    let mut sent = app.player(choice(&m26, 0, "0:pass"));
+    let answer = app.answered_while(&mut sent, 1, "hover dwell");
     assert_eq!(answer["status"], "applied", "{answer}");
     let view = app.request(json!({"op":"advance","steps":1}), true);
     let pending = view["pending"].to_string();

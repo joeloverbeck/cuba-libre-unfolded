@@ -21,8 +21,8 @@ use agent_table::AgentTable;
 use cuba_libre_unfolded::{
     Faction,
     agent_clients::{self, Client, GAME, Launch, MARKER, Rooms, Start},
+    data_directory,
     faction_seats::SeatState,
-    player_folders::Places,
     save::Session,
 };
 use serde_json::{Value, json};
@@ -270,8 +270,7 @@ fn record(client: Client) -> Result<String, String> {
 }
 
 fn data() -> Result<PathBuf, String> {
-    let places = Places::here().ok_or("cannot find the owner's data directory")?;
-    Ok(places.data().to_owned())
+    Ok(data_directory::here().ok_or("cannot find the owner's data directory")?)
 }
 
 fn main() -> ExitCode {

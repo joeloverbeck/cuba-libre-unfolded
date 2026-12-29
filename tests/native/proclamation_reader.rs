@@ -1,6 +1,6 @@
 use super::{faction_seats, *};
 use cuba_libre_unfolded::save::Session;
-use faction_seats::{SYNDICATE, holding, seat};
+use faction_seats::{SYNDICATE, choice, holding, seat};
 use std::fs;
 use std::time::{Duration, Instant};
 use unfolded_record_replacement::previous_path;
@@ -23,21 +23,17 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
         let position = before["observation"].clone();
         assert_eq!(position["resources"], json!([1, 4, 5, 15]));
         let revision = app.revision();
-        let revision_arg = revision.to_string();
         let id = format!("{revision}:authorize:2");
 
-        let mut offered = app.player(
-            "same-frame-publication",
-            &[
-                "publish",
-                &giver,
-                &revision_arg,
-                "17",
-                "We offer two Resources.",
-            ],
-        );
+        let mut offered = app.player(json!({
+            "op": "publish",
+            "player": giver,
+            "revision": revision,
+            "card": 17,
+            "text": "We offer two Resources.",
+        }));
         // Observe does not drive a frame. Wait until publication is the first
-        // request queued for the table, then let the second client reach the same
+        // request queued for the table, then let the second one reach the same
         // inbox before running one frame.
         let deadline = Instant::now() + Duration::from_secs(10);
         while app.observe()["pending"] != json!(["faction seats"]) {
@@ -47,17 +43,17 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
-        let mut selected = app.player("same-frame-choice", &["choose", &giver, &revision_arg, &id]);
+        let mut selected = app.player(choice(&giver, revision, &id));
         std::thread::sleep(Duration::from_millis(200));
         let held = app.request(json!({"op":"advance","steps":1}), true);
         assert_eq!(held["observation"], position);
         assert_eq!(held["table"]["proclamations"]["open"], 1);
         assert_eq!(seat(&held, "Syndicate")["holds_choice"], true);
         assert_eq!(holding(&app.settled_table()), ["a proclamation"]);
-        let (code, publication) = app.answered(&mut offered);
-        assert_eq!((code, &publication["status"]), (0, &json!("published")));
-        let (code, submission) = app.answered(&mut selected);
-        assert_eq!((code, &submission["status"]), (0, &json!("held")));
+        let publication = app.answered(&mut offered);
+        assert_eq!(publication["status"], "published");
+        let submission = app.answered(&mut selected);
+        assert_eq!(submission["status"], "held");
         app.capture("giver-choice-held-by-publication");
 
         if take_back {
@@ -72,7 +68,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             let restored = app.settled_table();
             assert_eq!(restored["observation"], position);
             assert_eq!(restored["table"]["transfer"]["state"]["shown"], true);
-            let (_, ended) = app.ask(&["choose", &giver, &revision_arg, &id]);
+            let ended = app.ask(choice(&giver, revision, &id));
             assert_eq!(ended["status"], "closed", "{ended}");
             assert_eq!(app.settled_table()["observation"], position);
             app.capture("reclaimed-giver-choice-still-pending");
@@ -107,7 +103,7 @@ fn native_rechecks_a_givers_held_choice_after_reading() {
             assert_eq!(applied["observation"]["revision"], revision + 1);
             assert_eq!(applied["observation"]["resources"], json!([1, 6, 5, 13]));
             assert_eq!(seat(&applied, "Syndicate")["holds_choice"], false);
-            let (_, repeated) = app.ask(&["choose", &giver, &revision_arg, &id]);
+            let repeated = app.ask(choice(&giver, revision, &id));
             assert_eq!(repeated["status"], "refused", "{repeated}");
             assert_eq!(app.settled_table()["observation"], applied["observation"]);
             app.capture("held-authorization-applied-once");
