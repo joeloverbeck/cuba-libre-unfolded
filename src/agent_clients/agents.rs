@@ -31,6 +31,18 @@ pub enum Became {
     Failed(Refused),
     /// Its client runs, and nothing has come of it. It may still sit down.
     Silent(Refused),
+    /// Its session was to go on and is in the middle of a turn, so it was told nothing.
+    AtWork(Refused),
+}
+
+impl From<Result<(), Refused>> for Became {
+    fn from(called: Result<(), Refused>) -> Self {
+        match called {
+            Ok(()) => Self::Called,
+            Err(why) if why.client_runs => Self::Silent(why),
+            Err(why) => Self::Failed(why),
+        }
+    }
 }
 
 /// What became of what was `asked` for `faction`.
@@ -45,9 +57,12 @@ pub struct News {
 struct Agent {
     launch: Launch,
     since: Instant,
+    /// What the human last asked for it, and when.
+    asked: (Asked, Instant),
     /// What a thread does for it now.
     work: Option<Work>,
-    /// Whether its client runs and its session has not come to the table.
+    /// Whether its start was given up for silent, and the table has not heard from its
+    /// session since.
     unheard: bool,
     /// Whether it was told to go on since the table last heard from it.
     woken: bool,
@@ -112,11 +127,16 @@ impl Agents {
         self.agents[faction.index()].as_ref()
     }
 
-    /// How long ago `faction`'s agent was started, when its client runs and its session has
-    /// not come to the table.
+    /// How long ago `faction`'s agent was started, when its start was given up for silent and
+    /// the table has not [heard](Self::heard) from it since.
     pub fn unheard(&self, faction: Faction, now: Instant) -> Option<Duration> {
         let agent = self.agent(faction).filter(|it| it.unheard)?;
         Some(now.saturating_duration_since(agent.since))
+    }
+
+    /// What was last asked for `faction`'s agent, and when.
+    pub fn asked(&self, faction: Faction) -> Option<(Asked, Instant)> {
+        self.agent(faction).map(|it| it.asked)
     }
 
     /// Whether `faction`'s agent is being told to go on.
@@ -140,6 +160,7 @@ impl Agents {
         &mut self,
         faction: Faction,
         client: Client,
+        now: Instant,
         ring: impl FnOnce() + Send + 'static,
     ) -> Result<String, Refused> {
         let launch =
@@ -157,23 +178,25 @@ impl Agents {
             // table's.
             cleared.call_once(|| clients.clear(&rooms));
             // Both would use one home, where a client that closes can undo what the launch of
-            // another has just written.
+            // another has just written. Another faction's client is not waited for, though
+            // every one of Claude Code's has the same home.
             let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
             if stopped() {
-                return Ok(());
+                return Became::Called;
             }
             if let Some(before) = last.take() {
                 clients.end(&before);
             }
             if stopped() {
-                return Ok(());
+                return Became::Called;
             }
             *last = Some(starts.clone());
-            clients.start(&starts, stopped)
+            clients.start(&starts, stopped).into()
         })?;
         self.agents[faction.index()] = Some(Agent {
             launch,
-            since: Instant::now(),
+            since: now,
+            asked: (asked, now),
             work: Some(work),
             unheard: false,
             woken: false,
@@ -187,6 +210,7 @@ impl Agents {
     pub fn wake(
         &mut self,
         faction: Faction,
+        now: Instant,
         ring: impl FnOnce() + Send + 'static,
     ) -> Result<(), Refused> {
         let idle = self.agent(faction).filter(|it| it.work.is_none());
@@ -199,6 +223,7 @@ impl Agents {
         })?;
         if let Some(agent) = &mut self.agents[faction.index()] {
             agent.work = Some(work);
+            agent.asked = (Asked::Wake, now);
             agent.woken = true;
         }
         Ok(())
@@ -210,7 +235,7 @@ impl Agents {
         faction: Faction,
         asked: Asked,
         ring: impl FnOnce() + Send + 'static,
-        does: impl FnOnce(Stopped) -> Result<(), Refused> + Send + 'static,
+        does: impl FnOnce(Stopped) -> Became + Send + 'static,
     ) -> Result<Work, Refused> {
         let given_up = Arc::new(AtomicBool::new(false));
         let work = Work {
@@ -219,11 +244,7 @@ impl Agents {
         };
         let mail = Arc::clone(&self.mail);
         let run = move || {
-            let became = match does(&|| given_up.load(Ordering::SeqCst)) {
-                Ok(()) => Became::Called,
-                Err(why) if why.client_runs => Became::Silent(why),
-                Err(why) => Became::Failed(why),
-            };
+            let became = does(&|| given_up.load(Ordering::SeqCst));
             let news = News {
                 faction,
                 asked,
@@ -270,6 +291,7 @@ impl Agents {
             // Only the work that an agent has now is not given up.
             if let Some(agent) = &mut self.agents[news.faction.index()] {
                 agent.work = None;
+                agent.woken &= !matches!(news.became, Became::AtWork(_));
                 agent.unheard |=
                     news.asked != Asked::Wake && matches!(news.became, Became::Silent(_));
             }

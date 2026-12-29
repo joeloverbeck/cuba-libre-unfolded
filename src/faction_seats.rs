@@ -85,9 +85,10 @@ pub enum SeatState {
     /// Its session's decision is open.
     Thinking,
     /// It was not heard from for this long, and does not wait: a session whose decision is
-    /// open, or one of the table's own while the match goes on.
+    /// open, or one of the table's own while the match goes on. The window also says this of
+    /// a client that runs and whose session never looked.
     Silent { minutes: u64 },
-    /// The table has told its silent agent to go on, and has not heard from it since. The
+    /// The table is having its silent agent go on, and has not heard from it since. The
     /// window says this (`tabletop::faction_seats`), and the [`Host`] never does.
     Waking,
     /// It is the deciding faction, and this build plays none of its options.
@@ -257,7 +258,7 @@ pub struct Host<R> {
     seats: Seats<Faction, Chosen, R, (Chosen, Standing)>,
     sessions: Vec<Session>,
     launched: BTreeMap<usize, Launched<R>>,
-    /// The waits of launched sessions that were taken back. An answer would cost each
+    /// The waits of launched sessions that the table ended. An answer would cost each
     /// another turn of its model's, so they stay open until the client is closed.
     let_go: Vec<R>,
     hung_up: fn(&R) -> bool,
@@ -505,8 +506,7 @@ impl<R> Host<R> {
         let decides = decides(game) == Some(faction);
         // One of the table's own waits for as long as something can still come. The human sees
         // to a session of theirs.
-        let comes = matches!(Stands::of(game), Stands::Open | Stands::Card);
-        if !decides && !(comes && self.launched(faction)) {
+        if !decides && !(self.launched(faction) && Stands::of(game).goes_on()) {
             return SeatState::AtTable;
         }
         let silence = self
@@ -764,8 +764,7 @@ impl<R> Host<R> {
             launched.is_some_and(|it| it.key == key && it.program.open().is_some())
         });
         let Some(faction) = known else {
-            let why =
-                "The table did not start this session's client, or has taken its faction back.";
+            let why = "The table did not start this session's client, or wants it no more.";
             return vec![(reply, refused(why.into()))];
         };
         let mut answers = self.leave_seat(faction);

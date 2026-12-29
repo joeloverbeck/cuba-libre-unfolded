@@ -1,5 +1,6 @@
 //! The official clients on this computer, each in a window that nobody has to look at.
 
+use super::agents::Became;
 use super::launch::{Launch, Rooms};
 use super::profile::{GAME, MARKER};
 use super::why::{self, Refused};
@@ -31,10 +32,10 @@ pub trait Clients: Send + Sync + 'static {
     /// it says goes nowhere.
     fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused>;
 
-    /// Have the session of `launch` go on, whose client runs and which has ended its turn, and
+    /// Have the session of `launch`, whose client runs, go on once it has ended its turn, and
     /// come back once it has called the table, or with why it does not. It takes a while, and
     /// gives up as [`start`](Self::start) does.
-    fn wake(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused>;
+    fn wake(&self, launch: &Launch, stopped: Stopped) -> Became;
 
     /// Come back once the client of `launch`, which the table wants no more, has ended.
     fn end(&self, launch: &Launch);
@@ -77,22 +78,11 @@ impl Official {
         let mut came = Ok(());
         let mut hear = |heard| match heard {
             Heard::Ended => came = Err(reason(launch, ended)),
-            Heard::Silent => came = Err(self.stalled(client, why::silent)),
+            Heard::Silent => came = Err(why::silent(&self.launcher.readiness(client))),
             _ => {}
         };
         Terminals::of(&launch.terminals).first_call(arriving, patience, stopped, &mut hear);
         came
-    }
-
-    /// Why a session whose client runs does not go on: what the checks before play find
-    /// missing by now, such as a sign-in, or else what it `looks` like. What the client shows
-    /// in its window is no evidence here.
-    fn stalled(&self, client: Client, looks: Says) -> Refused {
-        let found = self.launcher.readiness(client);
-        match found.ready() {
-            true => looks(client),
-            false => why::stopped(&found),
-        }
     }
 }
 
@@ -144,28 +134,31 @@ impl Clients for Official {
         self.first_call(launch, &arriving, patience, why::ended, stopped)
     }
 
-    fn wake(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
+    fn wake(&self, launch: &Launch, stopped: Stopped) -> Became {
         let terminals = Terminals::of(&launch.terminals);
         let (window, client) = (launch.window.as_str(), launch.client);
         let since = Instant::now();
         while !terminals.is_idle(window, client) {
             if stopped() {
-                return Ok(());
+                return Became::Called;
             }
             if !terminals.is_open(window) {
-                return Err(reason(launch, why::gone));
+                return Became::Failed(reason(launch, why::gone));
             }
             if since.elapsed() >= TO_BE_IDLE {
-                return Err(self.stalled(client, why::at_work));
+                return Became::AtWork(why::at_work(client));
             }
             std::thread::sleep(Duration::from_millis(500));
         }
         if stopped() {
-            return Ok(());
+            return Became::Called;
         }
-        let arriving = terminals.wake(window, client, GAME.returning);
-        let arriving = arriving.ok_or_else(|| why::gone(client))?;
-        self.first_call(launch, &arriving, TO_CALL, why::gone, stopped)
+        match terminals.wake(window, client, GAME.returning) {
+            None => Became::Failed(reason(launch, why::gone)),
+            Some(arriving) => self
+                .first_call(launch, &arriving, TO_CALL, why::gone, stopped)
+                .into(),
+        }
     }
 
     fn end(&self, launch: &Launch) {

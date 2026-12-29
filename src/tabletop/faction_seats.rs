@@ -11,7 +11,7 @@
 //! table started.
 use super::seat_cards::{Line, Press, Recovery};
 use super::*;
-use crate::agent_clients::{Agents, Asked, Became, Client, News, Rooms};
+use crate::agent_clients::{Agents, Asked, Became, Client, News, Refused, Rooms};
 use crate::faction_seats::{self as seats, Answer, Host, Player, SeatState, Stands};
 use crate::player_folders::Places;
 use crate::reports::Report;
@@ -25,6 +25,10 @@ use unfolded_tabletop::seat::socket::Unclaimable;
 
 /// The key of each faction's seat, in `Faction::ALL`'s order.
 pub(super) const KEYS: [KeyCode; 4] = [KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4];
+
+/// How long a recovery that was pressed keeps its place on the card and does nothing there,
+/// so that the second half of a double click presses no other control.
+const DOUBLE_CLICK: Duration = Duration::from_secs(1);
 
 /// The same keys' names.
 pub(super) const KEY_NAMES: [&str; 4] = ["F1", "F2", "F3", "F4"];
@@ -98,14 +102,15 @@ impl FactionSeats {
         }
     }
 
-    /// Do what the human pressed, and what the notice of it is. The card shows a
-    /// hand-over, a take-back and a copied line, so only a failure is drawn. An agent that
-    /// cannot be started is a [trouble](notice::Trouble).
+    /// Do what the human pressed, and what the notice of it is. The card shows what was
+    /// done, so only a failure is drawn. An agent that cannot be started or woken is a
+    /// [trouble](notice::Trouble).
     fn press(
         &mut self,
         press: Press,
         ui: &mut Interface,
         waker: &Option<Waker>,
+        now: Instant,
     ) -> Option<notice::Notice> {
         ui.choosing = None;
         match press {
@@ -115,7 +120,7 @@ impl FactionSeats {
             }
             Press::Launch(faction, client) if self.host.player(faction) == Player::Human => {
                 notice::forget_trouble(ui, faction);
-                match self.launch(faction, client, waker) {
+                match self.launch(faction, client, waker, now) {
                     Ok(notice) => Some(notice),
                     Err(why) => {
                         let text = format!("{} is still yours. {why}", faction.name());
@@ -124,17 +129,21 @@ impl FactionSeats {
                     }
                 }
             }
+            Press::Wake(faction) | Press::StartFresh(faction)
+                if self.just_pressed(faction, now).is_some() =>
+            {
+                None
+            }
             Press::Wake(faction) if offers(ui, faction) == Some(Recovery::Wake) => {
                 notice::forget_trouble(ui, faction);
                 let agents = self.agents.as_mut()?;
-                match agents.wake(faction, ringing(waker)) {
+                match agents.wake(faction, now, ringing(waker)) {
                     Ok(()) => Some(notice::Notice::success(format!(
                         "{}'s agent is told to go on.",
                         faction.name()
                     ))),
                     Err(why) => {
-                        let text = format!("{}: {why}", faction.name());
-                        trouble(ui, faction, text, why.client_runs);
+                        stays(ui, faction, &why);
                         None
                     }
                 }
@@ -143,14 +152,13 @@ impl FactionSeats {
                 notice::forget_trouble(ui, faction);
                 let agents = self.agents.as_mut()?;
                 let client = agents.client(faction)?;
-                match agents.start(faction, client, ringing(waker)) {
+                match agents.start(faction, client, now, ringing(waker)) {
                     Ok(key) => {
                         send(self.host.start_fresh(faction, &key));
                         Some(starting(client, faction))
                     }
                     Err(why) => {
-                        let text = format!("{}: {why}", faction.name());
-                        trouble(ui, faction, text, why.client_runs);
+                        stays(ui, faction, &why);
                         None
                     }
                 }
@@ -181,7 +189,7 @@ impl FactionSeats {
                 });
                 None
             }
-            // The seat changed hands before the press was read.
+            // The seat changed before the press was read.
             _ => None,
         }
     }
@@ -200,6 +208,7 @@ impl FactionSeats {
         faction: Faction,
         client: Client,
         waker: &Option<Waker>,
+        now: Instant,
     ) -> Result<notice::Notice, String> {
         let Some(agents) = &mut self.agents else {
             return Err(
@@ -222,7 +231,7 @@ impl FactionSeats {
                 });
             self.launched = Some(opened?);
         }
-        let started = agents.start(faction, client, ringing(waker));
+        let started = agents.start(faction, client, now, ringing(waker));
         self.host
             .launch(faction, &started.map_err(|why| why.to_string())?);
         Ok(starting(client, faction))
@@ -240,26 +249,27 @@ impl FactionSeats {
             became,
         } in news
         {
-            let name = faction.name();
-            let (text, client_runs) = match became {
-                Became::Called => continue,
-                Became::Silent(why) => (format!("{name}: {why}"), true),
+            match became {
+                Became::Called => {}
+                Became::Silent(why) | Became::AtWork(why) => stays(ui, faction, &why),
                 Became::Failed(why) if asked == Asked::HandOver => {
                     self.take_back(faction);
-                    (format!("{name} is yours again. {why}"), false)
+                    let text = format!("{} is yours again. {why}", faction.name());
+                    trouble(ui, faction, text, false);
                 }
                 Became::Failed(why) => {
                     send(self.host.dismiss(faction));
-                    (format!("{name}: {why}"), false)
+                    stays(ui, faction, &why);
                 }
-            };
-            trouble(ui, faction, text, client_runs);
+            }
         }
     }
 
-    /// Nothing is wrong any more with an agent that the table hears from, and what was wrong
-    /// with a client that ran is over once it has ended.
+    /// Nothing is wrong any more with an agent that the table hears from, and it needs no
+    /// waking. What was wrong with a client that ran is over once it has ended, and once the
+    /// match can go no further.
     fn settle_troubles(&mut self, game: &Game, ui: &mut Interface, now: Instant) {
+        let goes_on = Stands::of(game).goes_on();
         for faction in Faction::ALL {
             match self.host.state(faction, game, now) {
                 SeatState::AtTable | SeatState::Thinking => {
@@ -268,7 +278,7 @@ impl FactionSeats {
                     }
                     notice::forget_trouble(ui, faction);
                 }
-                SeatState::Gone => {
+                state if state == SeatState::Gone || !goes_on => {
                     let ran = |it: &notice::Trouble| it.faction == faction && it.client_runs;
                     if ui.troubles.iter().any(ran) {
                         notice::forget_trouble(ui, faction);
@@ -281,7 +291,8 @@ impl FactionSeats {
 
     /// Each faction's seat as its card shows it: the host's state of it with what is known
     /// of the agent that the table started there, and what the card offers when that agent
-    /// does not play.
+    /// does not play. A recovery that was [just pressed](Self::just_pressed) stands there
+    /// still.
     fn shown(&self, game: &Game, now: Instant) -> [(SeatState, Option<Recovery>); 4] {
         Faction::ALL.map(|faction| {
             let state = self.host.state(faction, game, now);
@@ -295,15 +306,28 @@ impl FactionSeats {
                 },
                 _ => state,
             };
-            match state {
+            let (state, recovery) = match state {
                 SeatState::Silent { .. } if agents.waking(faction) => {
                     (SeatState::Waking, Some(Recovery::StartFresh))
                 }
                 SeatState::Silent { .. } if !agents.woken(faction) => (state, Some(Recovery::Wake)),
                 SeatState::Silent { .. } | SeatState::Gone => (state, Some(Recovery::StartFresh)),
                 _ => (state, None),
-            }
+            };
+            let recovery = self.just_pressed(faction, now).or(recovery);
+            (state, recovery.filter(|_| Stands::of(game).goes_on()))
         })
+    }
+
+    /// The recovery that the human pressed for `faction` a moment ago.
+    fn just_pressed(&self, faction: Faction, now: Instant) -> Option<Recovery> {
+        let (asked, at) = self.agents.as_ref()?.asked(faction)?;
+        let recovery = match asked {
+            Asked::HandOver => return None,
+            Asked::StartFresh => Recovery::StartFresh,
+            Asked::Wake => Recovery::Wake,
+        };
+        (now.saturating_duration_since(at) < DOUBLE_CLICK).then_some(recovery)
     }
 
     /// Do what was pressed, hear the agents and answer their sessions, and have the window
@@ -318,7 +342,7 @@ impl FactionSeats {
         now: Instant,
     ) {
         for press in pressed {
-            if let Some(notice) = self.press(press, ui, waker) {
+            if let Some(notice) = self.press(press, ui, waker, now) {
                 eprintln!("Faction seats: {}", notice.text);
                 ui.notice = notice;
             }
@@ -387,6 +411,12 @@ impl Drop for FactionSeats {
 /// What the card of `faction` offered when the human pressed.
 fn offers(ui: &Interface, faction: Faction) -> Option<Recovery> {
     ui.recoveries[faction.index()]
+}
+
+/// Keep why the agent of `faction`, which stays handed over, does not play.
+fn stays(ui: &mut Interface, faction: Faction, why: &Refused) {
+    let text = format!("{}: {why}", faction.name());
+    trouble(ui, faction, text, why.client_runs);
 }
 
 /// Keep what went wrong with `faction`'s agent for the human to read.
@@ -582,8 +612,8 @@ pub(super) fn serve(world: &mut World) {
     });
 }
 
-/// Have the window show the seats' states, and put the sheet away once its seat no longer
-/// waits for a session.
+/// Settle what the seats' states settle, have the window show them, and put the sheet away
+/// once its seat no longer waits for a session.
 fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant) {
     let Some(session) = &play.session else {
         return;
@@ -739,6 +769,8 @@ mod tests {
         IsSilent,
         /// Its session calls the table.
         Calls,
+        /// Its session is in the middle of a turn, so it cannot be told anything.
+        IsAtWork,
     }
 
     #[derive(Clone)]
@@ -759,7 +791,7 @@ mod tests {
                 _ => Err(Refused {
                     why: "Codex is not signed in.".into(),
                     remedy: "Sign it in.".into(),
-                    client_runs: matches!(does, Does::IsSilent),
+                    client_runs: matches!(does, Does::IsSilent | Does::IsAtWork),
                 }),
             }
         }
@@ -771,8 +803,12 @@ mod tests {
             self.key.lock().unwrap().clone_from(&launch.key);
             self.comes(stopped)
         }
-        fn wake(&self, _: &Launch, stopped: Stopped) -> Result<(), Refused> {
-            self.comes(stopped)
+        fn wake(&self, _: &Launch, stopped: Stopped) -> Became {
+            let does = *self.does.lock().unwrap();
+            match (does, self.comes(stopped)) {
+                (Does::IsAtWork, Err(why)) => Became::AtWork(why),
+                (_, came) => came.into(),
+            }
         }
         fn end(&self, _: &Launch) {}
     }
@@ -816,13 +852,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut seats = seats(dir.path(), Does::IsNotReady);
         let mut ui = Interface::default();
-        assert_eq!(seats.press(Press::Choose(PLAYED), &mut ui, &None), None);
+        assert_eq!(
+            seats.press(Press::Choose(PLAYED), &mut ui, &None, Instant::now()),
+            None
+        );
         assert_eq!(ui.choosing, Some(PLAYED));
         assert_eq!(seats.host.player(PLAYED), Player::Human);
         assert!(!dir.path().join("data").exists(), "nothing is prepared yet");
 
         let launch = Press::Launch(PLAYED, Client::Codex);
-        let notice = seats.press(launch, &mut ui, &None).unwrap();
+        let notice = seats.press(launch, &mut ui, &None, Instant::now()).unwrap();
         assert_eq!(notice.kind, notice::Kind::Success, "{}", notice.text);
         assert_eq!(ui.choosing, None);
         assert_eq!(seats.host.player(PLAYED), Player::Nobody);
@@ -843,7 +882,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut seats = seats(dir.path(), Does::IsSilent);
         let mut ui = Interface::default();
-        seats.press(Press::Launch(PLAYED, Client::Codex), &mut ui, &None);
+        seats.press(
+            Press::Launch(PLAYED, Client::Codex),
+            &mut ui,
+            &None,
+            Instant::now(),
+        );
         until(|| seats.agents.as_ref().unwrap().has_news());
         seats.hear(&mut ui);
         assert_eq!(
@@ -864,7 +908,12 @@ mod tests {
         let mut seats = seats(dir.path(), Does::IsNotReady);
         let mut ui = Interface::default();
         let fails = |seats: &mut FactionSeats, ui: &mut Interface, faction| {
-            seats.press(Press::Launch(faction, Client::Codex), ui, &None);
+            seats.press(
+                Press::Launch(faction, Client::Codex),
+                ui,
+                &None,
+                Instant::now(),
+            );
             until(|| seats.agents.as_ref().unwrap().has_news());
             seats.hear(ui);
         };
@@ -878,10 +927,15 @@ mod tests {
         assert_eq!(troubles(&ui), both);
 
         // Asking which client is to play starts nothing, and the reason is still there to read.
-        seats.press(Press::Choose(Faction::Directorio), &mut ui, &None);
+        seats.press(
+            Press::Choose(Faction::Directorio),
+            &mut ui,
+            &None,
+            Instant::now(),
+        );
         assert_eq!(troubles(&ui), both);
         let again = Press::Launch(Faction::Directorio, Client::ClaudeCode);
-        seats.press(again, &mut ui, &None);
+        seats.press(again, &mut ui, &None, Instant::now());
         assert_eq!(troubles(&ui), [why(Faction::Syndicate)]);
     }
 
@@ -918,6 +972,29 @@ mod tests {
         }
         fn press(&mut self, press: Press) {
             self.frame(vec![press]);
+        }
+        /// Click the place of the first button on the card.
+        fn click(&mut self) {
+            let card = format!("seat:{}:", PLAYED.slug());
+            let first = super::super::seat_cards::focusable(&self.ui)
+                .into_iter()
+                .find(|(name, _)| name.starts_with(&card));
+            let Some((_, Action::Seat(press))) = first else {
+                panic!("a card with no button")
+            };
+            self.press(press);
+        }
+        /// Play the match to its end, whoever holds the seats.
+        fn plays_to_the_end(&mut self) {
+            let session = self.play.session.as_mut().unwrap();
+            while !session.observe().ended {
+                let seen = session.observe();
+                let over = |it: &&Choice| it.turns_the_card() || it.action().ends_with("pass");
+                let choice = seen.choices.iter().find(over).unwrap();
+                let (owner, id) = (choice.owner, choice.id.clone());
+                session.submit(owner, seen.revision, &id).unwrap();
+            }
+            self.frame(vec![]);
         }
         fn pass(&mut self, seconds: u64) {
             self.now += Duration::from_secs(seconds);
@@ -1023,18 +1100,20 @@ mod tests {
         evening.does(Does::IsSilent);
         evening.press(Press::Wake(PLAYED));
         evening.news();
+        evening.pass(1);
         assert_eq!(evening.card(), (silent, Some(Recovery::StartFresh)));
         assert_eq!(evening.troubles(), [SIGNED_OUT]);
 
         evening.does(Does::Calls);
         evening.press(Press::StartFresh(PLAYED));
-        assert_eq!(evening.card(), (SeatState::Starting, None));
+        assert_eq!(evening.card().0, SeatState::Starting);
         assert_eq!(evening.troubles(), [""; 0]);
         assert_eq!(evening.seats.host.player(PLAYED), Player::Nobody);
         let mut closed = String::new();
         BufReader::new(runs).read_line(&mut closed).unwrap();
         assert!(closed.contains("closed"), "{closed}");
         evening.news();
+        evening.pass(1);
         let fresh = evening.key();
         assert_ne!(fresh, key);
         let _kept = evening.looks(&fresh);
@@ -1054,6 +1133,7 @@ mod tests {
         evening.pass(60);
         evening.does(Does::Waits);
         evening.press(Press::Wake(PLAYED));
+        evening.pass(1);
         assert_eq!(
             evening.card(),
             (SeatState::Waking, Some(Recovery::StartFresh))
@@ -1063,6 +1143,69 @@ mod tests {
         evening.pass(60);
         let silent = SeatState::Silent { minutes: 1 };
         assert_eq!(evening.card(), (silent, Some(Recovery::Wake)));
+        assert_eq!(evening.troubles(), [""; 0]);
+    }
+
+    /// A double click is one press: what it is on stays in its place for a moment. Otherwise
+    /// its second half would end the session that is being woken, or take the faction back.
+    #[test]
+    fn a_double_click_on_a_recovery_is_one_press() {
+        let mut evening = Evening::handed_over(Does::Calls);
+        let key = evening.key();
+        let _kept = evening.looks(&key);
+        evening.pass(60);
+        evening.does(Does::Waits);
+        evening.click();
+        evening.click();
+        assert_eq!(evening.card(), (SeatState::Waking, Some(Recovery::Wake)));
+        evening.pass(1);
+        let waking = (SeatState::Waking, Some(Recovery::StartFresh));
+        assert_eq!(evening.card(), waking);
+        evening.click();
+        evening.click();
+        let starting = (SeatState::Starting, Some(Recovery::StartFresh));
+        assert_eq!(evening.card(), starting);
+        assert_eq!(evening.seats.host.player(PLAYED), Player::Nobody);
+        evening.pass(1);
+        assert_eq!(evening.card(), (SeatState::Starting, None));
+        evening.click();
+        assert_eq!(evening.card(), (SeatState::Human, None));
+    }
+
+    /// A session in the middle of a turn was told nothing, so it can be woken later.
+    #[test]
+    fn an_agent_that_was_at_work_can_still_be_woken() {
+        let mut evening = Evening::handed_over(Does::Calls);
+        let key = evening.key();
+        let _kept = evening.looks(&key);
+        evening.pass(60);
+        evening.does(Does::IsAtWork);
+        evening.press(Press::Wake(PLAYED));
+        evening.news();
+        evening.pass(60);
+        let silent = SeatState::Silent { minutes: 2 };
+        assert_eq!(evening.card(), (silent, Some(Recovery::Wake)));
+        assert_eq!(evening.troubles().len(), 1);
+    }
+
+    /// Once the match has ended there is nothing to recover an agent for.
+    #[test]
+    fn nothing_is_recovered_at_a_match_that_has_ended() {
+        let mut evening = Evening::handed_over(Does::IsSilent);
+        assert_eq!(evening.card().1, Some(Recovery::Wake));
+        evening.play.session = Some(
+            Session::create_from(
+                &evening.play.options.save.with_file_name("last-card.json"),
+                crate::Start {
+                    current_card: 23,
+                    draw_deck: vec![17],
+                    ..crate::Start::standard(1)
+                },
+            )
+            .unwrap(),
+        );
+        evening.plays_to_the_end();
+        assert_eq!(evening.card().1, None);
         assert_eq!(evening.troubles(), [""; 0]);
     }
 
@@ -1083,6 +1226,7 @@ mod tests {
         for _ in 0..2 {
             evening.press(Press::StartFresh(PLAYED));
             evening.news();
+            evening.pass(1);
             assert_eq!(evening.troubles(), [SIGNED_OUT]);
             assert_eq!(evening.card(), gone);
             assert_eq!(evening.seats.host.player(PLAYED), Player::Nobody);
@@ -1107,8 +1251,9 @@ mod tests {
             evening.does(Does::Waits);
             evening.press(Press::Wake(PLAYED));
             if fresh {
+                evening.pass(1);
                 evening.press(Press::StartFresh(PLAYED));
-                assert_eq!(evening.card(), (SeatState::Starting, None));
+                assert_eq!(evening.card().0, SeatState::Starting);
             }
             evening.press(Press::TakeBack(PLAYED));
             assert_eq!(evening.card(), (SeatState::Human, None));
@@ -1141,8 +1286,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut seats = seats(dir.path(), Does::Waits);
         let mut ui = Interface::default();
-        seats.press(Press::Launch(PLAYED, Client::ClaudeCode), &mut ui, &None);
-        seats.press(Press::TakeBack(PLAYED), &mut ui, &None);
+        seats.press(
+            Press::Launch(PLAYED, Client::ClaudeCode),
+            &mut ui,
+            &None,
+            Instant::now(),
+        );
+        seats.press(Press::TakeBack(PLAYED), &mut ui, &None, Instant::now());
         assert_eq!(seats.host.player(PLAYED), Player::Human);
         until(|| seats.agents.as_ref().unwrap().has_news());
         seats.hear(&mut ui);
@@ -1160,8 +1310,8 @@ mod tests {
         );
         let mut ui = Interface::default();
         let launch = Press::Launch(PLAYED, Client::Codex);
-        first.press(launch, &mut ui, &None);
-        assert_eq!(second.press(launch, &mut ui, &None), None);
+        first.press(launch, &mut ui, &None, Instant::now());
+        assert_eq!(second.press(launch, &mut ui, &None, Instant::now()), None);
         let told = troubles(&ui);
         assert_eq!(told.len(), 1);
         assert!(told[0].starts_with("26July is still yours. "), "{told:?}");

@@ -291,7 +291,7 @@ fn strip_look(state: SeatState) -> (&'static str, &'static str, Color, &'static 
             "atlas-seat-strip-quiet.png",
             "atlas-seat-round-silent.png",
             QUIET,
-            "It was told to go on.",
+            "The game is telling it to go on.",
         ),
         SeatState::BuildEnds => (
             "atlas-seat-strip-quiet.png",
@@ -1165,7 +1165,7 @@ mod tests {
     }
 
     /// unfolded-tabletop#306: **Wake** and **Start fresh** stand in turn where a waiting
-    /// seat's **Copy its line** does, beside **Take back**, and Tab goes on to what follows.
+    /// seat's **Copy its line** does, beside **Take back**, and a press leaves focus on what follows.
     #[test]
     fn a_card_offers_one_recovery_beside_take_back() {
         let mut ui = Interface::default();

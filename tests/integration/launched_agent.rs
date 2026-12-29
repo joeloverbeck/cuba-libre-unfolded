@@ -26,7 +26,8 @@ use std::{
 };
 use unfolded_tool_server::{Answer, Protocol, Served};
 
-/// How long the test's computer takes to clear what an earlier table left.
+/// How long the test's computer takes to clear what an earlier table left, and to close a
+/// client.
 const CLEARING: Duration = Duration::from_millis(300);
 const SOON: Duration = Duration::from_secs(10);
 
@@ -61,13 +62,13 @@ impl Clients for StandIn {
         Ok(())
     }
     /// Its session does nothing until the table has heard from it, or wants it no more.
-    fn wake(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
+    fn wake(&self, launch: &Launch, stopped: Stopped) -> Became {
         self.notes("wake", launch);
         while !stopped() {
             thread::sleep(Duration::from_millis(1));
         }
         self.notes("stop waking", launch);
-        Ok(())
+        Became::Called
     }
     /// A real one takes seconds to close.
     fn end(&self, launch: &Launch) {
@@ -110,7 +111,10 @@ impl Evening {
         self.hand_over_to(faction, Client::Codex)
     }
     fn hand_over_to(&mut self, faction: Faction, client: Client) -> Launch {
-        let key = self.agents.start(faction, client, || {}).unwrap();
+        let key = self
+            .agents
+            .start(faction, client, std::time::Instant::now(), || {})
+            .unwrap();
         self.table().human({
             let key = key.clone();
             move |host, _| host.launch(faction, &key)
@@ -128,7 +132,10 @@ impl Evening {
     /// Have a fresh session of the same client take `faction`'s seat, as the window does.
     fn start_fresh(&mut self, faction: Faction) -> Launch {
         let client = self.agents.client(faction).unwrap();
-        let key = self.agents.start(faction, client, || {}).unwrap();
+        let key = self
+            .agents
+            .start(faction, client, std::time::Instant::now(), || {})
+            .unwrap();
         self.table().human({
             let key = key.clone();
             move |host, _| send(host.start_fresh(faction, &key))
@@ -652,7 +659,10 @@ fn what_became_of_a_start_is_news_unless_it_was_given_up() {
     // The window's thread waits for none of it, and no client starts before it is done.
     let asked = std::time::Instant::now();
     for faction in [Directorio, Syndicate] {
-        evening.agents.start(faction, Client::Codex, || {}).unwrap();
+        evening
+            .agents
+            .start(faction, Client::Codex, std::time::Instant::now(), || {})
+            .unwrap();
         evening.agents.give_up(faction);
     }
     assert!(asked.elapsed() < CLEARING / 2, "{:?}", asked.elapsed());
@@ -801,7 +811,10 @@ fn a_client_starts_once_the_one_before_it_has_closed() {
     evening.hand_over(Syndicate);
     let asked = std::time::Instant::now();
     let client = evening.agents.client(Directorio).unwrap();
-    evening.agents.start(Directorio, client, || {}).unwrap();
+    evening
+        .agents
+        .start(Directorio, client, std::time::Instant::now(), || {})
+        .unwrap();
     assert!(asked.elapsed() < CLEARING / 2, "the window does not wait");
     let done = |many: usize| {
         evening.until(|| {
@@ -817,7 +830,10 @@ fn a_client_starts_once_the_one_before_it_has_closed() {
 
     // A start that is replaced while it waits for that starts nothing, and the next one waits
     // for it all the same.
-    evening.agents.start(Directorio, client, || {}).unwrap();
+    evening
+        .agents
+        .start(Directorio, client, std::time::Instant::now(), || {})
+        .unwrap();
     evening.start_fresh(Directorio);
     let done = evening.clients.done.lock().unwrap().clone();
     assert_eq!(done[6..], ["end directorio-3", "start directorio-5"]);
@@ -848,7 +864,10 @@ fn a_wake_ends_as_the_table_hears_from_the_session() {
     };
     assert_eq!(woken(&evening), (false, false));
     for _ in 0..2 {
-        evening.agents.wake(Directorio, || {}).unwrap();
+        evening
+            .agents
+            .wake(Directorio, std::time::Instant::now(), || {})
+            .unwrap();
     }
     assert_eq!(woken(&evening), (true, true));
     evening.agents.heard(Directorio);
@@ -861,7 +880,10 @@ fn a_wake_ends_as_the_table_hears_from_the_session() {
     assert_eq!(evening.agents.news(), []);
 
     // A fresh start in the middle of one ends it too, and is told of as what it is.
-    evening.agents.wake(Directorio, || {}).unwrap();
+    evening
+        .agents
+        .wake(Directorio, std::time::Instant::now(), || {})
+        .unwrap();
     evening.start_fresh(Directorio);
     assert_eq!(woken(&evening), (false, false));
     let came: Vec<Asked> = news(&mut evening).iter().map(|it| it.asked).collect();

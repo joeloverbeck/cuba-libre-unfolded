@@ -125,28 +125,35 @@ pub(super) fn not_up(client: Client) -> Refused {
     ))
 }
 
-/// The client runs, and nothing comes from its session. Several things look like this from
-/// here, so the owner reads what each would take.
-pub(super) fn silent(client: Client) -> Refused {
-    Refused {
-        why: format!(
-            "{} is running, and nothing comes from its agent. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
-            client.title()
+/// The client runs, and nothing comes from its session. A sign-in that the checks before play
+/// `found` missing by now explains that. Nothing else that they find does, and several things
+/// look like this from here, so the owner reads what each would take.
+pub(super) fn silent(found: &Readiness) -> Refused {
+    let client = found.client;
+    let signed_out = |it: &&Refusal| {
+        matches!(
+            it,
+            Refusal::SignedOut
+                | Refusal::OtherSignIn { .. }
+                | Refusal::ApiKey
+                | Refusal::NotChatGpt
+        )
+    };
+    let (why, remedy) = match found.refused.iter().find(signed_out) {
+        Some(refusal) => cause(refusal, client),
+        None => (
+            format!(
+                "{} is running, and nothing comes from its agent. The plan's allowance may be used up, the sign-in may no longer hold, or the service may not answer.",
+                client.title()
+            ),
+            format!("Look at {} what is left.", usage_page(client)),
         ),
-        remedy: format!(
-            "Look at {} what is left. Then try again from the faction's card, or take the faction back.",
-            usage_page(client)
-        ),
-        client_runs: true,
-    }
-}
-
-/// The client runs, nothing comes from its session, and this is known to be missing.
-pub(super) fn stopped(found: &Readiness) -> Refused {
-    let Refused { why, remedy, .. } = not_ready(found);
+    };
     Refused {
         why,
-        remedy: format!("{remedy} Then start fresh on the faction's card."),
+        remedy: format!(
+            "{remedy} Then try again from the faction's card, or take the faction back."
+        ),
         client_runs: true,
     }
 }
@@ -158,7 +165,7 @@ pub(super) fn at_work(client: Client) -> Refused {
             "{} is still at work, so its agent was not woken.",
             client.title()
         ),
-        remedy: "Give it more time, or start fresh on the faction's card.".into(),
+        remedy: "Give it more time, then wake it again from the faction's card. While it is being woken, the card also offers a fresh start.".into(),
         client_runs: true,
     }
 }
@@ -388,15 +395,23 @@ mod tests {
         assert!(!told.remedy.contains("After that"), "{told}");
     }
 
-    /// What stopped a client that runs is told as before a start, and the client is not taken
-    /// for one that never ran.
+    /// A sign-in that is gone explains why nothing comes from a running client. A version that
+    /// was installed meanwhile does not, and what is only possible is said to be so.
     #[test]
-    fn a_running_client_that_is_signed_out_is_told_so() {
-        let told = stopped(&found(vec![Refusal::SignedOut]));
+    fn a_silence_is_explained_by_a_lost_sign_in_alone() {
+        let installed = "9.9.9".to_owned();
+        let other = || Refusal::OtherVersion {
+            installed: installed.clone(),
+        };
+        let told = silent(&found(vec![other(), Refusal::SignedOut]));
         assert!(told.client_runs);
         assert!(told.why.contains("is not signed in"), "{told}");
         assert!(told.remedy.contains("scripts/play sign-in claude"));
-        assert!(told.remedy.ends_with("start fresh on the faction's card."));
+        for unexplained in [vec![], vec![other()]] {
+            let told = silent(&found(unexplained)).to_string();
+            assert!(told.contains("allowance may be used up"), "{told}");
+            assert!(!told.contains("9.9.9"), "{told}");
+        }
     }
 
     /// With several missing, the first is told and the others are counted.
