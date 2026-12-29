@@ -6,7 +6,7 @@ use crate::longest::HANDOFF;
 use crate::session::act;
 use cuba_libre_unfolded::{
     Faction,
-    Faction::{Directorio, Syndicate},
+    Faction::{Directorio, Government, M26, Syndicate},
     Start,
     agent_clients::{
         Agents, Became, Call, Client, Clients, Launch, Past, ROOM, Refused, Rooms, Seat, Stopped,
@@ -82,7 +82,10 @@ impl Evening {
         self.table.as_ref().unwrap()
     }
     fn hand_over(&mut self, faction: Faction) -> Launch {
-        let key = self.agents.start(faction, Client::Codex, || {}).unwrap();
+        self.hand_over_to(faction, Client::Codex)
+    }
+    fn hand_over_to(&mut self, faction: Faction, client: Client) -> Launch {
+        let key = self.agents.start(faction, client, || {}).unwrap();
         self.table().human({
             let key = key.clone();
             move |host, _| host.launch(faction, &key)
@@ -188,6 +191,12 @@ impl Running {
     }
     fn silent_for(&self, time: Duration) -> bool {
         self.from.recv_timeout(time).is_err()
+    }
+    /// Whether nothing has told this client's program to close it.
+    fn runs_on(&mut self) -> bool {
+        let short = Some(Duration::from_millis(100));
+        self.runs.set_read_timeout(short).unwrap();
+        self.runs.read(&mut [0; 1]).is_err()
     }
     /// Whether the table, or its end, tells this client's program to close it.
     fn is_to_close(&mut self) -> bool {
@@ -323,6 +332,230 @@ fn a_launched_agent_plays_and_its_faction_is_taken_back_while_its_move_is_held()
             "{private}"
         );
     }
+}
+
+/// unfolded-tabletop#305: 26July, Directorio and Syndicate are played by agents of both
+/// client families, and the human plays Government.
+struct Opponents {
+    evening: Evening,
+    m26: Running,
+    directorio: Running,
+    syndicate: Running,
+}
+
+impl Opponents {
+    fn seated() -> Self {
+        let mut evening = Evening::open(|save| Session::create_seeded(save, 5).unwrap());
+        let launches = [
+            (M26, Client::ClaudeCode),
+            (Directorio, Client::Codex),
+            (Syndicate, Client::ClaudeCode),
+        ]
+        .map(|(faction, client)| evening.hand_over_to(faction, client));
+        for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+            assert_ne!(launches[one].folder, launches[other].folder);
+            assert_ne!(launches[one].key, launches[other].key);
+        }
+        let mut running = launches.each_ref().map(|launch| {
+            let mut client = Running::of(launch, evening.table());
+            let look = client.view("look", json!({}));
+            for told in [&look["brief"], &look["view"]] {
+                assert_eq!(told["faction"], json!(launch.faction));
+            }
+            client
+        });
+        let [m26, directorio, syndicate] = &mut running;
+        // Nothing is asked of these two yet.
+        for idle in [directorio, syndicate] {
+            idle.call("wait", json!({}));
+        }
+        assert!(m26.runs_on());
+        let [m26, directorio, syndicate] = running;
+        Self {
+            evening,
+            m26,
+            directorio,
+            syndicate,
+        }
+    }
+    fn table(&self) -> &AgentTable {
+        self.evening.table()
+    }
+    fn revision(&self) -> u64 {
+        self.table()
+            .human(|_, room| room.session.observe().revision)
+    }
+    fn resources(&self) -> [u8; 4] {
+        self.table()
+            .human(|_, room| room.session.observe().resources)
+    }
+    fn saved(&self) -> Vec<u8> {
+        std::fs::read(&self.evening.save).unwrap()
+    }
+    fn waits(&self, faction: Faction) -> bool {
+        self.table().comes(SOON, move |host, _| host.waits(faction))
+    }
+    /// The arguments that choose `action` as the match stands.
+    fn choice(&self, action: &str) -> Value {
+        let revision = self.revision();
+        json!({"revision": revision, "id": format!("{revision}:{action}")})
+    }
+}
+
+/// A Transfer between two agents at one table (R 1.5.1): the one that asks cannot grant it,
+/// nor can the third or anybody who only knows a faction's name, and the giver's own choice
+/// moves the Resources. Nobody else is woken.
+#[test]
+fn of_three_agents_only_the_giver_grants_a_transfer() {
+    let mut s = Opponents::seated();
+    assert_eq!(s.resources(), [6, 0, 5, 15]);
+    for action in ["terror", "transfer"] {
+        let choice = s.choice(action);
+        assert_eq!(s.m26.view("choose", choice)["status"], "applied");
+    }
+    let ask = s.choice("ask:3:2");
+    s.m26.call("choose", ask);
+    let asked: Value = serde_json::from_str(&s.syndicate.told().1).unwrap();
+    assert_eq!(asked["status"], "decision");
+    assert!(s.waits(M26) && s.waits(Directorio));
+
+    let (saved, grant) = (s.saved(), s.choice("authorize:2"));
+    for session in [&mut s.m26, &mut s.directorio] {
+        let refused = session.view("choose", grant.clone());
+        assert_eq!(refused["status"], "refused", "{refused}");
+        assert_eq!(refused["view"]["decision"]["yours"], false);
+    }
+    assert_eq!(s.saved(), saved);
+    assert!(s.waits(M26) && s.waits(Directorio), "their waits go on");
+    // Neither does a stranger get in, by a faction's name or a launch's key.
+    let socket = s.evening.agents.rooms().socket();
+    for request in [
+        json!({"op": "join", "faction": "Syndicate"}),
+        json!({"op": "join", "faction": "Government"}),
+        json!({"op": "sit", "key": "0123456789abcdef"}),
+        json!({"op": "choose", "player": "syndicate", "revision": 3, "id": "3:authorize:2"}),
+    ] {
+        let mut stranger = UnixStream::connect(&socket).unwrap();
+        writeln!(stranger, "{request}").unwrap();
+        let mut answer = String::new();
+        BufReader::new(stranger).read_line(&mut answer).unwrap();
+        assert!(answer.contains("\"refused\""), "{request}: {answer}");
+    }
+    assert_eq!(s.saved(), saved);
+
+    let granted = s.choice("authorize:2");
+    s.syndicate.call("choose", granted);
+    assert!(s.table().comes(SOON, |_, room| room.commits.len() == 4));
+    assert_eq!(s.resources(), [6, 2, 5, 13]);
+}
+
+/// A proclamation is told under its author's name and is there for every other player, at
+/// the position as it was. It wakes nobody. The human alone turns the card.
+#[test]
+fn a_proclamation_reaches_the_other_agents_without_waking_them() {
+    let mut s = Opponents::seated();
+    let position = |s: &Opponents| s.table().human(|_, room| room.session.game().clone());
+    let before = position(&s);
+    let words = "Peasants of Oriente: the Sierra is with you.";
+    let said = json!({"revision": 0, "card": 17, "text": words});
+    let published = s.m26.view("publish", said);
+    assert_eq!(published["status"], "published", "{published}");
+    assert_eq!(position(&s), before);
+    for idle in [&s.directorio, &s.syndicate] {
+        assert!(
+            idle.silent_for(Duration::from_millis(300)),
+            "woken by words"
+        );
+    }
+    for other in [&mut s.directorio, &mut s.syndicate] {
+        let heard = &other.view("look", json!({}))["view"]["proclamations"]["published"];
+        assert_eq!(heard.as_array().unwrap().len(), 1);
+        assert_eq!(
+            (&heard[0]["author"], &heard[0]["text"]),
+            (&json!("M26"), &json!(words))
+        );
+    }
+
+    // All pass, Government too, and the card is left to the human.
+    let mut decides = position(&s).observe().owner;
+    for _ in 0..4 {
+        let pass = match decides {
+            M26 => "pass",
+            Directorio => "directorio:pass",
+            Syndicate => "syndicate:pass",
+            Government => "government:pass",
+        };
+        let choice = s.choice(pass);
+        let revision = s.revision();
+        match decides {
+            M26 => s.m26.call("choose", choice),
+            Directorio => s.directorio.call("choose", choice),
+            Syndicate => s.syndicate.call("choose", choice),
+            Government => s
+                .table()
+                .human(move |_, room| drop(act(&mut room.session, pass))),
+        }
+        assert!(s.table().comes(SOON, move |_, room| {
+            room.session.observe().revision > revision
+        }));
+        decides = position(&s).observe().owner;
+    }
+    let turn = s.table().human(|_, room| {
+        let choices = room.session.observe().choices;
+        let turn = choices
+            .into_iter()
+            .find(|it| it.action().starts_with("advance"));
+        turn.expect("the card is over").id
+    });
+    let (saved, revision) = (s.saved(), s.revision());
+    let refused = s
+        .m26
+        .view("choose", json!({"revision": revision, "id": turn}));
+    assert_eq!(refused["status"], "refused");
+    let why = refused["error"].as_str().unwrap();
+    assert!(why.contains("The human turns the card"), "{why}");
+    assert_eq!(s.saved(), saved);
+}
+
+/// One agent is taken back while the others wait or decide: they keep their seats, their
+/// decisions and their clients. The table's end closes those, and no other table's.
+#[test]
+fn taking_one_agent_back_leaves_the_others_and_the_end_closes_only_this_tables() {
+    let mut elsewhere = Evening::open(|save| Session::create_seeded(save, 5).unwrap());
+    let other = elsewhere.hand_over(Directorio);
+    let mut other = Running::of(&other, elsewhere.table());
+    other.view("look", json!({}));
+    other.call("wait", json!({}));
+
+    let mut s = Opponents::seated();
+    s.evening.agents.give_up(Syndicate);
+    s.table().human(|host, _| send(host.take_back(Syndicate)));
+    assert!(s.syndicate.is_to_close());
+    assert!(s.m26.runs_on() && s.directorio.runs_on());
+    let players = s.table().human(|host, _| host.players());
+    let (human, agent) = (Player::Human, Player::Agent);
+    assert_eq!(players, [human, agent, agent, human]);
+    // 26July's decision is as open as it was, and Directorio is woken by its own.
+    for action in HANDOFF {
+        let choice = s.choice(action);
+        let commits = s.table().human(|_, room| room.commits.len());
+        s.m26.call("choose", choice);
+        assert!(
+            s.table()
+                .comes(SOON, move |_, room| room.commits.len() > commits)
+        );
+        if action != "end-terror" {
+            assert!(s.m26.told().1.contains("applied"), "{action}");
+        }
+    }
+    let woken: Value = serde_json::from_str(&s.directorio.told().1).unwrap();
+    assert_eq!(woken["status"], "decision");
+    assert_eq!(woken["view"]["revision"], 5);
+
+    drop(s.evening.table.take());
+    assert!(s.m26.is_to_close() && s.directorio.is_to_close());
+    assert!(other.runs_on() && other.silent_for(Duration::from_millis(300)));
+    assert!(elsewhere.table().human(|host, _| host.waits(Directorio)));
 }
 
 /// The game is lost without a word: the client's program hears it, and so does its session.

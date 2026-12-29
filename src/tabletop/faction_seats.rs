@@ -38,6 +38,8 @@ pub(super) struct FactionSeats {
     launched: Option<Transport>,
     /// The agents that the table starts. `None` where the game has no data directory.
     agents: Option<Agents>,
+    /// What went wrong with the agents that were started, as the slip shows it.
+    troubles: Vec<(Faction, String)>,
     clipboard: Clipboard,
 }
 
@@ -89,6 +91,7 @@ impl FactionSeats {
             socket: socket.unwrap_or_else(seats::default_socket),
             launched: None,
             agents,
+            troubles: Vec::new(),
             clipboard: if windowless {
                 Clipboard::Own(None)
             } else {
@@ -140,6 +143,46 @@ impl FactionSeats {
             }
             // The seat changed hands before the press was read.
             _ => None,
+        }
+    }
+
+    /// Do what the human pressed, and have the window tell what came of it.
+    fn pressed(&mut self, press: Press, ui: &mut Interface, waker: &Option<Waker>) {
+        self.forget_unshown(ui);
+        if let Some(notice) = self.press(press, ui, waker) {
+            eprintln!("Faction seats: {}", notice.text);
+            self.troubles.retain(|it| it.0 != press.faction());
+            // A success is not drawn, so it takes no other faction's trouble off the slip.
+            let keeps = notice.kind == notice::Kind::Success && !self.troubles.is_empty();
+            ui.notice = if keeps { self.troubled() } else { notice };
+        }
+        ui.dirty = true;
+    }
+
+    /// Have the window tell what became of the agents that were started. Several can fail
+    /// together, and the slip shows one notice, so it holds what went wrong with each.
+    fn listen(&mut self, ui: &mut Interface) {
+        self.forget_unshown(ui);
+        for (faction, trouble) in self.hear() {
+            eprintln!("Faction seats: {trouble}");
+            self.troubles.retain(|it| it.0 != faction);
+            self.troubles.push((faction, trouble));
+            ui.notice = self.troubled();
+            ui.dirty = true;
+        }
+    }
+
+    /// The notice of every trouble that the slip still shows.
+    fn troubled(&self) -> notice::Notice {
+        let troubles: Vec<&str> = self.troubles.iter().map(|it| it.1.as_str()).collect();
+        notice::Notice::error(troubles.join(" "))
+    }
+
+    /// Forget the troubles once the human has put the slip away, or another notice has taken
+    /// their place on it.
+    fn forget_unshown(&mut self, ui: &Interface) {
+        if ui.notice != self.troubled() {
+            self.troubles.clear();
         }
     }
 
@@ -199,25 +242,25 @@ impl FactionSeats {
         }
     }
 
-    /// What became of the agents that were started, and what the human is told of it. A
-    /// faction whose agent cannot play is theirs again.
-    fn hear(&mut self) -> Vec<notice::Notice> {
+    /// What went wrong with the agents that were started, for the human to read. A faction
+    /// whose agent cannot play is theirs again.
+    fn hear(&mut self) -> Vec<(Faction, String)> {
         let news = self.agents.as_mut().map(Agents::news).unwrap_or_default();
-        let mut notices = Vec::new();
+        let mut troubles = Vec::new();
         for News { faction, became } in news {
             match became {
                 Became::Called => {}
                 Became::Failed(why) => {
                     self.take_back(faction);
-                    notices.push(notice::Notice::error(format!(
-                        "{} is yours again. {why}",
-                        faction.name()
-                    )));
+                    let trouble = format!("{} is yours again. {why}", faction.name());
+                    troubles.push((faction, trouble));
                 }
-                Became::Silent(why) => notices.push(notice::Notice::error(why.to_string())),
+                Became::Silent(why) => {
+                    troubles.push((faction, format!("{}: {why}", faction.name())));
+                }
             }
         }
-        notices
+        troubles
     }
 
     /// The sockets that are open.
@@ -426,17 +469,9 @@ pub(super) fn serve(world: &mut World) {
             let mut ui = world.resource_mut::<Interface>();
             let seats = &mut *seats;
             for press in pressed {
-                if let Some(notice) = seats.press(press, &mut ui, &waker) {
-                    eprintln!("Faction seats: {}", notice.text);
-                    ui.notice = notice;
-                }
-                ui.dirty = true;
+                seats.pressed(press, &mut ui, &waker);
             }
-            for notice in seats.hear() {
-                eprintln!("Faction seats: {}", notice.text);
-                ui.notice = notice;
-                ui.dirty = true;
-            }
+            seats.listen(&mut ui);
             let arrived: Vec<_> = seats.open().map(Transport::take).collect();
             if arrived.is_empty() {
                 return;
@@ -651,11 +686,10 @@ mod tests {
         assert_eq!(ui.choosing, None);
         assert_eq!(seats.host.player(PLAYED), Player::Nobody);
         until(|| seats.agents.as_ref().unwrap().has_news());
-        let told = seats.hear();
-        assert_eq!(told.len(), 1);
-        assert_eq!(told[0].kind, notice::Kind::Error);
+        seats.listen(&mut ui);
+        assert_eq!(ui.notice.kind, notice::Kind::Error);
         assert_eq!(
-            told[0].text,
+            ui.notice.text,
             "26July is yours again. Codex is not signed in. Sign it in."
         );
         assert_eq!(seats.host.player(PLAYED), Player::Human);
@@ -675,12 +709,56 @@ mod tests {
         let mut ui = Interface::default();
         seats.press(Press::Launch(PLAYED, Client::Codex), &mut ui, &None);
         until(|| seats.agents.as_ref().unwrap().has_news());
-        let told = seats.hear();
-        assert_eq!(told.len(), 1);
-        assert_eq!(told[0].kind, notice::Kind::Error);
-        assert!(!told[0].text.contains("yours again"), "{}", told[0].text);
+        seats.listen(&mut ui);
+        assert_eq!(ui.notice.kind, notice::Kind::Error);
+        assert!(!ui.notice.text.contains("yours again"));
+        let named = ui.notice.text.starts_with("26July: ");
+        assert!(named, "which of several: {}", ui.notice.text);
         assert_eq!(seats.host.player(PLAYED), Player::Nobody);
         assert_eq!(seats.hear(), []);
+    }
+
+    /// unfolded-tabletop#305: with several agents started in a row, the slip keeps each
+    /// failure's reason and remedy until the human acts on that faction or puts the slip away.
+    #[test]
+    fn each_failed_start_is_told_while_others_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut seats = seats(dir.path(), false);
+        let mut ui = Interface::default();
+        let start = |seats: &mut FactionSeats, ui: &mut Interface, faction| {
+            seats.pressed(Press::Launch(faction, Client::Codex), ui, &None);
+        };
+        let failed = |seats: &FactionSeats| seats.agents.as_ref().unwrap().has_news();
+        let why = |faction: Faction| {
+            let name = faction.name();
+            format!("{name} is yours again. Codex is not signed in. Sign it in.")
+        };
+        let shown = |ui: &Interface| {
+            assert_eq!(ui.notice.kind, notice::Kind::Error, "{}", ui.notice.text);
+            ui.notice.text.clone()
+        };
+
+        // One fails, and then the next is started: the first's reason stays.
+        start(&mut seats, &mut ui, Faction::Directorio);
+        until(|| failed(&seats));
+        seats.listen(&mut ui);
+        assert_eq!(shown(&ui), why(Faction::Directorio));
+        start(&mut seats, &mut ui, Faction::Syndicate);
+        assert_eq!(shown(&ui), why(Faction::Directorio));
+        // That one fails too, and both are told.
+        until(|| failed(&seats));
+        seats.listen(&mut ui);
+        let both = [Faction::Directorio, Faction::Syndicate].map(why).join(" ");
+        assert_eq!(shown(&ui), both);
+
+        // A faction that is started again is told of anew, and the other stays.
+        start(&mut seats, &mut ui, Faction::Directorio);
+        assert_eq!(shown(&ui), why(Faction::Syndicate));
+        until(|| failed(&seats));
+        ui.notice.dismiss();
+        // What was put away does not come back with the next failure.
+        seats.listen(&mut ui);
+        assert_eq!(shown(&ui), why(Faction::Directorio));
     }
 
     /// A start that is taken back tells nothing later, and leaves the faction the human's.
