@@ -368,8 +368,7 @@ enum Action {
     /// A transfer modal control that decides nothing: a counterpart tab, the
     /// direction, a quick value, the amount field or the pending tab's Open.
     Transfer(transfer::Input),
-    /// A seat control (#206): hands a faction over, takes it back, recovers its agent or
-    /// copies its line.
+    /// A seat control (#206): hands a faction over, takes it back or recovers its agent.
     Seat(seat_cards::Press),
     /// The newspaper (#208): puts the open edition away, turns to another or takes the
     /// latest from the pile. Decides nothing.

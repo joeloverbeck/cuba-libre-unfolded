@@ -226,7 +226,7 @@ pub struct Host<R> {
     seats: Seats<Faction, Chosen, R, (Chosen, Standing)>,
     sessions: Vec<Session>,
     launched: BTreeMap<usize, Launched<R>>,
-    /// The waits of launched sessions that the table ended. An answer would cost each
+    /// The waits of sessions that the table ended. An answer would cost each
     /// another turn of its model's, so they stay open until the client is closed.
     let_go: Vec<R>,
     hung_up: fn(&R) -> bool,

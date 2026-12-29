@@ -204,7 +204,7 @@ pub(super) fn draw(
                 padding: UiRect::new(px(s), px(s), px(s), px((frame::BOTTOM + 1.) * s)),
                 ..default()
             },
-            GlobalZIndex(6),
+            GlobalZIndex(5),
             Control {
                 name: "notice-slip".into(),
                 choice: false,

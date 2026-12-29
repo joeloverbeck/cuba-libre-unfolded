@@ -123,6 +123,7 @@ mod reports;
 mod save_quit;
 mod seat_brief;
 mod seat_briefs;
+mod seat_wait;
 mod seated;
 mod sequence_record;
 mod shuffled_deck;

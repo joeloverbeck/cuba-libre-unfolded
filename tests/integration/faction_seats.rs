@@ -280,9 +280,10 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
     let pending = sitting.choose_and_wait(&giver, "authorize:2");
     assert!(sitting.answer(pending).is_none());
     assert!(sitting.host.holds_choice(Syndicate));
+    // It is kept as it was written, with the spaces at its ends and its line break.
+    let wording = "--  Havana, mañana.\n  We authorize two Resources.  ";
     let publication = json!({
-        "op": "publish", "player": giver, "revision": revision, "card": 17,
-        "text": "We authorize two Resources."
+        "op": "publish", "player": giver, "revision": revision, "card": 17, "text": wording
     });
     let mut impersonation = publication.clone();
     impersonation["author"] = json!("Government");
@@ -293,8 +294,13 @@ fn publication_uses_the_held_author_and_leaves_an_queued_choice_held() {
     let published = sitting.ask(publication);
     assert_eq!(published["status"], "published");
     assert_eq!(
-        published["view"]["proclamations"]["published"][0]["author"],
-        "Syndicate"
+        published["view"]["proclamations"],
+        json!({
+            "limit": 400,
+            "can_publish": false,
+            "note": "Public faction speech (R 1.5.1). Agreements are nonbinding.",
+            "published": [{"card": 17, "author": "Syndicate", "text": wording}]
+        })
     );
     assert_eq!(published["view"]["revision"], revision);
     assert!(sitting.host.holds_choice(Syndicate));

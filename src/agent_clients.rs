@@ -1,13 +1,12 @@
 //! The agents that the table starts itself (unfolded-tabletop#304): an official client,
-//! Claude Code or Codex, in one faction's seat, on the owner's subscription and without a
-//! terminal or a pasted line. Without Bevy.
+//! Claude Code or Codex, in one faction's seat, on the owner's subscription. Without Bevy.
 //!
 //! - **Starting.** [`Agents::start`] writes a [`Launch`] and starts its client on a thread,
 //!   through [`Clients`]: the one real kind is [`Official`], and the others are the tests'.
 //!   What becomes of it comes back as [`News`].
 //! - **Sitting.** The client's window runs this program again, and the client runs it for its
 //!   tools ([`run_again`]). Both read the launch's file. The session sits at
-//!   the faction seat host by the launch's key (`faction_seats`, "Two ways to a seat"), and
+//!   the faction seat host by the launch's key (`faction_seats`, "The one way to a seat"), and
 //!   its model is told neither the key nor its identity.
 //! - **Recovering.** [`Agents::wake`] has a silent session go on, and a second
 //!   [`Agents::start`] puts a fresh one of the same client in its place.
