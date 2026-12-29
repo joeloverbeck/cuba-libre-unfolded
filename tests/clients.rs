@@ -21,6 +21,7 @@ use agent_table::AgentTable;
 use cuba_libre_unfolded::{
     Faction,
     agent_clients::{self, Client, GAME, Launch, MARKER, Rooms, Start},
+    faction_seats::SeatState,
     player_folders::Places,
     save::Session,
 };
@@ -242,8 +243,7 @@ impl Table for Tonight {
                     .comes(Duration::from_secs(10), move |host, room| {
                         let state = host.state(faction, room.session.game(), Instant::now());
                         !host.client_runs(faction) && !host.waits(faction) && {
-                            use cuba_libre_unfolded::faction_seats::SeatState::{Gone, Starting};
-                            matches!(state, Gone | Starting)
+                            state == SeatState::Gone
                         }
                     });
                 match gone {
@@ -277,15 +277,7 @@ fn data() -> Result<PathBuf, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let done = match words[..] {
-        ["launch", start, file] => Some(data().and_then(|data| {
-            let program = std::env::current_exe().map_err(|error| error.to_string())?;
-            agent_clients::launch(Path::new(file), start, &program, &data)
-        })),
-        ["seat", file] => Some(agent_clients::serve(Path::new(file))),
-        _ => None,
-    };
-    if let Some(done) = done {
+    if let Some(done) = agent_clients::run_again(&args) {
         return done.map_or_else(
             |why| {
                 eprintln!("{why}");

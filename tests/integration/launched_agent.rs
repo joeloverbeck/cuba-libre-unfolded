@@ -2,6 +2,7 @@
 //! server and socket to the save. Its model is this test, which reads what a model would.
 use crate::agent_table::{AgentTable, Room, send};
 use crate::faction_seats::Sitting;
+use crate::longest::HANDOFF;
 use crate::session::act;
 use cuba_libre_unfolded::{
     Faction,
@@ -24,6 +25,8 @@ use std::{
 };
 use unfolded_tool_server::{Answer, Protocol, Served};
 
+/// How long the test's computer takes to clear what an earlier table left.
+const CLEARING: Duration = Duration::from_millis(300);
 const SOON: Duration = Duration::from_secs(10);
 
 /// The clients of a computer that has none: a start hands its launch to the test.
@@ -31,16 +34,20 @@ const SOON: Duration = Duration::from_secs(10);
 struct StandIn {
     launches: Arc<Mutex<Vec<Launch>>>,
     cleared: Arc<Mutex<u32>>,
-    refuses: Option<Refused>,
 }
 
 impl Clients for StandIn {
     fn clear(&self, _: &Rooms) {
+        thread::sleep(CLEARING);
+        assert!(
+            self.launches.lock().unwrap().is_empty(),
+            "a window of its own"
+        );
         *self.cleared.lock().unwrap() += 1;
     }
     fn start(&self, launch: &Launch, _: Stopped) -> Result<(), Refused> {
         self.launches.lock().unwrap().push(launch.clone());
-        self.refuses.clone().map_or(Ok(()), Err)
+        Ok(())
     }
 }
 
@@ -189,14 +196,6 @@ impl Running {
     }
 }
 
-const HANDOFF: [&str; 5] = [
-    "terror",
-    "kidnap",
-    "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
-];
-
 /// The ticket's whole course: its brief and a legal choice, the save changed once, a wait for
 /// news alone, and Take back while the next move is held.
 #[test]
@@ -262,10 +261,16 @@ fn a_launched_agent_plays_and_its_faction_is_taken_back_while_its_move_is_held()
         [&before[..], &["event:shaded".to_owned()]].concat()
     );
 
-    // A choice at a revision that is over does nothing.
-    client.call("choose", json!({"revision": 5, "id": "5:event:shaded"}));
-    let (error, words) = client.told();
-    assert!(error && words.contains("Stale"), "{words}");
+    // A choice at a revision that is over does nothing. Its answer has the whole view, so it
+    // is no error to the client: Claude Code shows its model 10,000 characters of an error.
+    let refused = client.view("choose", json!({"revision": 5, "id": "5:event:shaded"}));
+    assert_eq!(refused["status"], "refused");
+    assert!(
+        refused["error"].as_str().unwrap().contains("Stale"),
+        "{refused}"
+    );
+    assert_eq!(refused["view"]["revision"], 6);
+    assert!(refused["view"]["state"]["spaces"].is_array());
     let saved = std::fs::read(&evening.save).unwrap();
 
     // Its next move is held, and the human takes the faction back.
@@ -363,6 +368,13 @@ fn a_lost_table_closes_the_client_and_keeps_the_save() {
 #[test]
 fn what_became_of_a_start_is_news_unless_it_was_given_up() {
     let mut evening = Evening::open(|save| Session::create_seeded(save, 5).unwrap());
+    // The window's thread waits for none of it, and no client starts before it is done.
+    let asked = std::time::Instant::now();
+    for faction in [Directorio, Syndicate] {
+        evening.agents.start(faction, Client::Codex, || {}).unwrap();
+        evening.agents.give_up(faction);
+    }
+    assert!(asked.elapsed() < CLEARING / 2, "{:?}", asked.elapsed());
     let first = evening.hand_over(Directorio);
     let second = evening.hand_over(Directorio);
     assert_ne!(first.key, second.key);
@@ -409,7 +421,7 @@ fn every_look_fits_with_its_brief_and_every_choice() {
         let mut most = 0;
         for step in 0..260 {
             let seen = room.session.observe();
-            let back = ["back", "transfer", "removal", "ask:", "draft"];
+            let back = ["back", "transfer", "remov", "ask:", "draft"];
             let on = |action: &str| !back.iter().any(|it| action.starts_with(it));
             let mut offered: Vec<_> = seen.choices.iter().filter(|it| it.supported).collect();
             if offered.iter().any(|it| on(it.action())) {
@@ -427,7 +439,9 @@ fn every_look_fits_with_its_brief_and_every_choice() {
                     choices.map(|it| it["id"].clone()).collect()
                 };
                 assert_eq!(ids(&told["view"]), ids(&look["view"]));
+                assert_eq!(told["view"]["shortened"], Value::Null);
                 most = most.max(told.to_string().len());
+                most = most.max(longest_menu(&dir, &seen));
             }
             random = random
                 .wrapping_mul(6_364_136_223_846_793_005)
@@ -442,6 +456,77 @@ fn every_look_fits_with_its_brief_and_every_choice() {
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     eprintln!("the longest looks: {most:?} of {ROOM} bytes");
+}
+
+/// The longest choices of the transfers and removals that `seen` offers, which the walk
+/// itself keeps clear of, each entered from a copy of the save. An answer without
+/// the brief loses nothing of them. One with it may, and then it says how to read more.
+fn longest_menu(dir: &tempfile::TempDir, seen: &cuba_libre_unfolded::Observation) -> usize {
+    let menus = seen.choices.iter().filter(|it| {
+        let menu = |name: &str| it.action().starts_with(name);
+        it.supported && (menu("transfer") || menu("removal") || menu("remove"))
+    });
+    let mut longest = 0;
+    for menu in menus {
+        let copy = dir.path().join("menu.json");
+        std::fs::copy(dir.path().join("match.json"), &copy).unwrap();
+        let mut room = Room {
+            session: Session::open(&copy, None).unwrap(),
+            settled: true,
+            commits: Vec::new(),
+        };
+        act(&mut room.session, menu.action());
+        let owner = room.session.observe().owner;
+        let mut look = first_look(&mut room, owner);
+        let looked = words(&Seat::new("key"), &Call::Look, &look);
+        let shortened = looked["view"]["shortened"].to_string();
+        let whole = !shortened.contains("shown");
+        assert!(whole || shortened.contains("`wait`"), "{shortened}");
+        longest = longest.max(looked.to_string().len());
+        look.as_object_mut().unwrap().remove("brief");
+        let told = words(&Seat::new("key"), &Call::Wait, &look);
+        let shortened = told["view"]["shortened"].to_string();
+        assert!(
+            !shortened.contains("shown"),
+            "{}: {shortened}",
+            menu.action()
+        );
+        // What a removal ends is the same list for each, and long: a choice may name the one
+        // that has it instead.
+        let ends = |view: &Value, id: &str| {
+            let choices = view["choices"].as_array().unwrap();
+            let choice = choices.iter().find(|it| it["id"] == id).unwrap();
+            choice["preview"]["unavailable"].clone()
+        };
+        for choice in look["view"]["choices"].as_array().unwrap() {
+            let id = choice["id"].as_str().unwrap();
+            let (sent, mut read) = (ends(&look["view"], id), ends(&told["view"], id));
+            if let Some(same) = read.as_str() {
+                let first = same.strip_prefix("The same as in ").unwrap();
+                read = ends(&told["view"], first);
+            }
+            let none = sent == json!([]) && read.is_null();
+            assert!(none || read == sent, "{id}: {read}");
+            // What it removes is told as a row or in words.
+            let removes = &choice["preview"]["removed"];
+            let read = told["view"]["choices"].as_array().unwrap().iter();
+            let read = &read.clone().find(|it| it["id"] == id).unwrap()["preview"];
+            if read["removed"].is_null() && removes.as_array().is_some_and(|it| !it.is_empty()) {
+                let words = read["on_commit"].to_string();
+                for row in removes.as_array().unwrap() {
+                    let kind = row["kind"].as_str().unwrap().trim_end_matches('s');
+                    let faction = row["faction"].as_str().unwrap().replace("M26", "26July");
+                    let state = row["state"].as_str().unwrap().replace("Ordinary", "");
+                    let count = format!("{} {faction}", row["count"]);
+                    let all = [&count, kind, &state, "to Available"];
+                    assert!(all.iter().all(|it| words.contains(it)), "{row}: {words}");
+                }
+                assert!(shortened.contains("`on_commit`"), "{shortened}");
+            }
+        }
+        longest = longest.max(told.to_string().len());
+    }
+    longest
 }
 
 /// What the host answers the first look of a session launched for `faction` in `room`.
@@ -569,10 +654,29 @@ fn a_decision_too_long_for_an_answer_keeps_every_choice_that_can_be_made() {
                 .count()
         };
         assert_eq!(kept(true), can, "{can} and {cannot}");
-        let left_out = told["view"]["refused_choices_left_out"]
-            .as_u64()
-            .unwrap_or(0);
-        assert_eq!(kept(false) as u64 + left_out, cannot as u64);
+        // What is gone is said: a field that is just missing means that there is none.
+        let shortened = told["view"]["shortened"].to_string();
+        if kept(false) < cannot {
+            let left_out = format!("{cannot} refused choices are not shown");
+            assert!(
+                kept(false) == 0 && shortened.contains(&left_out),
+                "{shortened}"
+            );
+        }
+        for (field, of) in [
+            ("preview", true),
+            ("explanation", true),
+            ("remedies", false),
+        ] {
+            let had = |choices: &[Value]| {
+                let mut of = choices.iter().filter(|it| it["supported"] == of);
+                of.any(|it| !it[field].is_null() && it[field] != json!([]))
+            };
+            let sent = look["view"]["choices"].as_array().unwrap();
+            if had(sent) && !had(choices) && kept(of) > 0 {
+                assert!(shortened.contains(field), "{field}: {shortened}");
+            }
+        }
         assert!(told["brief"].is_object() && told["view"]["state"].is_object());
     }
 }

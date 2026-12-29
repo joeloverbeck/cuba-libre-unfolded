@@ -15,7 +15,7 @@ use std::{
 };
 use unfolded_agent_transport::{Protocol, Reply, Transport};
 
-pub struct Words;
+struct Words;
 impl Protocol for Words {
     fn players(&self) -> &str {
         "Faction seats"
@@ -86,7 +86,8 @@ impl AgentTable {
         rooms.make().unwrap();
         Self::at(&rooms.socket(), session)
     }
-    fn at(socket: &Path, session: Session) -> Self {
+    /// A table whose sessions join at `socket`.
+    pub fn at(socket: &Path, session: Session) -> Self {
         let transport = Transport::open(socket, Words, None).unwrap();
         let (human, asked) = mpsc::channel::<Human>();
         let frames = thread::spawn(move || {

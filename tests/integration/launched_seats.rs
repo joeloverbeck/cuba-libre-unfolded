@@ -84,6 +84,11 @@ fn the_first_view_and_each_look_carry_the_brief() {
     let look = s.ask(json!({"op":"observe","player":player}));
     assert_eq!(look["brief"]["faction"], json!(M26));
     assert_eq!(look["view"]["faction"], json!(M26));
+    // While its decision is open, a wait answers at once with the same view and no brief.
+    let wait = s.wait(&player);
+    let again = s.answer(wait).expect("its open decision");
+    assert_eq!(again["view"], look["view"]);
+    assert!(again.get("brief").is_none());
 
     // A session that waits first is told it as it wakes.
     let mut s = Sitting::new();
@@ -153,6 +158,31 @@ fn a_client_whose_faction_was_taken_back_is_not_wanted() {
     assert_eq!(s.answer(runs).unwrap()["status"], "closed");
     let late = s.ask(json!({"op":"wanted","key":KEY}));
     assert_eq!(late["status"], "closed", "{late}");
+}
+
+/// A client can end before its session ever sat, as when its window is closed meanwhile.
+#[test]
+fn a_client_that_ends_before_it_sat_is_gone_too() {
+    let mut s = Sitting::new();
+    s.host.launch(Directorio, KEY);
+    let runs = s.runs(KEY);
+    assert_eq!(s.state(Directorio), SeatState::Starting);
+    s.hang_up(runs);
+    assert_eq!(s.state(Directorio), SeatState::Gone);
+    let late = s.ask(json!({"op":"wanted","key":KEY}));
+    assert_eq!(late["status"], "closed", "{late}");
+}
+
+/// A client can stay open when its tool server has ended: its session sat, and left. Its
+/// agent is not starting any more.
+#[test]
+fn a_session_that_left_an_open_client_is_gone() {
+    let mut s = Sitting::at_the_handoff();
+    let (_runs, player) = s.launched(Directorio);
+    let left = s.ask(json!({"op":"leave","player":player}));
+    assert_eq!(left["status"], "left", "{left}");
+    assert!(s.host.client_runs(Directorio));
+    assert_eq!(s.state(Directorio), SeatState::Gone);
 }
 
 #[test]

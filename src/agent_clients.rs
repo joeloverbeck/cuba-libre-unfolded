@@ -5,8 +5,8 @@
 //! - **Starting.** [`Agents::start`] writes a [`Launch`] for a hand-over and starts its
 //!   client on a thread, through [`Clients`]: the one real kind is [`Official`], and the
 //!   others are the tests'. What becomes of it comes back as [`News`].
-//! - **Sitting.** The client's window runs this program again ([`launch`]), and the client
-//!   runs it for its tools ([`serve`]). Both read the launch's file. The session sits at
+//! - **Sitting.** The client's window runs this program again, and the client runs it for its
+//!   tools ([`run_again`]). Both read the launch's file. The session sits at
 //!   the faction seat host by the launch's key (`faction_seats`, "Two ways to a seat"), and
 //!   its model is told neither the key nor its identity.
 //! - **Ending.** The window's program keeps a request open at the table for as long as the
@@ -27,9 +27,9 @@ mod tools;
 mod why;
 
 pub use agents::{Agents, Became, News};
-pub use launch::{Launch, Rooms, launch, serve};
+pub use launch::{Launch, Rooms, run_again};
 pub use official::{Clients, Official, Stopped};
-pub use once::Step;
+pub use once::{Step, take_step};
 pub use profile::{GAME, MARKER};
 pub use tools::{Call, Past, ROOM, Seat};
 pub use unfolded_client_launch::{Client, Start};

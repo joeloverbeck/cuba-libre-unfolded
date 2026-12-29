@@ -14,7 +14,7 @@ When you are told that your part is over, end your turn and call nothing more.
 
 ## The view
 
-`decision` says who decides. `state` is the position. `choices` is everything that the rules offer your faction now. A choice whose `supported` is true can be made: its `explanation`, `preview`, `site` and rule numbers say what it costs and does. The others say why not, and `remedies` what would change that. One decision can take several choices, one after the other. A field that is left out is empty. When there are very many, `refused_choices_left_out` counts the refused ones that are not shown.
+`decision` says who decides. `state` is the position. `choices` is everything that the rules offer your faction now. A choice whose `supported` is true can be made: its `explanation`, `preview`, `site` and rule numbers say what it costs and does. The others say why not, and `remedies` what would change that. One decision can take several choices, one after the other. A field that is left out is empty. Only when there are very many choices, `shortened` says what about them is not shown.
 
 `results` is what the factions did, in order. After your first look you are given only what is new since you were last told, and the last report again, because it may have been in progress. `earlier_results` is how many reports came before those shown: `earlier` reads them.
 
@@ -27,7 +27,7 @@ Give `choose` the view's `revision` and the choice's `id`, both exactly as they 
 - `decision`: your faction decides now. If `choice` is there, it says how your last one stands.
 - `released`: a choice of yours was not made, and `reason` says why. If `view.decision.yours` is true, choose again.
 - `applied`: your choice was made, and you decide again.
-- An error: nothing changed, and `error` says why. Choose from the view that comes with it.
+- `refused`: nothing changed, and `error` says why. Choose from the view that comes with it.
 
 A Resource transfer has two sides. You may ask another faction for Resources when that is among your choices, and only that faction can grant it. When another faction asks you, that is a decision of yours.
 

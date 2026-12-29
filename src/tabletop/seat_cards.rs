@@ -75,7 +75,7 @@ mod fig {
 /// What the human pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Press {
-    /// Say which agent is to play the faction, or put that question away.
+    /// Ask which agent is to play the faction.
     Choose(Faction),
     /// Have the table start this client for it.
     Launch(Faction, Client),

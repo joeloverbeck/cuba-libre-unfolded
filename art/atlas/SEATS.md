@@ -15,7 +15,7 @@ Four place cards stand on the sea along the bottom, between the Propaganda pips 
 | A session holds it, and nothing is asked of it | Agent at the table | taken, outlined | **Take back** |
 | Its session's decision is open | Thinking | taken, with three dots | **Take back** |
 | Its session was not heard from for whole minutes while its decision is open | Silent · *n* min, red | taken, with a red clock | **Take back** |
-| The client that the game started has ended | Its agent has gone | empty, dashed | **Take back** |
+| The client that the game started has ended, or its session has left | Its agent has gone | empty, dashed | **Take back** |
 | It decides, and this build plays none of its options | Build ends here | turned over on the floor | **Take back** |
 
 - **The two clients** stand where a waiting seat's two buttons do, both on the plain plate, since neither is preferred. One card asks at a time. Escape, a click on the map or a press on another seat control puts the question away, and keyboard focus goes to **Claude Code** as it opens and back to **Hand over** as it closes. The question, "Agent is starting" and "Its agent has gone" were added for [unfolded-tabletop#304](https://github.com/joeloverbeck/unfolded-tabletop/issues/304) from the accepted card's parts, with no new art.

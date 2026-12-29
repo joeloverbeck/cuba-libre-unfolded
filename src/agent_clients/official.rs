@@ -60,7 +60,7 @@ impl Clients for Official {
 
     fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
         let client = launch.client;
-        // The window's program asks this again, where nobody reads why it refuses.
+        // The window's program asks this again, and prepares more than this looks at.
         let found = self.launcher.readiness(client);
         if !found.ready() {
             return Err(why::not_ready(&found));
@@ -79,9 +79,10 @@ impl Clients for Official {
             marker: MARKER,
         });
         let arriving = opened.map_err(|error| why::no_window(&error))?;
+        let ended = || launch.reason().unwrap_or_else(|| why::ended(client));
         let mut came = Ok(());
         let mut hear = |heard| match heard {
-            Heard::Ended => came = Err(why::ended(client)),
+            Heard::Ended => came = Err(ended()),
             Heard::NotReady(Missing::Tools) => came = Err(why::no_tools(client)),
             Heard::NotReady(_) => came = Err(why::not_up(client)),
             Heard::Silent => came = Err(why::silent(client)),
@@ -91,7 +92,7 @@ impl Clients for Official {
         came?;
         let mut came = Ok(());
         let mut hear = |heard| match heard {
-            Heard::Ended => came = Err(why::ended(client)),
+            Heard::Ended => came = Err(ended()),
             Heard::Silent => came = Err(why::silent(client)),
             _ => {}
         };

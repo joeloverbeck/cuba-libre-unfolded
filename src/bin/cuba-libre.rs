@@ -1,40 +1,11 @@
-use cuba_libre_unfolded::agent_clients::{self, Client, Step};
+use cuba_libre_unfolded::agent_clients;
 use cuba_libre_unfolded::tabletop::{self, Options};
-use std::path::{Path, PathBuf};
-
-/// What the game runs itself again for, and what the owner does once for each client,
-/// through `scripts/play`. Nothing of the window starts for these.
-fn agents(words: &[String]) -> Option<Result<(), String>> {
-    let data = || {
-        let places = cuba_libre_unfolded::player_folders::Places::here();
-        let places = places.ok_or("this computer names no home directory for the game's data")?;
-        Ok::<_, String>(places.data().to_owned())
-    };
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    Some(match words[..] {
-        // In the window of an agent's client.
-        ["launch", start, file] => data().and_then(|data| {
-            let program = std::env::current_exe().map_err(|error| error.to_string())?;
-            agent_clients::launch(Path::new(file), start, &program, &data)
-        }),
-        // As the client starts its tools.
-        ["seat", file] => agent_clients::serve(Path::new(file)),
-        [step, client] => {
-            let step = Step::named(step)?;
-            let client = Client::named(client).ok_or("name claude or codex".to_owned());
-            client.and_then(|client| {
-                let done = step.take(client, &data()?).map_err(|why| why.to_string())?;
-                println!("{done}");
-                Ok(())
-            })
-        }
-        _ => return None,
-    })
-}
+use std::path::PathBuf;
 
 fn run() -> Result<(), String> {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(done) = agents(&words) {
+    let done = agent_clients::run_again(&words).or_else(|| agent_clients::take_step(&words));
+    if let Some(done) = done {
         return done;
     }
     let mut args = words.into_iter();

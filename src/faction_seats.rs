@@ -6,7 +6,7 @@
 //!
 //! Who holds each seat, the held choices and the waits are `unfolded_agent_players::seats`,
 //! which no game owns. What follows here is Cuba Libre's: who decides, what a faction may
-//! know ([`View`]), what it is told as it joins ([`Brief`]), the requests and the answers'
+//! know ([`View`]), what it is told as it joins or first looks ([`Brief`]), the requests and the answers'
 //! words.
 //!
 //! **Who decides** is asked of the rules authority for each choice, never for the
@@ -71,7 +71,8 @@ pub enum SeatState {
     Awaiting,
     /// The table starts its agent, whose session has not sat down yet.
     Starting,
-    /// The client of the table's agent has ended, and its faction is still handed over.
+    /// The client of the table's agent has ended, or its session has, and its faction is
+    /// still handed over.
     Gone,
     /// A session holds it, and nothing is asked of it.
     AtTable,
@@ -157,10 +158,33 @@ enum Briefing {
 struct Launched<R> {
     /// What lets the session of this launch sit, and no other.
     key: String,
-    /// The request that the client's program keeps open while the client runs.
-    runs: Option<R>,
+    program: Program<R>,
     /// Whether its session ever sat.
     sat: bool,
+}
+
+/// The program that runs one launch's client in its window.
+enum Program<R> {
+    /// It has not come to the table yet.
+    Awaited,
+    /// Its client runs, or is about to, while it keeps this request open.
+    Open(R),
+    Ended,
+}
+
+impl<R> Program<R> {
+    fn open(&self) -> Option<&R> {
+        match self {
+            Self::Open(request) => Some(request),
+            _ => None,
+        }
+    }
+    fn into_open(self) -> Option<R> {
+        match self {
+            Self::Open(request) => Some(request),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -341,7 +365,7 @@ impl<R> Host<R> {
             self.seats.hand_over(&faction);
             let launched = Launched {
                 key: key.to_owned(),
-                runs: None,
+                program: Program::Awaited,
                 sat: false,
             };
             self.launched.insert(faction.index(), launched);
@@ -356,7 +380,7 @@ impl<R> Host<R> {
     /// Whether the client of `faction`'s launch runs, or is about to.
     pub fn client_runs(&self, faction: Faction) -> bool {
         let launched = self.launched.get(&faction.index());
-        launched.is_some_and(|it| it.runs.is_some())
+        launched.is_some_and(|it| it.program.open().is_some())
     }
 
     /// The human plays `faction` again. The session that held it ends: its wait, and each
@@ -382,7 +406,8 @@ impl<R> Host<R> {
         if let Some(launched) = self.launched.remove(&faction.index()) {
             self.let_go
                 .extend(answers.drain(..).map(|(reply, _)| reply));
-            answers.extend(launched.runs.map(|runs| (runs, closed(&reason))));
+            let open = launched.program.into_open();
+            answers.extend(open.map(|request| (request, closed(&reason))));
         }
         answers
     }
@@ -391,7 +416,9 @@ impl<R> Host<R> {
     #[must_use = "The answers to the ended sessions' held requests"]
     pub fn close(&mut self, reason: &str) -> Vec<Answer<R>> {
         let clients = std::mem::take(&mut self.launched);
-        let clients = clients.into_values().filter_map(|launched| launched.runs);
+        let clients = clients
+            .into_values()
+            .filter_map(|it| it.program.into_open());
         let let_go = std::mem::take(&mut self.let_go);
         let mut answers: Vec<_> = clients
             .chain(let_go)
@@ -425,7 +452,7 @@ impl<R> Host<R> {
             Holder::Unclaimed => {
                 return match self.launched.get(&faction.index()) {
                     None => SeatState::Awaiting,
-                    Some(launched) if launched.sat => SeatState::Gone,
+                    Some(it) if it.sat || matches!(it.program, Program::Ended) => SeatState::Gone,
                     Some(_) => SeatState::Starting,
                 };
             }
@@ -468,8 +495,8 @@ impl<R> Host<R> {
         hung_up: impl Fn(&R) -> bool,
         now: Instant,
     ) -> bool {
-        let runs = self.launched.values().filter_map(|it| it.runs.as_ref());
-        if runs.chain(&self.let_go).any(&hung_up) {
+        let open = self.launched.values().filter_map(|it| it.program.open());
+        if open.chain(&self.let_go).any(&hung_up) {
             return true;
         }
         self.seats.due(
@@ -668,8 +695,8 @@ impl<R> Host<R> {
     /// answer it, which closes the client.
     fn runs(&mut self, key: &str, reply: R) -> Vec<Answer<R>> {
         match self.launched.values_mut().find(|it| it.key == key) {
-            Some(launched) if launched.runs.is_none() => {
-                launched.runs = Some(reply);
+            Some(launched) if matches!(launched.program, Program::Awaited) => {
+                launched.program = Program::Open(reply);
                 Vec::new()
             }
             _ => vec![(reply, closed(UNWANTED))],
@@ -678,7 +705,8 @@ impl<R> Host<R> {
 
     /// Its `runs` may still be on its way: the two come over connections of their own.
     fn wanted(&self, key: &str) -> Value {
-        match self.launched.values().any(|it| it.key == key) {
+        let mut launched = self.launched.values().filter(|it| it.key == key);
+        match launched.any(|it| !matches!(it.program, Program::Ended)) {
             true => json!({"ok": true, "mode": MODE, "status": "wanted"}),
             false => closed(UNWANTED),
         }
@@ -689,7 +717,7 @@ impl<R> Host<R> {
     fn sit(&mut self, key: &str, reply: R, now: Instant) -> Vec<Answer<R>> {
         let known = Faction::ALL.into_iter().find(|faction| {
             let launched = self.launched.get(&faction.index());
-            launched.is_some_and(|it| it.key == key && it.runs.is_some())
+            launched.is_some_and(|it| it.key == key && it.program.open().is_some())
         });
         let Some(faction) = known else {
             let why =
@@ -731,8 +759,11 @@ impl<R> Host<R> {
     /// handed over, and its decision open.
     fn release_ended(&mut self, hung_up: &impl Fn(&R) -> bool) {
         for faction in Faction::ALL {
-            let launched = self.launched.get_mut(&faction.index());
-            if launched.is_some_and(|it| it.runs.take_if(|runs| hung_up(runs)).is_some()) {
+            let Some(launched) = self.launched.get_mut(&faction.index()) else {
+                continue;
+            };
+            if launched.program.open().is_some_and(hung_up) {
+                launched.program = Program::Ended;
                 // Its wait's connection ended with the client.
                 drop(self.leave_seat(faction));
             }

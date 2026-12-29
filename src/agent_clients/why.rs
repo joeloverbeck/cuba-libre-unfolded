@@ -1,12 +1,13 @@
 //! Why the table cannot have an agent play a faction, and what the owner can do about it, in
 //! plain words. The owner reads them on the notice slip or in a terminal.
 //!
-//! What a client's own window shows is never among them.
+//! What the client itself shows is never among them.
 
 use super::profile::GAME;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::Path;
-use unfolded_client_launch::{Client, NotRecorded, Readiness, Refusal, SettingsFault};
+use unfolded_client_launch::{Client, NotRecorded, Readiness, Refusal, RunError, SettingsFault};
 use unfolded_client_terminals::Unopened;
 
 /// The commands of `scripts/play` that the remedies name.
@@ -14,7 +15,7 @@ pub(super) const SIGN_IN: &str = "sign-in";
 pub(super) const CONFIRM: &str = "confirm-no-charges";
 
 /// Why no agent plays, and the remedy.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refused {
     pub why: String,
     pub remedy: String,
@@ -77,6 +78,23 @@ pub(super) fn no_window(why: &Unopened) -> Refused {
             AGAIN.into(),
         ),
     })
+}
+
+/// Everything was ready, and running the client failed.
+pub(super) fn not_run(client: Client, why: &RunError) -> Refused {
+    let title = client.title();
+    refused((
+        match why {
+            RunError::Record { error, .. } => {
+                format!("The session of {title} could not be recorded: {error}.")
+            }
+            RunError::Start(error) => format!("{title} could not be started: {error}."),
+            RunError::Lost(error) => {
+                format!("{title} was started, and how it ended cannot be told: {error}.")
+            }
+        },
+        AGAIN.into(),
+    ))
 }
 
 /// The client ended before its session sat down.

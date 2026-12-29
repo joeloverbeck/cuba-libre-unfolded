@@ -1,11 +1,21 @@
 //! The tools of a faction's session, and what each answer of the table tells its model.
 //!
-//! **An answer has to fit.** Codex 0.180.0 cuts the middle out of a tool's answer past
-//! 48,000 bytes for its model (its truncation policy of 10,000 tokens, with a fifth on top),
-//! and Claude Code 2.1.358 puts one past 50,000 characters into a file, which a session here
-//! cannot open. The faction's view grows with every action and proclamation of the match. So
-//! an answer here holds [`ROOM`] bytes at most: the position and every choice that can be
-//! made, then the newest of what was done and said, and [`EARLIER`] reads the rest.
+//! **An answer has to fit.** Past these lengths a model does not read an answer whole:
+//!
+//! - Codex 0.180.0 cuts the middle out of one past 48,000 bytes: the 10,000 tokens of 4
+//!   bytes that its catalog gives `gpt-6.2-sol`, and a fifth more. Source, `rust-v0.180.0`:
+//!   `models-manager/models.json`, and `with_serialization_allowance` in
+//!   `utils/output-truncation`, which `core/src/tools/context.rs` applies.
+//! - Claude Code puts one past 50,000 characters into a file, which a session here cannot
+//!   open. Source: its documentation of MCP output limits, read on 2026-12-28.
+//! - Claude Code 2.1.358 cuts the middle out of an *error* past 10,000 characters. Measured
+//!   against a fake provider on 2026-12-29: 12,809 characters reached the model as 10,039.
+//!
+//! On that day both clients gave their models 43,998 bytes whole, in an answer that was no
+//! error. The faction's view grows with every action and proclamation of the match. So an
+//! answer here holds [`ROOM`] bytes: the position and every choice that can be made, then the
+//! newest of what was done and said, and [`EARLIER`] reads the rest. An answer with a view is
+//! never an error to the client, whatever its status.
 
 use serde_json::{Map, Value, json};
 use std::sync::{Mutex, PoisonError};
@@ -247,10 +257,7 @@ impl Protocol for Seat {
             *told = view["results"].as_array().map_or(0, Vec::len);
             shown(said, view, known)
         };
-        match status.as_str() {
-            "refused" => Answer::Refused(words),
-            _ => Answer::Told(words),
-        }
+        Answer::Told(words)
     }
 
     fn unanswered(&self, _: &Unanswered<Cancelled>) -> String {
@@ -300,38 +307,112 @@ fn shown(mut said: Map<String, Value>, mut view: Value, known: usize) -> String 
 }
 
 /// Shorten the choices of an answer that is too long without its history, as far as it
-/// needs: first the refused ones' details go, then the refused ones, then the previews of
-/// those that can be made, and last their explanations. A choice that can be made always
-/// stays, with its id, label and rule.
+/// needs. What it says twice goes first, which loses nothing:
+///
+/// - A choice whose preview ends the same choices as an earlier one's names that one instead.
+/// - A `remove` choice's row of what it removes goes, since its `on_commit` has it in words.
+///
+/// Then the refused choices' details go, then the refused ones, then the previews of those
+/// that can be made, and last their explanations. A choice that can be made always stays,
+/// with its id, label and rule. `shortened` in the view says what went, since a field that is
+/// just missing means that there is none.
+///
+/// Measured in the random matches of `tests/integration/launched_agent.rs`, 2026-12-29: an
+/// answer that offered 55 removals took 47,147 bytes with their rows and 41,962 without. Only
+/// a look at so many lost anything, since it has the brief as well.
 fn shorten(said: &mut Value) {
-    let details = |choice: &mut Value, details: &[&str]| {
-        if let Value::Object(fields) = choice {
-            fields.retain(|name, _| !details.contains(&name.as_str()));
-        }
-    };
-    for step in 0..4 {
+    const DETAILS: [&str; 4] = ["preview", "site", "remedies", "accompanies"];
+    let refused = |choice: &Value| choice["supported"] == false;
+    let decides = said["view"]["decision"]["yours"] == true;
+    let briefed = decides && said.get("brief").is_some();
+    let mut twice = None;
+    let mut lost: Vec<String> = Vec::new();
+    for step in 0..6 {
         if said.to_string().len() + SPARE <= ROOM {
             return;
         }
         let Some(Value::Array(choices)) = said.pointer_mut("/view/choices") else {
             return;
         };
-        let refused = |choice: &Value| choice["supported"] == false;
         match step {
-            0 => choices
-                .iter_mut()
-                .filter(|it| refused(it))
-                .for_each(|it| details(it, &["preview", "site", "remedies", "accompanies"])),
-            1 => {
+            0 => name_repeats(choices),
+            1 => twice = leave_to_words(choices),
+            2 if choices.iter().any(refused) => {
+                without(choices.iter_mut().filter(|it| refused(it)), &DETAILS);
+                lost.push(format!(
+                    "The refused choices are shown without {}.",
+                    DETAILS.join(", ")
+                ));
+            }
+            3 if choices.iter().any(refused) => {
                 let offered = choices.len();
                 choices.retain(|it| !refused(it));
                 let left_out = offered - choices.len();
-                said["view"]["refused_choices_left_out"] = json!(left_out);
+                lost = vec![format!("{left_out} refused choices are not shown.")];
             }
-            2 => choices.iter_mut().for_each(|it| details(it, &["preview"])),
-            _ => choices
-                .iter_mut()
-                .for_each(|it| details(it, &["explanation"])),
+            4 if choices.iter().any(|it| !it["preview"].is_null()) => {
+                without(choices.iter_mut(), &["preview"]);
+                twice = None;
+                lost.push("The choices are shown without their preview.".into());
+            }
+            5 => {
+                without(choices.iter_mut(), &["explanation"]);
+                lost.push("The choices are shown without their explanation.".into());
+            }
+            _ => {}
+        }
+        // The host refuses a wait for a decision that the session was told of, with the view.
+        let whole = "Call `wait` to read more of them: its answer has no brief.";
+        let whole = (briefed && !lost.is_empty()).then_some(whole);
+        let told: Vec<&str> = twice
+            .into_iter()
+            .chain(lost.iter().map(String::as_str))
+            .collect();
+        let told: Vec<&str> = told.into_iter().chain(whole).collect();
+        if !told.is_empty() {
+            said["view"]["shortened"] = json!(told);
+        }
+    }
+}
+
+/// Take the row of the removed piece out of each `remove` choice's preview, whose `on_commit`
+/// has it in words, and say so if there are any.
+fn leave_to_words(choices: &mut [Value]) -> Option<&'static str> {
+    let mut any = false;
+    for choice in choices {
+        let id = choice["id"].as_str().unwrap_or_default();
+        let removes =
+            matches!(id.split_once(':'), Some((_, action)) if action.starts_with("remove:"));
+        let Some(Value::Object(preview)) = choice.get_mut("preview") else {
+            continue;
+        };
+        let words = preview.get("on_commit").map(Value::to_string);
+        if removes && words.is_some_and(|it| it.contains(" to Available")) {
+            any |= preview.remove("removed").is_some();
+        }
+    }
+    any.then_some("What a `remove` choice removes stands in its `on_commit` alone.")
+}
+
+/// Take `fields` out of each of `choices`.
+fn without<'a>(choices: impl Iterator<Item = &'a mut Value>, fields: &[&str]) {
+    for choice in choices.filter_map(Value::as_object_mut) {
+        choice.retain(|name, _| !fields.contains(&name.as_str()));
+    }
+}
+
+/// Have each choice that can be made, and ends the same choices as one before it, name that
+/// one instead of listing them again.
+fn name_repeats(choices: &mut [Value]) {
+    let mut listed: Vec<(Value, String)> = Vec::new();
+    for choice in choices.iter_mut().filter(|it| it["supported"] == true) {
+        let id = choice["id"].as_str().unwrap_or_default().to_owned();
+        let Some(ends) = choice.pointer_mut("/preview/unavailable") else {
+            continue;
+        };
+        match listed.iter().find(|(known, _)| known == ends) {
+            Some((_, first)) => *ends = json!(format!("The same as in {first}")),
+            None => listed.push((ends.clone(), id)),
         }
     }
 }

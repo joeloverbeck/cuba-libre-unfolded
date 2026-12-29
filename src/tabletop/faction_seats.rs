@@ -105,10 +105,10 @@ impl FactionSeats {
         ui: &mut Interface,
         waker: &Option<Waker>,
     ) -> Option<notice::Notice> {
-        let asked = ui.choosing.take();
+        ui.choosing = None;
         match press {
             Press::Choose(faction) if self.host.player(faction) == Player::Human => {
-                ui.choosing = (asked != Some(faction)).then_some(faction);
+                ui.choosing = Some(faction);
                 None
             }
             Press::Launch(faction, client) if self.host.player(faction) == Player::Human => {
@@ -592,6 +592,8 @@ mod tests {
     /// A computer on which no client may play, until the attempt is given up.
     struct NotReady {
         waits: bool,
+        /// Whether a client runs all the same, and says nothing.
+        runs: bool,
     }
 
     impl Clients for NotReady {
@@ -603,17 +605,21 @@ mod tests {
             Err(Refused {
                 why: "Codex is not signed in.".into(),
                 remedy: "Sign it in.".into(),
-                client_runs: false,
+                client_runs: self.runs,
             })
         }
     }
 
     fn seats(dir: &Path, waits: bool) -> FactionSeats {
+        seats_with(dir, NotReady { waits, runs: false })
+    }
+
+    fn seats_with(dir: &Path, clients: NotReady) -> FactionSeats {
         let rooms = Rooms {
             data: dir.join("data"),
             save: dir.join("match.json"),
         };
-        let agents = Agents::new(rooms, Arc::new(NotReady { waits }));
+        let agents = Agents::new(rooms, Arc::new(clients));
         FactionSeats::with(Some(dir.join("players.sock")), true, Some(agents))
     }
 
@@ -654,6 +660,27 @@ mod tests {
         );
         assert_eq!(seats.host.player(PLAYED), Player::Human);
         assert!(seats.transport.is_none(), "no pasted session may join");
+    }
+
+    /// A client that runs and says nothing keeps the faction, which it may still play. The
+    /// human reads what may be wrong, once.
+    #[test]
+    fn a_silent_client_keeps_the_faction_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let silent = NotReady {
+            waits: false,
+            runs: true,
+        };
+        let mut seats = seats_with(dir.path(), silent);
+        let mut ui = Interface::default();
+        seats.press(Press::Launch(PLAYED, Client::Codex), &mut ui, &None);
+        until(|| seats.agents.as_ref().unwrap().has_news());
+        let told = seats.hear();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].kind, notice::Kind::Error);
+        assert!(!told[0].text.contains("yours again"), "{}", told[0].text);
+        assert_eq!(seats.host.player(PLAYED), Player::Nobody);
+        assert_eq!(seats.hear(), []);
     }
 
     /// A start that is taken back tells nothing later, and leaves the faction the human's.

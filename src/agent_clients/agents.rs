@@ -7,7 +7,7 @@ use super::why::{self, Refused};
 use crate::Faction;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use unfolded_client_launch::Client;
 
 /// What became of a start.
@@ -41,7 +41,7 @@ pub struct Agents {
     clients: Arc<dyn Clients>,
     attempts: [Option<Attempt>; 4],
     mail: Mail,
-    cleared: bool,
+    cleared: Arc<Once>,
 }
 
 impl Agents {
@@ -52,7 +52,7 @@ impl Agents {
             clients,
             attempts: [const { None }; 4],
             mail: Mail::default(),
-            cleared: false,
+            cleared: Arc::new(Once::new()),
         }
     }
 
@@ -85,9 +85,6 @@ impl Agents {
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<String, Refused> {
         self.give_up(faction);
-        if !std::mem::replace(&mut self.cleared, true) {
-            self.clients.clear(&self.rooms);
-        }
         let launch =
             Launch::new(&self.rooms, faction, client).map_err(|error| why::no_file(&error))?;
         let key = launch.key.clone();
@@ -97,7 +94,11 @@ impl Agents {
             given_up: Arc::clone(&given_up),
         };
         let (clients, mail) = (Arc::clone(&self.clients), Arc::clone(&self.mail));
+        let (cleared, rooms) = (Arc::clone(&self.cleared), self.rooms.clone());
         let run = move || {
+            // Every other start waits here until it is done, so it ends no client of this
+            // table's.
+            cleared.call_once(|| clients.clear(&rooms));
             let stopped = || given_up.load(Ordering::SeqCst);
             let became = match clients.start(&launch, &stopped) {
                 Ok(()) => Became::Called,

@@ -2,6 +2,7 @@
 //! that the account allows no charges past the plan. The game has homes of its own for the
 //! clients, so neither changes how the owner uses them otherwise.
 
+use super::launch::data;
 use super::official::launcher;
 use super::why::{self, Refused};
 use std::path::Path;
@@ -32,6 +33,21 @@ impl Step {
             Self::ConfirmNoCharges => confirm_no_charges(client, data),
         }
     }
+}
+
+/// Take the step that `words` name, as `scripts/play` passes them on, and say in the terminal
+/// what came of it. Nothing of the window starts for it.
+pub fn take_step(words: &[String]) -> Option<Result<(), String>> {
+    let [step, client] = words else {
+        return None;
+    };
+    let step = Step::named(step)?;
+    let client = Client::named(client).ok_or("name claude or codex".to_owned());
+    Some(client.and_then(|client| {
+        let done = step.take(client, &data()?).map_err(|why| why.to_string())?;
+        println!("{done}");
+        Ok(())
+    }))
 }
 
 /// Run the client's own way to sign in, in this terminal. A client that is signed in too is
