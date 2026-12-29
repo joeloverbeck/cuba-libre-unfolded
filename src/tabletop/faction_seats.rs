@@ -1415,8 +1415,9 @@ mod tests {
     const STRIP: [f32; 4] = [3545., 1453., 164., 60.];
 
     /// An evening whose input goes the way of the app's: a click through [`click`], a key
-    /// through the systems that read the keyboard, and then the seats' frame. No time passes
-    /// between two inputs, however slow the computer, until the test [waits](Self::waits).
+    /// through [`double_press::keys`] and the panel's and the transfer modal's systems, and
+    /// then the seats' frame. The half second after a press lasts, however slow the computer,
+    /// until the test [waits](Self::waits).
     struct Screen {
         app: App,
         seats: FactionSeats,
@@ -1463,7 +1464,7 @@ mod tests {
                 world.resource_scope(|world, mut ui: Mut<Interface>| {
                     let pressed = pressed(&mut ui, world.resource(), &seats.host);
                     if let Some(press) = &mut ui.seat_press {
-                        press.lasts();
+                        press.hold();
                     }
                     seats.frame(&mut play, &mut ui, pressed, true, &None, Instant::now());
                 });
@@ -1472,7 +1473,7 @@ mod tests {
         /// Let the half second after a press go by.
         fn waits(&mut self) {
             let mut ui = self.app.world_mut().resource_mut::<Interface>();
-            ui.seat_press.as_mut().unwrap().is_over();
+            ui.seat_press.as_mut().unwrap().end();
         }
         fn revision(&self) -> u64 {
             self.app.world().resource::<Play>().observe().revision
@@ -1489,7 +1490,7 @@ mod tests {
             };
             action
         }
-        /// Click the middle of the control `name`, which stands at `place`.
+        /// Click the middle of the control `name`, which stands at the place given.
         fn click(&mut self, name: &str, [left, top, width, height]: [f32; 4]) {
             use bevy::camera::NormalizedRenderTarget;
             use bevy::picking::backend::HitData;
@@ -1658,9 +1659,10 @@ mod tests {
         }
     }
 
-    /// Nor does a double Enter. The last position is a request that Government's agent was to
-    /// answer: the transfer modal opens for the human, and Enter there presses its primary
-    /// button wherever focus was.
+    /// Nor does a double Enter. In 26July's positions focus stays on the strip, which is gone,
+    /// so there is nothing to press. The last position, a request that Government's agent was
+    /// to answer, needs the half second: the transfer modal opens for the human, and Enter
+    /// there presses its primary button, wherever focus was.
     #[test]
     fn a_double_enter_on_the_strip_commits_nothing() {
         let asked: &[&str] = &["terror", "transfer", "ask:0:1"];
