@@ -21,6 +21,8 @@ pub const VICTORY_MANIFEST: &str = include_str!("../art/atlas/victory.sha256");
 pub const MAIN_VIEW_MANIFEST: &str = include_str!("../art/atlas/main-view.sha256");
 pub const TERRAIN_MANIFEST: &str = include_str!("../art/atlas/terrain.sha256");
 pub const TERROR_MANIFEST: &str = include_str!("../art/atlas/terror.sha256");
+/// The three Sabotage ruins (#863): presentation, like the Terror bell.
+pub const SABOTAGE_MANIFEST: &str = include_str!("../art/atlas/sabotage.sha256");
 pub const TOP_MANIFEST: &str = include_str!("../art/atlas/top.sha256");
 /// The selected map highlight family (HF-A, #72): stateless presentation.
 pub const HIGHLIGHT_MANIFEST: &str = include_str!("../art/atlas/highlights.sha256");
@@ -55,13 +57,14 @@ pub const PROCLAMATION_MANIFEST: &str = include_str!("../art/atlas/proclamation.
 /// The Cash wad (#345, D · Floating brick): presentation, like the Terror bell.
 pub const CASH_MANIFEST: &str = include_str!("../art/atlas/cash.sha256");
 /// Every manifest admitted at launch, in the order `inspect` reads them.
-pub const MANIFESTS: [&str; 23] = [
+pub const MANIFESTS: [&str; 24] = [
     MANIFEST,
     STATUS_MANIFEST,
     VICTORY_MANIFEST,
     MAIN_VIEW_MANIFEST,
     TERRAIN_MANIFEST,
     TERROR_MANIFEST,
+    SABOTAGE_MANIFEST,
     TOP_MANIFEST,
     HIGHLIGHT_MANIFEST,
     CHOICE_MANIFEST,
@@ -113,8 +116,11 @@ pub(crate) fn card_face(number: u8) -> &'static CardFace {
 /// File-backed scene `.glb` assets loaded from disk by Bevy's `AssetServer`
 /// (`atlas-terrain-map.glb` is served from `MemoryAssetReader`, and `atlas-map.glb`
 /// is admitted in `MANIFEST` but not loaded by `AssetServer`).
-pub const FILE_BACKED_GLBS: [&str; 4] = [
+pub const FILE_BACKED_GLBS: [&str; 7] = [
     "atlas-terror-token.glb",
+    "atlas-sabotage-barn.glb",
+    "atlas-sabotage-factory.glb",
+    "atlas-sabotage-mill.glb",
     "atlas-cash-wad.glb",
     "atlas-kidnap-die.glb",
     "atlas-kidnap-tray.glb",
