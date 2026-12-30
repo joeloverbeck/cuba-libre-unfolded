@@ -1209,30 +1209,24 @@ mod tests {
     }
 
     fn roll_kidnap(app: &mut App, seat: &mut shared::Seat<Table>) {
-        // A panel row is pinned before its commit submits it, and Kidnap is chosen in
-        // Santiago's popover.
-        for (revision, controls) in [
-            (0, &["option:terror"][..]),
-            (1, &["space:santiago", "popover:row:kidnap"]),
-            (2, &["option:kidnap:roll"]),
+        // A panel row is pinned before its commit submits it. Kidnap is chosen in Santiago's
+        // popover, whose own button submits it.
+        for (revision, target) in [
+            (0, json!({"component":"option:terror"})),
+            (0, json!({"choice":"0:terror"})),
+            (1, json!({"component":"space:santiago"})),
+            (1, json!({"component":"popover:row:kidnap"})),
+            (1, json!({"component":"popover:commit"})),
+            (2, json!({"component":"option:kidnap:roll"})),
+            (2, json!({"choice":"2:kidnap:roll"})),
         ] {
-            for control in controls {
-                let pressed = ask(
-                    seat,
-                    app,
-                    json!({"op":"activate","revision":revision,"component":control}),
-                );
-                assert_eq!(pressed["status"], "activated", "{pressed}");
-                ask(seat, app, json!({"op":"settle"}));
-            }
-            let choice = ["0:terror", "1:kidnap", "2:kidnap:roll"][revision];
-            let done = ask(
-                seat,
-                app,
-                json!({"op":"activate","revision":revision,"choice":choice}),
-            );
-            assert_eq!(done["status"], "activated", "{done}");
-            if revision < 2 {
+            let mut request = json!({"op":"activate","revision":revision});
+            let fields = request.as_object_mut().unwrap();
+            fields.extend(target.as_object().unwrap().clone());
+            let pressed = ask(seat, app, request);
+            assert_eq!(pressed["status"], "activated", "{pressed}");
+            // The die that the roll throws is left in the air.
+            if target["choice"] != "2:kidnap:roll" {
                 ask(seat, app, json!({"op":"settle"}));
             }
         }
