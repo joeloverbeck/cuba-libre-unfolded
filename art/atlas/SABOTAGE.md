@@ -47,7 +47,7 @@ The smoke leans right and away from the Home camera, so that the building and th
 
 ## Runtime
 
-The owner decided where the marker stands and that it cancels the number. The implementing agent chose the rest of this section.
+The owner decided where the marker stands and that it cancels the number. The [agent brief](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/863#issuecomment-8224054104) and the implementing agent chose the rest of this section.
 
 - **Standing:** while a space's `sabotage` is true, its ruin rests on the disc, beneath an entity named `<space> Sabotage`. The printed value goes from the disc for as long, because pieces of the number would show through the mill. The space's [hover tag](STATUS.md) gives the value.
 - **Animation:** as the Terror bell's, from the shared clock, each center at its own place in the loop.

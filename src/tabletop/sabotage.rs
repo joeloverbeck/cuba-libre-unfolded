@@ -147,15 +147,7 @@ pub(super) fn cover_the_value(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::{
-        camera::NormalizedRenderTarget,
-        ecs::system::RunSystemOnce,
-        picking::{
-            backend::HitData,
-            events::Pointer,
-            pointer::{Location, PointerButton},
-        },
-    };
+    use bevy::{ecs::system::RunSystemOnce, picking::pointer::PointerButton};
 
     #[derive(Resource, Default)]
     struct Clicked(Vec<(String, PointerButton, Vec2)>);
@@ -216,18 +208,7 @@ mod tests {
         world.entity_mut(mill).observe(click_the_disc);
         let building = world.spawn(ChildOf(mill)).id();
         let position = Vec2::new(2577., 1159.);
-        let target = NormalizedRenderTarget::None {
-            width: 3840,
-            height: 2160,
-        };
-        world.trigger(PointerClick {
-            entity: building,
-            pointer: Pointer::new(PointerId::Mouse, Location { target, position }),
-            button: PointerButton::Primary,
-            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-            duration: Duration::ZERO,
-            count: 1,
-        });
+        world.trigger(super::super::primary_click(building, position));
         world.flush();
         assert_eq!(
             world.resource::<Clicked>().0,

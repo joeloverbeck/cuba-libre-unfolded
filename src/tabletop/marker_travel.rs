@@ -460,20 +460,46 @@ mod tests {
             (play, ui)
         };
 
-        let (mut play, mut ui) = open("first.json");
+        let (play, ui) = open("first.json");
         let view = play.game().observe();
         assert!(!center(&view).sabotage);
         let mut targeting = highlights::Targeting::default();
         targeting.targets = crate::targets::space_targets(&view);
         targeting.view = Some(view.clone());
-        let mut popover = popover::Popover::default();
-        assert!(popover.click_space(CENTER, &targeting));
-        assert!(!ui.marker_travel.moving(), "a preview moves nothing");
+        // The table's own click, on the center's disc and then on its popover's button.
+        let mut app = App::new();
+        app.insert_resource(play)
+            .insert_resource(ui)
+            .insert_resource(targeting)
+            .init_resource::<die::Roll>()
+            .init_resource::<popover::Popover>()
+            .init_resource::<Time>()
+            .init_resource::<bevy::diagnostic::FrameCount>()
+            .init_resource::<piles::Advance>()
+            .add_message::<AppExit>();
+        let mut press = |action: Action| {
+            let control = Control {
+                name: String::new(),
+                choice: false,
+                action,
+            };
+            let world = app.world_mut();
+            let entity = world.spawn(control).observe(click).id();
+            world.trigger(super::super::primary_click(entity, Vec2::ZERO));
+            world.despawn(entity);
+            let pinned = world.resource::<popover::Popover>().pinned_space();
+            let pinned = pinned.map(str::to_owned);
+            let ui = world.resource::<Interface>();
+            let after = world.resource::<Play>().game().observe();
+            let resting = ui.marker_travel.resident(center(&after));
+            (pinned, ui.marker_travel.moving(), resting)
+        };
+        let previewed = press(Action::Space(CENTER.into()));
+        assert_eq!(previewed, (Some(CENTER.to_owned()), false, 0));
         let choice = format!("{}:terror:{CENTER}", view.revision);
-        super::super::decide(&mut play, &mut ui, Faction::M26, view.revision, &choice);
-        assert!(ui.marker_travel.moving());
-        assert_eq!(ui.marker_travel.resident(center(&play.game().observe())), 0);
-        drop(play);
+        let (_, moving, resting) = press(Action::Submit(Faction::M26, view.revision, choice));
+        assert_eq!((moving, resting), (true, 0));
+        drop(app);
 
         let (play, ui) = open("second.json");
         let view = play.game().observe();

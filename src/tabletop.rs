@@ -2275,6 +2275,27 @@ fn test_play(save: PathBuf) -> Play {
     }
 }
 
+/// The click of the primary button on `entity`, at `position` in the window.
+#[cfg(test)]
+fn primary_click(entity: Entity, position: Vec2) -> PointerClick {
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::events::Pointer;
+    use bevy::picking::pointer::{Location, PointerButton};
+    let target = NormalizedRenderTarget::None {
+        width: 3840,
+        height: 2160,
+    };
+    PointerClick {
+        entity,
+        pointer: Pointer::new(PointerId::Mouse, Location { target, position }),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: Duration::ZERO,
+        count: 1,
+    }
+}
+
 /// Submits each of `actions` for whoever decides.
 #[cfg(test)]
 fn submitted(mut game: crate::Game, actions: &[&str]) -> Game {
