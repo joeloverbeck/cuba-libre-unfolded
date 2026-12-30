@@ -283,8 +283,8 @@ impl Game {
         }
     }
 
-    /// The selected roll, or the sole possible target before a choice. With several
-    /// targets each row carries its own stakes.
+    /// Stakes for the selected or sole target if supported. Before selection
+    /// among several targets each supported row carries its own stakes.
     pub(in crate::game) fn current_kidnap_stakes(&self) -> Option<KidnapStakes> {
         if self.owner() != M26
             || self.sequence.next_is_limited()

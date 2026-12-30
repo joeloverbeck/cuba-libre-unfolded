@@ -1570,7 +1570,8 @@ pub struct Observation {
     /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recorded_standings: Vec<StandingChange>,
-    /// Stakes for 26July's selected or sole target, absent when Cash blocks the roll.
+    /// Stakes for 26July's selected or sole target if supported. Absent for a
+    /// refused target or while choosing among multiple targets.
     pub kidnap_stakes: Option<KidnapStakes>,
     /// While a decision offers choices that act on map spaces, why each space that
     /// needs one is in its state, in the map's space order (#170): what a paid or
