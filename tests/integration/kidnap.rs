@@ -20,6 +20,352 @@
 //! (`tests/integration/terror.rs`), so a cancel that consumed randomness would change them.
 use cuba_libre_unfolded::{CARD_17_SHADED, Faction, Game, KidnapStakes, save::Session};
 
+pub(super) fn havana() -> cuba_libre_unfolded::Start {
+    use Faction::*;
+    use cuba_libre_unfolded::{Kind::*, State::*};
+    let mut start = super::m26_march::board(
+        &[14, 5],
+        &[(
+            "havana",
+            2,
+            &[
+                (Government, Police, Ordinary, 1),
+                (M26, Guerrilla, Underground, 1),
+                (M26, Guerrilla, Active, 1),
+                (Syndicate, Casino, Open, 2),
+            ],
+        )],
+    );
+    start.random = 5;
+    start.resources = [2, 0, 5, 15];
+    start
+}
+
+/// R 4.1's zero-Resource example in a City with a choice of targets (R 4.3.3).
+/// One Underground and one Active outnumber one Police. Even targeting Government closes
+/// one Casino, and Syndicate's other Casino stays open. Seed 5 rolls 3 (#8).
+#[test]
+fn either_target_in_havana_pays_for_terror_and_one_casino_closes() {
+    use super::{any_role::count, m26_march::playing};
+    use Faction::*;
+    use cuba_libre_unfolded::{
+        Kind::Casino,
+        State::{Closed, Open},
+    };
+    let start = havana();
+    for (target, balances) in [(Government, [0, 2, 5, 15]), (Syndicate, [2, 3, 5, 12])] {
+        let mut game = playing(start.clone());
+        game.play(&["terror", &format!("kidnap:havana:{}", target.slug())]);
+        let stakes = game.now().kidnap_stakes.as_ref().unwrap();
+        assert_eq!((stakes.space.as_str(), stakes.target), ("havana", target));
+        assert_eq!(count(&game, "havana", (Syndicate, Casino, Open)), 2);
+        game.play(&["kidnap:roll"]);
+        assert_eq!(game.now().resources, balances);
+        assert_eq!(game.now().owed_terror.as_deref(), Some("havana"));
+        assert_eq!(count(&game, "havana", (Syndicate, Casino, Open)), 1);
+        assert_eq!(count(&game, "havana", (Syndicate, Casino, Closed)), 1);
+        assert!(
+            !game
+                .now()
+                .choices
+                .iter()
+                .any(|c| c.action().starts_with("kidnap"))
+        );
+        game.play(&["terror:havana", "terror:finish"]);
+        assert_eq!(game.now().resources[M26.index()], balances[M26.index()] - 1);
+    }
+}
+
+/// R 1.7, 4.3.3, 7.2–3. La Habana's one Guerrilla gains Control when
+/// the open Casino closes. The standard three open Casinos become two.
+/// Syndicate's 15 Resources can fall to 9–14, so its margin can be -21 to -16.
+#[test]
+fn closing_the_casino_previews_control_and_standings_without_predicting_the_die() {
+    use super::{any_role::offered, shuffled_deck::dealt};
+    let mut game = dealt(&[14, 5]);
+    game.play(&["terror", "kidnap:la-habana:syndicate"]);
+    let preview = offered(&game, "kidnap:roll").preview.as_ref().unwrap();
+    assert_eq!(preview.control.len(), 1);
+    let change = &preview.control[0];
+    assert_eq!(
+        (change.space.as_str(), change.from, change.to),
+        ("la-habana", None, Some(Faction::M26))
+    );
+    let text: Vec<_> = preview
+        .on_commit
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert!(
+        text.contains(&"La Habana: none → 26July Control"),
+        "{text:?}"
+    );
+    assert!(
+        text.contains(&"Syndicate 3 → 2 (margin -15 → -21 to -16)"),
+        "{text:?}"
+    );
+    assert!(preview.resources.is_empty());
+}
+
+/// Santiago's lone Guerrilla cannot outnumber its two Police, and the
+/// Guerrillas in Provinces have no open Casino to target (R 4.3.3).
+#[test]
+fn the_menu_does_not_promise_a_kidnap_where_none_can_open() {
+    use super::{
+        any_role::offered,
+        m26_march::{board, playing},
+    };
+    let mut game = playing(board(&[14, 5], &[("la-habana", 1, &[])]));
+    let option = offered(&game, "terror:kidnap");
+    assert!(option.remedies.is_empty());
+    assert!(option.explanation.contains("outnumber"));
+    assert!(game.now().kidnap_stakes.is_none());
+    game.play(&["terror"]);
+    assert!(
+        !game
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.opens_kidnap() && c.supported)
+    );
+}
+
+pub(super) fn havana_with_two_cash_holders() -> cuba_libre_unfolded::Start {
+    use cuba_libre_unfolded::{CashHolder, Group, Kind, State};
+    let mut start = havana();
+    let city = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    city.pieces.push(Group {
+        faction: Faction::Government,
+        kind: Kind::Troops,
+        state: State::Ordinary,
+        count: 2,
+    });
+    city.cash = vec![
+        CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1
+        };
+        2
+    ];
+    start
+}
+
+/// Government can transfer every marker it holds in Havana to the same Guerrilla
+/// (R 4.5.2). Neither holder's transfer by itself opens Kidnap.
+#[test]
+fn the_cash_remedy_can_take_two_transfers() {
+    use super::{
+        any_role::{offered, open},
+        m26_march::playing,
+    };
+    let mut game = playing(havana_with_two_cash_holders());
+    game.play(&["terror"]);
+    let action = "kidnap:havana:government";
+    for receiver in ["underground", "underground:1"] {
+        let row = offered(&game, action);
+        assert!(!row.supported);
+        assert_eq!(
+            row.remedies,
+            ["Government transfers its Cash there to another faction"]
+        );
+        game.play(&[&format!(
+            "cash-transfer:havana:government:troops:1:to:26july:{receiver}"
+        )]);
+    }
+    assert!(open(&game, action));
+}
+
+/// R 4.3.3, Cash Ransom, including Government (Ruhnke, thread 1599638).
+/// A transfer between Open and Roll can change which target would pay Cash.
+#[test]
+fn only_the_target_holding_cash_is_blocked_even_after_opening() {
+    use super::{
+        any_role::{offered, open},
+        m26_march::playing,
+    };
+    use cuba_libre_unfolded::{CashHolder, Group, Kind, State};
+    let mut start = havana();
+    let city = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    city.pieces.push(Group {
+        faction: Faction::Syndicate,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        count: 1,
+    });
+    city.cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    let mut game = playing(start);
+    game.play(&["terror"]);
+    let blocked = |c: &cuba_libre_unfolded::Choice| {
+        assert!(
+            !c.supported
+                && c.explanation.contains("Cash")
+                && c.explanation.contains("Not built yet")
+        );
+        assert!(c.preview.is_none());
+    };
+    blocked(offered(&game, "kidnap:havana:government"));
+    game.play(&[
+        "kidnap:havana:syndicate",
+        "cash-transfer:havana:government:police:1:to:syndicate:underground",
+    ]);
+    blocked(offered(&game, "kidnap:roll"));
+    assert!(game.now().kidnap_stakes.is_none());
+    game.play(&["kidnap:cancel"]);
+    blocked(offered(&game, "kidnap:havana:syndicate"));
+    assert!(open(&game, "kidnap:havana:government"));
+    assert_eq!(game.now().resources, [2, 0, 5, 15]);
+}
+
+/// R 3.3.4, 4.3.3. An EC costs nothing even on a roll that pays nothing.
+/// A Province with only a closed Casino has no target.
+#[test]
+fn an_empty_government_still_allows_the_free_economic_center() {
+    use super::{
+        any_role::open,
+        m26_march::{board, playing},
+    };
+    use Faction::*;
+    use cuba_libre_unfolded::{Kind::*, State::*};
+    let hidden = (M26, Guerrilla, Underground, 1);
+    let mut start = board(
+        &[14, 5],
+        &[
+            ("ec-oriente-sierra", 0, &[hidden]),
+            ("la-habana", 1, &[hidden, (Syndicate, Casino, Closed, 1)]),
+            ("santiago", 1, &[hidden]),
+        ],
+    );
+    start.resources = [0; 4];
+    let mut game = playing(start);
+    game.play(&["terror"]);
+    assert!(!open(&game, "kidnap:santiago:government"));
+    assert!(
+        !game
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.opens_kidnap() && c.space() == Some("la-habana"))
+    );
+    game.play(&["kidnap:ec-oriente-sierra:government", "kidnap:roll"]);
+    assert_eq!(game.now().resources, [0; 4]);
+    assert_eq!(game.now().owed_terror.as_deref(), Some("ec-oriente-sierra"));
+    assert!(!open(&game, "terror:finish"));
+    game.play(&["terror:ec-oriente-sierra", "terror:finish"]);
+}
+
+/// Removing Santiago's only Guerrilla loses that target alone. The sole remaining
+/// row still names La Habana in its stakes even though its action id shortens.
+#[test]
+fn removing_one_target_keeps_the_other_in_the_preview_and_in_play() {
+    use super::{
+        any_role::offered,
+        m26_march::{board, playing},
+    };
+    use cuba_libre_unfolded::{Kind::Guerrilla, State::Underground};
+    let mut game = playing(board(
+        &[14, 5],
+        &[("santiago", 1, &[(Faction::M26, Guerrilla, Underground, 1)])],
+    ));
+    game.play(&["terror", "remove"]);
+    let remove = "remove:santiago:underground:1";
+    let preview = offered(&game, remove).preview.as_ref().unwrap();
+    let lost: Vec<_> = preview
+        .unavailable
+        .iter()
+        .filter(|u| u.choice.starts_with("kidnap"))
+        .collect();
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0].choice, "kidnap:santiago:government");
+    game.play(&[remove, "done-removal", "kidnap"]);
+    let stakes = game.now().kidnap_stakes.as_ref().unwrap();
+    assert_eq!(
+        (stakes.space.as_str(), stakes.target),
+        ("la-habana", Faction::Syndicate)
+    );
+}
+
+/// A Province with an open Casino has only a Syndicate target. The last Underground
+/// Guerrilla flips before Kidnap, but still outnumbers zero Police. Seed 5 rolls 3,
+/// of which 26July can keep just the 1 it spent on Terror (R 1.8, 4.3.3).
+#[test]
+fn after_terror_syndicate_pays_even_the_excess() {
+    use super::m26_march::playing;
+    let mut start = havana();
+    start.resources[1] = 49;
+    let mut game = playing(start);
+    game.play(&["terror", "terror:la-habana"]);
+    let mut here = game
+        .now()
+        .choices
+        .iter()
+        .filter(|c| c.opens_kidnap() && c.space() == Some("la-habana"));
+    assert_eq!(here.next().unwrap().action(), "kidnap:la-habana:syndicate");
+    assert!(here.next().is_none());
+    game.play(&["kidnap:la-habana:syndicate", "kidnap:roll"]);
+    let view = game.now();
+    let roll = view.kidnap.as_ref().unwrap();
+    assert_eq!((roll.die, roll.proceeds, roll.lost()), (3, 3, 2));
+    assert!(roll.closed_casino);
+    assert_eq!(view.resources, [2, 49, 5, 12]);
+    assert_eq!(view.owed_terror, None);
+    game.play(&["terror:finish"]);
+}
+
+/// R 2.3.7, 4.1. Play a second Kidnap after sitting out card 5. Reopen at
+/// each decision, including each choice of target and both completed rolls.
+#[test]
+fn another_card_allows_another_kidnap_and_remembers_its_own_target() {
+    use super::session::act;
+    let mut start = havana();
+    start.draw_deck = vec![5, 17, 1];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two.json");
+    let mut session = Session::create_from(&path, start).unwrap();
+    for action in [
+        "terror",
+        "kidnap:havana:government",
+        "kidnap:roll",
+        "terror:havana",
+        "terror:finish",
+        "government:pass",
+        "directorio:pass",
+        "syndicate:pass",
+        "advance-card",
+        "government:pass",
+        "directorio:pass",
+        "syndicate:pass",
+        "advance-card",
+        "terror",
+        "terror:santiago:opposition",
+        "kidnap:la-habana:syndicate",
+        "kidnap:roll",
+        "terror:la-habana",
+        "terror:finish",
+    ] {
+        act(&mut session, action);
+        let view = session.observe();
+        drop(session);
+        session = Session::open(&path, None).unwrap();
+        assert_eq!(session.observe(), view, "{action}");
+        if action == "kidnap:roll" {
+            let roll = view.kidnap.unwrap();
+            let expected = match view.current_card {
+                14 => ("havana", Faction::Government),
+                17 => ("la-habana", Faction::Syndicate),
+                card => panic!("unexpected Kidnap on {card}"),
+            };
+            assert_eq!((roll.space.as_str(), roll.target), expected);
+        }
+    }
+}
+
 fn choose(game: &mut Game, action: &str) {
     let view = game.observe();
     let id = format!("{}:{action}", view.revision);
@@ -80,10 +426,10 @@ fn opening_shows_the_stakes_and_cancelling_changes_neither_state_nor_randomness(
     assert_eq!(game, before, "reading the preview changed the match");
     assert_eq!(open.target, Faction::Government);
     assert_eq!(open.space, "santiago");
-    assert_eq!(open.government, 6);
+    assert_eq!(open.target_resources, 6);
     assert_eq!(open.proceeds, [1, 2, 3, 4, 5, 6]);
     assert_eq!(open.minimum, 1);
-    assert!(open.commits_santiago);
+    assert!(open.owes_terror);
     let notes = notes.join(" ");
     assert!(notes.contains("accepted commitment policy"), "{notes}");
     assert!(notes.contains(CARD_17_SHADED), "{notes}");
@@ -167,7 +513,7 @@ fn the_range_follows_governments_current_resources_down_to_zero() {
     transfer(&mut game, Faction::Government, Faction::M26, 4);
     let (two, _) = stakes(&game, "kidnap");
     assert_eq!(
-        (two.government, two.proceeds.clone(), two.minimum),
+        (two.target_resources, two.proceeds.clone(), two.minimum),
         (2, vec![1, 2], 1)
     );
 
@@ -176,7 +522,7 @@ fn the_range_follows_governments_current_resources_down_to_zero() {
     transfer(&mut game, Faction::Government, Faction::M26, 6);
     let (zero, _) = stakes(&game, "kidnap");
     assert_eq!(
-        (zero.government, zero.proceeds, zero.minimum),
+        (zero.target_resources, zero.proceeds, zero.minimum),
         (0, vec![0], 0)
     );
     choose(&mut game, "kidnap");
@@ -193,7 +539,7 @@ fn after_santiago_terror_the_roll_commits_nothing_further() {
     transfer(&mut game, Faction::Directorio, Faction::M26, 1);
     choose(&mut game, "terror:santiago:opposition");
     let (late, notes) = stakes(&game, "kidnap");
-    assert!(!late.commits_santiago);
+    assert!(!late.owes_terror);
     assert!(!notes.join(" ").contains("accepted commitment policy"));
 }
 
@@ -427,8 +773,9 @@ fn admission_refuses_an_impossible_opened_kidnap() {
     }
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(
-        record["payload"]["position"]["operations"][0]["steps"]["Terror"]["activity"]["Kidnap"]["open"],
-        true
+        record["payload"]["position"]["operations"][0]["steps"]["Terror"]["activity"]["Kidnap"]["open"]
+            ["space"],
+        "santiago"
     );
     let reseal = |record: &serde_json::Value| {
         let identity = serde_json::from_value(record["identity"].clone()).unwrap();
@@ -501,7 +848,7 @@ fn the_roll_is_an_on_commit_item_before_and_a_done_item_after() {
         items(&game, "kidnap:roll"),
         [
             "26July takes 1–6 Resources from Government by the die, at least 1",
-            "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+            "1 Resource and Santiago de Cuba's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
         ]
     );
     let (_, notes) = stakes(&game, "kidnap:roll");

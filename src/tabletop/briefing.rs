@@ -413,7 +413,10 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
 fn kidnap_result(view: &Observation) -> Entry {
     match &view.kidnap_stakes {
         Some(stakes) => entry("ROLL", stakes.roll_item().text),
-        None => entry("STATUS", "Not offered now."),
+        None => entry(
+            "ROLL",
+            "Choose a target on the map to see the possible proceeds.",
+        ),
     }
 }
 
@@ -432,7 +435,7 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
         ),
         entry(
             "STEPS",
-            "Needs more 26July Guerrillas than Police there. Open it to preview, then roll one die; the target gives up to the result.",
+            "Outnumber Police with 26July Guerrillas. Roll once and take up to the result. Close 1 open Casino there, whichever faction pays. Cash Ransom is not built yet.",
         ),
         entry("STATUS", "Offered once Terror is chosen."),
         kidnap_result(view),
@@ -634,7 +637,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         });
     }
     // What follows this is written for 26July's opening in the prepared test position.
-    if !(view.prepared_position && view.owner == Faction::M26) {
+    let restricted_kidnap = option == "terror:kidnap" && view.kidnap_stakes.is_none();
+    if restricted_kidnap || !(view.prepared_position && view.owner == Faction::M26) {
         let choice = listed(view, option)?;
         let (entries, mut rules) = option_entries(choice, "OPTION");
         // An Event's text is chosen before it resolves: what it will do is in its notes.
@@ -913,10 +917,9 @@ mod tests {
         }
     }
 
-    /// *Alberto Bayo* turned from a shuffled deck is a card like any other: 26July's briefing of
-    /// each action that this build has not built says so, and offers none of its steps.
+    /// A shuffled card 17 offers the same Kidnap as any card.
     #[test]
-    fn a_shuffled_card_17_briefs_26july_s_unbuilt_actions_as_not_built() {
+    fn a_shuffled_card_17_briefs_26july_on_kidnap() {
         let game = crate::Start {
             current_card: 17,
             draw_deck: vec![1],
@@ -925,20 +928,10 @@ mod tests {
         .game()
         .unwrap();
         let view = game.observe();
-        let unbuilt: Vec<&Choice> = (view.choices.iter())
-            .filter(|c| c.refusal == Some(crate::Refusal::NotBuilt))
-            .collect();
-        // The Kidnap listed under Terror, until #797.
-        assert_eq!(unbuilt.len(), 1);
-        for choice in unbuilt {
-            let briefing = content(&view, choice.action()).unwrap();
-            let said = format!("{:?} {}", briefing.entries, briefing.rules);
-            assert!(
-                said.contains("Not built yet."),
-                "{}: {said}",
-                choice.action()
-            );
-        }
+        let choice = listed(&view, "terror:kidnap").unwrap();
+        assert_eq!(choice.refusal, Some(crate::Refusal::EarlierStep));
+        let briefing = content(&view, choice.action()).unwrap();
+        assert!(text(&briefing).contains("Syndicate"));
     }
 
     /// From a recorded start 26July's briefings name the faction that follows it there, or
@@ -1162,7 +1155,7 @@ mod tests {
             items(&game.observe(), "kidnap:roll", "ON COMMIT"),
             [
                 "26July takes 1–6 Resources from Government by the die, at least 1",
-                "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
+                "1 Resource and Santiago de Cuba's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
             ]
         );
     }

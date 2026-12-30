@@ -1754,7 +1754,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         _ if crate::game::actions::opens_transfer(action) => {
             "Resource transfer open: nothing has moved. Saved.".into()
         }
-        "kidnap" => "Kidnap opened: nothing rolled. Roll the die or cancel. Saved.".into(),
+        _ if choice.is_some_and(Choice::opens_kidnap) => "Kidnap opened: nothing rolled. Roll the die or cancel. Saved.".into(),
         "kidnap:cancel" => "Kidnap cancelled: nothing rolled and nothing changed. Saved.".into(),
         "kidnap:roll" => {
             "Kidnap roll saved. The die is landing: click it or press Space to skip.".into()

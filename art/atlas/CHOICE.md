@@ -21,7 +21,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 
 | Reason | Pill | Commit |
 |---|---|---|
-| `NotBuilt`: this build does not play it | INSPECT, on the ordinary plate for Kidnap too | "Not built yet" |
+| `NotBuilt`: this build does not play it | INSPECT | "Not built yet" |
 | `NeedsTransfer`: a Resource transfer would pay for it | NEED FUNDS | "Request a Resource transfer" |
 | `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first" |
 | `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |
@@ -35,6 +35,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 
 - **`EarlierStep`, more exactly:**
   - 26July's Special Activities at its action choice: DURING RALLY, DURING MARCH and DURING ATTACK, and "OFFERED ONCE TERROR IS CHOSEN" on the wide plate. The commit reads "Choose Rally first", "Choose March first", "Select an Attack space first" or "Kidnap is offered once Terror is chosen".
+  - When Cash blocks every otherwise possible Kidnap target, the pill reads NOT YET and the commit reads "Choose Terror and transfer the target's Cash". If the selected target acquires Cash before the roll, the Roll row reads NOT YET and its commit reads "The target gives away all its Cash here".
   - Directorio's Ambush at its action choice: WITH ATTACK.
   - Government's and Syndicate's Special Activities at their card-17 action choice: "Choose an Operation first".
   - Sweep with no space selected: SELECT and "Select a space first".
@@ -144,7 +145,7 @@ Their briefings list the commit the same way. Each commit has one ON COMMIT list
 
 What the type holds (the final review's S2): an ON COMMIT line kind can only originate in `results::OnCommit` (`LineKind::OnCommitResult` carries a proof only it creates), which pairs it with an item of an offered commit's own list. What it does not hold: the kind is `Copy`, and three builders copy it to label a commit's whole list beside that list's words (the briefing's `on_commit`, the panel's `PanelText::on_commit` and The Twelve's drawing). That a list holds the commit's own items, all of them, once and in their order, and that they state what the commit makes, is held by tests, not by the type (`every_drawn_on_commit_list_is_its_offered_commit_s_own`, `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed`). Which lines draw the items, and in what order, is for `src/tabletop/pieces.rs` ([Pieces in results](#pieces-in-results-d--pieces-first)).
 
-Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON COMMIT; its rules line tells what Resolve shaded Event will then commit. The menu's Kidnap row gives what the roll would take as a rule note under ROLL: choosing it commits no roll.
+Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON COMMIT. Its rules line tells what Resolve shaded Event will then commit. In the prepared opening, the menu's Kidnap briefing shows the sole supported target's stakes under ROLL. Without those stakes or outside the prepared opening, it uses the option's explanation. Opening a target commits no roll.
 - **Which commits:** every faction's Pass, Finish Assault, Finish Construct, Finish Rally and Resolve shaded Event (card 17). A commit that ends an Event also lists the box it records and its executor's Eligibility: the Manifesto's last placement or decline ("Records Event (R 2.3.4)", "26July stays Eligible for card 20", or whichever faction executed it) and The Twelve's return and Fangio's commit ("Syndicate becomes Ineligible for card 21", for whichever faction executed it); the free Rally step that completes card 17's unshaded Event lists card 18's Eligibility.
 - **Items:** a Resource change ("Syndicate Resources 16 → 17"), a standing it moves ("Syndicate 3 → 3 (margin -14 → -13)"), the flips, the box recorded ("Records Operation Only (R 2.3.4)", the box named as `GLOSSARY.md` names it), Eligibility ("26July stays Eligible for card 18", "Government becomes Ineligible for card 19"), and when the commit completes the card, each faction's Eligibility for the next card ("Directorio · Ineligible for card 20 · executed Rally").
 - **The box:** each commit that ends an action names the printed box it takes, which its role gives it ([GLOSSARY.md](../../GLOSSARY.md)): a plain Rally records Operation Only as 1st Eligible, and Operation after the Event as 2nd Eligible after the 1st Eligible's Event, on cards 19 and 21 too.
@@ -162,7 +163,7 @@ The owner selected **D · Pieces first** on 2026-12-28 ([proposal](../proposals/
 - **An arrow** between pieces says what became what: a Guerrilla that turned, cubes replaced by a Guerrilla, or Cash and the piece that now holds it.
 - **A move** names its origin, an arrow and, in bold, its destination, as PLANNED does.
 - **An item with several effects** takes a line for each, all under its one tick or clock face: an Assault that removes Guerrillas and closes a Casino has two.
-- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Kidnap's items.
+- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. When Kidnap closes a Casino, draw its open and closed faces with the roll and payment.
 - **Order:** DONE keeps the order in which things happened, Government's Special Activity among its Operation's steps in the open panel and its Finish briefing as in the ended panel. ON COMMIT puts the lines with pieces first, then the others.
 - **One line for several items:** pieces of which neighbouring items say the same in the same space stand together, "[Troops] 1 [Police] 2 **Havana** · to Available", on the first item's line under one mark. The other items have no line of their own.
 - **A popover** leaves its own space's name out of its lines.

@@ -111,7 +111,7 @@ impl Terror {
     /// The space whose Terror is still to come, because its Kidnap or Assassinate came first.
     fn owed(&self) -> Option<&str> {
         let space = match &self.activity {
-            TerrorActivity::Kidnap(kidnap) => kidnap.rolled().map(|_| KIDNAP_SPACE),
+            TerrorActivity::Kidnap(kidnap) => kidnap.rolled().map(|k| k.space.as_str()),
             TerrorActivity::Assassinate(assassinate) => assassinate.used_space(),
         };
         space.filter(|id| !self.used(id))
@@ -193,6 +193,7 @@ impl Game {
             offered.any(|choice| choice.action().starts_with(action))
         };
         let label = match (supported(PREFIX), supported(KIDNAP)) {
+            (true, true) if cost(space) == 0 => "Terror · Free, or Kidnap",
             (true, true) => "Terror · 1 Resource, or Kidnap",
             (true, false) if cost(space) == 0 => "Terror · Free",
             (true, false) => "Terror · 1 Resource",
@@ -271,11 +272,14 @@ impl Game {
         if let TerrorActivity::Assassinate(_) = &terror.activity {
             choices.push(self.assassinate_offer(Some(terror), limited));
         }
-        let kidnap = self.kidnap_offer(terror);
+        let offers = self.kidnap_offers(terror);
         for space in &self.spaces {
-            choices.extend(self.terror_space_choices(terror, space, kidnap.as_ref()));
+            let can_kidnap = offers
+                .iter()
+                .any(|c| c.supported && c.space() == Some(&space.id));
+            choices.extend(self.terror_space_choices(terror, space, can_kidnap));
         }
-        choices.extend(kidnap);
+        choices.extend(offers);
         let finish = self.finish_terror_choice(terror, &choices);
         choices.push(finish);
         choices
@@ -283,12 +287,7 @@ impl Game {
 
     /// Terror in `space`: a choice for each way that the faction may shift it, or one refused
     /// choice. `kidnap` could pay for it.
-    fn terror_space_choices(
-        &self,
-        terror: &Terror,
-        space: &Space,
-        kidnap: Option<&Choice>,
-    ) -> Vec<Choice> {
+    fn terror_space_choices(&self, terror: &Terror, space: &Space, kidnap: bool) -> Vec<Choice> {
         let faction = terror.faction;
         let closed = if terror.used(&space.id) {
             Some("Terror resolved here (R 3.1)".to_owned())
@@ -327,10 +326,7 @@ impl Game {
             )
             .refused_as(Refusal::Rules);
         if short {
-            if space.id == KIDNAP_SPACE
-                && self.resources[Faction::Government.index()] > 0
-                && kidnap.is_some_and(|kidnap| kidnap.supported)
-            {
+            if kidnap {
                 choice.remedies.push(KIDNAP_REMEDY.to_owned());
             }
             if self.balance_after_transfers(faction) >= needs {

@@ -666,9 +666,8 @@ fn alberto_bayo_s_shaded_text_names_no_card_that_the_deck_lacks() {
     }
 }
 
-/// The Kidnap of the prepared test position belongs to it alone: where a
-/// shuffled deck turns *Alberto Bayo* and *Pact of Caracas* one after the other, 26July and
-/// Directorio have the choices of any other card on both (#792).
+/// On a shuffled *Alberto Bayo* and *Pact of Caracas*, 26July can choose Terror to
+/// reach Kidnap on either card (#797). No other faction gets it.
 #[test]
 fn a_shuffled_deck_with_cards_17_and_18_in_order_is_not_the_prepared_position() {
     for deck in [[17, 18, 23], [17, 18, 19]] {
@@ -677,11 +676,12 @@ fn a_shuffled_deck_with_cards_17_and_18_in_order_is_not_the_prepared_position() 
             for faction in order(card) {
                 let view = played.now();
                 assert_eq!((view.current_card, view.owner), (card, faction));
-                let mut kidnap = view
-                    .choices
-                    .iter()
-                    .filter(|c| c.action().ends_with("kidnap"));
-                assert!(kidnap.all(|c| !c.supported), "{faction:?}");
+                let kidnap = view.choices.iter().find(|c| c.action() == "terror:kidnap");
+                if faction == Faction::M26 {
+                    assert_eq!(kidnap.unwrap().refusal, Some(Refusal::EarlierStep));
+                } else {
+                    assert!(kidnap.is_none());
+                }
                 played.play(&[pass(faction)]);
             }
             played.play(&["advance-card"]);

@@ -324,16 +324,11 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         });
     }
     assert_eq!(of(&|c| c.supported), expected, "{at}");
-    // Kidnap waits for the Terror that it accompanies.
-    let activities: &[&str] = match faction {
-        Faction::M26 if !limited => &["terror:kidnap"],
-        _ => &[],
-    };
     let refused: BTreeSet<&str> = of(&|c| c.refusal == Some(Refusal::NotBuilt))
         .into_iter()
         .filter(|action| !action.contains("event"))
         .collect();
-    let unbuilt = unbuilt.iter().chain(activities).copied();
+    let unbuilt = unbuilt.iter().copied();
     assert_eq!(refused, unbuilt.collect(), "{at}");
     // An Event that is not built keeps its rows, refused.
     let has_event = seen.choices.iter().any(|c| c.action().starts_with("event"));

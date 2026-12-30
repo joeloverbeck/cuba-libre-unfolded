@@ -280,8 +280,14 @@ impl Presented<'_> {
     fn detail(self) -> String {
         match self {
             Self::Kidnap(k) => format!(
-                "Kidnap: Government → 26July, {}",
-                crate::resources(k.proceeds)
+                "Kidnap: {} → 26July, {}{}",
+                k.target.name(),
+                crate::resources(k.proceeds),
+                if k.lost() > 0 {
+                    format!(" · {} lost", k.lost())
+                } else {
+                    String::new()
+                }
             ),
             Self::Attack(_, result, face) => match (face <= result.strength, face) {
                 (true, 1) if result.remaining == 0 => "Attack succeeds · captured goods",
@@ -334,7 +340,7 @@ pub(super) struct DiePlayer;
 pub(super) struct Part(&'static str);
 
 /// The ledger while the die is in the air: the balances before the roll. On landing or
-/// skip it shows the transfer, Government → 26July.
+/// skip it shows the payment to 26July.
 pub(super) fn ledger(view: &crate::Observation, roll: &Roll) -> crate::Observation {
     let mut shown = view.clone();
     if let Some(Presented::Kidnap(kidnap)) = presented(
@@ -344,7 +350,7 @@ pub(super) fn ledger(view: &crate::Observation, roll: &Roll) -> crate::Observati
         roll,
     ) && !roll.landed
     {
-        shown.resources[Faction::Government.index()] = kidnap.government_before;
+        shown.resources[kidnap.target.index()] = kidnap.target_before;
         shown.resources[Faction::M26.index()] = kidnap.m26_before;
     }
     shown
@@ -514,14 +520,15 @@ fn spawn_stage(commands: &mut Commands, art: &DieArt, revision: u64, face: u8, w
 
 /// The notice of a landed roll, a success that the seat reads and no slip draws
 /// (#174). Kidnap proceeds are a movement the rules require, not a Resource transfer
-/// (glossary), so the notice says Government pays them.
+/// (glossary), so the notice names the payer.
 fn landed_notice(view: &crate::Observation, kidnap: &crate::Kidnap) -> super::notice::Notice {
     super::notice::Notice::success(format!(
-        "Kidnap rolled {} · Government pays {} to 26July.\nGovernment {} · 26July {}. Saved.",
+        "Kidnap rolled {} · {payer} pays {} to 26July.\n{payer} {} · 26July {}. Saved.",
         kidnap.die,
         crate::resources(kidnap.proceeds),
-        view.resources[Faction::Government.index()],
-        view.resources[Faction::M26.index()]
+        view.resources[kidnap.target.index()],
+        view.resources[Faction::M26.index()],
+        payer = kidnap.target.name(),
     ))
 }
 
@@ -665,7 +672,10 @@ pub(super) fn panel(
     picture(commands, art, "atlas-panel.png", PANEL, s, o, 2);
     let [x, y, size] = TITLE;
     let (faction, title) = match outcome {
-        Presented::Kidnap(_) => (Faction::M26, "26July · Kidnap · Santiago".into()),
+        Presented::Kidnap(k) => {
+            let space = view.spaces.iter().find(|s| s.id == k.space).unwrap();
+            (Faction::M26, format!("26July · Kidnap · {}", space.name))
+        }
         Presented::Attack(rolled, ..) => {
             let attack = view.attack.as_ref();
             let faction = attack.map_or(view.owner, crate::Attack::faction);

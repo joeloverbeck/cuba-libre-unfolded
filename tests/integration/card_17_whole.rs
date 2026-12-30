@@ -1130,7 +1130,12 @@ fn families(
         return match *words.as_slice() {
             // Opening it, and what is still being selected.
             [_] | ["profit" | "muscle" | "bribe", "commit" | "clear"] => base(),
-            ["kidnap", "roll"] => part("takes Resources from Government"),
+            ["kidnap", _, _] => base(),
+            ["kidnap", "roll"] => match view.kidnap_stakes.as_ref().unwrap().target {
+                Government => part("takes Resources from Government"),
+                Syndicate => part("takes Resources from Syndicate"),
+                _ => Err("Invalid Kidnap target".into()),
+            },
             ["infiltrate", _, "replace"] => part("replaces a cube"),
             ["infiltrate", _, "remove"] => part("removes a cube"),
             ["attack", "ambush"] | ["subvert", _] | ["transport", "move", ..] => base(),
@@ -1706,16 +1711,7 @@ impl Reader {
     /// What `view` offers beside what the rules allow: the menu, or the choices of this turn.
     fn compared(&self, view: &Observation) -> Vec<Compared> {
         match &self.turn {
-            Some(turn) => {
-                let mut compared = compare(turn, view);
-                // Until it is built, no Terror of 26July's offers it.
-                if self.brings_later(turn.actor, "Kidnap") {
-                    let mut kidnaps = compared.iter_mut();
-                    let kidnap = kidnaps.find(|c| c.what.ends_with("Kidnap's button"));
-                    kidnap.into_iter().for_each(|kidnap| kidnap.legal.clear());
-                }
-                compared
-            }
+            Some(turn) => compare(turn, view),
             None => {
                 let next = self.order[self.record.len()];
                 let limited = LIMITED.contains(&self.role);
@@ -1756,9 +1752,6 @@ impl Reader {
     /// The same of a choice the menu lists: an Operation, its Special Activity, or the Event.
     fn is_later(&self, choice: &Choice) -> bool {
         let action = choice.action();
-        if action == "terror:kidnap" && self.brings_later(choice.owner, "Kidnap") {
-            return true;
-        }
         let action = match activity_of(action) {
             Some("Kidnap") => "terror",
             Some("Ambush") => "attack",
@@ -1978,6 +1971,7 @@ impl Reader {
             }
         };
         match *action.split(':').collect::<Vec<_>>().as_slice() {
+            ["kidnap", "roll"] => turn.from = before.kidnap_stakes.as_ref().unwrap().space.clone(),
             ["march", "origin", id] => turn.origin = id.into(),
             ["march", "destination", id] => turn.destination = id.into(),
             ["march", "group", ..] => {

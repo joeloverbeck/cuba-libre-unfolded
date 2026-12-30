@@ -7,7 +7,7 @@
 //! These expected answers follow local policy (`docs/local-rule-policies.md`) and not the
 //! rules alone. The comment at each names its policy.
 //! - A Special Activity before the Operation's first space must leave what that space needs:
-//!   its cost, Santiago's Terror after a Kidnap, and for Construct a Controlled space.
+//!   its cost, the Terror owed after a Kidnap, and for Construct a Controlled space.
 //! - Transport moves at least 1 Troop.
 //! - Reprisal may choose a space where no Guerrilla stands.
 //! - Air Strike has no target where only a closed Casino stands.
@@ -510,14 +510,12 @@ pub(super) fn follows(
         (Some(_), ["train", "civic", "step"] | ["train", "civic", "space", _]) => {
             ("Civic Action", -4)
         }
-        // R 4.3.3: the roll, as far as Government has it.
+        // R 4.3.3: the chosen target pays, even what 26July loses above 49.
         (Some(_), ["kidnap", "roll"]) => {
-            let die = after
-                .kidnap
-                .as_ref()
-                .map_or(0, |kidnap| i32::from(kidnap.die));
-            let taken = die.min(worked[Government.index()]);
-            worked[Government.index()] -= taken;
+            let target = before.kidnap_stakes.as_ref().unwrap().target.index();
+            let die = i32::from(after.kidnap.as_ref().unwrap().die);
+            let taken = die.min(worked[target]);
+            worked[target] -= taken;
             ("Kidnap", taken)
         }
         // R 4.4.1.
@@ -645,12 +643,11 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     ];
     let top = open && !half.into_iter().any(has) && !asks_for_cash(view);
     let cost = u32::from(view.alliance.coin_cost());
-    // What a Kidnap before Santiago's Terror still owes it: local policy, "Owed Terror after an
+    // What a Kidnap before its space's Terror still owes it: local policy, "Owed Terror after an
     // early Kidnap" (`docs/local-rule-policies.md`), not R 4.3.3.
     // The same policy holds Resources for the Terror space that Assassinate chose first.
     let owed_space = match turn.activity {
-        Some(("Kidnap", _)) => Some("santiago"),
-        Some(("Assassinate", _)) => Some(turn.from.as_str()),
+        Some(("Kidnap" | "Assassinate", _)) => Some(turn.from.as_str()),
         _ => None,
     };
     let owed_space = owed_space.filter(|id| !turn.selected.contains(*id));
@@ -1006,29 +1003,43 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             open.then(|| "ambush".to_owned()).into_iter().collect(),
         );
     }
-    // R 4.3.3: Kidnap is in Santiago, the only City with a 26July Guerrilla, where Terror was
-    // or will be selected. That a Terror still to come can be paid for is local policy, "Owed
-    // Terror after an early Kidnap": by 26July's balance, or by the Kidnap, which takes at least
-    // 1 from a Government that has any. "If a targeted Faction runs out of Resources, no more is
-    // transferred", so by the rules Government may have none.
-    if top && turn.name == "Terror" && turn.actor == M26 {
-        let santiago = space(view, "santiago");
-        let terror = turn.selected.contains("santiago")
-            || pieces(santiago, M26, Guerrilla, Some(Underground)) > 0;
-        let open = turn.activity.is_none()
-            && terror
-            && all(santiago, M26, Guerrilla) > all(santiago, Government, Police)
-            && (turn.selected.contains("santiago")
-                || balance > 0
-                || view.resources[Government.index()] > 0);
-        let yes = |open: bool| -> BTreeSet<String> {
-            open.then(|| "open".to_owned()).into_iter().collect()
-        };
-        let kidnap = view
+    // R 4.3.3 and the owed Terror policy. A 1 must suffice for an early roll.
+    // Stage 3 will take Cash instead of rolling against its holder.
+    if top && operation == "Terror" && turn.actor == M26 {
+        let mut legal = BTreeSet::new();
+        for s in &view.spaces {
+            if limited
+                || turn.activity.is_some()
+                || all(s, M26, Guerrilla) <= all(s, Government, Police)
+            {
+                continue;
+            }
+            for target in [Government, Syndicate] {
+                let location = if target == Government {
+                    is_ec(&s.id) || s.terrain == Terrain::City
+                } else {
+                    pieces(s, Syndicate, Casino, Some(Open)) > 0
+                };
+                let pays = is_ec(&s.id) || balance > 0 || view.resources[target.index()] > 0;
+                let early = pays && pieces(s, M26, Guerrilla, Some(Underground)) > 0;
+                if location
+                    && (turn.selected.contains(&s.id) || early)
+                    && !s.cash.iter().any(|holder| holder.faction == target)
+                {
+                    legal.insert(format!("{}:{}", s.id, target.slug()));
+                }
+            }
+        }
+        let offered = view
             .choices
             .iter()
-            .any(|c| c.supported && c.action() == "kidnap");
-        add("Kidnap's button", yes(kidnap), yes(open));
+            .filter(|c| c.supported && c.action().starts_with("kidnap"))
+            .map(|c| {
+                let stakes = c.preview.as_ref().unwrap().kidnap.as_ref().unwrap();
+                format!("{}:{}", c.space().unwrap(), stakes.target.slug())
+            })
+            .collect();
+        add("Kidnap targets", offered, legal);
     }
     // R 4.5.1, before anything is selected in its panel.
     let casinos = |s: &Space| pieces(s, Syndicate, Casino, Some(Open)) > 0;

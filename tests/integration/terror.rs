@@ -1,4 +1,4 @@
-//! 26July's Terror (R 3.3.4), in any space (#796) and in the prepared test position with its Kidnap.
+//! 26July's Terror (R 3.3.4), in any space (#796) with Kidnap (#797).
 use super::{
     any_role::{box_of, count, offered},
     m26_march::{board, playing},
@@ -21,7 +21,8 @@ fn marked(start: &mut Start, id: &str, count: u8) {
 /// The actions that take Terror in `id` now.
 fn ways(played: &Match, id: &str) -> Vec<String> {
     let choices = played.now().choices.iter();
-    let there = choices.filter(|c| c.supported && c.space() == Some(id));
+    let there = choices
+        .filter(|c| c.supported && c.space() == Some(id) && c.action().starts_with("terror:"));
     there.map(|c| c.action().to_owned()).collect()
 }
 
@@ -120,6 +121,7 @@ fn a_limited_terror_takes_one_space_even_one_that_has_a_terror_marker() {
 
     played.play(&["terror"]);
     let finish = offered(&played, "terror:finish");
+    assert!(!played.now().choices.iter().any(|c| c.opens_kidnap()));
     assert!(!finish.supported);
     assert_eq!(finish.remedies, ["Resolve Terror in one space"]);
     played.play(&["terror:matanzas"]);
@@ -201,10 +203,10 @@ fn without_a_marker_terror_still_shifts_and_each_space_says_what_stays() {
     assert_eq!(seen(&played, EC), (0, 0, false));
 }
 
-/// An open Terror reopens after each of its spaces, and a save of the last format, whose two
-/// factions each had a Terror of their own, stays as it was.
+/// An open Terror reopens after each of its spaces. The old formats with separate Terrors
+/// (58) and a fixed Kidnap (59) are refused without writing either file.
 #[test]
-fn an_open_terror_reopens_as_it_was_and_a_format_58_save_is_refused() {
+fn an_open_terror_reopens_as_it_was_and_earlier_formats_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("terror.json");
     let hidden = |faction| (faction, Guerrilla, Underground, 1);
@@ -237,14 +239,16 @@ fn an_open_terror_reopens_as_it_was_and_a_format_58_save_is_refused() {
     let previous = unfolded_record_replacement::previous_path(&path);
     let mut record: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    record["identity"]["format"] = serde_json::json!("58");
-    std::fs::write(&path, reseal(&record)).unwrap();
-    let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
-    let before = files();
-    let error = Session::open(&path, None).err().unwrap().to_string();
-    let why = "in format 58; this build reads format 59";
-    assert!(error.contains(why), "{error}");
-    assert_eq!(files(), before);
+    for format in ["58", "59"] {
+        record["identity"]["format"] = serde_json::json!(format);
+        std::fs::write(&path, reseal(&record)).unwrap();
+        let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
+        let before = files();
+        let error = Session::open(&path, None).err().unwrap().to_string();
+        let why = format!("in format {format}; this build reads format 60");
+        assert!(error.contains(&why), "{error}");
+        assert_eq!(files(), before);
+    }
 }
 
 /// Assassinate before the Terror in its space owes that Terror (R 4.1; local policy, #563), and

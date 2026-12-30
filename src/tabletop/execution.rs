@@ -733,7 +733,7 @@ pub(super) fn previewed(
                 "{} in {}, which has {}",
                 stakes.target.name(),
                 space_name(view, &stakes.space),
-                resources(stakes.government)
+                resources(stakes.target_resources)
             ),
         ));
         // Opening commits nothing: what the roll could take is its context. The roll
@@ -2306,7 +2306,7 @@ mod tests {
                 actions.push(format!("terror:{}{way}", space.id));
             }
             let activity: &[&str] = if m26 {
-                &["kidnap", "kidnap:roll"]
+                &["kidnap:santiago:government", "kidnap:roll"]
             } else {
                 &[
                     "directorio:assassinate",

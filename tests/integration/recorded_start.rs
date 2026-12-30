@@ -755,7 +755,14 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         state: State::Ordinary,
         cash: 1,
     });
-    let mut kidnap = played(&start, &["terror"]);
+    let mut kidnap = played(&start, &[]);
+    let menu = offered(&kidnap, "terror:kidnap");
+    assert!(menu.explanation.contains("Cash"));
+    assert_eq!(
+        menu.remedies,
+        ["Choose Terror and transfer the target's Cash"]
+    );
+    kidnap.play(&["terror"]);
     refused(&kidnap, "kidnap");
     assert_eq!(
         remedies(&kidnap, "kidnap"),

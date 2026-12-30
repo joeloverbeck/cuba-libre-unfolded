@@ -43,7 +43,7 @@ fn built_texts(card: u8) -> &'static [&'static str] {
 }
 
 /// The Operations that stage 2 of #785 brings to every card.
-const LATER: &[(Faction, &str)] = &[(M26, "Kidnap"), (Syndicate, "March"), (Syndicate, "Terror")];
+const LATER: &[(Faction, &str)] = &[(Syndicate, "March"), (Syndicate, "Terror")];
 
 /// What the games have to play.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -92,6 +92,9 @@ fn wanted() -> BTreeSet<Wanted> {
             .collect()
     };
     let built = |(by, _, name): &Cell| {
+        if name == "Terror with Kidnap: takes Cash" {
+            return false; // Cash Ransom comes in stage 3.
+        }
         let action = name.split(": ").next().unwrap();
         let mut parts = action.trim_start_matches("Limited ").split(" with ");
         !parts.any(|part| {

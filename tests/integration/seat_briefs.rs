@@ -433,7 +433,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         [
             ("Infiltrate", "R 4.3.1", "Rally or March", FULL_ROLES),
             ("Ambush", "R 4.3.2", "Attack", FULL_ROLES),
-            ("Kidnap", "R 4.3.3", "Terror", NOT),
+            ("Kidnap", "R 4.3.3", "Terror", FULL_ROLES),
         ],
     ),
     (
@@ -883,15 +883,12 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
     }
     summary.record(&assassinating());
     let OfferedSummary {
-        mut found_ordinary,
+        found_ordinary,
         selected,
         with_base,
         saw_m26_free_rally,
         dealings,
     } = summary;
-    // The prepared position alone opens Kidnap, for its rule tests, and no game that a player
-    // starts does (#790).
-    assert!(found_ordinary.remove(&(M26.index(), "Kidnap")));
 
     assert!(
         saw_m26_free_rally,
