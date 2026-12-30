@@ -4,7 +4,7 @@ status: accepted
 
 # Development commands live in their own crate
 
-Commands that check this repository's own work belong to `cuba-dev`, a package of its own in `tools/` and a member of the Cargo workspace. `cuba-tools` keeps the commands that players, play setup and the development seat use, and one older check, `layout-record`. The owner chose this layout when activating [#575](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/575#issuecomment-7622808220).
+Commands for the work on this repository, such as its checks, belong to `cuba-dev`, a package of its own in `tools/` and a member of the Cargo workspace. `cuba-tools` keeps the commands that players, play setup and the development seat use, and one older check, `layout-record`. The owner chose this layout when activating [#575](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/575#issuecomment-7622808220).
 
 ## Why
 

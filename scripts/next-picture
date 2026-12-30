@@ -2,5 +2,5 @@
 # Hands you the next request for a Gemini picture (docs/agents/art-tools.md, "Ordering pictures
 # from Gemini").
 set -euo pipefail
-root=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd -P)
-exec cargo run --quiet --locked --manifest-path "$root/Cargo.toml" -p cuba-dev --bin next-picture -- "$@"
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+exec cargo run --quiet --locked -p cuba-dev --bin next-picture -- "$@"

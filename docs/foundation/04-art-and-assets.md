@@ -13,7 +13,7 @@ Rust loads, composes and renders authored exports and implements interaction. It
 
 Use **EffectCraft** when authored motion/effects are needed. Keep its native source and exported result linked to the VectorCraft source. Runtime placement and movement of game objects implement state changes; they do not authorize an independently invented animation or graphics system. **PhotoCraft** supports inspection and permitted preparation of imported card faces and explicitly accepted raster exceptions; it is not an alternative route for designing the vector interface.
 
-**Commissioned pictures:** order every picture commissioned from an image model through `scripts/next-picture` (the owner's decision of 2026-12-30). [Ordering pictures from Gemini](../agents/art-tools.md#ordering-pictures-from-gemini) says how. Such a picture is a reference: the graphic is drawn from it in VectorCraft and the model built from it in Blender, and it ships only under an exception named as above.
+**Commissioned pictures:** order every picture commissioned from Gemini through `scripts/next-picture` (the owner's decision of 2026-12-30). [Ordering pictures from Gemini](../agents/art-tools.md#ordering-pictures-from-gemini) says how. Such a picture is a reference. The design is still authored as this foundation says, and the picture itself ships only under an exception ([Layout authority](#layout-authority)).
 
 ## Layout authority
 
