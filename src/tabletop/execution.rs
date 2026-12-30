@@ -424,11 +424,7 @@ fn settled_by(
             if faction == Faction::Government {
                 choice::finished_operation_done(view)
             } else {
-                let mut done = choice::committed_done(view);
-                if faction == Faction::Syndicate {
-                    done.extend(choice::syndicate_activity_done(view));
-                }
-                done
+                choice::committed_done_for(view, faction)
             },
         ),
         (_, None) => (format!("{name} · passed"), vec![]),

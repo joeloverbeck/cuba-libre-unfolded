@@ -1988,8 +1988,8 @@ impl Reader {
             ["march", "undo", n] => {
                 turn.groups.remove(n.parse().unwrap());
             }
-            // R 3.3.2: a removal releases the plan (`card_17_march`).
-            ["remove", _, _, ..] => {
+            // R 3.3.2: a removal or Casino management releases the plan (`card_17_march`, #798).
+            ["remove" | "close-casino", _, _, ..] => {
                 turn.groups.clear();
                 turn.origin.clear();
                 turn.destination.clear();

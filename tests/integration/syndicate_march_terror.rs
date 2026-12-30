@@ -248,7 +248,7 @@ fn syndicate_march_with_profit_muscle_and_bribe_and_all_roles() {
     );
 
     // 4. 2nd Eligible after Event (card 17: 26July shaded Event, DR & Govt pass):
-    //    full March + Profit Place Cash records OperationAfterEvent.
+    //    ordinary March + Profit Place Cash records OperationAfterEvent.
     let mut after_event = syndicate_start(17, &[("la-habana", State::Underground, 1)])
         .game()
         .unwrap();
@@ -401,7 +401,7 @@ fn syndicate_terror_follows_r_3_3_4_and_refuses_without_qualifying_guerrillas() 
     assert_eq!(lim_terror.refusal, Some(Refusal::NoSpace));
     assert!(lim_terror.rule.contains("3.3.4"));
 
-    //    - Full Terror IS supported because Bribe can flip the Active Guerrilla Underground
+    //    - Ordinary Terror IS supported because Bribe can flip the Active Guerrilla Underground
     //      immediately before Terror (R 4.1, 4.5.4)! In an EC at balance 3, Bribe costs 3 + 0 = 3.
     let mut early_bribe_start = syndicate_start(40, &[("ec-pinar-la-habana", State::Active, 1)]);
     early_bribe_start.resources[Faction::Syndicate.index()] = 3;
@@ -878,4 +878,409 @@ fn format_60_save_is_refused_and_files_stay_byte_for_byte_intact() {
     );
     assert_eq!(fs::read(&path).unwrap(), main_bytes);
     assert_eq!(fs::read(&prev).unwrap(), prev_bytes);
+}
+
+#[test]
+fn simultaneous_opposite_bribe_flips_preserve_moved_guerrilla_identity() {
+    // Matanzas starts with 1 unmoved Underground Syndicate Guerrilla.
+    // La Habana starts with 1 Active Syndicate Guerrilla, which marches into Matanzas in wave 1.
+    // After wave 1, Matanzas holds 1 unmoved Underground + 1 moved Active.
+    let mut game = syndicate_start(
+        40,
+        &[
+            ("la-habana", State::Active, 1),
+            ("matanzas", State::Underground, 1),
+        ],
+    )
+    .game()
+    .unwrap();
+    choose(&mut game, "syndicate:march");
+    choose(&mut game, "march:origin:la-habana");
+    choose(&mut game, "march:destination:matanzas");
+    choose(&mut game, "march:group:0:1");
+    choose(&mut game, "march:resolve-plan");
+
+    // Bribe flips BOTH Syndicate Guerrillas in Matanzas at the same moment:
+    //   - unmoved Underground -> unmoved Active
+    //   - moved Active -> moved Underground
+    choose(&mut game, "bribe");
+    choose(&mut game, "bribe:flip:matanzas:syndicate-underground");
+    choose(&mut game, "bribe:flip:matanzas:syndicate-active");
+    choose(&mut game, "bribe:commit");
+
+    // Matanzas still has 1 Underground and 1 Active, but ONLY the newly-Active Guerrilla
+    // is unmoved (R 3.3.2). The moved Underground Guerrilla must NOT be allowed to move again.
+    choose(&mut game, "march:origin:matanzas");
+    choose(&mut game, "march:destination:las-villas");
+    let view = game.observe();
+    let supported_groups: Vec<&str> = view
+        .choices
+        .iter()
+        .filter(|c| c.supported && c.action().starts_with("march:group:"))
+        .map(|c| c.action())
+        .collect();
+    assert_eq!(
+        supported_groups,
+        vec!["march:group:0:1"],
+        "only the 1 unmoved Active Guerrilla may move, not the moved Underground one"
+    );
+    choose(&mut game, "march:group:0:1");
+    choose(&mut game, "march:finish");
+    assert_eq!(
+        guerrillas(&game, "matanzas", Faction::Syndicate, State::Underground),
+        1
+    );
+    assert_eq!(
+        guerrillas(&game, "las-villas", Faction::Syndicate, State::Active),
+        1
+    );
+}
+
+#[test]
+fn syndicate_march_and_terror_finish_ask_other_cash_owners_before_recording() {
+    use cuba_libre_unfolded::CashHolder;
+
+    // 1. March + Profit placing Cash under Government's Police cube in Havana:
+    //    Finish March must ask Government once (`cash_ask`) before recording March.
+    let mut march_game = syndicate_start(40, &[("la-habana", State::Underground, 1)])
+        .game()
+        .unwrap();
+    for action in [
+        "syndicate:march",
+        "march:origin:la-habana",
+        "march:destination:havana",
+        "march:group:1:0",
+        "march:resolve-plan",
+        "profit",
+        "profit:place:havana:government:police",
+        "profit:commit",
+    ] {
+        choose(&mut march_game, action);
+    }
+    let before_finish = march_game.observe();
+    let finish_row = before_finish
+        .choices
+        .iter()
+        .find(|c| c.action() == "march:finish")
+        .unwrap();
+    assert!(
+        finish_row.explanation.contains("Cash"),
+        "march:finish should note that other Cash owners will be asked: {}",
+        finish_row.explanation
+    );
+    choose(&mut march_game, "march:finish");
+    let asked = march_game.observe();
+    assert_eq!(asked.cash_ask, Some(Faction::Government));
+    assert_eq!(asked.owner, Faction::Government);
+    assert_eq!(asked.eligibility.syndicate_box, None);
+    choose(&mut march_game, "keep-cash");
+    let recorded = march_game.observe();
+    assert_eq!(recorded.cash_ask, None);
+    assert_eq!(
+        recorded.eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+
+    // 2. Terror with Government already holding Cash in Havana:
+    //    Finish Terror must ask Government once (`cash_ask`) before recording Terror.
+    let mut terror_start = syndicate_start(40, &[("havana", State::Underground, 1)]);
+    terror_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .cash
+        .push(CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Police,
+            state: State::Ordinary,
+            cash: 1,
+        });
+    let mut terror_game = terror_start.game().unwrap();
+    choose(&mut terror_game, "syndicate:terror");
+    choose(&mut terror_game, "terror:havana");
+    let before_terror_finish = terror_game.observe();
+    let terror_finish = before_terror_finish
+        .choices
+        .iter()
+        .find(|c| c.action() == "terror:finish")
+        .unwrap();
+    assert!(
+        terror_finish.explanation.contains("Cash"),
+        "terror:finish should note that other Cash owners will be asked: {}",
+        terror_finish.explanation
+    );
+    choose(&mut terror_game, "terror:finish");
+    let asked = terror_game.observe();
+    assert_eq!(asked.cash_ask, Some(Faction::Government));
+    assert_eq!(asked.owner, Faction::Government);
+    assert_eq!(asked.eligibility.syndicate_box, None);
+    choose(&mut terror_game, "keep-cash");
+    let recorded = terror_game.observe();
+    assert_eq!(recorded.cash_ask, None);
+    assert_eq!(
+        recorded.eligibility.syndicate_box,
+        Some(SequenceBox::OperationOnly)
+    );
+}
+
+#[test]
+fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_terror() {
+    use cuba_libre_unfolded::CashHolder;
+
+    // 1. Outgoing transfer reserves serialize as exact Bound names:
+    //    ProfitMarch, MuscleMarch, BribeMarch, BribeTerror.
+    for (label, steps, expected_bound) in [
+        (
+            "ProfitMarch",
+            &[
+                "syndicate:march",
+                "profit",
+                "profit:side:close",
+                "profit:close:havana:casino:1",
+                "profit:commit",
+            ][..],
+            "ProfitMarch",
+        ),
+        (
+            "MuscleMarch",
+            &[
+                "syndicate:march",
+                "muscle",
+                "muscle:to:ec-pinar-la-habana",
+                "muscle:take:havana:1",
+                "muscle:commit",
+            ][..],
+            "MuscleMarch",
+        ),
+        (
+            "BribeMarch",
+            &[
+                "syndicate:march",
+                "bribe",
+                "bribe:remove:havana:police",
+                "bribe:commit",
+            ][..],
+            "BribeMarch",
+        ),
+        (
+            "BribeTerror",
+            &[
+                "syndicate:terror",
+                "bribe",
+                "bribe:remove:havana:police",
+                "bribe:commit",
+            ][..],
+            "BribeTerror",
+        ),
+    ] {
+        // Sole Syndicate Guerrilla in Havana (only adjacent to La Habana, a paid Province -> 1 Res reserve).
+        let mut game = syndicate_start(40, &[("havana", State::Underground, 1)])
+            .game()
+            .unwrap();
+        for action in steps {
+            choose(&mut game, action);
+        }
+        choose(&mut game, "transfer");
+        let view = game.observe();
+        let terms = view
+            .transfer_terms
+            .iter()
+            .find(|t| t.giver == Faction::Syndicate && t.recipient == Faction::Government)
+            .unwrap_or_else(|| panic!("{label}: missing Syndicate->Government transfer_terms"));
+        assert_eq!(terms.reserved, 1, "{label}");
+        assert_eq!(
+            serde_json::to_value(terms.bound).unwrap(),
+            expected_bound,
+            "{label}"
+        );
+    }
+
+    // 2. Profit Place Cash on Syndicate's sole movable Guerrilla in a space with no other
+    //    Guerrilla or cube (Pinar del Río, which starts with only an open Casino) before
+    //    March's first move: even when La Habana is already selected (1 of 2 spaces), selecting
+    //    Pinar del Río's sole Guerrilla must be refused WITHOUT the dishonest
+    //    "Remove a space from Profit's selection" remedy, and direct submission must fail.
+    let mut profit_guard = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)])
+        .game()
+        .unwrap();
+    choose(&mut profit_guard, "syndicate:march");
+    choose(&mut profit_guard, "profit");
+    // Open Casino in La Habana holds a 26July Guerrilla; select La Habana first.
+    choose(
+        &mut profit_guard,
+        "profit:place:la-habana:26july:underground",
+    );
+    let view = profit_guard.observe();
+    let bad_place = view
+        .choices
+        .iter()
+        .find(|c| c.action() == "profit:place:pinar-del-rio:syndicate:underground")
+        .expect("profit:place row for Pinar del Río's sole Syndicate Guerrilla");
+    assert!(!bad_place.supported, "must refuse stranding March");
+    assert!(
+        bad_place.remedies.is_empty(),
+        "removing La Habana would NOT make placing Cash on Pinar del Río's sole Guerrilla legal: {:?}",
+        bad_place.remedies
+    );
+    assert!(
+        profit_guard
+            .submit(
+                Faction::Syndicate,
+                view.revision,
+                &format!(
+                    "{}:profit:place:pinar-del-rio:syndicate:underground",
+                    view.revision
+                ),
+            )
+            .is_err()
+    );
+
+    // 3. Closing a Casino during March (`close-casino:`) clears uncommitted `march.groups`.
+    let mut close_game = syndicate_start(40, &[("la-habana", State::Underground, 1)])
+        .game()
+        .unwrap();
+    for action in [
+        "syndicate:march",
+        "march:origin:la-habana",
+        "march:destination:havana",
+        "march:group:1:0",
+    ] {
+        choose(&mut close_game, action);
+    }
+    assert!(
+        close_game
+            .observe()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:undo:0")
+    );
+    choose(&mut close_game, "remove");
+    choose(&mut close_game, "close-casino:havana:open-casino:1");
+    choose(&mut close_game, "done-removal");
+    assert!(
+        !close_game
+            .observe()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:undo:0"),
+        "close-casino during March must clear uncommitted planned groups"
+    );
+
+    // 4a. Spec C6 rescue: Pinar del Río has its open Casino and a lone Cash-holding Syndicate
+    //     Guerrilla at 0 Resources. Early Muscle IS supported because moving a Government Troop
+    //     into Pinar del Río gives the Cash a receiver so the Guerrilla can March to the adjacent
+    //     EC for 0 Resources! Profit and Bribe (which cannot add a piece there) are Refusal::NotBuilt.
+    let mut cash_stranded = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)]);
+    cash_stranded.resources[Faction::Syndicate.index()] = 0;
+    {
+        let pinar = cash_stranded
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "pinar-del-rio")
+            .unwrap();
+        pinar.pieces.retain(|g| g.faction == Faction::Syndicate);
+        pinar.cash.push(CashHolder {
+            faction: Faction::Syndicate,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+    }
+    let mut muscle_rescue = cash_stranded.clone().game().unwrap();
+    choose(&mut muscle_rescue, "syndicate:march");
+    let view = muscle_rescue.observe();
+    let muscle = view
+        .choices
+        .iter()
+        .find(|c| c.action() == "muscle")
+        .unwrap();
+    assert!(
+        muscle.supported,
+        "Muscle at 0 Resources must be offered to move a Troop into Pinar del Río and rescue March: {}",
+        muscle.explanation
+    );
+    for action in [
+        "muscle",
+        "muscle:to:pinar-del-rio",
+        "muscle:take:havana:1",
+        "muscle:commit",
+        "cash-transfer:pinar-del-rio:syndicate:underground:1:to:government:troops",
+        "march:origin:pinar-del-rio",
+        "march:destination:ec-pinar-la-habana",
+        "march:group:1:0",
+        "march:finish",
+    ] {
+        choose(&mut muscle_rescue, action);
+    }
+    assert_eq!(
+        muscle_rescue.observe().eligibility.syndicate_box,
+        Some(SequenceBox::OperationWithSpecialActivity)
+    );
+
+    // 4b. When Pinar del Río's Casino is closed (so Muscle cannot move a Troop there),
+    //     early Muscle (at 0 or 4 Resources) and early Bribe (at 4 Resources) are refused with
+    //     Refusal::NotBuilt (Gist::CashBlocks). Early Profit opens on Close (removing the
+    //     Syndicate Cash for +3 frees the Guerrilla to March), while `profit:side:place` is
+    //     refused with Refusal::NotBuilt.
+    let mut unrescuable = cash_stranded;
+    {
+        let pinar = unrescuable
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "pinar-del-rio")
+            .unwrap();
+        for g in &mut pinar.pieces {
+            if g.kind == Kind::Casino {
+                g.state = State::Closed;
+            }
+        }
+    }
+    let mut zero_res_unrescuable = unrescuable.clone().game().unwrap();
+    choose(&mut zero_res_unrescuable, "syndicate:march");
+    let zview = zero_res_unrescuable.observe();
+    let zmuscle = zview
+        .choices
+        .iter()
+        .find(|c| c.action() == "muscle")
+        .unwrap();
+    assert!(!zmuscle.supported);
+    assert_eq!(
+        zmuscle.refusal,
+        Some(Refusal::NotBuilt),
+        "Cash-blocked early Muscle at 0 Resources must be Refusal::NotBuilt: {}",
+        zmuscle.explanation
+    );
+
+    unrescuable.resources[Faction::Syndicate.index()] = 4;
+    let mut funded_unrescuable = unrescuable.game().unwrap();
+    choose(&mut funded_unrescuable, "syndicate:march");
+    let fview = funded_unrescuable.observe();
+    for sa in ["muscle", "bribe"] {
+        let row = fview.choices.iter().find(|c| c.action() == sa).unwrap();
+        assert!(
+            !row.supported,
+            "{sa} should be refused while Cash strands March"
+        );
+        assert_eq!(
+            row.refusal,
+            Some(Refusal::NotBuilt),
+            "{sa} should be Refusal::NotBuilt when Cash blocks March: {}",
+            row.explanation
+        );
+    }
+    choose(&mut funded_unrescuable, "profit");
+    let pview = funded_unrescuable.observe();
+    let place_side = pview
+        .choices
+        .iter()
+        .find(|c| c.action() == "profit:side:place")
+        .unwrap();
+    assert!(!place_side.supported);
+    assert_eq!(
+        place_side.refusal,
+        Some(Refusal::NotBuilt),
+        "profit:side:place should be Refusal::NotBuilt when Cash blocks March: {}",
+        place_side.explanation
+    );
 }

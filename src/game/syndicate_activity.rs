@@ -1,8 +1,8 @@
-//! The Special Activity of Syndicate's open Operation (R 4.1, 4.5). Rally and Construct each
-//! carry one [`SyndicateActivity`], so an Operation takes one type at most. This file answers for either Operation what its activity needs
-//! to know: whether it is still open, whether it has paid for a space, and what a Special
-//! Activity committed before the first paid space leaves owed (local policy, #346, #556, #558,
-//! #559).
+//! The Special Activity of Syndicate's open Operation (R 4.1, 4.5). Rally, March, Terror
+//! and Construct each carry one [`SyndicateActivity`], so an Operation takes one type at most.
+//! This file answers for any of them what its activity needs to know: whether it is still open,
+//! whether it has executed a space or move, and what a Special Activity committed before the
+//! first executed space or move leaves owed (local policy, #346, #556, #558, #559, #798).
 use super::*;
 use bribe::BribeState;
 use construct::ProfitState;
@@ -32,8 +32,8 @@ impl SyndicateActivity {
 pub(super) const NO_LIMITED_ACTIVITY: &str = "A Limited Operation takes no Special Activity.";
 
 impl Game {
-    /// Syndicate's Operation that a Special Activity may accompany, open or finished: its Rally
-    /// (#556) or Construct.
+    /// Syndicate's Operation that a Special Activity may accompany, open or finished: its
+    /// Rally (#556), March, Terror (#798) or Construct.
     fn activity_carrier(&self) -> Option<&OperationInProgress> {
         self.operations
             .newest_first()
@@ -148,31 +148,47 @@ impl Game {
         }
     }
 
+    /// Choices of an open Syndicate Special Activity mode (Profit, Muscle or Bribe), if any.
+    pub(super) fn open_syndicate_activity_choices(&self) -> Option<Vec<Choice>> {
+        if self.profit_mode() {
+            Some(self.profit_choices())
+        } else if self.muscle_mode() {
+            Some(self.muscle_choices())
+        } else if self.bribe_mode() {
+            Some(self.bribe_choices())
+        } else {
+            None
+        }
+    }
+
+    /// A copy of this position where Syndicate holds every Resource other factions could
+    /// transfer to it right now.
+    pub(super) fn syndicate_funded(&self) -> Self {
+        let mut funded = self.clone();
+        funded.resources[Faction::Syndicate.index()] =
+            self.balance_after_transfers(Faction::Syndicate);
+        funded
+    }
+
     /// Why a Special Activity that leads to `after` cannot commit before its Operation has
     /// executed a space or move, or `None` when it can: `after` must leave one to execute.
     pub(super) fn early_activity_refusal(
         &self,
         after: &Game,
         activity: SpecialActivity,
-    ) -> Option<String> {
+    ) -> Option<Said> {
         (self.activity_before_payment() && !after.activity_space_payable()).then(|| {
-            let mut reason = self.early_activity_policy(activity);
-            if after
-                .without_cash(|_| true)
-                .is_some_and(|game| game.activity_space_payable())
-            {
-                let cash_note = match self.activity_operation() {
-                    Operation::March => {
-                        " A Guerrilla that could March holds Cash, and this build does not March with Cash yet."
-                    }
-                    Operation::Terror => {
-                        " A Guerrilla that could execute Terror holds Cash, and this build does not let Bribe affect a piece that holds Cash."
-                    }
-                    _ => "",
-                };
-                reason.push_str(cash_note);
-            }
-            reason
+            let cash_blocks = self.activity_operation() == Operation::March
+                && after
+                    .without_cash(|_| true)
+                    .is_some_and(|game| game.activity_space_payable());
+            Said::words(self.early_activity_policy(activity)).then_any(
+                Gist::CashBlocks,
+                cash_blocks.then(|| {
+                    "A Guerrilla that could March holds Cash, and this build does not March with Cash yet."
+                        .to_owned()
+                }),
+            )
         })
     }
 

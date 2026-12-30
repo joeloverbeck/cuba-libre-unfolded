@@ -1538,8 +1538,8 @@ fn a_refused_row_says_why_where_no_walk_goes() {
             ("syndicate:terror", no_guerrilla),
         ],
     );
-    // Syndicate with only an Active Guerrilla: Limited Terror says NoSpace, full Terror opens
-    // and removal/finish wait for Bribe to flip it Underground.
+    // Syndicate with only an Active Guerrilla: Limited Terror says NoSpace, ordinary Terror opens
+    // and removal waits for Bribe to flip it Underground while Finish stays unavailable.
     let mut syn_active = played(&["pass", "directorio:pass", "government:pass"]);
     place_guerrilla(
         &mut syn_active,
@@ -1550,12 +1550,12 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     syn_active.apply("syndicate:terror").unwrap();
     reads(
         &syn_active,
-        "Syndicate full Terror with only an Active Guerrilla",
+        "Syndicate ordinary Terror with only an Active Guerrilla",
         &[
             ("remove", ("NOT YET", "Bribe a Guerrilla Underground first")),
             (
                 "terror:finish",
-                ("NOT YET", "Bribe a Guerrilla Underground first"),
+                ("UNAVAILABLE", "Finish Terror is unavailable"),
             ),
         ],
     );
@@ -3143,6 +3143,9 @@ fn drawn_results_are_what_changed_on_the_board() {
         let mut last = (None, vec![]);
         // What Attack changed since it paid for its last space, which its one item tells.
         let mut attacked = Change::new();
+        // Moves committed by Syndicate's `march:finish` while a Cash question hides the DONE
+        // list until the last Cash owner answers and the ended panel reveals them (#798).
+        let mut deferred_march: Option<Change> = None;
         for _ in 0..500 {
             let view = game.observe();
             let Some(action) = explore::pick_any(&view, &mut picks) else {
@@ -3171,6 +3174,14 @@ fn drawn_results_are_what_changed_on_the_board() {
             // Profit's item says later whether its Cash still lies where Profit put it.
             done.retain(|item| action == "profit:commit" || !item.text.starts_with("Profit · "));
             let change = board_change(&view, &after);
+            let revealed_march = if action == "march:finish" && after.cash_ask.is_some() {
+                deferred_march = Some(change.clone());
+                None
+            } else if after.cash_ask.is_none() {
+                deferred_march.take()
+            } else {
+                None
+            };
             let attacks = action.starts_with("attack:") && action != "attack:finish";
             if attacks {
                 if commit.space().is_some() {
@@ -3181,7 +3192,13 @@ fn drawn_results_are_what_changed_on_the_board() {
                 }
                 attacked.retain(|_, n| *n != 0);
             }
-            let whole = if attacks { &attacked } else { &change };
+            let whole = if attacks {
+                &attacked
+            } else if let Some(deferred) = &revealed_march {
+                deferred
+            } else {
+                &change
+            };
             for (list, items, change) in [
                 ("ON COMMIT", commit.on_commit(), &change),
                 ("DONE", &done[..], whole),
@@ -3200,14 +3217,21 @@ fn drawn_results_are_what_changed_on_the_board() {
                     ));
                 }
                 if lines().next().is_some() {
-                    let kind = match (&view.terror, action.split(':').next().unwrap()) {
+                    let kind = match (&view.terror, &view.march, action.split(':').next().unwrap())
+                    {
                         _ if action.starts_with("directorio:assassinate:") => "assassinate",
-                        (Some(terror), "terror") => match terror.faction {
+                        _ if list == "DONE" && revealed_march.is_some() => "Syndicate's March",
+                        (Some(terror), _, "terror") => match terror.faction {
                             Faction::M26 => "26July's Terror",
                             Faction::Directorio => "Directorio's Terror",
                             _ => "Syndicate's Terror",
                         },
-                        (_, kind) => kind,
+                        (_, Some(march), "march") => match march.faction() {
+                            Faction::M26 => "26July's March",
+                            Faction::Directorio => "Directorio's March",
+                            _ => "Syndicate's March",
+                        },
+                        (_, _, kind) => kind,
                     };
                     drawn.insert(format!("{list} {kind}"));
                     if told.iter().any(|((.., held), n)| *held && *n > 0) {
@@ -3267,10 +3291,13 @@ fn deal_cash(start: &mut Start, n: usize) {
 }
 
 /// The Operations, Special Activities and Events that these games reach and whose commits change
-/// pieces or Cash, as their choices' ids begin. Each faction's Terror and Assassinate are named
-/// apart.
-const DRAWN: [&str; 24] = [
+/// pieces or Cash, as their choices' ids begin. Each faction's March and Terror and Assassinate
+/// are named apart.
+const DRAWN: [&str; 26] = [
     "kidnap",
+    "26July's March",
+    "Directorio's March",
+    "Syndicate's March",
     "26July's Terror",
     "Directorio's Terror",
     "Syndicate's Terror",
@@ -3284,7 +3311,6 @@ const DRAWN: [&str; 24] = [
     "garrison",
     "infiltrate",
     "manifesto",
-    "march",
     "muscle",
     "paid-rally",
     "profit",

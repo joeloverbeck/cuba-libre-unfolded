@@ -457,8 +457,9 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
-/// The briefing of a Construct step, or of a Profit, Muscle or Bribe mode step in Construct
-/// or Rally: what it does, and for Finish the Eligibility for the next card.
+/// The briefing of a Construct step, or of a Profit, Muscle or Bribe mode step in
+/// Syndicate's Rally, March, Terror or Construct: what it does, and for Finish the
+/// Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];

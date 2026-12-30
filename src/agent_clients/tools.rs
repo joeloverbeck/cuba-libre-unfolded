@@ -312,6 +312,8 @@ fn shown(mut said: Map<String, Value>, mut view: Value, known: usize) -> String 
 /// - A choice whose preview ends the same choices, or has the same notes, as an earlier one's
 ///   names that one instead; the same for a refused choice with the same explanation.
 /// - A `remove` choice's row of what it removes goes, since its `on_commit` has it in words.
+/// - A playable `remove` choice's repeated explanation goes, since its `on_commit` already
+///   states its removal and Cash movement in words.
 ///
 /// Then the refused choices' details go, then the refused ones, then the previews of those
 /// that can be made, and last their explanations. A choice that can be made always stays,
@@ -327,6 +329,7 @@ fn shorten(said: &mut Value) {
     let decides = said["view"]["decision"]["yours"] == true;
     let briefed = decides && said.get("brief").is_some();
     let mut twice = None;
+    let mut stripped_remove_explanation = false;
     let mut lost: Vec<String> = Vec::new();
     for step in 0..7 {
         if said.to_string().len() + SPARE <= ROOM {
@@ -341,6 +344,7 @@ fn shorten(said: &mut Value) {
             2 => {
                 if let Some(note) = leave_explanation_to_words(choices) {
                     twice = Some(note);
+                    stripped_remove_explanation = true;
                 }
             }
             3 if choices.iter().any(refused) => {
@@ -360,9 +364,15 @@ fn shorten(said: &mut Value) {
                 without(choices.iter_mut(), &["preview"]);
                 twice = None;
                 lost.push("The choices are shown without their preview.".into());
+                if stripped_remove_explanation {
+                    lost.push(
+                        "Playable `remove` choices are shown without their explanation.".into(),
+                    );
+                }
             }
             6 => {
                 without(choices.iter_mut(), &["explanation"]);
+                lost.retain(|line| !line.contains("without their explanation."));
                 lost.push("The choices are shown without their explanation.".into());
             }
             _ => {}

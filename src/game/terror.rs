@@ -1,5 +1,6 @@
-//! 26July's and Directorio's Terror (R 3.3.4): any spaces with one of its Underground Guerrillas,
-//! one after the other, with Kidnap or Assassinate in one of them (R 4.3.3, 4.4.3).
+//! 26July's, Directorio's and Syndicate's Terror (R 3.3.4): any spaces with one of its
+//! Underground Guerrillas, one after the other, with Kidnap, Assassinate or Bribe (R 4.3.3,
+//! 4.4.3, 4.5.4).
 use super::*;
 
 mod assassinate;
@@ -146,23 +147,6 @@ impl Terror {
     }
 }
 
-/// Whether `space` holds at least one Active Syndicate Guerrilla that holds no Cash, so Bribe
-/// can flip it Underground (R 4.5.2, 4.5.4; local policy, #559).
-fn has_bribable_active_syndicate(space: &Space) -> bool {
-    let active: u8 = space
-        .pieces
-        .iter()
-        .filter(|g| g.piece() == (Faction::Syndicate, Kind::Guerrilla, State::Active))
-        .map(|g| g.count)
-        .sum();
-    let holders = space
-        .cash
-        .iter()
-        .filter(|h| h.piece() == (Faction::Syndicate, Kind::Guerrilla, State::Active))
-        .count();
-    usize::from(active) > holders
-}
-
 fn cost(space: &Space) -> u8 {
     u8::from(space.terrain != Terrain::EconomicCenter)
 }
@@ -256,7 +240,7 @@ impl Game {
     }
 
     /// The row that opens `faction`'s Terror (R 2.3.4–5, 3.3.4). It is refused while the faction
-    /// has no qualifying Guerrilla on the map. For Syndicate's full Terror, Bribe can flip an
+    /// has no qualifying Guerrilla on the map. For Syndicate's ordinary Terror, Bribe can flip an
     /// Active Syndicate Guerrilla Underground first (R 4.1, 4.5.4).
     pub(super) fn terror_offer(&self, faction: Faction, limited: bool) -> Choice {
         let id = match faction {
@@ -310,7 +294,7 @@ impl Game {
                     )
                     .refused_as(Refusal::NoSpace);
             }
-            let can_bribe_active = self.spaces.iter().any(has_bribable_active_syndicate);
+            let can_bribe_active = self.spaces.iter().any(bribe::has_bribable_active_syndicate);
             if !has_underground && !can_bribe_active {
                 return self
                     .offer(
@@ -509,13 +493,11 @@ impl Game {
     fn finish_terror_choice(&self, terror: &Terror, choices: &[Choice]) -> Choice {
         let owed = self.terror_reserve(terror).map(|(space, _)| space);
         if owed.is_none() && !terror.resolved.is_empty() {
-            return self.offer(
-                FINISH,
-                "Finish Terror",
-                true,
-                "R 2.3.4, 2.3.7",
-                self.finishing().to_record(),
-            );
+            let mut explanation = self.finishing().to_record();
+            if terror.faction == Faction::Syndicate {
+                explanation.push_str(&self.cash_ask_note());
+            }
+            return self.offer(FINISH, "Finish Terror", true, "R 2.3.4, 2.3.7", explanation);
         }
         let finish = self
             .offer(
@@ -525,6 +507,13 @@ impl Game {
                 NEEDS_A_SPACE_RULE,
                 match owed {
                     Some(space) => resolve_first(space),
+                    None if terror.faction == Faction::Syndicate
+                        && self.terror_minimum(Faction::Syndicate, None).is_none() =>
+                    {
+                        format!(
+                            "No space has an Underground Syndicate Guerrilla yet. Use Bribe to flip one Underground, then resolve Terror in a space ({NEEDS_A_SPACE_SOURCE})."
+                        )
+                    }
                     None => format!(
                         "Resolve Terror in a space before finishing ({NEEDS_A_SPACE_SOURCE})."
                     ),
@@ -537,14 +526,6 @@ impl Game {
                 && (choice.supported || !choice.remedies.is_empty())
         });
         if !reachable {
-            let bribe_opens = terror.faction == Faction::Syndicate
-                && terror.resolved.is_empty()
-                && choices
-                    .iter()
-                    .any(|c| c.action() == bribe::USE && (c.supported || !c.remedies.is_empty()));
-            if bribe_opens {
-                return finish.after_step("Bribe a Guerrilla Underground first");
-            }
             return finish;
         }
         finish.after_step(match owed {
@@ -584,7 +565,7 @@ impl Game {
         let free_ec = self.spaces.iter().any(|space| {
             space.terrain == Terrain::EconomicCenter
                 && (underground(space, Faction::Syndicate) > 0
-                    || has_bribable_active_syndicate(space))
+                    || bribe::has_bribable_active_syndicate(space))
         });
         u8::from(!free_ec)
     }
@@ -658,10 +639,7 @@ impl Game {
                     ),
                 )
                 .refused_as(Refusal::Rules);
-            if self
-                .use_bribe_choice()
-                .is_some_and(|c| c.supported || !c.remedies.is_empty())
-            {
+            if self.use_bribe_choice().is_some_and(|c| c.supported) {
                 choice = choice.after_step("Bribe a Guerrilla Underground first");
             }
             return Some(choice);
@@ -673,14 +651,17 @@ impl Game {
         if self.operations.committed() || affordable(self.resources[terror.faction.index()]) {
             return None;
         }
-        let mut choice = self
-            .offer(
-                "remove",
-                label,
-                false,
-                NEEDS_A_SPACE_RULE,
-                format!("A removal commits Terror. Keep a Terror space that you can pay for before removing pieces ({ORDINARY_POLICY})."),
+        let explanation = if terror.faction == Faction::Syndicate {
+            format!(
+                "Managing pieces commits Terror. Keep a Terror space that you can pay for before managing pieces ({ORDINARY_POLICY})."
             )
+        } else {
+            format!(
+                "A removal commits Terror. Keep a Terror space that you can pay for before removing pieces ({ORDINARY_POLICY})."
+            )
+        };
+        let mut choice = self
+            .offer("remove", label, false, NEEDS_A_SPACE_RULE, explanation)
             .refused_as(Refusal::Rules);
         if affordable(self.balance_after_transfers(terror.faction)) {
             choice.needs_transfer();
@@ -690,7 +671,15 @@ impl Game {
 
     pub(super) fn apply_terror(&mut self, action: &str) -> Result<(), String> {
         if action == FINISH {
-            self.finish_operation();
+            if self
+                .operations
+                .terror()
+                .is_some_and(|t| t.faction == Faction::Syndicate)
+            {
+                self.record_or_ask_cash_owner();
+            } else {
+                self.finish_operation();
+            }
             return Ok(());
         }
         let (id, toward) = target(action).ok_or("Unknown Terror choice.")?;

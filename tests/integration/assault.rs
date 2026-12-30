@@ -565,7 +565,7 @@ const RALLY: [&str; 3] = [
 ];
 
 /// Syndicate's menu after another faction's Operation Only (R 2.3.4, 2.3.5): a Pass or a
-/// Limited Operation. March and Terror stand there, not built yet.
+/// Limited Operation. March and Terror stay refused while Syndicate has no qualifying Guerrilla.
 const LIMITED: [&str; 5] = [
     "syndicate:pass",
     "syndicate:limited-rally",

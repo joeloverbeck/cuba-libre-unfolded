@@ -81,7 +81,7 @@ Before the first paid space or removal, **Back to the action choice** returns to
 
 ## March
 
-26July and Directorio March on any card, in any role (R 3.3.2).
+26July, Directorio and Syndicate March on any card, in any role (R 3.3.2).
 
 Choose **March**, then choose an origin and an adjacent destination on the map. In the destination popover, adjust the numbers of Underground and Active Guerrillas and confirm **Plan**. The panel lists the group under [PLANNED](#reading-results), with the faces its Guerrillas arrive with. Choose another origin or finish, or remove a planned group and select it again. A Limited March can move Guerrillas from several origins into one destination.
 
@@ -118,9 +118,9 @@ When Directorio's Rally settles the card, its panel lists the paid spaces, the r
 
 ## Terror
 
-26July or Directorio chooses **Terror**, then a space on the map where it has an Underground Guerrilla (R 3.3.4). The space's popover shows the result and has the one button that acts. Each Terror Activates one of those Guerrillas:
+26July, Directorio or Syndicate chooses **Terror**, then a space on the map where it has an Underground Guerrilla (R 3.3.4). The space's popover shows the result and has the one button that acts. Each Terror Activates one of those Guerrillas:
 
-- **In a City or Province** it costs 1 Resource, places a Terror marker and shifts Support or Opposition one level. Directorio shifts toward Neutral. 26July chooses, in the popover, between **toward Active Opposition** and **toward Neutral**. Where the space has Support both are the same shift, so the popover has one row.
+- **In a City or Province** it costs 1 Resource, places a Terror marker and shifts Support or Opposition one level. Directorio and Syndicate shift toward Neutral. 26July chooses, in the popover, between **toward Active Opposition** and **toward Neutral**. Where the space has Support both are the same shift, so the popover has one row.
 - **In an economic center** it costs nothing and places a Sabotage marker, unless the space already has one. The marker is a smoking ruin on the center's gold disc, in place of its value, which the center's hover tag gives ([SABOTAGE.md](../art/atlas/SABOTAGE.md)).
 - **With all 20 markers on the map** none is placed, and the rest still happens.
 
@@ -128,7 +128,7 @@ Before you commit, the popover also says what will not change: a marker that can
 
 A space can be chosen once per Operation, and again in a later one: Terror markers stack. Each result stands before you choose the next space, and the panel lists it under DONE. **Finish Terror** opens once a space is resolved; a Limited Terror takes one space and no Special Activity (R 2.3.5). Until the first effect, a resolved Terror, a Special Activity or a removal, you can go [back to the action choice](local-rule-policies.md#going-back-from-terror).
 
-Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July can [Kidnap](#kidnap) in one of its Terror spaces. Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap).
+Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July can [Kidnap](#kidnap) in one of its Terror spaces. Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap). Syndicate may use [**Bribe**](#syndicates-bribe) before, between or after its Terrors (R 4.5.4), including before its first Terror to flip an Active Syndicate Guerrilla Underground.
 
 ## Subvert with Directorio's Rally or March
 
@@ -320,7 +320,7 @@ Launder is not built yet: after a Rally without a Special Activity, while Cash i
 
 In **Manage own pieces**, the popover of a Syndicate group holding Cash offers its pieces holding none, if any, and the Guerrilla holding the Cash. Returning that Guerrilla names where its Cash goes (R 4.5.2): every other Guerrilla or cube in the space, of any faction, each naming who would own the Cash, and **Remove the Cash to Available**. It warns when no Syndicate Guerrilla would stay, since a transfer then gives the Cash away. Choose a row to see its preview, then **Remove**: the piece returns and its Cash moves at one moment.
 
-Profit needs a paid space of its Operation (R 4.1): after Profit commits, Finish waits for one ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)). Closing a Casino can take Control away from Syndicate, and Construct then refuses that space with the reason.
+Profit needs an executed space or move of its Operation (R 4.1): after Profit commits, Finish waits for one ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)). Closing a Casino can take Control away from Syndicate, and Construct then refuses that space with the reason.
 
 ## Transferring Cash
 
@@ -362,14 +362,14 @@ The Operation waits while you choose:
 
 - One piece is enough, unless a Bribe before the first executed space needs a second to leave the Operation one. Guerrillas of two other factions go together only where one of the two has no other Guerrilla there; Syndicate's own go with anyone's ([local policy](local-rule-policies.md#how-many-pieces-bribe-takes)).
 - An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Operation takes none (R 2.3.5).
-- Before the first executed space or move, Bribe commits only while the Operation keeps an executable space or move (for example, flipping an Active Syndicate Guerrilla Underground before full Terror, at 3 Resources when in an economic center or 4 in a City or Province). Finish then waits for that space or move ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
+- Before the first executed space or move, Bribe commits only while the Operation keeps an executable space or move (for example, flipping an Active Syndicate Guerrilla Underground before ordinary Terror, at 3 Resources when in an economic center or 4 in a City or Province). Finish then waits for that space or move ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
 
 ## Syndicate's March and Terror
 
 Both follow R 3.3.2 and R 3.3.4 in every role on any card ([#798](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/798)):
 
-- **March** moves Syndicate Guerrillas into adjacent spaces (1 Resource per final City or Province destination, 0 for an economic center, Activation when moving Guerrillas plus cubes exceed 3 in Support or an economic center; 1 final destination when Limited). **Use Profit**, **Use Muscle** and **Use Bribe** accompany full March; **Move groups before Special Activity** commits planned moves while keeping March open so a Special Activity can act on the new board.
-- **Terror** activates 1 Underground Syndicate Guerrilla in each chosen space: a City or Province costs 1 Resource, gains a Terror marker (up to the 20-marker supply) and shifts 1 level toward Neutral; an economic center costs 0 Resources and gains Sabotage. **Use Bribe** (and not Profit or Muscle, R 4.5.1, 4.5.3) accompanies full Terror, including immediately before Terror to flip an Active Syndicate Guerrilla Underground (R 4.1, 4.5.4).
+- **March** moves Syndicate Guerrillas into adjacent spaces (1 Resource per final City or Province destination, 0 for an economic center, Activation when moving Guerrillas plus cubes exceed 3 in Support or an economic center; 1 final destination when Limited). **Use Profit**, **Use Muscle** and **Use Bribe** accompany ordinary March; **Move before Special Activity** commits planned moves while keeping March open so a Special Activity can act on the new board.
+- **Terror** Activates 1 Underground Syndicate Guerrilla in each chosen space: a City or Province costs 1 Resource, gains a Terror marker (up to the 20-marker supply) and shifts 1 level toward Neutral; an economic center costs 0 Resources and gains Sabotage. **Use Bribe** (and not Profit or Muscle, R 4.5.1, 4.5.3) accompanies ordinary Terror, including immediately before Terror to flip an Active Syndicate Guerrilla Underground (R 4.1, 4.5.4).
 - With no qualifying Syndicate Guerrilla on the map, the action row is refused and cites R 3.3.2 or R 3.3.4. **Manage own pieces** and Resource transfers stay open during both Operations.
 
 ## Syndicate's Rally

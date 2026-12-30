@@ -2147,11 +2147,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         } else {
             PanelText::instructed("terror-map-line", terror_instruction(view, terror.faction))
         };
-        let mut done = committed_done(view);
-        if terror.faction == Faction::Syndicate {
-            done.extend(syndicate_activity_done(view));
-        }
-        text.done(done);
+        text.done(committed_done_for(view, terror.faction));
         return text;
     }
     if let Some(march) = &view.march
@@ -2162,11 +2158,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "march-map-line",
             also_special_activities(view, march.instruction().into()),
         );
-        let mut done = committed_done(view);
-        if march.faction() == Faction::Syndicate {
-            done.extend(syndicate_activity_done(view));
-        }
-        text.done(done);
+        text.done(committed_done_for(view, march.faction()));
         return text;
     }
     if let Some(attack) = &view.attack {
@@ -2603,11 +2595,7 @@ fn profit_sides(view: &Observation) -> String {
 /// Syndicate's Rally what its committed Special Activity did follows (#556, #558, #559), as
 /// Construct lists it.
 pub(super) fn rally_done(view: &Observation, rally: &crate::PaidRallyView) -> Results {
-    let mut items = committed_done(view);
-    if rally.faction == Faction::Syndicate {
-        items.extend(syndicate_activity_done(view));
-    }
-    items
+    committed_done_for(view, rally.faction)
 }
 
 /// The rows follow the column of D's lists after [`fig::ROWS_GAP`] (16 reference px,
@@ -3223,6 +3211,18 @@ pub(super) fn committed_done(view: &Observation) -> Results {
     items
 }
 
+/// What `faction`'s open or settling Operation has done, as far as [`CommittedStep`] covers it,
+/// with Syndicate's committed Special Activity (`profit-record`, `muscle-record`, `bribe-record`)
+/// following its steps as Construct lists it (#556, #558, #559, #798). Shared by the open panel,
+/// its Finish briefing and the ended panel.
+pub(super) fn committed_done_for(view: &Observation, faction: Faction) -> Results {
+    let mut items = committed_done(view);
+    if faction == Faction::Syndicate {
+        items.extend(syndicate_activity_done(view));
+    }
+    items
+}
+
 /// Government's finished Operation as its ended panel lists it (#656): the Operation's
 /// `DONE` entries, as its open panel listed them, with its Transport, Air Strike or Reprisal
 /// once, after the last entry that committed before it (R 4.1).
@@ -3466,9 +3466,6 @@ pub(super) fn panel_title(view: &Observation) -> String {
     }
     let executor = view.executing.unwrap_or(view.owner);
     match &view.event {
-        _ if view.removal.is_some() && view.executing == Some(Faction::Syndicate) => {
-            "Syndicate · Manage own pieces".into()
-        }
         _ if view.syndicate_constructs() => {
             format!("Syndicate · {}", view.eligibility.construct_name())
         }
@@ -9256,5 +9253,237 @@ mod tests {
             "Sweep Planning (unfunded 2-dest, Back closed)",
             &closed_back_view,
         );
+    }
+
+    /// #798: Syndicate's ordinary and Limited March and Terror panels, instructions, modes,
+    /// refused rows (including unfunded `march:resolve-plan` with 1 or 2 destinations and
+    /// Active-only Terror), and ended panels fit cleanly and list Syndicate's committed
+    /// Special Activity items.
+    #[test]
+    fn syndicate_march_and_terror_instructions_fit_and_ended_panel() {
+        let check_view = |label: &str, view: &Observation| {
+            let violations = check_panel_row_and_commit_fit(view);
+            assert!(
+                violations.is_empty(),
+                "{label} panel fit violations:\n{}",
+                violations.join("\n")
+            );
+        };
+        let syn_start = |card: u8, guerrillas: &[(&str, crate::State, u8)]| {
+            let mut start = crate::Start::standard(1);
+            if start.current_card != card {
+                if let Some(pos) = start.draw_deck.iter().position(|c| *c == card) {
+                    start.draw_deck[pos] = start.current_card;
+                }
+                start.current_card = card;
+            }
+            for &(space_id, state, count) in guerrillas {
+                start
+                    .spaces
+                    .iter_mut()
+                    .find(|s| s.id == space_id)
+                    .unwrap()
+                    .pieces
+                    .push(crate::Group {
+                        faction: Faction::Syndicate,
+                        kind: crate::Kind::Guerrilla,
+                        state,
+                        count,
+                    });
+            }
+            start
+        };
+
+        // 1a. Ordinary March at 15 Resources names all three Special Activities in its instruction.
+        let mut funded_march = syn_start(40, &[("la-habana", crate::State::Underground, 1)])
+            .game()
+            .unwrap();
+        funded_march.apply("syndicate:march").unwrap();
+        let funded_view = funded_march.observe();
+        assert_eq!(panel_title(&funded_view), "Syndicate · March");
+        let funded_inst = &panel_lines(&funded_view).lines[0].words;
+        assert!(
+            funded_inst.contains("Profit")
+                && funded_inst.contains("Muscle")
+                && funded_inst.contains("Bribe"),
+            "funded ordinary March instruction should name Profit, Muscle and Bribe: {funded_inst}"
+        );
+        check_view("Syndicate ordinary March (funded, empty)", &funded_view);
+
+        // 1b. Ordinary March at 0 Resources with 1 and 2 paid destinations planned:
+        //     both `march:resolve-plan` ("Move before Special Activity · N Resource(s)") and
+        //     `march:finish` wear `NEED FUNDS` pills and must fit without pill overlap.
+        let mut march_start = syn_start(
+            40,
+            &[
+                ("la-habana", crate::State::Underground, 1),
+                ("matanzas", crate::State::Underground, 1),
+            ],
+        );
+        march_start.resources[Faction::Syndicate.index()] = 0;
+        let mut march = march_start.game().unwrap();
+        march.apply("syndicate:march").unwrap();
+        let empty_view = march.observe();
+        assert_eq!(panel_title(&empty_view), "Syndicate · March");
+        let empty_inst = &panel_lines(&empty_view).lines[0].words;
+        assert!(
+            empty_inst.contains("Profit") && empty_inst.contains("Muscle"),
+            "unfunded ordinary March instruction should name Profit and Muscle: {empty_inst}"
+        );
+        check_view("Syndicate ordinary March (0 Res, empty)", &empty_view);
+
+        for action in [
+            "march:origin:la-habana",
+            "march:destination:havana",
+            "march:group:1:0",
+        ] {
+            march.apply(action).unwrap();
+        }
+        check_view("Syndicate ordinary March (1 dest, 0 Res)", &march.observe());
+
+        for action in [
+            "march:origin:matanzas",
+            "march:destination:las-villas",
+            "march:group:1:0",
+        ] {
+            march.apply(action).unwrap();
+        }
+        check_view("Syndicate ordinary March (2 dest, 0 Res)", &march.observe());
+
+        // Profit opens on Place Cash (since La Habana can still March to an EC for 0);
+        // switching to Close (+3) funds the 2 planned paid moves, then Finish records March + Profit.
+        march.apply("profit").unwrap();
+        check_view("Syndicate March · Profit mode (Place)", &march.observe());
+        march.apply("profit:side:close").unwrap();
+        check_view("Syndicate March · Profit mode (Close)", &march.observe());
+        march.apply("profit:close:havana:casino:1").unwrap();
+        march.apply("profit:commit").unwrap();
+        check_view("Syndicate March (after Profit)", &march.observe());
+        march.apply("march:finish").unwrap();
+        let resolved_view = march.observe();
+        let done = committed_done_for(&resolved_view, Faction::Syndicate);
+        let done_parts: Vec<&str> = done.iter().map(|(part, _)| part.as_str()).collect();
+        assert!(done_parts.contains(&"march-paid"), "{done_parts:?}");
+        assert!(done_parts.contains(&"march-move:0"), "{done_parts:?}");
+        assert!(done_parts.contains(&"profit-record"), "{done_parts:?}");
+        check_view("Syndicate March (after Finish)", &resolved_view);
+
+        // Settling ordinary March (2nd Eligible after Event on card 17): resolve wave 1 before
+        // Muscle, then Muscle mode and Finish so the ended panel lists both.
+        let mut settle_march = syn_start(17, &[("la-habana", crate::State::Underground, 1)])
+            .game()
+            .unwrap();
+        for action in [
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:march",
+            "march:origin:la-habana",
+            "march:destination:havana",
+            "march:group:1:0",
+            "march:resolve-plan",
+        ] {
+            settle_march.apply(action).unwrap();
+        }
+        check_view(
+            "Syndicate March (after resolve-plan)",
+            &settle_march.observe(),
+        );
+        settle_march.apply("muscle").unwrap();
+        check_view("Syndicate March · Muscle mode", &settle_march.observe());
+        for action in [
+            "muscle:to:ec-pinar-la-habana",
+            "muscle:take:havana:1",
+            "muscle:commit",
+            "march:finish",
+        ] {
+            settle_march.apply(action).unwrap();
+        }
+        let settled_march = settle_march.observe();
+        let ended_march = committed_done_for(&settled_march, Faction::Syndicate);
+        assert!(
+            ended_march.iter().any(|(p, _)| p == "march-move:0")
+                && ended_march.iter().any(|(p, _)| p == "muscle-record"),
+            "settling March ended DONE missing items: {ended_march:?}"
+        );
+
+        // 2. Ordinary Terror with Active Guerrilla only -> early Bribe instruction -> Bribe mode
+        //    -> Underground EC + Province Terror -> ended panel.
+        let mut terror = syn_start(17, &[("ec-pinar-la-habana", crate::State::Active, 1)])
+            .game()
+            .unwrap();
+        for action in [
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:terror",
+        ] {
+            terror.apply(action).unwrap();
+        }
+        let active_terror = terror.observe();
+        assert_eq!(panel_title(&active_terror), "Syndicate · Terror");
+        let active_inst = &panel_lines(&active_terror).lines[0].words;
+        assert!(
+            active_inst.contains("Bribe"),
+            "Active-only Terror instruction should name Bribe: {active_inst}"
+        );
+        let finish_row = active_terror
+            .choices
+            .iter()
+            .find(|c| c.action() == "terror:finish")
+            .unwrap();
+        assert!(
+            finish_row.remedies.is_empty(),
+            "Active-only terror:finish must not claim a single-step Bribe remedy: {:?}",
+            finish_row.remedies
+        );
+        check_view("Syndicate ordinary Terror (Active only)", &active_terror);
+
+        terror.apply("bribe").unwrap();
+        check_view("Syndicate Terror · Bribe mode", &terror.observe());
+        for action in [
+            "bribe:flip:ec-pinar-la-habana:syndicate-active",
+            "bribe:commit",
+        ] {
+            terror.apply(action).unwrap();
+        }
+        check_view("Syndicate Terror (after early Bribe)", &terror.observe());
+        terror.apply("terror:ec-pinar-la-habana").unwrap();
+        check_view("Syndicate Terror (after EC resolved)", &terror.observe());
+        terror.apply("terror:finish").unwrap();
+        let settled_terror = terror.observe();
+        let ended_terror = committed_done_for(&settled_terror, Faction::Syndicate);
+        assert!(
+            ended_terror
+                .iter()
+                .any(|(p, _)| p == "terror-done:ec-pinar-la-habana")
+                && ended_terror.iter().any(|(p, _)| p == "bribe-record"),
+            "settling Terror ended DONE missing items: {ended_terror:?}"
+        );
+
+        // 3. Limited March and Limited Terror.
+        for (op, expected_title) in [
+            ("syndicate:march", "Syndicate · Limited March"),
+            ("syndicate:terror", "Syndicate · Limited Terror"),
+        ] {
+            let mut limited = syn_start(17, &[("la-habana", crate::State::Underground, 1)])
+                .game()
+                .unwrap();
+            for action in [
+                "rally",
+                "paid-rally:sierra-maestra:place:1",
+                "paid-rally:finish",
+                "directorio:pass",
+                "government:pass",
+                op,
+            ] {
+                limited.apply(action).unwrap();
+            }
+            let view = limited.observe();
+            assert_eq!(panel_title(&view), expected_title);
+            check_view(expected_title, &view);
+        }
     }
 }

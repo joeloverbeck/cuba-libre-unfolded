@@ -3,13 +3,13 @@
 //! Relocates 1 or 2 Government cubes from any spaces to one destination: Police to a City
 //! with an open Casino, Troops to a Province with an open Casino or to an economic center.
 //! No adjacency, Control or Support condition applies, and it costs nothing. It accompanies
-//! Rally or Construct once, before, between or after the paid spaces, in Profit's place,
-//! and never a Limited Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the
-//! open Operation.
+//! Rally, March or Construct once, before, between or after executed spaces, in Profit's or
+//! Bribe's place, and never a Limited Operation (R 2.3.5). [`SyndicateActivity`] holds its
+//! state in the open Operation.
 use super::construct::open_casino;
 use super::*;
 
-/// Opens Muscle mode from Rally's or Construct's menu.
+/// Opens Muscle mode from Rally's, March's or Construct's menu.
 pub(crate) const USE: &str = "muscle";
 /// Chooses the destination: `muscle:to:<space>`.
 pub(crate) const TO: &str = "muscle:to:";
@@ -276,17 +276,20 @@ impl Game {
 
     /// Why `relocation` cannot commit now, or `None` where it can: it moves at least one
     /// cube, and an unpaid Operation keeps a space it can pay for (local policy, #558).
-    fn relocation_refusal(&self, relocation: &MuscleMove) -> Option<String> {
+    fn relocation_refusal(&self, relocation: &MuscleMove) -> Option<Said> {
         if relocation.from.is_empty() {
-            return Some(format!(
-                "Choose 1 or 2 {} to move to {} on the map. To do nothing, leave Muscle mode (R 4.5.3).",
-                kind_name(cube_kind(self.space_named(&relocation.destination))),
-                self.space_named(&relocation.destination).name
-            ));
+            return Some(
+                format!(
+                    "Choose 1 or 2 {} to move to {} on the map. To do nothing, leave Muscle mode (R 4.5.3).",
+                    kind_name(cube_kind(self.space_named(&relocation.destination))),
+                    self.space_named(&relocation.destination).name
+                )
+                .into(),
+            );
         }
         match self.after_muscle(relocation) {
             Ok(after) => self.early_activity_refusal(&after, SpecialActivity::Muscle),
-            Err(refusal) => Some(refusal),
+            Err(refusal) => Some(refusal.into()),
         }
     }
 
@@ -305,15 +308,18 @@ impl Game {
                 .gist(Gist::CashBlocks),
             );
         }
-        Some(refusal.into())
+        Some(refusal)
     }
 
     /// The same of the cubes that this build moves, which are not those beside Cash (`movable`).
-    fn relocations_refusal(&self, destination: &Space) -> Option<String> {
-        let mut refusal = Some(format!(
-            "No other space has Government {} that Muscle can move (R 4.5.3).",
-            kind_name(cube_kind(destination))
-        ));
+    fn relocations_refusal(&self, destination: &Space) -> Option<Said> {
+        let mut refusal = Some(
+            format!(
+                "No other space has Government {} that Muscle can move (R 4.5.3).",
+                kind_name(cube_kind(destination))
+            )
+            .into(),
+        );
         for relocation in self.relocations_to(destination) {
             refusal = self.relocation_refusal(&relocation);
             if refusal.is_none() {
@@ -328,35 +334,37 @@ impl Game {
         if self.transfer.is_some() {
             return Some(("Finish the Resource transfer first.".into(), false));
         }
-        // Muscle neither pays nor gains, so without an Operation's cost no relocation helps.
-        if self.activity_before_payment() {
-            let balance = self.resources[Faction::Syndicate.index()];
+        let early = self.activity_before_payment();
+        let balance = self.resources[Faction::Syndicate.index()];
+        let max_balance = self.balance_after_transfers(Faction::Syndicate);
+        // Muscle neither pays nor gains, so without an Operation's cost no relocation helps —
+        // except during March when only a Cash-held Guerrilla stands alone and moving a cube
+        // into its Province lets Cash transfer so that Guerrilla can March to an EC for 0.
+        if early
+            && (self.activity_operation() != Operation::March
+                || self.march_minimum_cost(Faction::Syndicate, None).is_some())
+        {
             let cost = self.activity_cost();
             if balance < cost {
-                let after = self.balance_after_transfers(Faction::Syndicate);
-                let mut funded = self.clone();
-                funded.resources[Faction::Syndicate.index()] = after;
-                let helps = after >= cost && funded.muscle_refusal().is_none();
-                let cash_note = if self.activity_operation() == Operation::March
+                let funded = self.syndicate_funded();
+                let helps = max_balance >= cost && funded.muscle_refusal().is_none();
+                let cash_note = (self.activity_operation() == Operation::March
                     && self
                         .without_cash(|_| true)
-                        .is_some_and(|game| game.muscle_refusal().is_none())
-                {
-                    " A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
-                } else {
-                    ""
-                };
-                return Some((
-                    format!(
-                        "Syndicate has {} and needs {} for {} first.{cash_note} {}",
-                        resources(balance),
-                        resources(cost),
-                        self.activity_operation().name(),
-                        self.early_activity_policy(SpecialActivity::Muscle)
-                    )
-                    .into(),
-                    helps,
-                ));
+                        .is_some_and(|game| game.muscle_refusal().is_none()))
+                .then(|| {
+                    "A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
+                        .to_owned()
+                });
+                let reason = Said::words(format!(
+                    "Syndicate has {} and needs {} for {} first.",
+                    resources(balance),
+                    resources(cost),
+                    self.activity_operation().name(),
+                ))
+                .then_any(Gist::CashBlocks, cash_note)
+                .then(self.early_activity_policy(SpecialActivity::Muscle));
+                return Some((reason, helps));
             }
         }
         let mut refusal: Said =
@@ -368,7 +376,9 @@ impl Game {
                 refusal = here;
             }
         }
-        Some((refusal, false))
+        let helps =
+            early && max_balance > balance && self.syndicate_funded().muscle_refusal().is_none();
+        Some((refusal, helps))
     }
 
     /// "Use Muscle", while the Operation that carries it is open and has used no Special
@@ -398,15 +408,6 @@ impl Game {
         .refused_as(Refusal::Rules);
         if refusal.is_some_and(|(_, transfer_helps)| transfer_helps) {
             choice.needs_transfer();
-        } else if !choice.supported && self.transfer.is_none() && self.activity_before_payment() {
-            let max_balance = self.balance_after_transfers(Faction::Syndicate);
-            if max_balance > self.resources[Faction::Syndicate.index()] {
-                let mut funded = self.clone();
-                funded.resources[Faction::Syndicate.index()] = max_balance;
-                if funded.muscle_refusal().is_none() {
-                    choice.needs_transfer();
-                }
-            }
         }
         Some(choice)
     }
@@ -717,7 +718,7 @@ impl Game {
             }
             (COMMIT, Some(relocation)) => {
                 if let Some(refusal) = self.relocation_refusal(&relocation) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 self.relocate_cubes(&relocation)?;
                 self.operations.mark_side_effect();

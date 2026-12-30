@@ -628,6 +628,25 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                 })
                 .collect()
         }
+        // Syndicate's Terror opened with Active Guerrillas only (#798): Bribe flips one
+        // Underground so piece management opens.
+        "Bribe a Guerrilla Underground first" => {
+            let mut opened = game.clone();
+            if !try_choose(&mut opened, "bribe") {
+                return vec![];
+            }
+            opened
+                .observe()
+                .choices
+                .into_iter()
+                .filter(|c| {
+                    c.supported
+                        && c.action().starts_with("bribe:flip:")
+                        && c.action().ends_with(":syndicate-active")
+                })
+                .map(|c| vec!["bribe".into(), c.action().to_owned(), "bribe:commit".into()])
+                .collect()
+        }
         // Limited Rally's Finish (#523): one supported paid space, after a transfer
         // when no space is payable yet.
         "Pay for one Rally space" => {

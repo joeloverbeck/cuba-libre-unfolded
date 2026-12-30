@@ -1175,8 +1175,8 @@ pub enum Bound {
     /// The Resource a faction keeps for Terror's first space after a removal committed
     /// the Terror (local policy, #563).
     TerrorPayment,
-    /// Syndicate's committed Special Activity waits for its Rally's or Construct's first
-    /// paid space (local policy, #346, #556, #558, #559).
+    /// Syndicate's committed Special Activity waits for its Operation's first executed
+    /// space or move (local policy, #346, #556, #558, #559, #798).
     SpecialActivity {
         activity: SpecialActivity,
         operation: Operation,
@@ -1205,12 +1205,18 @@ impl From<Bound> for &'static str {
                 operation,
             } => match (activity, operation) {
                 (SpecialActivity::Bribe, Operation::Rally) => "BribeRally",
-                (SpecialActivity::Bribe, _) => "BribeConstruct",
+                (SpecialActivity::Bribe, Operation::March) => "BribeMarch",
+                (SpecialActivity::Bribe, Operation::Terror) => "BribeTerror",
+                (SpecialActivity::Bribe, Operation::Construct) => "BribeConstruct",
                 (SpecialActivity::Muscle, Operation::Rally) => "MuscleRally",
-                (SpecialActivity::Muscle, _) => "MuscleConstruct",
+                (SpecialActivity::Muscle, Operation::March) => "MuscleMarch",
+                (SpecialActivity::Muscle, Operation::Construct) => "MuscleConstruct",
                 (SpecialActivity::Profit, Operation::Rally) => "ProfitRally",
-                (SpecialActivity::Profit, _) => "ProfitConstruct",
-                (other, _) => unreachable!("{} leaves no space owed", other.name()),
+                (SpecialActivity::Profit, Operation::March) => "ProfitMarch",
+                (SpecialActivity::Profit, Operation::Construct) => "ProfitConstruct",
+                (other, op) => {
+                    unreachable!("{} leaves no space owed for {}", other.name(), op.name())
+                }
             },
             Bound::RallyPayment { .. } => "RallyPayment",
         }
@@ -1579,7 +1585,7 @@ pub struct Observation {
     /// nothing acts there. During Rally this also explains the map after the last
     /// space is paid. The space tag draws these words as they are.
     pub space_reasons: Vec<SpaceReason>,
-    /// Profit in Syndicate's Construct or Rally unless that takes Muscle or Bribe (R 4.5.1): Profit mode and its selection, or
+    /// Profit in Syndicate's Rally, March or Construct unless that takes Muscle or Bribe (R 4.5.1): Profit mode and its selection, or
     /// what it committed, and where it can or cannot place Cash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profit: Option<ProfitView>,
@@ -4014,21 +4020,13 @@ impl Game {
             Steps::Rally(rally) => self.open_paid_rally_choices(rally),
             Steps::EventRally(rally) => self.with_side_choices(|| self.rally_choices(rally)),
             Steps::Terror(terror) if terror.kidnap_open() => self.open_kidnap_choices(terror),
-            Steps::Terror(_) if self.bribe_mode() => self.bribe_choices(),
             Steps::Terror(terror) => self
-                .assassination_choices()
+                .open_syndicate_activity_choices()
+                .or_else(|| self.assassination_choices())
                 .unwrap_or_else(|| self.with_side_choices(|| self.terror_choices(terror))),
-            Steps::March(march) => {
-                if self.profit_mode() {
-                    self.profit_choices()
-                } else if self.muscle_mode() {
-                    self.muscle_choices()
-                } else if self.bribe_mode() {
-                    self.bribe_choices()
-                } else {
-                    self.with_side_choices(|| self.march_choices(march))
-                }
-            }
+            Steps::March(march) => self
+                .open_syndicate_activity_choices()
+                .unwrap_or_else(|| self.with_side_choices(|| self.march_choices(march))),
             Steps::Attack(attack) => self.with_side_choices(|| self.attack_choices(attack)),
         }
     }
@@ -4908,6 +4906,8 @@ impl Game {
                 self.move_managed_piece(action)?;
                 if let Some(selection) = action.strip_prefix("remove:") {
                     self.clear_march_plan_after_removal(selection);
+                } else if let Some(march) = self.operations.march_mut() {
+                    march.clear_plan();
                 }
                 self.effect = true;
                 self.operations.mark_side_effect();
@@ -5250,10 +5250,11 @@ impl Game {
 
 #[cfg(test)]
 mod bound_tests {
-    use super::Bound;
+    use super::{Bound, Operation, SpecialActivity};
 
     /// The seat observation keeps naming a transfer's bound by variant alone, whatever
-    /// the scope a payment reserve carries (#563 review).
+    /// the scope a payment reserve carries (#563 review), and names each Syndicate
+    /// Special Activity + Operation pair (#798).
     #[test]
     fn a_bound_serializes_as_its_bare_name() {
         let names: Vec<_> = [
@@ -5262,6 +5263,22 @@ mod bound_tests {
             Bound::RallyPayment { limited: true },
             Bound::TerrorPayment,
             Bound::Balance,
+            Bound::SpecialActivity {
+                activity: SpecialActivity::Profit,
+                operation: Operation::March,
+            },
+            Bound::SpecialActivity {
+                activity: SpecialActivity::Muscle,
+                operation: Operation::March,
+            },
+            Bound::SpecialActivity {
+                activity: SpecialActivity::Bribe,
+                operation: Operation::March,
+            },
+            Bound::SpecialActivity {
+                activity: SpecialActivity::Bribe,
+                operation: Operation::Terror,
+            },
         ]
         .map(|bound| serde_json::to_value(bound).unwrap())
         .into();
@@ -5272,7 +5289,11 @@ mod bound_tests {
                 "ConstructPayment",
                 "RallyPayment",
                 "TerrorPayment",
-                "Balance"
+                "Balance",
+                "ProfitMarch",
+                "MuscleMarch",
+                "BribeMarch",
+                "BribeTerror",
             ]
         );
     }

@@ -193,6 +193,85 @@ impl March {
         present - assigned - already_moved
     }
 
+    /// Removes `quantity` of `face` from already-moved Guerrillas in `space` first, so
+    /// returning a piece preserves every move still possible with surviving pieces.
+    pub(super) fn deduct_moved(&mut self, space: &str, face: usize, quantity: u8) {
+        let mut left = quantity;
+        for group in self
+            .resolved
+            .iter_mut()
+            .filter(|group| group.moved.destination == space)
+        {
+            let removed = left.min(group.remaining_at_destination[face]);
+            left -= removed;
+            group.remaining_at_destination[face] -= removed;
+        }
+    }
+
+    pub(super) fn clear_plan(&mut self) {
+        self.groups.clear();
+        self.selection = MarchSelection::Origin;
+    }
+
+    /// Reconciles `resolved` after Bribe removed or flipped this faction's Guerrillas in
+    /// `bribe.space`, using pre-Bribe face counts `pre_present` (R 3.3.2, 4.5.4): already-moved
+    /// Guerrillas never gain a second move, simultaneous opposite flips preserve each piece's
+    /// moved identity, unmoved Underground Guerrillas stay Underground where possible, and
+    /// uncommitted plans are cleared so counts cannot drift.
+    pub(super) fn reconcile_bribe(&mut self, bribe: &bribe::Bribe, pre_present: [u8; 2]) {
+        let mut removed = [0u8; 2];
+        let mut flipped_out = [0u8; 2];
+        for row in bribe
+            .pieces
+            .iter()
+            .filter(|row| row.faction == self.faction && row.kind == Kind::Guerrilla)
+        {
+            let face = usize::from(row.state == State::Active);
+            match row.effect {
+                bribe::BribeEffect::Remove => removed[face] += row.count,
+                bribe::BribeEffect::Flip => flipped_out[face] += row.count,
+            }
+        }
+        if removed == [0, 0] && flipped_out == [0, 0] {
+            return;
+        }
+        let moved = [0usize, 1].map(|face| {
+            self.resolved
+                .iter()
+                .filter(|group| group.moved.destination == bribe.space)
+                .map(|group| group.remaining_at_destination[face])
+                .sum::<u8>()
+        });
+        let unmoved = [0usize, 1].map(|face| pre_present[face] - moved[face]);
+        // Removals take moved Guerrillas first, preserving unmoved ones.
+        let rem_moved = [0usize, 1].map(|face| removed[face].min(moved[face]));
+        let surv_moved = [0usize, 1].map(|face| moved[face] - rem_moved[face]);
+        let surv_unmoved =
+            [0usize, 1].map(|face| unmoved[face] - (removed[face] - rem_moved[face]));
+        // UG -> AC flips already-moved UG first; AC -> UG flips unmoved AC first.
+        let flip_moved = [
+            flipped_out[0].min(surv_moved[0]),
+            flipped_out[1].saturating_sub(surv_unmoved[1]),
+        ];
+        for (face, count) in rem_moved.into_iter().enumerate() {
+            self.deduct_moved(&bribe.space, face, count);
+        }
+        let mut out = flip_moved;
+        for group in self
+            .resolved
+            .iter_mut()
+            .filter(|group| group.moved.destination == bribe.space)
+        {
+            let g0 = out[0].min(group.remaining_at_destination[0]);
+            let g1 = out[1].min(group.remaining_at_destination[1]);
+            out[0] -= g0;
+            out[1] -= g1;
+            group.remaining_at_destination[0] = group.remaining_at_destination[0] - g0 + g1;
+            group.remaining_at_destination[1] = group.remaining_at_destination[1] - g1 + g0;
+        }
+        self.clear_plan();
+    }
+
     fn destination_allowed(&self, origin: &Space, destination: &Space, limited: bool) -> bool {
         adjacent(&origin.id, &destination.id)
             && (!limited
@@ -415,113 +494,18 @@ impl Game {
                 piece_selection(construct::plain_return(selection)).expect("accepted removal");
             if let Some((Kind::Guerrilla, state)) = removal_piece(piece) {
                 let face = usize::from(state == State::Active);
-                let mut left = quantity;
-                // Moved and unmoved Guerrillas of this face are indistinguishable here.
-                // Return moved ones first so voluntarily removing one preserves every
-                // move still possible with the surviving pieces.
-                for group in march
-                    .resolved
-                    .iter_mut()
-                    .filter(|group| group.moved.destination == space)
-                {
-                    let removed = left.min(group.remaining_at_destination[face]);
-                    left -= removed;
-                    group.remaining_at_destination[face] -= removed;
-                }
+                march.deduct_moved(space, face, quantity);
             }
-            march.groups.clear();
-            march.selection = MarchSelection::Origin;
+            march.clear_plan();
         }
     }
 
     /// Reconciles an open March with Syndicate Guerrillas that Bribe just removed or flipped
-    /// (R 3.3.2, 4.5.4): already-moved Guerrillas never gain a second move, surviving unmoved
-    /// Underground Guerrillas are kept eligible, and uncommitted plans are cleared so counts
-    /// cannot drift.
-    pub(super) fn update_march_after_bribe(&mut self, bribe: &bribe::Bribe) {
-        let Some(faction) = self.operations.march().map(March::faction) else {
-            return;
-        };
-        let touches_own_guerrilla = bribe
-            .pieces
-            .iter()
-            .any(|row| row.faction == faction && row.kind == Kind::Guerrilla);
-        if !touches_own_guerrilla {
-            return;
+    /// (R 3.3.2, 4.5.4), using the pre-Bribe Syndicate Guerrilla counts in `bribe.space`.
+    pub(super) fn update_march_after_bribe(&mut self, bribe: &bribe::Bribe, pre_present: [u8; 2]) {
+        if let Some(march) = self.operations.march_mut() {
+            march.reconcile_bribe(bribe, pre_present);
         }
-        let space = self.space_named(&bribe.space);
-        let present = [FACES[0], FACES[1]].map(|state| {
-            space
-                .pieces
-                .iter()
-                .filter(|g| g.piece() == (faction, Kind::Guerrilla, state))
-                .map(|g| g.count)
-                .sum::<u8>()
-        });
-        let Some(march) = self.operations.march_mut() else {
-            return;
-        };
-        // Apply removals first, taking moved Guerrillas before unmoved ones.
-        for row in bribe.pieces.iter().filter(|row| {
-            row.faction == faction
-                && row.kind == Kind::Guerrilla
-                && row.effect == bribe::BribeEffect::Remove
-        }) {
-            let face = usize::from(row.state == State::Active);
-            let mut left = row.count;
-            for group in march
-                .resolved
-                .iter_mut()
-                .filter(|group| group.moved.destination == bribe.space)
-            {
-                let removed = left.min(group.remaining_at_destination[face]);
-                left -= removed;
-                group.remaining_at_destination[face] -= removed;
-            }
-        }
-        // Apply flips, keeping moved counts within surviving face counts without granting any
-        // moved Guerrilla a second move, and preferring unmoved Underground Guerrillas.
-        for row in bribe.pieces.iter().filter(|row| {
-            row.faction == faction
-                && row.kind == Kind::Guerrilla
-                && row.effect == bribe::BribeEffect::Flip
-        }) {
-            let from = usize::from(row.state == State::Active);
-            let to = usize::from(row.after() == State::Active);
-            let moved_from: u8 = march
-                .resolved
-                .iter()
-                .filter(|group| group.moved.destination == bribe.space)
-                .map(|group| group.remaining_at_destination[from])
-                .sum();
-            let moved_to: u8 = march
-                .resolved
-                .iter()
-                .filter(|group| group.moved.destination == bribe.space)
-                .map(|group| group.remaining_at_destination[to])
-                .sum();
-            let must = moved_from.saturating_sub(present[from]);
-            let room = present[to].saturating_sub(moved_to);
-            let mut transfer = if to == 0 {
-                // Active -> Underground: leave newly Underground Guerrillas unmoved where possible.
-                must.min(room)
-            } else {
-                // Underground -> Active: flip already-moved Underground Guerrillas first.
-                row.count.min(moved_from).min(room).max(must)
-            };
-            for group in march
-                .resolved
-                .iter_mut()
-                .filter(|group| group.moved.destination == bribe.space)
-            {
-                let moved = transfer.min(group.remaining_at_destination[from]);
-                transfer -= moved;
-                group.remaining_at_destination[from] -= moved;
-                group.remaining_at_destination[to] += moved;
-            }
-        }
-        march.groups.clear();
-        march.selection = MarchSelection::Origin;
     }
 
     /// Clears uncommitted March plans when Profit places Cash under a Syndicate Guerrilla in a
@@ -534,8 +518,7 @@ impl Game {
                     && march.groups.iter().any(|g| g.origin == p.space)
             });
             if affects_planned {
-                march.groups.clear();
-                march.selection = MarchSelection::Origin;
+                march.clear_plan();
             }
         }
     }
@@ -587,7 +570,8 @@ impl Game {
                     }
                 }
                 let funded = self.resources[march.faction.index()] >= cost;
-                let caption = if march.groups.is_empty() && march.has_moved() {
+                let finish_supported = (!march.groups.is_empty() || march.has_moved()) && funded;
+                let mut caption = if march.groups.is_empty() && march.has_moved() {
                     "Settle March with the moves and Activity already resolved.".to_owned()
                 } else if march.groups.is_empty() {
                     "Choose a moving group on the map before finishing.".to_owned()
@@ -599,11 +583,22 @@ impl Game {
                         resources(cost)
                     )
                 };
+                if finish_supported && march.faction == Faction::Syndicate {
+                    let note = if march.groups.is_empty() {
+                        self.cash_ask_note()
+                    } else {
+                        let mut after = self.clone();
+                        let mut resolved = march.clone();
+                        let _ = after.resolve_march_plan(&mut resolved);
+                        after.cash_ask_note()
+                    };
+                    caption.push_str(&note);
+                }
                 let mut finish = self
                     .offer(
                         FINISH,
                         format!("Finish March · {}", resources(cost)),
-                        (!march.groups.is_empty() || march.has_moved()) && funded,
+                        finish_supported,
                         RULE,
                         caption,
                     )
@@ -661,9 +656,14 @@ impl Game {
                 if let Some(activity) = before
                     && !march.groups.is_empty()
                 {
+                    let label = if march.faction == Faction::Syndicate {
+                        format!("Move before {activity} · {}", resources(cost))
+                    } else {
+                        format!("Move groups before {activity} · {}", resources(cost))
+                    };
                     let resolve = self.offer(
                         RESOLVE_PLAN,
-                        format!("Move groups before {activity} · {}", resources(cost)),
+                        label,
                         funded,
                         "R 3.3.2, 4.1",
                         format!(
@@ -910,9 +910,14 @@ impl Game {
     }
 
     fn finish_march(&mut self, mut march: March) -> Result<(), String> {
+        let syndicate = march.faction == Faction::Syndicate;
         self.resolve_march_plan(&mut march)?;
         self.operations.set_steps(Steps::March(march));
-        self.finish_operation();
+        if syndicate {
+            self.record_or_ask_cash_owner();
+        } else {
+            self.finish_operation();
+        }
         Ok(())
     }
 }

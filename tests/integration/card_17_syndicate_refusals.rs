@@ -2,7 +2,7 @@
 //! on the map (#557, #798), citing the Living Rules (R 3.3.2, 3.3.4).
 //!
 //! March moves Guerrillas on the map (R 3.3.2), and Terror needs an Underground one in the
-//! space (R 3.3.4), or an Active one that Bribe can flip Underground before a full Terror
+//! space (R 3.3.4), or an Active one that Bribe can flip Underground before an ordinary Terror
 //! (R 4.1, 4.5.4). The prepared opening has all 6 Syndicate Guerrillas Available, and the
 //! table in #557's Agent Brief goes through every source of one before Syndicate's only
 //! card-17 action.
