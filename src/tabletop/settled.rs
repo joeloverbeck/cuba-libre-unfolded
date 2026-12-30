@@ -79,7 +79,7 @@ pub(super) fn unsettled(world: &mut World) -> Vec<Unsettled> {
         pending.push(Unsettled::Camera);
     }
     if ui.marker_travel.moving() {
-        pending.push(Unsettled::Part("Terror marker travel".into()));
+        pending.push(Unsettled::Part("marker travel".into()));
     }
     // A newly placed bell is ready once its glTF scene spawned and plays the
     // loop. The loop itself never holds the table unsettled.
@@ -88,6 +88,7 @@ pub(super) fn unsettled(world: &mut World) -> Vec<Unsettled> {
     if playing < tokens {
         pending.push(Unsettled::TerrorToken);
     }
+    pending.extend(sabotage::unsettled(world).map(Unsettled::Part));
     pending.extend(force_travel::unsettled(world).map(Unsettled::Part));
     pending.extend(cash::unsettled(world).map(Unsettled::Part));
     pending.extend(callouts::unsettled(world).map(Unsettled::Part));

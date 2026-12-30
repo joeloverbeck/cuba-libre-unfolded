@@ -1,7 +1,8 @@
 //! The three shipped Sabotage ruins (#863), one for each economic center: each a still
 //! building under smoke and fire that loop without a jump, small enough for its gold disc.
-use crate::gltf::{
-    assert_never_binds_as_a_map_space, chunks, floats, index, moved_by_one_seamless_loop,
+use crate::{
+    gltf::{chunks, floats, index},
+    terror_token::{assert_never_binds_as_a_map_space, moved_by_one_seamless_loop},
 };
 
 /// Each ruin's file, and the name of the building in it.

@@ -458,22 +458,18 @@ impl SeatGame for Table {
             })
             .collect();
         counts.sort_by_key(|count| count["name"].to_string());
-        let node = world.resource::<gltf_loop::GltfLoop<TerrorToken>>().node;
-        let mut terror = world
-            .query::<(&TerrorPlayer, &AnimationPlayer)>()
+        let mut bells = world.query::<(&TerrorPlayer, &AnimationPlayer)>();
+        let looped = world.resource::<gltf_loop::GltfLoop<TerrorToken>>();
+        let mut terror = bells
             .iter(world)
-            .map(|(token, player)| {
-                (
-                    token.0.clone(),
-                    player.animation(node).map(|active| active.seek_time()),
-                )
-            })
+            .map(|(token, player)| (token.0.clone(), looped.seek_time(player)))
             .collect::<Vec<_>>();
         terror.sort_by(|a, b| a.0.cmp(&b.0));
         let terror = terror
             .into_iter()
             .map(|(space, seek)| json!({"space":space,"seek":seek}))
             .collect::<Vec<_>>();
+        let sabotage = sabotage::observe(world);
         let die = die::observe(world);
         let card = cards::observe(world);
         let piles = piles::observe(world);
@@ -527,6 +523,7 @@ impl SeatGame for Table {
         table["force_travel_started"] = json!(force_travel_started);
         table["marker_supply"] = marker_supply;
         table["marker_travel"] = marker_travel;
+        table["sabotage"] = sabotage;
         table["piece_flips"] = json!(piece_flips);
         // #345: each Cash wad, its holder and owner, place, opacity and loop time.
         table["wads"] = json!(wads);

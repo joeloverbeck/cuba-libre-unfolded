@@ -96,6 +96,7 @@ mod proclamation_reader;
 mod profit_tags;
 mod results;
 mod roundel;
+mod sabotage;
 mod save_quit;
 pub mod seat;
 mod seat_cards;
@@ -171,6 +172,8 @@ struct Art {
     headline: Handle<Font>,
     scene: Handle<WorldAsset>,
     terror: Handle<WorldAsset>,
+    /// The Sabotage ruins (#863); their loops are `GltfLoop<sabotage::Ruin>`'s.
+    ruins: sabotage::Scenes,
     /// The Cash wad (#345); its loop is `GltfLoop<cash::Wad>`'s.
     cash: Handle<WorldAsset>,
     labels: Vec<LabelSpec>,
@@ -476,9 +479,11 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
     let main_view = areas::Layout::read(&verified.files["atlas-main-view.layout.json"])?;
     let server = app.world().resource::<AssetServer>();
     let scene = model_part(server, "atlas-map://atlas-terrain-map.glb#Scene0");
-    let (terror, terror_loop) =
-        gltf_loop::GltfLoop::<TerrorToken>::load(&mut app, "atlas-terror-token.glb");
-    let (cash, cash_loop) = gltf_loop::GltfLoop::<cash::Wad>::load(&mut app, "atlas-cash-wad.glb");
+    let ([terror], terror_loop) =
+        gltf_loop::GltfLoop::<TerrorToken>::load(&mut app, ["atlas-terror-token.glb"]);
+    let (ruins, ruin_loops) = sabotage::load(&mut app);
+    let ([cash], cash_loop) =
+        gltf_loop::GltfLoop::<cash::Wad>::load(&mut app, ["atlas-cash-wad.glb"]);
     #[derive(serde::Deserialize)]
     struct Labels {
         labels: Vec<LabelSpec>,
@@ -506,6 +511,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             headline,
             scene,
             terror,
+            ruins,
             cash,
             labels: labels.labels,
         })
@@ -520,6 +526,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
         .init_resource::<piles::Advance>()
         .init_resource::<newspaper::Drawn>()
         .insert_resource(terror_loop)
+        .insert_resource(ruin_loops)
         .insert_resource(cash_loop)
         .insert_resource(Play {
             session: None,
@@ -645,6 +652,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
             (
                 (
                     gltf_loop::play::<TerrorToken>,
+                    gltf_loop::play::<sabotage::Ruin>,
                     gltf_loop::play::<cash::Wad>,
                     die::animate,
                 )
@@ -820,6 +828,7 @@ fn sync_pieces(
         (
             Or<(With<PieceVisual>, With<RestingPiece>)>,
             Without<TerrorToken>,
+            Without<sabotage::Ruin>,
         ),
     >,
     roundels: Query<&Children, With<Count>>,
@@ -1089,24 +1098,6 @@ fn sync_pieces(
                 }
             }
         }
-        #[cfg(feature = "occupancy-review")]
-        if play
-            .options
-            .occupancy_review
-            .as_ref()
-            .is_some_and(|review| review.sabotaged(&space.id))
-        {
-            let [x, y] = map::marker(&space.id);
-            let marker = map::at(x, y, top);
-            occupancy_review::sabotage_solid(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                &art,
-                &space.id,
-                marker,
-            );
-        }
     }
     for (entity, _, _) in resting.into_values() {
         commands.entity(entity).despawn();
@@ -1174,13 +1165,16 @@ fn admit(
     mut ui: ResMut<Interface>,
     die: Res<die::DieArt>,
     terror_loop: Res<gltf_loop::GltfLoop<TerrorToken>>,
+    ruin_loops: Res<gltf_loop::GltfLoop<sabotage::Ruin>>,
     cash_loop: Res<gltf_loop::GltfLoop<cash::Wad>>,
 ) {
     if play.error.is_some() || play.admitted() {
         return;
     }
-    let clip_ids: Vec<bevy::asset::UntypedAssetId> = [&terror_loop.clip, &cash_loop.clip]
-        .into_iter()
+    let clip_ids: Vec<bevy::asset::UntypedAssetId> = terror_loop
+        .clips()
+        .chain(ruin_loops.clips())
+        .chain(cash_loop.clips())
         .chain(&die.clips)
         .map(|clip| clip.id().untyped())
         .collect();
@@ -1192,6 +1186,7 @@ fn admit(
         die.tray.id().untyped(),
     ]
     .into_iter()
+    .chain(art.ruins.iter().map(|ruin| ruin.id().untyped()))
     .chain(clip_ids.iter().copied())
     .collect();
     let report = unfolded_tabletop::loading::required_assets(&server, &required, |id| {
@@ -2205,7 +2200,7 @@ fn draw_ui(
         text(
             &mut commands,
             &art,
-            "Cash and Sabotage use temporary solids.",
+            "Cash uses temporary solids.",
             1408.,
             407.,
             444.,
