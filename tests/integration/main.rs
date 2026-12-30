@@ -120,6 +120,7 @@ mod raul;
 mod recorded_start;
 mod removal;
 mod reports;
+mod sabotage_ruins;
 mod save_quit;
 mod seat_brief;
 mod seat_briefs;

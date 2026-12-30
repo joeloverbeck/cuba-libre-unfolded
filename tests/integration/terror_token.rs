@@ -1,20 +1,33 @@
 //! The shipped Terror bell: one seamless clip, and no glTF name that region binding
-//! could claim as a map space. The GLB is read here independently of Bevy's loader.
+//! could claim as a map space. The Sabotage ruins (`sabotage_ruins`) take the same checks.
+//! The GLB is read here independently of Bevy's loader.
 use crate::gltf::{chunks, floats, index};
 use cuba_libre_unfolded::Game;
 
 const GLB: &[u8] = include_bytes!("../../art/atlas/atlas-terror-token.glb");
-/// The authored loop length, in seconds.
-const LOOP_SECONDS: f32 = 3.6;
 
 #[test]
 fn terror_bell_is_one_clip_whose_last_key_repeats_its_first() {
-    let (gltf, bin) = chunks(GLB);
+    let mut moved = moved_by_one_seamless_loop(GLB, 3.6);
+    moved.sort();
+    assert_eq!(moved, ["Bell pivot", "Clapper pivot"]);
+}
+
+#[test]
+fn terror_bell_names_never_bind_as_map_spaces() {
+    assert_never_binds_as_a_map_space(GLB);
+}
+
+/// Asserts that `glb` plays one clip of linear keys, whose last key repeats its first
+/// exactly `seconds` later, and returns the names of the nodes that it moves.
+pub(super) fn moved_by_one_seamless_loop(glb: &'static [u8], seconds: f32) -> Vec<String> {
+    let (gltf, bin) = chunks(glb);
     let animations = gltf["animations"].as_array().unwrap();
-    assert_eq!(animations.len(), 1, "every bell plays one clip");
+    assert_eq!(animations.len(), 1, "every marker plays one clip");
     let clip = &animations[0];
     let channels = clip["channels"].as_array().unwrap();
     assert!(!channels.is_empty());
+    let mut moved = vec![];
     for channel in channels {
         let target = &channel["target"];
         let node = &gltf["nodes"][index(&target["node"])]["name"];
@@ -24,7 +37,7 @@ fn terror_bell_is_one_clip_whose_last_key_repeats_its_first() {
         assert_eq!(times.first(), Some(&0.0), "{node} starts the loop");
         let end = *times.last().unwrap();
         assert!(
-            (end - LOOP_SECONDS).abs() < 1e-6,
+            (end - seconds).abs() < 1e-6,
             "{node} ends exactly one loop later, with the wrap key: {end}"
         );
         let width = match target["path"].as_str().unwrap() {
@@ -40,12 +53,14 @@ fn terror_bell_is_one_clip_whose_last_key_repeats_its_first() {
             "{node} {} wraps without a jump",
             target["path"]
         );
+        moved.push(node.as_str().unwrap().to_owned());
     }
+    moved
 }
 
-#[test]
-fn terror_bell_names_never_bind_as_map_spaces() {
-    let (gltf, _) = chunks(GLB);
+/// Asserts that no name in `glb` is a map space's, which region binding would claim.
+pub(super) fn assert_never_binds_as_a_map_space(glb: &'static [u8]) {
+    let (gltf, _) = chunks(glb);
     let spaces: Vec<_> = crate::terror_chosen(Game::opening())
         .observe()
         .spaces
@@ -72,7 +87,7 @@ fn terror_bell_names_never_bind_as_map_spaces() {
     for name in &names {
         assert!(
             !spaces.contains(name),
-            "region binding would claim bell entity {name}"
+            "region binding would claim the marker's {name}"
         );
     }
 }

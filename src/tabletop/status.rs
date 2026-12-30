@@ -17,6 +17,8 @@ pub(super) struct Shown {
     pub control: Option<String>,
     pub opinion: Option<String>,
     pub contribution: Option<String>,
+    /// An Economic Center's value, and whether it is Sabotaged (#863); otherwise absent.
+    pub economy: Option<String>,
     /// While a decision offers choices on the map, the rules authority's reason for
     /// the space's state, drawn as the tag's last line (#170); otherwise absent.
     pub reason: Option<String>,
@@ -120,6 +122,15 @@ pub(super) fn kind(terrain: Terrain) -> &'static str {
     }
 }
 
+/// An economic center's line: its Economic value (R 1.3.4), which its disc prints until a
+/// Sabotage marker covers it, and whether the marker keeps it out of the Earnings (R 6.2.1).
+fn economy(space: &crate::Space) -> Option<String> {
+    (space.terrain == Terrain::EconomicCenter).then(|| {
+        let sabotaged = if space.sabotage { " · Sabotaged" } else { "" };
+        format!("Economic value {}{sabotaged}", space.economy)
+    })
+}
+
 /// The authored terrain row for a space type (STATUS.md).
 fn kind_row(terrain: Terrain) -> &'static str {
     match terrain {
@@ -164,10 +175,7 @@ pub(super) fn draw(
     let scale = reference_pixel(&window);
     let shown = ui.status.visible().and_then(|id| {
         let space = game.spaces.iter().find(|s| &s.id == id)?;
-        let reason = targeting
-            .reason(id)
-            .map(str::to_owned)
-            .or_else(|| space.sabotage.then(|| "Sabotaged".into()));
+        let reason = targeting.reason(id).map(str::to_owned);
         let cash = ui
             .cash_hover
             .as_deref()
@@ -338,6 +346,7 @@ pub(super) fn draw(
             control,
             opinion,
             contribution,
+            economy: economy(space),
             reason,
             reason_bounds,
             cash,
@@ -449,10 +458,10 @@ pub(super) fn draw(
         layers::onto(&mut commands, layer, words, 6);
         commands.entity(words).insert(Tag);
     }
-    // The open decision's line (#170): the authority's words in the contribution's
-    // text style, on the authored row plate below the tag's other rows.
-    if let Some(reason) = &shown.reason {
-        let top = reason_top(space.terrain);
+    // An Economic Center's value (#863), the open decision's line (#170), and a hovered
+    // holder's Cash (#345): each in the contribution's text style, on the authored row plate
+    // below the tag's other rows.
+    let mut line = |top: f32, line: &str| {
         let row = picture(
             &mut commands,
             &art,
@@ -467,36 +476,7 @@ pub(super) fn draw(
         let words = text(
             &mut commands,
             &art,
-            reason,
-            x + TEXT_LEFT * scale,
-            y + (top + REASON_TEXT_TOP) * scale,
-            TEXT_WIDTH * scale,
-            TEXT_SIZE * scale,
-            1.,
-            Vec2::ZERO,
-            6,
-        );
-        layers::onto(&mut commands, layer, words, 6);
-        commands.entity(words).insert((Tag, Reason));
-    }
-    // A hovered holder's Cash (#345): the same authored row and text style, below.
-    if let Some(cash) = &shown.cash {
-        let top = cash_top(space.terrain, shown.reason.is_some());
-        let row = picture(
-            &mut commands,
-            &art,
-            REASON_PLATE,
-            [x, y + top * scale, 272. * scale, REASON_ROW * scale],
-            1.,
-            Vec2::ZERO,
-            5,
-        );
-        layers::onto(&mut commands, layer, row, 5);
-        commands.entity(row).insert(Tag);
-        let words = text(
-            &mut commands,
-            &art,
-            cash,
+            line,
             x + TEXT_LEFT * scale,
             y + (top + REASON_TEXT_TOP) * scale,
             TEXT_WIDTH * scale,
@@ -507,6 +487,17 @@ pub(super) fn draw(
         );
         layers::onto(&mut commands, layer, words, 6);
         commands.entity(words).insert(Tag);
+        words
+    };
+    if let Some(economy) = &shown.economy {
+        line(ECONOMY_TOP, economy);
+    }
+    let reason = (shown.reason.as_ref()).map(|reason| line(reason_top(space.terrain), reason));
+    if let Some(cash) = &shown.cash {
+        line(cash_top(space.terrain, reason.is_some()), cash);
+    }
+    if let Some(reason) = reason {
+        commands.entity(reason).insert(Reason);
     }
     commands.entity(terrain).insert(shown);
 }
@@ -610,11 +601,14 @@ const REASON_TEXT_TOP: f32 = 8.;
 // One line of 17-pixel Lato (1.2 em high) fits its row with that top above and below.
 const _: () = assert!(REASON_TEXT_TOP * 2. + TEXT_SIZE * 1.2 <= REASON_ROW + 1.);
 
-/// The rows above the reason: the terrain row alone for an Economic Center;
+/// Where an Economic Center's value starts in the tag: 4 px below the terrain row.
+const ECONOMY_TOP: f32 = 40.;
+
+/// The rows above the reason: the terrain row, 4 px and the value for an Economic Center;
 /// otherwise the terrain row, 4 px, Control, 4 px and the political row (STATUS.md).
 fn rows_height(terrain: Terrain) -> f32 {
     if terrain == Terrain::EconomicCenter {
-        36.
+        ECONOMY_TOP + REASON_ROW
     } else {
         168.
     }
@@ -736,6 +730,35 @@ mod tests {
             }
         }
         assert!(nearer > 0, "the sweep changes nothing");
+    }
+
+    /// #863: a Sabotage marker covers the value on the disc, so an economic center's tag gives
+    /// it, by the Spaces List (P p. 36), on one line, and says when the marker cancels it.
+    #[test]
+    fn an_economic_centers_tag_gives_its_value_with_and_without_sabotage() {
+        let mut game = Game::opening();
+        let mut printed = vec![];
+        for sabotaged in [false, true] {
+            for space in &mut game.spaces {
+                space.sabotage = sabotaged && space.terrain == Terrain::EconomicCenter;
+                if let Some(line) = economy(space) {
+                    check_reason_fits_single_row(&line).unwrap();
+                    printed.push((space.id.clone(), line));
+                }
+            }
+        }
+        let printed: Vec<_> = printed.iter().map(|(id, l)| (&**id, &**l)).collect();
+        assert_eq!(
+            printed,
+            [
+                ("ec-pinar-la-habana", "Economic value 3"),
+                ("ec-las-villas-camaguey", "Economic value 3"),
+                ("ec-oriente-sierra", "Economic value 2"),
+                ("ec-pinar-la-habana", "Economic value 3 · Sabotaged"),
+                ("ec-las-villas-camaguey", "Economic value 3 · Sabotaged"),
+                ("ec-oriente-sierra", "Economic value 2 · Sabotaged"),
+            ]
+        );
     }
 
     fn choose(game: &mut Game, action: &str) {
@@ -897,8 +920,9 @@ mod tests {
                 view.spaces.iter().find(|s| s.id == space).unwrap().terrain,
                 terrain
             );
+            // An Economic Center's terrain row and its value's (#863).
             let rows = if terrain == Terrain::EconomicCenter {
-                36.
+                36. + 4. + 36.
             } else {
                 168.
             };
@@ -919,7 +943,7 @@ mod tests {
         assert_eq!(suspended.reason("havana"), None);
         // The rows stay where the tag's specification puts them.
         assert_eq!(reason_top(Terrain::City), 172.);
-        assert_eq!(reason_top(Terrain::EconomicCenter), 40.);
+        assert_eq!(reason_top(Terrain::EconomicCenter), 80.);
     }
 
     /// Every card 17 free Rally space-tag reason fits strictly on one line within

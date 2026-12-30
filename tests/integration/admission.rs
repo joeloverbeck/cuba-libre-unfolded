@@ -109,11 +109,14 @@ fn launch_names_every_event_picture_that_is_missing_or_wrong() {
 }
 
 #[test]
-fn file_backed_glb_recheck_verifies_all_four_glbs_without_requiring_pngs() {
+fn file_backed_glb_recheck_verifies_every_glb_without_requiring_pngs() {
     assert_eq!(
         assets::FILE_BACKED_GLBS,
         [
             "atlas-terror-token.glb",
+            "atlas-sabotage-barn.glb",
+            "atlas-sabotage-factory.glb",
+            "atlas-sabotage-mill.glb",
             "atlas-cash-wad.glb",
             "atlas-kidnap-die.glb",
             "atlas-kidnap-tray.glb",

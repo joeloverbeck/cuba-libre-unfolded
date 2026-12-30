@@ -1389,10 +1389,6 @@ pub(super) mod tests {
             self.click_on(name, action, place);
         }
         fn click_on(&mut self, name: &str, action: Action, [left, top, width, height]: [f32; 4]) {
-            use bevy::camera::NormalizedRenderTarget;
-            use bevy::picking::backend::HitData;
-            use bevy::picking::events::Pointer;
-            use bevy::picking::pointer::{Location, PointerButton};
             let control = Control {
                 name: name.into(),
                 choice: false,
@@ -1409,21 +1405,7 @@ pub(super) mod tests {
                 .spawn((control, node, UiGlobalTransform::from_translation(middle)))
                 .observe(click)
                 .id();
-            let location = Location {
-                target: NormalizedRenderTarget::None {
-                    width: 3840,
-                    height: 2160,
-                },
-                position: middle,
-            };
-            world.trigger(PointerClick {
-                entity,
-                pointer: Pointer::new(PointerId::Mouse, location),
-                button: PointerButton::Primary,
-                hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-                duration: Duration::ZERO,
-                count: 1,
-            });
+            world.trigger(super::super::primary_click(entity, middle));
             world.despawn(entity);
             self.frame();
         }

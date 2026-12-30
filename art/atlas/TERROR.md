@@ -38,6 +38,6 @@ Blender 5.2.3 LTS built the token mechanically through its Python API, operated 
 
 ### Travel
 
-A committed placement sends the same bell solid from the centre of the [marker supply graphic](TOP.md#the-marker-supply) to its own slot in the destination space. The bell fades in over a 0.68-second eased flight. The map count gains the arriving quantity when it lands. A return lowers the map count on departure and fades the bell out along the route to the supply. The supply shows the committed count throughout.
+The [Sabotage ruins](SABOTAGE.md#runtime) travel by the same code. A committed placement sends the same bell solid from the centre of the [marker supply graphic](TOP.md#the-marker-supply) to its own slot in the destination space. The bell fades in over a 0.68-second eased flight. The map count gains the arriving quantity when it lands. A return lowers the map count on departure and fades the bell out along the route to the supply. The supply shows the committed count throughout.
 
 A space that has a marker can take another in a later Operation, so play reaches stacked arrivals, and the read-only occupancy fixture exercises them with stacked returns through the same renderer. A preview queues no flight. Reopening a save shows the recorded counts at rest.

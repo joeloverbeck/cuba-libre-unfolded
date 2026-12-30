@@ -1,5 +1,6 @@
 //! Reading a shipped GLB independently of Bevy's loader, for the tests of the Terror
-//! bell (`terror_token`) and the Cash wad (`cash_wad`).
+//! bell (`terror_token`), the Sabotage ruins (`sabotage_ruins`) and the Cash wad
+//! (`cash_wad`).
 use serde_json::Value;
 
 /// glTF accessor component type for 32-bit floats.

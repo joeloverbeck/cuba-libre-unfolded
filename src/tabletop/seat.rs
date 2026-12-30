@@ -239,7 +239,8 @@ fn controls(world: &mut World) -> Vec<(Entity, Control, Vec2)> {
     }
     {
         let targets = world
-            .query::<(Entity, &status::SpaceTarget)>()
+            // A ruin takes the clicks of its disc, which is the component.
+            .query_filtered::<(Entity, &status::SpaceTarget), Without<sabotage::Ruin>>()
             .iter(world)
             .map(|(e, t)| (e, t.0.clone()))
             .collect::<Vec<_>>();
@@ -458,22 +459,18 @@ impl SeatGame for Table {
             })
             .collect();
         counts.sort_by_key(|count| count["name"].to_string());
-        let node = world.resource::<gltf_loop::GltfLoop<TerrorToken>>().node;
-        let mut terror = world
-            .query::<(&TerrorPlayer, &AnimationPlayer)>()
+        let mut bells = world.query::<(&TerrorPlayer, &AnimationPlayer)>();
+        let looped = world.resource::<gltf_loop::GltfLoop<TerrorToken>>();
+        let mut terror = bells
             .iter(world)
-            .map(|(token, player)| {
-                (
-                    token.0.clone(),
-                    player.animation(node).map(|active| active.seek_time()),
-                )
-            })
+            .map(|(token, player)| (token.0.clone(), looped.seek_time(player)))
             .collect::<Vec<_>>();
         terror.sort_by(|a, b| a.0.cmp(&b.0));
         let terror = terror
             .into_iter()
             .map(|(space, seek)| json!({"space":space,"seek":seek}))
             .collect::<Vec<_>>();
+        let sabotage = sabotage::observe(world);
         let die = die::observe(world);
         let card = cards::observe(world);
         let piles = piles::observe(world);
@@ -527,6 +524,7 @@ impl SeatGame for Table {
         table["force_travel_started"] = json!(force_travel_started);
         table["marker_supply"] = marker_supply;
         table["marker_travel"] = marker_travel;
+        table["sabotage"] = sabotage;
         table["piece_flips"] = json!(piece_flips);
         // #345: each Cash wad, its holder and owner, place, opacity and loop time.
         table["wads"] = json!(wads);
@@ -612,8 +610,13 @@ impl SeatGame for Table {
         let mut current = Some(entity);
         while let Some(e) = current {
             if let Some(target) = world.get::<status::SpaceTarget>(e) {
+                let name = if world.get::<sabotage::Ruin>(e).is_some() {
+                    Some(format!("space:{}", target.0))
+                } else {
+                    piece_name(world, e)
+                };
                 return Hit {
-                    name: piece_name(world, e).map(TargetName::Component),
+                    name: name.map(TargetName::Component),
                     description: json!({"space":target.0}),
                 };
             }
@@ -973,13 +976,14 @@ mod tests {
     mod proclamation;
     mod the_twelve;
 
-    /// A renderer fixture for marker changes the supported cards cannot make.
+    /// A renderer fixture for changes to the Terror and Sabotage markers, among them ones
+    /// that no play of the supported cards makes, such as a Sabotage marker's return.
     /// It uses the read-only occupancy review position and the real scene,
     /// without creating a choice or editing the admitted save.
     #[cfg(feature = "occupancy-review")]
     #[test]
     #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer; inspect retained screenshots separately"]
-    fn native_terror_travel_renders_stacked_arrivals_and_returns() {
+    fn native_marker_travel_renders_arrivals_and_returns() {
         use std::{fs, path::PathBuf};
 
         let cards =
@@ -1204,6 +1208,44 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
+            before = after;
+        }
+
+        // The ruin of an economic center makes both trips too (#863).
+        const MILL: &str = "ec-oriente-sierra";
+        for (sabotaged, direction) in [(true, "placement"), (false, "return")] {
+            let mut play = app.world_mut().resource_mut::<Play>();
+            let review = play.options.occupancy_review.as_mut().unwrap();
+            let mut spaces = review.position.spaces.iter_mut();
+            spaces.find(|space| space.id == MILL).unwrap().sabotage = sabotaged;
+            let after = review.observe();
+            let mut ui = app.world_mut().resource_mut::<Interface>();
+            ui.marker_travel.committed(&before, &after);
+            ui.dirty = true;
+            table_changed(&mut app);
+            let held = ask(&mut seat, &mut app, json!({"op":"settle","steps":20}));
+            assert_eq!(held["status"], "unsettled", "{held}");
+            let middle = ask(&mut seat, &mut app, json!({"op":"observe"}));
+            let motion = &middle["table"]["marker_travel"][0];
+            assert_eq!(
+                [&motion["space"], &motion["marker"], &motion["direction"]],
+                [MILL, "Sabotage", direction]
+            );
+            let ruins = |view: &Value| view["table"]["sabotage"].as_array().unwrap().len();
+            assert_eq!(ruins(&middle), 0, "none rests while one travels");
+            capture(
+                &mut seat,
+                &mut app,
+                &format!("sabotage-{direction}-travelling"),
+            );
+            let arrived = ask(&mut seat, &mut app, json!({"op":"settle"}));
+            assert_eq!(ruins(&arrived), usize::from(sabotaged));
+            assert_eq!(fs::read(&save).unwrap(), saved);
+            capture(
+                &mut seat,
+                &mut app,
+                &format!("sabotage-{direction}-settled"),
+            );
             before = after;
         }
     }

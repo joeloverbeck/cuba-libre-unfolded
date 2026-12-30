@@ -645,7 +645,6 @@ pub(super) fn unsettled(world: &mut World) -> Option<String> {
 /// Each wad as the development seat reports it: whose and where, the bricks it shows,
 /// its root's place, opacity, motion and loop time.
 pub(super) fn observe(world: &mut World) -> Vec<Value> {
-    let node = world.resource::<gltf_loop::GltfLoop<Wad>>().node;
     let camera = world
         .query_filtered::<(&Camera, &GlobalTransform), With<TableCamera>>()
         .single(world)
@@ -685,10 +684,11 @@ pub(super) fn observe(world: &mut World) -> Vec<Value> {
             }
         }
     }
-    let mut players: BTreeMap<String, Option<f32>> = world
-        .query::<(&WadPlayer, &AnimationPlayer)>()
+    let mut playing = world.query::<(&WadPlayer, &AnimationPlayer)>();
+    let looped = world.resource::<gltf_loop::GltfLoop<Wad>>();
+    let mut players: BTreeMap<String, Option<f32>> = playing
         .iter(world)
-        .map(|(wad, player)| (wad.0.clone(), player.animation(node).map(|a| a.seek_time())))
+        .map(|(wad, player)| (wad.0.clone(), looped.seek_time(player)))
         .collect();
     let mut rows: Vec<Value> = world
         .query::<(Entity, &Wad, &GlobalTransform)>()

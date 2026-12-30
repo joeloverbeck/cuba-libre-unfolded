@@ -10,7 +10,6 @@ pub struct OccupancyReview {
     pub(super) position: Game,
     target: String,
     cash: [u8; 4],
-    sabotage: bool,
 }
 
 impl OccupancyReview {
@@ -40,7 +39,6 @@ impl OccupancyReview {
             return Err("The shaded Sinatra case is specific to Havana.".into());
         }
         let mut cash = [0; 4];
-        let mut sabotage = false;
         let mut give = |faction, kind, state, count| {
             space.pieces.push(Group {
                 faction,
@@ -77,7 +75,7 @@ impl OccupancyReview {
                 }
                 let casinos = if sinatra { 3 } else { 2 };
                 if economic {
-                    sabotage = true;
+                    space.sabotage = true;
                 } else {
                     if stacks {
                         give(Government, Base, Ordinary, 2);
@@ -107,7 +105,6 @@ impl OccupancyReview {
             position,
             target: target.into(),
             cash,
-            sabotage,
         })
     }
 
@@ -115,9 +112,6 @@ impl OccupancyReview {
         let mut view = self.position.observe();
         view.choices.clear();
         view.cash_available -= self.cash.iter().sum::<u8>();
-        if self.sabotage {
-            view.marker_supply = crate::MarkerSupply::left_by(0, 1);
-        }
         view
     }
 
@@ -127,10 +121,6 @@ impl OccupancyReview {
         } else {
             0
         }
-    }
-
-    pub(super) fn sabotaged(&self, space: &str) -> bool {
-        self.sabotage && self.target == space
     }
 }
 
@@ -167,39 +157,6 @@ pub(super) fn cash_solids(
             .insert((PieceVisual, Pickable::IGNORE));
     }
     f32::from(quantity) * THICKNESS * scale
-}
-
-pub(super) fn sabotage_solid(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    art: &Art,
-    space: &str,
-    at: Vec3,
-) {
-    let token = token::spawn_body(
-        commands,
-        meshes,
-        materials,
-        token::Body {
-            name: format!("{space} Review Sabotage"),
-            mesh: Mesh::from(Cylinder::new(0.15, 0.075)),
-            color: Color::srgb_u8(205, 151, 140), // own colour: review-only Sabotage reservation
-            transform: Transform::from_translation(at + Vec3::Y * 0.0375 * map::PIECE_SCALE)
-                .with_scale(Vec3::splat(map::PIECE_SCALE)),
-        },
-    );
-    commands
-        .entity(token)
-        .insert((PieceVisual, Pickable::IGNORE));
-    roundel::spawn(
-        commands,
-        art,
-        space,
-        "S".into(),
-        token,
-        Vec3::new(0.15, -0.0125, 0.),
-    );
 }
 
 /// Screen and world bounds of actual piece, face and label mesh vertices.

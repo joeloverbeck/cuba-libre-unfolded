@@ -74,8 +74,7 @@ pub(super) fn label_bounds(label: &LabelSpec) -> [f32; 4] {
 pub(super) fn slot_for(space: &Space, group: &Group) -> [f32; 2] {
     let index = group_index(group);
     if space.terrain == Terrain::EconomicCenter {
-        // The rules allow only cubes and Guerrillas here. Keep their slots
-        // separate from the ninth slot used for the center's marker.
+        // The rules allow only cubes and Guerrillas here, the first eight groups.
         return offshore::slot(&space.id, index.min(8)).expect("Atlas Economic Center");
     }
     let circle = match index {
@@ -115,8 +114,10 @@ fn group_index(group: &Group) -> usize {
     }
 }
 
+/// Where a space's marker stands: a Terror bell in its own slot, and a Sabotage ruin on
+/// the gold disc, whose number it cancels (#863).
 pub(super) fn marker(space: &str) -> [f32; 2] {
-    offshore::slot(space, 8).unwrap_or_else(|| land_slot(space, 12))
+    offshore::disc(space).unwrap_or_else(|| land_slot(space, 12))
 }
 
 fn land_slot(space: &str, index: usize) -> [f32; 2] {
