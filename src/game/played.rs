@@ -111,8 +111,9 @@ mod tests {
             (Faction::M26, "March", &EVERY[..], None),
             (Faction::M26, "Attack", &EVERY[..], None),
             (Faction::Directorio, "Ambush", &FULL[..], None),
-            // Not built yet: stage 2 of #785 brings Terror to 26July.
-            (Faction::M26, "Terror", &[][..], None),
+            (Faction::M26, "Terror", &EVERY[..], None),
+            // Not built yet: stage 2 of #785 brings it to 26July.
+            (Faction::M26, "Kidnap", &[][..], None),
         ] {
             assert_eq!(
                 Played::of(faction, name),

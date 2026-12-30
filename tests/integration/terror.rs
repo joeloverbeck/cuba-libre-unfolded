@@ -95,6 +95,76 @@ fn terror_in_four_spaces_shifts_each_the_way_that_26july_chose() {
     assert_eq!(next.options, ["Pass", "Limited Operation"]);
 }
 
+/// Two Terrors on one card. 26July, 2nd Eligible after Directorio's Operation, takes a Limited
+/// Operation, which is one space (R 2.3.4-5), and may take the space where Directorio's Terror has
+/// just left its marker.
+#[test]
+fn a_limited_terror_takes_one_space_even_one_that_has_a_terror_marker() {
+    let hidden = |faction| (faction, Guerrilla, Underground, 1);
+    // Card 29 prints Directorio first and 26July second.
+    let start = board(
+        &[29, 5],
+        &[
+            ("matanzas", 2, &[hidden(Directorio), hidden(M26)]),
+            ("oriente", 0, &[hidden(M26)]),
+        ],
+    );
+    let mut played = playing(start);
+    // Directorio shifts toward Neutral and has no other way to choose.
+    played.play(&["directorio:terror"]);
+    assert_eq!(ways(&played, "matanzas"), ["terror:matanzas"]);
+    played.play(&["terror:matanzas", "terror:finish"]);
+    assert_eq!(seen(&played, "matanzas"), (1, 1, false));
+
+    played.play(&["terror"]);
+    let finish = offered(&played, "terror:finish");
+    assert!(!finish.supported);
+    assert_eq!(finish.remedies, ["Resolve Terror in one space"]);
+    played.play(&["terror:matanzas"]);
+    assert_eq!(seen(&played, "matanzas"), (0, 2, false));
+    assert_eq!(count(&played, "matanzas", (M26, Guerrilla, Active)), 1);
+    let oriente = offered(&played, "terror:oriente");
+    assert!(!oriente.supported && oriente.explanation.contains("1 space (R 2.3.5)"));
+    played.play(&["terror:finish"]);
+    assert_eq!(box_of(&played, Directorio), Some("Operation Only"));
+    assert_eq!(box_of(&played, M26), Some("Limited Operation"));
+}
+
+/// "If the space is an EC without a Sabotage marker, place a Sabotage marker" (R 3.3.4): one that
+/// has a marker is selected and Activates, and gets no other.
+#[test]
+fn terror_in_a_sabotaged_economic_center_places_nothing() {
+    const EC: &str = "ec-oriente-sierra";
+    let mut start = board(&[14, 5], &[(EC, 0, &[(M26, Guerrilla, Underground, 1)])]);
+    let center = start.spaces.iter_mut().find(|space| space.id == EC);
+    center.unwrap().sabotage = true;
+    let mut played = playing(start);
+    let supply = played.now().marker_supply;
+    played.play(&["terror", &format!("terror:{EC}")]);
+    assert_eq!(seen(&played, EC), (0, 0, true));
+    assert_eq!(count(&played, EC, (M26, Guerrilla, Active)), 1);
+    assert_eq!(played.now().marker_supply, supply);
+    assert_eq!(played.now().resources[M26.index()], 10);
+}
+
+/// An economic center costs nothing, so with no Resources left it is the space that a removal
+/// must leave to Terror (local policy, #563), and a City then needs a Resource transfer.
+#[test]
+fn without_resources_a_removal_keeps_the_free_economic_center() {
+    const EC: &str = "ec-oriente-sierra";
+    let hidden = (M26, Guerrilla, Underground, 1);
+    let mut start = board(&[14, 5], &[("santiago", 0, &[hidden]), (EC, 0, &[hidden])]);
+    start.resources[M26.index()] = 0;
+    let mut played = playing(start);
+    played.play(&["terror", "remove"]);
+    let kept = offered(&played, &format!("remove:{EC}:underground:1"));
+    assert!(!kept.supported && kept.explanation.contains("Terror needs a space"));
+    played.play(&["remove:santiago:underground:1", "done-removal"]);
+    assert_eq!(ways(&played, EC), [format!("terror:{EC}")]);
+    played.play(&[&format!("terror:{EC}"), "terror:finish"]);
+    assert_eq!(box_of(&played, M26), Some("Operation Only"));
+}
+
 fn choose(game: &mut Game, action: &str) {
     let view = game.observe();
     game.submit(

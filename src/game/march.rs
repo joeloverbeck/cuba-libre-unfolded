@@ -771,9 +771,6 @@ impl Game {
 
     fn finish_march(&mut self, mut march: March) -> Result<(), String> {
         self.resolve_march_plan(&mut march)?;
-        if march.faction == Faction::M26 {
-            self.effect = true;
-        }
         self.operations.set_steps(Steps::March(march));
         self.finish_operation();
         Ok(())

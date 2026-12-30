@@ -786,7 +786,6 @@ impl Game {
             _ => {
                 let id = action.strip_prefix(PREFIX).ok_or("Unknown choice.")?;
                 self.operations.pay(COST, &mut self.resources);
-                self.effect = true;
                 let attack = self.operations.attack_mut().ok_or(NOT_OPEN)?;
                 attack.spaces.push(AttackedSpace {
                     space: id.to_owned(),

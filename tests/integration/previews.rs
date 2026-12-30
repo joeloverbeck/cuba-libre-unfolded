@@ -235,7 +235,9 @@ fn at_0_resources_both_targets_are_disabled_with_their_in_task_remedies() {
     let santiago = target(&game, "santiago");
     assert!(!santiago.supported);
     assert!(
-        santiago.explanation.contains("Terror costs 1 Resource"),
+        santiago
+            .explanation
+            .contains("26July cannot pay 1 Resource"),
         "{}",
         santiago.explanation
     );
@@ -344,9 +346,9 @@ fn while_santiago_terror_is_owed_oriente_is_disabled_by_the_reserve() {
     let oriente = target(&game, "oriente");
     assert!(!oriente.supported);
     assert!(
-        oriente.explanation.contains(
-            "The Terror owed in Santiago de Cuba needs the last Resource (local policy)."
-        ),
+        oriente
+            .explanation
+            .contains("1 Resource is kept for Santiago de Cuba"),
         "{}",
         oriente.explanation
     );

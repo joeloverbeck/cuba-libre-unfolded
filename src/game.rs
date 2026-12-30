@@ -2336,8 +2336,7 @@ impl Game {
             {
                 operation.committed()
             } else {
-                // A finished Rally paid for a space.
-                paid_rally.is_some() || self.effect
+                self.effect
             },
             recorded_resources: self.recorded_resources(),
             recorded_standings: self.recorded_standings(),
@@ -3286,6 +3285,8 @@ impl Game {
             .sequence
             .completed(finished.operation(), finished.special_activity());
         self.operations.finish();
+        // No Operation finishes without an effect.
+        self.effect = true;
         self.sequence.record(faction, kind);
         self.transfer = None;
     }
@@ -5743,11 +5744,11 @@ mod space_reason_tests {
         owed.resources[Faction::M26.index()] = 1;
         assert_eq!(
             reason(&owed, "santiago").as_deref(),
-            Some("Terror is owed here (R 4.3.3)")
+            Some("Terror is owed here")
         );
         assert_eq!(
             reason(&owed, "oriente").as_deref(),
-            Some("1 Resource is kept for Santiago")
+            Some("1 Resource is kept for Santiago de Cuba")
         );
     }
 

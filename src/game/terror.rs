@@ -289,11 +289,10 @@ impl Game {
         }
         let short = closed.is_none();
         let reason = closed.unwrap_or_else(|| match owed {
-            Some((owed, _)) if balance >= price => format!(
-                "The Terror owed in {} needs the last Resource (local policy).",
-                owed.name
-            ),
-            _ => "Terror costs 1 Resource".into(),
+            Some((owed, _)) if balance >= price => {
+                format!("1 Resource is kept for {}", owed.name)
+            }
+            _ => format!("{} cannot pay 1 Resource", faction.name()),
         });
         let mut choice = self
             .offer(
@@ -541,6 +540,9 @@ impl Game {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    const FACTION: Faction = Faction::Directorio;
+    const OPEN: &str = DIRECTORIO_TERROR;
 
     fn add(game: &mut Game, id: &str, faction: Faction, kind: Kind, state: State) {
         game.available
