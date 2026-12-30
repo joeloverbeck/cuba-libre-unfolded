@@ -3013,6 +3013,62 @@ fn directorio_s_seat_stops_an_attack_before_the_first_piece_and_after_one() {
     }
 }
 
+/// #796: 26July's seat plays a whole Terror with the table's own choices, as 1st Eligible in a
+/// Province, a City and an economic center, and as 2nd Eligible in one space. Directorio's seat
+/// then sees the results.
+#[test]
+fn m26_s_seat_plays_terror_as_1st_and_as_2nd_eligible() {
+    let hidden = |faction| (faction, Kind::Guerrilla, State::Underground, 1);
+    let spaces: [(&str, i8, &[_]); 4] = [
+        ("las-villas", 0, &[hidden(M26)]),
+        ("santiago", -1, &[hidden(M26)]),
+        ("ec-oriente-sierra", 0, &[hidden(M26)]),
+        ("havana", 2, &[hidden(Directorio)]),
+    ];
+    // Operation Fisherman prints 26July first, and Fat Butcher prints Directorio before it.
+    let full: &[&str] = &[
+        "terror",
+        "terror:las-villas:opposition",
+        "terror:santiago:neutral",
+        "terror:ec-oriente-sierra",
+        "terror:finish",
+    ];
+    let limited: &[&str] = &["terror", "terror:las-villas:opposition", "terror:finish"];
+    let directorio_s: &[&str] = &["directorio:terror", "terror:havana", "terror:finish"];
+    // The level and Terror markers in Las Villas and Santiago, and whether the center is Sabotaged.
+    type Left = ([(i64, u64); 2], bool);
+    let after_full: Left = ([(-1, 1), (0, 1)], true);
+    let after_limited: Left = ([(-1, 1), (-1, 0)], false);
+    for (card, before, decisions, left) in [
+        (14, &[][..], full, after_full),
+        (29, directorio_s, limited, after_limited),
+    ] {
+        let mut s = Sitting::starting(board(&[card, 5], &spaces));
+        for action in before {
+            s.human(action);
+        }
+        let m26 = s.seat(M26);
+        let directorio = s.seat(Directorio);
+        for action in decisions {
+            same_choices_as_the_table(&mut s, &m26, action);
+            s.applied(&m26, action);
+        }
+        let view = s.observe(&directorio);
+        let spaces = view["state"]["spaces"].as_array().unwrap();
+        let space = |id: &str| spaces.iter().find(|s| s["id"] == id).unwrap();
+        let level = |id: &str| {
+            let space = space(id);
+            (
+                space["support"].as_i64().unwrap(),
+                space["terror"].as_u64().unwrap(),
+            )
+        };
+        let seen = ["las-villas", "santiago"].map(level);
+        let sabotaged = space("ec-oriente-sierra")["sabotage"] == true;
+        assert_eq!((seen, sabotaged), left, "card {card}");
+    }
+}
+
 /// Syndicate's seat plays Muscle inside Construct with the table's own choices (#558),
 /// and Government's seat then sees where its cubes went, on the map and in the report.
 #[test]

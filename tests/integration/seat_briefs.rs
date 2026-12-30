@@ -516,7 +516,7 @@ fn what_differs_by_faction_in_the_rules_differs_in_the_briefs() {
             &[
                 ("Rally", "at Neutral or Opposition"),
                 ("Rally", "replaces 2 with a Base"),
-                ("Terror", "1 level toward Active Opposition"),
+                ("Terror", "toward Active Opposition or toward Neutral"),
             ],
         ),
         (

@@ -77,7 +77,7 @@ Santiago and Oriente become not involved when a target has nothing left in this 
 
 "Remove own pieces" opens removal mode. `cuba_libre_unfolded::targets::removal_targets` reads each of the executing faction's groups from the authority's removal choices. Government uses the same markers and piece popover for its Troop and Police stacks during Assault.
 - **Removable:** at least one of the group may be removed now. Marker: `atlas-piece-removable.png`, four registration corners that press inward twice and rest. The owner selected B on 2026-11-28.
-- **Protected:** none may, because the owed Santiago Terror keeps the last Underground Guerrilla there (accepted commitment policy, local). Marker: `atlas-piece-protected.png`, the double ink ring and lock tab, artboard `A-piece-protected`.
+- **Protected:** none may, because Terror still needs the last Underground Guerrilla there: it is owed there, or has resolved no space yet (local policy). Marker: `atlas-piece-protected.png`, the double ink ring and lock tab, artboard `A-piece-protected`.
 - **Dimmed:** a space holding none of the executing faction's pieces shows its `not involved` veil.
 
 No space rule shows in removal mode. A flat unlit plane places each mark below its piece and quantity disc, 0.003 world units above the region surface. It ignores picking. The protected ring keeps its original footprint. Removable marks use a 72-unit square before piece scale, widened to 86 for Bases and Casinos. Transparent padding is part of each frame.
@@ -121,13 +121,15 @@ Clicking a selectable or blocked space opens its popover (#58: "clicking a selec
 - **Selectable** rows first. The chosen row (the first by default) is shaded `desk` and shows its preview above the only button that acts; choosing another row only changes the preview.
 - **Not yet** rows: the reason and the remedies as chips.
 - **Unavailable** rows: the reason, and that nothing in this task can change it.
-- **Done** rows: a resolved Terror there, and the rolled Kidnap with its result as a DONE list.
+- **Done** rows: the rolled Kidnap with its result as a DONE list.
 
 **During Assault (#169)** the rows are the space's plans, in the authority's order: each plan that removes or closes at least one piece, headed "Target" and the factions it targets, which are only factions with a piece Assault can affect there, with the split when the capacity is short; then the one plan that removes nothing, headed "Removes nothing". Each row's kind is "Assault". The subtitle gives the terrain, "Government executing Assault" and Government's Resources.
 - **The chosen row's preview** is the authority's: the capacity arithmetic (R 3.2.4), the payment, whom the plan can affect and why a faction Assault cannot affect keeps its pieces, what it removes or closes in bold, any change of Control or standing in bold, and, when Government could then pay for no other space, a quiet note that says so.
 - **The button** reads "Pay N · Assault in <space>", where N is the cost per space at the current US Alliance (R 6.3.1). For the plan that removes nothing it reads "Pay N · Assault removes nothing".
 - **Without the cost**, every row gives the authority's reason. Where the authority names the remedy, the row is "not yet" with the chip "Request a Resource transfer"; where it names none, the row is "unavailable" and says that nothing in this task can change it.
 - A no-effect space's popover holds the one plan that removes nothing, chosen where Government can pay. An unpayable space's lists its plans, all unavailable. A paid space has no popover.
+
+**During Terror (#796)** there is one row for each way that the faction may shift the space (R 3.3.4). 26July has two at Neutral or Opposition, headed "Terror · toward Active Opposition" and "Terror · toward Neutral"; elsewhere, and for Directorio, there is one. The button reads "Terror in <space> · pay 1 Resource", or "Free · Terror in <space>" in an economic center. In the prepared position Santiago adds "Kidnap · from Government".
 
 **During the Manifesto (#241)** the rows are the legal piece mixes, in the authority's order. The subtitle names the deciding faction's pieces that qualify the space. The chosen row shows the pieces to be placed, their Available counts, and what happens to Control and standings. The same commit control labels the addition of one piece or two.
 
@@ -154,7 +156,7 @@ The layout is [`atlas-popover.figcraft`](atlas-popover.figcraft), page "Popover 
 
 ### Result lists (D · Ruled headings, #362)
 
-The owner selected **D · Ruled headings** on 2026-12-01 ([#352](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/352), [CHOICE.md](CHOICE.md#result-lists-d--ruled-headings)) for result information throughout the interface (spec #353). A popover row's lines carry their kind (`src/tabletop/results.rs`); nothing reads it from the words. The results are the rules authority's ON COMMIT list (`Preview::on_commit`), one effect per item: a Resource balance, a piece placed, flipped or returned, the Available Forces a placement takes, a Terror marker, a support shift, a change of Control, a standing, where a returned holder's Cash goes, then what the commit does besides them, such as the box recorded; the rolled Kidnap's DONE item is `Kidnap::done`, the execution panel's (#361). The frame **A-P8 La Habana Construct, ON COMMIT (#362)** on the masters page draws La Habana's popover on card 20 after The Twelve's return, in reference pixels:
+The owner selected **D · Ruled headings** on 2026-12-01 ([#352](https://github.com/joeloverbeck/cuba-libre-unfolded/pull/352), [CHOICE.md](CHOICE.md#result-lists-d--ruled-headings)) for result information throughout the interface (spec #353). A popover row's lines carry their kind (`src/tabletop/results.rs`); nothing reads it from the words. The results are the rules authority's ON COMMIT list (`Preview::on_commit`), one effect per item: a Resource balance, a piece placed, flipped or returned, the Available Forces a placement takes, a Terror marker, a support shift, a change of Control, a standing, where a returned holder's Cash goes, then what the commit does besides them, such as the box recorded; the rolled Kidnap's DONE item is `Kidnap::done`, the panel's (#361). The frame **A-P8 La Habana Construct, ON COMMIT (#362)** on the masters page draws La Habana's popover on card 20 after The Twelve's return, in reference pixels:
 
 - **Order:** the results, DONE before ON COMMIT, then the rule notes, each in the order the authority gives them, except that ON COMMIT's lines with pieces come first ([CHOICE.md](CHOICE.md#pieces-in-results-d--pieces-first)).
 - **Heading:** 2 above its list, "ON COMMIT" or "DONE" in Lato Bold 10 small capitals, letter spacing 0.8, in `ink-secondary`.

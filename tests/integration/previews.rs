@@ -126,19 +126,9 @@ fn santiago_terror_previews_its_cost_flip_shift_and_standing_7_to_8() {
     assert!(p.removed.is_empty());
     assert_eq!(standing(&p, Faction::M26), Some([7, 8, -8, -7]));
     assert_eq!(p.standings.len(), 1, "{:?}", p.standings);
-    // The last Resource pays for it, so Oriente can no longer be afforded either way. The
-    // transfer that funded it was no effect (#531), so this Terror also ends Back.
-    let mut ended = unavailable(&p);
-    ended.sort_unstable();
-    assert_eq!(
-        ended,
-        [
-            "back-to-choice",
-            "terror:oriente:neutral",
-            "terror:oriente:opposition",
-            "terror:santiago:neutral"
-        ]
-    );
+    // As every space that an Operation pays for, it says what it does there and not which
+    // choices it leaves.
+    assert_eq!(unavailable(&p), [""; 0]);
     assert_eq!((p.records, &p.next), (None, &None));
 }
 

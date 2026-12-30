@@ -2,9 +2,11 @@
 use super::{
     any_role::{box_of, count, offered},
     m26_march::{board, playing},
+    persistence::reseal,
     random_play::Match,
+    session::act,
 };
-use cuba_libre_unfolded::{Faction, Game, Kind, MarkerSupply, Start, State};
+use cuba_libre_unfolded::{Faction, Game, Kind, MarkerSupply, Start, State, save::Session};
 
 use Faction::*;
 use Kind::*;
@@ -145,6 +147,52 @@ fn terror_in_a_sabotaged_economic_center_places_nothing() {
     assert_eq!(count(&played, EC, (M26, Guerrilla, Active)), 1);
     assert_eq!(played.now().marker_supply, supply);
     assert_eq!(played.now().resources[M26.index()], 10);
+}
+
+/// An open Terror reopens after each of its spaces, and a save of the last format, whose two
+/// factions each had a Terror of their own, stays as it was.
+#[test]
+fn an_open_terror_reopens_as_it_was_and_a_format_58_save_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terror.json");
+    let hidden = |faction| (faction, Guerrilla, Underground, 1);
+    // Card 29 prints Directorio first and 26July second.
+    let start = board(
+        &[29, 5],
+        &[
+            ("matanzas", 2, &[hidden(Directorio), hidden(M26)]),
+            ("ec-oriente-sierra", 0, &[hidden(Directorio)]),
+        ],
+    );
+    let mut play = Session::create_from(&path, start).unwrap();
+    for action in [
+        "directorio:terror",
+        "terror:matanzas",
+        "terror:ec-oriente-sierra",
+        "terror:finish",
+        "terror",
+        "terror:matanzas",
+        "terror:finish",
+    ] {
+        act(&mut play, action);
+        let seen = play.observe();
+        drop(play);
+        play = Session::open(&path, None).unwrap();
+        assert_eq!(play.observe(), seen, "{action}");
+    }
+    drop(play);
+
+    let previous = unfolded_record_replacement::previous_path(&path);
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["identity"]["format"] = serde_json::json!("58");
+    std::fs::write(&path, reseal(&record)).unwrap();
+    let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
+    let before = files();
+    let error = Session::open(&path, None).err().unwrap().to_string();
+    let why = "in format 58; this build reads format 59";
+    assert!(error.contains(why), "{error}");
+    assert_eq!(files(), before);
 }
 
 /// An economic center costs nothing, so with no Resources left it is the space that a removal

@@ -1802,7 +1802,7 @@ mod tests {
 
         // Directorio's shaded Event settles card 17 and keeps the record until advance.
         submit(&mut kidnap, "event:shaded");
-        // Pending Event execution stays in execution panel; only 26July's completed action is listed.
+        // Pending Event execution stays in the decision panel; only 26July's completed action is listed.
         assert_eq!(track(&kidnap.observe()).actions.len(), 1);
         submit(&mut kidnap, "resolve-shaded");
         let settled = track(&kidnap.observe());

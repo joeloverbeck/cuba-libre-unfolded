@@ -19,7 +19,7 @@ The panel lies over the sea west of the island at `(101.25, 300)` on the owner's
 ## Prior EL-A files (provenance)
 
 - **Layout source:** `atlas-eligibility.figcraft`, copied from the #64 proposal's EL-A frames (FigCraft CLI 0.18.1). It keeps the `Atlas` colour variables and the `Indicator/*` and `Hover tag/*` text styles, and has three frames:
-  - **16:9 frame (6144×3456, reference ×2.7):** the track after End Terror with Kidnap, with the Operation + Special Activity box's tag. Its export is `atlas-eligibility-layout.png`.
+  - **16:9 frame (6144×3456, reference ×2.7):** the track after 26July's Terror with Kidnap, with the Operation + Special Activity box's tag. Its export is `atlas-eligibility-layout.png`.
   - **States:** the opening (unchanged all through Terror), after Pass with the Pass tag, and after Operation Only with its tag. Its export is `atlas-eligibility-states.png`, at half size.
   - **Production plates:** the two panel heights and the occupied box, with their text and graphics made transparent so the auto layout keeps its sizes.
 - **Changes from the proposal:** the proposal's other alternatives and its action-choice page are removed. Its hidden layers are deleted, and every part is named as the runtime names it. The after-Pass Directorio ribbon, which showed the 1st ribbon under a "tag-2nd" name, is renamed to its role.
