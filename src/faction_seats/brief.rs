@@ -319,7 +319,7 @@ fn operations(faction: Faction) -> [Operation; 4] {
             (
                 "Terror",
                 "R 3.3.4",
-                "Activates 1 of its Underground Guerrillas in each selected space: in a City or Province, places a Terror marker and shifts the space 1 level toward Active Opposition; in an Economic Center, places Sabotage.",
+                "Activates 1 of its Underground Guerrillas in each selected space: in a City or Province, places a Terror marker and shifts the space 1 level, toward Active Opposition or toward Neutral as it chooses; in an Economic Center, places Sabotage.",
             ),
         ],
         Faction::Directorio => [

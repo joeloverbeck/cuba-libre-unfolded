@@ -197,21 +197,15 @@ fn native_focus_mark_is_on_what_enter_presses() {
     map_keys::press(app, "Enter", "0:terror");
     assert_unmarked(app, "a decision clears focus");
 
-    // Terror: a step, the disabled commit, the ribbon and its tabs.
+    // Terror: a row and the disabled commit.
     assert_round(app, "Terror");
     for (stop, capture) in [
-        ("step:transfer", "step"),
-        ("execution-commit", "execution-commit-disabled"),
-        ("briefing-ribbon", "ribbon"),
+        ("option:transfer", "terror-row"),
+        ("choice-commit", "commit-disabled"),
     ] {
         map_keys::tab_to(app, stop);
         assert_marked(app, stop, capture);
     }
-    map_keys::press(app, "Enter", "briefing-ribbon");
-    map_keys::tab_to(app, "briefing-tab:kidnap");
-    assert_marked(app, "briefing-tab:kidnap", "briefing-tab");
-    escape(app);
-    assert_unmarked(app, "the closed ribbon's tab is no stop");
 
     // The popover: no mark on its space; one on its row, and one on its button, whose
     // popover is otherwise drawn the same.
@@ -241,19 +235,21 @@ fn native_focus_mark_is_on_what_enter_presses() {
     escape(app);
     assert_unmarked(app, "Escape leaves focus on the space");
 
-    // Kidnap: the held step, Cancel and Roll; then Continue, which Enter presses
+    // Kidnap: Cancel and Roll, whose commit rolls; then Continue, which Enter presses
     // without Tab once the die has landed.
     map_keys::press(app, "Enter", "space:santiago");
     map_keys::tab_to(app, "popover:commit");
     map_keys::press(app, "Enter", "popover:commit");
     assert_round(app, "Kidnap open");
     for (stop, capture) in [
-        ("2:kidnap:cancel", "kidnap-cancel"),
-        ("2:kidnap:roll", "kidnap-roll"),
+        ("option:kidnap:cancel", "kidnap-cancel"),
+        ("option:kidnap:roll", "kidnap-roll"),
     ] {
         map_keys::tab_to(app, stop);
         assert_marked(app, stop, capture);
     }
+    map_keys::press(app, "Enter", "option:kidnap:roll");
+    map_keys::tab_to(app, "2:kidnap:roll");
     map_keys::press(app, "Enter", "2:kidnap:roll");
     assert_marked(app, "kidnap-die:continue", "die-continue");
     map_keys::press(app, "Enter", "kidnap-die:continue");
@@ -326,7 +322,8 @@ fn native_focus_mark_is_on_what_enter_presses() {
     assert_marked(app, &format!("{at}:decline"), "giver-decline");
     app.choose("wait");
     assert_unmarked(app, "a waiting request");
-    map_keys::tab_to(app, "execution-commit");
-    assert_marked(app, "execution-commit", "execution-commit-opens-request");
+    let reopen = format!("{}:reopen", at + 1);
+    map_keys::tab_to(app, &reopen);
+    assert_marked(app, &reopen, "commit-opens-request");
     app.quit();
 }

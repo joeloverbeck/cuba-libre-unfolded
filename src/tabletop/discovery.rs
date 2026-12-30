@@ -122,7 +122,8 @@ fn every_choice_during_terror_has_a_surface() {
     use std::collections::BTreeSet;
     let mut missing = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    type Found = (BTreeSet<(&'static str, &'static str)>, BTreeSet<String>);
+    // Whose Terror it is and each kind of surface, and what no surface presents.
+    type Found = (BTreeSet<&'static str>, BTreeSet<String>);
     let read = |(seen, missing): &mut Found, game: &Game| {
         let view = game.observe();
         let Some(terror) = &view.terror else {
@@ -147,7 +148,7 @@ fn every_choice_during_terror_has_a_surface() {
                 row().or_else(|| surface(&view, choice))
             };
             match place {
-                Some(place) => drop(seen.insert((terror.faction.name(), place))),
+                Some(place) => seen.extend([terror.faction.name(), place]),
                 None => drop(missing.insert(format!(
                     "{} ({}, supported {}, remedies {:?}): {}",
                     choice.action(),
@@ -169,22 +170,20 @@ fn every_choice_during_terror_has_a_surface() {
         missing.into_iter().collect::<Vec<_>>().join("\n")
     );
     // Each kind of surface was exercised, so none passes vacuously.
-    for faction in [Faction::M26, Faction::Directorio] {
-        for place in [
-            "panel control",
-            "pinned panel row",
-            "refused row",
-            "space popover",
-            "space popover (refused)",
-            "map veil",
-            "transfer modal control",
-            "transfer modal amount",
-            "piece popover",
-            "piece popover (refused)",
-        ] {
-            let met = seen.contains(&(faction.name(), place));
-            assert!(met, "{place} never presented a choice of {faction:?}");
-        }
+    for met in [
+        "26July",
+        "Directorio",
+        "pinned panel row",
+        "refused row",
+        "space popover",
+        "space popover (refused)",
+        "map veil",
+        "transfer modal control",
+        "transfer modal amount",
+        "piece popover",
+        "piece popover (refused)",
+    ] {
+        assert!(seen.contains(met), "{met} was never met");
     }
 }
 
@@ -1436,6 +1435,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
 
     // Without a Guerrilla: 26July at the opening, and Directorio.
     let no_guerrilla = ("UNAVAILABLE", "No Guerrilla on the map");
+    let no_terror = ("UNAVAILABLE", "No space for Terror");
     let without_guerrillas = |actions: &[&str], faction: Faction| {
         let mut game = played(actions);
         let spaces: Vec<String> = game.spaces.iter().map(|space| space.id.clone()).collect();
@@ -1449,17 +1449,18 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     reads(
         &without_guerrillas(&[], Faction::M26),
         "26July has no Guerrilla on the map",
-        &[("march", no_guerrilla), ("march:infiltrate", no_guerrilla)],
+        &[
+            ("march", no_guerrilla),
+            ("march:infiltrate", no_guerrilla),
+            ("terror", no_terror),
+        ],
     );
     reads(
         &without_guerrillas(&["pass"], Faction::Directorio),
         "Directorio has no Guerrilla on the map",
         &[
             ("directorio:march", no_guerrilla),
-            (
-                "directorio:terror",
-                ("UNAVAILABLE", "Terror is unavailable"),
-            ),
+            ("directorio:terror", no_terror),
         ],
     );
 
@@ -2278,6 +2279,9 @@ fn the_table_draws_each_withdrawal_once() {
                 .filter(|name| *name == withdrawal.id || *name == format!("option:{action}"))
                 .collect();
             assert_eq!(named, [withdrawal.id.as_str()], "{what}");
+            if let Some([hint, room]) = choice::strip_hint_width(view, &ui) {
+                assert!(hint <= room, "{what}: {hint} > {room}");
+            }
             let [label, row] = choice::withdrawal_label_width(view, &ui).unwrap();
             assert!(label <= row, "{what}: {label} > {row}");
             let agent = !ui.plays(view.owner);

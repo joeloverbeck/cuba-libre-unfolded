@@ -1,8 +1,7 @@
 //! Action choices in the selected AC-B design, "Briefing tag" (#68, built in
 //! #69): a fixed list of every option, a briefing tag beside the panel that opens on
-//! hover or keyboard focus and stays pinned when clicked, a commit at the panel's foot
-//! for the pinned option, and during Terror a BRIEFING ribbon that reopens the Terror
-//! and Kidnap briefings.
+//! hover or keyboard focus and stays pinned when clicked, and a commit at the panel's foot
+//! for the pinned option.
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-action-choice.figcraft` owns the
 //! structure, placement and sizes. The constants in [`fig`] are that file's 16:9 frame
@@ -11,7 +10,7 @@
 //! Every drawn plate is an admitted FigCraft or VectorCraft export (`choice.sha256`);
 //! the runtime only places them and the text.
 //!
-//! The game owns every fact. Pinning, focus and the ribbon are presentation state: they
+//! The game owns every fact. Pinning and focus are presentation state: they
 //! change nothing in the match and are not saved. Only the commit submits a decision,
 //! through the same checked seam as every other control.
 use super::briefing::{self, Briefing};
@@ -30,7 +29,7 @@ use bevy::text::{Justify, LetterSpacing, LineHeight};
 use std::ops::Range;
 
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-action-choice.figcraft`.
-/// EX-A's execution panel (`execution.rs`) shares the panel place, rows and tag.
+/// The ended panel (`execution.rs`) shares the panel's place and its rows' width.
 pub(super) mod fig {
     /// Frame units per reference pixel.
     pub const SCALE: f32 = 2.7;
@@ -2594,8 +2593,7 @@ fn record_rows_top(view: &Observation, ui: &Interface) -> Option<f32> {
 /// section labels' small capitals, the rule beside its items in `faction`'s colour
 /// (solid for DONE, the faction's authored dash repeated for ON COMMIT), and each item
 /// in ink after its mark, which only an item's first line carries. The heading
-/// carries the list for the seat ([`results::Listed`]). Returns every drawn entity,
-/// for a panel that dims its lists (the execution panel's, `execution.rs`).
+/// carries the list for the seat ([`results::Listed`]).
 pub(super) fn draw_list(
     commands: &mut Commands,
     art: &Art,
@@ -2603,9 +2601,9 @@ pub(super) fn draw_list(
     faction: Faction,
     s: f32,
     o: Vec2,
-) -> Vec<Entity> {
+) {
     let (Some(heading), Some(slug)) = (list.heading(), list.kind.slug()) else {
-        return vec![];
+        return;
     };
     let name = format!("results-label:{slug}");
     let label = text(
@@ -2651,7 +2649,6 @@ pub(super) fn draw_list(
     commands
         .entity(rule)
         .insert((GlobalZIndex(5), Part(format!("results-rule:{slug}"))));
-    let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
     for item in &list.items {
@@ -2661,13 +2658,12 @@ pub(super) fn draw_list(
             commands
                 .entity(mark)
                 .insert(Part(format!("results-mark:{}", item.name)));
-            drawn.push(mark);
         }
         let words = match &item.drawn.body {
             Body::Pieces(laid) => {
                 let at = [fig::ROW_X + tx, item.top];
                 let named = (&*item.name, list.kind);
-                drawn.extend(laid.draw(commands, art, at, size, named, s, o));
+                laid.draw(commands, art, at, size, named, s, o);
                 continue;
             }
             Body::Words(words) => words.clone(),
@@ -2692,7 +2688,6 @@ pub(super) fn draw_list(
             TextLayout::no_wrap(),
         ));
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
-        drawn.push(words);
     }
     if let (Some(page), Some(line)) = (&list.page, list.page_line()) {
         // The lines and their page line turn the page under the wheel ([`pages::wheel`]).
@@ -2714,7 +2709,6 @@ pub(super) fn draw_list(
         let shown = (page.lines.clone(), page.total);
         pages::draw(commands, art, shown, list.turns(), [tx, line], slug, s, o);
     }
-    drawn
 }
 
 /// A result list's rule at `place` (reference pixels, as [`rect`] gives): solid in
@@ -4292,9 +4286,16 @@ fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> Option<St
     })
 }
 
+/// How wide the line above the strip is drawn, and the room it has on its one line.
+#[cfg(test)]
+pub(super) fn strip_hint_width(view: &Observation, ui: &Interface) -> Option<[f32; 2]> {
+    let (faction, ..) = super::seat_cards::strip(view, ui)?;
+    let (width, room) = super::seat_cards::hint_width(&strip_hint(view, ui, faction)?);
+    Some([width, room])
+}
+
 /// The full-width primary action at the panel's foot (FigCraft `choice-commit`): the
-/// action choice's commit, and Continue Terror on the presented Kidnap die (#74, the
-/// die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
+/// panel's commit, and Continue on a presented die (#74, the die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
 /// it below its authored place when the panel grows ([`growth_past`], in frame units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn primary(
@@ -4308,39 +4309,11 @@ pub(super) fn primary(
     s: f32,
     o: Vec2,
 ) {
-    primary_with(
-        commands,
-        art,
-        control,
-        Prose::named(label),
-        enabled,
-        if enabled {
-            "atlas-choice-commit.png"
-        } else {
-            "atlas-choice-commit-disabled.png"
-        },
-        part_name,
-        down,
-        s,
-        o,
-    );
-}
-
-/// The primary action with its plate and words given: EX-A's commit uses AC-B's
-/// plates, or TM-B's giver-coloured primary for a pending request (#84).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn primary_with(
-    commands: &mut Commands,
-    art: &Art,
-    control: Control,
-    label: Prose,
-    enabled: bool,
-    plate: &str,
-    part_name: &str,
-    down: f32,
-    s: f32,
-    o: Vec2,
-) {
+    let plate = if enabled {
+        "atlas-choice-commit.png"
+    } else {
+        "atlas-choice-commit-disabled.png"
+    };
     let [x, top, w, h] = fig::COMMIT;
     let y = top + down;
     let node = picture(commands, art, plate, rect(x, y, w, h), s, o, 3);
@@ -4352,7 +4325,7 @@ pub(super) fn primary_with(
     let words = text(
         commands,
         art,
-        label,
+        Prose::named(label),
         rx(x),
         ry(y + fig::COMMIT_TOP),
         rs(w),
@@ -4560,10 +4533,9 @@ pub(super) const ACTIVATION_KEYS: [KeyCode; 3] =
     [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
 
 /// Keyboard reach: Tab and Shift+Tab move focus through the options, the commit, the
-/// ribbon and its tabs, the spaces the map offers and an open space popover's rows and
-/// button; Enter or Space activates the focused one as a click would; Escape unpins
-/// the briefing or closes the ribbon's tag, and closes an open space or piece popover,
-/// leaving focus on a closed space popover's space (#168).
+/// spaces the map offers and an open space popover's rows and button; Enter or Space
+/// activates the focused one as a click would; Escape unpins the briefing, and closes an
+/// open space or piece popover, leaving focus on a closed space popover's space (#168).
 #[allow(clippy::too_many_arguments)] // The decision and presentation both govern keyboard input.
 pub(super) fn keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,

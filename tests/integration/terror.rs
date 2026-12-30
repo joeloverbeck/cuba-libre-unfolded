@@ -182,7 +182,7 @@ fn transfer_resources(game: &mut Game, giver: usize, amount: u8) {
 }
 
 /// #171: the rules authority records each resolved Terror in the order resolved,
-/// with what it paid (R 3.3.4: 1 Resource a space), so the execution panel can list
+/// with what it paid (R 3.3.4: 1 Resource a space), so the panel can list
 /// them in that order. Both orders are legal once 26July has 2 Resources from a real
 /// Resource transfer; the map's markers are the same either way, and the record
 /// differs only in its order.

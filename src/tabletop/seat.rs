@@ -32,13 +32,11 @@ pub(super) fn run(options: Options) -> Result<(), String> {
     })
 }
 struct Table;
-/// The keys the seat may press: Tab moves keyboard focus through the action choice,
-/// the BRIEFING ribbon and its tabs, or the transfer modal; Enter and Space activate
-/// the focused control and can commit, so a request names that control (they skip
-/// the Kidnap die in the air as `kidnap-die`, and close the landed die with Continue,
-/// #74, #87); Escape unpins a
-/// briefing, closes the ribbon's tag or cancels the transfer (Wait in a giver's
-/// decision); Backspace edits the transfer amount. Then the shared printable keys,
+/// The keys the seat may press: Tab moves keyboard focus through the decision panel or the
+/// transfer modal; Enter and Space activate the focused control and can commit, so a request
+/// names that control (they skip the Kidnap die in the air as `kidnap-die`, and close the
+/// landed die with Continue, #74, #87); Escape unpins a briefing or cancels the transfer (Wait
+/// in a giver's decision); Backspace edits the transfer amount. Then the shared printable keys,
 /// whose digits the transfer amount takes and all of which the proclamation field
 /// takes, and the shared camera's keys, none of which commits.
 static KEYS: LazyLock<Vec<SeatKey>> = LazyLock::new(|| {
@@ -1211,25 +1209,23 @@ mod tests {
     }
 
     fn roll_kidnap(app: &mut App, seat: &mut shared::Seat<Table>) {
-        // AC-B (#69): Terror is pinned before its commit submits it.
-        let pinned = ask(
-            seat,
-            app,
-            json!({"op":"activate","revision":0,"component":"option:terror"}),
-        );
-        assert_eq!(pinned["status"], "activated", "{pinned}");
-        ask(seat, app, json!({"op":"settle"}));
-        for (revision, choice) in [(0, "0:terror"), (1, "1:kidnap"), (2, "2:kidnap:roll")] {
-            // EX-A (#84): a Terror step is pinned by its row before its commit.
-            if choice == "1:kidnap" {
-                let step = ask(
+        // A panel row is pinned before its commit submits it, and Kidnap is chosen in
+        // Santiago's popover.
+        for (revision, controls) in [
+            (0, &["option:terror"][..]),
+            (1, &["space:santiago", "popover:row:kidnap"]),
+            (2, &["option:kidnap:roll"]),
+        ] {
+            for control in controls {
+                let pressed = ask(
                     seat,
                     app,
-                    json!({"op":"activate","revision":revision,"component":"step:kidnap"}),
+                    json!({"op":"activate","revision":revision,"component":control}),
                 );
-                assert_eq!(step["status"], "activated", "{step}");
+                assert_eq!(pressed["status"], "activated", "{pressed}");
                 ask(seat, app, json!({"op":"settle"}));
             }
+            let choice = ["0:terror", "1:kidnap", "2:kidnap:roll"][revision];
             let done = ask(
                 seat,
                 app,

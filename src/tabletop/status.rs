@@ -865,14 +865,14 @@ mod tests {
                 &owed,
                 "santiago",
                 Terrain::City,
-                Some("Terror is owed here (R 4.3.3)"),
+                Some("Terror is owed here"),
             ),
-            // Terror: what a resolved Terror paid (R 3.3.4).
+            // Terror: its space, taken once (R 3.1).
             (
                 &resolved,
                 "santiago",
                 Terrain::City,
-                Some("Terror here paid 1 Resource"),
+                Some("Terror resolved here (R 3.1)"),
             ),
             // Terror: no choice can act there.
             (

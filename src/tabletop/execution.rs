@@ -1792,6 +1792,61 @@ mod tests {
         assert_eq!(ended_steps(&two), did);
     }
 
+    /// 26July's Terror lists the same lines, with the way that 26July chose in each space
+    /// (R 3.3.4), and its Kidnap where it came.
+    #[test]
+    fn m26_s_terror_says_all_it_did_in_each_space() {
+        let open = submitted(
+            Game::opening(),
+            &[
+                "terror",
+                "transfer",
+                "ask:3:2",
+                "authorize:2",
+                "terror:oriente:neutral",
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago:opposition",
+            ],
+        );
+        assert_eq!(
+            open_steps(&open),
+            pairs(&[
+                (
+                    "terror-done:oriente",
+                    "Oriente · paid 1 · 1 Activated · marker · Neutral",
+                ),
+                (
+                    "kidnap-done",
+                    "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
+                ),
+                (
+                    "terror-done:santiago",
+                    "Santiago de Cuba · paid 1 · 1 Activated · marker · Passive Opposition",
+                ),
+            ])
+        );
+        // *Fat Butcher* prints Directorio first: its Operation leaves 26July a Limited one.
+        let settled = submitted(
+            dealt(29).game().unwrap(),
+            &[
+                "directorio:terror",
+                "terror:havana",
+                "terror:finish",
+                "terror",
+                "terror:santiago:neutral",
+                "terror:finish",
+            ],
+        );
+        assert_eq!(
+            ended_steps(&settled),
+            pairs(&[(
+                "terror-done:santiago",
+                "Santiago de Cuba · paid 1 · 1 Activated · marker · Neutral",
+            )])
+        );
+    }
+
     /// #813: Terror in an economic center costs nothing and places Sabotage unless it has one
     /// or no marker is left (R 3.3.4). It moves no Support.
     #[test]
@@ -2206,30 +2261,38 @@ mod tests {
         }
     }
 
-    /// #813: Directorio's Terror says all it did in a space on one drawn line (the owner's
-    /// choice of 2026-12-27), also with the longest level and with no marker left. So the
-    /// longest list, Terror in all 13 spaces and then Assassinate with Cash,
-    /// whose transfers the open panel offers too, keeps that panel inside the window whoever
-    /// plays Directorio, and the ended panel keeps its size.
+    /// #813: Terror says all it did in a space on one drawn line (the owner's choice of
+    /// 2026-12-27), also with the longest level and with no marker left. So the longest lists,
+    /// Terror in all 13 spaces and then 26July's Kidnap or Directorio's Assassinate with Cash,
+    /// whose transfers the open panel offers too, keep that panel inside the window whoever
+    /// plays the faction, and the ended panel keeps its size.
     #[test]
     fn terror_in_every_space_takes_one_line_in_each_and_fits_the_window() {
-        for markers_left in [true, false] {
+        for (faction, markers_left) in [
+            (Faction::M26, true),
+            (Faction::M26, false),
+            (Faction::Directorio, true),
+            (Faction::Directorio, false),
+        ] {
+            let m26 = faction == Faction::M26;
             let mut start = crate::Start::prepared(5);
-            start.resources[Faction::Directorio.index()] = 13;
-            let mut actions = vec!["directorio:terror".to_owned()];
+            start.resources[faction.index()] = 13;
+            let open = if m26 { "terror" } else { "directorio:terror" };
+            let mut actions = vec![open.to_owned()];
             for space in &mut start.spaces {
                 let santiago = space.id == "santiago";
-                space.pieces.retain(|g| g.faction != Faction::Directorio);
+                space.pieces.retain(|g| g.faction != faction);
                 space.pieces.push(crate::Group {
-                    faction: Faction::Directorio,
+                    faction,
                     kind: crate::Kind::Guerrilla,
                     state: crate::State::Underground,
                     count: 1 + u8::from(santiago),
                 });
-                if space.population > 0 {
+                let populated = space.population > 0;
+                if populated {
                     space.support = -2;
                 }
-                if santiago {
+                if santiago && !m26 {
                     space.cash = vec![crate::game::CashHolder {
                         faction: Faction::Government,
                         kind: crate::Kind::Troops,
@@ -2240,32 +2303,37 @@ mod tests {
                 if space.id == "havana" && !markers_left {
                     space.terror = crate::MARKER_SUPPLY;
                 }
-                actions.push(format!("terror:{}", space.id));
+                let center = space.terrain == crate::Terrain::EconomicCenter;
+                let way = if m26 && !center { ":opposition" } else { "" };
+                actions.push(format!("terror:{}{way}", space.id));
             }
-            actions.extend(
-                [
+            let activity: &[&str] = if m26 {
+                &["kidnap", "kidnap:roll"]
+            } else {
+                &[
                     "directorio:assassinate",
                     "directorio:assassinate:space:santiago",
                     "directorio:assassinate:target:government:troops:1",
                     "directorio:assassinate:cash:remove",
                     "directorio:assassinate:commandeer:directorio:active",
                 ]
-                .map(String::from),
-            );
-            let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
-            let game = submitted(start.game().unwrap(), &AFTER_EVENT);
+            };
+            let actions = actions.iter().map(String::as_str);
+            let actions: Vec<&str> = actions.chain(activity.iter().copied()).collect();
+            let before = if m26 { &[][..] } else { &AFTER_EVENT };
+            let game = submitted(start.game().unwrap(), before);
             let game = submitted(game, &actions);
             let view = game.observe();
             let [done] = &choice::panel_lines(&view).lists[..] else {
                 panic!("one DONE list");
             };
-            assert_eq!(done.items.len(), 15);
+            assert_eq!(done.items.len(), if m26 { 14 } else { 15 });
             let words = done.items.iter().map(|item| item.words());
             let two_lines: Vec<_> = words.filter(|words| words.contains('\n')).collect();
             assert_eq!(two_lines, [""; 0]);
             let human = Interface::default();
             let mut agent = Interface::default();
-            agent.seats[Faction::Directorio.index()] = crate::faction_seats::SeatState::Thinking;
+            agent.seats[faction.index()] = crate::faction_seats::SeatState::Thinking;
             for ui in [&human, &agent] {
                 let extents = choice::panel_extents(&view, ui);
                 assert!(
@@ -2273,8 +2341,11 @@ mod tests {
                     "{extents:?}"
                 );
             }
-            let ended = submitted(game, &["terror:finish"]).observe();
-            assert_eq!(ended_growth(&ended, &human), 0.);
+            // Directorio acts second, so its Operation settles the card.
+            if !m26 {
+                let ended = submitted(game, &["terror:finish"]).observe();
+                assert_eq!(ended_growth(&ended, &human), 0.);
+            }
         }
     }
 

@@ -1084,7 +1084,7 @@ impl Kidnap {
     /// (#353 corrections item 12): where, the die and what Government paid, such as
     /// "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
     /// with the space's name as the caller shows it. The balances are the roll's ON
-    /// COMMIT preview, not its record. The execution panel's DONE list draws it.
+    /// COMMIT preview, not its record. The decision panel's DONE list draws it.
     pub fn done(&self, space: &str) -> ResultItem {
         ResultItem::new(format!(
             "Kidnap in {space} · rolled {} · Government paid {}",
@@ -1977,7 +1977,7 @@ pub struct Preview {
     /// (`Game::preview_items`), then what they do not show, such as the box recorded,
     /// the Eligibility the commit settles, 26July's Ineligibility after Finish Terror or
     /// the proceeds a Kidnap roll can take; for Profit's commit, its selection's
-    /// outcome (`Game::on_commit`). The decision panel, the briefings, the step tags,
+    /// outcome (`Game::on_commit`). The decision panel, the briefings,
     /// the space and piece popovers and the seats all read it; the notes never repeat
     /// it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2437,10 +2437,9 @@ impl Game {
                     self.sweep_reason(space, &here)
                 } else if self.assault_open() {
                     self.assault_reason(space, &here)
-                } else if let Some(free_rally) = self.operations.event_rally() {
-                    Some(self.free_rally_space_reason(free_rally, space, &here))
                 } else {
-                    None
+                    let free_rally = self.operations.event_rally();
+                    free_rally.map(|rally| self.free_rally_space_reason(rally, space, &here))
                 };
                 reason.map(|reason| SpaceReason {
                     space: space.id.clone(),

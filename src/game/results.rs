@@ -172,7 +172,7 @@ impl Game {
     /// commit settles, the restriction an Event that ends the card records (card 17's
     /// shaded text), then Finish Terror's Ineligibility for 26July (R 2.3.7) and the
     /// withdrawal of a pending Transfer request (local policy, #58). The panels, the
-    /// briefings, the step tags, the space and piece popovers and the seats all read
+    /// briefings, the space and piece popovers and the seats all read
     /// this list (`Preview::on_commit`).
     pub(super) fn on_commit(
         &self,

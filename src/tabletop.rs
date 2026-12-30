@@ -235,7 +235,7 @@ struct Interface {
     /// What went wrong with the agents that the table started, in the order it came.
     troubles: Vec<notice::Trouble>,
     dirty: bool,
-    /// The action choice's pinned option, keyboard focus and briefing ribbon.
+    /// The panel's pinned option and keyboard focus.
     choice: choice::State,
     /// Each faction's seat, indexed like `Faction::ALL`: the human's input submits nothing
     /// for one that is not the human's (`faction_seats`).
@@ -324,11 +324,10 @@ enum Action {
     Card(cards::Slot),
     Space(String),
     Decision(Faction, u64),
-    /// A commit at the panel's foot: the action choice's for its pinned option, or EX-A's
-    /// for its pinned or open step, and Kidnap's Cancel (#84). Its preview is the
-    /// pinned tag, so the pointer on it opens nothing.
+    /// The commit at the panel's foot, for its pinned option. Its preview is the pinned tag,
+    /// so the pointer on it opens nothing.
     Commit(Faction, u64),
-    /// An option row at the action choice: pins (or unpins) its briefing.
+    /// An option row of the panel: pins (or unpins) its briefing.
     Pin(String),
     /// Shows a page of a list that is longer than its panel has room for ([`pages`]).
     Page(pages::Page),
@@ -352,8 +351,7 @@ enum Action {
     /// A space popover row: shows that action's preview, and decides nothing.
     Row(String),
     /// A control named apart from the choice it submits, as the panel's `Decision`
-    /// does: a space popover's button, and EX-A's commit while it opens a pending
-    /// request, whose choice TM-B's pending tab already carries (#84).
+    /// does: a space popover's button.
     Submit(Faction, u64, String),
     /// A 26July piece on the map: opens its popover in removal mode, else nothing.
     Piece(String),
@@ -1343,8 +1341,7 @@ fn hover_disclosures(
 }
 
 /// Whether `target`'s tag may open now. An open space or piece popover wins over a
-/// score tooltip (#354), as it wins over the briefing tag (#58) and the step tags
-/// (#83): the tooltip stays closed while the popover is open and opens on hover once
+/// score tooltip (#354), as it wins over the briefing tag (#58): the tooltip stays closed while the popover is open and opens on hover once
 /// it closes.
 fn hover_eligible(target: Option<&Target>, popover_open: bool) -> bool {
     !(popover_open && matches!(target, Some(Target::Standing(_))))

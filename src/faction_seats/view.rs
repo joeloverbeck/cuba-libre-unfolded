@@ -133,7 +133,7 @@ pub struct State {
     /// [`Observation::special_activity`]: the executing faction's, until its Operation is
     /// recorded.
     pub special_activity: Option<String>,
-    /// The space where a rolled Kidnap still owes Terror.
+    /// The space where a Kidnap or an Assassinate that came first still owes Terror.
     pub owed_terror: Option<String>,
     pub kidnap_open: bool,
     pub kidnap_stakes: Option<KidnapStakes>,

@@ -1,9 +1,5 @@
 //! #206: the seat controls in the window. The sessions run no model (`faction_seats`).
-use super::{
-    available_forces::start,
-    faction_seats::{GOVERNMENT, M26, seat},
-    *,
-};
+use super::{faction_seats::GOVERNMENT, *};
 
 const FACTIONS: [(&str, &str); 4] = [
     ("government", "Government"),
@@ -25,26 +21,6 @@ fn parts(view: &Value) -> std::collections::BTreeMap<String, (Value, [f64; 4])> 
             )
         })
         .collect()
-}
-
-/// What `name` says, when it is drawn.
-fn says(view: &Value, name: &str) -> Option<String> {
-    parts(view)
-        .get(name)
-        .map(|(text, _)| text.as_str().unwrap().to_owned())
-}
-
-/// The shown controls whose names start with `prefix`.
-fn controls(view: &Value, prefix: &str) -> Vec<String> {
-    let mut names: Vec<String> = view["table"]["controls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|control| control["name"].as_str().unwrap().to_owned())
-        .filter(|name| name.starts_with(prefix))
-        .collect();
-    names.sort();
-    names
 }
 
 impl Native {
@@ -201,101 +177,4 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
             app.quit();
         }
     }
-}
-
-#[test]
-#[ignore = "requires CUBA_TEST_CARDS and Vulkan"]
-fn native_terror_withdrawal_follows_its_choice_owner() {
-    let mut app = start("terror-withdrawal-", "issue-250", "3840x2160");
-    for action in ["terror", "transfer", "ask:0:1", "wait"] {
-        app.choose(action);
-    }
-    let revision = app.revision();
-    assert_eq!(revision, 4);
-    let before = app.save_bytes();
-
-    app.hand_over(M26, "26july");
-    // Going back withdraws; Finish Terror is refused before a resolved space (#563).
-    {
-        let action = "back-to-choice";
-        let pinned = app.press_by_keyboard(&format!("step:{action}"));
-        assert_eq!(pinned["observation"]["owner"], "Government");
-        assert_eq!(pinned["table"]["choice"]["pinned"], action);
-        assert_eq!(
-            choice_part(&pinned, &format!("step:{action}-note"))["text"],
-            "26July's seat"
-        );
-        assert_eq!(
-            choice_part(&pinned, "execution-commit-label")["text"],
-            "26July's seat chooses"
-        );
-        assert!(controls(&pinned, &format!("{revision}:{action}")).is_empty());
-        assert!(
-            pinned["table"]["controls"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|c| c["name"] == "execution-commit" && c["choice"] == false)
-        );
-        assert_eq!(app.save_bytes(), before);
-        app.capture(&format!("held-{action}"));
-        let pointer = app.press("execution-commit");
-        assert_eq!(pointer["observation"], pinned["observation"]);
-        assert_eq!(app.save_bytes(), before);
-        let keyboard = app.press_by_keyboard("execution-commit");
-        assert_eq!(
-            keyboard["table"]["notice"],
-            "Only 26July's seat can choose this option."
-        );
-        assert_eq!(keyboard["observation"], pinned["observation"]);
-        assert_eq!(app.save_bytes(), before);
-    }
-
-    app.choose("reopen");
-    assert_eq!(app.table()["table"]["transfer"]["state"]["shown"], true);
-    app.choose("wait");
-    app.press("step:back-to-choice");
-    let restored = app.press("seat:26july:take-back");
-    let revision = app.revision();
-    assert_eq!(restored["table"]["choice"]["pinned"], "back-to-choice");
-    let end = app.press_by_keyboard(&format!("{revision}:back-to-choice"));
-    assert_eq!(end["observation"]["revision"], revision + 1);
-    assert_eq!(end["observation"]["action"], "Open");
-    assert_eq!(end["observation"]["transfer"], Value::Null);
-
-    // Government can still answer with 26July's seat handed over.
-    for action in ["terror", "transfer", "ask:0:1", "wait"] {
-        app.choose(action);
-    }
-    app.hand_over(M26, "26july");
-    app.choose("reopen");
-    app.choose("decline");
-    let declined = app.table();
-    assert_eq!(declined["observation"]["transfer"], Value::Null);
-    assert_eq!(seat(&declined, "M26")["state"], "starting");
-
-    // In the reverse assignment, 26July can end Terror while Government waits, once
-    // Terror has resolved a space (#563): Syndicate funds Oriente's first.
-    app.press("seat:26july:take-back");
-    for action in [
-        "transfer",
-        "ask:3:1",
-        "authorize:1",
-        "terror:oriente:opposition",
-    ] {
-        app.choose(action);
-    }
-    app.choose("transfer");
-    app.hand_over(GOVERNMENT, "government");
-    app.choose("ask:0:1");
-    let pinned = app.press_by_keyboard("step:terror:finish");
-    assert_eq!(pinned["observation"]["owner"], "Government");
-    assert_eq!(says(&pinned, "seat-strip-title"), None);
-    app.capture("human-terror:finish");
-    let revision = app.revision();
-    let ended = app.press_by_keyboard(&format!("{revision}:terror:finish"));
-    assert_eq!(ended["observation"]["revision"], revision + 1);
-    assert_eq!(ended["observation"]["finished"], true);
-    assert_eq!(ended["observation"]["transfer"], Value::Null);
-    app.quit();
 }

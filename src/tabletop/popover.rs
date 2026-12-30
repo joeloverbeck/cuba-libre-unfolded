@@ -1,5 +1,4 @@
-//! The space popover of the selected HF-A Survey ink design (#68), during Terror
-//! execution (#72). Clicking a selectable or blocked space opens it (#58: "clicking a
+//! The space popover of the selected HF-A Survey ink design (#68, #72). Clicking a selectable or blocked space opens it (#58: "clicking a
 //! selectable or blocked space opens one popover"); hovering a space shows only its
 //! status tag. It lists every action the rules authority offers there, each
 //! with its state, and the chosen row's preview above the only button that acts, so a
@@ -322,8 +321,8 @@ impl Popover {
     pub fn close(&mut self) {
         self.piece = None;
     }
-    /// Whether a space or piece popover is open: it wins over a step's tag (the
-    /// owner's clash rule, extended to EX-A's step tags in #83's selection).
+    /// Whether a space or piece popover is open: it wins over the briefing tag (the owner's
+    /// clash rule, #58).
     pub fn open(&self) -> bool {
         self.pinned.is_some() || self.piece.is_some()
     }
@@ -358,7 +357,7 @@ pub(super) enum Mark {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum CardKind {
-    /// A space's actions during Terror (A-P1, A-P3, A-P4).
+    /// A space's actions (A-P1, A-P3, A-P4).
     Space,
     PaidRally,
     /// A removable 26July group in removal mode (A-P5, A-P7).
@@ -1077,7 +1076,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             head: format!("Kidnap · rolled {}", kidnap.die),
             kind: "done".into(),
             // What the roll did, as the authority's one Kidnap item (shared with the
-            // execution panel's DONE list, #361), and that it stays.
+            // decision panel's DONE list, #361), and that it stays.
             lines: vec![
                 (LineKind::DoneResult, kidnap.done(&place.name)),
                 note("The result stays."),
@@ -3575,7 +3574,7 @@ mod tests {
             [
                 "Terror · toward Active Opposition",
                 "Terror · toward Neutral",
-                "Kidnap"
+                "Kidnap · from Government"
             ]
         );
         let terror = card(&game, "santiago", Some("terror:santiago:opposition"));
@@ -3653,7 +3652,7 @@ mod tests {
         assert_eq!(history.mark, Mark::Done);
         assert_eq!(history.head, format!("Kidnap · rolled {}", kidnap.die));
         assert_placed(history);
-        // The shared builder's one DONE item, as the execution panel lists it (#361).
+        // The shared builder's one DONE item, as the decision panel lists it (#361).
         assert_eq!(
             of(history, LineKind::DoneResult),
             [kidnap.done("Santiago de Cuba").text]
@@ -3713,7 +3712,6 @@ mod tests {
             "Control: unchanged (Government).",
             "Then unavailable: going back to the action choice, Kidnap.",
             "Standings: unchanged.",
-            "R 1.4.1",
         ] {
             assert!(notes.contains(fact), "{fact}: {notes}");
         }
