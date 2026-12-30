@@ -144,7 +144,7 @@ pub const BEFORE_AN_EFFECT: [Asking; 14] = [
 /// Each Operation after an effect that closed its Back.
 pub const AFTER_AN_EFFECT: [Asking; 14] = [
     Asking {
-        // Kidnap rolled before Santiago's Terror, which 26July then owes: End Terror is
+        // Kidnap rolled before Santiago's Terror, which 26July then owes: Finish Terror is
         // refused.
         seed: routes::KIDNAP_ROLLS_1,
         ..card_17(
@@ -188,7 +188,7 @@ pub const AFTER_AN_EFFECT: [Asking; 14] = [
         "Directorio's Terror",
         Directorio,
         "Terror",
-        &["pass", "directorio:terror", "directorio:terror:havana"],
+        &["pass", "directorio:terror", "terror:havana"],
     ),
     card_17(
         "Directorio's Attack",

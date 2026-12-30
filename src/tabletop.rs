@@ -235,7 +235,7 @@ struct Interface {
     /// What went wrong with the agents that the table started, in the order it came.
     troubles: Vec<notice::Trouble>,
     dirty: bool,
-    /// The action choice's pinned option, keyboard focus and briefing ribbon.
+    /// The panel's pinned option and keyboard focus.
     choice: choice::State,
     /// Each faction's seat, indexed like `Faction::ALL`: the human's input submits nothing
     /// for one that is not the human's (`faction_seats`).
@@ -324,16 +324,11 @@ enum Action {
     Card(cards::Slot),
     Space(String),
     Decision(Faction, u64),
-    /// A commit at the panel's foot: the action choice's for its pinned option, or EX-A's
-    /// for its pinned or open step, and Kidnap's Cancel (#84). Its preview is the
-    /// pinned tag, so the pointer on it opens nothing.
+    /// The commit at the panel's foot, for its pinned option. Its preview is the pinned tag,
+    /// so the pointer on it opens nothing.
     Commit(Faction, u64),
-    /// An option row at the action choice: pins (or unpins) its briefing.
+    /// An option row of the panel: pins (or unpins) its briefing.
     Pin(String),
-    /// The BRIEFING ribbon during Terror: opens or closes the briefing tag.
-    Ribbon,
-    /// A briefing tab during Terror: "terror" or "terror:kidnap".
-    Tab(String),
     /// Shows a page of a list that is longer than its panel has room for ([`pages`]).
     Page(pages::Page),
     /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
@@ -356,8 +351,7 @@ enum Action {
     /// A space popover row: shows that action's preview, and decides nothing.
     Row(String),
     /// A control named apart from the choice it submits, as the panel's `Decision`
-    /// does: a space popover's button, and EX-A's commit while it opens a pending
-    /// request, whose choice TM-B's pending tab already carries (#84).
+    /// does: a space popover's button.
     Submit(Faction, u64, String),
     /// A 26July piece on the map: opens its popover in removal mode, else nothing.
     Piece(String),
@@ -570,7 +564,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                 .after(bevy::input::InputSystems)
                 .before(bevy::input_focus::InputFocusSystems::Dispatch),
         )
-        .add_observer(map_click_closes_tag)
+        .add_observer(map_click)
         .add_observer(piles::land_on_click)
         .add_systems(
             Update,
@@ -1347,8 +1341,7 @@ fn hover_disclosures(
 }
 
 /// Whether `target`'s tag may open now. An open space or piece popover wins over a
-/// score tooltip (#354), as it wins over the briefing tag (#58) and the step tags
-/// (#83): the tooltip stays closed while the popover is open and opens on hover once
+/// score tooltip (#354), as it wins over the briefing tag (#58): the tooltip stays closed while the popover is open and opens on hover once
 /// it closes.
 fn hover_eligible(target: Option<&Target>, popover_open: bool) -> bool {
     !(popover_open && matches!(target, Some(Target::Standing(_))))
@@ -1439,10 +1432,9 @@ fn click(
         | Action::Sequence(_)
         | Action::Pile(_)
         | Action::Area => return,
-        // A region click opens or closes a space popover while Terror targets are
-        // chosen, and does nothing otherwise; it never decides anything itself. An
-        // opened popover wins over the AC-B briefing tag, which reopens from the
-        // BRIEFING ribbon (owner's clash rule, #58).
+        // A region click opens or closes a space popover while the map offers targets,
+        // and does nothing otherwise; it never decides anything itself. An opened popover
+        // wins over the pinned briefing tag (owner's clash rule, #58).
         Action::Space(space) => {
             // The transfer modal's scrim takes the map's input beneath it.
             let game = play.game();
@@ -1462,7 +1454,7 @@ fn click(
         }
         Action::Piece(key) => {
             popover.click_piece(key, &targeting);
-            // A piece popover wins over a step's tag, as a space popover does.
+            // A piece popover wins over the tag, as a space popover does.
             if popover.open() {
                 ui.choice.close();
                 ui.dirty = true;
@@ -1504,20 +1496,7 @@ fn click(
         Action::Decision(owner, rev) | Action::Commit(owner, rev) => {
             decide(&mut play, &mut ui, *owner, *rev, &control.name);
         }
-        Action::Page(_) => choice::activate(&mut ui, &control.action),
-        Action::Pin(_) | Action::Ribbon | Action::Tab(_) => {
-            choice::activate(&mut ui, &control.action);
-            // Whichever opened last wins: the tag opened from the ribbon, or a step's
-            // tag pinned from its row during Terror (#84), closes an open popover
-            // (orchestrator implementation judgement, #58 carry-forward).
-            let step = matches!(control.action, Action::Pin(_))
-                && play.game().action == crate::ActionChoice::Terror;
-            if (ui.choice.ribbon && matches!(control.action, Action::Ribbon))
-                || (step && ui.choice.pinned.is_some())
-            {
-                popover.close_all();
-            }
-        }
+        Action::Pin(_) | Action::Page(_) => choice::activate(&mut ui, &control.action),
         Action::Unsupported(reason) => notice::refuse(&mut ui, reason.clone()),
         Action::DismissNotice => notice::put_away(&mut ui),
         Action::Transfer(input) => transfer::input(&mut ui, &play.game().observe(), *input),
@@ -1539,12 +1518,9 @@ fn consume_proclamation_keys(keys: &mut ButtonInput<KeyCode>) {
         }
     }
 }
-/// A primary click on the map, outside any interface node, closes the open AC-B
-/// briefing tag, or during Terror the pinned EX-A step tag (#84), so the Santiago and
-/// Oriente targets it covers become clickable (orchestrator implementation judgement,
-/// recorded in #58's carry-forward; the owner accepted the coverage). A click on the
-/// tag itself is an interface node and keeps it.
-fn map_click_closes_tag(
+/// A primary click on the map, outside any interface node, lands a played card and puts away
+/// what the seat controls have open.
+fn map_click(
     event: On<PointerClick>,
     nodes: Query<(), With<Node>>,
     play: Res<Play>,
@@ -1567,12 +1543,6 @@ fn map_click_closes_tag(
     if seat_cards::put_away(&mut ui) {
         ui.dirty = true;
     }
-    let step = play.game().action == crate::ActionChoice::Terror && ui.choice.pinned.is_some();
-    if !(ui.choice.ribbon || step) {
-        return;
-    }
-    ui.choice.close();
-    ui.dirty = true;
 }
 /// Submits a decision through the checked game seam and words its outcome. Pointer
 /// clicks and the keyboard's Enter on a focused control both come here. It submits nothing
@@ -1595,8 +1565,7 @@ fn decide(play: &mut Play, ui: &mut Interface, owner: Faction, rev: u64, name: &
     if let Err(failure) = submit(play, ui, owner, rev, name) {
         ui.notice = notice::Notice::failed(&failure);
     }
-    // A committed decision leaves its step; its pin and focus go with it, and a step
-    // the decision opened holds the panel with its tag pinned (EX-A, #84).
+    // A committed decision takes its pin and focus with it.
     ui.choice.decided(&play.game().observe());
 }
 /// Submits a decision, the human's or an agent's, through the checked submission, which
@@ -1728,23 +1697,17 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 syndicate_resumes(after)
             );
         }
-        if after.action != crate::ActionChoice::Terror {
-            return format!(
-                "Returned {n} {} to Available Forces. Choose Done to return to {}. Saved.",
-                if n == 1 { "piece" } else { "pieces" },
-                transfer::activity(after)
-            );
-        }
         return format!(
-            "Removed {n} own piece{} to Available. Removal stays open until Done; earlier Terror, support shifts and Kidnap results remain. Saved.",
-            if n == 1 { "" } else { "s" }
+            "Returned {n} {} to Available Forces. Choose Done to return to {}. Saved.",
+            if n == 1 { "piece" } else { "pieces" },
+            transfer::activity(after)
         );
     }
-    if let Some(space) = action.strip_prefix("terror:") {
-        // What the authority previewed for this Terror, which committing applied.
-        let Some(preview) = choice.and_then(|c| c.preview.as_ref()) else {
-            return format!("Terror saved in {}.", place(space));
-        };
+    if action.starts_with(crate::game::terror::PREFIX)
+        && let Some((space, preview)) = choice.and_then(|c| Some((c.space()?, c.preview.as_ref()?)))
+    {
+        // What the authority previewed for this Terror, which committing applied, and the
+        // Sabotage marker, which the preview has only in its items.
         let mut done = vec![];
         for r in preview.resources.iter().filter(|r| r.to < r.from) {
             done.push(format!("paid {}", resources(r.from - r.to)));
@@ -1765,6 +1728,11 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         }
         for _ in &preview.terror {
             done.push("placed a Terror marker".into());
+        }
+        let sabotaged =
+            |view: &Observation| view.spaces.iter().any(|s| s.id == space && s.sabotage);
+        if sabotaged(after) && !sabotaged(previous) {
+            done.push("placed a Sabotage marker".into());
         }
         for shift in &preview.support {
             done.push(format!("shifted {}", shift.label));
@@ -1865,26 +1833,8 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 faction.name()
             )
         }
-        "terror" => match after.executing {
-            Some(executing) => {
-                let open = after
-                    .choices
-                    .iter()
-                    .any(|c| c.supported && c.action() == crate::game::actions::TRANSFER);
-                format!(
-                    "Terror chosen: {} is executing{}. Saved.",
-                    executing.name(),
-                    if open { ", and transfers are open" } else { "" }
-                )
-            }
-            None => "Terror chosen. Saved.".into(),
-        },
         // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
         crate::game::actions::BACK_TO_CHOICE => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
-        "end-terror" => match after.eligibility.m26_box {
-            Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
-            None => "Terror ended. Saved.".into(),
-        },
         // Card 17's texts have a step of their own next; the others' spaces are chosen on the map.
         "event:shaded" | "event:unshaded" if after.event.is_none() => format!(
             "{} executes the {} Event of {}. Saved.",
@@ -2403,8 +2353,7 @@ mod tests {
         );
         assert_eq!(
             noticed(&mut terror, "remove:santiago:underground:2", |_, _| {}),
-            "Removed 2 own pieces to Available. Removal stays open until Done; earlier \
-             Terror, support shifts and Kidnap results remain. Saved."
+            "Returned 2 pieces to Available Forces. Choose Done to return to Terror. Saved."
         );
         assert_eq!(
             noticed(&mut terror, "done-removal", |_, _| {}),
@@ -2415,10 +2364,10 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "transfer",
             "give:0:1",
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -2776,31 +2725,6 @@ mod tests {
         }
     }
 
-    /// The End Terror notice names the box the authority recorded, not one guessed
-    /// from whether Kidnap was rolled.
-    #[test]
-    fn the_end_terror_notice_states_the_recorded_box() {
-        let mut game = crate::terror_chosen(Game::opening());
-        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
-        for action in ["transfer", "ask:3:1", "authorize:1", "terror:oriente"] {
-            game.apply(action).unwrap();
-        }
-        let only = noticed(&mut game.clone(), "end-terror", |_, _| {});
-        assert_eq!(only, "Terror ended: Operation Only recorded. Saved.");
-        let recorded = noticed(&mut game, "end-terror", |previous, after| {
-            previous.kidnap = Some(crate::Kidnap {
-                die: 3,
-                proceeds: 3,
-                government_before: 6,
-                m26_before: 0,
-                random_before: 0,
-                revision: 0,
-            });
-            after.eligibility.m26_box = Some(crate::SequenceBox::OperationOnly);
-        });
-        assert_eq!(recorded, "Terror ended: Operation Only recorded. Saved.");
-    }
-
     /// A Terror notice words the authority's preview of that Terror, which committing
     /// applied: Santiago is Neutral, so it shifts to Passive Opposition (R 3.3.4).
     /// A changed preview changes the notice, which the old fixed sentence ("paid 1
@@ -2819,16 +2743,16 @@ mod tests {
         funded
             .submit(Faction::Syndicate, 3, "3:authorize:2")
             .unwrap();
-        let santiago = noticed(&mut funded.clone(), "terror:santiago", |_, _| {});
+        let santiago = noticed(&mut funded.clone(), "terror:santiago:opposition", |_, _| {});
         assert_eq!(
             santiago,
             "Terror saved in Santiago de Cuba: paid 1 Resource, flipped 1 Underground Guerrilla to Active, placed a Terror marker and shifted Neutral → Passive Opposition."
         );
-        let changed = noticed(&mut funded, "terror:santiago", |previous, _| {
+        let changed = noticed(&mut funded, "terror:santiago:opposition", |previous, _| {
             let choice = previous
                 .choices
                 .iter_mut()
-                .find(|c| c.action() == "terror:santiago")
+                .find(|c| c.action() == "terror:santiago:opposition")
                 .unwrap();
             let preview = choice.preview.as_mut().unwrap();
             preview.resources[0].to = preview.resources[0].from - 2;

@@ -1034,7 +1034,7 @@ impl Game {
         items
     }
 
-    pub(super) fn apply_sweep(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
+    pub(super) fn apply_sweep(&mut self, action: &str) -> Result<(), String> {
         if action == OPEN {
             self.begin_operation(Steps::Sweep(Sweep::default()));
             return Ok(());
@@ -1050,7 +1050,7 @@ impl Game {
             || self.removal.is_some()
             || matches!(action, "transfer" | "remove")
         {
-            return self.execute(action, next_revision);
+            return self.execute(action);
         }
         if action == FINISH {
             let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;

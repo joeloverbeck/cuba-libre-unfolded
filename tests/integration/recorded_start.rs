@@ -116,7 +116,7 @@ fn a_game_plays_on_from_its_recorded_start_and_reopens_where_it_stood() {
             cash: 2,
         }]
     );
-    act(&mut resumed, "terror:santiago");
+    act(&mut resumed, "terror:santiago:opposition");
 }
 
 /// The same start through the faction seats: 26July's seat is woken at the described position,
@@ -147,14 +147,14 @@ fn a_faction_seat_plays_on_from_a_recorded_start() {
         assert!(!shown.contains(title(hidden)), "{hidden}: {shown}");
     }
     seats.choose(Faction::M26, "terror");
-    seats.choose(Faction::M26, "terror:santiago");
+    seats.choose(Faction::M26, "terror:santiago:opposition");
     let stood = seats.room.0.observe();
     assert_eq!(stood.resources, [11, 8, 0, 22]);
     drop(seats);
 
     let (mut seats, _) = woken(Session::open(&path, None).unwrap());
     assert_eq!(seats.room.0.observe(), stood);
-    seats.choose(Faction::M26, "end-terror");
+    seats.choose(Faction::M26, "terror:finish");
 }
 
 /// The save at `path` with its recorded start changed by `edit`, sealed again so that only
@@ -449,7 +449,7 @@ fn a_faction_alone_eligible_plays_the_card_out() {
         alone.now().cards.current.words.status,
         "Event not open this card: no Eligible faction follows 26July"
     );
-    alone.play(&["terror:oriente", "end-terror"]);
+    alone.play(&["terror:oriente:opposition", "terror:finish"]);
     // 26July acted and is Ineligible on the next card; the three that sat out are Eligible.
     assert_eq!(alone.now().eligible, [true, false, true, true]);
 }
@@ -512,7 +512,7 @@ fn terror_joins_the_active_guerrillas_already_there() {
         group(Faction::M26, Kind::Guerrilla, State::Active, 2),
     ];
     start.spaces[SANTIAGO].cash = vec![held(State::Underground)];
-    let terror = played(&start, &["terror", "terror:santiago"]);
+    let terror = played(&start, &["terror", "terror:santiago:opposition"]);
     let santiago = &terror.now().spaces[SANTIAGO];
     let guerrillas: Vec<_> = santiago
         .pieces
@@ -560,34 +560,34 @@ fn texts_name_the_faction_that_follows_26july_from_this_start() {
             texts.join(" ")
         };
         let pass = choice(&terror, "pass").explanation;
-        terror.play(&["terror", "terror:santiago"]);
-        let plain_end = notes(&choice(&terror, "end-terror"));
+        terror.play(&["terror", "terror:santiago:opposition"]);
+        let plain_end = choice(&terror, "terror:finish").explanation;
         terror.play(&["kidnap"]);
         let roll = notes(&choice(&terror, "kidnap:roll"));
         terror.play(&["kidnap:roll"]);
-        let end = notes(&choice(&terror, "end-terror"));
+        let end = choice(&terror, "terror:finish").explanation;
         [pass, plain_end, roll, end]
     };
 
     let [pass, plain_end, roll, end] = words([true, true, false, true]);
     assert!(pass.contains("Government becomes 1st Eligible"), "{pass}");
-    assert!(plain_end.contains("No Event for Government"), "{plain_end}");
+    let limited = "give Government Pass or Limited Operation as 2nd Eligible";
+    assert!(plain_end.contains(limited), "{plain_end}");
     assert!(
         roll.contains("Government may execute card 17's Event"),
         "{roll}"
     );
-    assert!(
-        end.contains("Government may execute card 17's Event"),
-        "{end}"
-    );
+    let event = "give Government Pass or Limited Operation or Event as 2nd Eligible";
+    assert!(end.contains(event), "{end}");
 
     let [pass, plain_end, roll, end] = words([false, true, false, false]);
     assert!(pass.contains("Card 17 ends without an Event"), "{pass}");
-    for text in [plain_end, roll, end] {
-        assert!(
-            text.contains("No Event: no Eligible faction follows 26July (R 2.3.4)."),
-            "{text}"
-        );
+    assert!(
+        roll.contains("No Event: no Eligible faction follows 26July (R 2.3.4)."),
+        "{roll}"
+    );
+    for text in [plain_end, end] {
+        assert!(text.contains("the card then settles"), "{text}");
     }
 }
 
@@ -632,12 +632,12 @@ fn terror_counts_the_spaces_of_this_operation_and_not_the_markers_on_the_map() {
     start.spaces[SANTIAGO].terror = 1;
     start.spaces[oriente].terror = 1;
     let mut terror = played(&start, &["terror", "kidnap", "kidnap:roll"]);
-    assert!(!offered(&terror, "end-terror").supported);
-    terror.play(&["terror:santiago", "terror:oriente"]);
+    assert!(!offered(&terror, "terror:finish").supported);
+    terror.play(&["terror:santiago:opposition", "terror:oriente:opposition"]);
     let markers = |at: usize| terror.now().spaces[at].terror;
     assert_eq!((markers(SANTIAGO), markers(oriente)), (2, 2));
     assert!(!offered(&terror, "terror:santiago").supported);
-    terror.play(&["end-terror"]);
+    terror.play(&["terror:finish"]);
 }
 
 /// Nor does a marker pay for Kidnap: without an Underground Guerrilla in Santiago its Terror
@@ -660,23 +660,25 @@ fn terror_places_the_last_marker_and_then_none() {
     start.spaces[HAVANA].terror = 19;
     let mut terror = played(&start, &["terror"]);
     assert!(
-        offered(&terror, "terror:oriente")
+        offered(&terror, "terror:oriente:opposition")
             .explanation
             .contains("place a Terror marker")
     );
-    terror.play(&["terror:oriente"]);
-    let without = offered(&terror, "terror:santiago").explanation.clone();
+    terror.play(&["terror:oriente:opposition"]);
+    let without = offered(&terror, "terror:santiago:opposition")
+        .explanation
+        .clone();
     assert!(!without.contains("place a Terror marker"), "{without}");
-    terror.play(&["terror:santiago"]);
+    terror.play(&["terror:santiago:opposition"]);
     let now = terror.now();
     let (santiago, oriente) = (&now.spaces[SANTIAGO], &now.spaces[oriente]);
     assert_eq!((oriente.terror, santiago.terror), (1, 0));
     // Santiago opens Neutral.
     assert_eq!(santiago.support, -1);
     assert_eq!(now.marker_supply.available, 0);
-    let done = |at: usize, space| now.resolved[at].done(space).text;
-    assert!(done(0, oriente).contains("Terror marker placed"));
-    assert!(!done(1, santiago).contains("marker placed"));
+    let resolved = &now.terror.as_ref().unwrap().resolved;
+    let placed: Vec<_> = resolved.iter().map(|r| r.marker).collect();
+    assert_eq!(placed, [true, false]);
 }
 
 /// Attack Activates all of 26July's Guerrillas there (R 3.3.3), and Ambush one of them
@@ -764,8 +766,8 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         handed_over,
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ]);
 }
 
@@ -851,22 +853,24 @@ fn a_removal_never_leaves_march_without_a_move() {
     march.play(&["done-removal", "march:origin:oriente"]);
 }
 
-/// Terror likewise: without an Underground Guerrilla to turn in its spaces it cannot end, so a
-/// removal that would commit 26July to it is refused.
+/// Terror needs an Underground Guerrilla (R 3.3.4), so without one 26July is refused it at the
+/// menu, and cannot remove its way into a Terror that has no space.
 #[test]
-fn a_terror_without_a_space_refuses_a_removal_and_goes_back() {
+fn a_terror_without_an_underground_guerrilla_is_not_offered() {
     let mut start = santiago_holding(&[(State::Active, 2, 0)]);
     let oriente = start.spaces.iter().position(|s| s.id == "oriente").unwrap();
     start.spaces[oriente].pieces.clear();
-    let mut terror = played(&start, &["terror"]);
-    let remove = offered(&terror, "remove");
-    assert!(!remove.supported);
+    let mut menu = played(&start, &[]);
+    let terror = offered(&menu, "terror");
+    assert!(!terror.supported);
     assert!(
-        remove.explanation.contains("Terror has no space"),
+        terror
+            .explanation
+            .contains("No space has an Underground 26July Guerrilla."),
         "{}",
-        remove.explanation
+        terror.explanation
     );
-    terror.play(&["back-to-choice", "pass"]);
+    menu.play(&["pass"]);
 }
 
 /// Assassinate asks the owner of a removed piece's Cash where it goes (R 4.4.3, 4.5.2). The

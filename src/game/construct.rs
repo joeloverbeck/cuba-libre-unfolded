@@ -579,11 +579,7 @@ impl Game {
         Some(notes)
     }
 
-    pub(super) fn apply_construct(
-        &mut self,
-        action: &str,
-        next_revision: u64,
-    ) -> Result<(), String> {
+    pub(super) fn apply_construct(&mut self, action: &str) -> Result<(), String> {
         match action {
             _ if self.removal.is_some() => self.apply_construct_management(action)?,
             OPEN | LIMITED => {
@@ -610,7 +606,7 @@ impl Game {
                 self.transfer = None;
             }
             _ if self.transfer.is_some() || action == "transfer" => {
-                return self.execute(action, next_revision);
+                return self.execute(action);
             }
             _ => {
                 let (id, plan) = payment(action).ok_or("Unsupported Construct decision.")?;
@@ -713,8 +709,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -796,10 +792,10 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "transfer",
             "give:0:4",
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -960,8 +956,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",

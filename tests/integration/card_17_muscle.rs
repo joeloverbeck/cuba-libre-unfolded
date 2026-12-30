@@ -104,7 +104,7 @@ impl Table {
         };
         let error = error.to_string();
         assert!(
-            error.contains(&format!("in format {format}; this build reads format 58")),
+            error.contains(&format!("in format {format}; this build reads format 59")),
             "{error}"
         );
         assert_eq!(files(&path), before);
@@ -779,8 +779,8 @@ fn limited_rally_and_limited_construct_refuse_muscle() {
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
         "government:pass",
     ];
@@ -788,8 +788,8 @@ fn limited_rally_and_limited_construct_refuse_muscle() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
         "government:pass",
     ];

@@ -845,7 +845,7 @@ impl Game {
         payment_action(action)
     }
 
-    pub(super) fn apply_assault(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
+    pub(super) fn apply_assault(&mut self, action: &str) -> Result<(), String> {
         match action {
             OPEN => {
                 self.begin_operation(Steps::Assault(Assault::default()));
@@ -861,7 +861,7 @@ impl Game {
                 || self.removal.is_some()
                 || matches!(action, "transfer" | "remove") =>
             {
-                return self.execute(action, next_revision);
+                return self.execute(action);
             }
             _ => self.resolve_assault(action)?,
         }
@@ -1812,8 +1812,8 @@ mod handoff_tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:pass",
         ]);
         let opening = explanation(&game, OPEN);

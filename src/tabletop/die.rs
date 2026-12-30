@@ -20,8 +20,8 @@
 //!   owner selected tray placement C (#68) and the AC-B panel (#69), which overlap: the
 //!   AC-B panel's die-presented frame in `art/atlas/atlas-action-choice.figcraft`
 //!   composes them (`art/atlas/atlas-kidnap-tray.layout.json`). While the die is
-//!   presented, frame C's tray, result text and Continue Terror take AC-B's execution
-//!   content area below the BRIEFING ribbon, and Continue takes AC-B's primary action.
+//!   presented, frame C's tray, result text and Continue take AC-B's content area, and
+//!   Continue takes AC-B's primary action.
 //!
 //! [ADR 0001]: ../../../docs/adr/0001-baked-die-tumbles-land-on-the-committed-face.md
 use super::palette::{DESK, INK, QUIET};
@@ -54,14 +54,13 @@ const LAYER: usize = 1;
 const TRAY_AT: Vec3 = Vec3::new(0., -50., 0.);
 /// The die-presented frame at the 1920×1280 reference (the 6144×3456 frame ÷ 2.7, with
 /// the right-anchored panels' 960-unit letterbox removed): frame C's tray, moved down
-/// 120 px so that it starts 8 px below the BRIEFING ribbon, at its full width, which the
-/// 70 px floor of the landed face needs. `atlas-kidnap-tray.layout.json` records the
-/// frame's own bounds; the native regression compares the two.
+/// 120 px clear of the title, at its full width, which the 70 px floor of the landed face
+/// needs. `atlas-kidnap-tray.layout.json` records the frame's own bounds; the native
+/// regression compares the two.
 pub(super) const VIEWPORT: [f32; 4] = [1381.111, 400., 497.778, 379.259];
 /// Panel title, result title and result detail: left, top and type size.
 const TITLE: [f32; 3] = [1407.407, 307.407, 26.667];
-/// The title's box ends where AC-B's header ends (its 118.8-unit right padding, 1812 px),
-/// clear of the BRIEFING ribbon at 1820.
+/// The title's box ends where AC-B's header ends (its 118.8-unit right padding, 1812 px).
 const TITLE_WIDTH: f32 = 1812. - 1407.407;
 const RESULT: [f32; 3] = [1407.407, 800., 26.667];
 const DETAIL: [f32; 3] = [1407.407, 835.185, 20.741];
@@ -650,9 +649,9 @@ pub(super) fn animate(
     }
 }
 
-/// The AC-B panel while it presents a roll (its die-presented frame): the title, the
-/// BRIEFING ribbon, the tray (a control that skips while the die is in the air), and
-/// once the die lands the result with the faction's emblem and Continue.
+/// The AC-B panel while it presents a roll (its die-presented frame): the title, the tray (a
+/// control that skips while the die is in the air), and once the die lands the result with the
+/// faction's emblem and Continue.
 pub(super) fn panel(
     commands: &mut Commands,
     art: &Art,
@@ -687,10 +686,6 @@ pub(super) fn panel(
         3,
     );
     commands.entity(title).insert(Part("panel title"));
-    // The die is presented during Terror, so AC-B's ribbon still reopens the briefings.
-    if matches!(outcome, Presented::Kidnap(_)) {
-        super::choice::ribbon(commands, art, s, o);
-    }
     if !landed {
         let [x, y, w, h] = VIEWPORT;
         commands

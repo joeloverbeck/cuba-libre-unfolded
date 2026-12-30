@@ -256,8 +256,8 @@ fn limited(asking: &Asking) -> Option<Asking> {
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ];
     let ["pass", then @ ..] = asking.then else {
         return None;
@@ -314,43 +314,6 @@ fn during_an_event_the_asker_withdraws_and_the_event_continues() {
     for asking in waiting_requests::during_an_event() {
         assert_withdraws(&asking);
     }
-}
-
-/// 26July's Terror also keeps End Terror's withdrawal. While Santiago's Terror is owed it is
-/// refused, and its remedy waits for the giver; once Terror has resolved a space it is
-/// offered beside the withdrawal.
-#[test]
-fn end_terror_still_withdraws_beside_the_withdrawal() {
-    let owed = waiting_requests::AFTER_AN_EFFECT[0];
-    let mut played = Played::at(&owed);
-    let asked = played.request(&owed, 1);
-    let end = |view: &Observation| {
-        let end = view.choices.iter().find(|c| c.action() == "end-terror");
-        end.unwrap().clone()
-    };
-    assert!(!end(&asked).supported);
-    assert_eq!(end(&asked).owner, Faction::M26);
-    assert_eq!(end(&asked).label, "26July withdraws · End Terror");
-    assert_eq!(
-        end(&asked).remedies,
-        ["Resolve Santiago's Terror once Syndicate has decided"]
-    );
-
-    played.act(WITHDRAW);
-    let resolved = played.act("terror:santiago");
-    let asked = played.request(&owed, 1);
-    let own: BTreeSet<_> = ways_on(&asked, Faction::M26)
-        .iter()
-        .map(|c| c.action().to_owned())
-        .collect();
-    assert_eq!(
-        own,
-        BTreeSet::from(["end-terror", WITHDRAW].map(str::to_owned))
-    );
-    let ended = played.act("end-terror");
-    assert_eq!(ended.transfer, None);
-    assert_eq!(ended.resources, resolved.resources);
-    assert_eq!(ended.owner, Faction::Directorio);
 }
 
 /// The issue's route: Directorio on card 21 with the exchange pending and its last 4

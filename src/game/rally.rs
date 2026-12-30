@@ -663,8 +663,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
         ] {
@@ -755,8 +755,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
         ] {

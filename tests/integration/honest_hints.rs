@@ -162,19 +162,6 @@ fn muscle_drops(game: &Game) -> Vec<String> {
     offered_with(game, "muscle:drop:").concat()
 }
 
-/// A remedy and its timing: "Resolve Santiago's Terror once Directorio has decided"
-/// is the remedy "Resolve Santiago's Terror", which waits on Directorio's decision on
-/// the pending request. A remedy without timing can be started at once.
-fn timing(remedy: &str) -> (&str, Option<&str>) {
-    match remedy.rsplit_once(" once ") {
-        Some((base, rest)) => match rest.strip_suffix(" has decided") {
-            Some(giver) => (base, Some(giver)),
-            None => (remedy, None),
-        },
-        None => (remedy, None),
-    }
-}
-
 /// The decisions that perform a remedy, as alternatives: each is tried from a copy of
 /// `game`. A Resource transfer is requested from each faction that can give, for its
 /// limit, which it authorizes in full.
@@ -386,7 +373,6 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                     .collect()
             }
         }
-        "Resolve Santiago's Terror" => vec![vec!["terror:santiago".into()]],
         // #524: a Limited Assault's Finish waits for its one paid space, funded first
         // by a Resource transfer when Government cannot pay. #525: so does a Limited
         // Construct's, and a Construct's after Profit is committed.
@@ -499,16 +485,15 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             sequences
         }
         "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
-        // End Terror before a resolved space (#563): one supported Terror space now, or
+        // Finish Terror before a resolved space (#563): one supported Terror space now, or
         // one a remedy of its own makes supported.
-        "Resolve Terror in one space" => {
+        "Resolve Terror in one space" | "Resolve Terror in Santiago de Cuba" => {
             let view = game.observe();
             let targets: Vec<_> = view
                 .choices
                 .into_iter()
                 .filter(|c| {
-                    (c.action().starts_with("terror:")
-                        || c.action().starts_with("directorio:terror:"))
+                    c.action().starts_with("terror:")
                         && c.space().is_some_and(|id| {
                             view.owed_terror.as_deref().is_none_or(|owed| id == owed)
                         })
@@ -535,10 +520,10 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                                         return None;
                                     }
                                 }
-                                choice_offered(&after, target.action()).then(|| {
-                                    decisions.push(target.action().to_owned());
-                                    decisions
-                                })
+                                let space = target.space().expect("a Terror space");
+                                let mut ways = offered_with(&after, &format!("terror:{space}"));
+                                decisions.append(ways.first_mut()?);
+                                Some(decisions)
                             })
                             .collect::<Vec<_>>()
                     })
@@ -716,123 +701,16 @@ impl RemedyCache {
     }
 }
 
-struct TimedDecision {
-    decision: String,
-    after: Option<RemedyCache>,
-}
-
-struct TimedState {
-    awaiting: Option<Faction>,
-    decisions: Vec<TimedDecision>,
-}
-
-/// Per-node cache of remedy executions, so several disabled choices on one node naming
-/// the same remedy reuse its performance sequences, giver decisions, and resulting
-/// supported sets without weakening any check.
-struct NodeRemedyCache {
-    now: RemedyCache,
-    timed: Option<TimedState>,
-}
-
-impl NodeRemedyCache {
-    fn new(game: &Game) -> Self {
-        Self {
-            now: RemedyCache::new(game.clone()),
-            timed: None,
-        }
-    }
-
-    fn timed_state(&mut self) -> &mut TimedState {
-        let game = &self.now.game;
-        self.timed.get_or_insert_with(|| {
-            let view = game.observe();
-            let awaiting = match view.transfer {
-                Some(cuba_libre_unfolded::Transfer::Authorizing { giver, .. }) => Some(giver),
-                _ => None,
-            };
-            let mut decisions = vec![];
-            if awaiting.is_some() {
-                let mut names = vec!["decline".to_owned()];
-                names.extend(
-                    view.choices
-                        .iter()
-                        .filter_map(|c| match c.transfer()? {
-                            TransferChoice::Authorize { amount } => Some(amount),
-                            _ => None,
-                        })
-                        .filter(|&n| {
-                            n == 0 || Some(n) == view.transfer_terms.first().map(|t| t.limit)
-                        })
-                        .map(|n| format!("authorize:{n}")),
-                );
-                for decision in names {
-                    let mut decided = game.clone();
-                    let after =
-                        try_choose(&mut decided, &decision).then(|| RemedyCache::new(decided));
-                    decisions.push(TimedDecision { decision, after });
-                }
-            }
-            TimedState {
-                awaiting,
-                decisions,
-            }
-        })
-    }
-
-    /// Whether `remedy`, named in this node's game, makes `wanted` available at the time
-    /// it states. A remedy without timing must start now. One timed "once {giver} has
-    /// decided" is named while a request awaits that giver: it cannot start before the
-    /// decision, and works after each decision the giver may make (decline, nothing or
-    /// its limit).
-    fn works(&mut self, wanted: &Action, remedy: &str) -> Result<(), String> {
-        let (base, giver) = timing(remedy);
-        let Some(giver) = giver else {
-            return if self.now.performs(wanted, base) {
-                Ok(())
-            } else {
-                Err("does not make it available from here, now".into())
-            };
-        };
-        if !self
-            .timed_state()
-            .awaiting
-            .is_some_and(|g| g.name() == giver)
-        {
-            return Err(format!(
-                "names {giver}'s decision, but no request awaits {giver}"
-            ));
-        }
-        if self.now.performs(wanted, base) {
-            return Err(format!("can start before {giver} has decided"));
-        }
-        let timed = self.timed_state();
-        for entry in &mut timed.decisions {
-            let Some(after) = &mut entry.after else {
-                return Err(format!("{giver} cannot {}", entry.decision));
-            };
-            if !after.performs(wanted, base) {
-                return Err(format!(
-                    "does not make it available after {giver}'s {}",
-                    entry.decision
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Story 53's depth: not only does some remedy exist, each remedy a hint names works
-/// when it says. Performing it from the state that names it reaches a state where the
-/// refused choice is supported: at once, or, for a remedy timed "once {giver} has
-/// decided", only after that giver's decision, whichever it is.
+/// Story 53's depth: not only does some remedy exist, each remedy a hint names works.
+/// Performing it from the state that names it reaches a state where the refused choice is
+/// supported.
 #[test]
 fn every_named_remedy_makes_its_choice_available() {
-    let mut timed = BTreeSet::new();
     for Explored { start, nodes } in explored() {
         let chunks = parallel_chunks(
             nodes,
-            || (0usize, BTreeSet::<String>::new(), BTreeSet::<String>::new()),
-            |(count, chunk_timed, chunk_failed), _, node| {
+            || (0usize, BTreeSet::<String>::new()),
+            |(count, chunk_failed), _, node| {
                 if node
                     .disabled
                     .iter()
@@ -840,19 +718,14 @@ fn every_named_remedy_makes_its_choice_available() {
                 {
                     return;
                 }
-                let mut cache = NodeRemedyCache::new(&node.game);
+                let mut cache = RemedyCache::new(node.game.clone());
                 for (wanted, label, remedies) in &node.disabled {
                     for remedy in remedies {
                         *count += 1;
-                        if let Some(giver) = timing(remedy).1
-                            && !chunk_timed.contains(giver)
-                        {
-                            chunk_timed.insert(giver.to_owned());
-                        }
-                        if let Err(why) = cache.works(wanted, remedy) {
+                        if !cache.performs(wanted, remedy) {
                             let (owner, name) = wanted;
                             chunk_failed.insert(format!(
-                                "{}: {label} ({name}): {remedy:?} {why}",
+                                "{}: {label} ({name}): {remedy:?} does not make it available",
                                 owner.name()
                             ));
                         }
@@ -862,9 +735,8 @@ fn every_named_remedy_makes_its_choice_available() {
         );
         let mut total = 0usize;
         let mut failed = BTreeSet::new();
-        for (count, chunk_timed, chunk_failed) in chunks {
+        for (count, chunk_failed) in chunks {
             total += count;
-            timed.extend(chunk_timed);
             failed.extend(chunk_failed);
         }
         assert!(total > 0, "{start}: no remedy was named");
@@ -874,10 +746,4 @@ fn every_named_remedy_makes_its_choice_available() {
             failed.into_iter().collect::<Vec<_>>().join("\n")
         );
     }
-    // A request can await each faction that may give, and the timed remedy was
-    // checked for each, so the timing check is not vacuous.
-    assert_eq!(
-        timed.into_iter().collect::<Vec<_>>(),
-        ["Directorio", "Government", "Syndicate"]
-    );
 }

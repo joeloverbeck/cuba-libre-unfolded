@@ -1861,8 +1861,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
         ] {
@@ -1907,8 +1907,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
         ] {

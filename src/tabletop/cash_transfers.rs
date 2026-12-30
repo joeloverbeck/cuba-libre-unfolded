@@ -1072,9 +1072,8 @@ mod tests {
     }
 
     /// The decisions at which the panel lists transfers under its rows, by the steps to each
-    /// on card 7: each faction's action menu, then each Operation as it opens. 26July's Terror
-    /// has a panel of its own, which lists none, and the shuffled games play no Attack yet.
-    const DECISIONS: [&[&str]; 15] = [
+    /// on card 7: each faction's action menu, then each Operation as it opens.
+    const DECISIONS: [&[&str]; 18] = [
         &[],
         &["government:pass"],
         &["government:pass", "directorio:pass"],
@@ -1086,6 +1085,7 @@ mod tests {
         &["government:pass", "directorio:rally"],
         &["government:pass", "directorio:march"],
         &["government:pass", "directorio:terror"],
+        &["government:pass", "directorio:attack"],
         &["government:pass", "directorio:pass", "syndicate:rally"],
         &["government:pass", "directorio:pass", "syndicate:construct"],
         &[
@@ -1099,6 +1099,18 @@ mod tests {
             "directorio:pass",
             "syndicate:pass",
             "march",
+        ],
+        &[
+            "government:pass",
+            "directorio:pass",
+            "syndicate:pass",
+            "attack",
+        ],
+        &[
+            "government:pass",
+            "directorio:pass",
+            "syndicate:pass",
+            "terror",
         ],
     ];
 

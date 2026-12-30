@@ -230,8 +230,7 @@ pub enum NoteKind {
     /// notes.
     #[default]
     Rule,
-    /// The procedure the step's own surface already states: Terror's in its space
-    /// (R 3.3.4), Kidnap's roll (R 4.3.3).
+    /// The procedure the step's own surface already states: Kidnap's roll (R 4.3.3).
     Procedure,
     /// That no Event follows for the 2nd Eligible faction (R 2.3.4).
     NoEvent,
@@ -239,8 +238,6 @@ pub enum NoteKind {
     Event,
     /// That rolling before Santiago's Terror owes it (accepted commitment policy).
     OwesTerror,
-    /// That the withdrawn Resource request moves nothing.
-    PendingRequest,
     /// That Cash moves Underground with the Guerrillas a Rally flips, staying their
     /// owner's (R 4.5.2).
     CarriedCash,

@@ -24,10 +24,6 @@ fn offered(game: &Game, action: &str) -> cuba_libre_unfolded::Choice {
         .unwrap_or_else(|| panic!("{action} is offered"))
 }
 
-fn notes(choice: &cuba_libre_unfolded::Choice) -> String {
-    choice.preview.as_ref().unwrap().notes.join(" ")
-}
-
 fn available(game: &Game, faction: Faction, kind: Kind) -> u8 {
     game.observe()
         .available
@@ -77,12 +73,8 @@ fn every_removal_message_says_the_pieces_return_to_available() {
     let one = offered(&terror, "remove:sierra-maestra:base:1");
     assert_eq!(
         one.explanation,
-        "R 1.4.1: return 1 26July Base in Sierra Maestra to Available. Earlier Terror \
-         markers, support shifts and Kidnap results stay."
+        "R 1.4.1: return 1 Base in Sierra Maestra to Available Forces."
     );
-    assert!(notes(&one).contains("R 1.4.1: the piece returns to Available."));
-    let two = offered(&terror, "remove:santiago:underground:2");
-    assert!(notes(&two).contains("R 1.4.1: the pieces return to Available."));
     choose(&mut terror, "remove:santiago:underground:2");
     assert_eq!(available(&terror, Faction::M26, Kind::Guerrilla), 14);
     assert_eq!(
@@ -108,10 +100,10 @@ fn every_removal_message_says_the_pieces_return_to_available() {
     for action in [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "event:unshaded",
         "rally:beneficiary:26july",
         "rally:sierra-maestra:place:0",

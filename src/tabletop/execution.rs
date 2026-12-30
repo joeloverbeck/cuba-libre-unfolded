@@ -1,41 +1,19 @@
-//! The operation panel in the selected designs: AC-B at the action choice
-//! (`choice.rs`), and during Terror the selected EX-A design, "Pinned step tag" (#83's
-//! round, recorded on #58; built in #84). EX-A carries AC-B's grammar into execution:
-//! a fixed list of steps in AC-B's option rows, each with its state as a pill or a
-//! note; hovering or focusing a step opens its preview on the AC-B tag, a click pins
-//! it, and the full-width action at the panel's foot commits only the pinned step.
-//! Terror's targets are map spaces, so they are no steps (#171): the first section
-//! sends the player to the map and lists each resolved Terror with what it paid.
-//! After Pass or Operation Only, the panel states what was recorded and what
-//! the next Eligible faction may do. Kidnap hands the panel back to the action choices.
+//! The operation panel: AC-B while a faction decides (`choice.rs`), and the ended panel once
+//! its action is recorded, which states what was recorded and what the next Eligible faction
+//! may do.
 //!
-//! Layout authority (foundation 4): `art/atlas/atlas-execution.figcraft` owns the
-//! structure, placement and sizes. The constants in [`fig`] are that file's 16:9
-//! frame coordinates (the ended panels are translated to the 16:9 panel), and
-//! `atlas-execution.layout.json` records the same nodes.
-//! Every drawn plate is an admitted export: the pills in `execution.sha256`; AC-B's
-//! rows, pill, commit and tag plate in `choice.sha256` and `victory.sha256`; HF-A's
-//! Cancel and remedy chip in `popover.sha256`; TM-B's giver-coloured primary in
-//! `transfer.sha256`. The runtime places them and the text, and dims steps that wait.
-//!
-//! The game owns every fact. A step's preview is the rules authority's own preview
-//! of that choice, or its explanation and in-task remedies; this module only words
-//! and places them. Pinning is presentation state. Only the commit, and Kidnap's
-//! Cancel, submit a decision, through the same checked seam as every other control.
-use super::briefing::{self, Briefing, Entry, entry};
+//! Layout authority (foundation 4): `art/atlas/atlas-execution.figcraft` owns the ended
+//! panels' structure, placement and sizes. The constants in [`fig`] are that file's 16:9
+//! frame coordinates, and `atlas-execution.layout.json` records the same nodes. The runtime
+//! places the text. The game owns every fact.
+use super::briefing::{self, Entry, entry};
 use super::choice::{self, Part, fig as acb, rect, rs, rx, ry, style};
 use super::emblems::{self, Naming, Prose};
 use super::lettering::{Column, Italic};
-use super::palette::{INK, PAPER, PRIMARY, QUIET};
-use super::results::{LineKind, OnCommit};
+use super::palette::{INK, QUIET};
+use super::results::OnCommit;
 use super::*;
-use crate::game::actions::WITHDRAW;
-use crate::{
-    ActionChoice, Choice, NoteKind, Observation, Preview, ResultItem, SequenceBox, Transfer,
-    resources,
-};
-use bevy::text::{Justify, LetterSpacing};
-use bevy::ui::widget::NodeImageMode;
+use crate::{Choice, NoteKind, Observation, Preview, ResultItem, SequenceBox, resources};
 
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-execution.figcraft`
 /// (the same frame units and panel place as AC-B's, [`acb`]).
@@ -47,434 +25,14 @@ pub(super) mod fig {
     /// it, too soon for the longest headings of the ended panel. No frame draws this width:
     /// the owner let those headings run into the margin (#832).
     pub const HEADING: [f32; 3] = [acb::HEADING[0], acb::HEADING[1], 1171.8];
-    /// The section labels: name, words and top.
-    pub const SECTIONS: [(&str, &str, f32); 3] = [
-        (
-            "section:targets",
-            "TERROR · 1 RESOURCE PER SPACE · R 3.3.4",
-            1013.6,
-        ),
-        (
-            "section:during",
-            "WHILE 26JULY EXECUTES · R 1.5.1, 1.4.1",
-            1450.8,
-        ),
-        ("section:end", "END THE OPERATION · R 2.3.4", 1690.),
-    ];
-    /// Each step's row top and section, in the panel's fixed order
-    /// ([`StepId::ALL`](super::StepId::ALL)), in the frame's state: two DONE items
-    /// above Kidnap's row. The rows and the later sections follow the first section's
-    /// column after [`acb::ROWS_GAP`](super::acb::ROWS_GAP) (spec #353), so they move
-    /// with it by [`shift`](super::shift).
-    pub const ROWS: [(f32, usize); 5] = [
-        (1353.6, 0),
-        (1495.6, 1),
-        (1592.8, 1),
-        (1734.8, 2),
-        (1832., 2),
-    ];
-    /// The first section's instruction where the two target rows were (#171), at the
-    /// section label's left: the line that sends the player to the map, in a step
-    /// note's quiet type (top, size and the height of its one line). The DONE list
-    /// follows it as in the decision panel (D · Ruled headings, spec #353:
-    /// [`acb::LIST_GAP`](super::acb::LIST_GAP) and the record's item type).
-    pub const MAP_LINE: [f32; 3] = [1058.4, 36.45, 44.];
-    /// A step offered now: bold label, left and top inside its row.
-    pub const LABEL: [f32; 2] = [40.5, 17.2];
-    /// A step not offered now: quiet label.
-    pub const QUIET_LABEL: [f32; 2] = [37.8, 18.7];
-    /// Kidnap's label starts after its connector: quiet, then bold.
-    pub const SA_LABEL_X: [f32; 2] = [86.4, 90.45];
-    pub const CONNECTOR: [f32; 4] = [37.8, 41.85, 27., 2.7];
-    /// A pill's right edge inside its row; an active row's stroke moves it in.
-    pub const PILL_RIGHT: f32 = 1193.4;
-    pub const PILL_RIGHT_ACTIVE: f32 = 1189.35;
-    /// The pill's text starts this far inside its plate (padding and stroke).
-    pub const PILL_PAD: f32 = 21.6;
-    /// A note's right edge and top inside its row.
-    pub const NOTE: [f32; 2] = [1190.7, 21.2];
-    pub const NOTE_SIZE: f32 = 36.45;
-    /// Kidnap's Cancel above the commit (HF-A's outlined secondary).
-    pub const CANCEL: [f32; 4] = [4750.8, 2235.6, 1220.4, 108.];
-    pub const CANCEL_TOP: f32 = 28.;
-    pub const CANCEL_SIZE: f32 = 43.2;
-    /// A remedy chip in the tag: its height, gap, padding and type.
-    pub const CHIP_H: f32 = 65.6;
-    pub const CHIP_GAP: f32 = 16.2;
-    pub const CHIP_PAD: f32 = 21.6;
-    pub const CHIP_SIZE: f32 = 36.45;
-    /// The opacity of a step that waits on an open step.
-    pub const DIM: f32 = 0.4;
 }
 
-/// The panel's steps during Terror, in its fixed order: one table for each step's
-/// action, row, name and rule. A Terror target is a map space, so it is no step: it
-/// is chosen on the map and committed by its space's popover (foundation 2, "Engine
-/// authority"; #171).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum StepId {
-    Kidnap,
-    Transfer,
-    Remove,
-    EndTerror,
-    BackToChoice,
-}
-impl StepId {
-    pub const ALL: [Self; 5] = [
-        Self::Kidnap,
-        Self::Transfer,
-        Self::Remove,
-        Self::EndTerror,
-        Self::BackToChoice,
-    ];
-    /// The step for the authority's action, such as `end-terror`. Back's row also carries the
-    /// withdrawal of a waiting request ([`Self::listed_action`]).
-    pub fn of(action: &str) -> Option<Self> {
-        if action == WITHDRAW {
-            return Some(Self::BackToChoice);
-        }
-        Self::ALL.into_iter().find(|s| s.action() == action)
-    }
-    /// The authority's action the step lists in `view`: its own, but Back's row carries the
-    /// withdrawal while a request waits and Back is no longer offered (#757).
-    pub fn listed_action(self, view: &Observation) -> &'static str {
-        if self == Self::BackToChoice && listed(view, WITHDRAW).is_some() {
-            WITHDRAW
-        } else {
-            self.action()
-        }
-    }
-    /// The authority's action the step is named for.
-    pub fn action(self) -> &'static str {
-        match self {
-            Self::Kidnap => "kidnap",
-            Self::Transfer => "transfer",
-            Self::Remove => "remove",
-            Self::EndTerror => "end-terror",
-            Self::BackToChoice => "back-to-choice",
-        }
-    }
-    /// The row's authored top and section in the frame.
-    pub fn row(self) -> (f32, usize) {
-        fig::ROWS[self as usize]
-    }
-    /// The step's name as its row lists it.
-    fn label(self) -> &'static str {
-        match self {
-            Self::Kidnap => "Kidnap · Santiago · Special Activity",
-            Self::Transfer => "Resource transfer",
-            Self::Remove => "Remove own pieces",
-            Self::EndTerror => "End Terror",
-            Self::BackToChoice => "Back to the action choice",
-        }
-    }
-    /// The name of the step that lists `action`: the withdrawal's is the authority's.
-    fn name(self, view: &Observation, action: &str) -> String {
-        listed(view, action)
-            .filter(|_| action == WITHDRAW)
-            .map_or_else(|| self.label().into(), |choice| choice.label.clone())
-    }
-}
-
-/// The line under the first section's label that sends the player to the map, where
-/// each target space's popover holds the one button that pays and resolves its Terror.
+/// The instruction that sends the player to the map, where each space's popover holds the button
+/// that pays and resolves the Operation there.
 pub(super) const MAP_LINE: &str = "Choose a space on the map; its popover pays and resolves.";
 /// The same line while an agent's faction decides (#206).
 pub(super) const MAP_LINE_READING: &str =
     "The spaces are on the map; click one to see what it would do.";
-
-/// What 26July's Terror has done, as the DONE list's items in the authority's words
-/// (spec #353): the Operation's spaces, each resolved Terror with what it paid and did,
-/// in the order resolved, then its Special Activity, the rolled Kidnap. The match does
-/// not record whether Kidnap rolled before or after a Terror, so the Special Activity
-/// is listed last whatever its time. Each is `(part name, item)`.
-fn done(view: &Observation) -> impl Iterator<Item = (String, ResultItem)> + '_ {
-    let resolved = view.resolved.iter().filter_map(|r| {
-        let space = view.spaces.iter().find(|s| s.id == r.space)?;
-        Some((format!("terror-record:{}", r.space), r.done(space)))
-    });
-    let kidnap = view.kidnap.iter().map(|k| {
-        (
-            "kidnap-record".to_owned(),
-            k.done(space_name(view, crate::KIDNAP_SPACE)),
-        )
-    });
-    resolved.chain(kidnap)
-}
-
-/// The first section's lines under its label (#171): the line that sends the player
-/// to the map, then each DONE item ([`done`]). Each is `(part name, words)`.
-#[cfg(test)]
-pub(super) fn lines(view: &Observation) -> Vec<(String, String)> {
-    std::iter::once(("terror-map-line".to_owned(), MAP_LINE.to_owned()))
-        .chain(done(view).map(|(part, item)| (part, item.text)))
-        .collect()
-}
-
-/// The first section's column in D · Ruled headings (spec #353): the map line, an
-/// instruction, then DONE with each item, drawn as the decision panel draws its lists.
-pub(super) fn column(view: &Observation) -> choice::PanelText {
-    let [top, _, height] = fig::MAP_LINE;
-    let mut text = choice::PanelText {
-        lines: vec![choice::PanelLine {
-            name: "terror-map-line".into(),
-            kind: LineKind::Instruction,
-            words: MAP_LINE.into(),
-            top,
-        }],
-        bottom: Some(top + height),
-        ..default()
-    };
-    text.done(done(view));
-    text
-}
-
-/// How far the steps and the later sections sit below their authored places: the
-/// first row follows the first section's column after the rows' gap (spec #353).
-pub(super) fn shift(view: &Observation) -> f32 {
-    let bottom = column(view).bottom.expect("The column is D's lists");
-    bottom + acb::ROWS_GAP - fig::ROWS[0].0
-}
-
-/// Whether the first section's lines wait, dimmed with the steps, as the two target
-/// rows did: while removal mode or a transfer holds the panel. Kidnap's section stays
-/// lit while Kidnap is open.
-pub(super) fn lines_wait(mode: Mode) -> bool {
-    matches!(mode, Mode::Removal | Mode::Transfer)
-}
-
-/// What the panel is doing during Terror: listing the steps, or holding one open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mode {
-    Steps,
-    /// Kidnap is opened: Roll or Cancel at the foot; the other steps wait.
-    Kidnap,
-    /// Removal mode: the map's pieces decide; Done at the foot.
-    Removal,
-    /// The transfer modal, or a Transfer request pending after Wait.
-    Transfer,
-}
-pub(super) fn mode(view: &Observation) -> Mode {
-    if view.kidnap_open {
-        Mode::Kidnap
-    } else if view.removal.is_some() {
-        Mode::Removal
-    } else if view.transfer.is_some() {
-        Mode::Transfer
-    } else {
-        Mode::Steps
-    }
-}
-
-/// The step a mode holds open. Its row is active, and its tag opens pinned when the
-/// mode starts.
-pub(super) fn held(view: &Observation) -> Option<&'static str> {
-    if view.finished || view.executing.is_none() {
-        return None;
-    }
-    match mode(view) {
-        Mode::Steps => None,
-        Mode::Kidnap => Some(StepId::Kidnap.action()),
-        Mode::Removal => Some(StepId::Remove.action()),
-        Mode::Transfer => Some(StepId::Transfer.action()),
-    }
-}
-
-/// A step's state pill, in the four EX-A styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pill {
-    /// Selectable and owed, or the open step (red outline).
-    Owed,
-    /// Blocked, with an in-task remedy (dashed red outline).
-    NotYet,
-    /// Done: kept as history (ink fill).
-    Done,
-    /// Not offered: no longer, or until the open step ends (rule outline).
-    Unavailable,
-}
-impl Pill {
-    fn plate(self) -> &'static str {
-        match self {
-            Pill::Owed => "atlas-execution-pill-owed.png",
-            Pill::NotYet => "atlas-execution-pill-not-yet.png",
-            Pill::Done => "atlas-execution-pill-done.png",
-            Pill::Unavailable => "atlas-choice-pill.png",
-        }
-    }
-    fn ink(self) -> Color {
-        match self {
-            Pill::Owed | Pill::NotYet => PRIMARY,
-            Pill::Done => PAPER,
-            Pill::Unavailable => QUIET,
-        }
-    }
-}
-
-/// A step's state at its row's right: a pill, or a note (red while it is open).
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Status {
-    Pill(Pill, String),
-    Note(String, bool),
-}
-
-/// One row of the panel.
-#[derive(Clone, Debug)]
-pub(super) struct Step {
-    pub id: StepId,
-    pub action: &'static str,
-    pub label: String,
-    pub status: Status,
-    /// Offered and possible now, or the open step: a bold label (on a plate unless
-    /// the row is active).
-    pub bold: bool,
-    /// Pinnable: offered now, or the open step.
-    pub interactive: bool,
-    /// Waits on the open step.
-    pub dim: bool,
-    /// The open step.
-    pub held: bool,
-}
-
-fn listed<'a>(view: &'a Observation, action: &str) -> Option<&'a Choice> {
-    view.choices.iter().find(|c| c.action() == action)
-}
-
-fn space_name<'a>(view: &'a Observation, id: &'a str) -> &'a str {
-    view.spaces
-        .iter()
-        .find(|s| s.id == id)
-        .map_or(id, |s| s.name.as_str())
-}
-
-/// What a step that is not offered now waits for, by mode.
-fn waits(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Steps => "UNAVAILABLE",
-        Mode::Kidnap => "AFTER ROLL OR CANCEL",
-        Mode::Removal => "AFTER DONE",
-        Mode::Transfer => "AFTER THE TRANSFER",
-    }
-}
-
-/// Every step of the panel during Terror, in its fixed order, with its state now.
-pub(super) fn steps(view: &Observation) -> Vec<Step> {
-    let mode = mode(view);
-    let open = held(view);
-    let owed = view.owed_terror.as_deref();
-    StepId::ALL
-        .into_iter()
-        .map(|id| {
-            let action = id.listed_action(view);
-            let choice = listed(view, action);
-            let is_held = open == Some(action);
-            let note = |words: &str| Status::Note(words.into(), false);
-            // A listed step the authority refuses: its pill says whether something in
-            // this task can make it available.
-            let refused_pill = |c: &Choice| {
-                if c.remedies.is_empty() {
-                    Status::Pill(Pill::Unavailable, "UNAVAILABLE".into())
-                } else {
-                    Status::Pill(Pill::NotYet, "NOT YET".into())
-                }
-            };
-            let status = match id {
-                StepId::Kidnap => match (&view.kidnap, choice) {
-                    (Some(roll), _) => Status::Pill(Pill::Done, format!("ROLLED {}", roll.die)),
-                    _ if is_held => Status::Pill(Pill::Owed, "OPEN · NOTHING ROLLED".into()),
-                    (None, Some(c)) if c.supported => note("opens its stakes"),
-                    (None, Some(c)) => refused_pill(c),
-                    (None, None) => Status::Pill(Pill::Unavailable, waits(mode).into()),
-                },
-                StepId::Transfer => match &view.transfer {
-                    Some(Transfer::Authorizing { giver, .. }) => {
-                        Status::Note(format!("pending · {} decides", giver.name()), true)
-                    }
-                    Some(Transfer::Selecting { .. }) => Status::Note("open".into(), true),
-                    None => note("opens the transfer"),
-                },
-                StepId::Remove if is_held => Status::Note("removal mode · on".into(), true),
-                StepId::Remove => note("removal mode on the map"),
-                StepId::EndTerror => match choice {
-                    Some(c) if c.supported && mode == Mode::Transfer => {
-                        note("withdraws the request")
-                    }
-                    Some(c) if c.supported => match c.preview.as_ref().and_then(|p| p.records) {
-                        Some(record) => note(&format!("records {}", record.name())),
-                        None => note("ends the Operation"),
-                    },
-                    _ if owed.is_some() => {
-                        Status::Pill(Pill::NotYet, "NOT YET · SANTIAGO OWED".into())
-                    }
-                    Some(c) => refused_pill(c),
-                    None => Status::Pill(Pill::Unavailable, waits(mode).into()),
-                },
-                StepId::BackToChoice => match choice {
-                    Some(c) if c.supported && mode == Mode::Transfer => {
-                        note("withdraws the request")
-                    }
-                    Some(c) if c.supported => note("until the first effect"),
-                    Some(c) => refused_pill(c),
-                    None if view.effected => {
-                        Status::Pill(Pill::Unavailable, "NO LONGER OFFERED".into())
-                    }
-                    None => Status::Pill(Pill::Unavailable, waits(mode).into()),
-                },
-            };
-            // Resource transfer and removal are offered whenever no step is open, so
-            // their plates stay while they wait.
-            let always = matches!(id, StepId::Transfer | StepId::Remove);
-            let bold = choice.is_some_and(|c| c.supported) || is_held || always;
-            let interactive = choice.is_some() || is_held;
-            let dim = mode != Mode::Steps && !interactive;
-            Step {
-                id,
-                action,
-                label: id.name(view, action),
-                status,
-                bold,
-                interactive,
-                dim,
-                held: is_held,
-            }
-        })
-        .collect()
-}
-
-/// The space between an offered step's bold label and its note, in frame units, for the step
-/// that lists `action`; negative when they overlap.
-#[cfg(test)]
-pub(super) fn label_to_note(view: &Observation, action: &str) -> Option<f32> {
-    let step = steps(view).into_iter().find(|step| step.action == action)?;
-    let Status::Note(note, _) = &step.status else {
-        return None;
-    };
-    let width = |face, words: &str, size| {
-        let naming = Naming::Names;
-        let column = Column {
-            size,
-            width: acb::ROW_W,
-            naming,
-        };
-        column.width_in(face, words, &[false; 4])
-    };
-    let label = width(super::lettering::Face::Bold, &step.label, acb::LABEL_SIZE);
-    let note = width(super::lettering::Face::Regular, note, fig::NOTE_SIZE);
-    Some(fig::NOTE[0] - note - fig::LABEL[0] - label)
-}
-
-/// A step row's rectangle in frame units, for the tag's active outline.
-pub(super) fn row(view: &Observation, action: &str) -> Option<[f32; 4]> {
-    StepId::of(action).map(|id| [acb::ROW_X, id.row().0 + shift(view), acb::ROW_W, acb::ROW_H])
-}
-
-/// The commit at the panel's foot during Terror: what it reads and does.
-pub(super) struct Commit {
-    pub label: String,
-    pub action: Action,
-    pub name: String,
-    pub enabled: bool,
-    pub plate: String,
-}
 
 /// What a disabled step's activation reports: its reason and in-task remedies.
 pub(super) fn refusal(choice: &Choice) -> String {
@@ -489,180 +47,11 @@ pub(super) fn refusal(choice: &Choice) -> String {
     }
 }
 
-fn confirm(choice: &Choice, label: String, view: &Observation, ui: &Interface) -> Commit {
-    if !ui.can_confirm(choice) {
-        let (label, reason) = choice::held_confirmation(choice.owner);
-        return disabled(label, reason);
-    }
-    Commit {
-        label,
-        action: Action::Commit(choice.owner, view.revision),
-        name: choice.id.clone(),
-        enabled: true,
-        plate: "atlas-choice-commit.png".into(),
-    }
-}
-
-fn disabled(label: impl Into<String>, reason: impl Into<String>) -> Commit {
-    Commit {
-        label: label.into(),
-        action: Action::Unsupported(reason.into()),
-        name: "execution-commit".into(),
-        enabled: false,
-        plate: "atlas-choice-commit-disabled.png".into(),
-    }
-}
-
-/// The disabled commit for a pinned step the authority refuses: its name, and the
-/// authority's reason and in-task remedies.
-fn refused(id: StepId, choice: &Choice) -> Commit {
-    let what = match id {
-        StepId::Kidnap => "Kidnap",
-        _ => id.label(),
-    };
-    disabled(format!("{what} is not available yet"), refusal(choice))
-}
-
-/// The commit for the open step, or for the pinned step when none is open.
-pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -> Commit {
-    let mode = mode(view);
-    let fixed = |action: &str| {
-        listed(view, action).map(|c| {
-            if c.supported {
-                confirm(c, c.label.clone(), view, ui)
-            } else {
-                disabled(format!("{} is not available yet", c.label), refusal(c))
-            }
-        })
-    };
-    let none = || {
-        disabled(
-            "Click a step to choose it",
-            "Pin a step first: click it, or focus it with Tab and press Enter. Its preview stays open and this button commits it.",
-        )
-    };
-    match mode {
-        Mode::Kidnap => fixed("kidnap:roll").unwrap_or_else(none),
-        Mode::Removal => fixed("done-removal").unwrap_or_else(none),
-        Mode::Transfer => {
-            // Only the steps that withdraw the request are steps while it is pending: End
-            // Terror, and Back or the withdrawal that takes its row.
-            if let Some((id, c)) = pinned
-                .and_then(StepId::of)
-                .filter(|id| matches!(id, StepId::EndTerror | StepId::BackToChoice))
-                .and_then(|id| Some((id, listed(view, id.listed_action(view))?)))
-            {
-                return if c.supported {
-                    confirm(c, c.label.clone(), view, ui)
-                } else {
-                    refused(id, c)
-                };
-            }
-            match (listed(view, "reopen"), &view.transfer) {
-                // TM-B's pending tab already carries the choice by its id, so this
-                // commit is the component `execution-commit` and submits it by id.
-                (Some(c), Some(Transfer::Authorizing { giver, .. })) if ui.can_confirm(c) => {
-                    Commit {
-                        label: format!("Open the request · {} decides", giver.name()),
-                        action: Action::Submit(c.owner, view.revision, c.id.clone()),
-                        name: "execution-commit".into(),
-                        enabled: true,
-                        plate: format!("atlas-transfer-primary-{}.png", giver.slug()),
-                    }
-                }
-                _ => disabled(
-                    "The Resource transfer is open",
-                    "The transfer decides first: give, ask, authorize, decline, Wait or Cancel.",
-                ),
-            }
-        }
-        Mode::Steps => {
-            let Some((id, c)) = pinned
-                .and_then(StepId::of)
-                .and_then(|id| Some((id, listed(view, id.action())?)))
-            else {
-                return none();
-            };
-            if !c.supported {
-                return refused(id, c);
-            }
-            let words = match id {
-                StepId::Kidnap => "Open Kidnap · nothing rolled yet".into(),
-                StepId::Transfer => "Open the Resource transfer".into(),
-                StepId::Remove => "Remove own pieces · removal mode".into(),
-                StepId::EndTerror => match c.preview.as_ref().and_then(|p| p.records) {
-                    Some(SequenceBox::OperationWithSpecialActivity) => {
-                        "End Terror · Operation + Special Activity".into()
-                    }
-                    Some(record) => format!("End Terror · records {}", record.name()),
-                    None => "End Terror".into(),
-                },
-                StepId::BackToChoice => id.label().into(),
-            };
-            confirm(c, words, view, ui)
-        }
-    }
-}
-
-/// Kidnap's Cancel above the commit while Kidnap is open.
-fn cancel<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
-    (mode(view) == Mode::Kidnap)
-        .then(|| listed(view, "kidnap:cancel"))
-        .flatten()
-        .filter(|c| ui.can_confirm(c))
-}
-
-/// The controls Tab moves through during Terror, in order: the steps that can be
-/// pinned, Kidnap's Cancel, then the commit. Each with what Enter does.
-/// While the strip stands in the commit's place (#206), its control instead of them.
-pub(super) fn focusable(view: &Observation, ui: &Interface) -> Vec<(String, Action)> {
-    let mut controls: Vec<(String, Action)> = steps(view)
-        .into_iter()
-        .filter(|s| s.interactive)
-        .map(|s| (format!("step:{}", s.action), Action::Pin(s.action.into())))
-        .collect();
-    if super::seat_cards::strip(view, ui).is_some() {
-        controls.extend(super::seat_cards::strip_focusable(view, ui));
-        return controls;
-    }
-    if let Some(c) = cancel(view, ui) {
-        controls.push((c.id.clone(), Action::Commit(c.owner, view.revision)));
-    }
-    let commit = commit(view, ui.choice.pinned.as_deref(), ui);
-    controls.push((commit.name, commit.action));
-    controls
-}
-
-/// Applies a dimmed step's opacity to a drawn plate or text.
-fn fade(commands: &mut Commands, entity: Entity, color: Color, dim: bool, text: bool) {
-    let color = if dim {
-        color.with_alpha(fig::DIM)
-    } else {
-        color
-    };
-    if text {
-        commands.entity(entity).insert(TextColor(color));
-    } else {
-        commands
-            .entity(entity)
-            .entry::<ImageNode>()
-            .and_modify(move |mut image| image.color = color);
-    }
-}
-
-/// Dims a drawn list part to a waiting step's opacity: its words, mark or rule.
-fn dim(commands: &mut Commands, entity: Entity) {
-    let faded = |color: Color| color.with_alpha(color.alpha() * fig::DIM);
-    let mut entity = commands.entity(entity);
-    entity
-        .entry::<TextColor>()
-        .and_modify(move |mut c| c.0 = faded(c.0));
-    entity
-        .entry::<ImageNode>()
-        .and_modify(move |mut image| image.color = faded(image.color));
-    entity
-        .entry::<BackgroundColor>()
-        .and_modify(move |mut c| c.0 = faded(c.0));
+fn space_name<'a>(view: &'a Observation, id: &'a str) -> &'a str {
+    view.spaces
+        .iter()
+        .find(|s| s.id == id)
+        .map_or(id, |s| s.name.as_str())
 }
 
 /// A text in frame units: content, left, top, width and size.
@@ -703,99 +92,6 @@ fn words(
         None,
     );
     entity
-}
-
-/// A plate drawn behind a node's content, over the node's whole box: the node hugs
-/// its words, and the plate is nine-sliced so its corners keep their reference size
-/// (`corner` reference pixels; the exports are 3x) and its dashes their length. A
-/// pill's corner stops just short of half its height (9 of 20 reference pixels), so
-/// its straight middle rows exist in the source and its ends stay whole.
-pub(super) fn backdrop(art: &Art, key: &str, corner: f32, s: f32) -> impl Bundle {
-    (
-        ImageNode::new(art.images[key].clone()).with_mode(NodeImageMode::Sliced(TextureSlicer {
-            border: BorderRect::all(corner * 3.),
-            max_corner_scale: s / 3.,
-            sides_scale_mode: SliceScaleMode::Tile { stretch_value: 1. },
-            center_scale_mode: SliceScaleMode::Tile { stretch_value: 1. },
-        })),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0.),
-            top: px(0.),
-            right: px(0.),
-            bottom: px(0.),
-            ..default()
-        },
-        Pickable::IGNORE,
-    )
-}
-
-/// A pill hugging its words, its right edge at `right` (frame units): the plate is
-/// nine-sliced so its rounded ends keep their reference size.
-#[allow(clippy::too_many_arguments)]
-fn pill(
-    commands: &mut Commands,
-    art: &Art,
-    kind: Pill,
-    content: &str,
-    [right, top]: [f32; 2],
-    name: &str,
-    dim: bool,
-    s: f32,
-    o: Vec2,
-) {
-    let alpha = if dim { fig::DIM } else { 1. };
-    // A zero-width anchor at the right edge: the pill overflows to its left.
-    let anchor = commands
-        .spawn((
-            UiRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(o.x + rx(right) * s),
-                top: px(o.y + ry(top) * s),
-                width: px(0.),
-                height: px(rs(acb::PILL_H) * s),
-                flex_direction: FlexDirection::Row,
-                justify_content: JustifyContent::FlexEnd,
-                ..default()
-            },
-            GlobalZIndex(5),
-            Pickable::IGNORE,
-        ))
-        .id();
-    let plate = commands
-        .spawn((
-            Node {
-                height: px(rs(acb::PILL_H) * s),
-                padding: UiRect::horizontal(px(rs(fig::PILL_PAD) * s)),
-                align_items: AlignItems::Center,
-                flex_shrink: 0.,
-                ..default()
-            },
-            Part(name.into()),
-            Pickable::IGNORE,
-        ))
-        .id();
-    let backdrop = commands.spawn(backdrop(art, kind.plate(), 9., s)).id();
-    fade(commands, backdrop, Color::WHITE, dim, false);
-    commands.entity(plate).add_child(backdrop);
-    let label = commands
-        .spawn((
-            Text::new(content),
-            emblems::Plain(content.into()),
-            TextFont {
-                font: art.bold.clone().into(),
-                font_size: (rs(acb::PILL_SIZE) * s).into(),
-                ..default()
-            },
-            TextColor(kind.ink().with_alpha(alpha)),
-            LetterSpacing::Px(rs(acb::PILL_SPACING) * s),
-            Part(format!("{name}-label")),
-            Pickable::IGNORE,
-        ))
-        .id();
-    commands.entity(plate).add_child(label);
-    commands.entity(anchor).add_child(plate);
 }
 
 /// The panel's header: the acting faction's emblem, heading and two subtitle lines.
@@ -864,16 +160,14 @@ fn header(
         .insert(Part("execution-subtitle".into()));
 }
 
-/// Whether the operation panel draws the decision panel (AC-B), whose plate grows with
-/// its rows, rather than the execution or ended panel.
+/// Whether the operation panel draws the decision panel (AC-B) rather than the ended one.
 pub(super) fn decision_panel(view: &Observation) -> bool {
     !view.card_complete()
-        && (!(view.action == ActionChoice::Terror && !view.finished) || view.event_pending)
 }
 
-/// The operation panel: AC-B at the action choice, EX-A during Terror, and the ended
-/// panel once the Operation is recorded. `offset` is the right-anchored letterbox
-/// offset, so wide windows keep the panel at the right edge.
+/// The operation panel: AC-B while a faction decides, and the ended panel once the card is
+/// complete. `offset` is the right-anchored letterbox offset, so wide windows keep the panel at
+/// the right edge.
 pub(super) fn panel(
     commands: &mut Commands,
     art: &Art,
@@ -893,354 +187,9 @@ pub(super) fn panel(
     let plate = [x, y, w, h + growth];
     picture(commands, art, "atlas-panel.png", plate, s, o, 2);
     if decision {
-        return choice::panel(commands, art, view, ui, s, o);
-    }
-    if view.card_complete() || view.finished {
-        return ended(commands, art, view, ui, growth, s, o);
-    }
-    match view.action {
-        // An open action choice is `decision` above; the arm keeps the match whole.
-        ActionChoice::Open => choice::panel(commands, art, view, ui, s, o),
-        ActionChoice::Terror => terror(commands, art, view, ui, s, o),
-        ActionChoice::Pass => ended(commands, art, view, ui, growth, s, o),
-    }
-}
-
-/// The EX-A panel while 26July executes Terror.
-fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface, s: f32, o: Vec2) {
-    choice::ribbon(commands, art, s, o);
-    let m26 = view.resources[Faction::M26.index()];
-    let mode = mode(view);
-    // While an agent's faction decides, the panel is inert (#206): no plates but the
-    // human's own steps', and the strip in the commit's place.
-    let agent = super::seat_cards::deciding(view, ui);
-    let reads = if agent.is_some() {
-        ""
+        choice::panel(commands, art, view, ui, s, o);
     } else {
-        " · hover a step for its preview, click to pin it"
-    };
-    let (heading, subtitle) = match mode {
-        Mode::Kidnap => (
-            "26July · Kidnap opened".to_owned(),
-            "Kidnap (Special Activity, R 4.1, 4.3.3). Nothing is rolled yet.\nRoll or Cancel first; the other steps wait".to_owned(),
-        ),
-        Mode::Removal => (
-            "26July · Voluntary removal".to_owned(),
-            format!(
-                "Resource transfers open: 26July is executing Terror (R 1.5.1)\n26July has {} · removal mode stays on until Done",
-                resources(m26)
-            ),
-        ),
-        Mode::Steps | Mode::Transfer => (
-            "26July · executing Terror".to_owned(),
-            format!(
-                "Resource transfers open: 26July is executing Terror (R 1.5.1)\n26July has {}{reads}",
-                resources(m26)
-            ),
-        ),
-    };
-    header(commands, art, Faction::M26, &heading, &subtitle, s, o);
-    let steps = steps(view);
-    let pinned = ui.choice.pinned.as_deref();
-    let column = column(view);
-    let shift = shift(view);
-    for (i, (name, caps, top)) in fig::SECTIONS.iter().enumerate() {
-        // The first section's label heads its column; the others follow the rows.
-        let top = if i == 0 { *top } else { top + shift };
-        let dim = steps
-            .iter()
-            .filter(|step| step.id.row().1 == i)
-            .all(|step| step.dim);
-        let label = words(
-            commands,
-            art,
-            Prose::named(*caps),
-            [acb::ROW_X, top, acb::ROW_W, acb::CAPS_SIZE],
-            QUIET,
-            true,
-            acb::CAPS_SPACING,
-            s,
-            o,
-            5,
-        );
-        fade(commands, label, QUIET, dim, true);
-        commands.entity(label).insert(Part((*name).into()));
-    }
-    // The first section's column: the map line in a note's quiet type, then the DONE
-    // list in 26July's colour. It waits with the other steps while removal mode or a
-    // transfer holds the panel.
-    let wait = lines_wait(mode);
-    let [_, map_size, _] = fig::MAP_LINE;
-    for line in &column.lines {
-        let content = if agent.is_some() {
-            MAP_LINE_READING.to_owned()
-        } else {
-            line.words.clone()
-        };
-        let drawn = words(
-            commands,
-            art,
-            Prose::named(content),
-            [acb::ROW_X, line.top, acb::ROW_W, map_size],
-            QUIET,
-            false,
-            0.,
-            s,
-            o,
-            5,
-        );
-        fade(commands, drawn, QUIET, wait, true);
-        commands
-            .entity(drawn)
-            .insert((line.kind, Part(line.name.clone())));
-    }
-    for list in &column.lists {
-        for drawn in choice::draw_list(commands, art, list, Faction::M26, s, o) {
-            if wait {
-                dim(commands, drawn);
-            }
-        }
-    }
-    for step in &steps {
-        let top = step.id.row().0 + shift;
-        let name = format!("step:{}", step.action);
-        let choice = listed(view, step.action).filter(|c| c.supported);
-        let offered = choice.map_or(step.bold && agent.is_none(), |c| ui.can_confirm(c));
-        let seat_note = choice
-            .filter(|c| !offered && c.owner != view.owner)
-            .map(|c| Status::Note(format!("{}'s seat", c.owner.name()), false));
-        let area = rect(acb::ROW_X, top, acb::ROW_W, acb::ROW_H);
-        // The open step is outlined; an offered step has the paper plate; the others
-        // only their words.
-        let node = if step.held {
-            picture(commands, art, "atlas-choice-row-active.png", area, s, o, 4)
-        } else if offered {
-            let plate = picture(commands, art, "atlas-choice-row.png", area, s, o, 3);
-            fade(commands, plate, Color::WHITE, step.dim, false);
-            plate
-        } else {
-            commands
-                .spawn((
-                    UiRoot,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(o.x + area[0] * s),
-                        top: px(o.y + area[1] * s),
-                        width: px(area[2] * s),
-                        height: px(area[3] * s),
-                        ..default()
-                    },
-                    GlobalZIndex(3),
-                    Pickable::IGNORE,
-                ))
-                .id()
-        };
-        commands.entity(node).insert(Part(name.clone()));
-        if step.interactive {
-            commands
-                .entity(node)
-                .remove::<Pickable>()
-                .insert(Control {
-                    name: name.clone(),
-                    choice: false,
-                    action: Action::Pin(step.action.into()),
-                })
-                .observe(super::click);
-        }
-        let kidnap = step.id == StepId::Kidnap;
-        let (lx, ly, size) = match (kidnap, offered) {
-            (true, b) => (
-                fig::SA_LABEL_X[usize::from(b)],
-                if b {
-                    fig::LABEL[1]
-                } else {
-                    fig::QUIET_LABEL[1]
-                },
-                if b { acb::LABEL_SIZE } else { acb::QUIET_SIZE },
-            ),
-            (false, true) => (fig::LABEL[0], fig::LABEL[1], acb::LABEL_SIZE),
-            (false, false) => (fig::QUIET_LABEL[0], fig::QUIET_LABEL[1], acb::QUIET_SIZE),
-        };
-        if kidnap {
-            let [cx, cy, cw, ch] = fig::CONNECTOR;
-            let line = picture(
-                commands,
-                art,
-                "atlas-briefing-rule.png",
-                rect(acb::ROW_X + cx, top + cy, cw, ch),
-                s,
-                o,
-                5,
-            );
-            fade(commands, line, Color::WHITE, step.dim, false);
-            commands
-                .entity(line)
-                .insert(Part(format!("{name}-connector")));
-        }
-        let ink = if step.bold { INK } else { QUIET };
-        let label = words(
-            commands,
-            art,
-            Prose::named(&step.label),
-            [acb::ROW_X + lx, top + ly, acb::ROW_W - lx, size],
-            ink,
-            offered,
-            0.,
-            s,
-            o,
-            5,
-        );
-        fade(commands, label, ink, step.dim, true);
-        commands.entity(label).insert(Part(format!("{name}-label")));
-        match seat_note.as_ref().unwrap_or(&step.status) {
-            Status::Pill(kind, content) => {
-                let active = step.held || pinned == Some(step.action);
-                let right = acb::ROW_X
-                    + if active {
-                        fig::PILL_RIGHT_ACTIVE
-                    } else {
-                        fig::PILL_RIGHT
-                    };
-                pill(
-                    commands,
-                    art,
-                    *kind,
-                    content,
-                    [right, top + acb::PILL_TOP],
-                    &format!("{name}-pill"),
-                    step.dim,
-                    s,
-                    o,
-                );
-            }
-            Status::Note(content, red) => {
-                let ink = if *red { PRIMARY } else { QUIET };
-                let note = text(
-                    commands,
-                    art,
-                    content.clone(),
-                    rx(acb::ROW_X),
-                    ry(top + fig::NOTE[1]),
-                    rs(fig::NOTE[0]),
-                    rs(fig::NOTE_SIZE),
-                    s,
-                    o,
-                    5,
-                );
-                commands
-                    .entity(note)
-                    .insert(TextLayout::justify(Justify::Right));
-                fade(commands, note, ink, step.dim, true);
-                commands.entity(note).insert(Part(format!("{name}-note")));
-            }
-        }
-    }
-    if let Some(strip) = super::seat_cards::strip(view, ui) {
-        let hint = strip_hint(view, ui, strip.0);
-        return super::seat_cards::panel_strip(commands, art, strip, Some(&hint), 0., s, o);
-    }
-    if let Some(c) = cancel(view, ui) {
-        let [x, y, w, h] = fig::CANCEL;
-        let plate = commands
-            .spawn((
-                UiRoot,
-                ImageNode::new(art.images["atlas-popover-cancel.png"].clone()).with_mode(
-                    NodeImageMode::Sliced(TextureSlicer {
-                        border: BorderRect::all(18.),
-                        max_corner_scale: s / 3.,
-                        ..default()
-                    }),
-                ),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(o.x + rx(x) * s),
-                    top: px(o.y + ry(y) * s),
-                    width: px(rs(w) * s),
-                    height: px(rs(h) * s),
-                    ..default()
-                },
-                GlobalZIndex(3),
-                Control {
-                    name: c.id.clone(),
-                    choice: true,
-                    action: Action::Commit(c.owner, view.revision),
-                },
-                Part("execution-cancel".into()),
-            ))
-            .observe(super::click)
-            .id();
-        let _ = plate;
-        let label = words(
-            commands,
-            art,
-            c.label.clone(),
-            [x, y + fig::CANCEL_TOP, w, fig::CANCEL_SIZE],
-            INK,
-            false,
-            0.,
-            s,
-            o,
-            5,
-        );
-        commands.entity(label).insert((
-            TextLayout::justify(Justify::Center),
-            Part("execution-cancel-label".into()),
-        ));
-    }
-    let commit = commit(view, pinned, ui);
-    // 26July keeps its name on the red commit (#60's rule, accepted in #68); a giver's
-    // colour keeps its name too, so its emblem does not vanish on its own colour.
-    let content = if commit.plate.starts_with("atlas-transfer-primary-") {
-        Prose::named(commit.label.clone())
-    } else {
-        Prose::from(commit.label.clone()).on_red()
-    };
-    choice::primary_with(
-        commands,
-        art,
-        Control {
-            name: commit.name,
-            // A commit named apart from its choice (`Submit`) is a component.
-            choice: commit.enabled && matches!(commit.action, Action::Commit(..)),
-            action: commit.action,
-        },
-        content,
-        commit.enabled,
-        &commit.plate,
-        "execution-commit",
-        0.,
-        s,
-        o,
-    );
-}
-
-/// The steps that withdraw 26July's pending request now, to be pinned. The authority always
-/// offers the asker one withdrawal (#757). End Terror is another once it is supported; until
-/// then its own row and tag say what it waits for.
-fn withdrawing_steps(view: &Observation) -> String {
-    let back = StepId::BackToChoice;
-    let mut steps = vec![match back.listed_action(view) {
-        WITHDRAW => "Withdraw request",
-        _ => back.label(),
-    }];
-    let end = StepId::EndTerror;
-    if listed(view, end.action()).is_some_and(|c| c.supported) {
-        steps.push(end.label());
-    }
-    steps.join(" or ")
-}
-
-/// The line above the strip during Terror: 26July's withdrawal while another giver
-/// answers is the human's own, if they play 26July.
-fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> String {
-    if view.owner != Faction::M26 && ui.plays(Faction::M26) {
-        format!(
-            "Only {} can answer. Pin {}.",
-            faction.name(),
-            withdrawing_steps(view)
-        )
-    } else {
-        super::seat_cards::hint(faction)
+        ended(commands, art, view, ui, growth, s, o);
     }
 }
 
@@ -1467,9 +416,6 @@ fn settled_by(
                 choice::construct_done(view).collect(),
             )
         }
-        (_, Some(crate::Operation::Terror)) if faction == Faction::M26 => {
-            (format!("{name} · Terror ended"), done(view).collect())
-        }
         (_, Some(_)) => (
             format!(
                 "{name} · {} ended",
@@ -1652,8 +598,7 @@ fn beneath_ended(view: &Observation, ui: &Interface) -> (f32, f32) {
 /// How far the ended panel grows below its authored foot, in reference px, so that a long
 /// list stays above what is drawn beneath it, the card's advance or the inert strip, as the
 /// decision panel's rows do ([`choice::panel_growth`]; the owner's choice for #813,
-/// 2026-12-27). A panel whose lines fit does not grow, nor does 26July's open Terror, which
-/// is no ended panel.
+/// 2026-12-27). A panel whose lines fit does not grow.
 fn ended_growth(view: &Observation, ui: &Interface) -> f32 {
     let Some(last) = ended_shown(view, ui).and_then(|ended| ended.column.bottom) else {
         return 0.;
@@ -1767,11 +712,6 @@ fn ended(
     }
 }
 
-/// A choice's explanation without the rule it opens with, which the tag's title cites.
-fn reason(choice: &Choice) -> String {
-    choice.words()
-}
-
 /// A previewed choice's entries in D · Ruled headings (spec #353): the commit's ON
 /// COMMIT list ([`OnCommit`]), then the rule notes under their labels:
 /// the Kidnap stakes' context, the next decision, what becomes unavailable and the
@@ -1847,189 +787,16 @@ pub(super) fn previewed(
                 continue;
             }
             NoteKind::OwesTerror => "OWES SANTIAGO'S TERROR",
-            NoteKind::PendingRequest => "PENDING REQUEST",
         };
         entries.push(entry(label, note.text.clone()));
     }
     (entries, rules)
 }
 
-/// A step's tag: the rules authority's preview of the step, or its explanation and
-/// in-task remedies when it cannot be taken now. An open step's tag says what the
-/// open step does and how it ends. An agent's giver has no Open in the top band (#206).
-pub(super) fn tag(view: &Observation, ui: &Interface, action: &str) -> Option<Briefing> {
-    if view.finished || view.action != ActionChoice::Terror {
-        return None;
-    }
-    let id = StepId::of(action)?;
-    let mode = mode(view);
-    let held = held(view) == Some(action);
-    let title = id.name(view, action);
-    // The tag cites the rule of its step's choice, or while the step is open, the
-    // rule of the choices it holds (#508).
-    let rule = listed(view, action)
-        .or_else(|| match (mode, held) {
-            (Mode::Kidnap, true) => listed(view, "kidnap:roll"),
-            (Mode::Removal, true) => listed(view, "done-removal"),
-            (Mode::Transfer, true) => listed(view, "back").or_else(|| listed(view, "decline")),
-            _ => None,
-        })?
-        .rule;
-    let briefing = |title: String, entries: Vec<Entry>, rules: String| Briefing {
-        option: action.into(),
-        title,
-        rule,
-        entries,
-        rules,
-    };
-    match (mode, held) {
-        (Mode::Kidnap, true) => {
-            let roll = listed(view, "kidnap:roll")?;
-            let Some(preview) = &roll.preview else {
-                return Some(briefing(
-                    "Kidnap · Santiago de Cuba".into(),
-                    vec![entry("NOT YET", reason(roll))],
-                    String::new(),
-                ));
-            };
-            let (entries, rules) = previewed(view, roll, preview);
-            return Some(briefing(
-                "Kidnap · Santiago de Cuba".into(),
-                entries,
-                rules.join(" "),
-            ));
-        }
-        (Mode::Removal, true) => {
-            let mut entries = vec![entry(
-                "ON THE MAP",
-                "Look for corners around removable 26July pieces. Click a piece with corners to see what removing it changes, choose how many from a stack, then Remove or Cancel.",
-            )];
-            if view.owed_terror.is_some() {
-                entries.push(entry(
-                    "OWED",
-                    "Santiago Terror is owed: its last Underground Guerrilla carries the ink lock and stays (accepted commitment policy, local).",
-                ));
-            }
-            if let Some(done) = listed(view, "done-removal") {
-                entries.push(entry("DONE", done.explanation.clone()));
-            }
-            return Some(briefing(
-                "Voluntary removal".into(),
-                entries,
-                "Removal stays open for more pieces until Done. Earlier Terror markers, support shifts and Kidnap results stay (R 1.4.1).".into(),
-            ));
-        }
-        (Mode::Transfer, true) => {
-            return Some(match &view.transfer {
-                Some(Transfer::Authorizing {
-                    giver,
-                    amount,
-                    waited,
-                    ..
-                }) => {
-                    let g = giver.name();
-                    let withdraw = format!(
-                        "26July may withdraw the request, which has moved nothing: pin {}.",
-                        withdrawing_steps(view)
-                    );
-                    let open = if ui.plays(*giver) {
-                        "; Open in the top band shows its decision"
-                    } else {
-                        ""
-                    };
-                    briefing(
-                        "Transfer request pending".into(),
-                        vec![
-                            entry(
-                                "REQUEST",
-                                format!(
-                                    "26July asked {g} for {amount}. Nothing moves until {g} authorizes{open}."
-                                ),
-                            ),
-                            entry("WITHDRAW", withdraw),
-                        ],
-                        if *waited {
-                            format!(
-                                "Waiting for {g}. The request stays pending; Save · quit keeps it."
-                            )
-                        } else {
-                            format!("{g} decides the actual amount, from 0 to its limit (R 1.5.1).")
-                        },
-                    )
-                }
-                _ => briefing(
-                    "Resource transfer".into(),
-                    vec![entry(
-                        "OPEN",
-                        "Give 26July's Resources to a faction, or ask one for Resources, which it decides. A request is not a Resource transfer.",
-                    )],
-                    "Cancel closes the transfer without moving anything (R 1.5.1).".into(),
-                ),
-            });
-        }
-        _ => {}
-    }
-    let choice = listed(view, action)?;
-    if !choice.supported {
-        let mut entries = vec![entry(
-            if choice.remedies.is_empty() {
-                "UNAVAILABLE"
-            } else {
-                "NOT YET"
-            },
-            reason(choice),
-        )];
-        let rules = if choice.remedies.is_empty() {
-            "Nothing in this task can make it available.".into()
-        } else {
-            entries.push(Entry {
-                chips: choice.remedies.clone(),
-                ..entry("IN THIS TASK", "")
-            });
-            "Only remedies possible in this task are offered.".into()
-        };
-        return Some(briefing(title, entries, rules));
-    }
-    match &choice.preview {
-        Some(preview) => {
-            let (entries, rules) = previewed(view, choice, preview);
-            let rules = if rules.is_empty() {
-                choice.explanation.clone()
-            } else {
-                rules.join(" ")
-            };
-            Some(briefing(title, entries, rules))
-        }
-        None => {
-            let mut entries = vec![entry("WHAT IT DOES", reason(choice))];
-            if action == "remove"
-                && let Some(owed) = &view.owed_terror
-            {
-                entries.push(entry(
-                    "OWED",
-                    format!(
-                        "{} Terror is owed: its last Underground Guerrilla stays (accepted commitment policy, local).",
-                        name_of(view, owed)
-                    ),
-                ));
-            }
-            Some(briefing(title, entries, String::new()))
-        }
-    }
-}
-
-fn name_of(view: &Observation, id: &str) -> String {
-    space_name(view, id)
-        .split(' ')
-        .next()
-        .unwrap_or_default()
-        .to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::lettering::{Face, line_width};
-    use super::super::results::said;
+    use super::super::results::LineKind;
     use super::*;
 
     #[test]
@@ -2079,552 +846,6 @@ mod tests {
         }));
     }
 
-    fn tag_of(game: &Game, action: &str) -> Briefing {
-        tag(&game.observe(), &Interface::default(), action)
-            .unwrap_or_else(|| panic!("no tag for {action}"))
-    }
-    fn words(b: &Briefing) -> String {
-        let mut all: Vec<String> = b
-            .entries
-            .iter()
-            .map(|e| {
-                format!(
-                    "{}: {}{} {}",
-                    e.label,
-                    e.text,
-                    said(&e.items).join("; "),
-                    e.chips.join(" · ")
-                )
-            })
-            .collect();
-        all.push(b.rules.clone());
-        all.join(" | ")
-    }
-    fn step<'a>(steps: &'a [Step], action: &str) -> &'a Step {
-        steps.iter().find(|s| s.action == action).unwrap()
-    }
-
-    /// The layout's 16:9 frame (revision 14 of #75's run): Oriente's Terror resolved,
-    /// then Kidnap rolled 4 before Santiago's Terror. The first section lists both under
-    /// DONE in the authority's words, the Terror item on two lines, and the rows sit at
-    /// their authored places, 43.2 below the list (spec #353).
-    #[test]
-    fn the_frame_state_lists_both_results_under_done() {
-        let mut game = crate::terror_chosen(Game::opening());
-        for (owner, n, id) in [
-            (Faction::M26, 1, "1:transfer"),
-            (Faction::M26, 2, "2:ask:3:1"),
-            (Faction::Syndicate, 3, "3:authorize:1"),
-            (Faction::M26, 4, "4:terror:oriente"),
-            (Faction::M26, 5, "5:kidnap"),
-            (Faction::M26, 6, "6:kidnap:roll"),
-        ] {
-            game.submit(owner, n, id).unwrap();
-        }
-        let view = game.observe();
-        let column = column(&view);
-        assert_eq!(column.lines.len(), 1);
-        assert_eq!(column.lines[0].kind, LineKind::Instruction);
-        let [list] = &column.lists[..] else {
-            panic!("one list: {column:?}")
-        };
-        assert_eq!(list.kind, LineKind::DoneResult);
-        assert_eq!(
-            list.said(),
-            [
-                "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror marker placed · now Active Opposition",
-                "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
-            ]
-        );
-        assert_eq!(
-            list.items
-                .iter()
-                .map(|i| i.name.as_str())
-                .collect::<Vec<_>>(),
-            ["terror-record:oriente", "kidnap-record"]
-        );
-        // The Terror item breaks onto two lines, the Kidnap item fits one.
-        assert_eq!(list.items[0].words().lines().count(), 2);
-        assert_eq!(list.items[1].words().lines().count(), 1);
-        assert!(shift(&view).abs() < 0.01, "{}", shift(&view));
-        assert_eq!(
-            row(&view, "kidnap"),
-            Some([acb::ROW_X, fig::ROWS[0].0, acb::ROW_W, acb::ROW_H])
-        );
-    }
-
-    /// The layout's sections and rows follow the authored pitch: rows 97.2 frame
-    /// units apart within a section (36 px at the reference), and every row sits
-    /// between the header and Kidnap's Cancel.
-    #[test]
-    fn rows_follow_the_authored_pitch() {
-        for pair in fig::ROWS.windows(2) {
-            let ((a, sa), (b, sb)) = (pair[0], pair[1]);
-            if sa == sb {
-                assert!((b - a - 97.2).abs() < 0.01, "{a} {b}");
-            }
-        }
-        const { assert!(fig::ROWS[0].0 > acb::SUBTITLE[1]) };
-        const { assert!(fig::ROWS[4].0 + acb::ROW_H < fig::CANCEL[1]) };
-        assert!(fig::MAP_LINE[0] > fig::SECTIONS[0].2);
-        const { assert!(fig::CANCEL[1] + fig::CANCEL[3] < acb::COMMIT[1]) };
-    }
-
-    /// Terror chosen at 0 Resources (EX-A state 1): the fixed list has no step for
-    /// either target (#171); the first section sends the player to the map and lists
-    /// nothing resolved; Kidnap and Back are offered, nothing is pinned and the commit
-    /// asks for a step.
-    #[test]
-    fn terror_chosen_at_zero_lists_every_step() {
-        let view = crate::terror_chosen(Game::opening()).observe();
-        let steps = steps(&view);
-        assert_eq!(
-            steps.iter().map(|s| s.action).collect::<Vec<_>>(),
-            [
-                "kidnap",
-                "transfer",
-                "remove",
-                "end-terror",
-                "back-to-choice"
-            ]
-        );
-        // Both targets are still offered, on the map only.
-        for target in ["terror:santiago", "terror:oriente"] {
-            assert!(listed(&view, target).is_some(), "{target}");
-            assert_eq!(StepId::of(target), None, "{target}");
-            assert!(
-                tag(&view, &Interface::default(), target).is_none(),
-                "{target}"
-            );
-        }
-        assert_eq!(
-            lines(&view),
-            [("terror-map-line".to_owned(), MAP_LINE.to_owned())]
-        );
-        assert!(!lines_wait(mode(&view)));
-        assert_eq!(
-            step(&steps, "kidnap").status,
-            Status::Note("opens its stakes".into(), false)
-        );
-        assert_eq!(
-            step(&steps, "back-to-choice").status,
-            Status::Note("until the first effect".into(), false)
-        );
-        assert!(steps.iter().all(|s| !s.dim && !s.held));
-        let none = commit(&view, None, &Interface::default());
-        assert!(!none.enabled);
-        assert_eq!(none.name, "execution-commit");
-        assert_eq!(none.label, "Click a step to choose it");
-        let order: Vec<String> = focusable(&view, &Interface::default())
-            .into_iter()
-            .map(|c| c.0)
-            .collect();
-        assert_eq!(
-            order,
-            [
-                "step:kidnap",
-                "step:transfer",
-                "step:remove",
-                "step:end-terror",
-                "step:back-to-choice",
-                "execution-commit"
-            ]
-        );
-    }
-
-    /// The panel's commit acts only on the steps that remain (#171): a Terror target
-    /// pinned by name commits nothing and asks for a step, even where the authority
-    /// supports it. Its space's popover holds its one button, and a blocked target's
-    /// popover states the authority's reason and remedies (#62's honest hints).
-    #[test]
-    fn a_terror_is_committed_only_by_its_space_s_popover() {
-        let game = crate::terror_chosen(Game::opening());
-        let view = game.observe();
-        let blocked = commit(&view, Some("terror:santiago"), &Interface::default());
-        assert!(!blocked.enabled);
-        assert_eq!(blocked.label, "Click a step to choose it");
-        let card = super::super::popover::content(&view, "santiago", None).unwrap();
-        let terror = card.rows.iter().find(|r| r.head == "Terror").unwrap();
-        assert_eq!(terror.mark, super::super::popover::Mark::NotYet);
-        assert!(terror.button.is_none());
-        assert!(
-            terror.lines[0]
-                .1
-                .text
-                .contains("Cost: 1 Resource per space (26July has 0)"),
-            "{:?}",
-            terror.lines
-        );
-        assert_eq!(
-            terror.remedies,
-            ["Kidnap here first", "Request a Resource transfer"]
-        );
-
-        let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:transfer").unwrap();
-        game.submit(Faction::M26, 2, "2:ask:2:1").unwrap();
-        game.submit(Faction::Directorio, 3, "3:authorize:1")
-            .unwrap();
-        let view = game.observe();
-        assert!(listed(&view, "terror:oriente").unwrap().supported);
-        for pinned in [Some("terror:oriente"), None] {
-            let panel = commit(&view, pinned, &Interface::default());
-            assert!(!panel.enabled, "{pinned:?}");
-            assert_eq!(panel.label, "Click a step to choose it");
-        }
-        assert!(
-            focusable(&view, &Interface::default())
-                .iter()
-                .all(|(name, _)| !name.contains("terror:"))
-        );
-        let card = super::super::popover::content(&view, "oriente", None).unwrap();
-        let terror = card.rows.iter().find(|r| r.head == "Terror").unwrap();
-        assert!(terror.chosen);
-        assert_eq!(terror.choice.as_deref(), Some("4:terror:oriente"));
-        assert_eq!(
-            terror.button.as_deref(),
-            Some("Terror in Oriente · pay 1 Resource")
-        );
-    }
-
-    /// #75: while Santiago's Terror is owed, End Terror's tag names resolving it, the
-    /// authority's remedy, and never says nothing in this task can help.
-    #[test]
-    fn the_owed_end_terror_tag_names_resolving_santiago() {
-        let mut game = crate::terror_chosen(Game::opening_with_seed(19));
-        game.submit(Faction::M26, 1, "1:kidnap").unwrap();
-        game.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
-        let b = tag_of(&game, "end-terror");
-        assert!(
-            words(&b).contains("Santiago Terror is owed"),
-            "{}",
-            words(&b)
-        );
-        assert_eq!(b.entries[1].chips, ["Resolve Santiago's Terror"]);
-        assert!(!words(&b).contains("Nothing in this task"));
-        let steps = steps(&game.observe());
-        assert_eq!(
-            step(&steps, "end-terror").status,
-            Status::Pill(Pill::NotYet, "NOT YET · SANTIAGO OWED".into())
-        );
-        // The owed Terror is named on Santiago's popover, whose button pays it.
-        let card = super::super::popover::content(&game.observe(), "santiago", None).unwrap();
-        assert!(
-            card.subtitle.ends_with("Santiago de Cuba Terror is owed"),
-            "{}",
-            card.subtitle
-        );
-        let terror = card.rows.iter().find(|r| r.head == "Terror").unwrap();
-        assert_eq!(
-            terror.button.as_deref(),
-            Some("Terror in Santiago de Cuba · pay 1 Resource")
-        );
-        let roll = game.observe().kidnap.unwrap();
-        assert_eq!(
-            step(&steps, "kidnap").status,
-            Status::Pill(Pill::Done, format!("ROLLED {}", roll.die))
-        );
-        assert_eq!(
-            step(&steps, "back-to-choice").status,
-            Status::Pill(Pill::Unavailable, "NO LONGER OFFERED".into())
-        );
-    }
-
-    /// End Terror before anything happened (EX-A state 2): refused until Terror has
-    /// resolved a space (R 2.3.4, 3.1, 4.1; #563), with paying for one as its remedy;
-    /// no zero-space warning remains.
-    #[test]
-    fn end_terror_before_a_resolved_space_is_refused_with_its_remedy() {
-        let game = crate::terror_chosen(Game::opening());
-        let view = game.observe();
-        let end = view
-            .choices
-            .iter()
-            .find(|c| c.action() == "end-terror")
-            .unwrap();
-        assert!(!end.supported);
-        assert_eq!(end.rule, "R 2.3.4, 3.1, 4.1");
-        assert_eq!(end.remedies, ["Resolve Terror in one space"]);
-        let b = tag_of(&game, "end-terror");
-        let all = words(&b);
-        assert!(
-            all.contains(
-                "Resolve Terror in a space before ending Terror (developer clarification, #563)."
-            ),
-            "{all}"
-        );
-        assert!(!all.contains("ZERO SPACES"), "{all}");
-        assert!(!all.contains("no Pass income"), "{all}");
-    }
-
-    /// Kidnap opened (EX-A state 3): the stakes stay on the held Kidnap step; Roll
-    /// commits at the foot and Cancel sits above it; the steps that wait are dimmed.
-    #[test]
-    fn an_opened_kidnap_holds_its_stakes_and_roll() {
-        let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:kidnap").unwrap();
-        let view = game.observe();
-        assert_eq!(held(&view), Some("kidnap"));
-        let b = tag_of(&game, "kidnap");
-        assert_eq!(b.rule, "R 4.1, 4.3.3");
-        let all = words(&b);
-        for fact in [
-            "TARGET: Government in Santiago de Cuba, which has 6 Resources",
-            "ON COMMIT: 26July takes 1–6 Resources from Government by the die, at least 1; 1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
-            "OWES SANTIAGO'S TERROR: Rolling before Santiago's Terror owes it",
-            "EVENT FOR DIRECTORIO",
-            "R 4.3.3: roll a die",
-        ] {
-            assert!(all.contains(fact), "{fact}: {all}");
-        }
-        assert!(!all.contains("No Resources"), "{all}");
-        // The roll's result is previewed under ON COMMIT (spec #353); what the die can
-        // take is no longer a separate context entry.
-        let lists: Vec<_> = b
-            .entries
-            .iter()
-            .filter(|e| e.kind.heading().is_some())
-            .collect();
-        assert_eq!(lists.len(), 1);
-        // Rule notes follow the list (spec #353, "Placement"): the list comes first and
-        // TARGET, a rule note, after it.
-        assert_eq!(b.entries[0].kind, LineKind::ON_COMMIT);
-        assert_eq!(b.entries[1].label, "TARGET");
-        assert_eq!(lists[0].kind, LineKind::ON_COMMIT);
-        assert_eq!(lists[0].label, "ON COMMIT");
-        assert!(!all.contains("POSSIBLE PROCEEDS"), "{all}");
-        // Before Kidnap opens, its step previews the opening, which commits nothing:
-        // the stakes are context and no list is drawn.
-        let before = tag_of(&crate::terror_chosen(Game::opening()), "kidnap");
-        assert!(
-            words(&before).contains("POSSIBLE PROCEEDS: 1–6 Resources · guaranteed minimum 1"),
-            "{}",
-            words(&before)
-        );
-        assert!(before.entries.iter().all(|e| e.kind.heading().is_none()));
-        let commit = commit(&view, None, &Interface::default());
-        assert_eq!(
-            (commit.name.as_str(), commit.label.as_str()),
-            ("2:kidnap:roll", "Roll the Kidnap die · commits the result")
-        );
-        assert_eq!(
-            cancel(&view, &Interface::default()).unwrap().id,
-            "2:kidnap:cancel"
-        );
-        let steps = steps(&view);
-        assert!(step(&steps, "kidnap").held);
-        for waiting in ["transfer", "remove", "end-terror", "back-to-choice"] {
-            assert!(step(&steps, waiting).dim, "{waiting}");
-            assert!(!step(&steps, waiting).interactive, "{waiting}");
-        }
-        assert_eq!(
-            step(&steps, "back-to-choice").status,
-            Status::Pill(Pill::Unavailable, "AFTER ROLL OR CANCEL".into())
-        );
-        let order: Vec<String> = focusable(&view, &Interface::default())
-            .into_iter()
-            .map(|c| c.0)
-            .collect();
-        assert_eq!(order, ["step:kidnap", "2:kidnap:cancel", "2:kidnap:roll"]);
-    }
-
-    /// GLOSSARY.md: "Voluntary removal" and "Resource transfer", never "donation",
-    /// "gift" or "voluntary own removal", in the panel, its tags and the offered
-    /// choices.
-    #[test]
-    fn transfer_and_removal_steps_use_the_glossary_terms() {
-        let mut game = crate::terror_chosen(Game::opening());
-        // A removal waits for the Resource Terror's first space needs (#563).
-        game.submit(Faction::M26, 1, "1:transfer").unwrap();
-        game.submit(Faction::M26, 2, "2:ask:3:1").unwrap();
-        game.submit(Faction::Syndicate, 3, "3:authorize:1").unwrap();
-        game.submit(Faction::M26, 4, "4:remove").unwrap();
-        let view = game.observe();
-        assert_eq!(held(&view), Some("remove"));
-        let mut state = choice::State::default();
-        state.decided(&view);
-        assert_eq!(state.pinned, None, "removal's tag would cover the pieces");
-        let b = tag_of(&game, "remove");
-        assert_eq!(b.title, "Voluntary removal");
-        assert_eq!(
-            commit(&view, None, &Interface::default()).label,
-            "Done · leave removal mode"
-        );
-        let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:transfer").unwrap();
-        let text = words(&tag_of(&game, "transfer")).to_lowercase();
-        assert!(
-            text.contains("a request is not a resource transfer"),
-            "{text}"
-        );
-        for words in [text].into_iter().chain(
-            game.observe()
-                .choices
-                .iter()
-                .map(|c| format!("{} {}", c.label, c.explanation).to_lowercase()),
-        ) {
-            assert!(
-                !words.contains("gift") && !words.contains("donat"),
-                "{words}"
-            );
-        }
-    }
-
-    /// While an agent's faction answers 26July's request (#757), the line above the strip fits
-    /// on one line for every giver, before an effect and after one.
-    #[test]
-    fn the_line_above_the_strip_fits_for_every_giver() {
-        for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
-            let ask = format!("ask:{}:1", giver.index());
-            for (seed, before) in [
-                (5, vec![]),
-                (19, vec!["kidnap", "kidnap:roll"]),
-                (
-                    5,
-                    vec!["transfer", "ask:3:1", "authorize:1", "terror:oriente"],
-                ),
-            ] {
-                let mut game = crate::terror_chosen(Game::opening_with_seed(seed));
-                for action in before.into_iter().chain(["transfer", &ask]) {
-                    game.apply(action)
-                        .unwrap_or_else(|e| panic!("{action}: {e}"));
-                }
-                let line = strip_hint(&game.observe(), &Interface::default(), giver);
-                let (width, room) = super::super::seat_cards::hint_width(&line);
-                assert!(width <= room, "{width:.0} of {room}: {line}");
-            }
-        }
-    }
-
-    /// A pending request after Wait (EX-A state 5): the transfer step holds it, End
-    /// Terror and Back withdraw it, and the commit opens it in the giver's colour.
-    #[test]
-    fn a_pending_request_holds_the_transfer_step() {
-        let mut game = crate::terror_chosen(Game::opening());
-        game.submit(Faction::M26, 1, "1:transfer").unwrap();
-        game.submit(Faction::M26, 2, "2:ask:3:3").unwrap();
-        game.submit(Faction::Syndicate, 3, "3:wait").unwrap();
-        let view = game.observe();
-        let steps = steps(&view);
-        assert!(step(&steps, "transfer").held);
-        assert_eq!(
-            step(&steps, "transfer").status,
-            Status::Note("pending · Syndicate decides".into(), true)
-        );
-        assert_eq!(
-            step(&steps, "back-to-choice").status,
-            Status::Note("withdraws the request".into(), false)
-        );
-        assert!(step(&steps, "back-to-choice").interactive);
-        // Before a resolved space End Terror is refused (#563), so it withdraws nothing;
-        // resolving a space once Syndicate has decided is its remedy.
-        assert_eq!(
-            step(&steps, "end-terror").status,
-            Status::Pill(Pill::NotYet, "NOT YET".into())
-        );
-        let open = commit(&view, None, &Interface::default());
-        assert_eq!(open.label, "Open the request · Syndicate decides");
-        assert_eq!(open.plate, "atlas-transfer-primary-syndicate.png");
-        assert_eq!(open.name, "execution-commit");
-        assert!(matches!(open.action, Action::Submit(_, 4, ref id) if id == "4:reopen"));
-        let b = tag_of(&game, "transfer");
-        assert!(
-            words(&b).contains("26July asked Syndicate for 3"),
-            "{}",
-            words(&b)
-        );
-        assert!(b.rules.starts_with("Waiting for Syndicate"));
-        // The line above the seat strip names the same steps as the tag, and no refused one.
-        assert_eq!(
-            strip_hint(&view, &Interface::default(), Faction::Syndicate),
-            "Only Syndicate can answer. Pin Back to the action choice."
-        );
-        // After Oriente's Terror, End Terror withdraws the request too: an item under ON
-        // COMMIT, and what does not move a rule note (spec #353).
-        let mut game = crate::terror_chosen(Game::opening());
-        for action in [
-            "transfer",
-            "ask:3:1",
-            "authorize:1",
-            "terror:oriente",
-            "transfer",
-            "ask:3:3",
-            "wait",
-        ] {
-            let view = game.observe();
-            let id = format!("{}:{action}", view.revision);
-            let owner = view
-                .choices
-                .iter()
-                .find(|c| c.id == id)
-                .map_or(view.owner, |c| c.owner);
-            game.submit(owner, view.revision, &id).unwrap();
-        }
-        let view = game.observe();
-        let rows = super::steps(&view);
-        assert_eq!(
-            step(&rows, "end-terror").status,
-            Status::Note("withdraws the request".into(), false)
-        );
-        assert!(step(&rows, "end-terror").interactive);
-        // Oriente's Terror was an effect, so Back is gone (R 2.3.3 · local policy), and its
-        // row carries the withdrawal until the request closes (#757): no row is added.
-        assert_eq!(rows.len(), StepId::ALL.len());
-        let row = rows.last().unwrap();
-        assert_eq!(
-            (row.id, row.action),
-            (StepId::BackToChoice, "withdraw-request")
-        );
-        assert_eq!(row.label, "Withdraw request · continue Terror");
-        assert_eq!(
-            row.status,
-            Status::Note("withdraws the request".into(), false)
-        );
-        assert!(row.bold && row.interactive && !row.dim);
-        let withdraw = commit(&view, Some("withdraw-request"), &Interface::default());
-        assert_eq!(withdraw.name, format!("{}:withdraw-request", view.revision));
-        assert_eq!(withdraw.label, row.label);
-        assert_eq!(tag_of(&game, "withdraw-request").title, row.label);
-        assert_eq!(
-            strip_hint(&view, &Interface::default(), Faction::Syndicate),
-            "Only Syndicate can answer. Pin Withdraw request or End Terror."
-        );
-        let pending = words(&tag_of(&game, "transfer"));
-        assert!(
-            pending.contains("pin Withdraw request or End Terror."),
-            "{pending}"
-        );
-        let mut withdrawn = game.clone();
-        withdrawn.apply("withdraw-request").unwrap();
-        let rows = super::steps(&withdrawn.observe());
-        assert_eq!(
-            step(&rows, "back-to-choice").status,
-            Status::Pill(Pill::Unavailable, "NO LONGER OFFERED".into())
-        );
-        let end = commit(&view, Some("end-terror"), &Interface::default());
-        assert_eq!(end.name, format!("{}:end-terror", view.revision));
-        let end = tag_of(&game, "end-terror");
-        let list = end
-            .entries
-            .iter()
-            .find(|e| e.kind.heading().is_some())
-            .unwrap();
-        assert_eq!(list.kind, LineKind::ON_COMMIT);
-        assert!(
-            said(&list.items)
-                .contains(&"The pending Transfer request is withdrawn (local policy, #58)".into()),
-            "{:?}",
-            list.items
-        );
-        assert!(
-            words(&end).contains(
-                "PENDING REQUEST: Nothing moves: the withdrawn request transfers no Resources."
-            ),
-            "{}",
-            words(&end)
-        );
-    }
-
     /// A drawn line's part name and words.
     type Named = (String, String);
 
@@ -2636,7 +857,7 @@ mod tests {
             panic!("one DONE list: {:?}", ended.column);
         };
         assert_eq!(list.kind, LineKind::DoneResult);
-        assert_eq!(list.top, fig::SECTIONS[0].2);
+        assert_eq!(list.top, acb::ASSAULT_MAP_LINE[0]);
         assert!(
             ended
                 .column
@@ -2767,8 +988,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
             "rally:sierra-maestra:place:0",
@@ -2799,8 +1020,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
             "rally:sierra-maestra:place:4",
@@ -3003,72 +1224,6 @@ mod tests {
         }
     }
 
-    /// Review of #84: an early Kidnap owes Santiago's Terror, and a request then
-    /// waits on its giver. End Terror would withdraw the request, but the authority
-    /// refuses it until Santiago is resolved, so the row, its tag and the commit all
-    /// say not yet, with the authority's reason and remedy, and the commit is disabled.
-    /// Those three keep the authority's timing, once the giver has decided, for each faction
-    /// that can be asked. The request's tag names the withdrawal instead (#757).
-    #[test]
-    fn a_pending_request_does_not_offer_an_end_terror_the_authority_refuses() {
-        for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
-            let g = giver.name();
-            let remedy = format!("Resolve Santiago's Terror once {g} has decided");
-            let mut game = crate::terror_chosen(Game::opening_with_seed(19));
-            game.submit(Faction::M26, 1, "1:kidnap").unwrap();
-            game.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
-            game.submit(Faction::M26, 3, "3:transfer").unwrap();
-            game.submit(Faction::M26, 4, &format!("4:ask:{}:1", giver.index()))
-                .unwrap();
-            for waited in [false, true] {
-                if waited {
-                    game.submit(giver, 5, "5:wait").unwrap();
-                }
-                let view = game.observe();
-                assert_eq!(mode(&view), Mode::Transfer);
-                let end = listed(&view, "end-terror").unwrap();
-                assert!(!end.supported, "the authority refuses it");
-                assert_eq!(end.remedies, std::slice::from_ref(&remedy));
-                let steps = steps(&view);
-                let row = step(&steps, "end-terror");
-                assert_eq!(
-                    row.status,
-                    Status::Pill(Pill::NotYet, "NOT YET · SANTIAGO OWED".into())
-                );
-                assert!(row.interactive && !row.bold);
-                let b = tag_of(&game, "end-terror");
-                assert_eq!(b.entries[0].label, "NOT YET");
-                assert!(
-                    words(&b).contains("Santiago Terror is owed"),
-                    "{}",
-                    words(&b)
-                );
-                assert_eq!(b.entries[1].chips, std::slice::from_ref(&remedy));
-                let commit = commit(&view, Some("end-terror"), &Interface::default());
-                assert!(!commit.enabled);
-                assert_eq!(commit.label, "End Terror is not available yet");
-                let Action::Unsupported(reason) = commit.action else {
-                    panic!("a refused End Terror commits nothing")
-                };
-                assert!(reason.contains("Santiago Terror is owed"), "{reason}");
-                assert!(
-                    reason.contains(&format!("In this task: {remedy}.")),
-                    "{reason}"
-                );
-                // Back is no longer offered after the roll. The pending request's tag names
-                // the withdrawal in its place (#757), and not End Terror.
-                assert!(listed(&view, "back-to-choice").is_none());
-                let pending = words(&tag_of(&game, "transfer"));
-                assert!(pending.contains("pin Withdraw request."), "{pending}");
-                assert!(!pending.contains("End Terror"), "{pending}");
-                assert_eq!(
-                    strip_hint(&view, &Interface::default(), giver),
-                    format!("Only {g} can answer. Pin Withdraw request.")
-                );
-            }
-        }
-    }
-
     /// Card 17 settled by a Limited Rally names it: Directorio's one paid space after
     /// 26July's Terror heads "Directorio · Limited Rally finished" (R 2.3.4–5; repair C
     /// of #521), as a Limited Construct's ended panel does.
@@ -3080,8 +1235,8 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:limited-operation",
             "paid-rally:camaguey-province:place:1",
             "paid-rally:finish",
@@ -3111,8 +1266,8 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ];
@@ -3191,8 +1346,8 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:pass",
         ];
         const SA: [&str; 3] = ["transport-done", "air-strike-done", "reprisal-done"];
@@ -3573,13 +1728,9 @@ mod tests {
         ];
         for (then, did) in [
             (
-                &[
-                    "directorio:terror",
-                    "directorio:terror:havana",
-                    "directorio:terror:finish",
-                ][..],
+                &["directorio:terror", "terror:havana", "terror:finish"][..],
                 &[(
-                    "directorio-terror-done:havana",
+                    "terror-done:havana",
                     "Havana · paid 1 · 1 Activated · marker · Passive Support",
                 )][..],
             ),
@@ -3609,17 +1760,13 @@ mod tests {
     #[test]
     fn directorio_s_terror_says_all_it_did_in_each_space() {
         const HAVANA: (&str, &str) = (
-            "directorio-terror-done:havana",
+            "terror-done:havana",
             "Havana · paid 1 · 1 Activated · marker · Passive Support",
         );
         let limited = submitted(dealt(40).game().unwrap(), &LIMITED_ON_40);
         let limited = submitted(
             limited,
-            &[
-                "directorio:terror",
-                "directorio:terror:havana",
-                "directorio:terror:finish",
-            ],
+            &["directorio:terror", "terror:havana", "terror:finish"],
         );
         assert_eq!(ended_steps(&limited), pairs(&[HAVANA]));
         let two = submitted(Game::opening(), &AFTER_EVENT);
@@ -3627,20 +1774,75 @@ mod tests {
             two,
             &[
                 "directorio:terror",
-                "directorio:terror:havana",
-                "directorio:terror:camaguey-province",
+                "terror:havana",
+                "terror:camaguey-province",
             ],
         );
         let did = pairs(&[
             HAVANA,
             (
-                "directorio-terror-done:camaguey-province",
+                "terror-done:camaguey-province",
                 "Camagüey Province · paid 1 · 1 Activated · marker · Neutral",
             ),
         ]);
         assert_eq!(open_steps(&two), did);
-        let two = submitted(two, &["directorio:terror:finish"]);
+        let two = submitted(two, &["terror:finish"]);
         assert_eq!(ended_steps(&two), did);
+    }
+
+    /// 26July's Terror lists the same lines, with the way that 26July chose in each space
+    /// (R 3.3.4), and its Kidnap where it came.
+    #[test]
+    fn m26_s_terror_says_all_it_did_in_each_space() {
+        let open = submitted(
+            Game::opening(),
+            &[
+                "terror",
+                "transfer",
+                "ask:3:2",
+                "authorize:2",
+                "terror:oriente:neutral",
+                "kidnap",
+                "kidnap:roll",
+                "terror:santiago:opposition",
+            ],
+        );
+        assert_eq!(
+            open_steps(&open),
+            pairs(&[
+                (
+                    "terror-done:oriente",
+                    "Oriente · paid 1 · 1 Activated · marker · Neutral",
+                ),
+                (
+                    "kidnap-done",
+                    "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
+                ),
+                (
+                    "terror-done:santiago",
+                    "Santiago de Cuba · paid 1 · 1 Activated · marker · Passive Opposition",
+                ),
+            ])
+        );
+        // *Fat Butcher* prints Directorio first: its Operation leaves 26July a Limited one.
+        let settled = submitted(
+            dealt(29).game().unwrap(),
+            &[
+                "directorio:terror",
+                "terror:havana",
+                "terror:finish",
+                "terror",
+                "terror:santiago:neutral",
+                "terror:finish",
+            ],
+        );
+        assert_eq!(
+            ended_steps(&settled),
+            pairs(&[(
+                "terror-done:santiago",
+                "Santiago de Cuba · paid 1 · 1 Activated · marker · Neutral",
+            )])
+        );
     }
 
     /// #813: Terror in an economic center costs nothing and places Sabotage unless it has one
@@ -3673,8 +1875,8 @@ mod tests {
                 game,
                 &[
                     "directorio:terror",
-                    "directorio:terror:ec-las-villas-camaguey",
-                    "directorio:terror:finish",
+                    "terror:ec-las-villas-camaguey",
+                    "terror:finish",
                 ],
             );
             let view = game.observe();
@@ -3682,7 +1884,7 @@ mod tests {
             assert_eq!(
                 ended_steps(&game),
                 [(
-                    format!("directorio-terror-done:{EC}"),
+                    format!("terror-done:{EC}"),
                     format!("{name} · paid 0 · 1 Activated · {did}")
                 )],
                 "Sabotage {sabotaged}, {on_map} markers in Havana"
@@ -3744,7 +1946,7 @@ mod tests {
             "La Habana · paid 1 Resource · placed 1 Underground Guerrilla",
         );
         const TERROR: (&str, &str) = (
-            "directorio-terror-done:camaguey-province",
+            "terror-done:camaguey-province",
             "Camagüey Province · paid 1 · 1 Activated · marker · Neutral",
         );
         const TROOP: (&str, &str) = (
@@ -3875,10 +2077,10 @@ mod tests {
                     open,
                     at,
                     target,
-                    "directorio:terror:camaguey-province",
+                    "terror:camaguey-province",
                 ],
                 open: &[TROOP, TERROR],
-                finish: "directorio:terror:finish",
+                finish: "terror:finish",
                 ended: &[TROOP, TERROR],
             },
             Route {
@@ -3886,13 +2088,13 @@ mod tests {
                 start: &guarded,
                 actions: &[
                     "directorio:terror",
-                    "directorio:terror:camaguey-province",
+                    "terror:camaguey-province",
                     open,
                     at,
                     target,
                 ],
                 open: &[TERROR, TROOP],
-                finish: "directorio:terror:finish",
+                finish: "terror:finish",
                 ended: &[TERROR, TROOP],
             },
         ];
@@ -4045,42 +2247,50 @@ mod tests {
                 game,
                 &[
                     "directorio:terror",
-                    "directorio:terror:camaguey-province",
+                    "terror:camaguey-province",
                     "directorio:assassinate",
                     "directorio:assassinate:space:camaguey-province",
                 ],
             );
             let game = submitted(game, target);
             assert_eq!(open_steps(&game)[1..], did, "open");
-            let game = submitted(game, &["directorio:terror:finish"]);
+            let game = submitted(game, &["terror:finish"]);
             assert_eq!(ended_steps(&game)[1..], did, "ended");
         }
     }
 
-    /// #813: Directorio's Terror says all it did in a space on one drawn line (the owner's
-    /// choice of 2026-12-27), also with the longest level and with no marker left. So the
-    /// longest list, Terror in all 13 spaces and then Assassinate with Cash,
-    /// whose transfers the open panel offers too, keeps that panel inside the window whoever
-    /// plays Directorio, and the ended panel keeps its size.
+    /// #813: Terror says all it did in a space on one drawn line (the owner's choice of
+    /// 2026-12-27), also with the longest level and with no marker left. So the longest lists,
+    /// Terror in all 13 spaces and then 26July's Kidnap or Directorio's Assassinate with Cash,
+    /// whose transfers the open panel offers too, keep that panel inside the window whoever
+    /// plays the faction, and the ended panel keeps its size.
     #[test]
     fn terror_in_every_space_takes_one_line_in_each_and_fits_the_window() {
-        for markers_left in [true, false] {
+        for (faction, markers_left) in [
+            (Faction::M26, true),
+            (Faction::M26, false),
+            (Faction::Directorio, true),
+            (Faction::Directorio, false),
+        ] {
+            let m26 = faction == Faction::M26;
             let mut start = crate::Start::prepared(5);
-            start.resources[Faction::Directorio.index()] = 13;
-            let mut actions = vec!["directorio:terror".to_owned()];
+            start.resources[faction.index()] = 13;
+            let open = if m26 { "terror" } else { "directorio:terror" };
+            let mut actions = vec![open.to_owned()];
             for space in &mut start.spaces {
                 let santiago = space.id == "santiago";
-                space.pieces.retain(|g| g.faction != Faction::Directorio);
+                space.pieces.retain(|g| g.faction != faction);
                 space.pieces.push(crate::Group {
-                    faction: Faction::Directorio,
+                    faction,
                     kind: crate::Kind::Guerrilla,
                     state: crate::State::Underground,
                     count: 1 + u8::from(santiago),
                 });
-                if space.population > 0 {
+                let populated = space.population > 0;
+                if populated {
                     space.support = -2;
                 }
-                if santiago {
+                if santiago && !m26 {
                     space.cash = vec![crate::game::CashHolder {
                         faction: Faction::Government,
                         kind: crate::Kind::Troops,
@@ -4091,32 +2301,37 @@ mod tests {
                 if space.id == "havana" && !markers_left {
                     space.terror = crate::MARKER_SUPPLY;
                 }
-                actions.push(format!("directorio:terror:{}", space.id));
+                let center = space.terrain == crate::Terrain::EconomicCenter;
+                let way = if m26 && !center { ":opposition" } else { "" };
+                actions.push(format!("terror:{}{way}", space.id));
             }
-            actions.extend(
-                [
+            let activity: &[&str] = if m26 {
+                &["kidnap", "kidnap:roll"]
+            } else {
+                &[
                     "directorio:assassinate",
                     "directorio:assassinate:space:santiago",
                     "directorio:assassinate:target:government:troops:1",
                     "directorio:assassinate:cash:remove",
                     "directorio:assassinate:commandeer:directorio:active",
                 ]
-                .map(String::from),
-            );
-            let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
-            let game = submitted(start.game().unwrap(), &AFTER_EVENT);
+            };
+            let actions = actions.iter().map(String::as_str);
+            let actions: Vec<&str> = actions.chain(activity.iter().copied()).collect();
+            let before = if m26 { &[][..] } else { &AFTER_EVENT };
+            let game = submitted(start.game().unwrap(), before);
             let game = submitted(game, &actions);
             let view = game.observe();
             let [done] = &choice::panel_lines(&view).lists[..] else {
                 panic!("one DONE list");
             };
-            assert_eq!(done.items.len(), 15);
+            assert_eq!(done.items.len(), if m26 { 14 } else { 15 });
             let words = done.items.iter().map(|item| item.words());
             let two_lines: Vec<_> = words.filter(|words| words.contains('\n')).collect();
             assert_eq!(two_lines, [""; 0]);
             let human = Interface::default();
             let mut agent = Interface::default();
-            agent.seats[Faction::Directorio.index()] = crate::faction_seats::SeatState::Thinking;
+            agent.seats[faction.index()] = crate::faction_seats::SeatState::Thinking;
             for ui in [&human, &agent] {
                 let extents = choice::panel_extents(&view, ui);
                 assert!(
@@ -4124,8 +2339,11 @@ mod tests {
                     "{extents:?}"
                 );
             }
-            let ended = submitted(game, &["directorio:terror:finish"]).observe();
-            assert_eq!(ended_growth(&ended, &human), 0.);
+            // Directorio acts second, so its Operation settles the card.
+            if !m26 {
+                let ended = submitted(game, &["terror:finish"]).observe();
+                assert_eq!(ended_growth(&ended, &human), 0.);
+            }
         }
     }
 
@@ -4273,8 +2491,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:pass",
                 "government:assault",
                 "assault:havana:syndicate",
@@ -4303,146 +2521,6 @@ mod tests {
             after_event.contains("26July executed the shaded Event"),
             "{after_event}"
         );
-    }
-
-    #[test]
-    fn event_preview_names_the_next_faction() {
-        let mut game = crate::terror_chosen(Game::opening_with_seed(5));
-        let mut view = game.observe();
-        // Kidnap has yet to end the Operation. Its preview still knows which
-        // faction is 2nd Eligible, through the current eligibility record.
-        view.eligibility.second = Some(Faction::Syndicate);
-        let kidnap = tag(&view, &Interface::default(), "kidnap").unwrap();
-        assert!(
-            kidnap
-                .entries
-                .iter()
-                .any(|e| e.label == "EVENT FOR SYNDICATE")
-        );
-
-        for (revision, action) in (1u64..).zip(["kidnap", "kidnap:roll", "terror:santiago"]) {
-            game.submit(Faction::M26, revision, &format!("{revision}:{action}"))
-                .unwrap();
-        }
-        let mut view = game.observe();
-        let end = view
-            .choices
-            .iter_mut()
-            .find(|c| c.action() == "end-terror")
-            .unwrap();
-        end.preview.as_mut().unwrap().next.as_mut().unwrap().faction = Faction::Government;
-        let end = tag(&view, &Interface::default(), "end-terror").unwrap();
-        assert!(
-            end.entries
-                .iter()
-                .any(|e| e.label == "EVENT FOR GOVERNMENT")
-        );
-    }
-
-    /// Each resolved Terror is a record line in the first section, in the order
-    /// resolved, with what the authority recorded it paid (#171); a Terror marker alone
-    /// makes no record. The End Terror row words the authority's record.
-    #[test]
-    fn the_first_section_records_each_resolved_terror_and_what_it_paid() {
-        let mut game = crate::terror_chosen(Game::opening_with_seed(5));
-        game.submit(Faction::M26, 1, "1:kidnap").unwrap();
-        game.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
-        game.submit(Faction::M26, 3, "3:terror:santiago").unwrap();
-        let mut view = game.observe();
-        assert_eq!(
-            view.resolved,
-            [crate::Resolved {
-                space: "santiago".into(),
-                paid: 1,
-                marker: true,
-            }]
-        );
-        let record = |view: &Observation| {
-            lines(view)
-                .into_iter()
-                .filter(|(part, _)| part.starts_with("terror-record:"))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(lines(&view)[0].1, MAP_LINE);
-        // The Operation's spaces first, in the order resolved, then its Special
-        // Activity: the Kidnap rolled before Santiago's Terror is the last item.
-        assert_eq!(
-            lines(&view).last().unwrap(),
-            &(
-                "kidnap-record".to_owned(),
-                view.kidnap.as_ref().unwrap().done("Santiago de Cuba").text
-            )
-        );
-        // R 3.3.4 for 26July: Activate 1 Underground Guerrilla, place a Terror marker
-        // and shift toward Active Opposition: Santiago, Neutral at the opening, ends at
-        // Passive Opposition.
-        let did = " · 1 Guerrilla Activated · Terror marker placed · now Passive Opposition";
-        assert_eq!(
-            record(&view),
-            [(
-                "terror-record:santiago".to_owned(),
-                format!("Terror in Santiago de Cuba · paid 1 Resource{did}")
-            )]
-        );
-        assert_eq!(
-            step(&steps(&view), "end-terror").status,
-            Status::Note("records Operation + Special Activity".into(), false)
-        );
-        // What it paid is the authority's record, not the cost of a Terror.
-        view.resolved[0].paid = 2;
-        assert_eq!(
-            record(&view)[0].1,
-            format!("Terror in Santiago de Cuba · paid 2 Resources{did}")
-        );
-        // In the order resolved, not the map's order.
-        view.resolved.insert(
-            0,
-            crate::Resolved {
-                space: "oriente".into(),
-                paid: 1,
-                marker: true,
-            },
-        );
-        let spaces: Vec<String> = record(&view)
-            .iter()
-            .map(|(_, w)| w.split(" · ").next().unwrap().to_owned())
-            .collect();
-        assert_eq!(spaces, ["Terror in Oriente", "Terror in Santiago de Cuba"]);
-        // A marker on the map is not a record; the popover keeps the resolution as
-        // history even without its marker.
-        use super::super::popover::Mark;
-        let santiago = |view: &Observation| {
-            let card = super::super::popover::content(view, "santiago", None).unwrap();
-            card.rows.iter().find(|r| r.head == "Terror").unwrap().mark
-        };
-        let mut no_marker = game.observe();
-        no_marker
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == "santiago")
-            .unwrap()
-            .terror = 0;
-        assert_eq!(santiago(&no_marker), Mark::Done);
-        let mut unrecorded = game.observe();
-        unrecorded.resolved.clear();
-        assert!(record(&unrecorded).is_empty());
-        assert_eq!(santiago(&unrecorded), Mark::Unavailable);
-    }
-
-    /// The first section's lines wait with the steps while removal mode or a transfer
-    /// holds the panel, and stay lit while Kidnap is open, as the target rows did.
-    #[test]
-    fn the_first_section_s_lines_wait_with_removal_and_the_transfer() {
-        for (action, wait) in [("kidnap", false), ("remove", true), ("transfer", true)] {
-            let mut game = crate::terror_chosen(Game::opening());
-            // A removal waits for the Resource Terror's first space needs (#563).
-            game.submit(Faction::M26, 1, "1:transfer").unwrap();
-            game.submit(Faction::M26, 2, "2:ask:3:1").unwrap();
-            game.submit(Faction::Syndicate, 3, "3:authorize:1").unwrap();
-            game.submit(Faction::M26, 4, &format!("4:{action}"))
-                .unwrap();
-            assert_eq!(lines_wait(mode(&game.observe())), wait, "{action}");
-        }
     }
 
     /// #433: Card 21 ended panel after Directorio Passes (from both unshaded and shaded
@@ -4848,7 +2926,7 @@ mod tests {
             (M26, &["pass"], "26July · passed", "Recorded Pass (R 2.3.3)"),
             (
                 M26,
-                &["terror", "terror:oriente", "end-terror"],
+                &["terror", "terror:oriente:opposition", "terror:finish"],
                 "26July · Terror ended",
                 "Recorded Operation Only (R 2.3.4)",
             ),
@@ -4860,11 +2938,7 @@ mod tests {
             ),
             (
                 DIRECTORIO,
-                &[
-                    "directorio:terror",
-                    "directorio:terror:havana",
-                    "directorio:terror:finish",
-                ],
+                &["directorio:terror", "terror:havana", "terror:finish"],
                 "Directorio · Terror ended",
                 "Recorded Operation Only (R 2.3.4)",
             ),
@@ -4890,11 +2964,11 @@ mod tests {
                 ALL,
                 &[
                     "terror",
-                    "terror:oriente",
-                    "end-terror",
+                    "terror:oriente:opposition",
+                    "terror:finish",
                     "directorio:terror",
-                    "directorio:terror:havana",
-                    "directorio:terror:finish",
+                    "terror:havana",
+                    "terror:finish",
                 ],
                 "Directorio · Limited Terror ended",
                 "Recorded Limited Operation (R 2.3.4–5)",

@@ -94,7 +94,7 @@ fn terror_keeps_back_after_a_transfer_and_26july_passes_or_takes_the_event() {
     assert!(!funded.effected, "a transfer is not an effect (#531)");
     assert!(offered(&funded, "back-to-choice"));
     let back = explanation(&funded, "back-to-choice");
-    assert!(back.contains(TRANSFERS_STAND), "{back}");
+    assert!(back.contains("completed transfers stand"), "{back}");
     assert!(
         !back.contains("an authorized transfer"),
         "a transfer no longer ends Back: {back}"
@@ -142,7 +142,7 @@ fn terror_keeps_back_after_a_transfer_and_26july_passes_or_takes_the_event() {
     assert_eq!(shaded.resources[Directorio.index()], 4);
 
     // A resolved Terror is a real effect: Back ends.
-    act(&mut session, "terror:santiago");
+    act(&mut session, "terror:santiago:opposition");
     let resolved = session.observe();
     assert_eq!(resolved.resources, [6, 0, 4, 15]);
     assert!(resolved.effected);
@@ -411,7 +411,7 @@ fn after_a_terror_back_26july_plays_terror_or_rally_with_the_received_resource()
     );
 
     act(&mut terror, "terror");
-    act(&mut terror, "terror:santiago");
+    act(&mut terror, "terror:santiago:opposition");
     let resolved = terror.observe();
     assert_eq!(resolved.resources, [6, 0, 4, 15]);
     assert!(resolved.effected);
@@ -487,8 +487,8 @@ fn ordinary_assault_and_construct_go_back_after_a_received_transfer_and_pass() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",

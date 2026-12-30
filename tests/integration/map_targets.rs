@@ -59,8 +59,7 @@ fn state(game: &Game, space: &str) -> (SpaceState, Vec<String>) {
 fn only_targets_involved(game: &Game) {
     for (space, state, actions) in states(game) {
         if space != "santiago" && space != "oriente" {
-            assert_eq!(state, SpaceState::NotInvolved, "{space}");
-            assert!(actions.is_empty(), "{space}: {actions:?}");
+            assert_eq!(state, SpaceState::NotInvolved, "{space}: {actions:?}");
         }
     }
 }
@@ -105,7 +104,7 @@ fn a_resource_transfer_makes_both_targets_selectable() {
 fn a_resolved_terror_leaves_its_space_not_involved() {
     let mut game = crate::terror_chosen(Game::opening());
     give(&mut game, Faction::Syndicate, 1);
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     // Each space at most once (R 3.1); nothing in this task undoes that.
     assert_eq!(state(&game, "oriente").0, SpaceState::NotInvolved);
     // Santiago still offers Kidnap; its Terror waits for another Resource.
@@ -128,7 +127,11 @@ fn removing_a_santiago_guerrilla_before_kidnap_leaves_its_terror_and_refuses_kid
         state(&game, "santiago"),
         (
             SpaceState::Selectable,
-            vec!["terror:santiago".into(), "kidnap".into()]
+            vec![
+                "terror:santiago:opposition".into(),
+                "terror:santiago:neutral".into(),
+                "kidnap".into()
+            ]
         )
     );
     let view = game.observe();
@@ -179,7 +182,13 @@ fn after_the_kidnap_roll_santiago_offers_its_owed_terror() {
     // The roll takes at least 1 of Government's 6 Resources, which pays Santiago.
     assert_eq!(
         state(&game, "santiago"),
-        (SpaceState::Selectable, vec!["terror:santiago".into()])
+        (
+            SpaceState::Selectable,
+            vec![
+                "terror:santiago:opposition".into(),
+                "terror:santiago:neutral".into()
+            ]
+        )
     );
     only_targets_involved(&game);
 }
@@ -188,8 +197,8 @@ fn after_the_kidnap_roll_santiago_offers_its_owed_terror() {
 fn ending_terror_ends_targeting() {
     let mut game = crate::terror_chosen(Game::opening());
     give(&mut game, Faction::Syndicate, 1);
-    choose(&mut game, "terror:oriente");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:oriente:opposition");
+    choose(&mut game, "terror:finish");
     assert_eq!(space_targets(&game.observe()), None);
 }
 
@@ -362,8 +371,8 @@ fn each_space_s_tag_reason_during_terror_comes_from_the_authority() {
         reasons(&funded),
         with(
             &funded,
-            Some("Terror (1 Resource) or Kidnap"),
-            Some("Terror costs 1 Resource")
+            Some("Terror · 1 Resource, or Kidnap"),
+            Some("Terror · 1 Resource")
         )
     );
     // Seed 2's Kidnap roll is 5: 26July has 5, and Santiago's Terror is owed (R 4.3.3).
@@ -375,32 +384,32 @@ fn each_space_s_tag_reason_during_terror_comes_from_the_authority() {
         reasons(&game),
         with(
             &game,
-            Some("Terror is owed here (R 4.3.3)"),
-            Some("Terror costs 1 Resource")
+            Some("Terror is owed here"),
+            Some("Terror · 1 Resource")
         )
     );
     // Santiago's Terror resolves and pays 1 (R 3.3.4).
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     assert_eq!(
         reasons(&game),
         with(
             &game,
-            Some("Terror here paid 1 Resource"),
-            Some("Terror costs 1 Resource")
+            Some("Terror resolved here (R 3.1)"),
+            Some("Terror · 1 Resource")
         )
     );
     // Terror first, then Kidnap: Santiago's Terror is resolved, and the space is still
     // selectable because Kidnap may start there (R 4.3.3), which is what its line says.
     let mut terror_first = crate::terror_chosen(Game::opening_with_seed(2));
     give(&mut terror_first, Faction::Syndicate, 2);
-    choose(&mut terror_first, "terror:santiago");
+    choose(&mut terror_first, "terror:santiago:opposition");
     assert_eq!(state(&terror_first, "santiago").0, SpaceState::Selectable);
     assert_eq!(
         reasons(&terror_first),
         with(
             &terror_first,
             Some("Kidnap can start here"),
-            Some("Terror costs 1 Resource")
+            Some("Terror · 1 Resource")
         )
     );
     // Removing Oriente's only Guerrilla leaves its Terror refused with no remedy:
@@ -413,7 +422,7 @@ fn each_space_s_tag_reason_during_terror_comes_from_the_authority() {
         reasons(&game),
         with(
             &game,
-            Some("Terror here paid 1 Resource"),
+            Some("Terror resolved here (R 3.1)"),
             Some(no_guerrilla)
         )
     );

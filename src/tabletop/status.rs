@@ -763,7 +763,7 @@ mod tests {
     /// Government `give` of the 5 Resources seed 2's Kidnap roll brought it.
     fn assault(give: u8) -> Game {
         let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-        for action in ["kidnap", "kidnap:roll", "terror:santiago"] {
+        for action in ["kidnap", "kidnap:roll", "terror:santiago:opposition"] {
             choose(&mut game, action);
         }
         if give > 0 {
@@ -771,7 +771,7 @@ mod tests {
             choose(&mut game, &format!("give:0:{give}"));
         }
         for action in [
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -791,7 +791,12 @@ mod tests {
         let mut paid = assault(4);
         choose(&mut paid, "assault:santiago:26july");
         let mut resolved = crate::terror_chosen(Game::opening_with_seed(2));
-        for action in ["kidnap", "kidnap:roll", "terror:santiago", "remove"] {
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+            "remove",
+        ] {
             choose(&mut resolved, action);
         }
         choose(&mut resolved, "remove:oriente:underground:1");
@@ -846,7 +851,7 @@ mod tests {
                 &owed,
                 "oriente",
                 Terrain::Forest,
-                Some("Terror costs 1 Resource"),
+                Some("Terror · 1 Resource"),
             ),
             // Terror: what would open a blocked space.
             (
@@ -860,14 +865,14 @@ mod tests {
                 &owed,
                 "santiago",
                 Terrain::City,
-                Some("Terror is owed here (R 4.3.3)"),
+                Some("Terror is owed here"),
             ),
-            // Terror: what a resolved Terror paid (R 3.3.4).
+            // Terror: its space, taken once (R 3.1).
             (
                 &resolved,
                 "santiago",
                 Terrain::City,
-                Some("Terror here paid 1 Resource"),
+                Some("Terror resolved here (R 3.1)"),
             ),
             // Terror: no choice can act there.
             (

@@ -8,8 +8,8 @@ pub const HANDOFF: [&str; 5] = [
     "terror",
     "kidnap",
     "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
 ];
 /// After the handoff, to Government's decision on card 18, the shaded text executed.
 pub const CARD_18: [&str; 3] = ["event:shaded", "resolve-shaded", "advance-card"];
@@ -100,8 +100,8 @@ pub fn longest() -> [Vec<String>; 4] {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "terror:oriente",
+        "terror:santiago:opposition",
+        "terror:oriente:opposition",
         "transfer",
         "ask:3:15",
         "authorize:15",
@@ -110,7 +110,7 @@ pub fn longest() -> [Vec<String>; 4] {
     ]);
     terror.circulate(Faction::M26);
     terror.remove_all(&["santiago", "oriente", "sierra-maestra"]);
-    terror.play(&["transfer", "ask:0:1", "end-terror"]);
+    terror.play(&["transfer", "ask:0:1", "withdraw-request", "terror:finish"]);
 
     let mut shaded = Line::played(&HANDOFF);
     shaded.play(&["event:shaded"]);

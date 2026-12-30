@@ -482,9 +482,7 @@ pub(super) fn follows(
         (Some(_), ["attack", id]) if before.spaces.iter().any(|s| s.id == *id) => {
             ("an Attack space", -1)
         }
-        (Some(_), ["terror", id] | ["directorio", "terror", id]) if *id != "finish" => {
-            ("a Terror space", -entry(id))
-        }
+        (Some(_), ["terror", id, ..]) if *id != "finish" => ("a Terror space", -entry(id)),
         (Some(_), ["construct", _, _]) => ("a Construct space", -5),
         // R 3.2.1–3.2.4 and the US Alliance track (R 6.3.1). This build takes a Train space's
         // payment once its cubes are placed, or at once where it takes none.
@@ -564,6 +562,50 @@ pub(super) fn follows(
             what: format!("{name}: the cube that Infiltrate takes"),
             offered: BTreeSet::from([count(after, [police, 1 - police, 0])]),
             legal: BTreeSet::from([count(before, [0, 0, replaced])]),
+        });
+    }
+    // R 3.3.4: one Underground Guerrilla turns Active. A City or Province gets a Terror marker and
+    // shifts 1 level, toward Neutral or where 26July says so toward Active Opposition; an economic
+    // center gets Sabotage once. No marker is placed once all 20 are on the map.
+    if let (Some(turn), ["terror", id, way @ ..]) = (turn, words.as_slice())
+        && *id != "finish"
+    {
+        let guerrillas = |view, state| pieces(space(view, id), turn.actor, Guerrilla, Some(state));
+        let (was, is) = (space(before, id), space(after, id));
+        let of = |s: &Space, underground, active| {
+            let Space {
+                support,
+                terror,
+                sabotage,
+                ..
+            } = s;
+            format!(
+                "level {support}, {terror} Terror, Sabotage {sabotage}, {underground} Underground, {active} Active"
+            )
+        };
+        let placed = before.marker_supply.available > 0;
+        let mut worked = was.clone();
+        if is_ec(id) {
+            worked.sabotage |= placed;
+        } else {
+            worked.terror += u8::from(placed);
+            worked.support += match way {
+                ["opposition"] => -i8::from(was.support > -2),
+                _ => -was.support.signum(),
+            };
+        }
+        compared.push(Compared {
+            what: format!("{name}: what Terror does in its space"),
+            offered: BTreeSet::from([of(
+                is,
+                guerrillas(after, Underground),
+                guerrillas(after, Active),
+            )]),
+            legal: BTreeSet::from([of(
+                &worked,
+                guerrillas(before, Underground) - 1,
+                guerrillas(before, Active) + 1,
+            )]),
         });
     }
     compared
@@ -686,26 +728,29 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 );
             }
             "Terror" => {
-                let start = if turn.actor == M26 {
-                    "terror:"
-                } else {
-                    "directorio:terror:"
-                };
-                let mut found = offered(view, start, 1);
+                let mut found = offered(view, "terror:", 2);
                 found.remove("finish");
-                add(
-                    "Terror",
-                    found,
-                    spaces(view, |s| {
-                        let price = u32::from(!is_ec(&s.id));
-                        let owed = owed_space.filter(|id| *id != s.id);
-                        let owed = owed.map_or(0, |id| u32::from(!is_ec(id)));
-                        open_spaces
-                            && unselected(s)
-                            && balance >= price + owed
-                            && pieces(s, turn.actor, Guerrilla, Some(Underground)) > 0
-                    }),
-                );
+                let legal = spaces(view, |s| {
+                    let price = u32::from(!is_ec(&s.id));
+                    let owed = owed_space.filter(|id| *id != s.id);
+                    let owed = owed.map_or(0, |id| u32::from(!is_ec(id)));
+                    open_spaces
+                        && unselected(s)
+                        && balance >= price + owed
+                        && pieces(s, turn.actor, Guerrilla, Some(Underground)) > 0
+                });
+                // 26July chooses the way that a City or Province shifts. From Support both ways
+                // lead to the same level.
+                let ways = |id: String| {
+                    let two = turn.actor == M26 && !is_ec(&id) && space(view, &id).support <= 0;
+                    let ways: &[&str] = if two {
+                        &[":opposition", ":neutral"]
+                    } else {
+                        &[""]
+                    };
+                    ways.iter().map(move |way| format!("{id}{way}"))
+                };
+                add("Terror", found, legal.into_iter().flat_map(ways).collect());
             }
             "Attack" if !has("attack:roll") && !lists("attack:remove") && !has("attack:place") => {
                 let mut found = offered(view, "attack:", 1);

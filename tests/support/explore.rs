@@ -162,7 +162,8 @@ pub type Action = (Faction, String);
 
 /// The action and the faction entitled to take it. Both factions can be shown
 /// the same Event text, and each has its own decision. Kidnap is listed under
-/// another id before Terror is chosen (R 4.1).
+/// another id before Terror is chosen (R 4.1), and each way of 26July's Terror under the space's,
+/// which one refused choice stands for.
 pub fn action(choice: &Choice) -> Action {
     let name = match choice.action() {
         "terror:kidnap" => "kidnap",
@@ -175,7 +176,10 @@ pub fn action(choice: &Choice) -> Action {
         "syndicate:profit" => "profit",
         "syndicate:muscle" => "muscle",
         "syndicate:bribe" => "bribe",
-        other => other,
+        other => [":opposition", ":neutral"]
+            .into_iter()
+            .find_map(|way| other.strip_suffix(way))
+            .unwrap_or(other),
     };
     (choice.owner, name.into())
 }
@@ -230,6 +234,8 @@ fn followed(choices: &[Choice]) -> Vec<&Choice> {
         .iter()
         .filter(|c| c.supported)
         .filter(|c| amount(c).is_none_or(|(d, n)| n == 1 || (n > 0 && n == largest[&d])))
+        // 26July's Terror is followed one way: both cost the same and open the same.
+        .filter(|c| !c.action().ends_with(":neutral"))
         .collect()
 }
 
@@ -405,10 +411,12 @@ fn pruned_in_card_17_operation(view: &Observation, choice: &Choice) -> bool {
     if view.march.is_some() {
         return representative_march_step(view).is_none_or(|picked| picked.id != choice.id);
     }
-    // Keep an offered Directorio Terror through one payment and Finish. The two-space
-    // route and the Limited boundary are played in card_17_terror. Positive Assassinate
-    // and Sabotage require worked positions outside this graph's opening.
-    if let Some(resolved) = &view.directorio_terror {
+    // Directorio's Terror resolves one space, the first that it can pay for. `card_17_terror`
+    // plays several spaces and the Limited boundary, and Assassinate and Sabotage need worked
+    // positions outside this graph's opening.
+    let terror = view.terror.as_ref();
+    if let Some(terror) = terror.filter(|terror| terror.faction == Faction::Directorio) {
+        let resolved = &terror.resolved;
         return match choice.action() {
             "remove" => true,
             "transfer" => !resolved.is_empty() || first_payable.is_some(),
@@ -783,8 +791,8 @@ pub fn event_starts() -> [Game; 2] {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ] {
         choose(&mut handoff, action);
     }

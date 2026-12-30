@@ -58,8 +58,8 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             &format!("event:{text}"),
             resolution,
         ] {
@@ -114,9 +114,8 @@ fn completed_alberto_bayo_advances_once_and_reloads_at_government_opening() {
         assert_eq!(opening.resources, resolved.resources);
         assert_eq!(opening.spaces, resolved.spaces);
         assert_eq!(opening.available, resolved.available);
-        // What 26July's Terror did ends with its card.
-        assert!(resolved.kidnap.is_some() && !resolved.resolved.is_empty());
-        assert!(opening.kidnap.is_none() && opening.resolved.is_empty());
+        // What 26July's Kidnap took ends with its card.
+        assert!(resolved.kidnap.is_some() && opening.kidnap.is_none());
         assert_eq!(opening.standings, resolved.standings);
         assert_eq!(session.game().random_state(), random);
         assert_eq!(std::fs::read(previous_path(&path)).unwrap(), card_end);
@@ -289,8 +288,8 @@ fn pact_of_caracas_assault_without_funds_goes_back_or_finishes_after_a_funded_sp
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -474,8 +473,8 @@ fn assault_menu_loops_preserve_revision_and_the_live_giver_decision() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -576,8 +575,8 @@ fn event_transfer_refuses_the_executors_authorization_and_unrecorded_effects() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "transfer",
         "ask:3:2",
@@ -634,12 +633,12 @@ fn pending_removal_and_owed_piece_survive_restart_without_duplicates() {
         "done-removal",
         "remove",
         "done-removal",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "remove",
         "remove:santiago:active:1",
         "remove:sierra-maestra:base:1",
         "done-removal",
-        "end-terror",
+        "terror:finish",
     ] {
         let v = session.observe();
         session
@@ -790,13 +789,13 @@ fn committed_roll_and_terror_resume_without_reroll_or_duplicate_effect() {
         (1, "1:kidnap"),
         (2, "2:kidnap:roll"),
         (3, "3:kidnap"),
-        (3, "3:end-terror"),
+        (3, "3:terror:finish"),
     ] {
         assert!(session.submit(Faction::M26, rev, action).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
     session
-        .submit(Faction::M26, 3, "3:terror:santiago")
+        .submit(Faction::M26, 3, "3:terror:santiago:opposition")
         .unwrap();
     let terror = session.observe();
     drop(session);
@@ -807,10 +806,10 @@ fn committed_roll_and_terror_resume_without_reroll_or_duplicate_effect() {
     assert_eq!(terror.owed_terror, None);
     assert!(
         session
-            .submit(Faction::M26, 3, "3:terror:santiago")
+            .submit(Faction::M26, 3, "3:terror:santiago:opposition")
             .is_err()
     );
-    session.submit(Faction::M26, 4, "4:end-terror").unwrap();
+    session.submit(Faction::M26, 4, "4:terror:finish").unwrap();
     assert!(
         session
             .observe()
@@ -892,7 +891,12 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     // Seed 5 rolls 3 (kidnap.rs's shared RNG cases).
     let mut session = Session::create_seeded(&path, 5).unwrap();
     assert_eq!(session.game(), &Game::opening_with_seed(5));
-    for action in ["terror", "kidnap", "kidnap:roll", "terror:santiago"] {
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago:opposition",
+    ] {
         act(&mut session, action);
     }
     let played = session.observe();
@@ -903,7 +907,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "58", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "59", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -911,7 +915,12 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     );
     assert_eq!(
         decisions(&path),
-        ["terror", "kidnap", "kidnap:roll", "terror:santiago"]
+        [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition"
+        ]
     );
     assert_eq!(
         saved["payload"]["position"],
@@ -1097,10 +1106,10 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "directorio:pass",
         "government:assault",
         "assault:santiago:26july",
@@ -1116,10 +1125,13 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
     assert!(position["removal"].is_null());
     assert_eq!(position["transfer"]["Authorizing"]["waited"], true);
     let (terror, assault) = (
-        "/payload/position/operations/0/steps/M26Terror",
+        "/payload/position/operations/0/steps/Terror",
         "/payload/position/operations/1/steps/Assault",
     );
-    let (kidnap, paid) = (format!("{terror}/kidnap"), format!("{assault}/paid/0"));
+    let (kidnap, paid) = (
+        format!("{terror}/activity/Kidnap/roll"),
+        format!("{assault}/paid/0"),
+    );
     assert!([&kidnap, &paid].map(|at| valid.pointer(at).unwrap().is_object()) == [true; 2]);
     let previous = std::fs::read(previous_path(&path)).unwrap();
 
@@ -1233,8 +1245,8 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -1417,10 +1429,10 @@ fn every_decision_of_the_shaded_event_and_the_assault_resumes_exactly_once() {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "transfer",
             "give:0:1",
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "transfer",
             "ask:3:2",
@@ -1463,10 +1475,10 @@ fn a_save_written_in_the_middle_of_an_assault_resumes_with_its_paid_spaces() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:4",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -1560,10 +1572,10 @@ fn a_save_an_earlier_build_wrote_in_an_assault_is_refused_with_every_file_unchan
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -1691,8 +1703,8 @@ fn card_18_finishes_reach_the_manifesto_endpoint_with_their_actual_consequences(
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
         ] {
             act(&mut session, action);
         }
@@ -2111,10 +2123,10 @@ fn every_decision_of_the_free_rally_and_government_s_pass_resumes_exactly_once()
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "transfer",
             "give:0:4",
-            "end-terror",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
             "rally:sierra-maestra:place:4",
@@ -2137,7 +2149,7 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
     session.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
     let rolled: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     session
-        .submit(Faction::M26, 3, "3:terror:santiago")
+        .submit(Faction::M26, 3, "3:terror:santiago:opposition")
         .unwrap();
     let resolved: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -2151,7 +2163,9 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
     ] {
         let mut record = rolled.clone();
         *record["payload"]["position"]
-            .pointer_mut(&format!("/operations/0/steps/M26Terror/kidnap/{field}"))
+            .pointer_mut(&format!(
+                "/operations/0/steps/Terror/activity/Kidnap/roll/{field}"
+            ))
             .unwrap() = value.into();
         cases.push(record);
     }
@@ -2198,18 +2212,18 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
     let path = dir.path().join("game.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     assert_eq!(session.observe().resources, [6, 0, 5, 15]);
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "terror",
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
+        "terror:oriente:opposition",
     ] {
         act(&mut session, action);
     }
     let initial = std::fs::read(&path).unwrap();
-    act(&mut session, "end-terror");
+    act(&mut session, "terror:finish");
     let finished = std::fs::read(&path).unwrap();
     assert_ne!(initial, finished);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), initial);
@@ -2221,12 +2235,12 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
     assert_eq!(std::fs::read(&path).unwrap(), finished);
 }
 
-/// End Terror before a resolved space, and a removal 26July cannot yet fund, are refused
+/// Finish Terror before a resolved space, and a removal 26July cannot yet fund, are refused
 /// by the saved match (R 2.3.4, 3.1, 4.1; developer clarification, #563; the removal
 /// wait is local policy): the observation, the save and its previous record stay as
 /// they were, and a reopen shows the same position, from which Back is still offered.
 #[test]
-fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
+fn a_refused_finish_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("refused.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -2234,7 +2248,7 @@ fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record(
     let before = session.observe();
     let bytes = std::fs::read(&path).unwrap();
     let previous = std::fs::read(previous_path(&path)).unwrap();
-    for action in ["end-terror", "remove"] {
+    for action in ["terror:finish", "remove"] {
         let id = format!("{}:{action}", before.revision);
         let refusal = session
             .submit(Faction::M26, before.revision, &id)
@@ -2284,8 +2298,13 @@ fn stale_writer_and_failed_replacement_do_not_publish_an_effect() {
     reloaded.submit(Faction::M26, 1, "1:transfer").unwrap();
     assert_eq!(decisions(&path), ["terror", "transfer"]);
     assert_eq!(std::fs::read(previous_path(&path)).unwrap(), valid);
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
-    for action in ["ask:3:1", "authorize:1", "terror:oriente", "end-terror"] {
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    for action in [
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente:opposition",
+        "terror:finish",
+    ] {
         act(&mut reloaded, action);
     }
     assert!(Session::open(&path, None).unwrap().observe().finished);
@@ -2542,8 +2561,8 @@ fn manifesto_declines_replay_in_printed_order_without_taking_card_actions() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -3055,7 +3074,7 @@ fn manifesto_transfer_retains_giver_authority_and_resumes_the_placement() {
         !aside
             .choices
             .iter()
-            .any(|c| matches!(c.action(), "end-terror" | "back-to-choice"))
+            .any(|c| matches!(c.action(), "terror:finish" | "back-to-choice"))
     );
     let bytes = std::fs::read(&path).unwrap();
     let previous = std::fs::read(previous_path(&path)).unwrap();
@@ -3973,7 +3992,8 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(opening.owner, M26);
         // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
         // ordered 1st Eligible Operation/Special Activity pairings on card 20. A Special
-        // Activity waits for its Operation; Terror is not built.
+        // Activity waits for its Operation. Terror needs an Underground 26July Guerrilla
+        // (R 3.3.4), and card 17's shaded Event left none.
         let rev = opening.revision;
         let listed: Vec<_> = opening
             .choices
@@ -4022,6 +4042,11 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
                 .find(|c| c.action() == action)
                 .unwrap()
         };
+        assert!(
+            choice("terror")
+                .explanation
+                .contains("Underground 26July Guerrilla")
+        );
         let shaded = choice("event:shaded");
         if paid {
             assert!(
@@ -5302,8 +5327,8 @@ fn card_18_empty_assault_and_construct_refusals_leave_both_save_records() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -5367,8 +5392,8 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
                 "terror",
                 "kidnap",
                 "kidnap:roll",
-                "terror:santiago",
-                "end-terror",
+                "terror:santiago:opposition",
+                "terror:finish",
             ],
             M26,
             with(Operation::Terror, SpecialActivity::Kidnap),
@@ -5446,11 +5471,7 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
         ),
         (
             &["pass"],
-            &[
-                "directorio:terror",
-                "directorio:terror:havana",
-                "directorio:terror:finish",
-            ],
+            &["directorio:terror", "terror:havana", "terror:finish"],
             Directorio,
             OperationOnly(Operation::Terror),
         ),
@@ -5611,7 +5632,7 @@ fn incremental_writes_preserve_pending_decision_random_result_reports_proclamati
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "ask:3:1",
     ] {
@@ -5703,7 +5724,7 @@ fn incremental_writes_preserve_pending_decision_random_result_reports_proclamati
     }
 
     // Continuing after reopen (first write checks unseen `.previous`, second rotates known `.previous`).
-    for action in ["reopen", "authorize:1", "end-terror"] {
+    for action in ["reopen", "authorize:1", "terror:finish"] {
         act(&mut reopened, action);
     }
     let finished = (

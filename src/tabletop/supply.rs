@@ -287,7 +287,7 @@ mod tests {
             game.submit(
                 view.owner,
                 view.revision,
-                &format!("{}:terror:{target}", view.revision),
+                &format!("{}:terror:{target}:opposition", view.revision),
             )
             .unwrap();
             expected -= 1;
@@ -414,7 +414,12 @@ mod tests {
         assert_eq!(shown.title, "Marker supply");
         assert_eq!(shown.rows, rows("0", "0", "20 of 20"));
         let mut game = crate::terror_chosen(Game::opening());
-        for action in ["transfer", "ask:2:2", "authorize:2", "terror:santiago"] {
+        for action in [
+            "transfer",
+            "ask:2:2",
+            "authorize:2",
+            "terror:santiago:opposition",
+        ] {
             let view = game.observe();
             game.submit(
                 view.owner,

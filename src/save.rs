@@ -41,7 +41,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "58";
+const FORMAT: &str = "59";
 /// Marks a refusal of the recorded start, before replay.
 const START: &str = "cuba-start:";
 /// Marks a refusal from exact-replay admission.
@@ -113,7 +113,7 @@ struct Payload {
     /// Where the match started, deck and random state included.
     start: Start,
     /// Every accepted decision in order, each as its choice's action without the
-    /// match revision: `terror:santiago` for the choice `3:terror:santiago`.
+    /// match revision: `terror:santiago:opposition` for the choice `3:terror:santiago:opposition`.
     decisions: Vec<String>,
     /// The position the decisions produce.
     position: Game,
@@ -772,8 +772,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
         ] {
             act(&mut session, action);
             assert_eq!(
@@ -814,7 +814,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("proclamations.json");
         let mut session = Session::create_seeded(&path, 5).unwrap();
-        for action in ["terror", "kidnap", "kidnap:roll", "terror:santiago"] {
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+        ] {
             act(&mut session, action);
         }
         let _ = take_counts();
@@ -879,7 +884,7 @@ mod tests {
         );
 
         // Unchanged `save()` kept `known_previous` intact, so the next decision rotates without full replay.
-        act(&mut session, "end-terror");
+        act(&mut session, "terror:finish");
         assert_eq!(
             take_counts(),
             Counts {
@@ -915,8 +920,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
         ] {
             act(&mut session, action);
         }
@@ -978,7 +983,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("failed.json");
         let mut session = Session::create_seeded(&path, 5).unwrap();
-        for action in ["terror", "kidnap", "kidnap:roll", "terror:santiago"] {
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+        ] {
             act(&mut session, action);
         }
         drop(session);
@@ -996,7 +1006,7 @@ mod tests {
         fs::write(previous_path(&path), &forged_prev_bytes).unwrap();
 
         let err = reopened
-            .submit(Faction::M26, 4, "4:end-terror")
+            .submit(Faction::M26, 4, "4:terror:finish")
             .unwrap_err()
             .to_string();
         assert!(err.contains("Another build wrote this save"), "{err}");
@@ -1021,13 +1031,13 @@ mod tests {
             .open(unfolded_record_replacement::lock_path(&path))
             .unwrap();
         lock.try_lock().unwrap();
-        assert!(reopened.submit(Faction::M26, 4, "4:end-terror").is_err());
+        assert!(reopened.submit(Faction::M26, 4, "4:terror:finish").is_err());
         let _ = take_counts();
         drop(lock);
         assert_eq!(reopened.observe(), published);
 
         // After both failed writes, `.previous` is still unseen and still gets a full replay.
-        act(&mut reopened, "end-terror");
+        act(&mut reopened, "terror:finish");
         assert_eq!(
             take_counts(),
             Counts {
@@ -1088,7 +1098,7 @@ mod tests {
             let bytes = reseal_json(&tampered);
             fs::write(previous_path(&path), &bytes).unwrap();
             let err = session
-                .submit(Faction::M26, 3, "3:terror:santiago")
+                .submit(Faction::M26, 3, "3:terror:santiago:opposition")
                 .unwrap_err()
                 .to_string();
             assert!(
@@ -1105,13 +1115,13 @@ mod tests {
         // Restore valid `.previous`. Another session makes the exact same next decision on disk.
         fs::write(previous_path(&path), &valid_prev_bytes).unwrap();
         let mut other = Session::open(&path, None).unwrap();
-        act(&mut other, "terror:santiago");
+        act(&mut other, "terror:santiago:opposition");
         let other_main = fs::read(&path).unwrap();
         let _ = take_counts();
 
         // Even though the changed main equals our candidate, `admit` runs full replay and refuses as stale.
         let stale = session
-            .submit(Faction::M26, 3, "3:terror:santiago")
+            .submit(Faction::M26, 3, "3:terror:santiago:opposition")
             .unwrap_err()
             .to_string();
         assert_eq!(
@@ -1136,7 +1146,7 @@ mod tests {
         let _ = take_counts();
 
         let err = session
-            .submit(Faction::M26, 3, "3:terror:santiago")
+            .submit(Faction::M26, 3, "3:terror:santiago:opposition")
             .unwrap_err()
             .to_string();
         assert!(err.contains("Another build wrote this save"), "{err}");

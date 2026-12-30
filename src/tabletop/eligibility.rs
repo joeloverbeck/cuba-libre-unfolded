@@ -1458,7 +1458,12 @@ mod tests {
         assert_eq!(
             details(
                 without_directorio,
-                &["terror", "terror:oriente", "end-terror", "government:pass"]
+                &[
+                    "terror",
+                    "terror:oriente:opposition",
+                    "terror:finish",
+                    "government:pass"
+                ]
             )[1],
             "Government Passed as 2nd Eligible (+3 Resources, 6 → 9) and stayed Eligible. Syndicate became 2nd Eligible with Pass or a Limited Operation."
         );
@@ -1466,7 +1471,10 @@ mod tests {
         let passed = "26July Passed as the last Eligible faction (+1 Resource, 2 → 3). Card 17 settled with no Event; all four factions are Eligible for card 18 (R 2.3.7).";
         assert_eq!(details(alone, &["pass"]), [passed]);
         assert_eq!(
-            details(alone, &["terror", "terror:oriente", "end-terror"]),
+            details(
+                alone,
+                &["terror", "terror:oriente:opposition", "terror:finish"]
+            ),
             [
                 "26July executed Terror as the last Eligible faction. Card 17 settled and Eligibility adjusted for card 18 (R 2.3.7)."
             ]
@@ -1588,8 +1596,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:pass"
             ]),
             "Executing Limited Assault as 2nd Eligible completed card 17 and adjusted Eligibility for card 18 (R 2.3.7)."
@@ -1649,7 +1657,7 @@ mod tests {
         );
     }
 
-    /// Opening and in-progress Terror before End Terror: printed order, all four
+    /// Opening and in-progress Terror before Finish Terror: printed order, all four
     /// Eligible, 26July 1st and Directorio 2nd, empty chronological record.
     #[test]
     fn opening_and_in_progress_terror_have_empty_action_record() {
@@ -1725,14 +1733,14 @@ mod tests {
     #[test]
     fn terror_passes_event_and_advance_to_empty_pact() {
         let mut only = Game::opening();
-        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
         for step in [
             "terror",
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
         ] {
             submit(&mut only, step);
         }
@@ -1752,8 +1760,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
         ] {
             submit(&mut kidnap, step);
         }
@@ -1794,7 +1802,7 @@ mod tests {
 
         // Directorio's shaded Event settles card 17 and keeps the record until advance.
         submit(&mut kidnap, "event:shaded");
-        // Pending Event execution stays in execution panel; only 26July's completed action is listed.
+        // Pending Event execution stays in the decision panel; only 26July's completed action is listed.
         assert_eq!(track(&kidnap.observe()).actions.len(), 1);
         submit(&mut kidnap, "resolve-shaded");
         let settled = track(&kidnap.observe());
@@ -1995,14 +2003,14 @@ mod tests {
     #[test]
     fn refined_c_heights_match_figcraft_panels() {
         let mut only = Game::opening();
-        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
         for step in [
             "terror",
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
         ] {
             submit(&mut only, step);
         }
@@ -2014,8 +2022,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ] {
@@ -2127,14 +2135,14 @@ mod tests {
         games.push(pass);
 
         let mut only = Game::opening();
-        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
         for step in [
             "terror",
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
         ] {
             submit(&mut only, step);
         }
@@ -2145,8 +2153,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
         ] {
             submit(&mut kidnap, step);
         }

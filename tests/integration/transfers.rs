@@ -166,7 +166,7 @@ fn wait_sets_the_request_aside_and_open_brings_it_back_both_saved() {
     let offered = actions(&game);
     assert!(offered.contains(&"reopen".to_owned()), "{offered:?}");
     assert!(!offered.contains(&"wait".to_owned()), "{offered:?}");
-    for kept in ["authorize:3", "decline", "back-to-choice", "end-terror"] {
+    for kept in ["authorize:3", "decline", "back-to-choice"] {
         assert!(offered.contains(&kept.to_owned()), "{kept}: {offered:?}");
     }
     refused(&mut game, M26, "reopen");
@@ -316,11 +316,11 @@ fn the_owed_terror_reserve_bounds_26july_s_own_transfers_until_it_resolves() {
     assert_eq!((ask.reserved, ask.limit, ask.bound), (0, 3, Bound::Balance));
     assert_eq!(
         refused(&mut game, M26, "give:2:3"),
-        "3 is more than 2: the owed Santiago Terror needs 1 of 26July's 3 Resources."
+        "3 is more than 2: the Terror that 26July owes needs 1 of its 3 Resources."
     );
     choose(&mut game, "give:2:2");
     assert_eq!(game.observe().resources, [3, 1, 7, 15]);
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     choose(&mut game, "transfer");
     let view = game.observe();
     let give = view
@@ -383,19 +383,19 @@ fn endpoints_without_26july_and_transfers_outside_execution_are_refused() {
     for action in ["give:0:0", "ask:3:1", "authorize:0", "decline"] {
         refused(&mut game, M26, action);
     }
-    // At the action choice, after Pass and after End Terror nothing transfers.
+    // At the action choice, after Pass and after Finish Terror nothing transfers.
     let mut opening = Game::opening();
     refused(&mut opening, M26, "transfer");
     choose(&mut opening, "pass");
     assert!(opening.observe().transfer_terms.is_empty());
     refused(&mut opening, M26, "transfer");
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         choose(&mut game, action);
     }
@@ -404,9 +404,10 @@ fn endpoints_without_26july_and_transfers_outside_execution_are_refused() {
 }
 
 /// Local policy (#58): 26July's request does not hold its Operation hostage. Going back
-/// to the action choice or ending Terror withdraws it; nothing has moved.
+/// to the action choice withdraws it, and after an effect 26July withdraws it alone; nothing has
+/// moved.
 #[test]
-fn a_pending_request_is_withdrawn_by_going_back_or_ending_terror() {
+fn a_pending_request_is_withdrawn_by_going_back_or_alone() {
     let mut game = crate::terror_chosen(Game::opening());
     choose(&mut game, "transfer");
     choose(&mut game, "ask:3:2");
@@ -431,11 +432,11 @@ fn a_pending_request_is_withdrawn_by_going_back_or_ending_terror() {
     let view = back.observe();
     assert_eq!(view.transfer, None);
     assert_eq!(view.resources, [5, 1, 5, 15], "the transfer stays");
-    // End Terror follows a resolved space (#563); it withdraws the request pending then.
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     choose(&mut game, "transfer");
     choose(&mut game, "ask:3:2");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "withdraw-request");
+    choose(&mut game, "terror:finish");
     let view = game.observe();
     assert!(view.finished);
     assert_eq!(view.transfer, None);
@@ -476,7 +477,7 @@ fn every_transfer_option_names_its_rule() {
         for choice in game.observe().choices {
             let action = choice.action().to_owned();
             // 26July's withdrawal is its Terror's, with Terror's rules.
-            if ["end-terror", "back-to-choice"].contains(&&*action) {
+            if ["terror:finish", "back-to-choice"].contains(&&*action) {
                 continue;
             }
             assert!(

@@ -1,5 +1,4 @@
-//! The space popover of the selected HF-A Survey ink design (#68), during Terror
-//! execution (#72). Clicking a selectable or blocked space opens it (#58: "clicking a
+//! The space popover of the selected HF-A Survey ink design (#68, #72). Clicking a selectable or blocked space opens it (#58: "clicking a
 //! selectable or blocked space opens one popover"); hovering a space shows only its
 //! status tag. It lists every action the rules authority offers there, each
 //! with its state, and the chosen row's preview above the only button that acts, so a
@@ -322,8 +321,8 @@ impl Popover {
     pub fn close(&mut self) {
         self.piece = None;
     }
-    /// Whether a space or piece popover is open: it wins over a step's tag (the
-    /// owner's clash rule, extended to EX-A's step tags in #83's selection).
+    /// Whether a space or piece popover is open: it wins over the briefing tag (the owner's
+    /// clash rule, #58).
     pub fn open(&self) -> bool {
         self.pinned.is_some() || self.piece.is_some()
     }
@@ -358,7 +357,7 @@ pub(super) enum Mark {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum CardKind {
-    /// A space's actions during Terror (A-P1, A-P3, A-P4).
+    /// A space's actions (A-P1, A-P3, A-P4).
     Space,
     PaidRally,
     /// A removable 26July group in removal mode (A-P5, A-P7).
@@ -697,8 +696,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let place = view.spaces.iter().find(|s| s.id == space)?;
     let infiltrate = view.infiltrate_open;
     let subvert = view.subvert_open;
-    let assassinate =
-        view.directorio_terror_phase == Some(crate::game::TerrorPhase::AssassinateSpace);
+    let assassinate = view.assassinate_phase == Some(crate::game::AssassinatePhase::Space);
     let transport = view
         .transport
         .as_ref()
@@ -750,9 +748,6 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let muscle = muscle_mode(view);
     let bribe = bribe_mode(view);
     let construct = construct(view) && !view.syndicate_activity_mode();
-    let m26_terror = view.active_operation() == Some(crate::ActiveOperation::Terror26July);
-    let directorio_terror =
-        view.active_operation() == Some(crate::ActiveOperation::DirectorioTerror);
     let manifesto = view.manifesto.as_ref().and_then(|event| event.pending());
     // Profit's holder rows, as the authority lists them (B+, from A).
     let holder = |choice: &Choice| {
@@ -826,8 +821,13 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ("Attack".into(), "Operation".into())
         } else if choice.action() == "kidnap" {
             ("Kidnap · from Government".into(), "Special Activity".into())
-        } else if m26_terror || directorio_terror {
-            ("Terror".into(), "Operation".into())
+        } else if view.terror.is_some() {
+            // The popover's title is the space; 26July's two ways there keep their own names.
+            let head = match crate::game::terror::way(choice.action()) {
+                Some(way) => format!("Terror · {way}"),
+                None => "Terror".into(),
+            };
+            (head, "Operation".into())
         } else {
             (choice.label.clone(), String::new())
         }
@@ -989,8 +989,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.action() == "kidnap" {
                     "Open Kidnap · nothing rolled yet".into()
-                } else if m26_terror || directorio_terror {
-                    // What its preview pays: Directorio's Terror in an economic center is free.
+                } else if view.terror.is_some() {
+                    // What its preview pays: Terror in an economic center is free.
                     let paid = (choice.preview.iter().flat_map(|preview| &preview.resources))
                         .find(|change| change.faction == choice.owner)
                         .map_or(0, |change| change.from - change.to);
@@ -1050,7 +1050,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             || (fangio_shaded && fangio_row(choice).is_some_and(|row| row.selected));
         let done = selected
             || (choice.action().starts_with("terror:")
-                && view.resolved.iter().any(|r| r.space == space));
+                && (view.terror.iter().flat_map(|terror| &terror.resolved))
+                    .any(|resolved| resolved.space == space));
         let row = Row::of(choice);
         rows.push(Row {
             // History is done, not blocked: the one departure from the choice's mark.
@@ -1069,24 +1070,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ..row
         });
     }
-    // The rolled Kidnap is history of 26July's Terror only (#550 retrospective): match
-    // `active_operation` exhaustively so future Operations never inherit it by omission.
-    let show_rolled_kidnap = match view.active_operation() {
-        Some(crate::ActiveOperation::Terror26July) => manifesto.is_none() && free_rally.is_none(),
-        Some(
-            crate::ActiveOperation::Attack
-            | crate::ActiveOperation::March
-            | crate::ActiveOperation::PaidRally
-            | crate::ActiveOperation::DirectorioTerror
-            | crate::ActiveOperation::GovernmentTrain
-            | crate::ActiveOperation::GovernmentGarrison
-            | crate::ActiveOperation::GovernmentSweep
-            | crate::ActiveOperation::GovernmentAssault
-            | crate::ActiveOperation::SyndicateConstruct,
-        )
-        | None => false,
-    };
-    if show_rolled_kidnap
+    // The rolled Kidnap is history of 26July's open Terror only: later Operations, and
+    // Directorio's Terror on the same card, never show it.
+    let own = view.terror.as_ref();
+    if own.is_some_and(|terror| terror.faction == Faction::M26)
         && space == KIDNAP_SPACE
         && let Some(kidnap) = &view.kidnap
     {
@@ -1094,7 +1081,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             head: format!("Kidnap · rolled {}", kidnap.die),
             kind: "done".into(),
             // What the roll did, as the authority's one Kidnap item (shared with the
-            // execution panel's DONE list, #361), and that it stays.
+            // decision panel's DONE list, #361), and that it stays.
             lines: vec![
                 (LineKind::DoneResult, kidnap.done(&place.name)),
                 note("The result stays."),
@@ -1103,7 +1090,6 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         });
     }
     let terrain = super::status::kind(place.terrain);
-    let m26 = view.resources[Faction::M26.index()];
     let mut subtitle = if infiltrate {
         format!("{terrain} · Infiltrate · 0 Resources")
     } else if subvert {
@@ -1200,18 +1186,13 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · {name} {operation} · {}",
             plural(view.resources[faction.index()], "Resource")
         )
-    } else if directorio_terror {
-        let faction = Faction::Directorio;
+    } else if let Some(terror) = &view.terror {
+        let faction = terror.faction;
         let operation = super::choice::operation_heading(view, faction, "Terror");
         format!(
             "{terrain} · {} {operation} · {}",
             faction.name(),
             plural(view.resources[faction.index()], "Resource")
-        )
-    } else if m26_terror {
-        format!(
-            "{terrain} · 26July executing Terror · 26July has {}",
-            plural(m26, "Resource")
         )
     } else {
         terrain.to_owned()
@@ -1390,29 +1371,29 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
         )));
     }
     // An Event leaves nothing of an Operation to lose.
-    if !view.event_pending {
-        if preview.unavailable.is_empty() {
-            let terror = view.action == crate::ActionChoice::Terror;
-            if terror && view.executing == Some(Faction::M26) {
-                lines.push(note("Terror and Kidnap: unchanged."));
-            }
-        } else {
-            // Named as a player reads them, not by their panel labels.
-            let lost: Vec<String> = preview
-                .unavailable
-                .iter()
-                .map(|u| match u.choice.as_str() {
-                    "kidnap" => "Kidnap".to_owned(),
-                    crate::game::actions::BACK_TO_CHOICE => {
-                        "going back to the action choice".to_owned()
-                    }
-                    choice => choice
-                        .strip_prefix("terror:")
-                        .map_or_else(|| u.label.clone(), |at| format!("Terror in {}", name(at))),
-                })
-                .collect();
-            lines.push(note(format!("Then unavailable: {}.", lost.join(", "))));
-        }
+    if !view.event_pending && !preview.unavailable.is_empty() {
+        let site = |action: &str| {
+            let mut choices = view.choices.iter();
+            choices.find(|c| c.action() == action)?.space()
+        };
+        // Named as a player reads them, not by their panel labels.
+        let mut lost: Vec<String> = preview
+            .unavailable
+            .iter()
+            .map(|u| match u.choice.as_str() {
+                "kidnap" => "Kidnap".to_owned(),
+                crate::game::actions::BACK_TO_CHOICE => {
+                    "going back to the action choice".to_owned()
+                }
+                terror if terror.starts_with(crate::game::terror::PREFIX) => {
+                    site(terror).map_or(u.label.clone(), |at| format!("Terror in {}", name(at)))
+                }
+                _ => u.label.clone(),
+            })
+            .collect();
+        // 26July's two ways in one space are lost together.
+        lost.dedup();
+        lines.push(note(format!("Then unavailable: {}.", lost.join(", "))));
     }
     if preview.standings.is_empty() {
         lines.push(note("Standings: unchanged."));
@@ -3341,17 +3322,16 @@ mod tests {
         }
     }
 
-    /// #753: in Directorio's Terror each space's popover names Directorio, whether its
-    /// Operation is Limited, and its own balance, on a refused row's card too. 26July's
-    /// Terror keeps its words.
+    /// #753: in Terror each space's popover names the faction, whether its Operation is
+    /// Limited, and its own balance, on a refused row's card too.
     #[test]
     fn a_terror_popover_names_the_faction_that_executes_it() {
         let limited: &[&str] = &[
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:terror",
         ];
         for (played, space, subtitle, kind) in [
@@ -3376,7 +3356,7 @@ mod tests {
             (
                 &["terror"],
                 "santiago",
-                "City · 26July executing Terror · 26July has 0 Resources",
+                "City · 26July Terror · 0 Resources",
                 "not yet",
             ),
         ] {
@@ -3405,7 +3385,7 @@ mod tests {
         for action in [
             "pass",
             "directorio:terror",
-            "directorio:terror:camaguey-province",
+            "terror:camaguey-province",
             "directorio:assassinate",
         ] {
             choose(&mut game, action);
@@ -3577,10 +3557,7 @@ mod tests {
         }
         let terror = &card.rows[1];
         assert_eq!(terror.mark, Mark::NotYet);
-        assert_eq!(
-            text(terror),
-            "Cost: 1 Resource per space (26July has 0). R 3.3.4"
-        );
+        assert_eq!(text(terror), "26July cannot pay 1 Resource");
         assert_eq!(
             terror.remedies,
             ["Kidnap here first", "Request a Resource transfer"]
@@ -3594,10 +3571,18 @@ mod tests {
         for step in ["transfer", "ask:3:1", "authorize:1"] {
             choose(&mut game, step);
         }
-        // Both are selectable: Terror is listed first in the authority's order.
+        // All are selectable, in the authority's order: at Neutral 26July chooses which way.
         let first = card(&game, "santiago", None);
-        assert_eq!(first.rows[0].head, "Terror");
-        let terror = card(&game, "santiago", Some("terror:santiago"));
+        let heads: Vec<&str> = first.rows.iter().map(|row| row.head.as_str()).collect();
+        assert_eq!(
+            heads,
+            [
+                "Terror · toward Active Opposition",
+                "Terror · toward Neutral",
+                "Kidnap · from Government"
+            ]
+        );
+        let terror = card(&game, "santiago", Some("terror:santiago:opposition"));
         let row = terror.rows.iter().find(|r| r.chosen).unwrap();
         // Handoff arithmetic: 26July 1 → 0; Santiago Neutral → Passive Opposition,
         // Pop 1, so 26July 7 → 8 and margin −8 → −7. One effect per item, then the
@@ -3613,17 +3598,7 @@ mod tests {
                 "26July 7 → 8 (margin -8 → -7)",
             ]
         );
-        // Paying the last Resource leaves Oriente's Terror unpaid. The transfer was no
-        // effect (R 1.5.1; #531), so this Terror is the first and ends Back.
-        assert_eq!(
-            of(row, LineKind::RuleNote),
-            [
-                "Then unavailable: Terror · Oriente.",
-                "Then unavailable: Back to the action choice.",
-                "This is the first effect: going back to the action choice ends (local policy, #58).",
-                "R 3.3.4"
-            ]
-        );
+        assert_eq!(of(row, LineKind::RuleNote), ["R 3.3.4"]);
         assert_eq!(
             row.button.as_deref(),
             Some("Terror in Santiago de Cuba · pay 1 Resource")
@@ -3636,7 +3611,8 @@ mod tests {
                 .iter()
                 .any(|r| r.chosen && r.head.starts_with("Kidnap"))
         );
-        assert!(kidnap.rows.iter().any(|r| !r.chosen && r.head == "Terror"));
+        let terrors = kidnap.rows.iter().filter(|r| r.head.starts_with("Terror"));
+        assert_eq!(terrors.filter(|r| !r.chosen).count(), 2);
     }
 
     #[test]
@@ -3658,9 +3634,9 @@ mod tests {
         assert_eq!(kidnap.mark, Mark::Unavailable);
         assert_eq!(kidnap.no_remedy.as_deref(), Some(NO_REMEDY));
         // The Resource the removal waited for pays Santiago's Terror (#563).
-        let terror = card.rows.iter().find(|r| r.head == "Terror").unwrap();
-        assert!(terror.remedies.is_empty(), "{:?}", terror.remedies);
-        assert_ne!(terror.mark, Mark::Unavailable);
+        let terrors = card.rows.iter().filter(|r| r.head.starts_with("Terror"));
+        assert!(terrors.clone().all(|r| r.mark == Mark::Selectable));
+        assert_eq!(terrors.count(), 2);
     }
 
     #[test]
@@ -3676,17 +3652,46 @@ mod tests {
             "{}",
             card.subtitle
         );
-        assert_eq!(card.rows[0].head, "Terror");
+        assert_eq!(card.rows[0].head, "Terror · toward Active Opposition");
         let history = card.rows.last().unwrap();
         assert_eq!(history.mark, Mark::Done);
         assert_eq!(history.head, format!("Kidnap · rolled {}", kidnap.die));
         assert_placed(history);
-        // The shared builder's one DONE item, as the execution panel lists it (#361).
+        // The shared builder's one DONE item, as the decision panel lists it (#361).
         assert_eq!(
             of(history, LineKind::DoneResult),
             [kidnap.done("Santiago de Cuba").text]
         );
         assert_eq!(of(history, LineKind::RuleNote), ["The result stays."]);
+    }
+
+    /// 26July's Kidnap belongs to its own Terror, and not to the one that Directorio takes after it
+    /// on the same card.
+    #[test]
+    fn directorio_s_terror_does_not_list_26july_s_kidnap() {
+        let mut start = crate::Start::prepared(5);
+        let mut spaces = start.spaces.iter_mut();
+        let santiago = spaces.find(|space| space.id == "santiago").unwrap();
+        santiago.pieces.push(crate::Group {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            count: 1,
+        });
+        let mut game = start.game().unwrap();
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+            "terror:finish",
+            "directorio:terror",
+        ] {
+            choose(&mut game, action);
+        }
+        let card = content(&game.observe(), "santiago", None).unwrap();
+        let heads: Vec<_> = card.rows.iter().map(|row| row.head.as_str()).collect();
+        assert_eq!(heads, ["Terror"]);
     }
 
     fn piece(game: &Game, key: &str, quantity: u8) -> Card {
@@ -3698,40 +3703,6 @@ mod tests {
             .find(|p| format!("{}:{}", p.space, p.group) == key)
             .unwrap();
         piece_content(&view, target, quantity, None).unwrap()
-    }
-
-    /// A removal that closes nothing says so of Terror and Kidnap during 26July's Terror, and in no
-    /// other faction's Operation.
-    #[test]
-    fn only_26july_s_terror_says_that_terror_and_kidnap_stay() {
-        let notes = |actions: &[&str], group: &str| {
-            let mut game = Game::opening_with_seed(5);
-            for action in actions {
-                choose(&mut game, action);
-            }
-            of(&piece(&game, group, 1).rows[0], LineKind::RuleNote).join(" ")
-        };
-        let words = "Terror and Kidnap: unchanged.";
-        let terror = [
-            "terror",
-            "transfer",
-            "ask:3:1",
-            "authorize:1",
-            "terror:santiago",
-            "remove",
-        ];
-        let terror = notes(&terror, "sierra-maestra:base");
-        assert!(terror.contains(words), "{terror}");
-        let rally = [
-            "event:shaded",
-            "resolve-shaded",
-            "directorio:rally",
-            "paid-rally:camaguey-province:place:1",
-            "remove",
-        ];
-        let rally = notes(&rally, "havana:underground");
-        assert!(rally.contains("Control: unchanged"), "{rally}");
-        assert!(!rally.contains("Terror"), "{rally}");
     }
 
     /// A-P5 before Kidnap: a stack of 2 with nothing owed offers 1 or 2; each quantity
@@ -3773,9 +3744,8 @@ mod tests {
         let notes = of(row, LineKind::RuleNote).join(" ");
         for fact in [
             "Control: unchanged (Government).",
-            "Then unavailable: Kidnap, going back to the action choice.",
+            "Then unavailable: going back to the action choice, Kidnap.",
             "Standings: unchanged.",
-            "R 1.4.1",
         ] {
             assert!(notes.contains(fact), "{fact}: {notes}");
         }
@@ -3808,7 +3778,7 @@ mod tests {
         assert_placed(&card.rows[0]);
         assert_eq!(
             of(&card.rows[0], LineKind::RuleNote)[0],
-            "At most 1: the other is protected while Santiago Terror is owed (accepted commitment policy, local)."
+            "Terror in Santiago de Cuba is owed, so its last Underground 26July Guerrilla stays until that Terror resolves (local policy)."
         );
         choose(&mut game, "remove:santiago:underground:1");
         let tag = piece(&game, "santiago:underground", 1);
@@ -3821,7 +3791,7 @@ mod tests {
         assert_eq!(tag.rows[0].button, None);
         assert_eq!(
             text(&tag.rows[0]),
-            "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), Santiago de Cuba's last Underground Guerrilla stays until that Terror resolves. It becomes removable once Terror in Santiago de Cuba has resolved."
+            "Terror in Santiago de Cuba is owed, so its last Underground 26July Guerrilla stays until that Terror resolves (local policy)."
         );
         assert_eq!(tag.footer, PROTECTED_FOOTER);
         assert!(!tag.cancel);
@@ -3860,9 +3830,7 @@ mod tests {
     }
 
     #[test]
-    fn spaces_without_an_action_have_no_popover() {
-        let view = crate::terror_chosen(Game::opening()).observe();
-        assert!(content(&view, "sierra-maestra", None).is_none());
+    fn no_space_has_a_popover_at_the_action_choice() {
         assert!(content(&Game::opening().observe(), "santiago", None).is_none());
     }
 
@@ -3871,7 +3839,7 @@ mod tests {
     /// 26July Guerrilla Active.
     fn assault(give: u8) -> Game {
         let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-        for action in ["kidnap", "kidnap:roll", "terror:santiago"] {
+        for action in ["kidnap", "kidnap:roll", "terror:santiago:opposition"] {
             choose(&mut game, action);
         }
         if give > 0 {
@@ -3879,7 +3847,7 @@ mod tests {
             choose(&mut game, &format!("give:0:{give}"));
         }
         for action in [
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -4296,8 +4264,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:train",
         ] {
@@ -4319,8 +4287,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:garrison",
         ] {
@@ -4462,8 +4430,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:sweep",
         ] {

@@ -35,12 +35,17 @@ fn choose(game: &mut Game, action: &str) {
 /// Card 17 played to its end and card 18 made current (R 2.3.8).
 fn advanced() -> Game {
     let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-    for action in ["kidnap", "kidnap:roll", "terror:santiago", "transfer"] {
+    for action in [
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago:opposition",
+        "transfer",
+    ] {
         choose(&mut game, action);
     }
     for action in [
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -122,10 +127,10 @@ fn the_counts_hold_at_every_step_of_card_17() {
     let steps = [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
     ];
@@ -261,10 +266,10 @@ fn the_card_under_the_preview_is_named_nowhere_in_the_observation() {
     for action in [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
     ] {

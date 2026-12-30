@@ -22,8 +22,8 @@ pub(super) fn finish_event(path: &Path, text: &str) {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         &format!("event:{text}"),
         resolution,
     ] {

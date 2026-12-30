@@ -207,8 +207,8 @@ const AFTER_TERROR: [&str; 8] = [
     "transfer",
     "ask:3:1",
     "authorize:1",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
     "directorio:pass",
     "government:pass",
 ];
@@ -216,8 +216,8 @@ const AFTER_KIDNAP: [&str; 7] = [
     "terror",
     "kidnap",
     "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
     "directorio:pass",
     "government:pass",
 ];
@@ -737,7 +737,7 @@ fn managing_pieces_before_the_first_space_needs_and_keeps_one_resource() {
         ("event:shaded", &["resolve-shaded"][..], "syndicate:rally"),
         (
             "terror",
-            &["terror:santiago", "end-terror"][..],
+            &["terror:santiago:opposition", "terror:finish"][..],
             "syndicate:limited-rally",
         ),
     ] {
@@ -960,7 +960,7 @@ fn a_format_45_save_is_refused_and_both_files_stay() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 45; this build reads format 58"),
+        error.contains("in format 45; this build reads format 59"),
         "{error}"
     );
     let after = (

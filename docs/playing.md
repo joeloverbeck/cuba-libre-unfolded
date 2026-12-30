@@ -16,17 +16,17 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 | Faction | Operations | Special Activities |
 | --- | --- | --- |
 | Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
-| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush) |
-| Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#directorios-terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), Assassinate |
+| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush) |
+| Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), [Assassinate](#terror) |
 | Syndicate | [Rally](#syndicates-rally), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, 26July's Terror and Kidnap, and [Syndicate's March and Terror](#syndicates-march-and-terror).
+**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, 26July's Kidnap, and [Syndicate's March and Terror](#syndicates-march-and-terror).
 
 ### The prepared test position
 
-Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's [Terror](#executing-terror) with [Kidnap](#kidnap-in-santiago), at fixed spaces. Its cards then follow in order and it ends with card 23. They play there as in any deck. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
+Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's [Kidnap](#kidnap-in-santiago), in Santiago only. Its cards then follow in order and it ends with card 23. They play there as in any deck. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
 
 ## The shuffled deck
 
@@ -60,7 +60,16 @@ Hover an option, or focus it with Tab, to open its briefing beside the panel: wh
 
 - **Pass** earns the faction its Pass Resources and keeps it Eligible, and hands its role to the next Eligible faction (R 2.3.3).
 - **An Operation** makes the faction the executing one until it finishes. Until the first real effect, **Back to the action choice** returns to its menu.
-- **26July's Terror**, in the prepared position, makes 26July the executing faction until End Terror. You can go back to the action choice until the first real effect: a resolved Terror, a Kidnap roll or a removal. A Resource transfer is not one; it stays when you go back, and you may then Pass for +1 or take the Event ([local policy](local-rule-policies.md#going-back-from-terror)).
+- **A Resource transfer** is not such an effect: it stays when you go back, and you may then Pass or take the Event.
+
+### Choosing a space on the map
+
+An Operation's spaces are chosen on the map, and only there. A line in the panel sends you to it.
+
+- **What the map marks:** each space is selectable, blocked (something you can do in this action would allow it), unpayable (only its cost stops it, and nothing here can pay) or not involved ([HIGHLIGHTS.md](../art/atlas/HIGHLIGHTS.md)). Hovering a space shows its tag. Click any of them but a not-involved one to open its popover, which lists every action there with its preview and the one button that acts.
+- **Previews:** the rules authority computes a preview on a copy of the match. Reading one changes nothing, including randomness.
+- **With the keyboard:** Tab past the panel's controls reaches the selectable spaces, then the blocked ones, then the unpayable ones, each focused space showing its tag. Enter or Space opens its popover, or closes it, as a click does. Tab then reaches the popover's rows and its button: Enter on a row shows its preview, and Enter on the button commits. Escape closes the popover and returns to its space.
+- **A blocked space's popover** gives the reason and what would open the space, such as "Request a Resource transfer".
 
 ## 26July's Rally
 
@@ -107,19 +116,19 @@ Before the first paid space, removal or Subvert, **Back to the action choice** r
 
 When Directorio's Rally settles the card, its panel lists the paid spaces, the recorded box and each faction's Eligibility for the next card, and recalls what the 1st Eligible did.
 
-## Directorio's Terror
+## Terror
 
-Choose **Terror**, then choose a space on the map with an Underground Directorio
-Guerrilla. A City or Province costs 1 Resource. The Operation Activates one
-Guerrilla, places a Terror marker if one is available, and shifts opinion one
-level toward Neutral. An economic center costs 0 Resources and receives one
-Sabotage marker if it has none and one is available.
+26July or Directorio chooses **Terror**, then a space on the map where it has an Underground Guerrilla (R 3.3.4). The space's popover shows the result and has the one button that acts. Each Terror Activates one of those Guerrillas:
 
-As 1st Eligible, or as 2nd Eligible after the Event, Directorio may Terror in more
-than one space before choosing **Finish Terror**. As 2nd Eligible after an
-Operation, it can take Limited Terror in one space. Assassinate is available only in full Terror
-and only when Directorio Guerrillas outnumber Police in a selected space with a
-legal enemy target.
+- **In a City or Province** it costs 1 Resource, places a Terror marker and shifts Support or Opposition one level. Directorio shifts toward Neutral. 26July chooses, in the popover, between **toward Active Opposition** and **toward Neutral**. Where the space has Support both are the same shift, so the popover has one row.
+- **In an economic center** it costs nothing and places a Sabotage marker, unless the space already has one.
+- **With all 20 markers on the map** none is placed, and the rest still happens.
+
+Before you commit, the popover also says what will not change: a marker that cannot be placed, or a level that already stands at the end you chose.
+
+A space can be chosen once per Operation, and again in a later one: Terror markers stack. Each result stands before you choose the next space, and the panel lists it under DONE. **Finish Terror** opens once a space is resolved; a Limited Terror takes one space and no Special Activity (R 2.3.5). Until the first effect, a resolved Terror, a Special Activity or a removal, you can go [back to the action choice](local-rule-policies.md#going-back-from-terror).
+
+Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July's Kidnap is [below](#kidnap-in-santiago). Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap).
 
 ## Subvert with Directorio's Rally or March
 
@@ -129,7 +138,7 @@ At the start, Subvert in Camagüey Province takes Directorio from 5 to 6 Resourc
 
 ## Reading results
 
-The decision and execution panels, the briefings and the space and piece popovers keep an action's results apart from what to do and from explanations. Each design note shows how its surface draws them: [the panels and briefings](../art/atlas/CHOICE.md#result-lists-d--ruled-headings), [the execution panel](../art/atlas/EXECUTION.md#result-lists-361) and [its ended panels](../art/atlas/EXECUTION.md#ended-panels), and [the popovers](../art/atlas/HIGHLIGHTS.md#result-lists-d--ruled-headings-362).
+The decision panel, the briefings and the space and piece popovers keep an action's results apart from what to do and from explanations. Each design note shows how its surface draws them: [the panel and briefings](../art/atlas/CHOICE.md#result-lists-d--ruled-headings), [the ended panels](../art/atlas/EXECUTION.md#ended-panels), and [the popovers](../art/atlas/HIGHLIGHTS.md#result-lists-d--ruled-headings-362).
 
 - **Order:** the instruction, what to do now, comes first. The results follow, DONE before ON COMMIT, then the rule notes. In a panel the option rows start a clear gap below the last line, so no line reads as an option.
 - **DONE** lists what the action has already committed: each space paid for, in the order paid, with what it paid and what it did there, and once the action ends, the Resources it moved and the standing they changed, the box it recorded, and each faction's Eligibility for the next card.
@@ -141,23 +150,9 @@ The decision and execution panels, the briefings and the space and piece popover
 - **Rule notes** follow: the rule references, limits, why a choice is unavailable, and what stays as it is, or what a decision left unchanged, such as a declined placement. While the next faction decides, what the previous action did, such as Government's Pass or the Manifesto's placements, is a rule note too: it is not the deciding faction's action.
 - **Not lists:** the paid Rally popover keeps its **If you pay** grid, and the Resource transfer modal its two balances.
 
-## Executing Terror
-
-This is 26July's Terror, in [the prepared test position](#the-prepared-test-position). Directorio's is [above](#directorios-terror).
-
-Terror's spaces are chosen on the map, and only there: Santiago and Oriente are no rows in the panel. The panel lists the other steps: Kidnap in Santiago; Resource transfer and Remove own pieces; End Terror and Back to the action choice ([EXECUTION.md](../art/atlas/EXECUTION.md)). Above Kidnap, a line sends you to the map, and each Terror you resolve is listed under DONE with what it paid, in the order resolved, with the rolled Kidnap after them ([Reading results](#reading-results)).
-
-- **Previews:** hover or focus a step for its preview, and click to pin it; the foot button commits the pinned step. It never commits a Terror. A preview is computed by the rules authority on a copy of the match. Under ON COMMIT it lists Resources, flipped Guerrillas, returned pieces, Terror markers, support and Control shifts, standings and the recorded box; its rule notes give the choices that would become unavailable and Directorio's options. Reading a preview changes nothing, including randomness.
-- **The map:** each space is marked selectable, blocked (an in-task action would allow it), unpayable (only its cost stops it, and nothing here can pay) or not involved ([HIGHLIGHTS.md](../art/atlas/HIGHLIGHTS.md)). Hovering a space shows its tag; click any of them but a not-involved one to open its popover. The popover lists every action there with its preview and the one button that acts: to resolve a Terror, click Santiago or Oriente, choose the Terror row, and press its button.
-- **Choosing a space with the keyboard:** Tab past the panel's controls reaches the selectable spaces, then the blocked ones, then the unpayable ones, each focused space showing its tag. Enter or Space opens its popover, or closes it, as a click does. Tab then reaches the popover's rows and its button: Enter on a row shows its preview, and Enter on the button commits. Escape closes the popover and returns to its space.
-- **Unavailable targets:** a target 26July cannot act on now, but an in-task action would allow, is marked blocked on the map, and its popover gives the reason and those remedies: "Request a Resource transfer", and for Santiago "Kidnap here first" while Kidnap would take at least 1 Resource. A target already resolved, or lost to removal, has none: the map veils the space when nothing else is offered there, and a resolved one stays in the panel's list with what it paid. While Santiago's Terror is owed, End Terror says so, and Santiago's popover names it.
-- **Each Terror** costs 1 Resource, activates one Underground Guerrilla, places a Terror marker and shifts toward Active Opposition. Santiago and Oriente can each resolve once, in either order you can afford.
-- **End Terror** records Operation Only without Kidnap, which shows Directorio's Pass and Limited Rally. With Kidnap it records Operation + Special Activity and opens Directorio's options, including the Event (R 2.3.4, 5.2). End Terror needs a resolved Terror space, and until then a removal waits for the Resource that space costs ([policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)).
-- The [BRIEFING ribbon](../art/atlas/CHOICE.md) on the panel's top edge reopens the Terror and Kidnap briefings.
-
 ## Inspecting the handoff to Directorio
 
-After Kidnap and End Terror, hover or focus Pass, Limited Rally, the other Limited Operations or either Event text for its briefing. Click or press Enter to pin it. The board and saved position stay at the handoff while you read.
+After Kidnap and Finish Terror, hover or focus Pass, Limited Rally, the other Limited Operations or either Event text for its briefing. Click or press Enter to pin it. The board and saved position stay at the handoff while you read.
 
 Pin the shaded Event to see the recorded Terror and Kidnap result, the pending activations and the restriction on 26July. Commit
 **Choose shaded Event** to open Directorio's execution. You can transfer Resources or
@@ -166,10 +161,10 @@ the flips and each faction's eligibility for card 18. Card 18 stays in preview u
 
 ## Kidnap in Santiago
 
-Kidnap takes two steps (R 4.1, 4.3.3).
+In the prepared test position, Kidnap is a row of Santiago's popover while 26July executes Terror. It takes two steps (R 4.1, 4.3.3).
 
-1. **Open** shows the stakes without rolling: Government as the target, the possible proceeds (`min(die, Government's Resources)` for each face), the guaranteed minimum, any Santiago Terror it will owe, and card 17's Event for Directorio. While it is open, only Roll and Cancel are offered. Cancel changes nothing.
-2. **Roll** commits the die and transfers up to its result from Government, zero if Government is depleted. The die then tumbles in the panel's tray and lands on the committed face ([KIDNAP.md](../art/atlas/KIDNAP.md)). Click the tray, or press Space or Enter, to land it at once. **Continue Terror** (or Enter) returns to the steps.
+1. **Open** shows the stakes without rolling: Government as the target, the possible proceeds (`min(die, Government's Resources)` for each face), the guaranteed minimum, any Santiago Terror it will owe, and card 17's Event for Directorio. While it is open, the panel offers only Roll and Cancel. Cancel changes nothing.
+2. **Roll** commits the die and transfers up to its result from Government, zero if Government is depleted. The die then tumbles in the panel's tray and lands on the committed face ([KIDNAP.md](../art/atlas/KIDNAP.md)). Click the tray, or press Space or Enter, to land it at once. **Continue Terror** (or Enter) returns to the Operation.
 
 Rolling before Santiago's Terror commits 26July to that Terror ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). Outnumbering and that commitment gate opening and rolling alike.
 
@@ -182,9 +177,9 @@ Only an executing faction opens a transfer: another faction gives only when aske
 - **Give** moves Resources from the executing faction on confirmation.
 - **Ask** creates a Transfer request that moves nothing yet. The modal turns to the giver's colours. The giver authorizes any amount from 0 to its limit, declines, or waits.
 - **Wait** closes the modal and keeps the request pending, also across Save · quit; its tab in the top band reopens it.
-- **Withdraw** takes your own unanswered request back ([local policy](local-rule-policies.md#a-pending-transfer-request-is-withdrawn)). The row stands in the decision panel while an agent plays the giver, or after you select Wait for a giver that you play yourself. Before the Operation's first effect it goes back to the action choice; after it, or during an Event, **Withdraw request** closes the request and you continue. In 26July's Terror the row is one of the steps: pin it, then confirm. Resources already transferred and earlier effects stand.
+- **Withdraw** takes your own unanswered request back ([local policy](local-rule-policies.md#a-pending-transfer-request-is-withdrawn)). The row stands in the decision panel while an agent plays the giver, or after you select Wait for a giver that you play yourself. Before the Operation's first effect it goes back to the action choice; after it, or during an Event, **Withdraw request** closes the request and you continue. Resources already transferred and earlier effects stand.
 
-Repeated transfers are allowed, and zero is a deliberate non-transfer. A transfer can fund either Terror target without Kidnap, or make Kidnap possible during or after Terror. 26July can transfer Resources once it chooses Terror. Ending Terror also withdraws a pending request. During the Event its executor can transfer Resources, and during the free Rally the Rallying faction can as well. They are made by whoever plays the faction. [Transfer timing](local-rule-policies.md#transfers-open-once-terror-is-chosen)
+Repeated transfers are allowed, and zero is a deliberate non-transfer. A faction can transfer Resources once it chooses its Operation. During the Event its executor can transfer Resources, and during the free Rally the Rallying faction can as well. They are made by whoever plays the faction. [Transfer timing](local-rule-policies.md#transfers-open-once-terror-is-chosen)
 
 Syndicate can transfer Resources while Construct is open. Every authorized amount moves at once, even one short of what Limited Construct needs, and stays with Syndicate if it goes back. Ask the same or another giver, or use **Back to the action choice** before the first paid space or Casino management. Once Casino management has committed Limited Construct, Syndicate's outgoing Resource transfers must leave the 5 Resources its space needs. [Partial funding](local-rule-policies.md#partial-funding-for-limited-construct) · [Limited Construct commitment](local-rule-policies.md#leaving-limited-construct-on-card-18)
 
@@ -198,7 +193,7 @@ Choose **Publish proclamation** to send the exact wording to all four factions. 
 
 "Remove own pieces" opens removal mode (#73). The map marks the executing faction's removable pieces and dims spaces holding none of its pieces ([HIGHLIGHTS.md, "Removal mode"](../art/atlas/HIGHLIGHTS.md#removal-mode-73)). Click a marked piece for the preview, Remove and Cancel, and a quantity selector when it is in a stack. Each Remove returns that many pieces to Available. The mode stays open until Done and survives Save · quit. After resuming, click a piece to reopen its popover.
 
-Supply, Control, standings and legal choices update at once. Earlier Terror, support shifts and Kidnap results stay. While Santiago Terror is owed, its last Underground Guerrilla is locked ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). During card 17's Event, the faction that executes it can remove its own pieces (and Syndicate can close open Casinos in place or return Casinos) before resolving shaded or choosing the Rally beneficiary. While the beneficiary Rallies, both can remove their own.
+Supply, Control, standings and legal choices update at once. Earlier Terror, support shifts and Kidnap results stay. While a Terror is owed, the last Underground Guerrilla in its space is locked ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). During card 17's Event, the faction that executes it can remove its own pieces (and Syndicate can close open Casinos in place or return Casinos) before resolving shaded or choosing the Rally beneficiary. While the beneficiary Rallies, both can remove their own.
 
 ## Alberto Bayo’s unshaded Event
 

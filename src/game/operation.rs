@@ -40,8 +40,8 @@ pub(super) struct OperationInProgress {
     #[serde(deserialize_with = "Option::deserialize")]
     activity: Option<Activity>,
     /// How far it had gone when its Special Activity committed: Government's Transport, Air
-    /// Strike or Reprisal (#656), 26July's Infiltrate (#791), or Directorio's Subvert or
-    /// Assassinate (#813).
+    /// Strike or Reprisal (#656), 26July's Infiltrate (#791) or Kidnap, or Directorio's
+    /// Subvert or Assassinate (#813).
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<OperationProgress>,
 }
@@ -49,8 +49,7 @@ pub(super) struct OperationInProgress {
 /// How far an Operation has gone, in its own terms.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Steps {
-    M26Terror(M26Terror),
-    DirectorioTerror(directorio_terror::DirectorioTerror),
+    Terror(Terror),
     Attack(Attack),
     March(March),
     Rally(PaidRally),
@@ -74,31 +73,11 @@ pub(super) enum Activity {
     Reprisal(Reprisal),
 }
 
-/// 26July's Terror on *Alberto Bayo* and its Kidnap (R 3.3.4, 4.3.3).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct M26Terror {
-    /// The spaces where it resolved, in the order resolved (#171): the execution panel lists
-    /// them so, which the map's markers cannot tell.
-    pub(super) resolved: Vec<Resolved>,
-    /// Kidnap opened and not yet rolled or cancelled (#63). Opening consumes no randomness;
-    /// only the roll does.
-    pub(super) kidnap_open: bool,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub(super) kidnap: Option<Kidnap>,
-}
-
-impl M26Terror {
-    fn committed(&self) -> bool {
-        self.kidnap.is_some() || !self.resolved.is_empty()
-    }
-}
-
 impl Steps {
     /// Which Operation of R 3 they are.
     pub(super) fn operation(&self) -> Operation {
         match self {
-            Steps::M26Terror(_) | Steps::DirectorioTerror(_) => Operation::Terror,
+            Steps::Terror(_) => Operation::Terror,
             Steps::Attack(_) => Operation::Attack,
             Steps::March(_) => Operation::March,
             Steps::Rally(_) | Steps::EventRally(_) => Operation::Rally,
@@ -113,8 +92,7 @@ impl Steps {
     /// Whether these steps have had an effect of their own.
     fn committed(&self) -> bool {
         match self {
-            Steps::M26Terror(terror) => terror.committed(),
-            Steps::DirectorioTerror(terror) => terror.committed(),
+            Steps::Terror(terror) => terror.committed(),
             Steps::Attack(attack) => !attack.spaces().is_empty(),
             Steps::March(march) => march.has_moved(),
             Steps::Rally(rally) => rally.committed(),
@@ -132,8 +110,7 @@ impl Steps {
 impl OperationInProgress {
     pub(super) fn faction(&self) -> Faction {
         match &self.steps {
-            Steps::M26Terror(_) => Faction::M26,
-            Steps::DirectorioTerror(_) => Faction::Directorio,
+            Steps::Terror(terror) => terror.faction(),
             Steps::Attack(attack) => attack.faction(),
             Steps::March(march) => march.faction,
             Steps::Rally(rally) => rally.faction,
@@ -194,8 +171,7 @@ impl OperationInProgress {
             Steps::Rally(rally) => rally.launder_pending,
             // This build offers the decision after a Rally only.
             Steps::Construct(_)
-            | Steps::M26Terror(_)
-            | Steps::DirectorioTerror(_)
+            | Steps::Terror(_)
             | Steps::Attack(_)
             | Steps::March(_)
             | Steps::EventRally(_)
@@ -210,10 +186,7 @@ impl OperationInProgress {
     /// so a new one must say which Special Activities it can take (#756).
     pub(super) fn special_activity(&self) -> Option<SpecialActivity> {
         match &self.steps {
-            Steps::M26Terror(terror) => terror.kidnap.as_ref().map(|_| SpecialActivity::Kidnap),
-            Steps::DirectorioTerror(terror) => terror
-                .assassinated()
-                .then_some(SpecialActivity::Assassinate),
+            Steps::Terror(terror) => terror.special_activity(),
             Steps::Attack(attack) => attack.ambushed().then_some(SpecialActivity::Ambush),
             Steps::Rally(PaidRally {
                 activity: Some(activity),
@@ -449,8 +422,7 @@ macro_rules! current_steps {
 }
 
 current_steps! {
-    m26_terror, m26_terror_mut: M26Terror(M26Terror);
-    directorio_terror, directorio_terror_mut: DirectorioTerror(directorio_terror::DirectorioTerror);
+    terror, terror_mut: Terror(Terror);
     attack, attack_mut: Attack(Attack);
     march, march_mut: March(March);
     rally, rally_mut: Rally(PaidRally);

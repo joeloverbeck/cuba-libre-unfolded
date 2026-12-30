@@ -91,8 +91,8 @@ fn the_first_view_and_each_look_carry_the_brief() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ] {
         s.human(action);
     }
@@ -352,8 +352,8 @@ fn an_agent_that_stopped_waiting_is_silent_and_one_that_waits_is_not() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ] {
         s.human(action);
     }

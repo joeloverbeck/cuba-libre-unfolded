@@ -1,6 +1,8 @@
 use super::*;
 use crate::game::{construct::destinations_after_return, results::target_label};
 
+const FACTION: Faction = Faction::Directorio;
+
 pub(in crate::game) const OPEN: &str = "directorio:assassinate";
 pub(in crate::game) const PREFIX: &str = "directorio:assassinate:";
 const RULE: &str = "R 1.4.5, 4.1, 4.4.3";
@@ -21,6 +23,15 @@ pub(super) enum Assassinate {
     Cash(CashPlacement),
     Commandeer(CashPlacement),
     Used(Assassination),
+}
+
+/// What an open Assassinate asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AssassinatePhase {
+    Space,
+    Target,
+    CashOwner,
+    Commandeer,
 }
 
 /// One committed Assassinate and the disposition of its target's Cash (R 4.4.3).
@@ -89,6 +100,19 @@ impl Assassination {
     }
 }
 
+impl Terror {
+    fn assassinate(&self) -> Option<&Assassinate> {
+        match &self.activity {
+            TerrorActivity::Assassinate(assassinate) => Some(assassinate),
+            TerrorActivity::Kidnap(_) => None,
+        }
+    }
+
+    pub(in crate::game) fn assassination(&self) -> Option<&Assassination> {
+        self.assassinate()?.outcome()
+    }
+}
+
 impl Assassinate {
     pub(super) fn outcome(&self) -> Option<&Assassination> {
         match self {
@@ -99,10 +123,6 @@ impl Assassinate {
 
     pub(super) fn used_space(&self) -> Option<&str> {
         self.outcome().map(|outcome| outcome.space.as_str())
-    }
-
-    pub(super) fn used(&self) -> bool {
-        self.used_space().is_some()
     }
 }
 
@@ -129,11 +149,26 @@ fn holder_selection(target: &CashPlacement) -> String {
 }
 
 impl Game {
-    fn assassination_block(
-        &self,
-        terror: &DirectorioTerror,
-        space: &Space,
-    ) -> Option<&'static str> {
+    /// The Assassinate of Directorio's Terror in progress.
+    fn open_assassinate(&self) -> Option<&Assassinate> {
+        self.operations.terror()?.assassinate()
+    }
+
+    pub(in crate::game) fn assassination(&self) -> Option<&Assassination> {
+        self.open_assassinate()?.outcome()
+    }
+
+    pub(in crate::game) fn assassinate_phase(&self) -> Option<AssassinatePhase> {
+        match self.open_assassinate()? {
+            Assassinate::Available | Assassinate::Used(_) => None,
+            Assassinate::ChoosingSpace => Some(AssassinatePhase::Space),
+            Assassinate::ChoosingTarget(_) => Some(AssassinatePhase::Target),
+            Assassinate::Cash(_) => Some(AssassinatePhase::CashOwner),
+            Assassinate::Commandeer(_) => Some(AssassinatePhase::Commandeer),
+        }
+    }
+
+    fn assassination_block(&self, terror: &Terror, space: &Space) -> Option<&'static str> {
         self.assassination_block_with(terror, space, self.resources[FACTION.index()])
     }
 
@@ -141,7 +176,7 @@ impl Game {
     /// Terror it accompanies there, or `None` where it can.
     fn assassination_block_with(
         &self,
-        terror: &DirectorioTerror,
+        terror: &Terror,
         space: &Space,
         balance: u8,
     ) -> Option<&'static str> {
@@ -163,18 +198,14 @@ impl Game {
     }
 
     pub(in crate::game) fn directorio_assassinate_offer(&self, limited: bool) -> Choice {
-        let mut row = self.assassinate_offer(self.operations.directorio_terror(), limited);
-        row.accompanies = Some(format!("{}:{}", self.revision, super::OPEN));
+        let mut row = self.assassinate_offer(None, limited);
+        row.accompanies = Some(format!("{}:{}", self.revision, DIRECTORIO_TERROR));
         row
     }
 
-    pub(super) fn assassinate_offer(
-        &self,
-        terror: Option<&DirectorioTerror>,
-        limited: bool,
-    ) -> Choice {
+    pub(super) fn assassinate_offer(&self, terror: Option<&Terror>, limited: bool) -> Choice {
         let available = terror
-            .filter(|t| !t.assassinate.used() && !limited)
+            .filter(|t| t.assassination().is_none() && !limited)
             .is_some_and(|t| {
                 self.spaces
                     .iter()
@@ -183,7 +214,7 @@ impl Game {
         let mut choice = self.offer(OPEN, "Assassinate · Special Activity", available, RULE,
             if limited {
                 "A Limited Operation takes no Special Activity (R 2.3.5)."
-            } else if terror.is_some_and(|t| t.assassinate.used()) {
+            } else if terror.is_some_and(|t| t.assassination().is_some()) {
                 "Assassinate has already resolved."
             } else if terror.is_none() {
                 "May accompany full Directorio Terror once. In a selected Terror space where Directorio Guerrillas outnumber Police, remove one enemy piece or close one open Casino and commandeer any removed Cash (R 4.4.3)."
@@ -196,10 +227,10 @@ impl Game {
         // With the Resources that a transfer could bring, some space would qualify: in the
         // open Terror, or once Directorio chooses Terror as an Operation (R 4.4.3).
         let reach = self.balance_after_transfers(FACTION);
-        let opened = DirectorioTerror::default();
+        let opened = Terror::open(FACTION);
         if !available
             && !limited
-            && terror.is_none_or(|t| !t.assassinate.used())
+            && terror.is_none_or(|t| t.assassination().is_none())
             && self.spaces.iter().any(|space| {
                 self.assassination_block_with(terror.unwrap_or(&opened), space, reach)
                     .is_none()
@@ -215,7 +246,7 @@ impl Game {
     }
 
     pub(in crate::game) fn assassination_owner(&self) -> Option<Faction> {
-        let Assassinate::Cash(target) = &self.operations.directorio_terror()?.assassinate else {
+        let Assassinate::Cash(target) = self.open_assassinate()? else {
             return None;
         };
         Some(target.faction)
@@ -224,15 +255,15 @@ impl Game {
     /// The removed piece whose Cash Assassinate asks about now: first its owner, then
     /// Directorio (R 4.4.3, 4.5.2).
     pub(in crate::game) fn assassinated_holder(&self) -> Option<&CashPlacement> {
-        match &self.operations.directorio_terror()?.assassinate {
+        match self.open_assassinate()? {
             Assassinate::Cash(target) | Assassinate::Commandeer(target) => Some(target),
             _ => None,
         }
     }
 
     pub(in crate::game) fn assassination_choices(&self) -> Option<Vec<Choice>> {
-        let terror = self.operations.directorio_terror()?;
-        let mut choices = match &terror.assassinate {
+        let terror = self.operations.terror()?;
+        let mut choices = match terror.assassinate()? {
             Assassinate::Available | Assassinate::Used(_) => return None,
             Assassinate::ChoosingSpace => self
                 .spaces
@@ -346,11 +377,10 @@ impl Game {
     }
 
     pub(in crate::game) fn apply_assassinate(&mut self, action: &str) -> Result<(), String> {
-        let terror = self
-            .operations
-            .directorio_terror()
+        let assassinate = self
+            .open_assassinate()
             .ok_or("Open Terror before Assassinate.")?;
-        let next = match (&terror.assassinate, action) {
+        let next = match (assassinate, action) {
             (Assassinate::Available, OPEN) => Assassinate::ChoosingSpace,
             (Assassinate::ChoosingSpace | Assassinate::ChoosingTarget(_), CANCEL) => {
                 Assassinate::Available
@@ -428,9 +458,9 @@ impl Game {
             _ => return Err("Assassinate is unavailable.".into()),
         };
         self.operations
-            .directorio_terror_mut()
+            .terror_mut()
             .expect("Assassinate accompanies Terror")
-            .assassinate = next;
+            .activity = TerrorActivity::Assassinate(next);
         if self.assassination().is_some() {
             self.operations.place_activity_after_its_steps();
         }

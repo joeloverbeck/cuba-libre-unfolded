@@ -2,21 +2,22 @@
 //! under DONE while it is open and once it has ended (#813).
 use super::*;
 
-/// One step that a paid Rally, a March, an Attack or Directorio's Terror has committed, or 26July's
-/// Infiltrate or Directorio's Subvert or Assassinate in it. The panels list Syndicate's Profit,
+/// One step that a paid Rally, a March, an Attack or a Terror has committed, or 26July's Infiltrate
+/// or Kidnap or Directorio's Subvert or Assassinate in it. The panels list Syndicate's Profit,
 /// Muscle and Bribe after its Rally's spaces themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CommittedStep {
     /// What March has paid for all its destinations so far (R 3.3.2).
     MarchPaid(u8),
     MarchMove(Faction, march::MovingGroup),
-    Terror(Resolved),
+    Terror(Faction, Resolved),
     /// A space that Attack has paid for, and what it has done there so far.
     Attack(Faction, AttackedSpace),
     Rally(Faction, RallyResolution),
     Infiltrate(infiltrate::Infiltrated),
     Subvert(subvert::Subverted),
     Assassinate(Assassination),
+    Kidnap(Kidnap),
 }
 
 impl OperationInProgress {
@@ -33,9 +34,11 @@ impl OperationInProgress {
                 .cloned()
                 .map(|group| CommittedStep::MarchMove(march.faction(), group))
                 .collect(),
-            Steps::DirectorioTerror(terror) => {
+            Steps::Terror(terror) => {
                 let resolved = terror.resolved().iter().cloned();
-                resolved.map(CommittedStep::Terror).collect()
+                resolved
+                    .map(|resolved| CommittedStep::Terror(terror.faction(), resolved))
+                    .collect()
             }
             Steps::Attack(attack) => {
                 let spaces = attack.spaces().iter().cloned();
@@ -43,8 +46,7 @@ impl OperationInProgress {
                     .map(|space| CommittedStep::Attack(attack.faction(), space))
                     .collect()
             }
-            Steps::M26Terror(_)
-            | Steps::EventRally(_)
+            Steps::EventRally(_)
             | Steps::Train(_)
             | Steps::Garrison(_)
             | Steps::Sweep(_)
@@ -58,11 +60,12 @@ impl OperationInProgress {
         self.own_steps().len()
     }
 
-    /// 26July's committed Infiltrate, or Directorio's Subvert or Assassinate.
+    /// 26July's committed Infiltrate or Kidnap, or Directorio's Subvert or Assassinate.
     fn activity_step(&self) -> Option<CommittedStep> {
-        if let Steps::DirectorioTerror(terror) = self.steps() {
-            let done = terror.assassination().cloned();
-            return done.map(CommittedStep::Assassinate);
+        if let Steps::Terror(terror) = self.steps() {
+            let kidnap = terror.kidnap().cloned().map(CommittedStep::Kidnap);
+            let assassinated = || terror.assassination().cloned();
+            return kidnap.or_else(|| assassinated().map(CommittedStep::Assassinate));
         }
         match self.activity()? {
             Activity::Infiltrate(infiltrate::Infiltrate::Used(done)) => {
@@ -121,7 +124,7 @@ impl CommittedStep {
                 let [origin, destination] = [space(&group.origin), space(&group.destination)];
                 march::group_item(*faction, origin, destination, group.count)
             }
-            Self::Terror(terror) => terror_done(terror, space(&terror.space)),
+            Self::Terror(faction, terror) => terror_done(*faction, terror, space(&terror.space)),
             Self::Attack(faction, attacked) => {
                 attacked.done(*faction, &space(&attacked.space).name)
             }
@@ -133,17 +136,18 @@ impl CommittedStep {
                 resources(done.gained)
             )),
             Self::Assassinate(done) => done.done(space(&done.space)),
+            Self::Kidnap(roll) => roll.done(&space(KIDNAP_SPACE).name),
         }
     }
 }
 
-/// Directorio's Terror in `space`, worded to take one drawn line (the owner's choice for #813,
+/// `faction`'s Terror in `space`, worded to take one drawn line (the owner's choice for #813,
 /// 2026-12-27): what it paid, that it Activated 1 Guerrilla, its marker and the level now, such as
 /// "Sierra Maestra · paid 1 · 1 Activated · marker · Passive Opposition", or in an economic center
 /// what became of Sabotage: "Las Villas–Camagüey EC · paid 0 · 1 Activated · Sabotage marker"
 /// (R 3.3.4). Nothing after a Terror in its Operation moves the level or the Sabotage there.
 #[cfg(feature = "tabletop")]
-fn terror_done(terror: &Resolved, space: &Space) -> ResultItem {
+fn terror_done(faction: Faction, terror: &Resolved, space: &Space) -> ResultItem {
     let center = space.terrain == Terrain::EconomicCenter;
     let marker = match terror.marker {
         true if center => "Sabotage marker",
@@ -153,7 +157,7 @@ fn terror_done(terror: &Resolved, space: &Space) -> ResultItem {
         false => "no marker",
     };
     let level = (!center).then(|| support_level(space.support));
-    let guerrilla = (Faction::Directorio, Kind::Guerrilla);
+    let guerrilla = (faction, Kind::Guerrilla);
     let turned = [State::Underground, State::Active];
     let mut line = PieceLine::turned(&space.name, guerrilla, turned, 1).say(marker);
     line.words.extend(level.map(str::to_owned));

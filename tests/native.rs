@@ -289,14 +289,19 @@ impl Native {
             assert_eq!(view["table"]["choice"]["pinned"], action, "pinned");
             revision = view["observation"]["revision"].as_u64().unwrap();
         }
-        // During Terror a step is committed by pinning its row and then pressing the
-        // commit at the panel's foot (EX-A, #84). Opening a pending request's decision
-        // is the commit's default, so a pinned withdrawal is unpinned first.
-        let terror =
-            view["observation"]["action"] == "Terror" && view["observation"]["finished"] == false;
-        // A Terror target is a map space, chosen on the map only (#171).
-        if terror && let Some(space) = action.strip_prefix("terror:") {
-            return self.pick(space, action);
+        // During Terror a panel row is committed by pinning it and then pressing the commit
+        // at the panel's foot. Opening a pending request's decision is the commit's default,
+        // so a pinned withdrawal is unpinned first.
+        let terror = view["observation"]["terror"].is_object();
+        // Where Terror or Kidnap acts is a map space, chosen on the map only (#171).
+        if terror && action == "kidnap" {
+            return self.pick("santiago", action);
+        }
+        if terror
+            && action != "terror:finish"
+            && let Some(way) = action.strip_prefix("terror:")
+        {
+            return self.pick(way.split(':').next().unwrap(), action);
         }
         // So is the space of an Assault plan (#169): `assault:<space>:<plan>`.
         if view["observation"]["executing"] == "Government"
@@ -307,12 +312,15 @@ impl Native {
             return self.pick(space, action);
         }
         let pinned = view["table"]["choice"]["pinned"].clone();
-        if terror && is_step(action) && pinned != action {
-            self.activate(&format!("step:{action}"), revision);
+        let row = format!("option:{action}");
+        let rows = view["table"]["choice_parts"].as_array();
+        let listed = rows.is_some_and(|parts| parts.iter().any(|part| part["part"] == *row));
+        if terror && listed && pinned != action {
+            self.activate(&row, revision);
             let view = self.table();
             assert_eq!(view["table"]["choice"]["pinned"], action, "pinned");
         } else if terror && action == "reopen" && pinned.is_string() && pinned != "transfer" {
-            self.activate(&format!("step:{}", pinned.as_str().unwrap()), revision);
+            self.activate(&format!("option:{}", pinned.as_str().unwrap()), revision);
         }
         // A transfer's amount and, while composing, its counterpart and direction are
         // set in the modal before its button submits them (#71).
@@ -341,7 +349,7 @@ impl Native {
     /// on the space opens its popover, a click on the row chooses it when another row
     /// is chosen, and the popover's one button commits it. An open tag over the map, or
     /// another space's popover, is closed first with Escape, and a pointer resting on
-    /// a step moves to the panel's commit, so no step's tag covers the space. Returns
+    /// a row moves to the panel's commit, so no row's tag covers the space. Returns
     /// the reply of the last settle.
     fn pick(&mut self, space: &str, action: &str) -> Value {
         let view = self.table();
@@ -353,12 +361,7 @@ impl Native {
             self.request(json!({"op":"settle"}), true);
         }
         if !self.table()["table"]["briefing"].is_null() {
-            // Assault's panel is the action-choice panel, whose commit has its name.
-            self.point(if view["observation"]["executing"] == "Government" {
-                "choice-commit"
-            } else {
-                "execution-commit"
-            });
+            self.point("choice-commit");
         }
         let view = self.table();
         assert!(
@@ -488,13 +491,6 @@ impl Native {
         let problems: Vec<&str> = log.lines().filter(|line| is_problem(line)).collect();
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
-}
-/// A step of the EX-A execution panel, which commits only after its row is pinned.
-fn is_step(action: &str) -> bool {
-    matches!(
-        action,
-        "kidnap" | "transfer" | "remove" | "end-terror" | "back-to-choice"
-    )
 }
 /// The seat's name for a 26July group's piece: `santiago:underground` is the piece
 /// `santiago M26 Guerrilla Underground`.
@@ -890,9 +886,10 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         drop(session);
         app.launch_size(size);
         let opened = app.observe();
-        assert_eq!(opened["observation"]["action"], "Terror");
+        assert_eq!(opened["observation"]["terror"]["faction"], "M26");
         assert_eq!(ledger(&opened), ["6", "0", "5", "15"]);
         let revision = opened["observation"]["revision"].as_u64().unwrap();
+        app.activate("option:kidnap:roll", revision);
         app.request(
             json!({"op":"activate","revision":revision,"choice":format!("{revision}:kidnap:roll")}),
             true,
@@ -900,9 +897,10 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         // The result is committed and saved before the die moves.
         let committed = std::fs::read(&app.save).unwrap();
         let saved: Value = serde_json::from_slice(&committed).unwrap();
-        let terror = &saved["payload"]["position"]["operations"][0]["steps"]["M26Terror"];
-        assert_eq!(terror["kidnap"]["die"], die);
-        assert_eq!(terror["kidnap"]["revision"], revision + 1);
+        let terror = &saved["payload"]["position"]["operations"][0]["steps"]["Terror"];
+        let kidnap = &terror["activity"]["Kidnap"]["roll"];
+        assert_eq!(kidnap["die"], die);
+        assert_eq!(kidnap["revision"], revision + 1);
         let first = app.request(json!({"op":"settle","steps":16}), true);
         assert_eq!(first["status"], "unsettled", "{first}");
         let first = app.observe();
@@ -1014,19 +1012,13 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         };
         let apart =
             |a: [f64; 4], b: [f64; 4]| a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
-        let ribbon = part("briefing-ribbon");
         let next = part("kidnap-die:continue");
-        assert!(
-            apart(ribbon, tray),
-            "ribbon {ribbon:?} overlaps tray {tray:?}"
-        );
         assert!(
             apart(next, tray),
             "Continue {next:?} overlaps tray {tray:?}"
         );
         for t in shown["text"].as_array().unwrap() {
             let bounds = rect_of(&t["bounds"]);
-            assert!(apart(bounds, ribbon), "{t} overlaps the ribbon");
             if t["part"] != "panel title" {
                 assert!(
                     bounds[1] >= tray[3] - 0.5 && bounds[3] <= next[1] + 0.5,
@@ -1035,15 +1027,13 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
             }
         }
         if die == 1 {
-            // Continue and the ribbon match the frame on all four edges, within 2 px.
-            for (name, native) in [("kidnap-die:continue", next), ("briefing-ribbon", ribbon)] {
-                let expected = scaled(&layout["parts"][name]);
-                for (n, e) in native.iter().zip(expected) {
-                    assert!(
-                        (n - e).abs() <= 2.,
-                        "{name}: native {native:?} differs from layout {expected:?}"
-                    );
-                }
+            // Continue matches the frame on all four edges, within 2 px.
+            let expected = scaled(&layout["parts"]["kidnap-die:continue"]);
+            for (n, e) in next.iter().zip(expected) {
+                assert!(
+                    (n - e).abs() <= 2.,
+                    "Continue {next:?} differs from layout {expected:?}"
+                );
             }
             // Text on left and top, within 2 px.
             for (part, rect) in layout["text"].as_object().unwrap() {
@@ -1077,19 +1067,6 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
             assert_eq!(picked["table"]["die"]["landed"], true);
             assert!(picked["table"]["popover"].is_null(), "{picked}");
         }
-        if die == 4 {
-            // The BRIEFING ribbon still opens the briefing tag beside the panel, and
-            // closes it again; the die stays presented and nothing is decided.
-            let revision = landed["observation"]["revision"].as_u64().unwrap();
-            app.activate("briefing-ribbon", revision);
-            let tag = app.table();
-            assert_eq!(tag["table"]["choice"]["ribbon"], true, "{tag}");
-            assert_eq!(tag["table"]["die"]["landed"], true);
-            assert_eq!(tag["observation"], landed["observation"]);
-            app.capture(&format!("face-{die}-briefing"));
-            app.activate("briefing-ribbon", revision);
-            assert_eq!(app.table()["table"]["choice"]["ribbon"], false);
-        }
         if die == 5 {
             // Restart on the landed die, which is presented again.
             app.quit();
@@ -1117,7 +1094,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         app.capture(&format!("face-{die}-continued"));
         assert_eq!(continued["observation"], landed["observation"]);
         assert_eq!(std::fs::read(&app.save).unwrap(), committed);
-        app.choose("terror:santiago");
+        app.choose("terror:santiago:opposition");
         assert_eq!(app.table()["observation"]["owed_terror"], Value::Null);
         app.quit();
     }
@@ -1144,14 +1121,19 @@ fn assert_map_agrees(view: &Value) {
     let choices = view["observation"]["choices"].as_array().unwrap();
     let revision = view["observation"]["revision"].as_u64().unwrap();
     let mut expected_files = vec![];
-    for space in ["santiago", "oriente"] {
-        let mut here = vec![format!("{revision}:terror:{space}")];
-        if space == "santiago" {
-            here.push(format!("{revision}:kidnap"));
-        }
+    let targets = view["table"]["map_targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 13, "{targets:?}");
+    for target in targets {
+        let space = target["space"].as_str().unwrap();
+        let terror = format!("{revision}:terror:{space}");
+        let toward = format!("{terror}:");
+        let kidnap = format!("{revision}:kidnap");
         let here: Vec<&Value> = choices
             .iter()
-            .filter(|c| here.iter().any(|id| c["id"] == id.as_str()))
+            .filter(|c| {
+                let id = c["id"].as_str().unwrap();
+                id == terror || id.starts_with(&toward) || space == "santiago" && id == kidnap
+            })
             .collect();
         let state = if here.iter().any(|c| c["supported"] == true) {
             "selectable"
@@ -1164,17 +1146,8 @@ fn assert_map_agrees(view: &Value) {
             "not-involved"
         };
         assert_eq!(target_state(view, space), state, "{space}: {view}");
-    }
-    // Since #167 every space shows its own graphic for its state: the veil when not
-    // involved (Santiago and Oriente too once nothing is left there, #73), else its rule.
-    let targets = view["table"]["map_targets"].as_array().unwrap();
-    assert_eq!(targets.len(), 13, "{targets:?}");
-    for target in targets {
-        let space = target["space"].as_str().unwrap();
-        let state = target["state"].as_str().unwrap();
-        if space != "santiago" && space != "oriente" {
-            assert_eq!(state, "not-involved", "{space}");
-        }
+        // Since #167 every space shows its own graphic for its state: the veil when not
+        // involved, else its rule.
         expected_files.push(if state == "not-involved" {
             format!("atlas-highlight-veil-{space}.png")
         } else {
@@ -1203,117 +1176,6 @@ fn assert_popover_placed(view: &Value) {
     let map = rect_of(&view["table"]["map_viewport"]);
     assert!(top >= map[1] && bottom <= map[3], "{popover}");
     assert!(right <= 1380., "{popover}");
-}
-
-/// The owner's clash rule (#58, carried to #69 and #72): while a space popover is
-/// open it wins over the AC-B briefing tag; opening the popover closes the tag, which
-/// reopens from the BRIEFING ribbon. Neither changes
-/// the match. Pan the map at 3840×2160 so the tag covers Oriente's target and leaves
-/// Santiago's target exposed. Both are blocked at 0 Resources.
-#[test]
-#[ignore = "requires CUBA_TEST_CARDS and Vulkan; inspect retained clash captures"]
-fn native_space_popover_closes_the_briefing_tag() {
-    let evidence = std::env::var_os("CUBA_NATIVE_EVIDENCE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("local/verification/issue-69"));
-    std::fs::create_dir_all(&evidence).unwrap();
-    let root = tempfile::Builder::new()
-        .prefix("clash-")
-        .tempdir_in(evidence)
-        .unwrap()
-        .keep()
-        .canonicalize()
-        .unwrap();
-    let socket_dir = tempfile::tempdir().unwrap();
-    let mut app = Native {
-        cards: std::env::var_os("CUBA_TEST_CARDS")
-            .expect("Set CUBA_TEST_CARDS")
-            .into(),
-        socket: socket_dir.path().join("seat.sock"),
-        save: root.join("clash.json"),
-        root,
-        step: 0,
-        live: false,
-    };
-    eprintln!("Clash rule evidence: {}", app.root.display());
-    app.launch_size("3840x2160");
-    app.choose("terror");
-    let rev = app.table()["observation"]["revision"].as_u64().unwrap();
-    for _ in 0..2 {
-        app.request(json!({"op":"key","revision":rev,"key":"KeyW"}), true);
-    }
-    app.activate("briefing-ribbon", rev);
-    let tag = app.table();
-    assert_eq!(tag["table"]["briefing"]["option"], "terror");
-    assert_eq!(tag["table"]["choice"]["ribbon"], true);
-    app.capture("clash-tag-open");
-    // A click through the open tag reaches nothing on the map.
-    let covered = app.request(
-        json!({"op":"activate","revision":rev,"component":"space:oriente"}),
-        false,
-    );
-    assert!(
-        covered["error"]
-            .as_str()
-            .unwrap()
-            .contains("not component space:oriente"),
-        "{}",
-        covered["error"]
-    );
-    let saved = std::fs::read(&app.save).unwrap();
-    app.activate("space:santiago", rev);
-    let popover = app.table();
-    assert_eq!(popover["table"]["popover"]["pinned"], true);
-    assert_eq!(popover["table"]["popover"]["space"], "santiago");
-    assert_eq!(popover["table"]["briefing"], Value::Null);
-    assert_eq!(popover["table"]["choice"]["ribbon"], false);
-    assert_eq!(popover["observation"]["revision"], rev);
-    assert_eq!(std::fs::read(&app.save).unwrap(), saved);
-    app.capture("clash-popover-closes-tag");
-    // Clicking Santiago again closes its popover. The next click reopens it.
-    app.activate("space:santiago", rev);
-    assert_eq!(app.table()["table"]["popover"], Value::Null);
-    app.activate("space:santiago", rev);
-    assert_eq!(app.table()["table"]["popover"]["space"], "santiago");
-
-    // Orchestrator implementation judgement (#58 carry-forward): whichever opened
-    // last wins, and the tag closes by Escape or a click on the map outside it.
-    // Opening the tag from the ribbon closes the open popover.
-    app.activate("briefing-ribbon", rev);
-    let reopened = app.table();
-    assert_eq!(reopened["table"]["choice"]["ribbon"], true);
-    assert_eq!(reopened["table"]["popover"], Value::Null);
-    app.capture("clash-tag-closes-popover");
-    // Escape closes the tag; the targets under it are clickable again.
-    app.request(json!({"op":"key","revision":rev,"key":"Escape"}), true);
-    app.request(json!({"op":"settle"}), true);
-    let escaped = app.table();
-    assert_eq!(escaped["table"]["choice"]["ribbon"], false);
-    assert_eq!(escaped["table"]["briefing"], Value::Null);
-    app.activate("space:oriente", rev);
-    assert_eq!(app.table()["table"]["popover"]["space"], "oriente");
-    // A click on the map outside the tag closes it too, and changes nothing else.
-    app.activate("briefing-ribbon", rev);
-    assert_eq!(app.table()["table"]["popover"], Value::Null);
-    app.activate("space:camaguey-city", rev);
-    let outside = app.table();
-    assert_eq!(outside["table"]["choice"]["ribbon"], false);
-    assert_eq!(outside["table"]["briefing"], Value::Null);
-    assert_eq!(outside["table"]["popover"], Value::Null);
-    assert_eq!(outside["observation"], popover["observation"]);
-    assert_eq!(std::fs::read(&app.save).unwrap(), saved);
-    app.activate("space:oriente", rev);
-    assert_eq!(app.table()["table"]["popover"]["space"], "oriente");
-    app.capture("clash-map-click-closed-tag");
-    // Escape closes an open space popover as it closes the tag (#75), deciding nothing.
-    app.request(json!({"op":"key","revision":rev,"key":"Escape"}), true);
-    app.request(json!({"op":"settle"}), true);
-    let escaped = app.table();
-    assert_eq!(escaped["table"]["popover"], Value::Null);
-    assert_eq!(escaped["observation"], popover["observation"]);
-    assert_eq!(std::fs::read(&app.save).unwrap(), saved);
-    app.capture("clash-escape-closed-popover");
-    app.quit();
 }
 
 /// Rows of the shown piece popover as one text, for checking previewed facts.
@@ -1469,18 +1331,12 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_eq!(mode["table"]["markers"].as_array().unwrap().len(), 3);
     assert_eq!(mode["table"]["map_targets"], Value::Null);
     // The panel offers only Done; the removals are on the map.
-    let panel: Vec<&str> = mode["table"]["controls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["choice"] == true)
-        .map(|c| c["name"].as_str().unwrap())
-        .collect();
-    assert!(panel.iter().all(|c| !c.contains(":remove:")), "{panel:?}");
-    assert!(
-        panel.iter().any(|c| c.ends_with(":done-removal")),
-        "{panel:?}"
-    );
+    let parts = mode["table"]["choice_parts"].as_array().unwrap();
+    let parts = parts.iter().map(|part| part["part"].as_str().unwrap());
+    let rows: Vec<&str> = parts.filter(|part| part.starts_with("option:")).collect();
+    assert!(rows.contains(&"option:done-removal"), "{rows:?}");
+    let done = |row: &&str| row.starts_with("option:done-removal");
+    assert!(rows.iter().all(done), "{rows:?}");
     app.capture("removal-mode");
 
     // Hovering a removable piece opens no popover (#58 story 49); a click opens it.
@@ -1498,7 +1354,10 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
     assert_eq!(card["stepper"], json!({"value": 1, "max": 2, "count": 2}));
     // Removing 1 before Kidnap: 1 Guerrilla does not exceed 1 Police (R 4.3.3).
     let text = popover_text(&santiago);
-    assert!(text.contains("Then unavailable: Kidnap"), "{text}");
+    assert!(
+        text.contains("Then unavailable: going back to the action choice, Kidnap."),
+        "{text}"
+    );
     assert!(text.contains("Control: unchanged (Government)."), "{text}");
     assert_popover_placed(&santiago);
     assert!(assert_inline_emblems(&santiago) > 0);
@@ -1629,7 +1488,8 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         limited["table"]["popover"]["card"]["stepper"],
         json!({"value": 1, "max": 1, "count": 2})
     );
-    assert!(popover_text(&limited).contains("At most 1: the other is protected"));
+    let owed = "Terror in Santiago de Cuba is owed, so its last Underground 26July Guerrilla stays";
+    assert!(popover_text(&limited).contains(owed));
     let controls: Vec<&str> = limited["table"]["controls"]
         .as_array()
         .unwrap()
@@ -1654,7 +1514,7 @@ fn native_removal_mode_marks_pieces_and_removes_through_the_piece_popover() {
         tag["table"]["popover"]["card"]["title"],
         "Protected · 26July Guerrilla"
     );
-    assert!(popover_text(&tag).contains("accepted commitment policy"));
+    assert!(popover_text(&tag).contains(owed), "{}", popover_text(&tag));
     app.capture("protected-tag");
     let saved = std::fs::read(&app.save).unwrap();
     let revision = last["observation"]["revision"].as_u64().unwrap();

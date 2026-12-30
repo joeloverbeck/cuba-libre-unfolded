@@ -12,9 +12,8 @@ pub(super) struct Finishing {
 }
 
 impl Game {
-    /// Whether this is the prepared test position's own card 17. Only there does 26July's fixed
-    /// Terror with Kidnap stay open, for its rule tests, until stage 2 of #785 brings the real
-    /// one.
+    /// Whether this is the prepared test position's own card 17. Only there is 26July's Kidnap
+    /// open, for its rule tests, until #797 brings the real one.
     pub(super) fn prepared_position(&self) -> bool {
         self.prepared && self.current_card == 17
     }
@@ -130,6 +129,7 @@ impl Game {
         let march = self.march_offer(Faction::M26, false);
         let attack = self.attack_offer(Faction::M26, false);
         let ambush = self.ambush_row(Faction::M26);
+        let terror = self.terror_offer(Faction::M26, false);
         self.m26_first_operations_and_activities(|action, label| match action {
             M26FirstAction::Rally => Self::m26_row_of(&rally),
             // Without a space for Rally, no step opens it.
@@ -166,15 +166,14 @@ impl Game {
             },
             M26FirstAction::Attack => Self::m26_row_of(&attack),
             M26FirstAction::AttackAmbush => Self::m26_row_of(&ambush),
-            _ if !prepared => Self::m26_inspection(action, label),
-            M26FirstAction::Terror => M26FirstRow {
+            M26FirstAction::Terror => Self::m26_row_of(&terror),
+            M26FirstAction::TerrorKidnap if !prepared => Self::m26_kidnap_inspection(label),
+            // Without a space for Terror, no step opens it.
+            M26FirstAction::TerrorKidnap if !terror.supported => M26FirstRow {
                 label: label.to_owned(),
-                refusal: None,
-                rule: opening_row_rule("terror"),
-                said: Said::colon(format!(
-                    "in each selected space pay 1 Resource, {}. While 26July executes Terror, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
-                    self.terror_effects()
-                )),
+                refusal: terror.refusal,
+                rule: opening_row_rule("terror:kidnap"),
+                said: Said::stop("Kidnap goes with a Terror, and 26July has no Underground Guerrilla for one."),
                 remedies: vec![],
             },
             M26FirstAction::TerrorKidnap => M26FirstRow {
@@ -213,28 +212,11 @@ impl Game {
 
     /// 26July's Limited Operations as 2nd Eligible after an Operation (R 2.3.4–5).
     fn m26_limited_operations(&self) -> [Choice; 4] {
-        let unbuilt = |id: &str, name: &str, rule, what: &str| {
-            self.offer(
-                id,
-                format!("{name} · Limited Operation"),
-                false,
-                rule,
-                Said::colon(what)
-                    .then("Limited to one space (R 2.3.5).")
-                    .then(NOT_BUILT),
-            )
-            .refused_as(Refusal::NotBuilt)
-        };
         [
             self.limited_rally_choice(Faction::M26),
             self.march_offer(Faction::M26, true),
             self.attack_offer(Faction::M26, true),
-            unbuilt(
-                "terror",
-                "Terror",
-                "R 2.3.5, 3.3.4",
-                "select a space with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an economic center.",
-            ),
+            self.terror_offer(Faction::M26, true),
         ]
     }
 

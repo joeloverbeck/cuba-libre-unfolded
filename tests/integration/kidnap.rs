@@ -191,7 +191,7 @@ fn the_range_follows_governments_current_resources_down_to_zero() {
 fn after_santiago_terror_the_roll_commits_nothing_further() {
     let mut game = crate::terror_chosen(Game::opening());
     transfer(&mut game, Faction::Directorio, Faction::M26, 1);
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     let (late, notes) = stakes(&game, "kidnap");
     assert!(!late.commits_santiago);
     assert!(!notes.join(" ").contains("accepted commitment policy"));
@@ -231,7 +231,7 @@ fn the_outnumbering_terms_count_guerrillas_by_their_state() {
     );
     let mut resolved = crate::terror_chosen(Game::opening());
     transfer(&mut resolved, Faction::Government, Faction::M26, 1);
-    choose(&mut resolved, "terror:santiago");
+    choose(&mut resolved, "terror:santiago:opposition");
     assert!(
         kidnap(&resolved)
             .starts_with("2 Guerrillas (1 Active, 1 Underground) vs 1 Police; must outnumber."),
@@ -338,9 +338,9 @@ fn while_open_other_steps_and_stale_or_foreign_submissions_are_refused() {
     let before = game.clone();
     let r = game.observe().revision;
     for (owner, id) in [
-        (Faction::M26, format!("{r}:terror:santiago")),
+        (Faction::M26, format!("{r}:terror:santiago:opposition")),
         (Faction::M26, format!("{r}:transfer")),
-        (Faction::M26, format!("{r}:end-terror")),
+        (Faction::M26, format!("{r}:terror:finish")),
         (Faction::M26, format!("{r}:back-to-choice")),
         (Faction::M26, format!("{r}:kidnap")),
         (Faction::M26, format!("{}:kidnap:roll", r - 1)),
@@ -427,7 +427,7 @@ fn admission_refuses_an_impossible_opened_kidnap() {
     }
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(
-        record["payload"]["position"]["operations"][0]["steps"]["M26Terror"]["kidnap_open"],
+        record["payload"]["position"]["operations"][0]["steps"]["Terror"]["activity"]["Kidnap"]["open"],
         true
     );
     let reseal = |record: &serde_json::Value| {
@@ -435,9 +435,6 @@ fn admission_refuses_an_impossible_opened_kidnap() {
         unfolded_record_replacement::save::seal(&identity, &record["payload"])
     };
     let mut cases = vec![];
-    let mut altered = record.clone();
-    altered["payload"]["position"]["action"] = "Open".into();
-    cases.push(altered); // open before Terror is chosen
     let mut altered = record.clone();
     altered["payload"]["position"]["transfer"] =
         serde_json::json!({"Selecting": {"faction": Faction::M26}});
@@ -467,7 +464,7 @@ fn the_roll_saves_the_revision_it_created_and_a_restart_keeps_it() {
     let view = game.observe();
     assert_eq!(view.revision, 5);
     assert_eq!(view.kidnap.as_ref().unwrap().revision, 5);
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     assert_eq!(game.observe().kidnap.as_ref().unwrap().revision, 5);
 
     let dir = tempfile::tempdir().unwrap();
@@ -510,7 +507,7 @@ fn the_roll_is_an_on_commit_item_before_and_a_done_item_after() {
     let (_, notes) = stakes(&game, "kidnap:roll");
     let notes = notes.join(" ");
     assert!(
-        notes.contains("End Terror is refused until it resolves"),
+        notes.contains("Finish Terror is refused until it resolves"),
         "{notes}"
     );
     assert!(!notes.contains("stay reserved"), "{notes}");
@@ -525,7 +522,7 @@ fn the_roll_is_an_on_commit_item_before_and_a_done_item_after() {
     // Government has given 4 away.
     let mut late = crate::terror_chosen(Game::opening_with_seed(1));
     transfer(&mut late, Faction::Government, Faction::M26, 4);
-    choose(&mut late, "terror:santiago");
+    choose(&mut late, "terror:santiago:opposition");
     choose(&mut late, "kidnap");
     assert_eq!(
         items(&late, "kidnap:roll"),

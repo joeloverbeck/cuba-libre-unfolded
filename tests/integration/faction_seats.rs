@@ -242,8 +242,8 @@ const HANDOFF: [&str; 5] = [
     "terror",
     "kidnap",
     "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
 ];
 
 fn played(seed: u64, actions: &[&str]) -> Game {
@@ -338,7 +338,7 @@ fn kidnaps(record: &mut Value) -> impl Iterator<Item = &mut Value> {
     let operations = record["operations"].as_array_mut().unwrap();
     operations
         .iter_mut()
-        .filter_map(|operation| operation.pointer_mut("/steps/M26Terror/kidnap"))
+        .filter_map(|operation| operation.pointer_mut("/steps/Terror/activity/Kidnap/roll"))
         .filter(|kidnap| !kidnap.is_null())
 }
 
@@ -1354,7 +1354,7 @@ pub fn later_positions() -> Vec<History> {
         }
     }
     found.extend(histories(5, &["pass"]));
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     found.extend(histories(
         5,
         &[
@@ -1362,8 +1362,8 @@ pub fn later_positions() -> Vec<History> {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
         ],
     ));
     found
@@ -1756,7 +1756,7 @@ fn a_choice_that_is_not_the_sessions_to_make_is_refused_and_changes_nothing() {
     let answer = s.refused(choose(&government, 5, "5:event:shaded"));
     assert_eq!(answer["view"]["faction"], "Government");
     // A stale revision, in the request and in the id.
-    let answer = s.refused(choose(&player, 4, "4:end-terror"));
+    let answer = s.refused(choose(&player, 4, "4:terror:finish"));
     assert!(error(&answer).contains("the match is at revision 5"));
     s.refused(choose(&player, 5, "4:event:shaded"));
     // Unknown action, unavailable Special Activity at this Limited offer, and no session.
@@ -2169,14 +2169,14 @@ fn waiting_seats_stay_asleep_while_the_human_turns_the_card() {
             M26,
         ),
         (
-            // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+            // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
             &[
                 "terror",
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:pass",
                 "government:pass",
             ][..],
@@ -2189,8 +2189,8 @@ fn waiting_seats_stay_asleep_while_the_human_turns_the_card() {
                 "terror",
                 "kidnap",
                 "kidnap:roll",
-                "terror:santiago",
-                "end-terror",
+                "terror:santiago:opposition",
+                "terror:finish",
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
@@ -2205,8 +2205,8 @@ fn waiting_seats_stay_asleep_while_the_human_turns_the_card() {
                 "terror",
                 "kidnap",
                 "kidnap:roll",
-                "terror:santiago",
-                "end-terror",
+                "terror:santiago:opposition",
+                "terror:finish",
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
@@ -2342,7 +2342,7 @@ fn choices_are_applied_in_the_order_they_were_made() {
         s.applied(&m26, action);
     }
     s.room.settled = false;
-    // Going back withdraws the request (End Terror waits for a resolved space, #563).
+    // Going back withdraws the request (Finish Terror waits for a resolved space, #563).
     assert_eq!(s.choose(&m26, "back-to-choice")["status"], "held");
     s.room.settled = true;
     let late = s.choice(&syndicate, "authorize:2");
@@ -2360,7 +2360,7 @@ fn a_held_choice_the_match_passed_is_released_with_the_reason() {
     s.applied(&m26, "transfer");
     s.applied(&m26, "ask:3:2");
     // 26July withdraws by going back while the human, as Syndicate, reads the request
-    // (End Terror waits for a resolved space, #563).
+    // (Finish Terror waits for a resolved space, #563).
     s.room.settled = false;
     let request = s.choice(&m26, "back-to-choice");
     let mut request = request;
@@ -2656,7 +2656,7 @@ fn an_agent_as_giver_authorizes_and_declines() {
     }
     assert!(!offered.contains(&"authorize:16".into()));
     assert!(
-        !offered.contains(&"end-terror".into()),
+        !offered.contains(&"terror:finish".into()),
         "26July's withdrawal"
     );
     s.applied(&syndicate, "authorize:14");
@@ -2797,7 +2797,7 @@ fn an_agent_26july_asks_the_human_and_another_seat_and_may_withdraw() {
     assert_eq!(s.state(M26), SeatState::AtTable);
     let view = s.observe(&m26);
     assert_eq!(view["decision"]["yours"], false);
-    assert_eq!(actions(&view), ["back-to-choice", "end-terror"]);
+    assert_eq!(actions(&view), ["back-to-choice"]);
     assert!(
         view["decision"]["note"]
             .as_str()
@@ -2813,12 +2813,11 @@ fn an_agent_26july_asks_the_human_and_another_seat_and_may_withdraw() {
     // Another seat decides the next, and 26July withdraws from it.
     let syndicate = s.seat(Syndicate);
     let waiting = s.wait(&syndicate);
-    // End Terror follows a resolved space (#563): 26July pays for Oriente first.
-    s.applied(&m26, "terror:oriente");
+    s.applied(&m26, "terror:oriente:opposition");
     s.applied(&m26, "transfer");
     s.applied(&m26, "ask:3:5");
     assert_eq!(s.answer(waiting).unwrap()["status"], "decision");
-    s.applied(&m26, "end-terror");
+    s.applied(&m26, "withdraw-request");
     assert_eq!(s.room.session.observe().transfer, None);
     assert_eq!(s.room.session.observe().resources, [4, 1, 5, 15]);
     let request = s.choice(&syndicate, "authorize:5");
@@ -3011,6 +3010,62 @@ fn directorio_s_seat_stops_an_attack_before_the_first_piece_and_after_one() {
             assert_eq!(left, 2 - taken, "{method}, {taken}");
             s.applied(&directorio, "attack:finish");
         }
+    }
+}
+
+/// #796: 26July's seat plays a whole Terror with the table's own choices, as 1st Eligible in a
+/// Province, a City and an economic center, and as 2nd Eligible in one space. Directorio's seat
+/// then sees the results.
+#[test]
+fn m26_s_seat_plays_terror_as_1st_and_as_2nd_eligible() {
+    let hidden = |faction| (faction, Kind::Guerrilla, State::Underground, 1);
+    let spaces: [(&str, i8, &[_]); 4] = [
+        ("las-villas", 0, &[hidden(M26)]),
+        ("santiago", -1, &[hidden(M26)]),
+        ("ec-oriente-sierra", 0, &[hidden(M26)]),
+        ("havana", 2, &[hidden(Directorio)]),
+    ];
+    // Operation Fisherman prints 26July first, and Fat Butcher prints Directorio before it.
+    let full: &[&str] = &[
+        "terror",
+        "terror:las-villas:opposition",
+        "terror:santiago:neutral",
+        "terror:ec-oriente-sierra",
+        "terror:finish",
+    ];
+    let limited: &[&str] = &["terror", "terror:las-villas:opposition", "terror:finish"];
+    let directorio_s: &[&str] = &["directorio:terror", "terror:havana", "terror:finish"];
+    // The level and Terror markers in Las Villas and Santiago, and whether the center is Sabotaged.
+    type Left = ([(i64, u64); 2], bool);
+    let after_full: Left = ([(-1, 1), (0, 1)], true);
+    let after_limited: Left = ([(-1, 1), (-1, 0)], false);
+    for (card, before, decisions, left) in [
+        (14, &[][..], full, after_full),
+        (29, directorio_s, limited, after_limited),
+    ] {
+        let mut s = Sitting::starting(board(&[card, 5], &spaces));
+        for action in before {
+            s.human(action);
+        }
+        let m26 = s.seat(M26);
+        let directorio = s.seat(Directorio);
+        for action in decisions {
+            same_choices_as_the_table(&mut s, &m26, action);
+            s.applied(&m26, action);
+        }
+        let view = s.observe(&directorio);
+        let spaces = view["state"]["spaces"].as_array().unwrap();
+        let space = |id: &str| spaces.iter().find(|s| s["id"] == id).unwrap();
+        let level = |id: &str| {
+            let space = space(id);
+            (
+                space["support"].as_i64().unwrap(),
+                space["terror"].as_u64().unwrap(),
+            )
+        };
+        let seen = ["las-villas", "santiago"].map(level);
+        let sabotaged = space("ec-oriente-sierra")["sabotage"] == true;
+        assert_eq!((seen, sabotaged), left, "card {card}");
     }
 }
 
@@ -3279,8 +3334,8 @@ fn the_same_decisions_by_hand_write_the_same_save() {
         (Syndicate, "authorize:1"),
         (M26, "kidnap"),
         (M26, "kidnap:roll"),
-        (M26, "terror:santiago"),
-        (M26, "end-terror"),
+        (M26, "terror:santiago:opposition"),
+        (M26, "terror:finish"),
         (Directorio, "event:unshaded"),
         (Directorio, "rally:beneficiary:26july"),
         (M26, "rally:sierra-maestra:place:4"),

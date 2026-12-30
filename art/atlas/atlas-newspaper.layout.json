@@ -4,7 +4,7 @@
  "frame": [3840, 2160],
  "tolerance": 2,
  "terror": {
-  "decisions": ["terror", "transfer", "ask:3:2", "authorize:2", "kidnap", "kidnap:roll", "terror:oriente", "terror:santiago", "remove", "remove:oriente:active:1", "done-removal", "end-terror"],
+  "decisions": ["terror", "transfer", "ask:3:2", "authorize:2", "kidnap", "kidnap:roll", "terror:oriente:opposition", "terror:santiago:opposition", "remove", "remove:oriente:active:1", "done-removal", "terror:finish"],
   "parts": {
    "edition-scrim": [0.0, 206.0, 3840.0, 1954.0],
    "edition-page": [1140.0, 218.0, 1560.0, 1526.0],

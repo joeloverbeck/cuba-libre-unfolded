@@ -92,10 +92,10 @@ fn removal_mode_removes_nothing_until_a_removal_and_defeats_kidnap_but_not_terro
     assert_eq!(view.spaces[2].control(), Some(Faction::Government));
     assert_eq!(available(&game, Kind::Guerrilla), 13);
     assert_eq!(game.random_state(), 17);
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     assert_eq!(game.observe().resources, [6, 0, 5, 14]);
     assert_eq!(game.observe().standings[1].score, 8);
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     assert_eq!(
         game.observe().next.unwrap().options,
         ["Pass", "Limited Operation"]
@@ -205,7 +205,7 @@ fn owed_terror_protects_only_last_santiago_underground_and_nothing_once_it_resol
     assert!(!two.supported);
     assert!(two.explanation.contains("owed"), "{}", two.explanation);
     assert!(
-        two.explanation.contains("accepted commitment policy"),
+        two.explanation.contains("(local policy)"),
         "{}",
         two.explanation
     );
@@ -240,7 +240,7 @@ fn owed_terror_protects_only_last_santiago_underground_and_nothing_once_it_resol
     choose(&mut game, "remove:sierra-maestra:base:1");
     choose(&mut game, "remove:oriente:underground:1");
     choose(&mut game, "done-removal");
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     assert_eq!(game.observe().standings[1].score, 7);
     // After the owed Terror resolves, nothing is protected.
     choose(&mut game, "remove");
@@ -258,7 +258,7 @@ fn owed_terror_protects_only_last_santiago_underground_and_nothing_once_it_resol
     assert_eq!(v.resources, [3, 2, 5, 15]);
     choose(&mut game, "transfer");
     choose(&mut game, "give:2:2");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     assert_eq!(game.observe().resources, [3, 0, 7, 15]);
     assert!(
         game.observe()
@@ -308,11 +308,23 @@ fn removal_previews_control_kidnap_terror_and_the_standing() {
     assert!(two.control.is_empty());
     assert_eq!(
         unavailable(&two),
-        ["back-to-choice", "kidnap", "terror:santiago"]
+        [
+            "back-to-choice",
+            "kidnap",
+            "terror:santiago:neutral",
+            "terror:santiago:opposition"
+        ]
     );
     // Oriente's only Guerrilla: Oriente's Terror goes.
     let oriente = preview("remove:oriente:underground:1");
-    assert_eq!(unavailable(&oriente), ["back-to-choice", "terror:oriente"]);
+    assert_eq!(
+        unavailable(&oriente),
+        [
+            "back-to-choice",
+            "terror:oriente:neutral",
+            "terror:oriente:opposition"
+        ]
+    );
     // The Base: 26July loses Sierra Maestra (1 of 1 pieces) and 1 point, 7 → 6, so
     // its margin to 15 goes −8 → −9.
     let base = preview("remove:sierra-maestra:base:1");
@@ -339,11 +351,6 @@ fn removal_previews_control_kidnap_terror_and_the_standing() {
     );
     assert_eq!(unavailable(&base), ["back-to-choice"]);
     for p in [&one, &two, &oriente, &base] {
-        assert!(
-            p.notes.iter().any(|n| n.starts_with("R 1.4.1")),
-            "{:?}",
-            p.notes
-        );
         assert!(p.resources.is_empty() && p.terror.is_empty() && p.support.is_empty());
     }
     // Reading previews changed nothing.
@@ -359,7 +366,6 @@ fn removal_previews_control_kidnap_terror_and_the_standing() {
         .clone()
         .unwrap();
     assert_eq!(unavailable(&first), ["back-to-choice"]);
-    assert!(first.notes.iter().any(|n| n.contains("first effect")));
 }
 
 #[test]
@@ -367,8 +373,8 @@ fn removal_leaves_earlier_terror_support_and_the_kidnap_result_in_place() {
     let mut game = crate::terror_chosen(Game::opening_with_seed(5));
     choose(&mut game, "kidnap");
     choose(&mut game, "kidnap:roll");
-    choose(&mut game, "terror:santiago");
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:santiago:opposition");
+    choose(&mut game, "terror:oriente:opposition");
     let before = game.observe();
     let kidnap = before.kidnap.clone();
     choose(&mut game, "remove");
@@ -401,16 +407,16 @@ fn removal_leaves_earlier_terror_support_and_the_kidnap_result_in_place() {
         (18, 2)
     );
     choose(&mut game, "done-removal");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
 }
 
 /// Once Terror has resolved a space, every own piece may return to Available, and
-/// End Terror stays legal. Before that, the last Underground Guerrilla in Santiago and
+/// Finish Terror stays legal. Before that, the last Underground Guerrilla in Santiago and
 /// Oriente stays (local policy, #563).
 #[test]
 fn all_own_pieces_can_return_to_available_once_terror_has_resolved_a_space() {
     let mut game = funded_terror();
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     remove(&mut game, "sierra-maestra:base");
     // 7 + 2 (Oriente's shift to Active Opposition) − 1 (the Base).
     assert_eq!(game.observe().standings[1].score, 8);
@@ -435,13 +441,13 @@ fn all_own_pieces_can_return_to_available_once_terror_has_resolved_a_space() {
     assert!(
         v.choices
             .iter()
-            .filter(|c| c.id.contains(":terror:"))
+            .filter(|c| c.id.contains(":terror:") && c.space().is_some())
             .all(|c| !c.supported && c.remedies.is_empty())
     );
     choose(&mut game, "remove");
     assert_eq!(game.observe().choices.len(), 1); // explicit Done, no forced target
     choose(&mut game, "done-removal");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     assert_eq!(
         game.observe().next.unwrap().options,
         ["Pass", "Limited Operation"]
@@ -529,7 +535,7 @@ fn terror_keeps_its_last_underground_guerrilla_until_a_space_resolves() {
     assert!(game.submit(Faction::M26, view.revision, &last.id).is_err());
     assert_eq!(game, before);
     choose(&mut game, "done-removal");
-    choose(&mut game, "terror:oriente");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:oriente:opposition");
+    choose(&mut game, "terror:finish");
     assert_ne!(game.observe().owner, Faction::M26);
 }

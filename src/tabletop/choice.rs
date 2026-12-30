@@ -1,8 +1,7 @@
 //! Action choices in the selected AC-B design, "Briefing tag" (#68, built in
 //! #69): a fixed list of every option, a briefing tag beside the panel that opens on
-//! hover or keyboard focus and stays pinned when clicked, a commit at the panel's foot
-//! for the pinned option, and during Terror a BRIEFING ribbon that reopens the Terror
-//! and Kidnap briefings.
+//! hover or keyboard focus and stays pinned when clicked, and a commit at the panel's foot
+//! for the pinned option.
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-action-choice.figcraft` owns the
 //! structure, placement and sizes. The constants in [`fig`] are that file's 16:9 frame
@@ -11,7 +10,7 @@
 //! Every drawn plate is an admitted FigCraft or VectorCraft export (`choice.sha256`);
 //! the runtime only places them and the text.
 //!
-//! The game owns every fact. Pinning, focus and the ribbon are presentation state: they
+//! The game owns every fact. Pinning and focus are presentation state: they
 //! change nothing in the match and are not saved. Only the commit submits a decision,
 //! through the same checked seam as every other control.
 use super::briefing::{self, Briefing};
@@ -25,14 +24,12 @@ use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit, said};
 use super::*;
 use crate::game::CommittedStep;
-use crate::{
-    ActionChoice, Choice, EventProgress, Observation, Refusal, ResultItem, Transfer, resources,
-};
+use crate::{Choice, EventProgress, Observation, Refusal, ResultItem, Transfer, resources};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 use std::ops::Range;
 
 /// Node coordinates in the FigCraft 16:9 frame, `art/atlas/atlas-action-choice.figcraft`.
-/// EX-A's execution panel (`execution.rs`) shares the panel place, rows and tag.
+/// The ended panel (`execution.rs`) shares the panel's place and its rows' width.
 pub(super) mod fig {
     /// Frame units per reference pixel.
     pub const SCALE: f32 = 2.7;
@@ -107,17 +104,6 @@ pub(super) mod fig {
     pub const RULES_LINE: f32 = 41.;
     /// The pin through the tag's top-right corner, relative to the tag.
     pub const PIN: [f32; 4] = [1155.6, -16.2, 81., 81.];
-    pub const TAB_H: f32 = 70.2;
-    pub const TAB_GAP: f32 = 16.2;
-    pub const TAB_TEXT: [f32; 2] = [29.7, 14.1];
-    pub const TAB_SIZE: f32 = 35.1;
-    /// The tabs, left to right: option, label, width.
-    pub const TABS: [(&str, &str, f32); 2] = [
-        ("terror:kidnap", "Kidnap", 170.4),
-        ("terror", "Terror", 154.4),
-    ];
-    /// The BRIEFING ribbon, relative to the panel.
-    pub const RIBBON: [f32; 4] = [1188., 0., 97.2, 302.4];
     /// During Assault (#169, the frame "AC-B panel · Assault"), the panel's column
     /// under the cost lines, at the rows' left and width. First the line that sends
     /// the player to the map, in the subtitle's quiet type: its top and size.
@@ -270,18 +256,10 @@ pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
 /// The action choice's presentation state, kept in `Interface`.
 #[derive(Default)]
 pub(super) struct State {
-    /// The pinned option, such as "pass", or during Terror the pinned step, such as
-    /// "end-terror" (#84): its tag stays open and the commit reads it.
+    /// The pinned option, such as "pass": its tag stays open and the commit reads it.
     pub pinned: Option<String>,
-    /// The human did not make the pin: the decision that opened the step drew its tag
-    /// pinned.
-    drawn: bool,
     /// The control that has keyboard focus, by its seat name.
     pub focus: Option<String>,
-    /// The briefing tag is open from the BRIEFING ribbon during Terror.
-    pub ribbon: bool,
-    /// The ribbon's open tab: "terror" (the default) or "terror:kidnap".
-    pub tab: Option<String>,
     /// The page of a March's, Garrison's or Sweep's plan.
     pub planned: planned::State,
     /// The page of a long DONE list, counted back from its newest.
@@ -291,41 +269,25 @@ pub(super) struct State {
     pub takes_wheel: bool,
 }
 impl State {
-    /// A decision committed: the pin and focus no longer apply. A step that the
-    /// decision opened (Kidnap or the transfer) holds the panel, and its tag opens
-    /// pinned (EX-A). Removal mode's tag stays closed until its row is hovered or
-    /// pinned: the pieces it removes are on the map's east, which the tag covers.
+    /// A decision committed: the pin and focus no longer apply.
     pub fn decided(&mut self, view: &Observation) {
-        self.pinned = super::execution::held(view)
-            .filter(|step| *step != crate::game::actions::REMOVE)
-            .map(str::to_owned);
-        self.drawn = self.pinned.is_some();
+        self.pinned = None;
         self.focus = None;
         self.done = 0;
         self.planned.decided(view);
     }
     /// An agent's decision committed: what the human pinned and focused stays (#197,
-    /// correction 2), a step of the agent's too. A tag that only its open step kept pinned
-    /// goes with the step, and the pin of a planned group goes when the plan changes.
+    /// correction 2), but the pin of a planned group goes when the plan changes.
     pub fn agent_decided(&mut self, after: &Observation) {
-        if self.drawn && self.pinned.as_deref() != super::execution::held(after) {
-            self.pinned = None;
-        }
         self.done = 0;
         // A planned group is pinned by its place, which another group may have taken.
         if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
         }
     }
-    fn tab(&self) -> &str {
-        self.tab.as_deref().unwrap_or("terror")
-    }
-    /// Closes the ribbon's tag and, during Terror, the pinned step's tag. A space
-    /// popover opened on the map wins over either tag (owner's clash rule, #58,
-    /// extended to step tags in #83's selection); the tag reopens from the ribbon or
-    /// from its step's row. Only called during Terror.
+    /// Closes the pinned tag: a space or piece popover opened on the map wins over it (owner's
+    /// clash rule, #58).
     pub fn close(&mut self) {
-        self.ribbon = false;
         self.pinned = None;
     }
 }
@@ -414,7 +376,6 @@ struct TagLayout {
 struct TagEntry {
     top: f32,
     body: TagBody,
-    chips: f32,
 }
 
 enum TagBody {
@@ -424,21 +385,18 @@ enum TagBody {
 }
 
 impl TagLayout {
-    /// `briefing`'s layout, under Terror's `tabs` where it has them. Its lists are whole where
-    /// it then ends above the seat cards, as the panel does.
-    fn new(briefing: &Briefing, tabs: bool) -> Self {
-        let whole = Self::with(briefing, tabs, true);
+    /// `briefing`'s layout. Its lists are whole where it then ends above the seat cards, as the
+    /// panel does.
+    fn new(briefing: &Briefing) -> Self {
+        let whole = Self::with(briefing, true);
         if ry(fig::PANEL[1] + whole.height) <= pages::SEAT_CARDS {
             return whole;
         }
-        Self::with(briefing, tabs, false)
+        Self::with(briefing, false)
     }
 
-    fn with(briefing: &Briefing, tabs: bool, whole: bool) -> Self {
+    fn with(briefing: &Briefing, whole: bool) -> Self {
         let mut y = fig::PAD[0];
-        if tabs {
-            y += fig::TAB_H + fig::GAP;
-        }
         // The title ends a gap before the reference and wraps below it (#355).
         let title = title_column(briefing.rule).lines(&briefing.title, &[false; 4]);
         let title = (y, title);
@@ -468,12 +426,8 @@ impl TagLayout {
                 y += fig::VALUE_LINE * lines.len() as f32;
                 TagBody::Words(lines.join("\n"), before)
             };
-            let chips = y;
-            if !entry.chips.is_empty() {
-                y += super::execution::fig::CHIP_H;
-            }
             y += fig::GAP;
-            entries.push(TagEntry { top, body, chips });
+            entries.push(TagEntry { top, body });
         }
         let last = briefing.entries.last();
         let list_last = last.is_some_and(|entry| entry.kind.heading().is_some());
@@ -516,7 +470,7 @@ pub(super) fn misdrawn(commit: &[ResultItem], done: &[ResultItem]) -> Vec<String
 #[cfg(test)]
 pub(super) fn briefing_bottom(view: &Observation, option: &str) -> Option<f32> {
     let briefing = briefing::content(view, option)?;
-    let layout = TagLayout::new(&briefing, false);
+    let layout = TagLayout::new(&briefing);
     Some(ry(fig::PANEL[1] + layout.height))
 }
 
@@ -524,7 +478,7 @@ pub(super) fn briefing_bottom(view: &Observation, option: &str) -> Option<f32> {
 #[cfg(test)]
 pub(super) fn briefing_lists(view: &Observation, option: &str) -> Vec<(usize, Option<String>)> {
     let briefing = briefing::content(view, option).expect("a briefing");
-    let entries = TagLayout::new(&briefing, false).entries.into_iter();
+    let entries = TagLayout::new(&briefing).entries.into_iter();
     let lists = entries.filter_map(|entry| match entry.body {
         TagBody::List(list) => Some((list.lines.len(), list.note)),
         TagBody::Words(..) => None,
@@ -542,8 +496,6 @@ pub(super) struct Shown {
     #[serde(flatten)]
     pub briefing: Briefing,
     pub pinned: bool,
-    /// The tabs shown during Terror, empty at the action choice.
-    pub tabs: Vec<String>,
 }
 
 /// Restyles a drawn text: Lato Bold, letter spacing, line height or alignment.
@@ -772,8 +724,7 @@ pub(super) fn panel_options<'a>(
 
 /// The withdrawal that the authority offers the human who asked for Resources, in whatever
 /// Operation or Event is open (#757), while the giver's modal is not shown. The decision
-/// panel draws it as its first row; during 26July's Terror a step of the execution panel
-/// carries it instead (`execution::StepId::BackToChoice`).
+/// panel draws it as its first row.
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
     if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
         || super::transfer::shown(view.transfer.as_ref(), view.owner, ui)
@@ -974,14 +925,6 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
             (name, top, words)
         })
         .collect()
-}
-
-/// Whether hovering or focusing a panel option reads [`briefing::content`]
-/// rather than the Terror execution panel's step tag.
-pub(super) fn uses_briefing_tag(view: &Observation) -> bool {
-    (!view.card_complete() && !(view.action == ActionChoice::Terror && !view.finished))
-        || view.action == ActionChoice::Open
-        || view.event_pending
 }
 
 /// The panel's option rows, each with its top. The planned groups are no rows: they stand in
@@ -1704,6 +1647,54 @@ fn assault_lines(view: &Observation) -> PanelText {
     text
 }
 
+/// What the panel says to do now in an open Terror. Kidnap has no row of its own until it opens:
+/// its space's popover offers it, so the instruction names it.
+fn terror_instruction(view: &Observation, faction: Faction) -> String {
+    use crate::game::AssassinatePhase;
+    // No step can be taken while a request waits (#769).
+    if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
+        return giver_decides(giver);
+    }
+    if view.kidnap_open {
+        return "Roll the die for Kidnap, or cancel it.".into();
+    }
+    if let Some(phase) = view.assassinate_phase {
+        return match phase {
+            AssassinatePhase::Space => "Choose an Assassinate space on the map.",
+            AssassinatePhase::Target => "Choose one enemy piece to remove or close.",
+            AssassinatePhase::CashOwner => {
+                "Transfer the target's Cash or remove it for Directorio."
+            }
+            AssassinatePhase::Commandeer => {
+                "Choose a Directorio Guerrilla to hold the removed Cash."
+            }
+        }
+        .into();
+    }
+    if let Some(owed) = &view.owed_terror {
+        let place = view.spaces.iter().find(|space| space.id == *owed);
+        let name = place.map_or(owed.as_str(), |space| space.name.as_str());
+        return format!("Resolve the Terror owed in {name}.");
+    }
+    let mut choices = view.choices.iter();
+    let kidnap = choices.any(|c| c.supported && c.action() == "kidnap");
+    let also = if kidnap {
+        " You may also use Kidnap."
+    } else {
+        ""
+    };
+    let offers = |of: &dyn Fn(&Choice) -> bool| view.choices.iter().any(of);
+    if offers(&|c| c.supported && c.space().is_some()) {
+        format!("{}{also}", super::execution::MAP_LINE)
+    } else if offers(&|c| c.supported && c.action() == crate::game::terror::FINISH) {
+        format!("Finish Terror to record {}'s action.", faction.name())
+    } else if offers(&|c| c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)) {
+        "Request a Resource transfer to fund Terror.".into()
+    } else {
+        "Resolve a Terror space before finishing.".into()
+    }
+}
+
 /// The Twelve's line when no Guerrilla is on the map: nothing changes, so it is a rule
 /// note (#359's inventory).
 const TWELVE_NONE: &str =
@@ -2112,42 +2103,14 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         text.done(with_activity(view, train_done_items(view, train)));
         return text;
     }
-    if view.directorio_terror.is_some() && view.removal.is_none() && view.transfer.is_none() {
-        use crate::game::TerrorPhase;
-        let instructions = match view.directorio_terror_phase {
-            Some(TerrorPhase::AssassinateSpace) => "Choose an Assassinate space on the map.",
-            Some(TerrorPhase::AssassinateTarget) => "Choose one enemy piece to remove or close.",
-            Some(TerrorPhase::CashOwner) => {
-                "Transfer the target's Cash or remove it for Directorio."
-            }
-            Some(TerrorPhase::Commandeer) => {
-                "Choose a Directorio Guerrilla to hold the removed Cash."
-            }
-            _ if view.owed_terror.is_some() => "Resolve the Terror that Assassinate owes.",
-            _ if view
-                .choices
-                .iter()
-                .any(|c| c.supported && c.space().is_some()) =>
-            {
-                super::execution::MAP_LINE
-            }
-            _ if view
-                .choices
-                .iter()
-                .any(|c| c.supported && c.action() == "directorio:terror:finish") =>
-            {
-                "Finish Terror to record Directorio's action."
-            }
-            _ if view
-                .choices
-                .iter()
-                .any(|c| c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)) =>
-            {
-                "Request a Resource transfer to fund Terror."
-            }
-            _ => "Resolve a Terror space before finishing.",
+    if let Some(terror) = &view.terror {
+        // A side decision offers none of Terror's own steps.
+        let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
+        let mut text = if aside || view.removal.is_some() {
+            PanelText::uninstructed()
+        } else {
+            PanelText::instructed("terror-map-line", terror_instruction(view, terror.faction))
         };
-        let mut text = PanelText::instructed("directorio-terror-map-line", instructions.into());
         text.done(committed_done(view));
         return text;
     }
@@ -2630,8 +2593,7 @@ fn record_rows_top(view: &Observation, ui: &Interface) -> Option<f32> {
 /// section labels' small capitals, the rule beside its items in `faction`'s colour
 /// (solid for DONE, the faction's authored dash repeated for ON COMMIT), and each item
 /// in ink after its mark, which only an item's first line carries. The heading
-/// carries the list for the seat ([`results::Listed`]). Returns every drawn entity,
-/// for a panel that dims its lists (the execution panel's, `execution.rs`).
+/// carries the list for the seat ([`results::Listed`]).
 pub(super) fn draw_list(
     commands: &mut Commands,
     art: &Art,
@@ -2639,9 +2601,9 @@ pub(super) fn draw_list(
     faction: Faction,
     s: f32,
     o: Vec2,
-) -> Vec<Entity> {
+) {
     let (Some(heading), Some(slug)) = (list.heading(), list.kind.slug()) else {
-        return vec![];
+        return;
     };
     let name = format!("results-label:{slug}");
     let label = text(
@@ -2687,7 +2649,6 @@ pub(super) fn draw_list(
     commands
         .entity(rule)
         .insert((GlobalZIndex(5), Part(format!("results-rule:{slug}"))));
-    let mut drawn = vec![label, rule];
     let [_, _, size, height] = fig::ASSAULT_RECORD;
     let ([mx, my, mw, mh], [tx, tw]) = list_place(list.kind);
     for item in &list.items {
@@ -2697,13 +2658,12 @@ pub(super) fn draw_list(
             commands
                 .entity(mark)
                 .insert(Part(format!("results-mark:{}", item.name)));
-            drawn.push(mark);
         }
         let words = match &item.drawn.body {
             Body::Pieces(laid) => {
                 let at = [fig::ROW_X + tx, item.top];
                 let named = (&*item.name, list.kind);
-                drawn.extend(laid.draw(commands, art, at, size, named, s, o));
+                laid.draw(commands, art, at, size, named, s, o);
                 continue;
             }
             Body::Words(words) => words.clone(),
@@ -2728,7 +2688,6 @@ pub(super) fn draw_list(
             TextLayout::no_wrap(),
         ));
         style(commands, words, art, false, 0., 0., Some(rs(height) * s));
-        drawn.push(words);
     }
     if let (Some(page), Some(line)) = (&list.page, list.page_line()) {
         // The lines and their page line turn the page under the wheel ([`pages::wheel`]).
@@ -2750,7 +2709,6 @@ pub(super) fn draw_list(
         let shown = (page.lines.clone(), page.total);
         pages::draw(commands, art, shown, list.turns(), [tx, line], slug, s, o);
     }
-    drawn
 }
 
 /// A result list's rule at `place` (reference pixels, as [`rect`] gives): solid in
@@ -3202,9 +3160,10 @@ pub(super) fn committed_done(view: &Observation) -> Results {
                 moves += 1;
                 (format!("march-move:{}", moves - 1), vec![])
             }
-            CommittedStep::Terror(terror) => {
-                (format!("directorio-terror-done:{}", terror.space), vec![])
+            CommittedStep::Terror(_, resolved) => {
+                (format!("terror-done:{}", resolved.space), vec![])
             }
+            CommittedStep::Kidnap(_) => ("kidnap-done".to_owned(), vec![]),
             CommittedStep::Attack(_, attacked) => {
                 (format!("attack-done:{}", attacked.space), vec![])
             }
@@ -3498,9 +3457,10 @@ pub(super) fn panel_title(view: &Observation) -> String {
         _ if opens_on_the_map(view) => {
             format!("{} · {}", executor.name(), view.cards.current.title)
         }
-        _ if view.directorio_terror.is_some() => format!(
-            "Directorio · {}",
-            operation_heading(view, Faction::Directorio, "Terror")
+        _ if let Some(terror) = &view.terror => format!(
+            "{} · {}",
+            terror.faction.name(),
+            operation_heading(view, terror.faction, "Terror")
         ),
         _ if view.train.is_some() => format!(
             "Government · {}",
@@ -3592,6 +3552,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         Refusal::NoSpace if choice.opens_construct() => "No space for Construct".into(),
         Refusal::NoSpace if choice.opens_attack() => "No space for Attack".into(),
+        Refusal::NoSpace if choice.opens_terror() => "No space for Terror".into(),
         Refusal::NoSpace => "No space to Rally in".into(),
         // Only Profit has a side in use.
         Refusal::Chosen => "Profit is on this side".into(),
@@ -3883,7 +3844,6 @@ pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static s
             .choices
             .iter()
             .any(|c| Faction::from_pass_action(c.action()).is_some());
-    let uses_tag = uses_briefing_tag(view);
     for choice in &view.choices {
         let act = choice.action();
         let Some((id, name, fixed_limited)) = named_operation_spec(act) else {
@@ -3923,8 +3883,7 @@ pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static s
                 "row_presentation for `{act}` is {panel_label:?}, expected {expected:?}"
             ));
         }
-        if uses_tag
-            && let Some(content) = super::briefing::content(view, act)
+        if let Some(content) = super::briefing::content(view, act)
             && content.title != expected
         {
             violations.push(format!(
@@ -4243,16 +4202,9 @@ pub(super) fn panel(
                 None,
             );
             part(commands, words, &format!("pill:{act}-label"));
-        } else if act == "terror" || Faction::from_pass_action(act).is_some() {
-            // Pass shows its gain from the game's own label; Terror its unit cost.
-            let value = if Faction::from_pass_action(act).is_some() {
-                choice
-                    .label
-                    .split_once(" · ")
-                    .map_or(String::new(), |(_, v)| v.to_owned())
-            } else {
-                format!("{} per space", resources(crate::TERROR_COST))
-            };
+        } else if Faction::from_pass_action(act).is_some() {
+            // Pass shows its gain from the game's own label.
+            let value = choice.label.split_once(" · ").map_or("", |(_, gain)| gain);
             let words = text(
                 commands,
                 art,
@@ -4334,9 +4286,16 @@ fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> Option<St
     })
 }
 
+/// How wide the line above the strip is drawn, and the room it has on its one line.
+#[cfg(test)]
+pub(super) fn strip_hint_width(view: &Observation, ui: &Interface) -> Option<[f32; 2]> {
+    let (faction, ..) = super::seat_cards::strip(view, ui)?;
+    let (width, room) = super::seat_cards::hint_width(&strip_hint(view, ui, faction)?);
+    Some([width, room])
+}
+
 /// The full-width primary action at the panel's foot (FigCraft `choice-commit`): the
-/// action choice's commit, and Continue Terror on the presented Kidnap die (#74, the
-/// die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
+/// panel's commit, and Continue on a presented die (#74, the die-presented frame). Its parts are `part_name` and `part_name-label`. `down` moves
 /// it below its authored place when the panel grows ([`growth_past`], in frame units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn primary(
@@ -4350,39 +4309,11 @@ pub(super) fn primary(
     s: f32,
     o: Vec2,
 ) {
-    primary_with(
-        commands,
-        art,
-        control,
-        Prose::named(label),
-        enabled,
-        if enabled {
-            "atlas-choice-commit.png"
-        } else {
-            "atlas-choice-commit-disabled.png"
-        },
-        part_name,
-        down,
-        s,
-        o,
-    );
-}
-
-/// The primary action with its plate and words given: EX-A's commit uses AC-B's
-/// plates, or TM-B's giver-coloured primary for a pending request (#84).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn primary_with(
-    commands: &mut Commands,
-    art: &Art,
-    control: Control,
-    label: Prose,
-    enabled: bool,
-    plate: &str,
-    part_name: &str,
-    down: f32,
-    s: f32,
-    o: Vec2,
-) {
+    let plate = if enabled {
+        "atlas-choice-commit.png"
+    } else {
+        "atlas-choice-commit-disabled.png"
+    };
     let [x, top, w, h] = fig::COMMIT;
     let y = top + down;
     let node = picture(commands, art, plate, rect(x, y, w, h), s, o, 3);
@@ -4394,7 +4325,7 @@ pub(super) fn primary_with(
     let words = text(
         commands,
         art,
-        label,
+        Prose::named(label),
         rx(x),
         ry(y + fig::COMMIT_TOP),
         rs(w),
@@ -4421,33 +4352,7 @@ pub(super) fn primary_with(
         .insert(Part(format!("{part_name}-label")));
 }
 
-/// The BRIEFING ribbon hanging from the panel's top edge while 26July executes Terror.
-pub(super) fn ribbon(commands: &mut Commands, art: &Art, s: f32, o: Vec2) {
-    let [x, y, w, h] = fig::RIBBON;
-    let node = picture(
-        commands,
-        art,
-        "atlas-briefing-ribbon.png",
-        rect(fig::PANEL[0] + x, fig::PANEL[1] + y, w, h),
-        s,
-        o,
-        4,
-    );
-    commands
-        .entity(node)
-        .remove::<Pickable>()
-        .insert((
-            Control {
-                name: "briefing-ribbon".into(),
-                choice: false,
-                action: Action::Ribbon,
-            },
-            Part("briefing-ribbon".into()),
-        ))
-        .observe(super::click);
-}
-
-/// A click on an option row, the ribbon or a tab. None of them changes the match.
+/// A click on an option row or a page. Neither changes the match.
 pub(super) fn activate(ui: &mut Interface, action: &Action) {
     match action {
         Action::Pin(option) => {
@@ -4456,12 +4361,7 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
             } else {
                 Some(option.clone())
             };
-            ui.choice.drawn = false;
-            // A step pinned during Terror takes the tag's place from the ribbon's tag.
-            ui.choice.ribbon = false;
         }
-        Action::Ribbon => ui.choice.ribbon = !ui.choice.ribbon,
-        Action::Tab(option) => ui.choice.tab = Some(option.clone()),
         Action::Page(page) => pages::turn(ui, *page),
         _ => {}
     }
@@ -4554,73 +4454,52 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
         let strip = super::seat_cards::strip_focusable(view, ui);
         return ended().into_iter().chain(strip).collect();
     }
-    match view.action {
-        _ if uses_briefing_tag(view) => {
-            let withdrawal = pending_withdrawal(view, ui)
-                .map(|c| (c.id.clone(), Action::Decision(c.owner, view.revision)));
-            let options = || {
-                let done = column(view, ui).focusable();
-                let plan = planned::list(view, ui).map_or_else(Vec::new, |list| list.focusable());
-                let rows = panel_rows(view, ui).map(|(c, _)| {
-                    (
-                        format!("option:{}", c.action()),
-                        Action::Pin(c.action().into()),
-                    )
-                });
-                let block = transfers(view, ui);
-                let lines = block.map_or_else(Vec::new, |block| block.focusable());
-                done.into_iter().chain(plan).chain(rows).chain(lines)
-            };
-            let commit = commit(view, ui);
-            let pinned_commit = commit
-                .enabled
-                .then(|| (commit.name.clone(), commit.action.clone()));
-            if matches!(
-                view.transfer,
-                Some(Transfer::Authorizing { waited: true, .. })
-            ) && let Some(choice) = view
-                .choices
-                .iter()
-                .find(|choice| choice.action() == "reopen" && ui.can_confirm(choice))
-            {
-                return std::iter::once((
-                    choice.id.clone(),
-                    Action::Decision(choice.owner, view.revision),
-                ))
-                .chain(withdrawal)
-                .chain(options())
-                .chain(pinned_commit)
-                .collect();
-            }
-            // The commit, or the strip that stands there (#206).
-            let foot = match super::seat_cards::strip(view, ui) {
-                Some(_) => super::seat_cards::strip_focusable(view, ui),
-                None => Some((commit.name, commit.action)),
-            };
-            withdrawal
-                .into_iter()
-                .chain(options())
-                .chain(foot)
-                .collect()
-        }
-        ActionChoice::Terror if view.executing.is_some() => {
-            let mut controls = super::execution::focusable(view, ui);
-            controls.push(("briefing-ribbon".to_owned(), Action::Ribbon));
-            if ui.choice.ribbon {
-                controls.extend(
-                    fig::TABS.map(|(option, ..)| (tab_name(option), Action::Tab(option.into()))),
-                );
-            }
-            controls
-        }
-        _ => super::seat_cards::strip_focusable(view, ui)
-            .into_iter()
-            .collect(),
+    let withdrawal = pending_withdrawal(view, ui)
+        .map(|c| (c.id.clone(), Action::Decision(c.owner, view.revision)));
+    let options = || {
+        let done = column(view, ui).focusable();
+        let plan = planned::list(view, ui).map_or_else(Vec::new, |list| list.focusable());
+        let rows = panel_rows(view, ui).map(|(c, _)| {
+            (
+                format!("option:{}", c.action()),
+                Action::Pin(c.action().into()),
+            )
+        });
+        let block = transfers(view, ui);
+        let lines = block.map_or_else(Vec::new, |block| block.focusable());
+        done.into_iter().chain(plan).chain(rows).chain(lines)
+    };
+    let commit = commit(view, ui);
+    let pinned_commit = commit
+        .enabled
+        .then(|| (commit.name.clone(), commit.action.clone()));
+    if matches!(
+        view.transfer,
+        Some(Transfer::Authorizing { waited: true, .. })
+    ) && let Some(choice) = view
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "reopen" && ui.can_confirm(choice))
+    {
+        return std::iter::once((
+            choice.id.clone(),
+            Action::Decision(choice.owner, view.revision),
+        ))
+        .chain(withdrawal)
+        .chain(options())
+        .chain(pinned_commit)
+        .collect();
     }
-}
-
-fn tab_name(option: &str) -> String {
-    format!("briefing-tab:{}", option.trim_start_matches("terror:"))
+    // The commit, or the strip that stands there (#206).
+    let foot = match super::seat_cards::strip(view, ui) {
+        Some(_) => super::seat_cards::strip_focusable(view, ui),
+        None => Some((commit.name, commit.action)),
+    };
+    withdrawal
+        .into_iter()
+        .chain(options())
+        .chain(foot)
+        .collect()
 }
 
 /// The stop Tab (or, `back`, Shift+Tab) moves to among `n`, from the focused one
@@ -4654,10 +4533,9 @@ pub(super) const ACTIVATION_KEYS: [KeyCode; 3] =
     [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
 
 /// Keyboard reach: Tab and Shift+Tab move focus through the options, the commit, the
-/// ribbon and its tabs, the spaces the map offers and an open space popover's rows and
-/// button; Enter or Space activates the focused one as a click would; Escape unpins
-/// the briefing or closes the ribbon's tag, and closes an open space or piece popover,
-/// leaving focus on a closed space popover's space (#168).
+/// spaces the map offers and an open space popover's rows and button; Enter or Space
+/// activates the focused one as a click would; Escape unpins the briefing, and closes an
+/// open space or piece popover, leaving focus on a closed space popover's space (#168).
 #[allow(clippy::too_many_arguments)] // The decision and presentation both govern keyboard input.
 pub(super) fn keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -4719,11 +4597,7 @@ pub(super) fn keys(
             ui.choice.focus = Some(stop);
         }
         popover.close_all();
-        if ui.choice.pinned.is_some() {
-            ui.choice.pinned = None;
-        } else {
-            ui.choice.ribbon = false;
-        }
+        ui.choice.close();
         ui.dirty = true;
         return;
     }
@@ -4760,17 +4634,7 @@ pub(super) fn keys(
         Action::ComposeProclamation(proclamation_composer::Press::Open) => {
             proclamation_composer::open(&play, &mut ui);
         }
-        Action::Pin(_) | Action::Ribbon | Action::Tab(_) => {
-            activate(&mut ui, &action);
-            // Whichever opened last wins (orchestrator implementation judgement, #58):
-            // the ribbon's tag, or a step's tag pinned from its row (#84).
-            let step = matches!(action, Action::Pin(_)) && view.action == ActionChoice::Terror;
-            if (ui.choice.ribbon && matches!(action, Action::Ribbon))
-                || (step && ui.choice.pinned.is_some())
-            {
-                popover.close_all();
-            }
-        }
+        Action::Pin(_) => activate(&mut ui, &action),
         Action::Page(page) => {
             activate(&mut ui, &action);
             pages::refocus(&view, &mut ui, page);
@@ -4853,68 +4717,33 @@ pub(super) fn keys(
     }
 }
 
-/// What the tag shows now: at the action choice, the hovered option, else the
-/// focused one, else the pinned one; during Terror, the ribbon's open tab, else the
-/// hovered, focused or pinned step (#84). A space or piece popover wins over a step's
-/// tag (the owner's clash rule, extended to step tags), and the transfer modal hides
-/// it. Returns the option or step, whether it is pinned, and whether it is the
-/// ribbon's tag.
-fn wanted(game: &Game, ui: &Interface, popover: bool) -> Option<(String, bool, bool)> {
-    let (prefix, tag) = kept(game, ui, popover)?;
-    if tag.as_ref().is_some_and(|(_, ribbon)| *ribbon) {
-        return tag.map(|(option, ribbon)| (option, true, ribbon));
-    }
+/// What the tag shows now, and whether it is pinned: the hovered option, else the focused one,
+/// else the pinned one.
+fn wanted(game: &Game, ui: &Interface, popover: bool) -> Option<(String, bool)> {
+    let pinned = kept(game, ui, popover)?;
+    let of = |name: &str| name.strip_prefix("option:").map(str::to_owned);
     let hovered = match ui.hover.visible() {
-        Some(Target::Choice(name)) => name.strip_prefix(prefix).map(str::to_owned),
+        Some(Target::Choice(name)) => of(name),
         _ => None,
     };
-    let focused = ui
-        .choice
-        .focus
-        .as_deref()
-        .and_then(|f| f.strip_prefix(prefix))
-        .map(str::to_owned);
-    let pinned = tag.map(|(option, _)| option);
-    let option = hovered.or(focused).or_else(|| pinned.clone())?;
-    let pinned = pinned.as_ref() == Some(&option);
-    Some((option, pinned, false))
+    let focused = ui.choice.focus.as_deref().and_then(of);
+    let option = hovered.or(focused).or_else(|| pinned.cloned())?;
+    let pinned = pinned == Some(&option);
+    Some((option, pinned))
 }
 
-/// Whether the human keeps a briefing open: the ribbon's tag, or a pinned option or step.
-/// A tag that a step's opening drew pinned is not theirs.
+/// Whether the human keeps a briefing open: a pinned option.
 pub(super) fn opened(game: &Game, ui: &Interface, popover: bool) -> bool {
-    kept(game, ui, popover)
-        .and_then(|(_, tag)| tag)
-        .is_some_and(|(_, ribbon)| ribbon || !ui.choice.drawn)
+    kept(game, ui, popover).flatten().is_some()
 }
 
-/// The prefix of the options a tag may show now, and the tag that stays open without a
-/// hover or focus: its option, and whether it is the ribbon's. `None` while no tag shows.
-fn kept(
-    game: &Game,
-    ui: &Interface,
-    popover: bool,
-) -> Option<(&'static str, Option<(String, bool)>)> {
-    let (prefix, ribbon) = match game.action {
-        _ if game.card_settled() => return None,
-        ActionChoice::Open => ("option:", false),
-        ActionChoice::Pass => ("option:", false),
-        ActionChoice::Terror if game.active_operation().is_none() => ("option:", false),
-        _ if game.event_pending() => ("option:", false),
-        ActionChoice::Terror if ui.choice.ribbon => {
-            return Some(("step:", Some((ui.choice.tab().to_owned(), true))));
-        }
-        ActionChoice::Terror => ("step:", true),
-    };
-    if (ribbon || game.event_pending())
-        && (popover || super::transfer::shown(game.transfer.as_ref(), game.owner(), ui))
-    {
-        return None;
-    }
-    Some((
-        prefix,
-        ui.choice.pinned.clone().map(|pinned| (pinned, false)),
-    ))
+/// The pinned option, whose tag stays open without a hover or focus. The outer `None` says that
+/// no tag shows: once the card is settled, and in an open Event under a popover or the transfer
+/// modal.
+fn kept<'a>(game: &Game, ui: &'a Interface, popover: bool) -> Option<Option<&'a String>> {
+    let covered = popover || super::transfer::shown(game.transfer.as_ref(), game.owner(), ui);
+    let hidden = game.card_settled() || (game.event_pending() && covered);
+    (!hidden).then_some(ui.choice.pinned.as_ref())
 }
 
 /// A text run of one briefing: faction names become emblems after the briefing's
@@ -4995,92 +4824,14 @@ fn run_in(
     root
 }
 
-/// What [`draw`] last drew: the revision, the shown option (pinned, with tabs), the
-/// open tab, the factions the human plays, on which the rows' places depend, and the
-/// window size.
-type Drawn = (
-    u64,
-    Option<(String, bool, bool)>,
-    String,
-    [bool; 4],
-    [u32; 2],
-);
-
-/// A row of remedy chips in the tag, HF-A's chip plate hugging each remedy.
-fn chips(commands: &mut Commands, art: &Art, chips: &[String], at: Vec2, s: f32) -> Entity {
-    use super::execution::fig as ex;
-    let row = commands
-        .spawn((
-            Tag,
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(at.x),
-                top: px(at.y),
-                flex_direction: FlexDirection::Row,
-                column_gap: px(rs(ex::CHIP_GAP) * s),
-                ..default()
-            },
-            GlobalZIndex(6),
-            Pickable::IGNORE,
-        ))
-        .id();
-    for chip in chips {
-        let plate = commands
-            .spawn((
-                Node {
-                    height: px(rs(ex::CHIP_H) * s),
-                    padding: UiRect::horizontal(px(rs(ex::CHIP_PAD) * s)),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
-                },
-                Part(format!("briefing-chip:{chip}")),
-                Pickable::IGNORE,
-            ))
-            .id();
-        let backdrop = commands
-            .spawn(super::execution::backdrop(
-                art,
-                "atlas-popover-chip.png",
-                6.,
-                s,
-            ))
-            .id();
-        commands.entity(plate).add_child(backdrop);
-        let words = commands
-            .spawn((
-                Tag,
-                Text::new(chip.clone()),
-                emblems::Plain(chip.clone()),
-                TextFont {
-                    font: art.font.clone().into(),
-                    font_size: (rs(ex::CHIP_SIZE) * s).into(),
-                    ..default()
-                },
-                TextColor(INK),
-                Pickable::IGNORE,
-            ))
-            .id();
-        commands.entity(plate).add_child(words);
-        commands.entity(row).add_child(plate);
-    }
-    row
-}
+/// What [`draw`] last drew: the revision, the shown option and whether it is pinned, the
+/// factions the human plays, on which the rows' places depend, and the window size.
+type Drawn = (u64, Option<(String, bool)>, [bool; 4], [u32; 2]);
 
 /// The state [`draw`] draws from: it draws again when this changes.
-fn drawn(
-    revision: u64,
-    wanted: Option<&(String, bool, bool)>,
-    ui: &Interface,
-    size: [f32; 2],
-) -> Drawn {
-    let tab = if wanted.is_some_and(|w| w.2) {
-        ui.choice.tab().to_owned()
-    } else {
-        String::new()
-    };
+fn drawn(revision: u64, wanted: Option<&(String, bool)>, ui: &Interface, size: [f32; 2]) -> Drawn {
     let size = size.map(f32::to_bits);
-    (revision, wanted.cloned(), tab, ui.played(), size)
+    (revision, wanted.cloned(), ui.played(), size)
 }
 
 /// Draws the briefing tag and the active row's outline when what they show changes.
@@ -5108,24 +4859,17 @@ pub(super) fn draw(
     for root in &roots {
         commands.entity(root).despawn();
     }
-    let Some((option, pinned, tabs)) = wanted else {
+    let Some((option, pinned)) = wanted else {
         return;
     };
     let view = game.observe();
-    let choosing = uses_briefing_tag(&view);
-    let content = if tabs || choosing {
-        briefing::content(&view, &option)
-    } else {
-        super::execution::tag(&view, &ui, &option)
-    };
-    let Some(briefing) = content else {
+    let Some(briefing) = briefing::content(&view, &option) else {
         return;
     };
     let s = reference_pixel(&window);
     let o = Vec2::new(window.width() - WIDTH * s, 0.);
     let at = |x: f32, y: f32| o + Vec2::new(rx(x), ry(y)) * s;
-    // The active row's outline: an option at the action choice, or a step during
-    // Terror (the step a mode holds open is outlined by the panel itself).
+    // The active row's outline.
     let line = planned::list(&view, &ui).and_then(|list| list.line(&option));
     if let Some(place) = line {
         let plate = planned::outline(&mut commands, place, s, o);
@@ -5133,20 +4877,13 @@ pub(super) fn draw(
             .entity(plate)
             .insert((Tag, layers::Beneath, Part("option-active".into())));
     }
-    let block = transfers(&view, &ui).filter(|_| choosing);
+    let block = transfers(&view, &ui);
     let said = block
         .and_then(|block| cash_transfers::say(&mut commands, &art, &block, &option, pinned, s, o));
     if let Some(words) = said {
         commands.entity(words).insert((Tag, layers::Beneath));
     }
-    let row = if choosing {
-        option_row(&view, &ui, &option)
-    } else if super::execution::held(&view) == Some(option.as_str()) {
-        None
-    } else {
-        super::execution::row(&view, &option)
-    };
-    if !tabs && let Some([x, y, w, h]) = row {
+    if let Some([x, y, w, h]) = option_row(&view, &ui, &option) {
         let plate = picture(
             &mut commands,
             &art,
@@ -5162,13 +4899,13 @@ pub(super) fn draw(
             Part("option-active".into()),
         ));
     }
-    // The tag's plate, text, tabs and pin on one layer, so nothing draws between them
+    // The tag's plate, text and pin on one layer, so nothing draws between them
     // (#354); the active row's outline stays on the panel's.
     let layer = layers::layer(&mut commands, 7, Tag);
     let tag_x = fig::PANEL[0] - fig::TAG_GAP - fig::TAG_W;
     let left_x = tag_x + fig::PAD[3];
     let width = fig::TAG_W - fig::PAD[1] - fig::PAD[3];
-    let layout = TagLayout::new(&briefing, tabs);
+    let layout = TagLayout::new(&briefing);
     let below = |y: f32| fig::PANEL[1] + y;
     let mut spawned: Vec<(Entity, String)> = vec![];
     let words = |commands: &mut Commands,
@@ -5206,55 +4943,6 @@ pub(super) fn draw(
         );
         entity
     };
-    if tabs {
-        let y = below(fig::PAD[0]);
-        let mut x = left_x;
-        for (tab, label, w) in fig::TABS {
-            let active = tab == option;
-            let key = format!(
-                "atlas-briefing-tab-{}{}.png",
-                label.to_lowercase(),
-                if active { "-active" } else { "" }
-            );
-            let plate = picture(
-                &mut commands,
-                &art,
-                &key,
-                rect(x, y, w, fig::TAB_H),
-                s,
-                o,
-                6,
-            );
-            let name = tab_name(tab);
-            layers::onto(&mut commands, layer, plate, 6);
-            commands
-                .entity(plate)
-                .remove::<(UiRoot, Pickable)>()
-                .insert((
-                    Tag,
-                    Control {
-                        name: name.clone(),
-                        choice: false,
-                        action: Action::Tab(tab.into()),
-                    },
-                    Part(name),
-                ))
-                .observe(super::click);
-            let label = words(
-                &mut commands,
-                label,
-                x + fig::TAB_TEXT[0],
-                y + fig::TAB_TEXT[1],
-                w - fig::TAB_TEXT[0],
-                fig::TAB_SIZE,
-                if active { PAPER } else { INK },
-                true,
-                0.,
-            );
-            commands.entity(label).insert(ZIndex(7));
-            x += w + fig::TAB_GAP;
-        }
-    }
     let (y, lines) = &layout.title;
     let y = below(*y);
     let title = words(
@@ -5301,7 +4989,7 @@ pub(super) fn draw(
     );
     layers::onto(&mut commands, layer, separator, 6);
     spawned.push((separator, "briefing-separator".into()));
-    let faction = if choosing { view.owner } else { Faction::M26 };
+    let faction = view.owner;
     // Items are numbered across the tag's lists: DONE's, then ON COMMIT's.
     let mut listed = 0;
     for (entry, laid) in briefing.entries.iter().zip(&layout.entries) {
@@ -5437,12 +5125,6 @@ pub(super) fn draw(
             commands.entity(value).insert(entry.kind);
             spawned.push((value, format!("briefing-value:{}", entry.label)));
         }
-        if !entry.chips.is_empty() {
-            let place = at(left_x, below(laid.chips));
-            let row = chips(&mut commands, &art, &entry.chips, place, s);
-            layers::onto(&mut commands, layer, row, 6);
-            spawned.push((row, format!("briefing-chips:{}", entry.label)));
-        }
     }
     let (y, lines) = &layout.rules;
     if !lines.is_empty() {
@@ -5484,15 +5166,7 @@ pub(super) fn draw(
         // (it covers Santiago and Oriente; the owner accepted the coverage).
         Pickable::default(),
         Part("briefing".into()),
-        Shown {
-            briefing,
-            pinned,
-            tabs: if tabs {
-                fig::TABS.iter().map(|(o, ..)| (*o).to_owned()).collect()
-            } else {
-                vec![]
-            },
-        },
+        Shown { briefing, pinned },
     ));
     if pinned {
         let [px_, py, pw, ph] = fig::PIN;
@@ -5522,8 +5196,6 @@ pub(super) fn observe(ui: &Interface) -> serde_json::Value {
         "pinned": ui.choice.pinned,
         "focus": ui.choice.focus,
         "focused_space": super::status::focused(ui),
-        "ribbon": ui.choice.ribbon,
-        "tab": ui.choice.tab(),
     })
 }
 
@@ -5652,8 +5324,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:limited-operation"
             ]),
             "Directorio · Limited Rally"
@@ -5665,8 +5337,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:pass",
                 "government:assault"
             ]),
@@ -5782,11 +5454,11 @@ mod tests {
         // (R 4.3.3): Santiago is selectable. Oriente's Terror waits for a Resource
         // transfer: it is blocked.
         let order = stops(&view, &ui, &targeting, &closed);
-        let ribbon = order.iter().position(|n| n == "briefing-ribbon").unwrap();
+        let commit = order.iter().position(|n| n == "choice-commit").unwrap();
         assert_eq!(
-            order[ribbon..ribbon + 4],
+            order[commit..commit + 4],
             [
-                "briefing-ribbon",
+                "choice-commit",
                 "space:santiago",
                 "space:oriente",
                 "marker-supply"
@@ -5843,7 +5515,7 @@ mod tests {
         // stop. (A presented die holds the keyboard before any of these: `keys`.)
         let opening = Game::opening().observe();
         let mut suspended = vec![opening];
-        // Removal and End Terror follow the Resource Terror's first space needs (#563).
+        // Removal and Finish Terror follow the Resource Terror's first space needs (#563).
         for steps in [
             &["kidnap"][..],
             &["transfer"],
@@ -5852,8 +5524,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
             ],
         ] {
             let mut game = game.clone();
@@ -5923,47 +5595,19 @@ mod tests {
                 "quit"
             ]
         );
-        // During Terror (#84): every listed step, the commit, then the ribbon, then
-        // the spaces the map offers (#168), which are Terror's only targets (#171).
+        // During Terror: the panel's rows, the commit, then the spaces the map offers (#168),
+        // which are Terror's only targets (#171).
         let mut game = Game::opening();
         game.submit(Faction::M26, 0, "0:terror").unwrap();
         let mut ui = Interface::default();
         assert_eq!(
             names(&game.observe(), &ui),
             [
-                "step:kidnap",
-                "step:transfer",
-                "step:remove",
-                "step:end-terror",
-                "step:back-to-choice",
-                "execution-commit",
-                "briefing-ribbon",
-                "space:santiago",
-                "space:oriente",
-                "marker-supply",
-                "available:government",
-                "available:26july",
-                "available:directorio",
-                "available:syndicate",
-                "card:current",
-                "card:preview",
-                "pile:played",
-                "pile:deck",
-                "seat:government:hand-over",
-                "seat:26july:hand-over",
-                "seat:directorio:hand-over",
-                "seat:syndicate:hand-over",
-                "quit"
-            ]
-        );
-        ui.choice.ribbon = true;
-        let order = names(&game.observe(), &ui);
-        assert_eq!(
-            order[order.len() - 19..],
-            [
-                "briefing-ribbon",
-                "briefing-tab:kidnap",
-                "briefing-tab:terror",
+                "option:back-to-choice",
+                "option:terror:finish",
+                "option:transfer",
+                "option:remove",
+                "choice-commit",
                 "space:santiago",
                 "space:oriente",
                 "marker-supply",
@@ -5986,60 +5630,23 @@ mod tests {
         assert!(names(&game.observe(), &ui).contains(&"1:back-to-choice".to_owned()));
     }
 
-    /// The row of an agent's own open step that the human pins holds the agent's choice,
-    /// and its commit leaves the pin; the tag a step of the human's own opened pinned does
-    /// neither (#197's review).
+    /// What the human pins while an agent plays stays when the agent decides (#197, correction
+    /// 2), and goes with the human's own decision.
     #[test]
-    fn a_step_the_human_pins_is_theirs_whoever_opened_it() {
-        for (step, then) in [
-            ("kidnap", "kidnap:cancel"),
-            ("transfer", "back"),
-            ("remove", "done-removal"),
-        ] {
-            let mut game = crate::terror_chosen(Game::opening());
-            // A removal waits for the Resource Terror's first space needs (#563).
-            for action in ["transfer", "ask:3:1", "authorize:1"] {
-                decide(&mut game, action);
-            }
-            decide(&mut game, step);
-            let open = game.observe();
-            let mut closed = game.clone();
-            decide(&mut closed, then);
-            let closed = closed.observe();
-
-            let mut ui = Interface::default();
-            ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
-            ui.choice.agent_decided(&open);
-            assert!(!opened(&game, &ui, false), "{step} draws nothing pinned");
-            activate(&mut ui, &Action::Pin(step.into()));
-            assert!(opened(&game, &ui, false), "{step} is pinned by hand");
-            ui.choice.agent_decided(&closed);
-            assert_eq!(ui.choice.pinned.as_deref(), Some(step));
-            activate(&mut ui, &Action::Pin(step.into()));
-            assert!(!opened(&game, &ui, false), "{step} is put away");
-
-            // Handed over with the step open: what the decision drew is no one's pin.
-            let mut ui = Interface::default();
-            ui.choice.decided(&open);
-            ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
-            assert!(!opened(&game, &ui, false), "{step} is only open");
-            let drawn = ui.choice.pinned.clone();
-            assert_eq!(drawn.is_some(), step != "remove");
-            if drawn.is_some() {
-                // Closed and pinned again, it is the human's.
-                let mut pressed = Interface {
-                    seats: ui.seats,
-                    ..default()
-                };
-                pressed.choice.decided(&open);
-                for _ in 0..2 {
-                    activate(&mut pressed, &Action::Pin(step.into()));
-                }
-                assert!(opened(&game, &pressed, false), "{step}");
-            }
-            ui.choice.agent_decided(&closed);
-            assert_eq!(ui.choice.pinned, None, "{step} goes with its step");
+    fn a_pin_outlasts_an_agent_s_decision_and_not_the_human_s() {
+        let mut game = crate::terror_chosen(Game::opening());
+        for action in ["transfer", "ask:3:1", "authorize:1", "kidnap"] {
+            decide(&mut game, action);
         }
+        let after = game.observe();
+        let mut ui = Interface::default();
+        ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
+        activate(&mut ui, &Action::Pin("kidnap:cancel".into()));
+        ui.choice.agent_decided(&after);
+        assert_eq!(ui.choice.pinned.as_deref(), Some("kidnap:cancel"));
+        assert!(opened(&game, &ui, false));
+        ui.choice.decided(&after);
+        assert!(!opened(&game, &ui, false));
     }
 
     /// While an agent's faction decides, no stop submits anything: the strip's Take back
@@ -6062,8 +5669,8 @@ mod tests {
             "done-removal",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "",
         ] {
@@ -6071,7 +5678,7 @@ mod tests {
             for pinned in [
                 None,
                 Some("terror"),
-                Some("end-terror"),
+                Some("terror:finish"),
                 Some("event:shaded"),
             ] {
                 let mut ui = Interface {
@@ -6109,7 +5716,7 @@ mod tests {
         for stop in [
             "seat-strip:take-back",
             "option:event:shaded",
-            "step:end-terror",
+            "option:terror:finish",
             "space:santiago",
             "popover:row:kidnap",
             "seat:syndicate:take-back",
@@ -6124,13 +5731,13 @@ mod tests {
     fn assault(give: u8) -> Game {
         let mut game = crate::terror_chosen(Game::opening_with_seed(2));
         let mut actions = vec!["kidnap".to_owned(), "kidnap:roll".into()];
-        actions.push("terror:santiago".into());
+        actions.push("terror:santiago:opposition".into());
         if give > 0 {
             actions.extend(["transfer".to_owned(), format!("give:0:{give}")]);
         }
         actions.extend(
             [
-                "end-terror",
+                "terror:finish",
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
@@ -6426,8 +6033,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -7215,7 +6822,12 @@ mod tests {
     #[test]
     fn a_rally_panel_names_only_the_special_activity_its_rally_used() {
         let funded = ["rally", "transfer", "ask:3:1", "authorize:1"];
-        let after_kidnap = ["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        let after_kidnap = [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+        ];
         let syndicate = ["pass", "directorio:pass", "government:pass"];
         let profit = [
             "syndicate:rally",
@@ -7249,7 +6861,7 @@ mod tests {
             (
                 [
                     &after_kidnap[..],
-                    &["end-terror", "directorio:limited-operation"],
+                    &["terror:finish", "directorio:limited-operation"],
                 ]
                 .concat(),
                 Faction::Directorio,
@@ -8419,13 +8031,14 @@ mod tests {
         assert_eq!(choice.owner, Faction::M26);
         assert_eq!(choice.action(), "back-to-choice");
 
-        // 2. During 26July's Terror the execution panel's step carries the withdrawal, so the
-        // decision panel's row does not repeat it.
+        // 2. During 26July's Terror too.
         let mut terror = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
         for action in ["terror", "transfer", "ask:0:1", "wait"] {
             terror.apply(action).unwrap();
         }
-        assert!(pending_withdrawal(&terror.observe(), &ui).is_none());
+        let view = terror.observe();
+        let choice = pending_withdrawal(&view, &ui).expect("26July withdrawal offered");
+        assert_eq!(choice.owner, Faction::M26);
     }
 
     #[test]
@@ -8902,8 +8515,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
             "event:unshaded",
@@ -8980,8 +8593,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ] {
@@ -9026,8 +8639,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ] {

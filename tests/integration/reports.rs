@@ -162,9 +162,9 @@ fn terror_without_kidnap() {
             "transfer",
             "ask:3:3",
             "authorize:2",
-            "terror:oriente",
-            "terror:santiago",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:santiago:opposition",
+            "terror:finish",
         ],
     );
     assert_report(
@@ -199,14 +199,14 @@ fn terror_with_kidnap_a_transfer_and_a_removal() {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:oriente",
-            "terror:santiago",
+            "terror:oriente:opposition",
+            "terror:santiago:opposition",
             "transfer",
             "give:2:1",
             "remove",
             "remove:oriente:active:1",
             "done-removal",
-            "end-terror",
+            "terror:finish",
         ],
     );
     let report = played.last();
@@ -246,8 +246,8 @@ fn a_kidnap_that_takes_nothing() {
         "authorize:1",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ]);
     let report = played.reports.all().remove(0);
     let die = played.now().kidnap.as_ref().unwrap().die;
@@ -321,8 +321,8 @@ fn terror_in_one_space_funded_by_syndicate() {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
         ],
     );
     assert_report(
@@ -668,7 +668,7 @@ fn a_partway_terror_continues_and_ends() {
         "decline",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "ask:3:1",
     ]);
@@ -680,7 +680,7 @@ fn a_partway_terror_continues_and_ends() {
         ["Government answers 1 request with nothing."]
     );
     reader::check(&played, &second).unwrap();
-    played.play(&["end-terror"]);
+    played.play(&["withdraw-request", "terror:finish"]);
     let last = played.last_since(second.to_revision);
     assert_eq!(last.headline, "26July ends Terror");
     assert_eq!(
@@ -846,13 +846,13 @@ fn repeated_transfers_are_told_together() {
     let mut played = Match::played(5, &["terror", "transfer", "ask:3:2", "authorize:2"]);
     played.play(&["transfer", "ask:3:4", "decline"]);
     played.play(&["transfer", "give:0:1", "transfer", "give:0:1"]);
-    // End Terror follows a resolved space (#563).
+    // Finish Terror follows a resolved space (#563).
     played.play(&[
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ]);
     let report = played.last();
     let told: Vec<String> = report
@@ -1561,22 +1561,22 @@ fn samples() -> Vec<(Match, Report)> {
             "transfer",
             "ask:3:3",
             "authorize:2",
-            "terror:oriente",
-            "terror:santiago",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:santiago:opposition",
+            "terror:finish",
         ],
         &[
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:oriente",
-            "terror:santiago",
+            "terror:oriente:opposition",
+            "terror:santiago:opposition",
             "transfer",
             "give:2:1",
             "remove",
             "remove:oriente:active:1",
             "done-removal",
-            "end-terror",
+            "terror:finish",
         ],
         &["terror", "transfer", "ask:0:2"],
         &[
@@ -1595,8 +1595,8 @@ fn samples() -> Vec<(Match, Report)> {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
         ],
@@ -1604,8 +1604,8 @@ fn samples() -> Vec<(Match, Report)> {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
             "remove",
@@ -2468,13 +2468,6 @@ mod reader {
                         done.transfers = moved;
                         done.back = continues.then_some(giver);
                     }
-                    ("end-terror", _) => {
-                        if let Some(pair) = request(seen) {
-                            let told = done.between(pair, true);
-                            told.pending = None;
-                            told.withdrawn += 1;
-                        }
-                    }
                     ("withdraw-request", _) => {
                         let told = done.between(request(seen).unwrap(), true);
                         told.pending = None;
@@ -2559,16 +2552,9 @@ mod reader {
                             told.goods = Some(true);
                         }
                     }
-                    ("terror", _) if parts.len() == 2 => {
+                    ("terror", _) if parts.len() > 1 && parts[1] != "finish" => {
                         done.at(&name(parts[1]));
-                        done.executed.push((name(parts[1]), held(Faction::M26)));
-                    }
-                    ("directorio", _)
-                        if parts.len() == 3 && parts[1] == "terror" && parts[2] != "finish" =>
-                    {
-                        done.at(&name(parts[2]));
-                        done.executed
-                            .push((name(parts[2]), held(Faction::Directorio)));
+                        done.executed.push((name(parts[1]), held(*owner)));
                     }
                     ("assault", _) => {
                         let here = name(parts[1]);
@@ -3044,9 +3030,8 @@ mod reader {
     }
 
     /// The Finish of each Operation.
-    const FINISHES: [&str; 10] = [
-        "end-terror",
-        "directorio:terror:finish",
+    const FINISHES: [&str; 9] = [
+        "terror:finish",
         "attack:finish",
         "march:finish",
         "end-assault",
