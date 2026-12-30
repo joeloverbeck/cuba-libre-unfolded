@@ -7,8 +7,10 @@ edition = "2024"
 rust-version = "1.100.0"
 license = "MIT"
 publish = false
+default-run = "cuba-dev"
 
 [dependencies]
 anyhow = "1"
-# At the same revision as the shared packages in the root `Cargo.toml`.
+# Both at the same revision as the shared packages in the root `Cargo.toml`.
 unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "7fbc4b0a1f156b64ec2f0b12c6539368835a4298" }
+unfolded-drawing-requests = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "7fbc4b0a1f156b64ec2f0b12c6539368835a4298" }
