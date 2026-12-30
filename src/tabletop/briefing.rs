@@ -637,7 +637,8 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         });
     }
     // What follows this is written for 26July's opening in the prepared test position.
-    if !(view.prepared_position && view.owner == Faction::M26) {
+    let restricted_kidnap = option == "terror:kidnap" && view.kidnap_stakes.is_none();
+    if restricted_kidnap || !(view.prepared_position && view.owner == Faction::M26) {
         let choice = listed(view, option)?;
         let (entries, mut rules) = option_entries(choice, "OPTION");
         // An Event's text is chosen before it resolves: what it will do is in its notes.

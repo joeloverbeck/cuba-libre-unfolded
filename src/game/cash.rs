@@ -31,7 +31,9 @@ impl Game {
         let tried = |choice: &Choice| choice.supported && !untried.contains(&choice.action());
         for choice in choices {
             // Kidnap checks all holders belonging to its target at both steps.
-            if choice.opens_kidnap() || choice.action() == terror::KIDNAP_ROLL {
+            if choice.opens_kidnap()
+                || matches!(choice.action(), "terror:kidnap" | terror::KIDNAP_ROLL)
+            {
                 continue;
             }
             let offered = tried(choice);

@@ -119,6 +119,7 @@ fn the_menu_does_not_promise_a_kidnap_where_none_can_open() {
     let option = offered(&game, "terror:kidnap");
     assert!(option.remedies.is_empty());
     assert!(option.explanation.contains("outnumber"));
+    assert!(game.now().kidnap_stakes.is_none());
     game.play(&["terror"]);
     assert!(
         !game
@@ -129,14 +130,7 @@ fn the_menu_does_not_promise_a_kidnap_where_none_can_open() {
     );
 }
 
-/// Government can transfer every marker it holds in Havana to the same Guerrilla
-/// (R 4.5.2). Neither holder's transfer by itself opens Kidnap.
-#[test]
-fn the_cash_remedy_can_take_two_transfers() {
-    use super::{
-        any_role::{offered, open},
-        m26_march::playing,
-    };
+pub(super) fn havana_with_two_cash_holders() -> cuba_libre_unfolded::Start {
     use cuba_libre_unfolded::{CashHolder, Group, Kind, State};
     let mut start = havana();
     let city = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
@@ -155,7 +149,18 @@ fn the_cash_remedy_can_take_two_transfers() {
         };
         2
     ];
-    let mut game = playing(start);
+    start
+}
+
+/// Government can transfer every marker it holds in Havana to the same Guerrilla
+/// (R 4.5.2). Neither holder's transfer by itself opens Kidnap.
+#[test]
+fn the_cash_remedy_can_take_two_transfers() {
+    use super::{
+        any_role::{offered, open},
+        m26_march::playing,
+    };
+    let mut game = playing(havana_with_two_cash_holders());
     game.play(&["terror"]);
     let action = "kidnap:havana:government";
     for receiver in ["underground", "underground:1"] {

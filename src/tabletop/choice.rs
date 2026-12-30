@@ -3581,6 +3581,7 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
         attack::AMBUSH if view.attack.is_none() => {
             ("DURING ATTACK", Some("Select an Attack space first"))
         }
+        "terror:kidnap" if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         "terror:kidnap" => (
             "OFFERED ONCE TERROR IS CHOSEN",
             Some("Kidnap is offered once Terror is chosen"),

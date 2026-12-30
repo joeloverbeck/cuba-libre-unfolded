@@ -168,6 +168,35 @@ fn choosing_terror_opens_kidnap_with_a_choice_of_targets() {
     assert!(RemedyCache::new(game).performs(&action(kidnap), &kidnap.remedies[0]));
 }
 
+#[test]
+fn choosing_terror_and_transferring_all_the_targets_cash_opens_kidnap() {
+    let mut start = super::kidnap::havana_with_two_cash_holders();
+    for space in &mut start.spaces {
+        if space.id == "havana" {
+            space
+                .pieces
+                .retain(|p| p.kind != cuba_libre_unfolded::Kind::Casino);
+        } else {
+            space.pieces.retain(|p| p.faction != Faction::M26);
+        }
+    }
+    for balance in [2, 0] {
+        start.resources[Faction::Government.index()] = balance;
+        let game = start.game().unwrap();
+        let menu = game.observe();
+        let kidnap = menu
+            .choices
+            .iter()
+            .find(|c| c.action() == "terror:kidnap")
+            .unwrap();
+        assert_eq!(
+            kidnap.remedies,
+            ["Choose Terror and transfer the target's Cash"]
+        );
+        assert!(RemedyCache::new(game).performs(&action(kidnap), &kidnap.remedies[0]));
+    }
+}
+
 /// Whether a supported choice with exactly this action, as its id names it, is
 /// offered in `game`: a decision that can be submitted now.
 fn choice_offered(game: &Game, wanted: &str) -> bool {
@@ -314,6 +343,41 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                     funding
                 })
                 .collect()
+        }
+        "Choose Terror and transfer the target's Cash" => {
+            // Try one payer in one space at a time. Every marker it holds
+            // there can go to a 26July Guerrilla (R 4.5.2).
+            let mut ways = vec![];
+            for opening in performances(game, "Choose Terror") {
+                let mut opened = game.clone();
+                for step in &opening {
+                    choose_supported(&mut opened, step);
+                }
+                for space in opened
+                    .observe()
+                    .spaces
+                    .iter()
+                    .filter(|s| !s.cash.is_empty())
+                {
+                    for payer in ["government", "syndicate"] {
+                        let prefix = format!("cash-transfer:{}:{payer}:", space.id);
+                        let mut after = opened.clone();
+                        let mut steps = opening.clone();
+                        while let Some(transfer) = offered_with(&after, &prefix)
+                            .into_iter()
+                            .flatten()
+                            .find(|id| id.contains(":to:26july:"))
+                        {
+                            choose_supported(&mut after, &transfer);
+                            steps.push(transfer);
+                        }
+                        if steps.len() > opening.len() {
+                            ways.push(steps);
+                        }
+                    }
+                }
+            }
+            ways
         }
         "Choose March" => vec![vec!["march".into()]],
         "Select a Sweep destination" => {

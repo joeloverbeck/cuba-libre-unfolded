@@ -2306,7 +2306,7 @@ mod tests {
                 actions.push(format!("terror:{}{way}", space.id));
             }
             let activity: &[&str] = if m26 {
-                &["kidnap", "kidnap:roll"]
+                &["kidnap:santiago:government", "kidnap:roll"]
             } else {
                 &[
                     "directorio:assassinate",

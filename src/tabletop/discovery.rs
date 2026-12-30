@@ -872,6 +872,10 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "terror:kidnap" if row.explanation.contains("No qualifying Kidnap space") => {
             unavailable("Kidnap")
         }
+        "terror:kidnap" if row.explanation.contains("Every possible target holds Cash") => (
+            "NOT YET",
+            "Choose Terror and transfer the target's Cash".into(),
+        ),
         "kidnap:roll" if row.explanation.contains("holds Cash") => {
             ("NOT YET", "The target gives away all its Cash here".into())
         }
@@ -1475,6 +1479,18 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         )],
     );
     let mut rows = RefusedRows::new();
+    read_refused_rows(&mut rows, &blocked.observe());
+    assert!(rows.values().all(Option::is_none), "{rows:?}");
+    blocked.apply("kidnap:cancel").unwrap();
+    blocked.apply("back-to-choice").unwrap();
+    reads(
+        &blocked,
+        "Cash blocks every target",
+        &[(
+            "terror:kidnap",
+            ("NOT YET", "Choose Terror and transfer the target's Cash"),
+        )],
+    );
     read_refused_rows(&mut rows, &blocked.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
 

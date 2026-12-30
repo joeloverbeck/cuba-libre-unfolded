@@ -173,20 +173,7 @@ impl Game {
                 said: Said::stop("Kidnap goes with a Terror, and 26July has no Underground Guerrilla for one."),
                 remedies: vec![],
             },
-            M26FirstAction::TerrorKidnap if !self.kidnap_reachable() => M26FirstRow {
-                label: label.to_owned(),
-                refusal: Some(Refusal::Rules),
-                rule: opening_row_rule("terror:kidnap"),
-                said: Said::stop("No qualifying Kidnap space. In a City, economic center or space with an open Casino, 26July Guerrillas must outnumber Police and be able to carry out Terror there."),
-                remedies: vec![],
-            },
-            M26FirstAction::TerrorKidnap => M26FirstRow {
-                label: format!("{label} · offered once chosen"),
-                refusal: Some(Refusal::EarlierStep),
-                rule: opening_row_rule("terror:kidnap"),
-                said: Said::colon("Choose Terror. Where 26July Guerrillas outnumber Police, Kidnap once before, between or after its spaces. Target Government in a City or economic center, or Syndicate at an open Casino. One open Casino there closes either way."),
-                remedies: vec!["Choose Terror".to_owned()],
-            },
+            M26FirstAction::TerrorKidnap => self.kidnap_menu(label),
         })
     }
 

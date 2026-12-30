@@ -97,16 +97,48 @@ impl Game {
         targets
     }
 
-    /// Terror can turn a Guerrilla Active but cannot add one or remove Police.
-    /// A target short of funds or holding Cash may still be opened by transfers.
-    pub(in crate::game) fn kidnap_reachable(&self) -> bool {
-        self.kidnap_targets().iter().any(|target| {
-            let space = self.space_named(&target.space);
-            underground(space, M26) > 0
-                && total(&space.pieces, M26, Kind::Guerrilla)
-                    > total(&space.pieces, Government, Kind::Police)
-                && (cost(space) == 0 || self.balance_after_transfers(M26) > 0)
-        })
+    /// Use the same targets, costs and remedies that choosing Terror will show.
+    pub(in crate::game) fn kidnap_menu(&self, label: &str) -> M26FirstRow {
+        let rule = opening_row_rule("terror:kidnap");
+        let choices = self.kidnap_offers(&Terror::open(M26));
+        if choices
+            .iter()
+            .any(|c| c.supported || c.refusal == Some(Refusal::NeedsTransfer))
+        {
+            return M26FirstRow {
+                label: format!("{label} · offered once chosen"),
+                refusal: Some(Refusal::EarlierStep),
+                rule,
+                said: Said::colon(
+                    "Choose Terror. Where 26July Guerrillas outnumber Police, Kidnap once before, between or after its spaces. Target Government in a City or economic center, or Syndicate at an open Casino. One open Casino there closes either way.",
+                ),
+                remedies: vec!["Choose Terror".to_owned()],
+            };
+        }
+        if choices
+            .iter()
+            .any(|c| !c.remedies.is_empty() && c.part(Gist::CashBlocks).is_some())
+        {
+            return M26FirstRow {
+                label: label.to_owned(),
+                refusal: Some(Refusal::EarlierStep),
+                rule,
+                said: Said::stop(
+                    "Every possible target holds Cash there. Cash Ransom is not built yet. Choose Terror and have the target transfer all its Cash in the space to another faction. If needed, request a Resource transfer to guarantee payment for Terror.",
+                )
+                .gist(Gist::CashBlocks),
+                remedies: vec!["Choose Terror and transfer the target's Cash".into()],
+            };
+        }
+        M26FirstRow {
+            label: label.to_owned(),
+            refusal: Some(Refusal::Rules),
+            rule,
+            said: Said::stop(
+                "No qualifying Kidnap space. In a City, economic center or space with an open Casino, 26July Guerrillas must outnumber Police and be able to carry out Terror there.",
+            ),
+            remedies: vec![],
+        }
     }
 
     fn kidnap_selection(&self, action: &str) -> Option<Target> {
@@ -269,7 +301,11 @@ impl Game {
             OPEN
         };
         let target = self.kidnap_selection(action)?;
-        (!target.holds_cash(self.space_named(&target.space))).then(|| self.stakes(&target))
+        let opening = Terror::open(M26);
+        let terror = self.operations.terror().unwrap_or(&opening);
+        self.kidnap_offer(terror, &target, action)
+            .supported
+            .then(|| self.stakes(&target))
     }
 
     /// Apply only the certain board change. Syndicate's margin can depend on the
