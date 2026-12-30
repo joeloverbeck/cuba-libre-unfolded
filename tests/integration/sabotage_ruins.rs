@@ -48,7 +48,8 @@ fn a_ruins_names_never_bind_as_map_spaces() {
     }
 }
 
-/// The building stands on the disc's top, whose radius is 0.28, and leaves its rim bare.
+/// The building stands on the top of a disc of radius 0.28, as the map file has it, and leaves
+/// its rim bare. The table widens the map and the ruin alike.
 #[test]
 fn a_ruins_building_stands_within_the_gold_discs_rim() {
     for (glb, building) in RUINS {

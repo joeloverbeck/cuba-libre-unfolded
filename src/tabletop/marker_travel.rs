@@ -133,13 +133,14 @@ fn bind_fades(
 
 fn rest(space: &crate::Space) -> Transform {
     let [x, z] = map::marker(&space.id);
-    let at = Transform::from_translation(map::at(x, z, map::top(space.terrain)));
-    if space.terrain == Terrain::EconomicCenter {
-        // A ruin is authored at the size that its disc holds.
-        at
+    let scale = if space.terrain == Terrain::EconomicCenter {
+        // A ruin fills its disc in the authored map, which the table widens.
+        map::scale()
     } else {
-        at.with_scale(Vec3::splat(map::PIECE_SCALE))
-    }
+        map::PIECE_SCALE
+    };
+    Transform::from_translation(map::at(x, z, map::top(space.terrain)))
+        .with_scale(Vec3::splat(scale))
 }
 
 pub(super) struct Resident {
@@ -169,7 +170,8 @@ fn resident(
         commands
             .entity(marker)
             .insert((WorldAssetRoot(ruin.scene(art)), ruin))
-            .observe(sabotage::let_the_pointer_through);
+            .observe(sabotage::let_the_pointer_through)
+            .observe(sabotage::click_the_disc);
         None
     } else {
         // One authored bell per space. Its glTF meshes stay pickable and the

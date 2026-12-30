@@ -239,7 +239,8 @@ fn controls(world: &mut World) -> Vec<(Entity, Control, Vec2)> {
     }
     {
         let targets = world
-            .query::<(Entity, &status::SpaceTarget)>()
+            // A ruin takes the clicks of its disc, which is the component.
+            .query_filtered::<(Entity, &status::SpaceTarget), Without<sabotage::Ruin>>()
             .iter(world)
             .map(|(e, t)| (e, t.0.clone()))
             .collect::<Vec<_>>();
@@ -609,8 +610,13 @@ impl SeatGame for Table {
         let mut current = Some(entity);
         while let Some(e) = current {
             if let Some(target) = world.get::<status::SpaceTarget>(e) {
+                let name = if world.get::<sabotage::Ruin>(e).is_some() {
+                    Some(format!("space:{}", target.0))
+                } else {
+                    piece_name(world, e)
+                };
                 return Hit {
-                    name: piece_name(world, e).map(TargetName::Component),
+                    name: name.map(TargetName::Component),
                     description: json!({"space":target.0}),
                 };
             }

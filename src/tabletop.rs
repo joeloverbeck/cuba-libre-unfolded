@@ -642,7 +642,7 @@ fn build(options: Options, windowless: bool) -> Result<App, String> {
                     profit_tags::say,
                 )
                     .chain(),
-                marker_travel::present,
+                (marker_travel::present, sabotage::cover_the_value).chain(),
                 animate_water,
             )
                 .chain(),
@@ -795,6 +795,7 @@ fn setup(
         let at = map::at(x + w / 2., y + h / 2., map::top(space.terrain) + 0.004);
         commands.spawn((
             Name::new(format!("Atlas label:{}", space.id)),
+            sabotage::Printed(space.id.clone()),
             Mesh3d(
                 meshes.add(
                     Plane3d::default()
