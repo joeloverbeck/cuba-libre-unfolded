@@ -3685,7 +3685,6 @@ mod tests {
             "kidnap:roll",
             "terror:santiago:opposition",
             "terror:finish",
-            "directorio:limited-operation",
             "directorio:terror",
         ] {
             choose(&mut game, action);
