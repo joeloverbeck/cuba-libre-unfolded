@@ -68,7 +68,7 @@ Seat captures show the supplied card faces in two places: the card tray at the b
 
 ## Ordering pictures from Gemini
 
-Where a picture is to come from Gemini, such as a concept or the angled views of a piece to be modelled, order it through `scripts/next-picture` (the owner's decision of 2026-12-30). You write one request for each chat. The owner runs the command, attaches the pictures, sends the prompt and downloads what comes back.
+Every picture commissioned from Gemini, such as a concept or the angled views of a piece to be modelled, is ordered through `scripts/next-picture` ([foundation 4](../foundation/04-art-and-assets.md#authoring-boundary)). You write one request for each chat. The owner runs the command, attaches the pictures, sends the prompt and downloads what comes back.
 
 A request is a folder in `~/.local/share/cuba-libre-unfolded-pictures`, named after its issue, such as `863-2a-ruins`:
 
@@ -84,8 +84,6 @@ scripts/next-picture ruins  # one request, by its name or a part of it
 ```
 
 The picture arrives in the request's folder under its name, with a `receipt.txt` of what was sent for it. A second attempt gets a folder of its own. The program is the shared `unfolded-drawing-requests`, whose documentation says the rest.
-
-These pictures are references. A model is built in Blender and a graphic drawn in VectorCraft from them, and none ships unless the owner accepts it as an exception by name ([foundation 4](../foundation/04-art-and-assets.md#authoring-boundary)).
 
 ## Verification before relying on an editor
 
