@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 
+pub(super) const SYNDICATE_MARCH: &str = "syndicate:march";
 pub(super) const FINISH: &str = "march:finish";
 pub(super) const RESOLVE_PLAN: &str = "march:resolve-plan";
 /// The choice that removes a planned group: this, then its place in the plan.
@@ -74,6 +75,7 @@ pub struct March {
     groups: Vec<MovingGroup>,
     resolved: Vec<ResolvedGroup>,
     selection: MarchSelection,
+    pub(super) activity: Option<SyndicateActivity>,
 }
 
 impl March {
@@ -83,7 +85,13 @@ impl March {
             groups: Vec::new(),
             resolved: Vec::new(),
             selection: MarchSelection::Origin,
+            activity: None,
         }
+    }
+
+    pub(super) fn with_activity(mut self) -> Self {
+        self.activity = Some(SyndicateActivity::Unused);
+        self
     }
 
     pub fn faction(&self) -> Faction {
@@ -265,26 +273,41 @@ impl Game {
     }
 
     pub(super) fn march_offer(&self, faction: Faction, limited: bool) -> Choice {
-        let id = if faction == Faction::M26 {
-            "march"
-        } else {
-            "directorio:march"
+        let id = match faction {
+            Faction::M26 => "march",
+            Faction::Directorio => "directorio:march",
+            Faction::Syndicate => SYNDICATE_MARCH,
+            Faction::Government => unreachable!("Government has no March (R 3.2)"),
         };
         let selectable = self.spaces.iter().any(|space| {
             space.pieces.iter().any(|group| {
                 group.faction == faction && group.kind == Kind::Guerrilla && group.count > 0
             })
         });
+        let said = if !selectable {
+            Said::stop(format!(
+                "{} has no Guerrilla on the map to move.",
+                faction.name()
+            ))
+        } else if limited {
+            Said::colon(
+                "Move Guerrillas from adjacent origins into one final destination. Pay 1 Resource for a City or Province, or 0 for an EC (R 2.3.5).",
+            )
+        } else {
+            Said::colon(
+                "Move Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province, or 0 for an EC. Resources can be requested while executing.",
+            )
+        };
         self.offer(
             id,
-            if limited { "March · Limited Operation" } else { "March · Operation" },
+            if limited {
+                "March · Limited Operation"
+            } else {
+                "March · Operation"
+            },
             selectable,
             RULE,
-            Said::colon(if limited {
-                "Move Guerrillas from adjacent origins into one final destination. Pay 1 Resource for a City or Province, or 0 for an EC (R 2.3.5)."
-            } else {
-                "Move Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province, or 0 for an EC. Resources can be requested while executing."
-            },)
+            said,
         )
         .refused_as(Refusal::NoGuerrilla)
     }
@@ -411,6 +434,112 @@ impl Game {
         }
     }
 
+    /// Reconciles an open March with Syndicate Guerrillas that Bribe just removed or flipped
+    /// (R 3.3.2, 4.5.4): already-moved Guerrillas never gain a second move, surviving unmoved
+    /// Underground Guerrillas are kept eligible, and uncommitted plans are cleared so counts
+    /// cannot drift.
+    pub(super) fn update_march_after_bribe(&mut self, bribe: &bribe::Bribe) {
+        let Some(faction) = self.operations.march().map(March::faction) else {
+            return;
+        };
+        let touches_own_guerrilla = bribe
+            .pieces
+            .iter()
+            .any(|row| row.faction == faction && row.kind == Kind::Guerrilla);
+        if !touches_own_guerrilla {
+            return;
+        }
+        let space = self.space_named(&bribe.space);
+        let present = [FACES[0], FACES[1]].map(|state| {
+            space
+                .pieces
+                .iter()
+                .filter(|g| g.piece() == (faction, Kind::Guerrilla, state))
+                .map(|g| g.count)
+                .sum::<u8>()
+        });
+        let Some(march) = self.operations.march_mut() else {
+            return;
+        };
+        // Apply removals first, taking moved Guerrillas before unmoved ones.
+        for row in bribe.pieces.iter().filter(|row| {
+            row.faction == faction
+                && row.kind == Kind::Guerrilla
+                && row.effect == bribe::BribeEffect::Remove
+        }) {
+            let face = usize::from(row.state == State::Active);
+            let mut left = row.count;
+            for group in march
+                .resolved
+                .iter_mut()
+                .filter(|group| group.moved.destination == bribe.space)
+            {
+                let removed = left.min(group.remaining_at_destination[face]);
+                left -= removed;
+                group.remaining_at_destination[face] -= removed;
+            }
+        }
+        // Apply flips, keeping moved counts within surviving face counts without granting any
+        // moved Guerrilla a second move, and preferring unmoved Underground Guerrillas.
+        for row in bribe.pieces.iter().filter(|row| {
+            row.faction == faction
+                && row.kind == Kind::Guerrilla
+                && row.effect == bribe::BribeEffect::Flip
+        }) {
+            let from = usize::from(row.state == State::Active);
+            let to = usize::from(row.after() == State::Active);
+            let moved_from: u8 = march
+                .resolved
+                .iter()
+                .filter(|group| group.moved.destination == bribe.space)
+                .map(|group| group.remaining_at_destination[from])
+                .sum();
+            let moved_to: u8 = march
+                .resolved
+                .iter()
+                .filter(|group| group.moved.destination == bribe.space)
+                .map(|group| group.remaining_at_destination[to])
+                .sum();
+            let must = moved_from.saturating_sub(present[from]);
+            let room = present[to].saturating_sub(moved_to);
+            let mut transfer = if to == 0 {
+                // Active -> Underground: leave newly Underground Guerrillas unmoved where possible.
+                must.min(room)
+            } else {
+                // Underground -> Active: flip already-moved Underground Guerrillas first.
+                row.count.min(moved_from).min(room).max(must)
+            };
+            for group in march
+                .resolved
+                .iter_mut()
+                .filter(|group| group.moved.destination == bribe.space)
+            {
+                let moved = transfer.min(group.remaining_at_destination[from]);
+                transfer -= moved;
+                group.remaining_at_destination[from] -= moved;
+                group.remaining_at_destination[to] += moved;
+            }
+        }
+        march.groups.clear();
+        march.selection = MarchSelection::Origin;
+    }
+
+    /// Clears uncommitted March plans when Profit places Cash under a Syndicate Guerrilla in a
+    /// planned origin (March does not carry Cash yet, #802).
+    pub(super) fn clear_march_plan_on_cash(&mut self, placements: &[construct::CashPlacement]) {
+        if let Some(march) = self.operations.march_mut() {
+            let affects_planned = placements.iter().any(|p| {
+                p.faction == march.faction
+                    && p.kind == Kind::Guerrilla
+                    && march.groups.iter().any(|g| g.origin == p.space)
+            });
+            if affects_planned {
+                march.groups.clear();
+                march.selection = MarchSelection::Origin;
+            }
+        }
+    }
+
     pub(super) fn march_space_reason(&self, march: &March, here: &[&Choice]) -> String {
         if here.iter().any(|choice| choice.supported) {
             return match march.selection {
@@ -515,6 +644,17 @@ impl Game {
                         }
                         choices.extend(subvert);
                         (!limited && self.may_use_subvert()).then_some("Subvert")
+                    }
+                    Faction::Syndicate => {
+                        choices.extend(self.use_profit_choice());
+                        choices.extend(self.use_muscle_choice());
+                        choices.extend(self.use_bribe_choice());
+                        if limited {
+                            choices.push(self.limited_profit_choice());
+                            choices.push(self.limited_muscle_choice());
+                            choices.push(self.limited_bribe_choice());
+                        }
+                        (!limited && self.syndicate_activity_unused()).then_some("Special Activity")
                     }
                     _ => None,
                 };

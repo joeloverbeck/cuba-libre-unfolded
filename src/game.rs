@@ -2397,16 +2397,16 @@ impl Game {
                     Some(self.air_strike_reason(space))
                 } else if self.selecting_reprisal() {
                     Some(self.reprisal_reason(space))
-                } else if let Some(terror) = self.operations.terror()
-                    && self.removal.is_none()
-                {
-                    self.terror_reason(terror, space, &here)
                 } else if self.profit_mode() {
                     Some(self.profit_reason(space))
                 } else if self.muscle_mode() {
                     Some(self.muscle_reason(space))
                 } else if self.bribe_mode() {
                     Some(self.bribe_reason(space))
+                } else if let Some(terror) = self.operations.terror()
+                    && self.removal.is_none()
+                {
+                    self.terror_reason(terror, space, &here)
                 } else if let Some(rally) = rally {
                     Some(self.paid_rally_space_reason(rally, space, &here))
                 } else if let Some(attack) = self.operations.attack()
@@ -4014,10 +4014,21 @@ impl Game {
             Steps::Rally(rally) => self.open_paid_rally_choices(rally),
             Steps::EventRally(rally) => self.with_side_choices(|| self.rally_choices(rally)),
             Steps::Terror(terror) if terror.kidnap_open() => self.open_kidnap_choices(terror),
+            Steps::Terror(_) if self.bribe_mode() => self.bribe_choices(),
             Steps::Terror(terror) => self
                 .assassination_choices()
                 .unwrap_or_else(|| self.with_side_choices(|| self.terror_choices(terror))),
-            Steps::March(march) => self.with_side_choices(|| self.march_choices(march)),
+            Steps::March(march) => {
+                if self.profit_mode() {
+                    self.profit_choices()
+                } else if self.muscle_mode() {
+                    self.muscle_choices()
+                } else if self.bribe_mode() {
+                    self.bribe_choices()
+                } else {
+                    self.with_side_choices(|| self.march_choices(march))
+                }
+            }
             Steps::Attack(attack) => self.with_side_choices(|| self.attack_choices(attack)),
         }
     }
@@ -4035,15 +4046,30 @@ impl Game {
             let minimum = self.march_minimum_cost(executor, None);
             let can_pay = self.operations.march().is_some_and(March::has_moved)
                 || minimum.is_some_and(|cost| cost <= self.resources[executor.index()]);
-            let mut choice = self.offer(
-                "remove", "Remove own pieces", can_pay, "R 1.4.1; local policy",
-                if can_pay {
-                    "Returning a piece commits March and clears the planned groups. Moves can be planned again after Done."
-                } else {
-                    "A removal commits March. Keep at least one affordable move before returning a piece."
-                },
-            )
-            .refused_as(Refusal::Rules);
+            let (label, rule, ok_words, wait_words) = if executor == Faction::Syndicate {
+                (
+                    "Manage own pieces",
+                    "R 1.4.1, 1.4.5; local policy",
+                    "Close open Casinos or return pieces to Available. Managing a piece commits March and clears planned groups. Moves can be planned again after Done.",
+                    "Managing pieces commits March. Keep at least one affordable move before managing pieces.",
+                )
+            } else {
+                (
+                    "Remove own pieces",
+                    "R 1.4.1; local policy",
+                    "Returning a piece commits March and clears the planned groups. Moves can be planned again after Done.",
+                    "A removal commits March. Keep at least one affordable move before returning a piece.",
+                )
+            };
+            let mut choice = self
+                .offer(
+                    "remove",
+                    label,
+                    can_pay,
+                    rule,
+                    if can_pay { ok_words } else { wait_words },
+                )
+                .refused_as(Refusal::Rules);
             if minimum
                 .is_some_and(|cost| !can_pay && cost <= self.balance_after_transfers(executor))
             {
@@ -4221,41 +4247,15 @@ impl Game {
         .after_step("Choose Garrison, Sweep or Assault")
     }
 
-    /// A Syndicate row that this build has not built.
-    fn syndicate_inspection(
-        &self,
-        id: &str,
-        label: &str,
-        rule: &'static str,
-        what: impl Into<Said>,
-        limited: bool,
-    ) -> Choice {
-        let (label, restriction) = if limited && id != "pass" {
-            (
-                label.replace(" · Operation", " · Limited Operation"),
-                "Limited to one space (R 2.3.5).",
-            )
-        } else {
-            (label.to_owned(), "")
-        };
-        self.offer(
-            &format!("syndicate:{id}"),
-            label,
-            false,
-            rule,
-            what.into().then(restriction).then(NOT_BUILT),
-        )
-        .refused_as(Refusal::NotBuilt)
-    }
-
-    /// A Special Activity at Syndicate's action choice: chosen from within Rally or
-    /// Construct (R 4.1; #558).
+    /// A Special Activity at Syndicate's action choice: chosen from within the Operations
+    /// that may take it (R 4.1; #558, #798).
     fn syndicate_activity_preview(
         &self,
         id: &str,
         label: &str,
         rule: &'static str,
         what: &'static str,
+        remedy: &'static str,
     ) -> Choice {
         self.offer(
             &format!("syndicate:{id}"),
@@ -4264,36 +4264,15 @@ impl Game {
             rule,
             Said::colon(what),
         )
-        .after_step("Choose Rally or Construct")
+        .after_step(remedy)
     }
 
-    /// Syndicate's four Operation rows. This build plays neither its March nor its Terror, and
-    /// each row says too when the rules leave it no Guerrilla for them (R 3.3.2, 3.3.4).
+    /// Syndicate's four Operation rows (R 3.3.1, 3.3.2, 3.3.4, 3.3.5).
     fn syndicate_operations(&self, limited: bool, rally: Choice, construct: Choice) -> [Choice; 4] {
-        const NO_TERROR_SPACE: &str = "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space.";
-        let has_guerrilla = |state: Option<State>| {
-            self.spaces.iter().flat_map(|space| &space.pieces).any(|p| {
-                p.faction == Faction::Syndicate
-                    && p.kind == Kind::Guerrilla
-                    && state.is_none_or(|state| p.state == state)
-            })
-        };
-        let march = Said::words("Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center.").cites();
-        let terror = Said::words("Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage.").cites();
-        let march = march.then(if has_guerrilla(None) {
-            ""
-        } else {
-            "Syndicate has no Guerrilla on the map to move."
-        });
-        let terror = terror.then(if has_guerrilla(Some(State::Underground)) {
-            ""
-        } else {
-            NO_TERROR_SPACE
-        });
         [
             rally,
-            self.syndicate_inspection("march", "March · Operation", "R 3.3.2", march, limited),
-            self.syndicate_inspection("terror", "Terror · Operation", "R 3.3.4", terror, limited),
+            self.march_offer(Faction::Syndicate, limited),
+            self.terror_offer(Faction::Syndicate, limited),
             construct,
         ]
     }
@@ -4511,8 +4490,11 @@ impl Game {
     fn removal_choices(&self) -> Vec<Choice> {
         let executor = self.executing().unwrap();
         if executor == Faction::Syndicate {
-            return self
-                .syndicate_management_choices(|action| self.rally_management_refusal(action));
+            return self.syndicate_management_choices(|action| {
+                self.rally_management_refusal(action)
+                    .or_else(|| self.march_management_refusal(action))
+                    .or_else(|| self.terror_management_refusal(action))
+            });
         }
         let mut choices = vec![];
         for s in &self.spaces {
@@ -4751,13 +4733,13 @@ impl Game {
             paid_rally::SYNDICATE_LIMITED => {
                 self.begin_operation(Steps::Rally(PaidRally::new(Faction::Syndicate)));
             }
-            _ if self.operations.rally().is_some() && Self::is_profit_action(action) => {
+            _ if self.activity_operation_open() && Self::is_profit_action(action) => {
                 self.apply_profit(action)?
             }
-            _ if self.operations.rally().is_some() && Self::is_muscle_action(action) => {
+            _ if self.activity_operation_open() && Self::is_muscle_action(action) => {
                 self.apply_muscle(action)?
             }
-            _ if self.operations.rally().is_some() && Self::is_bribe_action(action) => {
+            _ if self.activity_operation_open() && Self::is_bribe_action(action) => {
                 self.apply_bribe(action)?
             }
             // 26July's paid Rally (R 2.3.4, 3.3.1).
@@ -4858,9 +4840,21 @@ impl Game {
             "directorio:march" => {
                 self.begin_operation(Steps::March(March::open(Faction::Directorio)));
             }
+            march::SYNDICATE_MARCH => {
+                let march = if self.sequence.next_is_limited() {
+                    March::open(Faction::Syndicate)
+                } else {
+                    March::open(Faction::Syndicate).with_activity()
+                };
+                self.begin_operation(Steps::March(march));
+            }
             terror::M26_TERROR => self.begin_operation(Steps::Terror(Terror::open(Faction::M26))),
             terror::DIRECTORIO_TERROR => {
                 self.begin_operation(Steps::Terror(Terror::open(Faction::Directorio)));
+            }
+            terror::SYNDICATE_TERROR => {
+                let limited = self.sequence.next_is_limited();
+                self.begin_operation(Steps::Terror(Terror::open_syndicate(limited)));
             }
             _ if action == terror::ASSASSINATE
                 || action.starts_with(terror::ASSASSINATE_PREFIX) =>
@@ -4912,6 +4906,9 @@ impl Game {
                 }
             } else if executor == Faction::Syndicate {
                 self.move_managed_piece(action)?;
+                if let Some(selection) = action.strip_prefix("remove:") {
+                    self.clear_march_plan_after_removal(selection);
+                }
                 self.effect = true;
                 self.operations.mark_side_effect();
             } else {
@@ -5094,7 +5091,7 @@ impl Game {
                 if !march.has_moved()
                     && self.march_minimum_cost(march.faction(), None) == Some(1) =>
             {
-                (1, Bound::MarchPayment)
+                (1, activity_owed().unwrap_or(Bound::MarchPayment))
             }
             Steps::Rally(rally) if rally.resolutions.is_empty() => (
                 paid_rally::COST,

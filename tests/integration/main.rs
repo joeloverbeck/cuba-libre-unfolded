@@ -129,6 +129,7 @@ mod seated;
 mod sequence_record;
 mod shuffled_deck;
 mod syndicate_card_20;
+mod syndicate_march_terror;
 mod terror;
 mod terror_token;
 mod the_twelve;

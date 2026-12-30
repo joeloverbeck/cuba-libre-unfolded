@@ -41,7 +41,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
   - Sweep with no space selected: SELECT and "Select a space first".
   - The commits of Profit, Muscle, Bribe and shaded *Fangio*: CHOOSE FIRST, and what to choose. With an obsolete selection, *Fangio*'s reads UPDATE FIRST and "Replace or remove obsolete selection".
 - **`Rules`, more exactly:** a piece that Attack may not take yet reads "26July's pieces come first", with the faction that the Attack has targeted, "The Base comes last" or "The Casino is safe" (#795). A Special Activity inside Government's or Syndicate's Operation goes by its name ("Muscle is unavailable"), Profit reads "Profit is unavailable now", and Cash with nobody beside it to receive it reads "Cash transfer is unavailable" (the owner's words, 2026-12-25). Garrison's and Sweep's commit and removal read "Not enough Resources". In Profit mode no transfer can be asked for, so a side that only the cost refuses reads UNAVAILABLE and "Place Cash is unavailable", not NEED FUNDS.
-- Syndicate's March and Terror on card 17 give the rules' reason, though this build plays neither (#557).
+- Syndicate's March and Terror without a qualifying Guerrilla state `NoGuerrilla` ("No Guerrilla on the map") or, for Limited Terror with only Active Guerrillas, `NoSpace` ("No space for Terror") (#557, #798).
 - **Checks** (`src/tabletop/discovery.rs`): `a_refused_row_says_why_in_every_explored_decision_panel`, `a_refused_row_says_why_where_no_walk_goes` and `need_funds_stands_exactly_where_a_transfer_would_pay`.
 
 A place that is refused gives its reason in its popover.

@@ -60,7 +60,10 @@ impl Choice {
     pub(crate) fn opens_terror(&self) -> bool {
         matches!(
             self.action(),
-            super::terror::M26_TERROR | super::terror::DIRECTORIO_TERROR | "terror:kidnap"
+            super::terror::M26_TERROR
+                | super::terror::DIRECTORIO_TERROR
+                | super::terror::SYNDICATE_TERROR
+                | "terror:kidnap"
         )
     }
 

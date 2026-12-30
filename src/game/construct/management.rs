@@ -169,6 +169,67 @@ impl Game {
         )
     }
 
+    /// Why Syndicate cannot move `action`'s pieces during its March: before the first move,
+    /// the change must leave an affordable March move (local policy). `None` outside that March.
+    pub(in crate::game) fn march_management_refusal(&self, action: &str) -> Option<Said> {
+        let march = self.operations.march()?;
+        if march.faction() != SYNDICATE || march.has_moved() {
+            return None;
+        }
+        let mut after = self.clone();
+        after.move_managed_piece(action).ok()?;
+        if after
+            .march_minimum_cost(SYNDICATE, None)
+            .is_some_and(|cost| cost <= after.resources[SYNDICATE.index()])
+        {
+            return None;
+        }
+        let reason = if let Some(activity) = self.activity_owing_space() {
+            Said::words(syndicate_activity::owed_policy(activity, Operation::March))
+        } else {
+            Said::words(
+                "Keep a Guerrilla that can make an affordable March move after managing pieces (local policy).",
+            )
+        };
+        Some(
+            reason
+                .then("Choose Done and move a group first.")
+                .then("Then this action is available.")
+                .gist(Gist::Until),
+        )
+    }
+
+    /// Why Syndicate cannot move `action`'s pieces during its Terror: before the first Terror
+    /// space resolves, the change must leave an affordable Terror space (local policy).
+    /// `None` outside that Terror.
+    pub(in crate::game) fn terror_management_refusal(&self, action: &str) -> Option<Said> {
+        let terror = self.operations.terror()?;
+        if terror.faction() != SYNDICATE || !terror.resolved().is_empty() {
+            return None;
+        }
+        let mut after = self.clone();
+        after.move_managed_piece(action).ok()?;
+        if after
+            .terror_minimum(SYNDICATE, None)
+            .is_some_and(|cost| cost <= after.resources[SYNDICATE.index()])
+        {
+            return None;
+        }
+        let reason = if let Some(activity) = self.activity_owing_space() {
+            Said::words(syndicate_activity::owed_policy(activity, Operation::Terror))
+        } else {
+            Said::words(format!(
+                "Terror needs a space before it can finish, so keep an Underground Syndicate Guerrilla in an affordable space until Terror resolves one ({ORDINARY_POLICY})."
+            ))
+        };
+        Some(
+            reason
+                .then("Choose Done and resolve Terror in a space first.")
+                .then("Then this action is available.")
+                .gist(Gist::Until),
+        )
+    }
+
     pub(in crate::game) fn apply_construct_management(
         &mut self,
         action: &str,

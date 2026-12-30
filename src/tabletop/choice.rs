@@ -1692,13 +1692,22 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
     };
     let offers = |of: &dyn Fn(&Choice) -> bool| view.choices.iter().any(of);
     if offers(&|c| c.supported && c.space().is_some()) {
-        format!("{}{also}", super::execution::MAP_LINE)
+        also_special_activities(view, format!("{}{also}", super::execution::MAP_LINE))
     } else if offers(&|c| c.supported && c.action() == crate::game::terror::FINISH) {
-        format!("Finish Terror to record {}'s action.", faction.name())
+        also_special_activities(
+            view,
+            format!("Finish Terror to record {}'s action.", faction.name()),
+        )
     } else if offers(&|c| c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)) {
-        "Request a Resource transfer to fund Terror.".into()
+        also_special_activities(view, "Request a Resource transfer to fund Terror.".into())
+    } else if faction == Faction::Syndicate
+        && offers(&|c| {
+            c.action() == crate::game::bribe::USE && (c.supported || !c.remedies.is_empty())
+        })
+    {
+        "Use Bribe to flip a Guerrilla Underground first.".into()
     } else {
-        "Resolve a Terror space before finishing.".into()
+        also_special_activities(view, "Resolve a Terror space before finishing.".into())
     }
 }
 
@@ -2110,6 +2119,26 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         text.done(with_activity(view, train_done_items(view, train)));
         return text;
     }
+    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
+        let side = match profit.side {
+            Some(crate::ProfitSide::Close) => "Close for Resources",
+            _ => "Place Cash",
+        };
+        return activity_mode_lines(
+            view,
+            "profit",
+            format!("Profit mode · choose on the map · {side}"),
+            PROFIT_COMMIT,
+            profit.unselected.as_deref(),
+            ("profit-sides", profit_sides(view)),
+        );
+    }
+    if let Some(muscle) = view.muscle.as_ref().filter(|muscle| muscle.mode) {
+        return muscle_lines(view, muscle);
+    }
+    if let Some(bribe) = view.bribe.as_ref().filter(|bribe| bribe.mode) {
+        return bribe_lines(view, bribe);
+    }
     if let Some(terror) = &view.terror {
         // A side decision offers none of Terror's own steps.
         let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
@@ -2118,7 +2147,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         } else {
             PanelText::instructed("terror-map-line", terror_instruction(view, terror.faction))
         };
-        text.done(committed_done(view));
+        let mut done = committed_done(view);
+        if terror.faction == Faction::Syndicate {
+            done.extend(syndicate_activity_done(view));
+        }
+        text.done(done);
         return text;
     }
     if let Some(march) = &view.march
@@ -2129,7 +2162,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             "march-map-line",
             also_special_activities(view, march.instruction().into()),
         );
-        text.done(committed_done(view));
+        let mut done = committed_done(view);
+        if march.faction() == Faction::Syndicate {
+            done.extend(syndicate_activity_done(view));
+        }
+        text.done(done);
         return text;
     }
     if let Some(attack) = &view.attack {
@@ -2144,18 +2181,9 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         return text;
     }
     // Syndicate executes its own Rally (#556), or a Construct that follows
-    // another faction's recorded Rally, which keeps its own lines below. Profit mode
-    // pauses either one.
-    let profit_mode = view.profit.as_ref().is_some_and(|profit| profit.mode);
-    if let Some(muscle) = view.muscle.as_ref().filter(|muscle| muscle.mode) {
-        return muscle_lines(view, muscle);
-    }
-    if let Some(bribe) = view.bribe.as_ref().filter(|bribe| bribe.mode) {
-        return bribe_lines(view, bribe);
-    }
+    // another faction's recorded Rally, which keeps its own lines below.
     if let Some(rally) = shown_rally(view)
         && (view.executing != Some(Faction::Syndicate) || rally.faction == Faction::Syndicate)
-        && !profit_mode
     {
         let mut text = if rally.launder_pending {
             PanelText::instructed(
@@ -2388,25 +2416,8 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if (!view.syndicate_constructs() && !profit_mode)
-        || view.transfer.is_some()
-        || view.removal.is_some()
-    {
+    if !view.syndicate_constructs() || view.transfer.is_some() || view.removal.is_some() {
         return assault_lines(view);
-    }
-    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
-        let side = match profit.side {
-            Some(crate::ProfitSide::Close) => "Close for Resources",
-            _ => "Place Cash",
-        };
-        return activity_mode_lines(
-            view,
-            "profit",
-            format!("Profit mode · choose on the map · {side}"),
-            PROFIT_COMMIT,
-            profit.unselected.as_deref(),
-            ("profit-sides", profit_sides(view)),
-        );
     }
     let line = if view.construct_paid.is_empty() {
         super::execution::MAP_LINE.into()
@@ -2461,7 +2472,9 @@ pub(super) fn construct_done(
 /// closed and Cash removed (R 4.5.1–4.5.2), Muscle's cubes moved (R 4.5.3), or Bribe's
 /// payment and pieces (R 4.5.4). An Operation takes one (R 4.1). The first is
 /// `profit-record`, `muscle-record` or `bribe-record`, the rest `<part>-record:<n>`.
-fn syndicate_activity_done(view: &Observation) -> impl Iterator<Item = (String, ResultItem)> + '_ {
+pub(super) fn syndicate_activity_done(
+    view: &Observation,
+) -> impl Iterator<Item = (String, ResultItem)> + '_ {
     let profit = view.profit.iter().filter(|profit| profit.committed);
     let muscle = view.muscle.iter().filter(|muscle| muscle.committed);
     let bribe = view.bribe.iter().filter(|bribe| bribe.committed);
@@ -2498,6 +2511,17 @@ fn activity_mode_lines(
     text.done(construct_paid(view));
     if let Some(rally) = shown_rally(view).filter(|r| r.faction == Faction::Syndicate) {
         text.done(rally_done(view, rally));
+    }
+    if view
+        .march
+        .as_ref()
+        .is_some_and(|m| m.faction() == Faction::Syndicate)
+        || view
+            .terror
+            .as_ref()
+            .is_some_and(|t| t.faction == Faction::Syndicate)
+    {
+        text.done(committed_done(view));
     }
     if let Some(commit) = view.choices.iter().find(|c| c.action() == commit) {
         text.on_commit(&format!("{part}-outcome"), OnCommit::of(commit));
@@ -3420,6 +3444,9 @@ pub(super) fn panel_title(view: &Observation) -> String {
         .is_some_and(crate::ReprisalView::is_open)
     {
         return "Government · Reprisal".into();
+    }
+    if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
+        return "Syndicate · Manage own pieces".into();
     }
     if let Some(march) = &view.march {
         let faction = march.faction();
@@ -8102,14 +8129,17 @@ mod tests {
         }
         game.finish_rally_placing_nothing();
 
-        // 1. The Operations that this build does not play say "Not built yet".
+        // 1. After Manifesto placed Syndicate Guerrillas in Havana (and The Twelve left 1),
+        // March and Terror are now enabled on card 22.
         let handoff = game.observe();
         for action in ["syndicate:march", "syndicate:terror"] {
             let mut ui = Interface::default();
             ui.choice.pinned = Some(action.to_owned());
             let button = commit(&handoff, &ui);
-            assert!(!button.enabled, "{action} should stay disabled");
-            assert_eq!(button.label, "Not built yet", "{action}");
+            assert!(
+                button.enabled,
+                "{action} should be enabled with a Guerrilla"
+            );
         }
 
         // 2. Unpaid Limited Construct `end-construct` says "Pay for one space first".
@@ -8137,24 +8167,34 @@ mod tests {
         assert_eq!(blocked_button.label, "Finish Construct is unavailable");
     }
 
-    /// The confirmation button for Syndicate's March and Terror says "Not built yet" on every
-    /// card, whether or not Syndicate has a Guerrilla there (#790).
+    /// Syndicate's March and Terror buttons say "No Guerrilla on the map" where Syndicate has
+    /// no Guerrilla on the map (cards 17 and 18), and are enabled once it has one (cards 20
+    /// and 22 after Manifesto) (#798).
     #[test]
-    fn syndicate_s_march_and_terror_buttons_say_not_built_yet() {
+    fn syndicate_s_march_and_terror_buttons_follow_guerrillas_on_the_map() {
         const ROWS: [&str; 2] = ["syndicate:march", "syndicate:terror"];
         let mut cards = std::collections::BTreeSet::new();
         let mut reads = |view: &Observation| {
             if !view.choices.iter().any(|c| c.action() == ROWS[0]) {
                 return;
             }
+            let has_guerrilla = view
+                .spaces
+                .iter()
+                .flat_map(|s| &s.pieces)
+                .any(|p| p.faction == Faction::Syndicate && p.kind == crate::Kind::Guerrilla);
             for action in ROWS {
                 let mut ui = Interface::default();
                 ui.choice.pinned = Some(action.to_owned());
                 let button = commit(view, &ui);
-                assert!(!button.enabled, "{action}");
-                assert_eq!(button.label, "Not built yet", "{action}");
+                if has_guerrilla {
+                    assert!(button.enabled, "card {} {action}", view.current_card);
+                } else {
+                    assert!(!button.enabled, "card {} {action}", view.current_card);
+                    assert_eq!(button.label, "No Guerrilla on the map", "{action}");
+                }
             }
-            cards.insert(view.current_card);
+            cards.insert((view.current_card, has_guerrilla));
         };
         for route in [
             crate::routes::CARDS_17_TO_22,
@@ -8171,7 +8211,10 @@ mod tests {
             game.apply(action).unwrap();
         }
         reads(&game.observe());
-        assert_eq!(cards.into_iter().collect::<Vec<_>>(), [17, 18, 20, 22]);
+        assert_eq!(
+            cards.into_iter().collect::<Vec<_>>(),
+            [(17, false), (18, false), (20, true), (22, true)]
+        );
     }
 
     /// Syndicate's Rally on card 17 (#556): the panel lists each paid space under DONE,

@@ -252,11 +252,11 @@ fn syndicate_s_seat_is_told_it_has_no_guerrilla_for_march_or_terror() {
     for (action, reason) in [
         (
             "syndicate:march",
-            "Syndicate has no Guerrilla on the map to move.",
+            "R 3.3.2. Syndicate has no Guerrilla on the map to move.",
         ),
         (
             "syndicate:terror",
-            "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space.",
+            "R 3.3.4. No space has an Underground Syndicate Guerrilla, and Syndicate has no Guerrilla on the map to Bribe Underground.",
         ),
     ] {
         let id = format!("{}:{action}", before.revision);
@@ -268,10 +268,7 @@ fn syndicate_s_seat_is_told_it_has_no_guerrilla_for_march_or_terror() {
             .unwrap_or_else(|| panic!("the seat lists `{action}`: {woke}"));
         assert_eq!(row["supported"], false, "{row}");
         let explanation = row["explanation"].as_str().unwrap();
-        assert!(
-            explanation.ends_with(&format!("{reason} Not built yet.")),
-            "{explanation}"
-        );
+        assert_eq!(explanation, reason, "{explanation}");
 
         let player = seats.players[&Syndicate].clone();
         let req = seats.send(

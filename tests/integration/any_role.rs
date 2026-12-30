@@ -285,19 +285,17 @@ fn operations(faction: Faction, limited: bool) -> [Vec<&'static str>; 2] {
             ],
             vec![],
         ],
-        (Faction::Syndicate, false) => [
-            vec!["syndicate:rally", "syndicate:construct"],
-            vec!["syndicate:march", "syndicate:terror"],
-        ],
+        (Faction::Syndicate, false) => [vec!["syndicate:rally", "syndicate:construct"], vec![]],
         (Faction::Syndicate, true) => [
             vec!["syndicate:limited-rally", "syndicate:limited-operation"],
-            vec!["syndicate:march", "syndicate:terror"],
+            vec![],
         ],
     }
 }
 
 /// The menu holds what `faction` may do as R 2.3.4 leaves it: a Pass, the Event if `event`, and
-/// its Operations. What this build does not play is refused as not built.
+/// its Operations. On the standard start Syndicate has 0 Guerrillas on the map, so its March and
+/// Terror are refused with `Refusal::NoGuerrilla`.
 fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
     let seen = played.now();
     let at = format!("{:?} on card {}", played.decisions, seen.current_card);
@@ -330,6 +328,13 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         .collect();
     let unbuilt = unbuilt.iter().copied();
     assert_eq!(refused, unbuilt.collect(), "{at}");
+    if faction == Faction::Syndicate {
+        assert_eq!(
+            of(&|c| c.refusal == Some(Refusal::NoGuerrilla)),
+            BTreeSet::from(["syndicate:march", "syndicate:terror"]),
+            "{at}"
+        );
+    }
     // An Event that is not built keeps its rows, refused.
     let has_event = seen.choices.iter().any(|c| c.action().starts_with("event"));
     assert_eq!(has_event, event, "{at}");

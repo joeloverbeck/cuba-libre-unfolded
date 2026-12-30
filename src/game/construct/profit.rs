@@ -709,10 +709,22 @@ impl Game {
     fn side_refusal(&self, side: ProfitSide) -> Option<String> {
         match side {
             ProfitSide::Place => {
-                if self.profit_reach().is_empty() {
+                let reach = self.profit_reach();
+                if reach.is_empty() {
                     return Some("No space with an open Casino has a Guerrilla or cube, with Cash Available, to place Cash (R 4.5.1).".into());
                 }
-                self.early_refusal(self)
+                if let Some(refusal) = self.early_refusal(self) {
+                    return Some(refusal);
+                }
+                let mut refusal = None;
+                for space in reach {
+                    for placement in cash_holders(space) {
+                        refusal = self
+                            .early_refusal(&self.profit_after(&Selection::Place(vec![placement])));
+                        refusal.as_ref()?;
+                    }
+                }
+                refusal
             }
             ProfitSide::Close => {
                 let items = self.closable();
@@ -748,6 +760,9 @@ impl Game {
     }
 
     pub(crate) fn profit_view(&self) -> Option<ProfitView> {
+        if self.activity_operation() == Operation::Terror {
+            return None;
+        }
         // Kept once the Operation finishes, so the card's result can state the Profit.
         let state = match self.syndicate_activity()? {
             SyndicateActivity::Unused => None,
@@ -843,7 +858,7 @@ impl Game {
 
     /// "Use Profit", while the Operation that carries Profit is open and Profit is unused.
     pub(in crate::game) fn use_profit_choice(&self) -> Option<Choice> {
-        if !self.syndicate_activity_unused() {
+        if !self.syndicate_may_use(SpecialActivity::Profit) {
             return None;
         }
         let place = self.side_refusal(ProfitSide::Place);
@@ -933,6 +948,14 @@ impl Game {
                 "Only {} Cash Available (R 4.5.2).",
                 self.cash_available()
             ));
+        }
+        if self.activity_before_payment() {
+            let mut next = selection.to_vec();
+            next.retain(|p| p.space != placement.space);
+            next.push(placement.clone());
+            if let Some(refusal) = self.early_refusal(&self.profit_after(&Selection::Place(next))) {
+                return Some(refusal);
+            }
         }
         None
     }
@@ -1400,6 +1423,9 @@ impl Game {
                     return Err(refusal);
                 }
                 self.apply_selection(&selection);
+                if let Selection::Place(placements) = &selection {
+                    self.clear_march_plan_on_cash(placements);
+                }
                 self.set_syndicate_activity(SyndicateActivity::Profit(ProfitState::Committed(
                     selection,
                 )));

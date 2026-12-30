@@ -990,22 +990,39 @@ fn longest_menu(dir: &tempfile::TempDir, seen: &cuba_libre_unfolded::Observation
             "{}: {shortened}",
             menu.action()
         );
-        // What a removal ends is the same list for each, and long: a choice may name the one
-        // that has it instead.
-        let ends = |view: &Value, id: &str| {
+        // What a removal ends (and its notes or refused explanation) is the same for each:
+        // a choice may name the one that has it instead.
+        let field = |view: &Value, id: &str, path: &str| {
             let choices = view["choices"].as_array().unwrap();
             let choice = choices.iter().find(|it| it["id"] == id).unwrap();
-            choice["preview"]["unavailable"].clone()
+            choice.pointer(path).cloned().unwrap_or(Value::Null)
         };
         for choice in look["view"]["choices"].as_array().unwrap() {
             let id = choice["id"].as_str().unwrap();
-            let (sent, mut read) = (ends(&look["view"], id), ends(&told["view"], id));
-            if let Some(same) = read.as_str() {
-                let first = same.strip_prefix("The same as in ").unwrap();
-                read = ends(&told["view"], first);
+            for path in ["/preview/unavailable", "/preview/notes"] {
+                let (sent, mut read) = (
+                    field(&look["view"], id, path),
+                    field(&told["view"], id, path),
+                );
+                if let Some(same) = read.as_str() {
+                    let first = same.strip_prefix("The same as in ").unwrap();
+                    read = field(&told["view"], first, path);
+                }
+                let none = sent == json!([]) && read.is_null();
+                assert!(none || read == sent, "{id} {path}: {read}");
             }
-            let none = sent == json!([]) && read.is_null();
-            assert!(none || read == sent, "{id}: {read}");
+            if choice["supported"] == false {
+                let (sent, mut read) = (
+                    field(&look["view"], id, "/explanation"),
+                    field(&told["view"], id, "/explanation"),
+                );
+                if let Some(same) = read.as_str()
+                    && let Some(first) = same.strip_prefix("The same as in ")
+                {
+                    read = field(&told["view"], first, "/explanation");
+                }
+                assert_eq!(read, sent, "{id} /explanation: {read}");
+            }
             // What it removes is told as a row or in words.
             let removes = &choice["preview"]["removed"];
             let read = told["view"]["choices"].as_array().unwrap().iter();

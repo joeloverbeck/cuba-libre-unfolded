@@ -276,9 +276,17 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             vec!["directorio:rally".into()],
             vec!["directorio:march".into()],
         ],
-        // Syndicate's Special Activities are chosen inside its Rally or Construct (#558, #559).
-        "Choose Rally or Construct" => vec![
+        // Syndicate's Special Activities are chosen inside the Operations they accompany
+        // (#558, #559, #798).
+        "Choose Rally, March or Construct" => vec![
             vec!["syndicate:rally".into()],
+            vec!["syndicate:march".into()],
+            vec!["syndicate:construct".into()],
+        ],
+        "Choose Rally, March, Terror or Construct" => vec![
+            vec!["syndicate:rally".into()],
+            vec!["syndicate:march".into()],
+            vec!["syndicate:terror".into()],
             vec!["syndicate:construct".into()],
         ],
         // Government's Transport is chosen inside its Train, Garrison, Sweep or Assault (#553).

@@ -547,14 +547,32 @@ impl Game {
         let early = self.activity_before_payment();
         let needed = COST + if early { self.activity_cost() } else { 0 };
         let balance = self.resources[SYNDICATE.index()];
+        let max_balance = self.balance_after_transfers(SYNDICATE);
         if balance < needed {
             let mut funded = self.clone();
-            funded.resources[SYNDICATE.index()] = needed;
-            let helps = self.balance_after_transfers(SYNDICATE) >= needed
-                && funded.bribe_refusal().is_none();
+            funded.resources[SYNDICATE.index()] = max_balance;
+            let helps = max_balance >= needed && funded.bribe_refusal().is_none();
+            let cash_blocks_free = early
+                && balance >= COST
+                && self
+                    .without_cash(|_| true)
+                    .is_some_and(|game| game.bribe_refusal().is_none());
+            let cash_note = if cash_blocks_free {
+                match self.activity_operation() {
+                    Operation::March => {
+                        " A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
+                    }
+                    Operation::Terror => {
+                        " A Guerrilla in an economic center holds Cash, and this build does not let Bribe affect a piece that holds Cash."
+                    }
+                    _ => "",
+                }
+            } else {
+                ""
+            };
             let reason = if early {
                 format!(
-                    "Syndicate has {} and needs {}: {COST} for Bribe (R 4.5.4), then {} for {}'s first space. {}",
+                    "Syndicate has {} and needs {}: {COST} for Bribe (R 4.5.4), then {} for {}'s first space.{cash_note} {}",
                     resources(balance),
                     resources(needed),
                     self.activity_cost(),
@@ -572,6 +590,16 @@ impl Game {
         }
         if self.bribe_is_possible() {
             return None;
+        }
+        if early && max_balance > balance {
+            let mut funded = self.clone();
+            funded.resources[SYNDICATE.index()] = max_balance;
+            if funded.bribe_is_possible() {
+                return Some((
+                    self.early_activity_policy(SpecialActivity::Bribe).into(),
+                    true,
+                ));
+            }
         }
         let without = self.without_cash(|_| true);
         if without.is_some_and(|game| game.bribe_is_possible()) {
@@ -595,7 +623,7 @@ impl Game {
     /// "Use Bribe", while the Operation that carries it is open and has used no Special
     /// Activity.
     pub(super) fn use_bribe_choice(&self) -> Option<Choice> {
-        if !self.syndicate_activity_unused() {
+        if !self.syndicate_may_use(SpecialActivity::Bribe) {
             return None;
         }
         let refusal = self.bribe_refusal();
@@ -804,6 +832,7 @@ impl Game {
         self.spaces[index].pieces = pieces;
         self.available = available;
         self.resources[SYNDICATE.index()] = paid;
+        self.update_march_after_bribe(bribe);
         Ok(())
     }
 

@@ -538,6 +538,9 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
+    if !crate::game::cash_transfer::commits(option) && view.syndicate_activity_mode() {
+        return construct_content(view, option);
+    }
     if (crate::game::cash_transfer::commits(option)
         || view.attack.is_some()
         || view.march.is_some()
@@ -553,7 +556,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    if view.syndicate_constructs() || view.syndicate_activity_mode() {
+    if view.syndicate_constructs() {
         return construct_content(view, option);
     }
     // The open Event of The Twelve or Fangio: its own steps, and its executor's side decisions.

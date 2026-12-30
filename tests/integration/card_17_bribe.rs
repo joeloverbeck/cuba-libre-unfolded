@@ -1045,14 +1045,14 @@ fn limited_rally_and_limited_construct_refuse_bribe() {
     }
 }
 
-/// At card 17's action choice, Bribe names Rally or Construct as its remedy, and choosing
-/// either makes it available.
+/// At card 17's action choice, Bribe names Rally, March, Terror or Construct as its remedy,
+/// and choosing an open one makes it available.
 #[test]
 fn the_action_choice_names_the_operations_that_open_bribe() {
     let mut table = Table::after(&THREE_PASSES);
     let row = offered(&table.view(), "syndicate:bribe").clone();
     assert!(!row.supported);
-    assert_eq!(row.remedies, ["Choose Rally or Construct"]);
+    assert_eq!(row.remedies, ["Choose Rally, March, Terror or Construct"]);
     assert!(
         !row.explanation.contains("inspection only"),
         "{}",

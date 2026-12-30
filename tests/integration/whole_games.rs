@@ -30,7 +30,7 @@ use std::{
     thread::panicking,
 };
 
-use Faction::{Government, M26, Syndicate};
+use Faction::{Government, M26};
 
 /// The texts of the Events that this build plays, as `card_17_whole` names them.
 fn built_texts(card: u8) -> &'static [&'static str] {
@@ -42,8 +42,8 @@ fn built_texts(card: u8) -> &'static [&'static str] {
     }
 }
 
-/// The Operations that stage 2 of #785 brings to every card.
-const LATER: &[(Faction, &str)] = &[(Syndicate, "March"), (Syndicate, "Terror")];
+/// Every Operation and Special Activity is now built across the deck (#798).
+const LATER: &[(Faction, &str)] = &[];
 
 /// What the games have to play.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -135,12 +135,18 @@ fn wanted() -> BTreeSet<Wanted> {
 /// the offered choices is taken and never what is offered.
 struct Plan {
     seed: u64,
-    /// The actions of each faction and role in the order in which it tries them.
+    /// The actions of each faction and role in the order in which it tries them: still-missing
+    /// actions and actions with still-missing parts first, then the rest.
+    needed: BTreeMap<(&'static str, Role), Vec<String>>,
     tries: BTreeMap<(&'static str, Role), Vec<String>>,
     /// The missing actions that only a card whose Event is built gives.
     rare: Vec<Wanted>,
     /// The missing parts that only a removal of the faction's own pieces plays (R 1.4.1).
     returns: BTreeSet<(&'static str, String)>,
+    /// `(faction, aim)` pairs that still need their Special Activity after the first space.
+    late_activity: BTreeSet<(&'static str, String)>,
+    /// Whether any `places 2 Cash` Profit part is still missing.
+    two_cash: bool,
     /// Whether no game has Trained in a Province with a Government Base yet.
     trains_at_base: bool,
     /// The rare action that the factions of this card aim at.
@@ -158,20 +164,53 @@ impl Plan {
     /// The plan of the game of `seed`, which aims at the `missing` actions. Most of their parts
     /// come by chance.
     fn new(seed: u64, missing: &BTreeSet<Wanted>) -> Self {
+        let mut needed: BTreeMap<_, Vec<String>> = BTreeMap::new();
         let mut tries: BTreeMap<_, Vec<String>> = BTreeMap::new();
+        let wants = |faction: &str, role: Role, name: &str| {
+            missing.iter().any(|item| match item {
+                Wanted::Action((by, r, n)) => *by == faction && *r == role && n == name,
+                Wanted::Part(by, part) => {
+                    *by == faction
+                        && part
+                            .strip_prefix(name)
+                            .is_some_and(|rest| rest.starts_with(' ') || rest.starts_with(':'))
+                }
+                Wanted::Event(..) => false,
+            })
+        };
         for wanted in wanted() {
             if let Wanted::Action((faction, role, name)) = wanted
                 && name != "Pass"
             {
+                if wants(faction, role, &name) {
+                    needed
+                        .entry((faction, role))
+                        .or_default()
+                        .push(name.clone());
+                }
                 tries.entry((faction, role)).or_default().push(name);
             }
         }
-        for names in tries.values_mut() {
+        for names in needed.values_mut().chain(tries.values_mut()) {
             let first = seed as usize % names.len();
             names.rotate_left(first);
         }
+        let late_activity = missing
+            .iter()
+            .filter_map(|item| match item {
+                Wanted::Part(by, part) => part
+                    .strip_suffix(" between two spaces")
+                    .or_else(|| part.strip_suffix(" after the last space"))
+                    .map(|aim| (*by, aim.to_owned())),
+                _ => None,
+            })
+            .collect();
+        let two_cash = missing
+            .iter()
+            .any(|item| matches!(item, Wanted::Part(_, part) if part.ends_with(": places 2 Cash")));
         Self {
             seed,
+            needed,
             tries,
             rare: (missing.iter())
                 .filter(|wanted| {
@@ -190,6 +229,8 @@ impl Plan {
                     _ => None,
                 })
                 .collect(),
+            late_activity,
+            two_cash,
             trains_at_base: missing.contains(&Wanted::Part(
                 Government.name(),
                 "Train: in a Province with a Government Base".into(),
@@ -228,7 +269,7 @@ impl Plan {
                 self.spent += 1;
                 self.returns(now, turn, picks)
                     .or_else(|| self.trains(now, picks))
-                    .or_else(|| self.continues(now, turn.activity.is_some(), picks))
+                    .or_else(|| self.continues(now, turn, picks))
             }
         };
         steered.or_else(|| explore::pick_any(now, picks))
@@ -276,14 +317,21 @@ impl Plan {
         if picks.below(16) < passes {
             return named("Pass");
         }
-        let names = self.tries.get_mut(&(owner, role))?;
-        for _ in 0..names.len() {
-            names.rotate_left(1);
-            let aim = names.last().unwrap();
-            let action = named(aim.split(" with ").next().unwrap());
-            if action.is_some() && (!activity || aim.contains(" with ")) {
-                self.aim.clone_from(aim);
-                return action;
+        for list in [
+            self.needed.get_mut(&(owner, role)),
+            self.tries.get_mut(&(owner, role)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for _ in 0..list.len() {
+                list.rotate_left(1);
+                let aim = list.last().unwrap();
+                let action = named(aim.split(" with ").next().unwrap());
+                if action.is_some() && (!activity || aim.contains(" with ")) {
+                    self.aim.clone_from(aim);
+                    return action;
+                }
             }
         }
         None
@@ -297,7 +345,9 @@ impl Plan {
             self.returns.contains(&part)
         };
         let base = missing("its Base");
-        if !(base || missing("a Guerrilla that holds Cash")) || picks.below(4) > 0 {
+        let casino = missing("an open Casino");
+        let cash = missing("a Guerrilla that holds Cash");
+        if !(base || casino || cash) || picks.below(4) > 0 {
             return None;
         }
         explore::pick_any_of(now, picks, |action| {
@@ -305,8 +355,9 @@ impl Plan {
             match words[..] {
                 ["remove"] => true,
                 ["remove", _, "base", ..] => base,
+                ["remove", _, "open-casino", ..] => casino,
                 // The words after the count say where the Cash goes.
-                ["remove", _, "underground" | "active", _, _, ..] => !base,
+                ["remove", _, "underground" | "active", _, _, ..] => cash,
                 _ => false,
             }
         })
@@ -329,20 +380,41 @@ impl Plan {
     /// Inside its action, a faction opens the Special Activity it set out to use and no other. It
     /// seldom goes back, and gives up pieces, Cash and Resources less often than it does the
     /// rest. Past `LONG` it finishes, or goes back to do so.
-    fn continues(&self, now: &Observation, used: bool, picks: &mut Picks) -> Option<String> {
+    fn continues(&self, now: &Observation, turn: &Turn, picks: &mut Picks) -> Option<String> {
+        let used = turn.activity.is_some();
         let wanted = self.aim.split(" with ").nth(1).filter(|_| !used);
-        let ends = |action: &str| {
+        let finishes = |action: &str| {
             let word = action.rsplit(':').next().unwrap();
-            ["finish", "commit", "commit-moves", "resolve-plan"].contains(&word)
-                || action.starts_with("end-")
+            ["finish", "commit", "commit-moves"].contains(&word) || action.starts_with("end-")
         };
+        let ends = |action: &str| finishes(action) || action == "march:resolve-plan";
         let backs =
             |action: &str| action == "back-to-choice" || action.starts_with("sweep:dest:remove:");
         if self.spent > LONG {
             return explore::pick_any_of(now, picks, ends)
                 .or_else(|| explore::pick_any_of(now, picks, backs));
         }
-        if wanted.is_some() && picks.below(2) == 0 {
+        let wait_for_space = turn.paid == 0
+            && self
+                .late_activity
+                .contains(&(turn.actor.name(), self.aim.clone()));
+        if wait_for_space
+            && now
+                .choices
+                .iter()
+                .any(|c| c.supported && c.action() == "march:resolve-plan")
+        {
+            return Some("march:resolve-plan".into());
+        }
+        if self.two_cash
+            && wanted == Some("Profit")
+            && picks.below(4) > 0
+            && let Some(place) =
+                explore::pick_any_of(now, picks, |action| action.starts_with("profit:place:"))
+        {
+            return Some(place);
+        }
+        if wanted.is_some() && !wait_for_space && picks.below(2) == 0 {
             let opened = |action: &str| activity_of(action) == wanted;
             let opened = explore::pick_any_of(now, picks, opened);
             if opened.is_some() {
@@ -356,10 +428,10 @@ impl Plan {
                 || ["cash-transfer:", "give:"]
                     .iter()
                     .any(|word| action.starts_with(word));
-            (activity.is_none() || activity == wanted)
+            (activity.is_none() || (!wait_for_space && activity == wanted))
                 && (goes_back || action != "back-to-choice")
                 && (gives_up || !aside)
-                && !(wanted.is_some() && ends(action) && activity.is_none())
+                && !(wanted.is_some() && finishes(action) && activity.is_none())
         })
     }
 }

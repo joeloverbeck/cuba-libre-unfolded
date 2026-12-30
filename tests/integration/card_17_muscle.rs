@@ -104,7 +104,7 @@ impl Table {
         };
         let error = error.to_string();
         assert!(
-            error.contains(&format!("in format {format}; this build reads format 60")),
+            error.contains(&format!("in format {format}; this build reads format 61")),
             "{error}"
         );
         assert_eq!(files(&path), before);
@@ -821,15 +821,15 @@ fn limited_rally_and_limited_construct_refuse_muscle() {
     }
 }
 
-/// At card 17's action choice, Profit and Muscle each name Rally or Construct as their
-/// remedy, and choosing either makes both available. One Construct row offers them.
+/// At card 17's action choice, Profit and Muscle each name Rally, March or Construct as their
+/// remedy, and choosing an open one makes both available. One Construct row offers them.
 #[test]
 fn the_action_choice_names_the_operations_that_open_profit_and_muscle() {
     let mut table = Table::after(&THREE_PASSES);
     for id in ["syndicate:profit", "syndicate:muscle"] {
         let row = offered(&table.view(), id).clone();
         assert!(!row.supported);
-        assert_eq!(row.remedies, ["Choose Rally or Construct"]);
+        assert_eq!(row.remedies, ["Choose Rally, March or Construct"]);
         assert!(
             !row.explanation.contains("inspection only"),
             "{}",

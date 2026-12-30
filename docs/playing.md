@@ -18,11 +18,11 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 | Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
 | 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush), [Kidnap](#kidnap) |
 | Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), [Assassinate](#terror) |
-| Syndicate | [Rally](#syndicates-rally), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
+| Syndicate | [Rally](#syndicates-rally), [March](#march), [Terror](#terror), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, Cash Ransom, and [Syndicate's March and Terror](#syndicates-march-and-terror).
+**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, and Cash Ransom.
 
 ### The prepared test position
 
@@ -307,11 +307,11 @@ Construct costs 5 Resources per City or Province that Government or Syndicate Co
 
 An unpaid Limited Construct can refuse a piece action that would leave no affordable legal payment. The popover explains when to pay first. Management stays available after payment, and a paid space remains used even when its Casino changes.
 
-Launder is not built yet: after a Rally without a Special Activity, while Cash is on the map, it is listed and **Finish without laundering** ends the Rally. In the action choice Syndicate's Profit, Muscle and Bribe say to choose Rally or Construct first.
+Launder is not built yet: after a Rally without a Special Activity, while Cash is on the map, it is listed and **Finish without laundering** ends the Rally. In the action choice Syndicate's Profit and Muscle say to choose Rally, March or Construct first, and Bribe says to choose Rally, March, Terror or Construct first.
 
 ## Syndicate's Profit
 
-**Use Profit** is offered inside Syndicate's Rally or Construct before the first paid space, between spaces or after the last (R 4.1). It opens Profit mode and pauses the Operation until Profit is committed or left. Profit takes one side or the other (R 4.5.1), and the panel's switch states each side's reach: **Place Cash · N spaces** and **Close · up to +X**. Profit mode opens on Place Cash where it can place Cash, else on Close. Switching sides clears the other side's selection.
+**Use Profit** is offered inside Syndicate's Rally, March or Construct before the first paid space or move, during the Operation or after it (R 4.1, 4.5.1). It opens Profit mode and pauses the Operation until Profit is committed or left. Profit takes one side or the other (R 4.5.1), and the panel's switch states each side's reach: **Place Cash · N spaces** and **Close · up to +X**. Profit mode opens on Place Cash where it can place Cash, else on Close. Switching sides clears the other side's selection.
 
 - **Place Cash:** the map highlights each space with an open Casino where Profit can place Cash, and tags each other open-Casino space with its reason, such as "Pinar del Río: no Guerrilla or cube". A highlighted space's popover lists one row per Guerrilla or cube group there, naming the faction that would own the Cash. Its button selects that piece. Choosing another piece in the same space replaces the selection. Select one or two spaces, then commit **Profit · Place N Cash**. The owner may then [transfer it](#transferring-cash).
 - **Close:** each space with an open Casino or Syndicate Cash has a tray on the map, beside the space. It shows each open Casino, and each Cash next to the Guerrilla that holds it (a star marks an Active one). Each is worth **+3**. A click on a Casino or a Cash adds it to the selection or drops it, and the tray adds up what you chose in that space. Rest the pointer on one to read what it is. Commit **Profit · Close N Casinos (+X)**: the chosen Casinos close and the chosen Cash returns to Available, for +3 Resources each, to at most 49.
@@ -333,7 +333,7 @@ An agent's faction sees and makes its own transfers in its session, and is woken
 
 ## Syndicate's Muscle
 
-Choose **Use Muscle** inside Syndicate's Rally or Construct to move 1 or 2 of Government's cubes, from any spaces, to protect a Casino or an economic center (R 4.5.3; [#558](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/558)). The Operation waits while you choose:
+Choose **Use Muscle** inside Syndicate's Rally, March or Construct to move 1 or 2 of Government's cubes, from any spaces, to protect a Casino or an economic center (R 4.5.3; [#558](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/558)). The Operation waits while you choose:
 
 1. Choose the destination on the map: a City with an open Casino takes Police; a Province with an open Casino, or an economic center, takes Troops.
 2. Choose 1 or 2 cubes in another space. Choose a second space to take one cube from each. A selected space is listed in the panel, where **×** removes it, and **Change destination** starts again.
@@ -341,12 +341,12 @@ Choose **Use Muscle** inside Syndicate's Rally or Construct to move 1 or 2 of Go
 
 **Leave Muscle mode · nothing done** returns to the Operation with Muscle still unused. Muscle costs nothing and needs none of Syndicate's Guerrillas.
 
-- An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Rally or Limited Construct takes none (R 2.3.5).
-- Before the first paid space, Muscle commits only while the Operation keeps a space it can pay for, and Finish then waits for that space ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
+- An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Operation takes none (R 2.3.5).
+- Before the first executed space or move, Muscle commits only while the Operation keeps an executable space or move, and Finish then waits for it ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
 
 ## Syndicate's Bribe
 
-Choose **Use Bribe** inside Syndicate's Rally or Construct to pay 3 Resources and act on pieces in one space (R 4.5.4; [#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559)). Bribe does one of these:
+Choose **Use Bribe** inside Syndicate's Rally, March, Terror or Construct to pay 3 Resources and act on pieces in one space (R 4.5.4; [#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559), [#798](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/798)). Bribe does one of these:
 
 - remove up to 2 of Government's cubes, Troops and Police in any mix;
 - remove or turn over up to 2 Guerrillas of any faction, Syndicate's included; one may be removed and the other turned over;
@@ -360,13 +360,17 @@ The Operation waits while you choose:
 
 **Leave Bribe mode · nothing done** returns to the Operation with Bribe still unused.
 
-- One piece is enough, unless a Bribe before the first paid space needs a second to leave the Operation one to pay for. Guerrillas of two other factions go together only where one of the two has no other Guerrilla there; Syndicate's own go with anyone's ([local policy](local-rule-policies.md#how-many-pieces-bribe-takes)).
-- An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Rally or Limited Construct takes none (R 2.3.5).
-- Before the first paid space, Bribe commits only while the Operation keeps a space it can pay for: at least 4 Resources with Rally and 8 with Construct. Finish then waits for that space ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
+- One piece is enough, unless a Bribe before the first executed space needs a second to leave the Operation one. Guerrillas of two other factions go together only where one of the two has no other Guerrilla there; Syndicate's own go with anyone's ([local policy](local-rule-policies.md#how-many-pieces-bribe-takes)).
+- An Operation takes one of Profit, Muscle and Bribe (R 4.1), and a Limited Operation takes none (R 2.3.5).
+- Before the first executed space or move, Bribe commits only while the Operation keeps an executable space or move (for example, flipping an Active Syndicate Guerrilla Underground before full Terror, at 3 Resources when in an economic center or 4 in a City or Province). Finish then waits for that space or move ([local policy](local-rule-policies.md#profit-before-construct-on-card-20)).
 
 ## Syndicate's March and Terror
 
-Both are listed on every card and refused: neither is built yet.
+Both follow R 3.3.2 and R 3.3.4 in every role on any card ([#798](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/798)):
+
+- **March** moves Syndicate Guerrillas into adjacent spaces (1 Resource per final City or Province destination, 0 for an economic center, Activation when moving Guerrillas plus cubes exceed 3 in Support or an economic center; 1 final destination when Limited). **Use Profit**, **Use Muscle** and **Use Bribe** accompany full March; **Move groups before Special Activity** commits planned moves while keeping March open so a Special Activity can act on the new board.
+- **Terror** activates 1 Underground Syndicate Guerrilla in each chosen space: a City or Province costs 1 Resource, gains a Terror marker (up to the 20-marker supply) and shifts 1 level toward Neutral; an economic center costs 0 Resources and gains Sabotage. **Use Bribe** (and not Profit or Muscle, R 4.5.1, 4.5.3) accompanies full Terror, including immediately before Terror to flip an Active Syndicate Guerrilla Underground (R 4.1, 4.5.4).
+- With no qualifying Syndicate Guerrilla on the map, the action row is refused and cites R 3.3.2 or R 3.3.4. **Manage own pieces** and Resource transfers stay open during both Operations.
 
 ## Syndicate's Rally
 

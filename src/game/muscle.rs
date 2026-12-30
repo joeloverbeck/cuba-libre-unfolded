@@ -165,6 +165,9 @@ impl Game {
     }
 
     pub(super) fn muscle_view(&self) -> Option<MuscleView> {
+        if self.activity_operation() == Operation::Terror {
+            return None;
+        }
         // Kept once the Operation finishes, so the card's result can state it.
         let state = match self.syndicate_activity()? {
             SyndicateActivity::Unused => None,
@@ -331,16 +334,28 @@ impl Game {
             let cost = self.activity_cost();
             if balance < cost {
                 let after = self.balance_after_transfers(Faction::Syndicate);
+                let mut funded = self.clone();
+                funded.resources[Faction::Syndicate.index()] = after;
+                let helps = after >= cost && funded.muscle_refusal().is_none();
+                let cash_note = if self.activity_operation() == Operation::March
+                    && self
+                        .without_cash(|_| true)
+                        .is_some_and(|game| game.muscle_refusal().is_none())
+                {
+                    " A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
+                } else {
+                    ""
+                };
                 return Some((
                     format!(
-                        "Syndicate has {} and needs {} for {} first. {}",
+                        "Syndicate has {} and needs {} for {} first.{cash_note} {}",
                         resources(balance),
                         resources(cost),
                         self.activity_operation().name(),
                         self.early_activity_policy(SpecialActivity::Muscle)
                     )
                     .into(),
-                    after >= cost,
+                    helps,
                 ));
             }
         }
@@ -359,7 +374,7 @@ impl Game {
     /// "Use Muscle", while the Operation that carries it is open and has used no Special
     /// Activity.
     pub(super) fn use_muscle_choice(&self) -> Option<Choice> {
-        if !self.syndicate_activity_unused() {
+        if !self.syndicate_may_use(SpecialActivity::Muscle) {
             return None;
         }
         let refusal = self.muscle_refusal();
@@ -383,6 +398,15 @@ impl Game {
         .refused_as(Refusal::Rules);
         if refusal.is_some_and(|(_, transfer_helps)| transfer_helps) {
             choice.needs_transfer();
+        } else if !choice.supported && self.transfer.is_none() && self.activity_before_payment() {
+            let max_balance = self.balance_after_transfers(Faction::Syndicate);
+            if max_balance > self.resources[Faction::Syndicate.index()] {
+                let mut funded = self.clone();
+                funded.resources[Faction::Syndicate.index()] = max_balance;
+                if funded.muscle_refusal().is_none() {
+                    choice.needs_transfer();
+                }
+            }
         }
         Some(choice)
     }
