@@ -5,9 +5,8 @@ use cuba_libre_unfolded::{Faction, Game, Group, Kind, Refusal, SequenceBox, Star
 
 use crate::explore::choose;
 
-/// A board on `card` (defaulting to card 40, *Ambassador Smith*, where Syndicate prints 1st)
-/// with custom `guerrillas` added for Syndicate on top of standard set-up.
-fn syndicate_start(card: u8, guerrillas: &[(&str, State, u8)]) -> Start {
+/// Standard Deployment on `card` with the specified Syndicate Guerrillas added.
+pub(super) fn syndicate_start(card: u8, guerrillas: &[(&str, State, u8)]) -> Start {
     let mut start = Start::standard(1);
     if start.current_card != card {
         if let Some(pos) = start.draw_deck.iter().position(|c| *c == card) {
