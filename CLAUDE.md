@@ -51,7 +51,7 @@ Read `README.md` and `docs/foundation/01-mission-and-scope.md` before project wo
 
 - Rules and source fidelity: `docs/foundation/02-rules-and-verification.md`. Before putting a rules question to the owner, recommending an answer to one, or adopting a local policy: `docs/agents/rules-doubts.md`.
 - Any implementation, tooling, or sibling change: `docs/foundation/03-engineering-and-reuse.md`. Inspect every sibling it names before implementing a feature. Complete required shared extraction, consumer PRs, merges and pulls before continuing dependent work here.
-- Visual work (graphics, layouts, map, pieces, animation, imported assets): read `docs/foundation/04-art-and-assets.md` and `docs/agents/art-tools.md` first.
+- Visual work (graphics, layouts, map, pieces, animation, commissioned pictures, imported assets): read `docs/foundation/04-art-and-assets.md` and `docs/agents/art-tools.md` first.
 - Agent seats, prompts or player communication: `docs/foundation/05-players-and-proclamations.md`. External Claude Code/Codex sessions play seats; there are no built-in bots. Faction proclamations are public written documents.
 - Development playtesting: foundation 3's required socket seat must ship with the first interactive slice. Reuse Arkham/mudsong/shared interaction and screenshot facilities. Perform feasible agent-operated functional and visual checks before asking the owner for a human playtest; faction players and the development seat are distinct capabilities within this game.
 - Driving the development seat, or looking up its component or choice ids: `docs/agents/seat.md` (search by section or id).

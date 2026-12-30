@@ -56,6 +56,7 @@ The development seat drives the same scene, UI and input path without opening a 
 | Agent worktrees | `local/worktrees/<branch>/` |
 | The private card directory for `--cards` and `CUBA_TEST_CARDS` | `~/.local/share/cuba-libre-unfolded/cards/` |
 | The launcher's remembered private source path | `~/.local/share/cuba-libre-unfolded/card-source` |
+| Requests for commissioned pictures, and the pictures that came back | `~/.local/share/cuba-libre-unfolded-pictures/` ([how to order one](docs/agents/art-tools.md#ordering-pictures-from-gemini)) |
 | Handoff notes | `local/handoffs/`; the durable state belongs in an issue comment |
 | The pinned Living Rules and their extracted text, which `scripts/rules-text` downloads with `curl` and extracts with poppler's `pdfinfo` and `pdftotext` | `local/rules/` |
 

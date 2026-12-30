@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Hands you the next request for a Gemini picture (docs/agents/art-tools.md, "Ordering pictures
+# from Gemini").
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+exec cargo run --quiet --locked -p cuba-dev --bin next-picture -- "$@"

@@ -13,6 +13,8 @@ Rust loads, composes and renders authored exports and implements interaction. It
 
 Use **EffectCraft** when authored motion/effects are needed. Keep its native source and exported result linked to the VectorCraft source. Runtime placement and movement of game objects implement state changes; they do not authorize an independently invented animation or graphics system. **PhotoCraft** supports inspection and permitted preparation of imported card faces and explicitly accepted raster exceptions; it is not an alternative route for designing the vector interface.
 
+**Commissioned pictures:** order every picture commissioned from Gemini through `scripts/next-picture` (the owner's decision of 2026-12-30). [Ordering pictures from Gemini](../agents/art-tools.md#ordering-pictures-from-gemini) says how. Such a picture is a reference. The design is still authored as this foundation says, and the picture itself ships only under an exception ([Layout authority](#layout-authority)).
+
 ## Layout authority
 
 The selected `.figcraft` layout under `art/` owns its layout's structure, placement, sizes and spacing. For new interface work, its color variables and text styles own the interface palette and typography, and new VectorCraft graphics use those values. The native application implements behavior and dynamic content and is checked against the selected layout's export: the same structure, and the same positions and sizes within a tolerance the task states, compared on native captures. Pixel identity is not required. The first task that consumes a layout decides how the application obtains its values, by loading an export or by implementing against it; either way the `.figcraft` source stays authoritative.

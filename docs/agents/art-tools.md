@@ -66,6 +66,25 @@ The portable project configurations do not grant access to Pictures. For a bound
 
 Seat captures show the supplied card faces in two places: the card tray at the bottom left, where a face lies on top of each of the two piles ([MAIN-VIEW.md](../../art/atlas/MAIN-VIEW.md#the-card-piles)), and the open card tag, whose face fills its left side ([CARD-TAG.md](../../art/atlas/CARD-TAG.md)). Before committing anything derived from a capture, whether a frame, a crop or an image embedded in a FigCraft or VectorCraft source, blank both piles' top cards and the tag's face as `art/proposals/issue-67/tray-*.png` do, then inspect every slot zoomed in. #64 and #65 committed card faces through this route. A capture taken while a card is played ([the card advance](../../art/atlas/MAIN-VIEW.md#the-card-advance)) also shows the private card back, on the draw deck and on the card in the air, and a face on that card wherever it is: blank the whole card tray in such a frame.
 
+## Ordering pictures from Gemini
+
+Every picture commissioned from Gemini, such as a concept or the angled views of a piece to be modelled, is ordered through `scripts/next-picture` ([foundation 4](../foundation/04-art-and-assets.md#authoring-boundary)). You write one request for each chat. The owner runs the command, attaches the pictures, sends the prompt and downloads what comes back.
+
+A request is a folder in `~/.local/share/cuba-libre-unfolded-pictures`, outside Git, as the pictures that come back are. Name it after its issue, such as `863-2a-ruins`:
+
+- `prompt.txt` holds what the owner pastes. Ask for whatever you need to know to be drawn: the owner found on 2026-12-30 that Gemini answers with a picture and no words.
+- `images/` holds the pictures to attach, `01-…`, `02-…`, in the order in which the prompt speaks of them. With nothing to attach it is there and empty. Keep the card faces and the card back out of them ([foundation 4](../foundation/04-art-and-assets.md#layout-authority) keeps both private).
+- `names.txt` is for a chat that gives several pictures: a name for each, without an ending, one to a line, in the order of the prompt. Without it the one picture gets the folder's name.
+
+`scripts/heavy scripts/next-picture list` shows which requests are waiting. It does not look at the prompt or at `images/`, so look over both yourself. Then give the owner the command:
+
+```sh
+scripts/next-picture        # the first request that lacks a picture
+scripts/next-picture ruins  # one request, by its name or a part that no other has
+```
+
+The picture arrives in the request's folder under its name, with a `receipt.txt` of what was sent for it. A second attempt gets a folder of its own. The program is the shared [`unfolded-drawing-requests`](https://github.com/joeloverbeck/unfolded-tabletop/blob/main/drawing-requests/src/lib.rs), and the head of that file says the rest.
+
 ## Verification before relying on an editor
 
 Use MCP initialization, tool discovery, and document inspection for each registered command. Probe a newly registered server from a restarted session through its own MCP tools. A bounded disposable probe should save an empty native document under `art/.mcp-probe*`, verify that saving outside `art/` is refused, and remove only its own probe files. Probe output is not designed art. A later art task must separately render and inspect the actual design, preserve its editable source, and confirm the exported file opens through the intended consumer.
