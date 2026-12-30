@@ -976,13 +976,14 @@ mod tests {
     mod proclamation;
     mod the_twelve;
 
-    /// A renderer fixture for Terror and Sabotage changes the supported cards cannot make.
+    /// A renderer fixture for changes to the Terror and Sabotage markers, among them ones
+    /// that no play of the supported cards makes, such as a Sabotage marker's return.
     /// It uses the read-only occupancy review position and the real scene,
     /// without creating a choice or editing the admitted save.
     #[cfg(feature = "occupancy-review")]
     #[test]
     #[ignore = "requires CUBA_TEST_CARDS and a working Vulkan renderer; inspect retained screenshots separately"]
-    fn native_terror_travel_renders_stacked_arrivals_and_returns() {
+    fn native_marker_travel_renders_arrivals_and_returns() {
         use std::{fs, path::PathBuf};
 
         let cards =

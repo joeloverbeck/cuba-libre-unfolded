@@ -35,7 +35,7 @@ Authored and exported with VectorCraft CLI 0.24.1 at 2 px per point.
 
 ## An Economic center's value (#863)
 
-A [Sabotage ruin](SABOTAGE.md) covers the value on the disc, so an Economic center's tag always gives it: "Economic value 3", or "Economic value 3 · Sabotaged" while the marker keeps it out of the Government's Earnings (R 1.3.4, 6.2.1). The line has the open decision's plate and text style, at y40.
+A [Sabotage ruin](SABOTAGE.md) covers the value on the disc, so an Economic center's tag always gives it: "Economic value 3", or "Economic value 3 · Sabotaged" while the marker keeps it out of the Government's Earnings (R 1.3.4, 6.2.1). The line has the open decision's plate and text style, at y40. The implementing agent chose the row and its words.
 
 ## The open decision's line (#170)
 

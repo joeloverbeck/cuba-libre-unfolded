@@ -1,8 +1,9 @@
 //! An authored glTF loop shown by many models at once: the Terror bell, the Sabotage
 //! ruins (#863) and the Cash wad (#345). Models of one kind share an animation graph with
-//! a node for each file's loop, and a model plays its own file's; its glTF player stays paused and is seeked each frame to (clock + phase × length)
-//! modulo the clip's length. A respawned model therefore keeps its place in the loop,
-//! and the development seat's manual clock drives it exactly as desktop time does.
+//! a node for each file's loop, and a model plays its own file's. Its glTF player stays
+//! paused and is seeked each frame to (clock + phase × length) modulo the clip's length. A
+//! respawned model therefore keeps its place in the loop, and the development seat's manual
+//! clock drives it exactly as desktop time does.
 use super::*;
 use std::marker::PhantomData;
 
@@ -13,7 +14,7 @@ pub(super) trait Looped: Component {
     /// The model's fixed place in the loop, as a fraction.
     fn phase(&self) -> f64;
     /// Which of the loaded files shows the model.
-    fn film(&self) -> usize {
+    fn file(&self) -> usize {
         0
     }
     /// The marker for its player, from the model and the space its entity targets;
@@ -81,7 +82,7 @@ pub(super) fn play<T: Looped>(
         else {
             continue;
         };
-        let (clip, node) = &looped.loops[model.film()];
+        let (clip, node) = &looped.loops[model.file()];
         let Some(length) = clips.get(clip).map(AnimationClip::duration) else {
             continue;
         };

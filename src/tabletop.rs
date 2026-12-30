@@ -265,7 +265,7 @@ struct Interface {
     /// The card a decision just played in this run, until the tray starts showing its
     /// advance from the shared clock in the same frame (`piles::follow`).
     played: Option<piles::Played>,
-    /// Terror marker flights from committed count changes.
+    /// Terror and Sabotage marker flights from committed count changes.
     marker_travel: marker_travel::Travel,
     /// State changes from a saved decision, until the map takes them up.
     piece_flips: Vec<piece_flips::Change>,
@@ -3068,7 +3068,7 @@ mod tests {
         assert!(fresh.exists());
         let saved_bytes = std::fs::read(&fresh).unwrap();
 
-        // Tampering or removing any of the four file-backed GLBs refuses both fresh
+        // Tampering or removing any of the file-backed GLBs refuses both fresh
         // save creation and reopening an existing save without touching the file.
         for name in assets::FILE_BACKED_GLBS {
             let path = art.path().join(name);

@@ -19,8 +19,8 @@ fn the_marker_s_exports_are_admitted() {
 }
 
 /// In every position the explorer reaches, the supply is the 20 less the markers on
-/// the map: the Terror markers are those the spaces hold, and no Sabotage marker is
-/// placed in this build. No reached position empties the supply, so its zero state is
+/// the map: the Terror markers are those the spaces hold, and none of the positions
+/// holds a Sabotage marker. No reached position empties the supply, so its zero state is
 /// established only by the display model's unit test from a constructed observation.
 #[test]
 fn every_reached_position_accounts_for_all_20_markers() {

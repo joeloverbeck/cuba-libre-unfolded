@@ -46,21 +46,23 @@ impl gltf_loop::Looped for Ruin {
     fn phase(&self) -> f64 {
         self.phase
     }
-    fn film(&self) -> usize {
+    fn file(&self) -> usize {
         self.center
     }
-    fn player(&self, _: Option<&status::SpaceTarget>) -> Option<RuinPlayer> {
-        Some(RuinPlayer)
+    fn player(&self, space: Option<&status::SpaceTarget>) -> Option<RuinPlayer> {
+        Some(RuinPlayer(space.map(|space| space.0.clone())))
     }
 }
 
-/// Marks a ruin's glTF animation player once it plays the loop.
+/// Marks a ruin's glTF animation player once it plays the loop, with the economic center that
+/// the ruin rests on; a ruin in flight has none.
 #[derive(Component)]
-pub(super) struct RuinPlayer;
+pub(super) struct RuinPlayer(Option<String>);
 
 /// Lets the pointer through the smoke and fire of a resting ruin. They keep moving over
 /// the land and pieces behind them, so a pointer there would point at the center in one
-/// moment and past it in the next. The building takes the pointer.
+/// moment and past it in the next. The building takes the pointer. Bevy names each of a
+/// model's drawn parts after its mesh.
 pub(super) fn let_the_pointer_through(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
@@ -88,17 +90,11 @@ pub(super) fn unsettled(world: &mut World) -> Option<String> {
 
 /// Each resting ruin's economic center and its place in the loop, for the development seat.
 pub(super) fn observe(world: &mut World) -> serde_json::Value {
-    let mut players = world.query_filtered::<(Entity, &AnimationPlayer), With<RuinPlayer>>();
+    let mut players = world.query::<(&RuinPlayer, &AnimationPlayer)>();
     let looped = world.resource::<gltf_loop::GltfLoop<Ruin>>();
     let mut ruins: Vec<_> = players
         .iter(world)
-        .filter_map(|(entity, player)| {
-            let mut above = std::iter::successors(Some(entity), |e| {
-                world.get::<ChildOf>(*e).map(ChildOf::parent)
-            });
-            let space = above.find_map(|e| world.get::<status::SpaceTarget>(e))?;
-            Some((space.0.clone(), looped.seek_time(player)))
-        })
+        .filter_map(|(ruin, player)| Some((ruin.0.clone()?, looped.seek_time(player))))
         .collect();
     ruins.sort_by(|a, b| a.0.cmp(&b.0));
     ruins

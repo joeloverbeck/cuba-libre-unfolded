@@ -422,14 +422,7 @@ mod tests {
     fn terror_in_an_economic_center_sends_one_sabotage_marker() {
         let open = terror_open(false);
         let before = open.observe();
-        let choice = format!("terror:{CENTER}");
-        let previewed = before.choices.iter().find(|c| c.action() == choice);
-        assert!(previewed.unwrap().preview.is_some());
-        let (travel, flights) = started(&before, &open.observe());
-        assert_eq!(flights, [], "a preview moves nothing");
-        assert!(!travel.moving());
-
-        let after = super::super::submitted(open, &[&choice]).observe();
+        let after = super::super::submitted(open, &[&format!("terror:{CENTER}")]).observe();
         assert!(center(&after).sabotage);
         let (travel, flights) = started(&before, &after);
         assert_eq!(flights, [(CENTER.to_owned(), true, 1)]);
@@ -441,8 +434,55 @@ mod tests {
         assert_eq!(travel.resident(center(&before)), 0);
     }
 
-    /// A center that is Sabotaged already gets no second marker (R 3.3.4), and one that a
-    /// save opens with stands on its disc without a flight.
+    /// #863: a center's popover previews its Sabotage and moves nothing. The decision alone
+    /// sends the marker, and the save that then holds it opens with the marker at rest.
+    #[test]
+    fn a_preview_and_a_reopened_save_move_no_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = dir.path().join("sabotage.json");
+        let mut start = crate::Start::prepared(5);
+        let mut spaces = start.spaces.iter_mut();
+        let space = spaces.find(|space| space.id == CENTER).unwrap();
+        space.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            count: 1,
+        });
+        let mut session = Session::create_from(&save, start).unwrap();
+        session.submit(Faction::M26, 0, "0:terror").unwrap();
+        drop(session);
+        let open = |unused: &str| {
+            let mut play = super::super::test_play(dir.path().join(unused));
+            play.options.save = save.clone();
+            let mut ui = Interface::default();
+            super::super::admit_session(Path::new("art/atlas"), &mut play, &mut ui);
+            (play, ui)
+        };
+
+        let (mut play, mut ui) = open("first.json");
+        let view = play.game().observe();
+        assert!(!center(&view).sabotage);
+        let mut targeting = highlights::Targeting::default();
+        targeting.targets = crate::targets::space_targets(&view);
+        targeting.view = Some(view.clone());
+        let mut popover = popover::Popover::default();
+        assert!(popover.click_space(CENTER, &targeting));
+        assert!(!ui.marker_travel.moving(), "a preview moves nothing");
+        let choice = format!("{}:terror:{CENTER}", view.revision);
+        super::super::decide(&mut play, &mut ui, Faction::M26, view.revision, &choice);
+        assert!(ui.marker_travel.moving());
+        assert_eq!(ui.marker_travel.resident(center(&play.game().observe())), 0);
+        drop(play);
+
+        let (play, ui) = open("second.json");
+        let view = play.game().observe();
+        assert!(center(&view).sabotage);
+        assert!(!ui.marker_travel.moving());
+        assert_eq!(ui.marker_travel.resident(center(&view)), 1);
+    }
+
+    /// A center that is Sabotaged already gets no second marker (R 3.3.4).
     #[test]
     fn a_sabotaged_economic_center_keeps_its_marker_at_rest() {
         let open = terror_open(true);

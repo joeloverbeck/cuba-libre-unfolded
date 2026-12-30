@@ -24,17 +24,21 @@ const RUINS: [(&[u8], &str); 3] = [
 #[test]
 fn a_ruin_burns_in_one_clip_whose_last_key_repeats_its_first() {
     for (glb, building) in RUINS {
-        // The table lets the pointer through every part that is not the building, so what
-        // moves must be named as smoke or fire.
-        for moved in moved_by_one_seamless_loop(glb, 3.6) {
-            assert!(
-                ["Smoke ", "Flame ", "Glow "]
-                    .iter()
-                    .any(|part| moved.starts_with(part)),
-                "the {building}'s {moved} moves"
-            );
-        }
         let (gltf, _) = chunks(glb);
+        // The table lets the pointer through smoke and fire, which it knows by their meshes'
+        // names, so everything that moves must have such a mesh and the building must not.
+        let burning = |node: &str| {
+            let nodes = gltf["nodes"].as_array().unwrap();
+            let node = nodes.iter().find(|other| other["name"] == node).unwrap();
+            let mesh = &gltf["meshes"][index(&node["mesh"])]["name"];
+            ["Smoke ", "Flame", "Glow "]
+                .iter()
+                .any(|part| mesh.as_str().unwrap().starts_with(part))
+        };
+        for moved in moved_by_one_seamless_loop(glb, 3.6) {
+            assert!(burning(&moved), "the {building}'s {moved} moves");
+        }
+        assert!(!burning(building), "{building}");
         for absent in ["cameras", "images", "extensionsUsed"] {
             assert!(gltf.get(absent).is_none(), "{building} has {absent}");
         }
