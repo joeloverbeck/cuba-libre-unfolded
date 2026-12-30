@@ -454,8 +454,8 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
         Syndicate,
         [
             ("Rally", "R 3.3.1", EVERY_ROLE),
-            ("March", "R 3.3.2", NOT),
-            ("Terror", "R 3.3.4", NOT),
+            ("March", "R 3.3.2", EVERY_ROLE),
+            ("Terror", "R 3.3.4", EVERY_ROLE),
             ("Construct", "R 3.3.5", EVERY_ROLE),
         ],
         [
@@ -591,12 +591,12 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         | "directorio:limited-operation"
         | "syndicate:rally"
         | "syndicate:limited-rally" => vec![(choice.owner, "Rally")],
-        "directorio:terror" => vec![(choice.owner, "Terror")],
-        terror if terror.starts_with("terror:") => vec![(Faction::Directorio, "Terror")],
+        "directorio:terror" | "syndicate:terror" => vec![(choice.owner, "Terror")],
+        terror if terror.starts_with("terror:") => vec![(choice.owner, "Terror")],
         assassinate if assassinate.starts_with("directorio:assassinate") => {
             vec![(Directorio, "Assassinate")]
         }
-        "march" | "directorio:march" => vec![(choice.owner, "March")],
+        "march" | "directorio:march" | "syndicate:march" => vec![(choice.owner, "March")],
         march if march.starts_with("march:") => vec![],
         "paid-rally:finish" => vec![],
         paid if paid.starts_with("paid-rally:") => vec![(choice.owner, "Rally")],
@@ -781,6 +781,26 @@ fn assassinating() -> Game {
     game
 }
 
+/// Syndicate with an Underground Guerrilla on the map, where March and Terror are offered
+/// (R 3.3.2, 3.3.4; #798). Standard set-up places all 6 Syndicate Guerrillas in Available Forces.
+fn syndicate_with_guerrilla() -> Game {
+    let mut start = cuba_libre_unfolded::Start::prepared(5);
+    start.eligible = [false, false, false, true];
+    start
+        .spaces
+        .iter_mut()
+        .find(|space| space.id == "havana")
+        .unwrap()
+        .pieces
+        .push(cuba_libre_unfolded::Group {
+            faction: Syndicate,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            count: 1,
+        });
+    start.game().unwrap()
+}
+
 #[derive(Default)]
 struct OfferedSummary {
     found_ordinary: BTreeSet<(usize, &'static str)>,
@@ -882,6 +902,7 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         summary.record(game);
     }
     summary.record(&assassinating());
+    summary.record(&syndicate_with_guerrilla());
     let OfferedSummary {
         found_ordinary,
         selected,

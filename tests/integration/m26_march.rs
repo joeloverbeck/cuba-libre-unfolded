@@ -560,7 +560,7 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
         })
         .collect();
     // Each board is planned several times, since few let two groups of a Limited March meet.
-    let planned: Vec<(usize, u64)> = (0..8)
+    let planned: Vec<(usize, u64)> = (0..24)
         .flat_map(|round| marches.iter().map(move |&at| (at, round)))
         .collect();
     let played = explore::parallel(&planned, |_, &(at, round)| {
@@ -682,7 +682,7 @@ fn a_committed_infiltrate_reopens_as_it_was_and_a_format_55_save_is_refused() {
     let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
-    let why = "in format 55; this build reads format 60";
+    let why = "in format 55; this build reads format 61";
     assert!(error.contains(why), "{error}");
     assert_eq!(files(), before);
 }

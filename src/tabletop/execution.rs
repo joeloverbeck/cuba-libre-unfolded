@@ -424,7 +424,7 @@ fn settled_by(
             if faction == Faction::Government {
                 choice::finished_operation_done(view)
             } else {
-                choice::committed_done(view)
+                choice::committed_done_for(view, faction)
             },
         ),
         (_, None) => (format!("{name} · passed"), vec![]),

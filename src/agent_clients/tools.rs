@@ -309,8 +309,11 @@ fn shown(mut said: Map<String, Value>, mut view: Value, known: usize) -> String 
 /// Shorten the choices of an answer that is too long without its history, as far as it
 /// needs. What it says twice goes first, which loses nothing:
 ///
-/// - A choice whose preview ends the same choices as an earlier one's names that one instead.
+/// - A choice whose preview ends the same choices, or has the same notes, as an earlier one's
+///   names that one instead; the same for a refused choice with the same explanation.
 /// - A `remove` choice's row of what it removes goes, since its `on_commit` has it in words.
+/// - A playable `remove` choice's repeated explanation goes, since its `on_commit` already
+///   states its removal and Cash movement in words.
 ///
 /// Then the refused choices' details go, then the refused ones, then the previews of those
 /// that can be made, and last their explanations. A choice that can be made always stays,
@@ -326,8 +329,9 @@ fn shorten(said: &mut Value) {
     let decides = said["view"]["decision"]["yours"] == true;
     let briefed = decides && said.get("brief").is_some();
     let mut twice = None;
+    let mut stripped_remove_explanation = false;
     let mut lost: Vec<String> = Vec::new();
-    for step in 0..6 {
+    for step in 0..7 {
         if said.to_string().len() + SPARE <= ROOM {
             return;
         }
@@ -337,26 +341,38 @@ fn shorten(said: &mut Value) {
         match step {
             0 => name_repeats(choices),
             1 => twice = leave_to_words(choices),
-            2 if choices.iter().any(refused) => {
+            2 => {
+                if let Some(note) = leave_explanation_to_words(choices) {
+                    twice = Some(note);
+                    stripped_remove_explanation = true;
+                }
+            }
+            3 if choices.iter().any(refused) => {
                 without(choices.iter_mut().filter(|it| refused(it)), &DETAILS);
                 lost.push(format!(
                     "The refused choices are shown without {}.",
                     DETAILS.join(", ")
                 ));
             }
-            3 if choices.iter().any(refused) => {
+            4 if choices.iter().any(refused) => {
                 let offered = choices.len();
                 choices.retain(|it| !refused(it));
                 let left_out = offered - choices.len();
                 lost = vec![format!("{left_out} refused choices are not shown.")];
             }
-            4 if choices.iter().any(|it| !it["preview"].is_null()) => {
+            5 if choices.iter().any(|it| !it["preview"].is_null()) => {
                 without(choices.iter_mut(), &["preview"]);
                 twice = None;
                 lost.push("The choices are shown without their preview.".into());
+                if stripped_remove_explanation {
+                    lost.push(
+                        "Playable `remove` choices are shown without their explanation.".into(),
+                    );
+                }
             }
-            5 => {
+            6 => {
                 without(choices.iter_mut(), &["explanation"]);
+                lost.retain(|line| !line.contains("without their explanation."));
                 lost.push("The choices are shown without their explanation.".into());
             }
             _ => {}
@@ -394,6 +410,28 @@ fn leave_to_words(choices: &mut [Value]) -> Option<&'static str> {
     any.then_some("What a `remove` choice removes stands in its `on_commit` alone.")
 }
 
+/// Take the repeated explanation out of each playable `remove` choice whose `on_commit`
+/// already states its removal and Cash movement in words.
+fn leave_explanation_to_words(choices: &mut [Value]) -> Option<&'static str> {
+    let mut any = false;
+    for choice in choices {
+        if choice["supported"] != true {
+            continue;
+        }
+        let id = choice["id"].as_str().unwrap_or_default();
+        let removes =
+            matches!(id.split_once(':'), Some((_, action)) if action.starts_with("remove:"));
+        let words = choice.pointer("/preview/on_commit").map(Value::to_string);
+        if removes
+            && words.is_some_and(|it| it.contains(" to Available"))
+            && let Some(fields) = choice.as_object_mut()
+        {
+            any |= fields.remove("explanation").is_some();
+        }
+    }
+    any.then_some("What a `remove` choice removes and explains stands in its `on_commit` alone.")
+}
+
 /// Take `fields` out of each of `choices`.
 fn without<'a>(choices: impl Iterator<Item = &'a mut Value>, fields: &[&str]) {
     for choice in choices.filter_map(Value::as_object_mut) {
@@ -401,18 +439,47 @@ fn without<'a>(choices: impl Iterator<Item = &'a mut Value>, fields: &[&str]) {
     }
 }
 
-/// Have each choice that can be made, and ends the same choices as one before it, name that
-/// one instead of listing them again.
+/// Have each choice that ends the same choices or carries the same preview notes as an earlier
+/// one name that one instead of listing them again, and likewise for identical refused
+/// explanations.
 fn name_repeats(choices: &mut [Value]) {
-    let mut listed: Vec<(Value, String)> = Vec::new();
-    for choice in choices.iter_mut().filter(|it| it["supported"] == true) {
+    let mut ends_listed: Vec<(Value, String)> = Vec::new();
+    let mut notes_listed: Vec<((Value, Option<Value>), String)> = Vec::new();
+    let mut refused_listed: Vec<(String, String)> = Vec::new();
+    for choice in choices.iter_mut() {
         let id = choice["id"].as_str().unwrap_or_default().to_owned();
-        let Some(ends) = choice.pointer_mut("/preview/unavailable") else {
+        if choice["supported"] == false {
+            if let Some(why) = choice["explanation"].as_str().map(str::to_owned) {
+                match refused_listed.iter().find(|(known, _)| *known == why) {
+                    Some((_, first)) => {
+                        choice["explanation"] = json!(format!("The same as in {first}"));
+                    }
+                    None => refused_listed.push((why, id)),
+                }
+            }
+            continue;
+        }
+        if choice["supported"] != true {
+            continue;
+        }
+        let Some(preview) = choice.get_mut("preview").and_then(Value::as_object_mut) else {
             continue;
         };
-        match listed.iter().find(|(known, _)| known == ends) {
-            Some((_, first)) => *ends = json!(format!("The same as in {first}")),
-            None => listed.push((ends.clone(), id)),
+        if let Some(ends) = preview.get_mut("unavailable") {
+            match ends_listed.iter().find(|(known, _)| known == ends) {
+                Some((_, first)) => *ends = json!(format!("The same as in {first}")),
+                None => ends_listed.push((ends.clone(), id.clone())),
+            }
+        }
+        if let Some(notes) = preview.get("notes").cloned() {
+            let key = (notes, preview.get("note_kinds").cloned());
+            match notes_listed.iter().find(|(known, _)| *known == key) {
+                Some((_, first)) => {
+                    preview.insert("notes".into(), json!(format!("The same as in {first}")));
+                    preview.remove("note_kinds");
+                }
+                None => notes_listed.push((key, id)),
+            }
         }
     }
 }

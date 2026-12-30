@@ -246,7 +246,7 @@ impl Game {
         )
     }
 
-    /// Syndicate's Operations, then the Special Activities that Rally and Construct open.
+    /// Syndicate's Operations, then the Special Activities that accompany them.
     fn syndicate_operations_and_activities(&self, offered: Offered) -> Vec<Choice> {
         let mut choices = self
             .syndicate_operations(
@@ -260,19 +260,22 @@ impl Game {
                 "profit",
                 "Profit · Special Activity",
                 "R 4.1, 4.5.1",
-                "choose Rally or Construct, then use Profit before, between or after its paid spaces to place Cash at open Casinos, or to gain Resources by closing Casinos or removing Syndicate Cash.",
+                "choose Rally, March or Construct, then use Profit before, during or after it to place Cash at open Casinos, or to gain Resources by closing Casinos or removing Syndicate Cash.",
+                "Choose Rally, March or Construct",
             ),
             self.syndicate_activity_preview(
                 "muscle",
                 "Muscle · Special Activity",
                 "R 4.1, 4.5.3",
-                "choose Rally or Construct, then use Muscle before, between or after its paid spaces to move 1 or 2 Police to a City with an open Casino, or 1 or 2 Troops to a Province with an open Casino or to an economic center.",
+                "choose Rally, March or Construct, then use Muscle before, during or after it to move 1 or 2 Police to a City with an open Casino, or 1 or 2 Troops to a Province with an open Casino or to an economic center.",
+                "Choose Rally, March or Construct",
             ),
             self.syndicate_activity_preview(
                 "bribe",
                 "Bribe · Special Activity",
                 "R 4.1, 4.5.4",
-                "choose Rally or Construct, then use Bribe before, between or after its paid spaces. In 1 space, for 3 Resources, it removes up to 2 cubes, removes or flips up to 2 Guerrillas, or removes another faction's Base.",
+                "choose Rally, March, Terror or Construct, then use Bribe before, during or after it. In 1 space, for 3 Resources, it removes up to 2 cubes, removes or flips up to 2 Guerrillas, or removes another faction's Base.",
+                "Choose Rally, March, Terror or Construct",
             ),
         ]);
         choices

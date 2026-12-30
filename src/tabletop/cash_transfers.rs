@@ -1073,7 +1073,7 @@ mod tests {
 
     /// The decisions at which the panel lists transfers under its rows, by the steps to each
     /// on card 7: each faction's action menu, then each Operation as it opens.
-    const DECISIONS: [&[&str]; 18] = [
+    const DECISIONS: [&[&str]; 20] = [
         &[],
         &["government:pass"],
         &["government:pass", "directorio:pass"],
@@ -1087,6 +1087,8 @@ mod tests {
         &["government:pass", "directorio:terror"],
         &["government:pass", "directorio:attack"],
         &["government:pass", "directorio:pass", "syndicate:rally"],
+        &["government:pass", "directorio:pass", "syndicate:march"],
+        &["government:pass", "directorio:pass", "syndicate:terror"],
         &["government:pass", "directorio:pass", "syndicate:construct"],
         &[
             "government:pass",

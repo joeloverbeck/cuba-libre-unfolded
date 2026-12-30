@@ -1350,7 +1350,10 @@ fn every_report_of_shuffled_games_says_what_was_committed() {
         ),
         (Faction::M26, &["PaidRally", "March"]),
         (Faction::Directorio, &["PaidRally", "March", "Terror"]),
-        (Faction::Syndicate, &["PaidRally", "Construct"]),
+        (
+            Faction::Syndicate,
+            &["PaidRally", "March", "Terror", "Construct"],
+        ),
     ] {
         for role in ["1st Eligible", "2nd Eligible"] {
             for action in operations.iter().chain([&"Pass"]) {
@@ -3150,8 +3153,8 @@ mod reader {
                     | "syndicate:rally"
                     | "syndicate:limited-rally" => Some(Some("Rally")),
                     "attack" | "directorio:attack" => Some(Some("Attack")),
-                    "march" | "directorio:march" => Some(Some("March")),
-                    "terror" | "directorio:terror" => Some(Some("Terror")),
+                    "march" | "directorio:march" | "syndicate:march" => Some(Some("March")),
+                    "terror" | "directorio:terror" | "syndicate:terror" => Some(Some("Terror")),
                     "syndicate:limited-operation" => Some(Some("Limited Construct")),
                     "syndicate:construct" => Some(Some("Construct")),
                     "back-to-choice" => Some(None),
@@ -3604,7 +3607,8 @@ mod reader {
         let operation = match executor {
             _ if done.attacks.iter().any(|told| told.paid) => "Attack",
             Faction::M26 | Faction::Directorio => "Terror",
-            Faction::Syndicate => "Construct",
+            Faction::Syndicate if !done.constructed.is_empty() => "Construct",
+            Faction::Syndicate => "Terror",
             _ => "Assault",
         };
         for (space, ..) in &done.train_places {

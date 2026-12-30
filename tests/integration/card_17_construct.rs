@@ -137,8 +137,8 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
     assert!(plain.supported);
     assert_eq!(plain.label, "Construct · Operation");
     // One Construct row offers its Special Activities inside it (#558, #559).
-    // Rally is playable (#556), March and Terror lack a Guerrilla (#557), and Muscle and Bribe
-    // wait for Rally or Construct (#558, #559).
+    // Rally is playable (#556), March and Terror lack a Guerrilla (#557, #798), and Muscle
+    // and Bribe wait for an accompanying Operation (#558, #559, #798).
     for other in [
         "syndicate:march",
         "syndicate:terror",

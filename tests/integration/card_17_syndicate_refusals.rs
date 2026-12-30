@@ -1,25 +1,23 @@
-//! Syndicate's March and Terror are not built yet on any card (#790), and both rows say so
-//! after what the rules would refuse there now (#557).
+//! Syndicate's March and Terror are refused wherever Syndicate has no qualifying Guerrilla
+//! on the map (#557, #798), citing the Living Rules (R 3.3.2, 3.3.4).
 //!
 //! March moves Guerrillas on the map (R 3.3.2), and Terror needs an Underground one in the
-//! space (R 3.3.4). The prepared opening has all 6 Syndicate Guerrillas Available, and the
+//! space (R 3.3.4), or an Active one that Bribe can flip Underground before an ordinary Terror
+//! (R 4.1, 4.5.4). The prepared opening has all 6 Syndicate Guerrillas Available, and the
 //! table in #557's Agent Brief goes through every source of one before Syndicate's only
 //! card-17 action.
 use super::session::{act, refused_action};
 use crate::explore::{all_explored, parallel_chunks};
 use crate::routes::{CARD_18_ASSAULT, CARDS_17_TO_22};
-use cuba_libre_unfolded::{Choice, Faction, Kind, Observation, State, save::Session};
+use cuba_libre_unfolded::{Choice, Faction, Kind, Observation, Refusal, State, save::Session};
 use std::{collections::BTreeSet, path::Path};
 
 use Faction::Syndicate;
 
-const UNBUILT: &str = "Not built yet.";
-const NOTHING_TO_MARCH: &str = "Syndicate has no Guerrilla on the map to move.";
-const NOTHING_FOR_TERROR: &str =
-    "No space has an Underground Syndicate Guerrilla, so Syndicate cannot select a Terror space.";
-const ONE_SPACE: &str = "Limited to one space (R 2.3.5).";
-const MARCH: &str = "Move Syndicate Guerrillas into adjacent spaces. Pay 1 Resource per final City or Province destination, or 0 for an economic center (R 3.3.2).";
-const TERROR: &str = "Activate a Syndicate Underground Guerrilla at each target. Pay 1 Resource per City or Province to place a Terror marker and shift toward Neutral, or 0 per economic center to place Sabotage (R 3.3.4).";
+const NOTHING_TO_MARCH: &str = "R 3.3.2. Syndicate has no Guerrilla on the map to move.";
+const NOTHING_FOR_TERROR_FULL: &str = "R 3.3.4. No space has an Underground Syndicate Guerrilla, and Syndicate has no Guerrilla on the map to Bribe Underground.";
+const NOTHING_FOR_TERROR_LIMITED: &str =
+    "R 2.3.4–5, 3.3.4. No space has an Underground Syndicate Guerrilla.";
 
 fn offered<'a>(view: &'a Observation, action: &str) -> &'a Choice {
     view.choices
@@ -39,12 +37,6 @@ fn guerrillas(view: &Observation, underground_only: bool) -> u8 {
         .sum()
 }
 
-/// `parts` as one explanation, without the empty ones.
-fn sentences(parts: &[&str]) -> String {
-    let said: Vec<_> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
-    said.join(" ")
-}
-
 fn refuse(session: &mut Session, path: &Path, action: &str) {
     let revision = session.observe().revision;
     refused_action(session, path, Syndicate, revision, action);
@@ -52,10 +44,11 @@ fn refuse(session: &mut Session, path: &Path, action: &str) {
 
 /// Syndicate as 1st Eligible after three Passes; as 2nd Eligible after 26July's Event with
 /// either text, and after Directorio's and Government's shaded Event; and in a Limited
-/// Operation after each faction's Operation Only and after 26July's Terror with Kidnap, the
-/// one Special Activity played here. Rally and Construct stay playable beside the refusals.
+/// Operation after each faction's Operation Only and after 26July's Terror with Kidnap.
+/// With 0 Syndicate Guerrillas on the map, March and Terror are refused by the rules
+/// (`Refusal::NoGuerrilla`), while Rally and Construct stay playable beside them.
 #[test]
-fn march_and_terror_are_not_built_yet_in_every_role() {
+fn march_and_terror_are_refused_without_guerrillas_in_every_role() {
     let routes: [(&[&str], bool); 9] = [
         (&["pass", "directorio:pass", "government:pass"], false),
         (
@@ -143,37 +136,31 @@ fn march_and_terror_are_not_built_yet_in_every_role() {
         let menu = session.game().observe();
         assert_eq!(menu.owner, Syndicate, "{route:?}");
         assert_eq!(guerrillas(&menu, false), 0, "{route:?}");
-        let (kind, restriction) = if limited {
-            ("Limited Operation", ONE_SPACE)
+        let kind = if limited {
+            "Limited Operation"
         } else {
-            ("Operation", "")
+            "Operation"
         };
-        for (action, name, rule, what, reason) in [
-            (
-                "syndicate:march",
-                "March",
-                "R 3.3.2",
-                MARCH,
-                NOTHING_TO_MARCH,
-            ),
-            (
-                "syndicate:terror",
-                "Terror",
-                "R 3.3.4",
-                TERROR,
-                NOTHING_FOR_TERROR,
-            ),
+        let (terror_rule, terror_reason) = if limited {
+            ("R 2.3.4–5, 3.3.4", NOTHING_FOR_TERROR_LIMITED)
+        } else {
+            ("R 3.3.4", NOTHING_FOR_TERROR_FULL)
+        };
+        for (action, name, rule, explanation) in [
+            ("syndicate:march", "March", "R 3.3.2", NOTHING_TO_MARCH),
+            ("syndicate:terror", "Terror", terror_rule, terror_reason),
         ] {
             let row = offered(&menu, action);
             assert!(!row.supported, "{route:?} {action}");
+            assert_eq!(
+                row.refusal,
+                Some(Refusal::NoGuerrilla),
+                "{route:?} {action}"
+            );
             assert_eq!(row.label, format!("{name} · {kind}"), "{route:?}");
             assert_eq!(row.rule, rule);
             assert_eq!(row.remedies, Vec::<String>::new(), "{route:?} {action}");
-            assert_eq!(
-                row.explanation,
-                sentences(&[what, reason, restriction, UNBUILT]),
-                "{route:?} {action}"
-            );
+            assert_eq!(row.explanation, explanation, "{route:?} {action}");
             refuse(&mut session, &path, action);
         }
         let playable: &[&str] = if limited {
@@ -225,10 +212,11 @@ fn no_syndicate_guerrilla_is_on_the_map_wherever_syndicate_chooses_its_action() 
     assert_eq!(seen, BTreeSet::from(["ordinary", "Limited"]));
 }
 
-/// On cards 18, 20 and 22 both rows say the same. Cards 18 and 22 are reached both ways: after the
-/// 1st Eligible's Operation, where they are Limited, and after its Pass, where they are not.
+/// On cards 18, 20 and 22 both rows follow the Guerrillas on the map: refused with
+/// `Refusal::NoGuerrilla` on card 18 (0 Syndicate Guerrillas) and supported on cards 20 and 22
+/// after Manifesto placed Syndicate Guerrillas.
 #[test]
-fn march_and_terror_are_not_built_yet_on_cards_18_to_22() {
+fn march_and_terror_follow_guerrillas_on_cards_18_to_22() {
     let passed: Vec<_> = [CARDS_17_TO_22.before("rally"), &["pass"]].concat();
     let mut seen = BTreeSet::new();
     for (seed, decisions) in [
@@ -245,43 +233,38 @@ fn march_and_terror_are_not_built_yet_on_cards_18_to_22() {
             if view.current_card == 17 || !listed {
                 continue;
             }
+            let has_guerrilla = guerrillas(&view, false) > 0;
             let march = offered(&view, "syndicate:march");
-            let restriction = if march.label.ends_with("· Limited Operation") {
-                ONE_SPACE
-            } else {
-                ""
-            };
-            let no_group = if guerrillas(&view, false) == 0 {
-                NOTHING_TO_MARCH
-            } else {
-                ""
-            };
-            assert_eq!(
-                march.explanation,
-                sentences(&[MARCH, no_group, restriction, UNBUILT])
-            );
-            let no_target = if guerrillas(&view, true) == 0 {
-                NOTHING_FOR_TERROR
-            } else {
-                ""
-            };
+            let limited = march.label.ends_with("· Limited Operation");
             let terror = offered(&view, "syndicate:terror");
-            assert_eq!(
-                terror.explanation,
-                sentences(&[TERROR, no_target, restriction, UNBUILT])
-            );
-            assert!(!march.supported && !terror.supported);
-            seen.insert((view.current_card, !restriction.is_empty()));
+            if has_guerrilla {
+                assert!(march.supported, "card {} march", view.current_card);
+                assert!(terror.supported, "card {} terror", view.current_card);
+            } else {
+                assert!(!march.supported && !terror.supported);
+                assert_eq!(march.refusal, Some(Refusal::NoGuerrilla));
+                assert_eq!(march.explanation, NOTHING_TO_MARCH);
+                assert_eq!(terror.refusal, Some(Refusal::NoGuerrilla));
+                assert_eq!(
+                    terror.explanation,
+                    if limited {
+                        NOTHING_FOR_TERROR_LIMITED
+                    } else {
+                        NOTHING_FOR_TERROR_FULL
+                    }
+                );
+            }
+            seen.insert((view.current_card, limited, has_guerrilla));
         }
     }
     assert_eq!(
         seen,
         BTreeSet::from([
-            (18, false),
-            (18, true),
-            (20, false),
-            (22, false),
-            (22, true)
+            (18, false, false),
+            (18, true, false),
+            (20, false, true),
+            (22, false, true),
+            (22, true, true),
         ])
     );
 }

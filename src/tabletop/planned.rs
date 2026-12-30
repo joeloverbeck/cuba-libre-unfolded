@@ -655,6 +655,39 @@ pub(super) mod tests {
         submitted(start.game().unwrap(), &actions)
     }
 
+    /// Syndicate's March open, with all 6 Syndicate Guerrillas on the map.
+    fn syndicate_march() -> Game {
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            resources: [40; 4],
+            ..Start::standard(1)
+        };
+        for id in [
+            "havana",
+            "la-habana",
+            "matanzas",
+            "las-villas",
+            "camaguey-province",
+            "oriente",
+        ] {
+            start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == id)
+                .unwrap()
+                .pieces
+                .push(Group {
+                    faction: Faction::Syndicate,
+                    kind: Kind::Guerrilla,
+                    state: crate::State::Underground,
+                    count: 1,
+                });
+        }
+        let actions = ["government:pass", "directorio:pass", "syndicate:march"];
+        submitted(start.game().unwrap(), &actions)
+    }
+
     /// Government's Operation `open`, with 15 Troops and 15 Police on the map.
     pub(in crate::tabletop) fn government(open: &str) -> Game {
         let start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
@@ -742,6 +775,11 @@ pub(super) mod tests {
                 "Directorio's March after Subvert",
                 with_plan(used(directorio_march(), "subvert"), "march", 15),
                 15,
+            ),
+            (
+                "Syndicate's March",
+                with_plan(syndicate_march(), "march", 6),
+                6,
             ),
             (
                 "Garrison",
@@ -1151,18 +1189,28 @@ pub(super) mod tests {
             [M26, Directorio, Syndicate].map(|faction| guerrilla(faction, Underground));
         let (person, agent) = (0, 1);
         let both = &[troops, directorio][..];
+        let both_syn = &[troops, syndicate][..];
         let others = [&[m26, directorio, syndicate][..], &[directorio]];
         let cubes = &[troops, police][..];
         let mut wrong = vec![];
-        for (operation, held, seating, tall) in [
-            ("garrison", [both, both], person, 218.5),
-            ("garrison", others, agent, 154.8),
-            ("sweep", [both, both], person, 218.5),
-            ("sweep", others, agent, 154.8),
-            ("march", [both, both], person, 218.5),
-            ("march", [cubes, cubes], agent, 169.6),
+        for (operation, held, seating, tall, min_shown) in [
+            ("garrison", [both, both], person, 218.5, 5),
+            ("garrison", others, agent, 154.8, 5),
+            ("sweep", [both, both], person, 218.5, 5),
+            ("sweep", others, agent, 154.8, 5),
+            ("march", [both, both], person, 218.5, 5),
+            ("march", [cubes, cubes], agent, 169.6, 5),
+            // Syndicate holds 6 Guerrillas total (R 1.4.1) and ordinary March lists 8 rows (one
+            // more than Garrison's 7 because Profit, Muscle, Bribe and Move before Special Activity
+            // stand together). Beside the tallest Cash transfers every layout still ends above the
+            // seat cards: 4 of 4 bare groups with 2 Syndicate Cash holders (person), 4 of 5 with 1
+            // Syndicate Cash holder (person), and 4 of 6 on page 1 when an agent decides.
+            ("syndicate:march", [both_syn, both_syn], person, 218.5, 4),
+            ("syndicate:march", [both_syn, cubes], person, 203.7, 4),
+            ("syndicate:march", [cubes, cubes], agent, 169.6, 4),
         ] {
             let march = operation == "march";
+            let syn_march = operation == "syndicate:march";
             let mut start = if march {
                 position(7, Directorio, &[Kind::Guerrilla])
             } else {
@@ -1171,6 +1219,11 @@ pub(super) mod tests {
             // The holders in two Economic Centers with long names, beside a piece of every kind and
             // face. The other spaces have fewer pieces, for the game's limits.
             let centers = ["ec-pinar-la-habana", "ec-oriente-sierra"];
+            let syn_cash_holders: usize = held
+                .iter()
+                .flat_map(|h| h.iter())
+                .filter(|h| **h == syndicate)
+                .count();
             for space in &mut start.spaces {
                 if let Some(center) = centers.iter().position(|id| *id == space.id) {
                     let holders = held[center];
@@ -1195,16 +1248,28 @@ pub(super) mod tests {
                     continue;
                 }
                 let few = ["matanzas", "pinar-del-rio"].contains(&space.id.as_str());
+                let extra_syn = syn_march
+                    && ((syn_cash_holders == 0 && few)
+                        || (syn_cash_holders == 1 && space.id == "matanzas"));
                 space.pieces.retain(|group| match group.faction {
                     Government => true,
                     Directorio => march && !few,
                     M26 | Syndicate => group.kind != Kind::Guerrilla,
                 });
                 space.pieces.iter_mut().for_each(|group| group.count = 1);
+                if extra_syn {
+                    space.pieces.push(Group {
+                        faction: Syndicate,
+                        kind: Kind::Guerrilla,
+                        state: Underground,
+                        count: 1,
+                    });
+                }
             }
             let mut game = start.game().unwrap();
             let open = match operation {
                 "march" => &["government:pass", "directorio:march"][..],
+                "syndicate:march" => &["government:pass", "directorio:pass", "syndicate:march"],
                 "garrison" => &["government:garrison"],
                 _ => &["government:sweep"],
             };
@@ -1212,7 +1277,8 @@ pub(super) mod tests {
             while let Some(next) = stepped(&game, &["sweep:dest:add:"]) {
                 game = next;
             }
-            let view = with_plan(game, operation, 12).observe();
+            let plan_op = if syn_march { "march" } else { operation };
+            let view = with_plan(game, plan_op, 12).observe();
             let (who, ui) = &seatings(&view)[seating];
             let transfers = choice::transfers(&view, ui).expect("Cash to transfer");
             let height = rs(transfers.bottom() - transfers.top());
@@ -1222,7 +1288,7 @@ pub(super) mod tests {
             );
             let list = list(&view, ui).expect("a plan");
             let (shown, planned) = (list.shown().len(), list.groups.len());
-            if shown < 5 {
+            if shown < min_shown {
                 wrong.push(format!("{operation}, {who}: {shown} of {planned} groups"));
             }
             let crowded = choice::over_the_seat_cards(&view, ui);

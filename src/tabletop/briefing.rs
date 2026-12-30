@@ -457,8 +457,9 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
-/// The briefing of a Construct step, or of a Profit, Muscle or Bribe mode step in Construct
-/// or Rally: what it does, and for Finish the Eligibility for the next card.
+/// The briefing of a Construct step, or of a Profit, Muscle or Bribe mode step in
+/// Syndicate's Rally, March, Terror or Construct: what it does, and for Finish the
+/// Eligibility for the next card.
 fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     let choice = listed(view, option)?;
     let mut entries = vec![];
@@ -538,6 +539,9 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
+    if !crate::game::cash_transfer::commits(option) && view.syndicate_activity_mode() {
+        return construct_content(view, option);
+    }
     if (crate::game::cash_transfer::commits(option)
         || view.attack.is_some()
         || view.march.is_some()
@@ -553,7 +557,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    if view.syndicate_constructs() || view.syndicate_activity_mode() {
+    if view.syndicate_constructs() {
         return construct_content(view, option);
     }
     // The open Event of The Twelve or Fangio: its own steps, and its executor's side decisions.

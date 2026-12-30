@@ -276,9 +276,17 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             vec!["directorio:rally".into()],
             vec!["directorio:march".into()],
         ],
-        // Syndicate's Special Activities are chosen inside its Rally or Construct (#558, #559).
-        "Choose Rally or Construct" => vec![
+        // Syndicate's Special Activities are chosen inside the Operations they accompany
+        // (#558, #559, #798).
+        "Choose Rally, March or Construct" => vec![
             vec!["syndicate:rally".into()],
+            vec!["syndicate:march".into()],
+            vec!["syndicate:construct".into()],
+        ],
+        "Choose Rally, March, Terror or Construct" => vec![
+            vec!["syndicate:rally".into()],
+            vec!["syndicate:march".into()],
+            vec!["syndicate:terror".into()],
             vec!["syndicate:construct".into()],
         ],
         // Government's Transport is chosen inside its Train, Garrison, Sweep or Assault (#553).
@@ -618,6 +626,25 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                             .collect::<Vec<_>>()
                     })
                 })
+                .collect()
+        }
+        // Syndicate's Terror opened with Active Guerrillas only (#798): Bribe flips one
+        // Underground so piece management opens.
+        "Bribe a Guerrilla Underground first" => {
+            let mut opened = game.clone();
+            if !try_choose(&mut opened, "bribe") {
+                return vec![];
+            }
+            opened
+                .observe()
+                .choices
+                .into_iter()
+                .filter(|c| {
+                    c.supported
+                        && c.action().starts_with("bribe:flip:")
+                        && c.action().ends_with(":syndicate-active")
+                })
+                .map(|c| vec!["bribe".into(), c.action().to_owned(), "bribe:commit".into()])
                 .collect()
         }
         // Limited Rally's Finish (#523): one supported paid space, after a transfer

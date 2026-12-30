@@ -787,6 +787,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
         _ if transfer => ("NEED FUNDS", remedy()),
+        "terror:finish" if remedy().is_empty() => unavailable("Finish Terror"),
         "terror:finish" => ("NOT YET", remedy()),
         "march:finish" if row.explanation.starts_with("Choose a moving group") => {
             ("NOT YET", "Plan a March group".into())
@@ -806,7 +807,12 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         {
             ("UNAVAILABLE", "No space for Attack".into())
         }
-        "terror" | "directorio:terror" | "terror:kidnap"
+        "syndicate:march" | "syndicate:terror"
+            if row.refusal == Some(crate::Refusal::NoGuerrilla) =>
+        {
+            ("UNAVAILABLE", "No Guerrilla on the map".into())
+        }
+        "terror" | "directorio:terror" | "syndicate:terror" | "terror:kidnap"
             if row.refusal == Some(crate::Refusal::NoSpace) =>
         {
             ("UNAVAILABLE", "No space for Terror".into())
@@ -1523,6 +1529,57 @@ fn a_refused_row_says_why_where_no_walk_goes() {
             ("directorio:march", no_guerrilla),
             ("directorio:terror", no_terror),
         ],
+    );
+    // Syndicate at the opening has 0 Guerrillas on the map: March and Terror say NoGuerrilla.
+    reads(
+        &played(&["pass", "directorio:pass", "government:pass"]),
+        "Syndicate has no Guerrilla on the map",
+        &[
+            ("syndicate:march", no_guerrilla),
+            ("syndicate:terror", no_guerrilla),
+        ],
+    );
+    // Syndicate with only an Active Guerrilla: Limited Terror says NoSpace, ordinary Terror opens
+    // and removal waits for Bribe to flip it Underground while Finish stays unavailable.
+    let mut syn_active = played(&["pass", "directorio:pass", "government:pass"]);
+    place_guerrilla(
+        &mut syn_active,
+        "ec-pinar-la-habana",
+        Faction::Syndicate,
+        State::Active,
+    );
+    syn_active.apply("syndicate:terror").unwrap();
+    reads(
+        &syn_active,
+        "Syndicate ordinary Terror with only an Active Guerrilla",
+        &[
+            ("remove", ("NOT YET", "Bribe a Guerrilla Underground first")),
+            (
+                "terror:finish",
+                ("UNAVAILABLE", "Finish Terror is unavailable"),
+            ),
+        ],
+    );
+    let mut syn_limited_active = played(&[
+        "rally",
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "paid-rally:sierra-maestra:place:1",
+        "paid-rally:finish",
+        "directorio:pass",
+        "government:pass",
+    ]);
+    place_guerrilla(
+        &mut syn_limited_active,
+        "ec-pinar-la-habana",
+        Faction::Syndicate,
+        State::Active,
+    );
+    reads(
+        &syn_limited_active,
+        "Syndicate Limited Terror with only an Active Guerrilla",
+        &[("syndicate:terror", no_terror)],
     );
 
     // No space to Rally in (#818): every City and Province at Active Support. Subvert can still
@@ -3087,6 +3144,9 @@ fn drawn_results_are_what_changed_on_the_board() {
         let mut last = (None, vec![]);
         // What Attack changed since it paid for its last space, which its one item tells.
         let mut attacked = Change::new();
+        // Moves committed by Syndicate's `march:finish` while a Cash question hides the DONE
+        // list until the last Cash owner answers and the ended panel reveals them (#798).
+        let mut deferred_march: Option<Change> = None;
         for _ in 0..500 {
             let view = game.observe();
             let Some(action) = explore::pick_any(&view, &mut picks) else {
@@ -3115,6 +3175,14 @@ fn drawn_results_are_what_changed_on_the_board() {
             // Profit's item says later whether its Cash still lies where Profit put it.
             done.retain(|item| action == "profit:commit" || !item.text.starts_with("Profit · "));
             let change = board_change(&view, &after);
+            let revealed_march = if action == "march:finish" && after.cash_ask.is_some() {
+                deferred_march = Some(change.clone());
+                None
+            } else if after.cash_ask.is_none() {
+                deferred_march.take()
+            } else {
+                None
+            };
             let attacks = action.starts_with("attack:") && action != "attack:finish";
             if attacks {
                 if commit.space().is_some() {
@@ -3125,7 +3193,13 @@ fn drawn_results_are_what_changed_on_the_board() {
                 }
                 attacked.retain(|_, n| *n != 0);
             }
-            let whole = if attacks { &attacked } else { &change };
+            let whole = if attacks {
+                &attacked
+            } else if let Some(deferred) = &revealed_march {
+                deferred
+            } else {
+                &change
+            };
             for (list, items, change) in [
                 ("ON COMMIT", commit.on_commit(), &change),
                 ("DONE", &done[..], whole),
@@ -3144,13 +3218,21 @@ fn drawn_results_are_what_changed_on_the_board() {
                     ));
                 }
                 if lines().next().is_some() {
-                    let kind = match (&view.terror, action.split(':').next().unwrap()) {
+                    let kind = match (&view.terror, &view.march, action.split(':').next().unwrap())
+                    {
                         _ if action.starts_with("directorio:assassinate:") => "assassinate",
-                        (Some(terror), "terror") => match terror.faction {
+                        _ if list == "DONE" && revealed_march.is_some() => "Syndicate's March",
+                        (Some(terror), _, "terror") => match terror.faction {
                             Faction::M26 => "26July's Terror",
-                            _ => "Directorio's Terror",
+                            Faction::Directorio => "Directorio's Terror",
+                            _ => "Syndicate's Terror",
                         },
-                        (_, kind) => kind,
+                        (_, Some(march), "march") => match march.faction() {
+                            Faction::M26 => "26July's March",
+                            Faction::Directorio => "Directorio's March",
+                            _ => "Syndicate's March",
+                        },
+                        (_, _, kind) => kind,
                     };
                     drawn.insert(format!("{list} {kind}"));
                     if told.iter().any(|((.., held), n)| *held && *n > 0) {
@@ -3177,8 +3259,8 @@ fn drawn_results_are_what_changed_on_the_board() {
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
     // What places or returns Cash. No DONE list has a transfer or a returned piece, and an
-    // Assassinate with Cash has its own test.
-    for kind in ["fangio", "paid-rally", "profit", "reprisal"] {
+    // Assassinate or paid Rally Base exchange with Cash has its own test.
+    for kind in ["fangio", "profit", "reprisal"] {
         every.extend(["ON COMMIT", "DONE"].map(|list| format!("{list} {kind} with Cash")));
     }
     every.extend(["cash-transfer", "remove"].map(|kind| format!("ON COMMIT {kind} with Cash")));
@@ -3210,12 +3292,16 @@ fn deal_cash(start: &mut Start, n: usize) {
 }
 
 /// The Operations, Special Activities and Events that these games reach and whose commits change
-/// pieces or Cash, as their choices' ids begin. Each faction's Terror and Assassinate are named
-/// apart.
-const DRAWN: [&str; 23] = [
+/// pieces or Cash, as their choices' ids begin. Each faction's March and Terror and Assassinate
+/// are named apart.
+const DRAWN: [&str; 26] = [
     "kidnap",
+    "26July's March",
+    "Directorio's March",
+    "Syndicate's March",
     "26July's Terror",
     "Directorio's Terror",
+    "Syndicate's Terror",
     "air-strike",
     "assassinate",
     "assault",
@@ -3226,7 +3312,6 @@ const DRAWN: [&str; 23] = [
     "garrison",
     "infiltrate",
     "manifesto",
-    "march",
     "muscle",
     "paid-rally",
     "profit",
@@ -3238,8 +3323,9 @@ const DRAWN: [&str; 23] = [
     "transport",
 ];
 
-/// The same for two commits that shuffled games reach too seldom: the free Rally of card 17's
-/// unshaded Event, and an Assassinate whose target holds Cash.
+/// The same for three commits that shuffled games reach too seldom: the free Rally of card 17's
+/// unshaded Event, an Assassinate whose target holds Cash, and a paid Rally Base exchange whose
+/// returned Guerrilla holds Cash.
 #[test]
 fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
@@ -3267,12 +3353,40 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     ] {
         explore::choose(&mut assassinate, action);
     }
+    let mut paid_rally_cash = Game::opening();
+    paid_rally_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .cash
+        .push(crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+    paid_rally_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .support = 0;
+    for action in [
+        "pass",
+        "directorio:rally",
+        "paid-rally:havana:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:available",
+    ] {
+        explore::choose(&mut paid_rally_cash, action);
+    }
     for (mut game, action) in [
         (rally, "rally:sierra-maestra:place:4"),
         (
             assassinate,
             "directorio:assassinate:commandeer:directorio:active",
         ),
+        (paid_rally_cash, "paid-rally:exchange:commit"),
     ] {
         let before = game.observe();
         let id = format!("{}:{action}", before.revision);

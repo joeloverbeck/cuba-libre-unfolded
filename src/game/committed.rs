@@ -4,7 +4,7 @@ use super::*;
 
 /// One step that a paid Rally, a March, an Attack or a Terror has committed, or 26July's Infiltrate
 /// or Kidnap or Directorio's Subvert or Assassinate in it. The panels list Syndicate's Profit,
-/// Muscle and Bribe after its Rally's spaces themselves.
+/// Muscle and Bribe after its Operation's own steps themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CommittedStep {
     /// What March has paid for all its destinations so far (R 3.3.2).

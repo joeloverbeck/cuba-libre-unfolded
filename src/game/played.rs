@@ -103,6 +103,8 @@ mod tests {
             (Faction::Directorio, "Rally", &EVERY[..], Some(17)),
             (Faction::M26, "Rally", &EVERY[..], Some(17)),
             (Faction::Syndicate, "Construct", &EVERY[..], None),
+            (Faction::Syndicate, "March", &EVERY[..], None),
+            (Faction::Syndicate, "Terror", &EVERY[..], None),
             (Faction::Syndicate, "Profit", &FULL[..], None),
             (Faction::M26, "Infiltrate", &FULL[..], None),
             (Faction::Government, "Transport", &FULL[..], None),

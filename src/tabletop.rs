@@ -2481,7 +2481,7 @@ mod tests {
             );
         }
 
-        // Syndicate manages its pieces inside its Event, its own Rally or Construct.
+        // Syndicate manages its pieces inside its Event, Rally, March, Terror or Construct.
         for (opening, resumes) in [
             ("event:unshaded", "the Event"),
             ("syndicate:rally", "Rally"),

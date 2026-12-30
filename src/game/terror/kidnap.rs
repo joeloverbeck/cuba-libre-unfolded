@@ -41,7 +41,7 @@ impl Terror {
     fn kidnapping(&self) -> Option<&Kidnapping> {
         match &self.activity {
             TerrorActivity::Kidnap(kidnapping) => Some(kidnapping),
-            TerrorActivity::Assassinate(_) => None,
+            TerrorActivity::Assassinate(_) | TerrorActivity::Syndicate(_) => None,
         }
     }
 

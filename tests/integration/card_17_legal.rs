@@ -233,7 +233,11 @@ fn rallies_at(faction: Faction, space: &Space) -> bool {
 pub(super) fn legal_menu(faction: Faction, limited: bool, view: &Observation) -> Vec<String> {
     let guerrilla = |state| on_map(view, faction, Guerrilla, state) > 0;
     let march = ("March", guerrilla(None));
-    let terror = ("Terror", guerrilla(Some(Underground)));
+    let terror = (
+        "Terror",
+        guerrilla(Some(Underground))
+            || (faction == Syndicate && !limited && guerrilla(Some(Active))),
+    );
     let meets_enemy = |s: &Space| {
         all(s, faction, Guerrilla) > 0 && s.pieces.iter().any(|group| group.faction != faction)
     };
@@ -1082,6 +1086,15 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             let leaves = |s: &Space| all(s, turn.actor, Guerrilla) > 0 && by_an_ec(s);
             u32::from(!view.spaces.iter().any(leaves))
         }
+        "Terror" => {
+            let free = |s: &Space| {
+                is_ec(&s.id)
+                    && (pieces(s, turn.actor, Guerrilla, Some(Underground)) > 0
+                        || (turn.actor == Syndicate
+                            && pieces(s, Syndicate, Guerrilla, Some(Active)) > 0))
+            };
+            u32::from(!view.spaces.iter().any(free))
+        }
         "Construct" => 5,
         _ => cost,
     };
@@ -1147,14 +1160,6 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             let leaves_construct = |changes: &dyn Fn(&Space) -> Changes, casinos: Casinos| {
                 operation != "Construct" || turn.paid > 0 || builds(view, changes, casinos)
             };
-            let mut legal = muscle_spaces(view);
-            legal.retain(|to| {
-                operation != "Construct" || turn.paid > 0 || muscle_leaves_construct(view, to)
-            });
-            if legal.is_empty() {
-                closed.insert("muscle");
-            }
-            activities.insert("muscle", (&["muscle:to:"], legal));
             // The same policy for Rally: Muscle and Profit change no Guerrilla, so what they leave
             // it is a Guerrilla that is Available now, or an open Casino that Profit does not
             // close, where Syndicate turns over all its Guerrillas, be they none (R 3.3.1).
@@ -1168,30 +1173,68 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 };
                 !first_rally || places_guerrilla || view.spaces.iter().filter(kept).any(casinos)
             };
-            if !leaves_rally(None) {
-                closed.insert("muscle");
+            // Profit and Muscle accompany Rally, March or Construct, never Terror (R 4.5.1, 4.5.3).
+            if operation != "Terror" {
+                let mut legal = muscle_spaces(view);
+                legal.retain(|to| {
+                    operation != "Construct" || turn.paid > 0 || muscle_leaves_construct(view, to)
+                });
+                if legal.is_empty() {
+                    closed.insert("muscle");
+                }
+                activities.insert("muscle", (&["muscle:to:"], legal));
+                if !leaves_rally(None) {
+                    closed.insert("muscle");
+                }
+                // R 4.5.1: placing Cash needs a piece to hold it, and closing a Casino does not. A
+                // closed one gives no Control. That one open Casino, or Cash that Syndicate owns, is
+                // needed at all is local policy, "An empty Profit Close".
+                let legal = spaces(view, |s| {
+                    // Placing Cash earns nothing, so the first space's price must be there already.
+                    let pays = turn.paid > 0 || balance >= first_space;
+                    let unchanged = leaves_construct(&|_| [0; 4], None) && leaves_rally(None);
+                    let places = pays && holds_cash(s) && view.cash_available > 0 && unchanged;
+                    // "Close any Casinos desired", here and elsewhere, and remove Syndicate's own Cash.
+                    let owned = s.cash.iter().any(|holder| holder.faction == Syndicate);
+                    let (closes, removes) = if operation == "Construct" && turn.paid == 0 {
+                        let leaves = closes_for_construct(view, balance);
+                        (leaves, leaves)
+                    } else {
+                        (leaves_rally(Some(s)), leaves_rally(None))
+                    };
+                    casinos(s) && (places || closes) || owned && removes
+                });
+                activities.insert("profit", (&[], legal));
             }
-            // R 4.5.1: placing Cash needs a piece to hold it, and closing a Casino does not. A
-            // closed one gives no Control. That one open Casino, or Cash that Syndicate owns, is
-            // needed at all is local policy, "An empty Profit Close".
-            let legal = spaces(view, |s| {
-                // Placing Cash earns nothing, so the first space's price must be there already.
-                let pays = turn.paid > 0 || balance >= first_space;
-                let unchanged = leaves_construct(&|_| [0; 4], None) && leaves_rally(None);
-                let places = pays && holds_cash(s) && view.cash_available > 0 && unchanged;
-                // "Close any Casinos desired", here and elsewhere, and remove Syndicate's own Cash.
-                let owned = s.cash.iter().any(|holder| holder.faction == Syndicate);
-                let (closes, removes) = if operation == "Construct" && turn.paid == 0 {
-                    let leaves = closes_for_construct(view, balance);
-                    (leaves, leaves)
-                } else {
-                    (leaves_rally(Some(s)), leaves_rally(None))
-                };
-                casinos(s) && (places || closes) || owned && removes
-            });
-            activities.insert("profit", (&[], legal));
             // R 4.5.4, for 3 Resources. Before a Rally with no Guerrilla to place or turn over,
-            // only one of Syndicate's own leaves it one.
+            // only one of Syndicate's own leaves it one. Before Terror's first space, Bribe must
+            // leave an affordable Underground Syndicate Guerrilla (and may flip an Active one
+            // Underground to create it).
+            let left_after_bribe = balance.saturating_sub(3);
+            let leaves_terror = |s: &Space| {
+                if operation != "Terror" || turn.paid > 0 {
+                    return true;
+                }
+                let ug_elsewhere = view.spaces.iter().any(|at| {
+                    at.id != s.id
+                        && pieces(at, Syndicate, Guerrilla, Some(Underground)) > 0
+                        && (left_after_bribe >= 1 || is_ec(&at.id))
+                });
+                if ug_elsewhere {
+                    return true;
+                }
+                let here_affordable = left_after_bribe >= 1 || is_ec(&s.id);
+                if !here_affordable {
+                    return false;
+                }
+                let active_here = pieces(s, Syndicate, Guerrilla, Some(Active)) > 0;
+                let ug_here = pieces(s, Syndicate, Guerrilla, Some(Underground));
+                let other_target = cubes(s) > 0
+                    || [Government, M26, Directorio]
+                        .into_iter()
+                        .any(|f| all(s, f, Base) > 0 || all(s, f, Guerrilla) > 0);
+                active_here || ug_here >= 2 || (ug_here == 1 && other_target)
+            };
             let legal = spaces(view, |s| {
                 let leaves = |bribe: &Changes| {
                     let changes = |at: &Space| if at.id == s.id { *bribe } else { [0; 4] };
@@ -1199,6 +1242,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 };
                 balance >= 3
                     && (leaves_rally(None) || all(s, Syndicate, Guerrilla) > 0)
+                    && leaves_terror(s)
                     && bribes(s).iter().any(leaves)
             });
             activities.insert("bribe", (&["bribe:remove:", "bribe:flip:"], legal));

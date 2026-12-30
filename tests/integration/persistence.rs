@@ -907,7 +907,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "60", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "61", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -4380,7 +4380,11 @@ fn the_twelve_shaded_event_offers_the_havana_tie_and_commits_the_split_once() {
         && c.supported
             == matches!(
                 c.action(),
-                "syndicate:pass" | "syndicate:rally" | "syndicate:construct"
+                "syndicate:pass"
+                    | "syndicate:rally"
+                    | "syndicate:march"
+                    | "syndicate:terror"
+                    | "syndicate:construct"
             )));
     assert_eq!(Stands::of(session.game()), Stands::Open);
     let report = session.reports().into_iter().last().unwrap();

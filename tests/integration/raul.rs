@@ -1335,6 +1335,8 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
         [
             "syndicate:pass",
             "syndicate:limited-rally",
+            "syndicate:march",
+            "syndicate:terror",
             "syndicate:limited-operation"
         ]
     );

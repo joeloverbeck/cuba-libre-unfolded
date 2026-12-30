@@ -192,6 +192,10 @@ impl OperationInProgress {
                 activity: Some(activity),
                 ..
             })
+            | Steps::March(March {
+                activity: Some(activity),
+                ..
+            })
             | Steps::Construct(construct::Construct {
                 activity: Some(activity),
                 ..
@@ -207,10 +211,13 @@ impl OperationInProgress {
         }
     }
 
-    /// The state of the Special Activity that Syndicate's Rally or Construct may take.
+    /// The state of the Special Activity that Syndicate's Rally, March, Terror or Construct
+    /// may take.
     pub(super) fn syndicate_activity(&self) -> Option<&SyndicateActivity> {
         match &self.steps {
             Steps::Rally(rally) => rally.activity.as_ref(),
+            Steps::March(march) => march.activity.as_ref(),
+            Steps::Terror(terror) => terror.syndicate_activity(),
             Steps::Construct(construct) => construct.activity.as_ref(),
             _ => None,
         }
@@ -356,6 +363,8 @@ impl Operations {
     pub(super) fn syndicate_activity_mut(&mut self) -> Option<&mut SyndicateActivity> {
         match &mut self.current_mut()?.steps {
             Steps::Rally(rally) => rally.activity.as_mut(),
+            Steps::March(march) => march.activity.as_mut(),
+            Steps::Terror(terror) => terror.syndicate_activity_mut(),
             Steps::Construct(construct) => construct.activity.as_mut(),
             _ => None,
         }

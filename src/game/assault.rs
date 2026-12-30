@@ -1787,7 +1787,8 @@ mod handoff_tests {
                 .map(|c| (c.action().to_owned(), c.supported))
                 .collect::<Vec<_>>(),
             // Syndicate's Limited Rally (#556) and Limited Construct (#525) are playable on
-            // card 17; its March and Terror are not built yet.
+            // card 17; its March and Terror are refused there because Syndicate starts with no
+            // Guerrillas on the map.
             [
                 ("syndicate:pass".to_owned(), true),
                 ("syndicate:limited-rally".to_owned(), true),

@@ -1,4 +1,4 @@
-//! Syndicate's Profit with Construct or Rally (R 4.1, 4.5.1–4.5.2). The open Operation carries its state. "Use Profit" opens Profit mode,
+//! Syndicate's Profit with Rally, March or Construct (R 4.1, 4.5.1–4.5.2). The open Operation carries its state. "Use Profit" opens Profit mode,
 //! which pauses that Operation. Profit takes one side or the other: Place Cash
 //! puts one Cash under a chosen holder in each of one or two spaces with an open Casino;
 //! Close closes chosen open Casinos and removes chosen Syndicate Cash for +3 Resources
@@ -467,7 +467,7 @@ pub struct CloseTag {
     pub selected: bool,
 }
 
-/// What the table shows of Profit during Syndicate's Construct or Rally.
+/// What the table shows of Profit during Syndicate's Rally, March or Construct.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProfitView {
     /// Whether Profit mode is open: the Operation is paused.
@@ -610,7 +610,7 @@ fn spaces(count: usize) -> String {
 }
 
 impl Game {
-    /// Profit's state in the Operation that carries it: Rally or Construct.
+    /// Profit's state in the Operation that carries it: Rally, March or Construct.
     fn profit(&self) -> Option<&ProfitState> {
         match self.syndicate_activity()? {
             SyndicateActivity::Profit(state) => Some(state),
@@ -700,19 +700,31 @@ impl Game {
 
     /// Why a Profit committed now could leave its Operation with no payable space,
     /// while none is paid (R 4.1; local policy), or `None`.
-    fn early_refusal(&self, after: &Game) -> Option<String> {
+    fn early_refusal(&self, after: &Game) -> Option<Said> {
         self.early_activity_refusal(after, SpecialActivity::Profit)
     }
 
     /// Whether `side` can lead to a commit now: it has an item, and, before the
     /// Operation's first payment, a space can still be paid after some selection of it.
-    fn side_refusal(&self, side: ProfitSide) -> Option<String> {
+    fn side_refusal(&self, side: ProfitSide) -> Option<Said> {
         match side {
             ProfitSide::Place => {
-                if self.profit_reach().is_empty() {
+                let reach = self.profit_reach();
+                if reach.is_empty() {
                     return Some("No space with an open Casino has a Guerrilla or cube, with Cash Available, to place Cash (R 4.5.1).".into());
                 }
-                self.early_refusal(self)
+                if let Some(refusal) = self.early_refusal(self) {
+                    return Some(refusal);
+                }
+                let mut refusal = None;
+                for space in reach {
+                    for placement in cash_holders(space) {
+                        refusal = self
+                            .early_refusal(&self.profit_after(&Selection::Place(vec![placement])));
+                        refusal.as_ref()?;
+                    }
+                }
+                refusal
             }
             ProfitSide::Close => {
                 let items = self.closable();
@@ -748,6 +760,9 @@ impl Game {
     }
 
     pub(crate) fn profit_view(&self) -> Option<ProfitView> {
+        if self.activity_operation() == Operation::Terror {
+            return None;
+        }
         // Kept once the Operation finishes, so the card's result can state the Profit.
         let state = match self.syndicate_activity()? {
             SyndicateActivity::Unused => None,
@@ -843,18 +858,29 @@ impl Game {
 
     /// "Use Profit", while the Operation that carries Profit is open and Profit is unused.
     pub(in crate::game) fn use_profit_choice(&self) -> Option<Choice> {
-        if !self.syndicate_activity_unused() {
+        if !self.syndicate_may_use(SpecialActivity::Profit) {
             return None;
         }
         let place = self.side_refusal(ProfitSide::Place);
         let close = self.side_refusal(ProfitSide::Close);
-        let refusal = if self.transfer.is_some() {
-            Some("Finish the Resource transfer first.".to_owned())
+        let refusal: Option<Said> = if self.transfer.is_some() {
+            Some("Finish the Resource transfer first.".into())
         } else if let (Some(place), Some(close)) = (&place, &close) {
             Some(if place == close {
                 place.clone()
             } else {
-                format!("Place Cash: {place} Close: {close}")
+                let cash_blocks = place.part_of(Gist::CashBlocks).is_some()
+                    || close.part_of(Gist::CashBlocks).is_some();
+                let said = Said::words(format!(
+                    "Place Cash: {} Close: {}",
+                    place.words_alone(),
+                    close.words_alone()
+                ));
+                if cash_blocks {
+                    said.gist(Gist::CashBlocks)
+                } else {
+                    said
+                }
             })
         } else {
             None
@@ -864,7 +890,7 @@ impl Game {
             "Use Profit",
             refusal.is_none(),
             PROFIT_RULE,
-            refusal.map_or_else(|| {
+            refusal.unwrap_or_else(|| {
                 Said::words(format!(
                     "Open Profit mode: {} pauses while Syndicate chooses on the map, then resumes. {}; {}. Profit takes one side or the other.",
                     self.activity_operation().name(),
@@ -873,15 +899,13 @@ impl Game {
                 ))
                 .cites()
                 .then("Leaving Profit mode does nothing.")
-            }, Said::from),
+            }),
         )
         .refused_as(Refusal::Rules);
         // Before the Operation's first payment a side can wait for that cost alone (local
         // policy), which a Resource transfer may cover.
         if !choice.supported && self.transfer.is_none() && self.activity_before_payment() {
-            let mut funded = self.clone();
-            funded.resources[Faction::Syndicate.index()] =
-                self.balance_after_transfers(Faction::Syndicate);
+            let funded = self.syndicate_funded();
             if ProfitSide::ALL
                 .into_iter()
                 .any(|side| funded.side_refusal(side).is_none())
@@ -914,10 +938,18 @@ impl Game {
     }
 
     /// Why `placement` cannot be chosen now, or `None` where it can.
-    fn place_choice_refusal(&self, placement: &CashPlacement) -> Option<String> {
+    fn place_choice_refusal(&self, placement: &CashPlacement) -> Option<Said> {
         let selection = self
             .profit_selection()
             .map_or(&[][..], Selection::placements);
+        self.place_choice_refusal_with(selection, placement)
+    }
+
+    fn place_choice_refusal_with(
+        &self,
+        selection: &[CashPlacement],
+        placement: &CashPlacement,
+    ) -> Option<Said> {
         if selection.contains(placement) {
             return Some("Selected for Profit. Remove it in the panel to choose again.".into());
         }
@@ -929,10 +961,17 @@ impl Game {
             );
         }
         if !here && selection.len() >= usize::from(self.cash_available()) {
-            return Some(format!(
-                "Only {} Cash Available (R 4.5.2).",
-                self.cash_available()
-            ));
+            return Some(
+                format!("Only {} Cash Available (R 4.5.2).", self.cash_available()).into(),
+            );
+        }
+        if self.activity_before_payment() {
+            let mut next = selection.to_vec();
+            next.retain(|p| p.space != placement.space);
+            next.push(placement.clone());
+            if let Some(refusal) = self.early_refusal(&self.profit_after(&Selection::Place(next))) {
+                return Some(refusal);
+            }
         }
         None
     }
@@ -942,8 +981,8 @@ impl Game {
         ProfitSide::ALL
             .into_iter()
             .map(|side| {
-                let refusal = if side == current {
-                    Some("Profit is on this side. It takes one side or the other, not both (R 4.5.1).".to_owned())
+                let refusal: Option<Said> = if side == current {
+                    Some("Profit is on this side. It takes one side or the other, not both (R 4.5.1).".into())
                 } else {
                     self.side_refusal(side)
                 };
@@ -977,7 +1016,9 @@ impl Game {
                 for space in self.profit_reach() {
                     for placement in cash_holders(space) {
                         let refusal = self.place_choice_refusal(&placement);
-                        let remedy = refusal.is_some() && !placements.is_empty();
+                        let remedy = refusal.is_some()
+                            && !placements.is_empty()
+                            && self.place_choice_refusal_with(&[], &placement).is_none();
                         let mut row =
                             self.offer(
                                 &placement.action(),
@@ -991,6 +1032,7 @@ impl Game {
                                         placement.under(),
                                         placement.faction.name()
                                     )
+                                    .into()
                                 }),
                             )
                             .at(&space.id, true);
@@ -1055,7 +1097,7 @@ impl Game {
     }
 
     fn profit_commit_choice(&self, selection: &Selection) -> Choice {
-        let refusal = if selection.is_empty() {
+        let refusal: Option<Said> = if selection.is_empty() {
             Some(
                 match selection.side() {
                     ProfitSide::Place => {
@@ -1063,7 +1105,7 @@ impl Game {
                     }
                     ProfitSide::Close => EMPTY_CLOSE,
                 }
-                .to_owned(),
+                .into(),
             )
         } else {
             self.early_refusal(&self.profit_after(selection))
@@ -1273,12 +1315,12 @@ impl Game {
 
     /// Why Profit cannot commit this selection now (R 4.5.1–4.5.2), checked before
     /// anything moves.
-    fn selection_refusal(&self, selection: &Selection) -> Option<String> {
+    fn selection_refusal(&self, selection: &Selection) -> Option<Said> {
         match selection {
             Selection::Place(placements) => self
                 .placement_refusal(placements)
-                .map(str::to_owned)
-                .or_else(|| self.early_refusal(self)),
+                .map(Said::from)
+                .or_else(|| self.early_refusal(&self.profit_after(selection))),
             Selection::Close(items) => {
                 if items.is_empty() {
                     return Some(EMPTY_CLOSE.into());
@@ -1397,9 +1439,12 @@ impl Game {
                     .ok_or("Profit mode is not open.")?
                     .clone();
                 if let Some(refusal) = self.selection_refusal(&selection) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 self.apply_selection(&selection);
+                if let Selection::Place(placements) = &selection {
+                    self.clear_march_plan_on_cash(placements);
+                }
                 self.set_syndicate_activity(SyndicateActivity::Profit(ProfitState::Committed(
                     selection,
                 )));
@@ -1418,7 +1463,7 @@ impl Game {
                     return Err("Profit is already on that side.".into());
                 }
                 if let Some(refusal) = self.side_refusal(side) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 *self.profit_selection_mut().expect("Profit mode is open") = Selection::new(side);
             }
@@ -1464,7 +1509,7 @@ impl Game {
                     return Err("That piece is not there to hold Cash (R 4.5.1).".into());
                 }
                 if let Some(refusal) = self.place_choice_refusal(&placement) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 let Some(Selection::Place(placements)) = self.profit_selection_mut() else {
                     unreachable!("Checked above");

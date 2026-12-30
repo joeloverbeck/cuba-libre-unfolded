@@ -2,13 +2,13 @@
 //!
 //! For 3 Resources, in one space, it removes up to 2 Government cubes, removes or flips up
 //! to 2 Guerrillas of any faction, or removes another faction's Base. No Control, terrain,
-//! Support or Syndicate presence is needed. It accompanies Rally or Construct once, before,
-//! between or after the paid spaces, in Profit's or Muscle's place, and never a Limited
-//! Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the open Operation.
+//! Support or Syndicate presence is needed. It accompanies Rally, March, Terror or Construct
+//! once, before, between or after executed spaces, in Profit's or Muscle's place, and never a
+//! Limited Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the open Operation.
 use super::*;
 use super::{reprisal::face_word, results::pieces};
 
-/// Opens Bribe mode from Rally's or Construct's menu.
+/// Opens Bribe mode from Rally's, March's, Terror's or Construct's menu.
 pub(crate) const USE: &str = "bribe";
 /// Selects one piece to remove: `bribe:remove:<space>:<piece>`.
 pub(crate) const REMOVE: &str = "bribe:remove:";
@@ -315,6 +315,21 @@ fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
     here(space, piece).saturating_sub(u8::try_from(holders).unwrap_or(u8::MAX))
 }
 
+/// Whether `space` holds at least one Active Syndicate Guerrilla that Bribe can flip
+/// Underground (holding no Cash; R 4.5.2, 4.5.4; local policy, #559).
+pub(super) fn has_bribable_active_syndicate(space: &Space) -> bool {
+    bribable(
+        space,
+        &BribedPieces {
+            faction: SYNDICATE,
+            kind: Kind::Guerrilla,
+            state: State::Active,
+            effect: BribeEffect::Flip,
+            count: 1,
+        },
+    ) > 0
+}
+
 /// Why one Bribe may not take both `first` and `second`, or `None` where it may.
 ///
 /// Once it has targeted an enemy faction, it turns to another only where the first has no other
@@ -479,10 +494,10 @@ impl Game {
 
     /// Why `bribe` cannot commit now, or `None` where it can: an unpaid Operation keeps a space
     /// it can pay for after Bribe's cost and effect (local policy, #559).
-    fn bribe_commit_refusal(&self, bribe: &Bribe) -> Option<String> {
+    fn bribe_commit_refusal(&self, bribe: &Bribe) -> Option<Said> {
         match self.after_bribe(bribe) {
             Ok(after) => self.early_activity_refusal(&after, SpecialActivity::Bribe),
-            Err(refusal) => Some(refusal),
+            Err(refusal) => Some(refusal.into()),
         }
     }
 
@@ -525,7 +540,7 @@ impl Game {
         let reason = if needs_cash() {
             Said::words(NEEDS_CASH).gist(Gist::CashBlocks)
         } else {
-            refusal.into()
+            refusal
         };
         Some((reason, false))
     }
@@ -547,31 +562,56 @@ impl Game {
         let early = self.activity_before_payment();
         let needed = COST + if early { self.activity_cost() } else { 0 };
         let balance = self.resources[SYNDICATE.index()];
+        let max_balance = self.balance_after_transfers(SYNDICATE);
         if balance < needed {
-            let mut funded = self.clone();
-            funded.resources[SYNDICATE.index()] = needed;
-            let helps = self.balance_after_transfers(SYNDICATE) >= needed
-                && funded.bribe_refusal().is_none();
+            let funded = self.syndicate_funded();
+            let helps = max_balance >= needed && funded.bribe_refusal().is_none();
+            let cash_blocks_free = early
+                && balance >= COST
+                && self
+                    .without_cash(|_| true)
+                    .is_some_and(|game| game.bribe_refusal().is_none());
+            let cash_note = cash_blocks_free.then(|| match self.activity_operation() {
+                Operation::March => {
+                    "A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
+                        .to_owned()
+                }
+                Operation::Terror => {
+                    "A Guerrilla in an economic center holds Cash, and this build does not let Bribe affect a piece that holds Cash."
+                        .to_owned()
+                }
+                _ => String::new(),
+            });
             let reason = if early {
-                format!(
-                    "Syndicate has {} and needs {}: {COST} for Bribe (R 4.5.4), then {} for {}'s first space. {}",
+                Said::words(format!(
+                    "Syndicate has {} and needs {}: {COST} for Bribe (R 4.5.4), then {} for {}'s first space.",
                     resources(balance),
                     resources(needed),
                     self.activity_cost(),
                     self.activity_operation().name(),
-                    self.early_activity_policy(SpecialActivity::Bribe)
-                )
+                ))
+                .then_any(Gist::CashBlocks, cash_note)
+                .then(self.early_activity_policy(SpecialActivity::Bribe))
             } else {
-                format!(
+                Said::words(format!(
                     "Bribe costs {}, and Syndicate has {} (R 4.5.4).",
                     resources(COST),
                     resources(balance)
-                )
+                ))
             };
-            return Some((reason.into(), helps));
+            return Some((reason, helps));
         }
         if self.bribe_is_possible() {
             return None;
+        }
+        if early && max_balance > balance {
+            let funded = self.syndicate_funded();
+            if funded.bribe_is_possible() {
+                return Some((
+                    self.early_activity_policy(SpecialActivity::Bribe).into(),
+                    true,
+                ));
+            }
         }
         let without = self.without_cash(|_| true);
         if without.is_some_and(|game| game.bribe_is_possible()) {
@@ -595,7 +635,7 @@ impl Game {
     /// "Use Bribe", while the Operation that carries it is open and has used no Special
     /// Activity.
     pub(super) fn use_bribe_choice(&self) -> Option<Choice> {
-        if !self.syndicate_activity_unused() {
+        if !self.syndicate_may_use(SpecialActivity::Bribe) {
             return None;
         }
         let refusal = self.bribe_refusal();
@@ -800,10 +840,19 @@ impl Game {
                 }
             }
         }
+        let pre_present = [State::Underground, State::Active].map(|state| {
+            self.spaces[index]
+                .pieces
+                .iter()
+                .filter(|g| g.piece() == (SYNDICATE, Kind::Guerrilla, state))
+                .map(|g| g.count)
+                .sum::<u8>()
+        });
         pieces.retain(|group| group.count > 0);
         self.spaces[index].pieces = pieces;
         self.available = available;
         self.resources[SYNDICATE.index()] = paid;
+        self.update_march_after_bribe(bribe, pre_present);
         Ok(())
     }
 
@@ -824,7 +873,7 @@ impl Game {
             (CLEAR, Some(_)) => SyndicateActivity::Bribe(BribeState::SelectingSpace),
             (COMMIT, Some(bribe)) => {
                 if let Some(refusal) = self.bribe_commit_refusal(&bribe) {
-                    return Err(refusal);
+                    return Err(refusal.words_alone());
                 }
                 self.pay_bribe(&bribe)?;
                 self.operations.mark_side_effect();

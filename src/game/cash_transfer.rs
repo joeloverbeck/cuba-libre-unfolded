@@ -1,8 +1,9 @@
 //! Cash transfers (#560). A Cash owner moves its Cash to another
 //! Guerrilla or cube in the same space, of any faction, whose faction then owns it
 //! (R 1.5.1, 4.5.2). It is each owner's own choice, whichever faction decides, at every
-//! decision until the card settles, and each other owner is asked once when a faction
-//! finishes a paid Rally or Construct (local policy, “Voluntary Cash transfers”).
+//! decision until the card settles, and each other owner is asked once when Syndicate
+//! finishes an Operation or 26July or Directorio finishes a paid Rally (local policy,
+//! “Voluntary Cash transfers”).
 //!
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
 //! names a receiving piece. The receiver's ordinal among its group's holders is counted
@@ -472,9 +473,9 @@ impl Game {
         Some(settles.then(|| self.card_ends_note()).into_iter().collect())
     }
 
-    /// Ends the finished paid Rally or Construct: asks the next other faction that could
-    /// transfer Cash and has not been asked, or records the Operation. The other Operations' Finish
-    /// asks nobody.
+    /// Ends a finished Syndicate Operation or a 26July/Directorio paid Rally: asks the next
+    /// other faction that could transfer Cash and has not been asked, or records the Operation.
+    /// Other Operations' Finish asks nobody.
     pub(super) fn record_or_ask_cash_owner(&mut self) {
         let next = self.next_cash_owner();
         let ask = self.cash_ask.take();

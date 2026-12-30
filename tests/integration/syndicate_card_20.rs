@@ -69,9 +69,10 @@ fn syndicate_has_the_2nd_eligible_menu_after_the_event() {
         [
             ("syndicate:pass", true),
             ("syndicate:rally", true),
-            // March and Terror are not built, and each Special Activity waits for its Operation.
-            ("syndicate:march", false),
-            ("syndicate:terror", false),
+            // Syndicate has an Underground Guerrilla left in Havana, so March and Terror are
+            // offered beside Rally and Construct; each Special Activity waits for its Operation.
+            ("syndicate:march", true),
+            ("syndicate:terror", true),
             ("syndicate:construct", true),
             ("syndicate:profit", false),
             ("syndicate:muscle", false),
@@ -97,7 +98,10 @@ fn syndicate_has_the_2nd_eligible_menu_after_the_event() {
         at,
         &format!("{at}:syndicate:muscle"),
     );
-    assert!(muscle.contains("Choose Rally or Construct"), "{muscle}");
+    assert!(
+        muscle.contains("Choose Rally, March or Construct"),
+        "{muscle}"
+    );
     refused(
         &mut session,
         &path,

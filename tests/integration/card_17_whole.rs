@@ -229,12 +229,12 @@ const OPERATIONS: &[Operation] = &[
     Operation {
         faction: Syndicate,
         name: "March",
-        procedures: &[],
+        procedures: MARCH,
     },
     Operation {
         faction: Syndicate,
         name: "Terror",
-        procedures: &[],
+        procedures: TERROR,
     },
 ];
 
@@ -1564,8 +1564,7 @@ pub(super) enum Rule {
     Legal,
     /// The record is what the decisions executed (R 2.3.4).
     Recorded,
-    /// Before settlement there is a choice, and no refusal blames the build but those of
-    /// Syndicate's March and Terror, which it has not built yet.
+    /// Before settlement there is a choice, and no refusal blames the build.
     Playable,
     /// Pieces, Cash, Resources, stacking (R 1.4.1–2, 1.8, 4.5.2).
     Conserved,
@@ -1989,8 +1988,8 @@ impl Reader {
             ["march", "undo", n] => {
                 turn.groups.remove(n.parse().unwrap());
             }
-            // R 3.3.2: a removal releases the plan (`card_17_march`).
-            ["remove", _, _, ..] => {
+            // R 3.3.2: a removal or Casino management releases the plan (`card_17_march`, #798).
+            ["remove" | "close-casino", _, _, ..] => {
                 turn.groups.clear();
                 turn.origin.clear();
                 turn.destination.clear();
@@ -2018,6 +2017,29 @@ impl Reader {
                 turn.bribed.remove(at);
             }
             ["bribe", "clear" | "leave"] => turn.bribed.clear(),
+            ["bribe", "commit"]
+                if turn
+                    .bribed
+                    .iter()
+                    .any(|(_, group)| group.starts_with("syndicate-")) =>
+            {
+                turn.groups.clear();
+                turn.origin.clear();
+                turn.destination.clear();
+            }
+            ["profit", "commit"]
+                if before.profit.as_ref().is_some_and(|profit| {
+                    profit.placements.iter().any(|p| {
+                        p.faction == Syndicate
+                            && p.kind == Kind::Guerrilla
+                            && turn.groups.iter().any(|(o, _)| *o == p.space)
+                    })
+                }) =>
+            {
+                turn.groups.clear();
+                turn.origin.clear();
+                turn.destination.clear();
+            }
             _ => {}
         }
         match *action.split(':').collect::<Vec<_>>().as_slice() {
@@ -2350,7 +2372,7 @@ impl Play {
             ORDER.to_vec(),
             Built {
                 events: &TEXTS,
-                later: &[(Syndicate, "March"), (Syndicate, "Terror")],
+                later: &[],
                 moves_cash: true,
             },
         );
