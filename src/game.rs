@@ -3007,6 +3007,8 @@ impl Game {
             if let Some(owed) = after.government_activity_owed_note() {
                 notes.push(owed);
             }
+        } else if let Some(terror) = self.terror_notes(action) {
+            notes.extend(terror);
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
         } else if let Some(cash) = self.cash_transfer_notes(after, action) {

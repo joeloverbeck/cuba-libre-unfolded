@@ -320,55 +320,58 @@ impl Game {
 
     /// Terror in `space`, which shifts it `toward` where it is a City or Province.
     fn terror_way(&self, space: &Space, way: &str, toward: Toward) -> Choice {
-        let marker = self.marker_supply().available > 0;
-        let without = format!(
-            "all {MARKER_SUPPLY} Terror and Sabotage markers are on the map, so none is placed"
-        );
-        let name = &space.name;
-        let (label, does) = if space.terrain == Terrain::EconomicCenter {
-            let sabotage = match (space.sabotage, marker) {
-                (true, _) => "it already has Sabotage".to_owned(),
-                (false, true) => "place Sabotage there".to_owned(),
-                (false, false) => without,
-            };
-            (
-                format!("Terror · {name}"),
-                format!("Pay nothing. Activate 1 Underground Guerrilla; {sabotage}."),
-            )
-        } else {
-            let direction = match toward {
-                Toward::Neutral => "toward Neutral",
-                Toward::ActiveOpposition => "toward Active Opposition",
-            };
-            let label = if way.is_empty() {
-                format!("Terror · {name}")
-            } else {
-                format!("Terror · {name} · {direction}")
-            };
-            let marker = if marker {
-                "place a Terror marker".to_owned()
-            } else {
-                without
-            };
-            let [now, then] = [space.support, toward.shifts(space)].map(support_level);
-            let shift = if now == then {
-                format!("the level stays at {now}")
-            } else {
-                format!("shift 1 level {direction} ({now} → {then})")
-            };
-            (
-                label,
-                format!("Pay 1 Resource. Activate 1 Underground Guerrilla; {marker}; {shift}."),
-            )
+        let populated = space.terrain != Terrain::EconomicCenter;
+        let direction = match toward {
+            Toward::Neutral => "toward Neutral",
+            Toward::ActiveOpposition => "toward Active Opposition",
         };
-        self.offer(
-            &format!("{PREFIX}{}{way}", space.id),
-            label,
-            true,
-            RULE,
-            does,
-        )
-        .at(&space.id, true)
+        let name = &space.name;
+        let label = if way.is_empty() {
+            format!("Terror · {name}")
+        } else {
+            format!("Terror · {name} · {direction}")
+        };
+        let pay = if populated { "1 Resource" } else { "nothing" };
+        let mut does = format!("Pay {pay}. Activate 1 Underground Guerrilla");
+        if self.marker_supply().available > 0 && !space.sabotage {
+            let marker = if populated { "Terror" } else { "Sabotage" };
+            does += &format!("; place a {marker} marker");
+        }
+        let [now, then] = [space.support, toward.shifts(space)].map(support_level);
+        if populated && now != then {
+            does += &format!("; shift 1 level {direction} ({now} → {then})");
+        }
+        does.push('.');
+        for stays in self.terror_leaves(space, toward) {
+            does += &format!(" {stays}");
+        }
+        let id = format!("{PREFIX}{}{way}", space.id);
+        self.offer(&id, label, true, RULE, does).at(&space.id, true)
+    }
+
+    /// What Terror in `space` does not do there: a marker that it cannot place, and a level that
+    /// it cannot shift further `toward`.
+    fn terror_leaves(&self, space: &Space, toward: Toward) -> Vec<String> {
+        let mut leaves = vec![];
+        if space.sabotage {
+            leaves.push("It already has a Sabotage marker.".to_owned());
+        } else if self.marker_supply().available == 0 {
+            leaves.push(format!(
+                "All {MARKER_SUPPLY} Terror and Sabotage markers are on the map, so none is placed."
+            ));
+        }
+        if space.terrain != Terrain::EconomicCenter && toward.shifts(space) == space.support {
+            let level = support_level(space.support);
+            leaves.push(format!("The level stays at {level}."));
+        }
+        leaves
+    }
+
+    /// The notes of the preview of `action`, where it takes Terror in a space.
+    pub(super) fn terror_notes(&self, action: &str) -> Option<Vec<String>> {
+        let (id, toward) = target(action)?;
+        let space = self.spaces.iter().find(|space| space.id == id)?;
+        Some(self.terror_leaves(space, toward))
     }
 
     fn finish_terror_choice(&self, terror: &Terror, choices: &[Choice]) -> Choice {

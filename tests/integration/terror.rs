@@ -149,6 +149,58 @@ fn terror_in_a_sabotaged_economic_center_places_nothing() {
     assert_eq!(played.now().resources[M26.index()], 10);
 }
 
+/// "Do not place a Terror/Sabotage marker if all are already on the map. (There are 20.)"
+/// (R 3.3.4), and the shift still happens. Before the commit, each space says what it leaves out.
+#[test]
+fn without_a_marker_terror_still_shifts_and_each_space_says_what_stays() {
+    const SABOTAGED: &str = "ec-oriente-sierra";
+    const EC: &str = "ec-las-villas-camaguey";
+    let hidden: &[_] = &[(M26, Guerrilla, Underground, 1)];
+    let spaces = [
+        ("santiago", 0, hidden),
+        ("oriente", -2, hidden),
+        (EC, 0, hidden),
+        (SABOTAGED, 0, hidden),
+    ];
+    let mut start = board(&[14, 5], &spaces);
+    let center = start.spaces.iter_mut().find(|space| space.id == SABOTAGED);
+    center.unwrap().sabotage = true;
+    marked(&mut start, "las-villas", 19);
+    let mut played = playing(start);
+    assert_eq!(played.now().marker_supply.available, 0);
+    played.play(&["terror"]);
+    const NONE: &str = "All 20 Terror and Sabotage markers are on the map, so none is placed.";
+    let stays = |played: &Match, action: &str| -> Vec<String> {
+        let preview = offered(played, action).preview.clone().unwrap();
+        preview.notes.iter().map(|note| note.text.clone()).collect()
+    };
+    for (action, expected) in [
+        ("terror:santiago:opposition", &[NONE][..]),
+        (
+            "terror:santiago:neutral",
+            &[NONE, "The level stays at Neutral."],
+        ),
+        (
+            "terror:oriente:opposition",
+            &[NONE, "The level stays at Active Opposition."],
+        ),
+        ("terror:oriente:neutral", &[NONE]),
+        ("terror:ec-las-villas-camaguey", &[NONE]),
+        (
+            "terror:ec-oriente-sierra",
+            &["It already has a Sabotage marker."],
+        ),
+    ] {
+        assert_eq!(stays(&played, action), expected, "{action}");
+    }
+    played.play(&["terror:santiago:opposition"]);
+    assert_eq!(seen(&played, "santiago"), (-1, 0, false));
+    assert_eq!(count(&played, "santiago", (M26, Guerrilla, Active)), 1);
+    assert_eq!(played.now().resources[M26.index()], 9);
+    played.play(&[&format!("terror:{EC}")]);
+    assert_eq!(seen(&played, EC), (0, 0, false));
+}
+
 /// An open Terror reopens after each of its spaces, and a save of the last format, whose two
 /// factions each had a Terror of their own, stays as it was.
 #[test]

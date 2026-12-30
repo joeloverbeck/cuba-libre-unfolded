@@ -124,6 +124,8 @@ When Directorio's Rally settles the card, its panel lists the paid spaces, the r
 - **In an economic center** it costs nothing and places a Sabotage marker, unless the space already has one.
 - **With all 20 markers on the map** none is placed, and the rest still happens.
 
+Before you commit, the popover also says what will not change: a marker that cannot be placed, or a level that already stands at the end you chose.
+
 A space can be chosen once per Operation, and again in a later one: Terror markers stack. Each result stands before you choose the next space, and the panel lists it under DONE. **Finish Terror** opens once a space is resolved; a Limited Terror takes one space and no Special Activity (R 2.3.5). Until the first effect, a resolved Terror, a Special Activity or a removal, you can go [back to the action choice](local-rule-policies.md#going-back-from-terror).
 
 Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July's Kidnap is [below](#kidnap-in-santiago). Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap).
