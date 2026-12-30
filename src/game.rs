@@ -52,7 +52,7 @@ mod sequence;
 mod start;
 pub use start::Start;
 pub(crate) mod sweep;
-mod terror;
+pub(crate) mod terror;
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
@@ -2865,6 +2865,7 @@ impl Game {
             || the_twelve::resolves(action)
             || action.starts_with("rally:")
             || action.starts_with(attack::PREFIX) && action != attack::ROLL
+            || action.starts_with(terror::PREFIX)
             || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
             || cash_transfer::commits(action)
             || subvert::resolves(action)

@@ -1606,11 +1606,15 @@ pub(super) mod tests {
     /// the commit that takes the strip's place once they took the faction back.
     const HELD: [(&[&str], Option<&str>, &str); 4] = [
         (&[], Some("option:pass"), "0:pass"),
-        (&["terror"], Some("step:kidnap"), "1:kidnap"),
-        (&["terror", "kidnap"], None, "2:kidnap:roll"),
+        (&["terror"], Some("option:transfer"), "1:transfer"),
+        (
+            &["terror", "kidnap"],
+            Some("option:kidnap:roll"),
+            "2:kidnap:roll",
+        ),
         (
             &["terror", "transfer", "ask:3:1", "authorize:1", "remove"],
-            None,
+            Some("option:done-removal"),
             "5:done-removal",
         ),
     ];
@@ -1629,7 +1633,7 @@ pub(super) mod tests {
     }
 
     /// A double click on the strip's **Take back** commits nothing, though the panel's commit
-    /// takes its place, live for what the human pinned or for the step that is open.
+    /// takes its place, live for what the human pinned.
     #[test]
     fn a_double_click_on_the_strip_commits_nothing() {
         for (actions, pin, commit) in HELD {

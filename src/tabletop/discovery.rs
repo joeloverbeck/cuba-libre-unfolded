@@ -1,53 +1,25 @@
 //! Foundation 2, "Engine authority": legal-action discovery stays complete for the
-//! supported decision, even when presented hierarchically. During the Terror phase
-//! every choice the authority offers to 26July, in every state `tests/integration/honest_hints.rs`
-//! explores, must have a surface that presents it: a panel step that pins and commits
-//! it (or states its refusal), a space's popover for a choice that names a space (a
-//! Terror target is chosen on the map only, #171), the panel's record line for a
-//! resolved Terror, the commit or Kidnap's Cancel at the panel's foot, the transfer
-//! modal, or a piece popover in removal mode. In every other Operation and Event, every
-//! supported choice of a faction that the human plays must have one too (#757): there the
-//! decision panel stands in the step panel's place.
+//! supported decision, even when presented hierarchically. In every Operation and Event, every
+//! supported choice of a faction that the human plays must have a surface that presents it
+//! (#757): the decision panel, a space's popover for a choice that names a space (it is chosen
+//! on the map only, #171), a Profit tag, the transfer modal, or a piece popover in removal mode.
+//! During Terror each refused choice must have one too, which says why.
 #[path = "../../tests/support/explore.rs"]
 mod explore;
-use super::execution::{self, StepId};
+use super::execution;
 use super::{Action, Interface, briefing, choice, popover, status, transfer};
 use crate::routes;
 use crate::waiting_requests::{self, Asking};
 use crate::{
-    ActionChoice, ActiveOperation, Choice, EventProgress, Faction, Game, Observation, Operation,
-    Start, Transfer, TransferChoice, targets,
+    ActiveOperation, Choice, EventProgress, Faction, Game, Observation, Operation, Start, Transfer,
+    TransferChoice, targets,
 };
 
-/// Where `choice` is presented in `view`, or `None` when no surface offers it. The step
-/// panel is read only during 26July's Terror, which alone draws it: asked in another
-/// Operation, it answers for choices that nothing draws there (#757).
+/// Where `choice` is presented in `view` beside the decision panel, or `None` when no such
+/// surface offers it.
 fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
     let action = choice.action();
     let ui = Interface::default();
-    let steps = view.active_operation() == Some(ActiveOperation::Terror26July);
-    let submits = |commit: &execution::Commit| match &commit.action {
-        Action::Commit(..) => commit.name == choice.id,
-        Action::Submit(_, _, id) => *id == choice.id,
-        _ => false,
-    };
-    // A step row that pins it; its commit submits it, or states the refusal.
-    if steps
-        && let Some(id) = StepId::of(action)
-        && execution::steps(view)
-            .iter()
-            .any(|s| s.id == id && s.interactive)
-    {
-        let commit = execution::commit(view, Some(action), &ui);
-        let presented = if choice.supported {
-            commit.enabled && submits(&commit)
-        } else {
-            !commit.enabled && matches!(commit.action, Action::Unsupported(_))
-        };
-        if presented {
-            return Some("panel step");
-        }
-    }
     // A choice that names a space is presented by that space's popover, which a click
     // or Enter opens where the space is choosable (#168): the chosen row with the one
     // button, or a refused row with its reason (#171, #180). The Twelve's popover selects a
@@ -81,32 +53,8 @@ fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
             all.iter()
                 .any(|t| t.space == space && t.state == targets::SpaceState::NotInvolved)
         })
-        && !(action.starts_with("terror:") && view.resolved.iter().any(|r| r.space == space))
     {
         return Some("map veil");
-    }
-    // A resolved Terror whose space offers nothing else: the panel's record line.
-    if let Some(space) = choice.space()
-        && action.starts_with("terror:")
-        && !choice.supported
-    {
-        let record = format!("terror-record:{space}");
-        if execution::lines(view)
-            .iter()
-            .any(|(part, _)| *part == record)
-        {
-            return Some("panel record");
-        }
-    }
-    if steps && submits(&execution::commit(view, None, &ui)) {
-        return Some("panel commit");
-    }
-    if steps
-        && execution::focusable(view, &ui)
-            .iter()
-            .any(|(name, _)| *name == choice.id)
-    {
-        return Some("panel control");
     }
     if transfer::shown(view.transfer.as_ref(), view.owner, &ui) {
         if transfer::focusable(view, &ui, false).contains(&choice.id) {
@@ -170,42 +118,50 @@ fn surface(view: &Observation, choice: &Choice) -> Option<&'static str> {
 }
 
 #[test]
-fn every_choice_offered_to_26july_during_terror_has_a_surface() {
-    let mut missing = std::collections::BTreeSet::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for explore::Explored { start, nodes } in explore::explored() {
-        for (chunk_seen, chunk_missing) in explore::parallel_chunks(
-            nodes,
-            || {
-                (
-                    std::collections::BTreeSet::<&'static str>::new(),
-                    std::collections::BTreeSet::<String>::new(),
-                )
-            },
-            |(chunk_seen, chunk_missing), _, node| {
-                let view = node.game.observe();
-                if view.action != ActionChoice::Terror || view.finished {
-                    return;
-                }
-                for choice in view.choices.iter().filter(|c| c.owner == Faction::M26) {
-                    match surface(&view, choice) {
-                        Some(place) => drop(chunk_seen.insert(place)),
-                        None => drop(chunk_missing.insert(format!(
-                            "{start}: {} ({}, supported {}, remedies {:?}, mode {:?}): {}",
-                            choice.action(),
-                            choice.label,
-                            choice.supported,
-                            choice.remedies,
-                            execution::mode(&view),
-                            choice.explanation
-                        ))),
-                    }
-                }
-            },
-        ) {
-            seen.extend(chunk_seen);
-            missing.extend(chunk_missing);
+fn every_choice_during_terror_has_a_surface() {
+    use std::collections::BTreeSet;
+    let mut missing = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    type Found = (BTreeSet<(&'static str, &'static str)>, BTreeSet<String>);
+    let read = |(seen, missing): &mut Found, game: &Game| {
+        let view = game.observe();
+        let Some(terror) = &view.terror else {
+            return;
+        };
+        // `every_supported_choice_of_the_humans_factions_has_a_surface` reads what stands where
+        // while a request waits.
+        if matches!(view.transfer, Some(Transfer::Authorizing { .. })) {
+            return;
         }
+        let ui = Interface::default();
+        for choice in (view.choices.iter()).filter(|c| c.owner == terror.faction) {
+            // A refused row pins too, and its commit then says why.
+            let row = || {
+                let mut rows = choice::panel_rows(&view, &ui);
+                rows.any(|(row, _)| row.id == choice.id)
+                    .then_some("refused row")
+            };
+            let place = if choice.supported {
+                presented(&view, &ui, choice)
+            } else {
+                row().or_else(|| surface(&view, choice))
+            };
+            match place {
+                Some(place) => drop(seen.insert((terror.faction.name(), place))),
+                None => drop(missing.insert(format!(
+                    "{} ({}, supported {}, remedies {:?}): {}",
+                    choice.action(),
+                    choice.label,
+                    choice.supported,
+                    choice.remedies,
+                    choice.explanation
+                ))),
+            }
+        }
+    };
+    for (chunk_seen, chunk_missing) in read_every_state(read) {
+        seen.extend(chunk_seen);
+        missing.extend(chunk_missing);
     }
     assert!(
         missing.is_empty(),
@@ -213,20 +169,22 @@ fn every_choice_offered_to_26july_during_terror_has_a_surface() {
         missing.into_iter().collect::<Vec<_>>().join("\n")
     );
     // Each kind of surface was exercised, so none passes vacuously.
-    for place in [
-        "panel step",
-        "space popover",
-        "space popover (refused)",
-        "panel record",
-        "map veil",
-        "panel commit",
-        "panel control",
-        "transfer modal control",
-        "transfer modal amount",
-        "piece popover",
-        "piece popover (refused)",
-    ] {
-        assert!(seen.contains(place), "{place} never presented a choice");
+    for faction in [Faction::M26, Faction::Directorio] {
+        for place in [
+            "panel control",
+            "pinned panel row",
+            "refused row",
+            "space popover",
+            "space popover (refused)",
+            "map veil",
+            "transfer modal control",
+            "transfer modal amount",
+            "piece popover",
+            "piece popover (refused)",
+        ] {
+            let met = seen.contains(&(faction.name(), place));
+            assert!(met, "{place} never presented a choice of {faction:?}");
+        }
     }
 }
 
@@ -572,10 +530,9 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     }
                 }
 
-                if choice::uses_briefing_tag(&view) {
-                    for option in &rows {
-                        batch.briefings += 1;
-                        match briefing::content(&view, option.action()) {
+                for option in &rows {
+                    batch.briefings += 1;
+                    match briefing::content(&view, option.action()) {
                             None => batch.violations.push(format!(
                                 "{start} (card {}, owner {:?}, action {:?}): missing briefing for panel option `{}`",
                                 view.current_card, view.owner, view.action, option.action()
@@ -589,7 +546,6 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                                 }
                             }
                         }
-                    }
                 }
             },
         );
@@ -832,7 +788,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
         _ if transfer => ("NEED FUNDS", remedy()),
-        "terror:finish" => ("NOT YET", "Resolve Terror in one space".into()),
+        "terror:finish" => ("NOT YET", remedy()),
         "march:finish" if row.explanation.starts_with("Choose a moving group") => {
             ("NOT YET", "Plan a March group".into())
         }
@@ -851,6 +807,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         {
             ("UNAVAILABLE", "No space for Attack".into())
         }
+        "terror" | "directorio:terror" => ("UNAVAILABLE", "No space for Terror".into()),
         "attack:ambush" | "directorio:ambush"
             if of_limited || row.explanation.contains(" Underground ") && remedy().is_empty() =>
         {
@@ -1253,7 +1210,7 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
 #[test]
 fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
     // The last five reach 4 holders, which few games do.
-    let seeds: Vec<u64> = (0..64).chain([227, 485, 492, 595, 816]).collect();
+    let seeds: Vec<u64> = (0..64).chain([215, 248, 275, 319, 365]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let mut game = Start::standard(1000 + seed).game().unwrap();
         let mut picks = explore::Picks(seed);
@@ -2057,7 +2014,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
 }
 
 /// Where the human whose seats are `ui`'s finds `choice`, which they may confirm, in `view`:
-/// a control of the decision or step panel that commits it, at once or once pinned, or a
+/// a control of the decision panel that commits it, at once or once pinned, or a
 /// surface that [`surface`] reads.
 fn presented(view: &Observation, ui: &Interface, choice: &Choice) -> Option<&'static str> {
     if !transfer::shown(view.transfer.as_ref(), view.owner, ui) {
@@ -2067,7 +2024,7 @@ fn presented(view: &Observation, ui: &Interface, choice: &Choice) -> Option<&'st
             return Some("panel control");
         }
         let action = choice.action();
-        if named(&format!("option:{action}")) || named(&format!("step:{action}")) {
+        if named(&format!("option:{action}")) {
             let mut pinned = Interface {
                 seats: ui.seats,
                 ..Interface::default()
@@ -2127,23 +2084,21 @@ fn waits_during(game: &Game, view: &Observation) -> String {
 fn waiting_cases() -> std::collections::BTreeSet<String> {
     // Exhaustive, so that a new Operation asks for its place in the list below.
     let place = |operation: ActiveOperation| match operation {
-        ActiveOperation::Terror26July => 0,
+        ActiveOperation::Terror => 0,
         ActiveOperation::Attack => 1,
         ActiveOperation::March => 2,
         ActiveOperation::PaidRally => 3,
-        ActiveOperation::DirectorioTerror => 4,
-        ActiveOperation::GovernmentTrain => 5,
-        ActiveOperation::GovernmentGarrison => 6,
-        ActiveOperation::GovernmentSweep => 7,
-        ActiveOperation::GovernmentAssault => 8,
-        ActiveOperation::SyndicateConstruct => 9,
+        ActiveOperation::GovernmentTrain => 4,
+        ActiveOperation::GovernmentGarrison => 5,
+        ActiveOperation::GovernmentSweep => 6,
+        ActiveOperation::GovernmentAssault => 7,
+        ActiveOperation::SyndicateConstruct => 8,
     };
     let operations = [
-        ActiveOperation::Terror26July,
+        ActiveOperation::Terror,
         ActiveOperation::Attack,
         ActiveOperation::March,
         ActiveOperation::PaidRally,
-        ActiveOperation::DirectorioTerror,
         ActiveOperation::GovernmentTrain,
         ActiveOperation::GovernmentGarrison,
         ActiveOperation::GovernmentSweep,
@@ -2287,8 +2242,7 @@ fn every_supported_choice_of_the_humans_factions_has_a_surface() {
 /// #757: the table draws the withdrawal that the rules offer the asker once, in every
 /// Operation and Event, while the giver's modal is not shown: an agent plays the giver, or the
 /// human set the request aside. The decision panel's first row commits it, on one line, clear
-/// of the words above it and with the panel inside the window. 26July's Terror has it in its
-/// step's row instead, clear of its note.
+/// of the words above it and with the panel inside the window.
 #[test]
 fn the_table_draws_each_withdrawal_once() {
     for asking in asking_positions() {
@@ -2321,21 +2275,8 @@ fn the_table_draws_each_withdrawal_once() {
             let named: Vec<_> = controls
                 .iter()
                 .map(|(name, _)| name.as_str())
-                .filter(|name| {
-                    *name == withdrawal.id
-                        || *name == format!("option:{action}")
-                        || *name == format!("step:{action}")
-                })
+                .filter(|name| *name == withdrawal.id || *name == format!("option:{action}"))
                 .collect();
-            if view.active_operation() == Some(ActiveOperation::Terror26July) {
-                assert_eq!(named, [format!("step:{action}")], "{what}");
-                let commit = execution::commit(view, Some(action), &ui);
-                assert_eq!(commit.name, withdrawal.id, "{what}");
-                assert!(commit.enabled, "{what}");
-                let gap = execution::label_to_note(view, action).unwrap();
-                assert!(gap >= choice::fig::LABEL[0], "{what}: {gap}");
-                continue;
-            }
             assert_eq!(named, [withdrawal.id.as_str()], "{what}");
             let [label, row] = choice::withdrawal_label_width(view, &ui).unwrap();
             assert!(label <= row, "{what}: {label} > {row}");
@@ -2355,13 +2296,11 @@ fn the_table_draws_each_withdrawal_once() {
             );
         }
         // Under the human giver's own modal the panel draws none.
-        if shown.active_operation() != Some(ActiveOperation::Terror26July) {
-            let controls = choice::panel_focusable(&shown, &Interface::default());
-            let drawn = controls.iter().any(|(name, _)| {
-                name.ends_with(":back-to-choice") || name.ends_with(":withdraw-request")
-            });
-            assert!(!drawn, "{what}");
-        }
+        let controls = choice::panel_focusable(&shown, &Interface::default());
+        let drawn = controls.iter().any(|(name, _)| {
+            name.ends_with(":back-to-choice") || name.ends_with(":withdraw-request")
+        });
+        assert!(!drawn, "{what}");
     }
 }
 
@@ -3056,15 +2995,14 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 /// words. Every line is also laid out in the panel, a briefing and each popover
 /// ([`pieces::misdrawn`]).
 ///
-/// Two results are not drawn, by the list on #820: what Profit closes, on commit, whose items
-/// count the open Casinos and name no space; and the Guerrilla that 26July's Terror Activated,
-/// under DONE. These games have no Terror of 26July's.
+/// One result is not drawn, by the list on #820: what Profit closes, on commit, whose items count
+/// the open Casinos and name no space.
 #[test]
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    // Game 1189 has a paid Rally whose Base exchange returns Cash, which few have.
-    let seeds: Vec<u64> = (0..140).chain([1189]).collect();
+    // Game 425 has a paid Rally whose Base exchange returns Cash, which few have.
+    let seeds: Vec<u64> = (0..140).chain([425]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3141,10 +3079,13 @@ fn drawn_results_are_what_changed_on_the_board() {
                     ));
                 }
                 if lines().next().is_some() {
-                    let kind = if action.starts_with("directorio:assassinate:") {
-                        "assassinate"
-                    } else {
-                        action.split(':').next().unwrap()
+                    let kind = match (&view.terror, action.split(':').next().unwrap()) {
+                        _ if action.starts_with("directorio:assassinate:") => "assassinate",
+                        (Some(terror), "terror") => match terror.faction {
+                            Faction::M26 => "26July's Terror",
+                            _ => "Directorio's Terror",
+                        },
+                        (_, kind) => kind,
                     };
                     drawn.insert(format!("{list} {kind}"));
                     if told.iter().any(|((.., held), n)| *held && *n > 0) {
@@ -3204,15 +3145,17 @@ fn deal_cash(start: &mut Start, n: usize) {
 }
 
 /// The Operations, Special Activities and Events that these games reach and whose commits change
-/// pieces or Cash, as their choices' ids begin: `directorio` is Directorio's Terror, and Assassinate is named apart from it.
-const DRAWN: [&str; 21] = [
+/// pieces or Cash, as their choices' ids begin. Each faction's Terror and Assassinate are named
+/// apart.
+const DRAWN: [&str; 22] = [
+    "26July's Terror",
+    "Directorio's Terror",
     "air-strike",
     "assassinate",
     "assault",
     "attack",
     "bribe",
     "construct",
-    "directorio",
     "fangio",
     "garrison",
     "infiltrate",
@@ -3286,10 +3229,8 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
 fn done_results(view: &Observation) -> Vec<crate::ResultItem> {
     let column = if let Some(ended) = execution::ending(view) {
         ended.column
-    } else if execution::decision_panel(view) {
-        choice::panel_lines(view)
     } else {
-        execution::column(view)
+        choice::panel_lines(view)
     };
     let done = column
         .lists

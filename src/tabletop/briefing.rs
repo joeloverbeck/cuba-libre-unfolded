@@ -12,22 +12,17 @@ use super::choice::{
     assault_done_items, garrison_done_items, sweep_done_items, train_done_items, with_activity,
 };
 use super::results::{LineKind, OnCommit};
-use crate::game::{CARD_17_UNSHADED, Gist};
-use crate::{
-    CARD_17_SHADED, Choice, Faction, Observation, Preview, ResultItem, TERROR_COST, resources,
-};
+use crate::game::CARD_17_UNSHADED;
+use crate::{CARD_17_SHADED, Choice, Faction, Observation, Preview, ResultItem};
 
-/// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, or a step's
-/// preview entry (#84), each with its kind (spec #353): a rule note, or an instruction
-/// where it says what to do now. `chips` are in-task remedies, drawn as HF-A remedy
-/// chips. A result list has a result kind, its heading as the label and the rules
-/// authority's `items`, drawn as D · Ruled headings' list, and no text.
+/// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, each with its kind
+/// (spec #353): a rule note, or an instruction where it says what to do now. A result list has
+/// a result kind, its heading as the label and the rules authority's `items`, drawn as
+/// D · Ruled headings' list, and no text.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct Entry {
     pub label: String,
     pub text: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub chips: Vec<String>,
     #[serde(rename = "line_kind")]
     pub kind: LineKind,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -53,7 +48,6 @@ pub(super) fn entry(label: impl Into<String>, text: impl Into<String>) -> Entry 
     Entry {
         label: label.into(),
         text: text.into(),
-        chips: vec![],
         kind: LineKind::RuleNote,
         items: vec![],
         commit: None,
@@ -343,19 +337,18 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
         entries: vec![
             entry(
                 "PURPOSE",
-                "Shifts each selected space 1 level toward Active Opposition, which counts toward 26July's victory (R 7.2).",
+                "Shifts each selected City or Province 1 level: toward Active Opposition, which counts toward 26July's victory (R 7.2), or toward Neutral.",
             ),
             entry(
                 "COST",
                 format!(
-                    "{} per City or Province · 26July has {m26}. While 26July executes Terror, Kidnap proceeds or a Resource transfer can add Resources.",
-                    resources(TERROR_COST)
+                    "1 Resource per City or Province, none for an economic center · 26July has {m26}. While 26July executes Terror, Kidnap proceeds or a Resource transfer can add Resources."
                 ),
             ),
             entry(
                 "STEPS",
                 format!(
-                    "Select spaces with an Underground 26July Guerrilla, each once. In each: pay, flip 1 Underground Guerrilla there to Active, {}, shift 1 level toward Active Opposition. Each space's result is previewed before it commits.",
+                    "Select spaces with an Underground 26July Guerrilla, each once. In each, flip 1 Underground Guerrilla there to Active. In a City or Province: pay, {}, shift 1 level the way 26July chooses. In an economic center: place Sabotage unless it has some. Each space's result is previewed before it commits.",
                     if view.marker_supply.available > 0 {
                         "place a Terror marker"
                     } else {
@@ -414,60 +407,19 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
-/// Kidnap's result in the rules authority's words (spec #353). Once rolled, a DONE
-/// item (`Kidnap::done`). Before, while the roll is offered, its own ON COMMIT list
-/// (`Preview::on_commit`); before Kidnap opens, what the roll would take from current
-/// Resources (`KidnapStakes::roll_item`, R 4.3.3) as a rule note under ROLL. When
-/// Kidnap cannot be taken, the authority's reason, a rule note under STATUS.
+/// What Kidnap's roll would take from current Resources (R 4.3.3), before Terror is chosen: a
+/// rule note, since nothing here commits a roll. The words are the roll's, from the builder that
+/// its preview uses ([`crate::KidnapStakes::roll_item`]).
 fn kidnap_result(view: &Observation) -> Entry {
-    if let Some(roll) = &view.kidnap {
-        let space = view
-            .spaces
-            .iter()
-            .find(|s| s.id == crate::KIDNAP_SPACE)
-            .map_or(crate::KIDNAP_SPACE, |s| s.name.as_str());
-        return done(vec![roll.done(space)]);
-    }
-    if let Some(list) = listed(view, "kidnap:roll").and_then(|roll| on_commit(OnCommit::of(roll))) {
-        return list;
-    }
-    let stakes = listed(view, "kidnap")
-        .and_then(|c| c.preview.as_ref())
-        .and_then(|p| p.kidnap.as_ref());
-    if let Some(stakes) = stakes {
-        return roll_note(stakes);
-    }
-    if let Some(choice) = listed(view, "kidnap").filter(|c| !c.supported) {
-        // The rules authority's reason, without the space it names: its requirement
-        // compares the Guerrillas and Police there; its guarantee says whether the
-        // Terror Kidnap accompanies is still guaranteed.
-        let mut result = format!(
-            "Unavailable now. {}",
-            choice.part(Gist::Requirement).unwrap_or_default()
-        );
-        if choice.said.guaranteed() != Some(true) {
-            result.push_str(
-                " The Terror it accompanies needs an Underground Guerrilla and guaranteed payment.",
-            );
-        }
-        return entry("STATUS", result);
-    }
     match &view.kidnap_stakes {
-        Some(stakes) => roll_note(stakes),
+        Some(stakes) => entry("ROLL", stakes.roll_item().text),
         None => entry("STATUS", "Not offered now."),
     }
 }
 
-/// What the roll would take, before Kidnap opens: a rule note, since opening Kidnap
-/// commits no roll and its own ON COMMIT list is empty (the final review's S2). The
-/// words are the roll's, from the builder its preview uses (`KidnapStakes::roll_item`).
-fn roll_note(stakes: &crate::KidnapStakes) -> Entry {
-    entry("ROLL", stakes.roll_item().text)
-}
-
 fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
     let rule = row_rule(view, "terror:kidnap")?;
-    let mut entries = vec![
+    let entries = vec![
         entry(
             "PURPOSE",
             "Takes Resources from Government (City or economic center) or the Syndicate (open Casino), in a space selected for this Terror.",
@@ -482,6 +434,7 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
             "STEPS",
             "Needs more 26July Guerrillas than Police there. Open it to preview, then roll one die; the target gives up to the result.",
         ),
+        entry("STATUS", "Offered once Terror is chosen."),
         kidnap_result(view),
         entry(
             "NEXT",
@@ -492,9 +445,6 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
             }),
         ),
     ];
-    if view.action == crate::ActionChoice::Open {
-        entries.insert(3, entry("STATUS", "Offered once Terror is chosen."));
-    }
     Some(Briefing {
         option: "terror:kidnap".into(),
         title: "Kidnap · Special Activity".into(),
@@ -573,11 +523,10 @@ fn map_event_briefing(view: &Observation, option: &str, choice: &Choice) -> Brie
     }
 }
 
-/// The briefing for one option at the action choice, or for the Terror and Kidnap
-/// tabs during execution. `option` is the choice id without its revision. Its
-/// entries come in the order of their kinds (spec #353, "Placement"): an
-/// instruction, then the result lists, DONE before ON COMMIT, then the labelled rule
-/// notes, as D · Ruled headings and the step tags place them.
+/// The briefing for one option of the panel. `option` is the choice id without its revision. Its
+/// entries come in the order of their kinds (spec #353, "Placement"): an instruction, then the
+/// result lists, DONE before ON COMMIT, then the labelled rule notes, as D · Ruled headings
+/// places them.
 pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
     let mut briefing = entries_of(view, option)?;
     briefing.entries.sort_by_key(|entry| entry.kind.place());
@@ -589,7 +538,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if (crate::game::cash_transfer::commits(option)
         || view.attack.is_some()
         || view.march.is_some()
-        || view.directorio_terror.is_some())
+        || view.terror.is_some())
         && let Some(choice) = listed(view, option)
     {
         let (entries, rules) = option_entries(choice, "OPTION");
@@ -979,8 +928,8 @@ mod tests {
         let unbuilt: Vec<&Choice> = (view.choices.iter())
             .filter(|c| c.refusal == Some(crate::Refusal::NotBuilt))
             .collect();
-        // Terror, and the Kidnap listed under it.
-        assert_eq!(unbuilt.len(), 2);
+        // The Kidnap listed under Terror, until #797.
+        assert_eq!(unbuilt.len(), 1);
         for choice in unbuilt {
             let briefing = content(&view, choice.action()).unwrap();
             let said = format!("{:?} {}", briefing.entries, briefing.rules);
@@ -1190,93 +1139,32 @@ mod tests {
         );
     }
 
-    /// Cost and Kidnap's range follow current Resources, before and after a transfer,
-    /// a Terror and a removal. Worked from the rules baseline: 26July has 0 and
-    /// Government 6 at the start; Government gives 2 (6 → 4, 0 → 2); a Terror pays 1
-    /// (2 → 1); a die 1–6 takes at most what Government has (R 4.3.3). Removing a
-    /// Santiago Guerrilla leaves 1 Guerrilla against 1 Police, so Kidnap is no longer
-    /// possible there (R 4.3.3: more 26July Guerrillas than Police).
+    /// Before Terror is chosen its briefings state 26July's Resources and what Kidnap's roll would
+    /// take: 26July has 0 and Government 6 in the prepared position, so a die of 1–6 takes 1–6,
+    /// at least 1 (R 4.3.3).
     #[test]
-    fn values_follow_current_resources() {
-        let mut game = Game::opening();
-        let view = game.observe();
+    fn the_opening_briefings_state_current_resources() {
+        let view = Game::opening().observe();
         assert!(get(&view, "terror", "COST").contains("26July has 0."));
-        // Before Kidnap opens, what the roll would take is a rule note under ROLL, in
-        // the authority's words: a die 1–6 against Government's 6 takes 1–6, at least
-        // 1 (R 4.3.3). Opening Kidnap commits no roll, so it lists nothing ON COMMIT
-        // (the final review's S2).
         assert_eq!(
             get(&view, "terror:kidnap", "ROLL"),
             "26July takes 1–6 Resources from Government by the die, at least 1"
         );
-        step(&mut game, "terror");
-        for action in ["transfer", "ask:0:2", "authorize:2"] {
-            step(&mut game, action);
-        }
-        let view = game.observe();
-        assert_eq!(view.resources, [4, 2, 5, 15]);
-        assert!(get(&view, "terror", "COST").contains("26July has 2."));
-        assert_eq!(
-            get(&view, "terror:kidnap", "ROLL"),
-            "26July takes 1–4 Resources from Government by the die, at least 1"
-        );
-        step(&mut game, "terror:oriente:opposition");
-        let view = game.observe();
-        assert!(get(&view, "terror", "COST").contains("26July has 1."));
-        for action in ["remove", "remove:santiago:underground:1", "done-removal"] {
-            step(&mut game, action);
-        }
-        let view = game.observe();
-        let result = get(&view, "terror:kidnap", "STATUS");
-        assert_eq!(
-            result,
-            "Unavailable now. 1 Underground Guerrilla vs 1 Police; must outnumber."
-        );
-        let kidnap = view
-            .choices
-            .iter()
-            .find(|c| c.id.ends_with(":kidnap"))
-            .unwrap();
-        assert!(!kidnap.supported);
-        assert!(
-            kidnap
-                .explanation
-                .starts_with("1 Underground Guerrilla vs 1 Police;")
-        );
     }
 
-    /// The 0577 review's item 5: Kidnap's result is the rules authority's, never the
-    /// tag's own sentence. Before the roll, the roll's preview is the ON COMMIT list:
-    /// a die 1–6 against Government's 6 takes 1–6, at least 1 (R 4.3.3), and rolling
-    /// before Santiago's Terror reserves its Resource and Guerrilla (the accepted
-    /// commitment policy). Once rolled it is a DONE item: seed 3 rolls 4 (#8's faces),
-    /// so Government pays 4. The list comes before the labelled rule notes.
+    /// Kidnap's roll states what it will do ON COMMIT (R 4.3.3), and that rolling before
+    /// Santiago's Terror reserves its Resource and Guerrilla (the accepted commitment policy).
     #[test]
-    fn kidnap_s_result_is_on_commit_before_the_roll_and_done_after() {
+    fn kidnap_s_roll_lists_what_it_will_do_on_commit() {
         let mut game = crate::terror_chosen(Game::opening_with_seed(3));
         step(&mut game, "kidnap");
-        let view = game.observe();
         assert_eq!(
-            items(&view, "terror:kidnap", "ON COMMIT"),
+            items(&game.observe(), "kidnap:roll", "ON COMMIT"),
             [
                 "26July takes 1–6 Resources from Government by the die, at least 1",
                 "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
             ]
         );
-        step(&mut game, "kidnap:roll");
-        let view = game.observe();
-        assert_eq!(
-            items(&view, "terror:kidnap", "DONE"),
-            ["Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources"]
-        );
-        let briefing = content(&view, "terror:kidnap").unwrap();
-        assert_eq!(briefing.entries[0].kind, LineKind::DoneResult);
-        assert!(
-            briefing.entries[1..]
-                .iter()
-                .all(|e| e.kind == LineKind::RuleNote)
-        );
-        assert!(briefing.entries.iter().all(|e| e.label != "RESULT"));
     }
 
     #[test]
@@ -1540,9 +1428,8 @@ mod tests {
     }
 
     /// Every briefing of every option listed in played positions: 26July's opening
-    /// choice, its Terror execution tag and tabs, card 20's decision, Syndicate's
-    /// Construct with Profit, before and in Profit mode, and card 21's shaded Fangio
-    /// commit.
+    /// choice, its Terror, card 20's decision, Syndicate's Construct with Profit, before
+    /// and in Profit mode, and card 21's shaded Fangio commit.
     fn played_briefings() -> Vec<Briefing> {
         let mut views = vec![Game::opening().observe()];
         let mut game = Game::opening();
@@ -1571,7 +1458,6 @@ mod tests {
             play(&mut game, action);
         }
         views.push(game.observe());
-        let ui = super::super::Interface::default();
         let mut out = vec![];
         for view in &views {
             let options = (view.choices.iter())
@@ -1579,7 +1465,6 @@ mod tests {
                 .chain(OPTIONS.map(str::to_owned));
             for option in options {
                 out.extend(content(view, &option));
-                out.extend(super::super::execution::tag(view, &ui, &option));
             }
         }
         out
@@ -1612,7 +1497,7 @@ mod tests {
         let briefings = played_briefings();
         for (title, rule) in [
             ("Construct · Operation", "R 3.3.5"),
-            ("Kidnap · Santiago · Special Activity", "R 4.1, 4.3.3"),
+            ("Kidnap · Special Activity", "R 4.1, 4.3.3"),
         ] {
             assert!(
                 (briefings.iter()).any(|b| b.title == title && b.rule == rule),

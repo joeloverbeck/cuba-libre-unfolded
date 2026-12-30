@@ -851,7 +851,7 @@ mod tests {
                 &owed,
                 "oriente",
                 Terrain::Forest,
-                Some("Terror costs 1 Resource"),
+                Some("Terror · 1 Resource"),
             ),
             // Terror: what would open a blocked space.
             (

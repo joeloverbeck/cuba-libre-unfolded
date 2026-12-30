@@ -650,9 +650,9 @@ pub(super) fn animate(
     }
 }
 
-/// The AC-B panel while it presents a roll (its die-presented frame): the title, the
-/// BRIEFING ribbon, the tray (a control that skips while the die is in the air), and
-/// once the die lands the result with the faction's emblem and Continue.
+/// The AC-B panel while it presents a roll (its die-presented frame): the title, the tray (a
+/// control that skips while the die is in the air), and once the die lands the result with the
+/// faction's emblem and Continue.
 pub(super) fn panel(
     commands: &mut Commands,
     art: &Art,
@@ -687,10 +687,6 @@ pub(super) fn panel(
         3,
     );
     commands.entity(title).insert(Part("panel title"));
-    // The die is presented during Terror, so AC-B's ribbon still reopens the briefings.
-    if matches!(outcome, Presented::Kidnap(_)) {
-        super::choice::ribbon(commands, art, s, o);
-    }
     if !landed {
         let [x, y, w, h] = VIEWPORT;
         commands
