@@ -27,9 +27,13 @@ impl Game {
             .filter(|choice| choice.supported && cash_transfer::is_transfer(choice.action()))
             .map(|choice| (choice.owner, choice.action().to_owned()))
             .collect();
-        let untried = [ADVANCE_CARD, "attack:roll", "kidnap:roll"];
+        let untried = [ADVANCE_CARD, "attack:roll"];
         let tried = |choice: &Choice| choice.supported && !untried.contains(&choice.action());
         for choice in choices {
+            // Kidnap checks all holders belonging to its target at both steps.
+            if choice.opens_kidnap() || choice.action() == terror::KIDNAP_ROLL {
+                continue;
+            }
             let offered = tried(choice);
             if offered {
                 let Some(reason) = self.blocked_by_cash(choice.action()) else {
@@ -48,15 +52,10 @@ impl Game {
                 let mut after = self.clone();
                 after.apply_decision(transfer, self.revision + 1).is_ok()
                     && (offered || after.decides(choice.action()))
-                    // The roll's own offer checks the chosen target. Never roll to test a remedy.
-                    && (untried.contains(&choice.action())
-                        || after.blocked_by_cash(choice.action()).is_none())
+                    && after.blocked_by_cash(choice.action()).is_none()
             };
             if let Some((owner, _)) = transfers.iter().find(opens) {
-                let mut remedy = format!("{} transfers its Cash there", owner.name());
-                if choice.opens_kidnap() || choice.action() == terror::KIDNAP_ROLL {
-                    remedy.push_str(" to another faction");
-                }
+                let remedy = format!("{} transfers its Cash there", owner.name());
                 *choice = choice.clone().after_step(remedy);
             }
         }

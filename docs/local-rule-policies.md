@@ -18,7 +18,7 @@ The owner's [acceptance of the rules baseline and tactical scenario](https://git
 
 **Policy:**
 - A Kidnap before its space's Terror commits 26July to that Terror. Its payment and one Underground Guerrilla there must be guaranteed before rolling. Feasibility is judged without assuming a donation or a favourable die.
-- Until that Terror resolves, spending or transfers cannot consume the reserved Resource, and Finish Terror is refused.
+- Until that Terror resolves, spending and transfers must leave its cost available, and Finish Terror is refused. Reserve 1 Resource in a City or Province and none in an economic center (R 3.3.4, `kidnap::an_empty_government_still_allows_the_free_economic_center`).
 - While it is owed, only the last Underground Guerrilla in its space is protected from removal. Unrelated removal remains legal.
 - Before any Terror is owed, only the executed-space safeguard protects a piece ([An ordinary Operation needs an executed space](#an-ordinary-operation-needs-an-executed-space)). Otherwise removal can defeat strict outnumbering.
 - After the Terror resolves, Finish Terror is always possible, even after every remaining piece is removed or every Resource is given away.

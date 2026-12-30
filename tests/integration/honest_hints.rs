@@ -140,12 +140,32 @@ fn choose_supported(game: &mut Game, wanted: &str) {
 
 /// Supported choices in `game`, mapped to explored actions.
 fn supported_actions(game: &Game) -> HashSet<Action> {
-    game.observe()
+    let view = game.observe();
+    let mut actions: HashSet<_> = view
         .choices
         .iter()
         .filter(|c| c.supported)
         .map(action)
-        .collect()
+        .collect();
+    // The menu names the whole activity. Each map row must still be checked
+    // by its own id, even with another target open beside it.
+    if view.choices.iter().any(|c| c.supported && c.opens_kidnap()) {
+        actions.insert((Faction::M26, "kidnap".into()));
+    }
+    actions
+}
+
+#[test]
+fn choosing_terror_opens_kidnap_with_a_choice_of_targets() {
+    let game = super::kidnap::havana().game().unwrap();
+    let menu = game.observe();
+    let kidnap = menu
+        .choices
+        .iter()
+        .find(|c| c.action() == "terror:kidnap")
+        .unwrap();
+    assert_eq!(kidnap.remedies, ["Choose Terror"]);
+    assert!(RemedyCache::new(game).performs(&action(kidnap), &kidnap.remedies[0]));
 }
 
 /// Whether a supported choice with exactly this action, as its id names it, is

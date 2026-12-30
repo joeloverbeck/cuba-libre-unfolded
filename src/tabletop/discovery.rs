@@ -869,6 +869,12 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         }
         "march:infiltrate" => ("DURING MARCH", "Choose March first".into()),
         "attack:ambush" => ("DURING ATTACK", "Select an Attack space first".into()),
+        "terror:kidnap" if row.explanation.contains("No qualifying Kidnap space") => {
+            unavailable("Kidnap")
+        }
+        "kidnap:roll" if row.explanation.contains("holds Cash") => {
+            ("NOT YET", "The target gives away all its Cash here".into())
+        }
         "terror:kidnap" => (
             "OFFERED ONCE TERROR IS CHOSEN",
             "Kidnap is offered once Terror is chosen".into(),
@@ -929,9 +935,10 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
         ui.choice.pinned = Some(row.action().to_owned());
         let (_, pill) = choice::row_presentation(view, row);
         let button = choice::commit_label(view, &ui);
-        let played = !NOT_PLAYED
-            .iter()
-            .any(|words| row.explanation.contains(words));
+        let played = (row.action() == "kidnap:roll" && !row.remedies.is_empty())
+            || !NOT_PLAYED
+                .iter()
+                .any(|words| row.explanation.contains(words));
         let drawn = format!("{pill:?} {button:?}");
         let right = if played {
             words_of_a_played_refusal(view, row)
@@ -1437,6 +1444,39 @@ fn a_refused_row_says_why_where_no_walk_goes() {
             assert_eq!((pill, button.as_str()), words, "{at}: {action}");
         }
     };
+
+    // Transferring Cash to the selected payer after opening refuses the roll. The
+    // owner can transfer it away, so the button must name that remedy.
+    let mut blocked = Game::opening();
+    let city = blocked
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "santiago")
+        .unwrap();
+    city.cash.push(crate::CashHolder {
+        faction: Faction::M26,
+        kind: Kind::Guerrilla,
+        state: State::Underground,
+        cash: 1,
+    });
+    for action in [
+        "terror",
+        "kidnap",
+        "cash-transfer:santiago:26july:underground:1:to:government:police",
+    ] {
+        blocked.apply(action).unwrap();
+    }
+    reads(
+        &blocked,
+        "Cash blocks the roll",
+        &[(
+            "kidnap:roll",
+            ("NOT YET", "The target gives away all its Cash here"),
+        )],
+    );
+    let mut rows = RefusedRows::new();
+    read_refused_rows(&mut rows, &blocked.observe());
+    assert!(rows.values().all(Option::is_none), "{rows:?}");
 
     // Without a Guerrilla: 26July at the opening, and Directorio.
     let no_guerrilla = ("UNAVAILABLE", "No Guerrilla on the map");

@@ -1509,7 +1509,7 @@ pub struct Observation {
     pub transfer_terms: Vec<TransferTerms>,
     #[serde(serialize_with = "kidnap_without_random_state")]
     pub kidnap: Option<Kidnap>,
-    /// Kidnap is opened: its stakes are shown and it awaits the roll or a cancel.
+    /// Kidnap has a selected target until a roll or cancellation, even if Cash blocks the roll.
     pub kidnap_open: bool,
     /// Infiltrate is open and awaits a map decision or Back to Operation.
     pub infiltrate_open: bool,
@@ -1570,8 +1570,7 @@ pub struct Observation {
     /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recorded_standings: Vec<StandingChange>,
-    /// What a Kidnap roll could take now (R 4.3.3), from current Resources, until
-    /// Kidnap is rolled or the action is recorded.
+    /// Stakes for 26July's selected or sole target, absent when Cash blocks the roll.
     pub kidnap_stakes: Option<KidnapStakes>,
     /// While a decision offers choices that act on map spaces, why each space that
     /// needs one is in its state, in the map's space order (#170): what a paid or
@@ -2529,7 +2528,7 @@ impl Game {
         let steps: &[&str] = match action {
             attack::ROLL => return None, // A preview cannot disclose an uncommitted face.
             _ if choice.opens_kidnap() || action == terror::KIDNAP_ROLL => {
-                return self.kidnap_preview(action);
+                return self.kidnap_preview(action, before_scores);
             }
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
             // previews its own consequences.
@@ -2615,7 +2614,8 @@ impl Game {
             _ => reprisal::resolves(action) && kind == Kind::Guerrilla,
         }
     }
-    fn consequences(
+    /// The observable changes on the board, including Control and victory standings.
+    fn board_changes(
         &self,
         after: &Game,
         action: &str,
@@ -2768,6 +2768,16 @@ impl Game {
                 }
             }
         }
+        preview
+    }
+
+    fn consequences(
+        &self,
+        after: &Game,
+        action: &str,
+        before_scores: &[(Faction, i16, i16); 4],
+    ) -> Preview {
+        let mut preview = self.board_changes(after, action, before_scores);
         self.project_sequence(after, &mut preview);
         if manifesto::is_placement(action) {
             preview.placement_available_forces = self.manifesto_available_forces_preview(after);
@@ -3279,14 +3289,21 @@ impl Game {
     /// Finishes the Operation in progress and records it in its box, with the Special Activity
     /// it took (R 2.3.4, 4.1). The card's Sequence of Play gives the box.
     fn finish_operation(&mut self) {
+        let activity = self
+            .operations
+            .current()
+            .and_then(|op| op.special_activity());
+        self.finish_with(activity);
+    }
+
+    /// Also used to forecast a Special Activity before it has committed a die.
+    fn finish_with(&mut self, activity: Option<SpecialActivity>) {
         let finished = self
             .operations
             .current()
             .expect("an Operation is in progress");
         let faction = finished.faction();
-        let kind = self
-            .sequence
-            .completed(finished.operation(), finished.special_activity());
+        let kind = self.sequence.completed(finished.operation(), activity);
         self.operations.finish();
         // No Operation finishes without an effect.
         self.effect = true;

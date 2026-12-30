@@ -97,6 +97,18 @@ impl Game {
         targets
     }
 
+    /// Terror can turn a Guerrilla Active but cannot add one or remove Police.
+    /// A target short of funds or holding Cash may still be opened by transfers.
+    pub(in crate::game) fn kidnap_reachable(&self) -> bool {
+        self.kidnap_targets().iter().any(|target| {
+            let space = self.space_named(&target.space);
+            underground(space, M26) > 0
+                && total(&space.pieces, M26, Kind::Guerrilla)
+                    > total(&space.pieces, Government, Kind::Police)
+                && (cost(space) == 0 || self.balance_after_transfers(M26) > 0)
+        })
+    }
+
     fn kidnap_selection(&self, action: &str) -> Option<Target> {
         if action == ROLL {
             return self.operations.terror()?.kidnap_target().cloned();
@@ -155,15 +167,32 @@ impl Game {
         let paid = terror.used(&space.id);
         let funded = self.resources[M26.index()] + payer.min(1) >= cost(space);
         let feasible = paid || (underground > 0 && funded);
+        let needs_funding = guerrillas > police
+            && !feasible
+            && underground > 0
+            && self.balance_after_transfers(M26) >= cost(space);
         let requirement = Said::words(format!("{counted} vs {police} Police; must outnumber."))
             .gist(Gist::Requirement);
         if target.holds_cash(space) {
             let reason = requirement.then(format!(
                 "{name} holds Cash in {at}. Kidnap takes Cash instead of rolling (R 4.3.3, 4.5.2). {NOT_BUILT}"
             )).gist(Gist::CashBlocks);
-            return self
+            let blocked = self
                 .offer(id, label, false, RULE, reason)
                 .refused_as(Refusal::NotBuilt);
+            // Every qualifying target has a 26July Guerrilla to receive all
+            // the payer's Cash, including from several different holders.
+            if guerrillas > police && feasible {
+                return blocked.after_step(format!(
+                    "{name} transfers its Cash there to another faction"
+                ));
+            }
+            if needs_funding {
+                return blocked.after_step(format!(
+                    "{name} gives away its Cash here and 26July gets 1 Resource"
+                ));
+            }
+            return blocked;
         }
         let why = if paid {
             format!("Terror in {at} has already resolved.")
@@ -186,11 +215,7 @@ impl Game {
                 .then(why)
                 .gist(Gist::Guaranteed(feasible)),
         );
-        if guerrillas > police
-            && !feasible
-            && underground > 0
-            && self.balance_after_transfers(M26) >= cost(space)
-        {
+        if needs_funding {
             choice.needs_transfer();
         }
         choice
@@ -247,13 +272,63 @@ impl Game {
         (!target.holds_cash(self.space_named(&target.space))).then(|| self.stakes(&target))
     }
 
-    pub(in crate::game) fn kidnap_preview(&self, action: &str) -> Option<Preview> {
+    /// Apply only the certain board change. Syndicate's margin can depend on the
+    /// payment, so use the score authority at both ends of the payable range.
+    fn casino_preview(
+        &self,
+        stakes: &KidnapStakes,
+        before_scores: &[(Faction, i16, i16); 4],
+    ) -> Preview {
+        let mut after = self.clone();
+        after
+            .close_for_kidnap(&stakes.space)
+            .expect("an open Casino");
+        let mut preview = self.board_changes(&after, ROLL, before_scores);
+        let mut range = None;
+        if stakes.target == Syndicate {
+            let mut margin = |payment| {
+                after.resources[Syndicate.index()] = stakes.target_resources - payment;
+                after.faction_score_and_margin(Syndicate, None).1
+            };
+            let low = margin(stakes.target_resources.min(6));
+            let high = margin(stakes.minimum);
+            if let Some(at) = preview
+                .standings
+                .iter()
+                .position(|s| s.faction == Syndicate)
+            {
+                if low == high {
+                    preview.standings[at].margin_to = low;
+                } else {
+                    // A single StandingChange promises one exact margin.
+                    let s = preview.standings.remove(at);
+                    range = Some(ResultItem::new(format!(
+                        "Syndicate {} → {} (margin {} → {low} to {high})",
+                        s.score_from, s.score_to, s.margin_from
+                    )));
+                }
+            }
+        }
+        preview.on_commit = self.preview_items(&after, ROLL, &preview);
+        preview.on_commit.extend(range);
+        preview
+    }
+
+    pub(in crate::game) fn kidnap_preview(
+        &self,
+        action: &str,
+        before_scores: &[(Faction, i16, i16); 4],
+    ) -> Option<Preview> {
         let target = self.kidnap_selection(action)?;
         let space = self.space_named(&target.space);
         let at = &space.name;
         let stakes = self.stakes(&target);
         let roll = action == ROLL;
-        let mut preview = Preview::default();
+        let mut preview = if roll && stakes.closes_casino {
+            self.casino_preview(&stakes, before_scores)
+        } else {
+            Preview::default()
+        };
         let mut notes = said::Notes::default();
         notes.push(Note::of(NoteKind::Procedure, format!(
             "R 4.3.3: roll a die and take that many Resources from {}, which has {}. No more can be taken.",
@@ -269,15 +344,8 @@ impl Game {
         if self.resources[M26.index()] + stakes.target_resources.min(6) > RESOURCE_CAP {
             notes.push("Resources above 49 are lost. The target still pays them.");
         }
-        if stakes.closes_casino {
-            if roll {
-                preview.on_commit.push(
-                    ResultItem::new(format!("Close 1 Casino in {at}"))
-                        .drawn(PieceLine::closed(at, 1)),
-                );
-            } else {
-                notes.push("Rolling closes 1 open Casino here, whichever faction pays.");
-            }
+        if stakes.closes_casino && !roll {
+            notes.push("Rolling closes 1 open Casino here, whichever faction pays.");
         }
         if stakes.owes_terror {
             let payment = if cost(space) == 0 {
@@ -303,21 +371,7 @@ impl Game {
                 reason: resolve_first(space),
             });
         }
-        notes.push(match self.eligibility().second {
-            Some(M26) => Note::of(NoteKind::NoEvent, "Finish Terror records Operation after the Event and settles the card."),
-            None => Note::of(NoteKind::NoEvent, NO_EVENT_AFTER_26JULY),
-            Some(second) if !cards::is_played(self.current_card) => Note::of(
-                NoteKind::Event,
-                format!("Finish Terror records Operation + Special Activity. That allows {} the Event (R 2.3.4), but card {}'s Event is not built yet.", second.name(), self.current_card),
-            ),
-            Some(second) => {
-                let mut next = format!("Finish Terror records Operation + Special Activity. {} may execute card {}'s Event (R 2.3.4, 5.2).", second.name(), self.current_card);
-                if self.current_card == 17 {
-                    next += &format!(" Shaded: \"{CARD_17_SHADED}\"");
-                }
-                Note::of(NoteKind::Event, next)
-            }
-        });
+        notes.push(self.after_kidnap());
         if !self.operations.committed() {
             notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).");
             preview.unavailable.push(Unavailable {
@@ -329,6 +383,35 @@ impl Game {
         preview.notes = notes.into_vec();
         preview.kidnap = Some(stakes);
         Some(preview)
+    }
+
+    fn after_kidnap(&self) -> Note {
+        let mut after = self.clone();
+        after.finish_with(Some(SpecialActivity::Kidnap));
+        let finish = after.finished_by(M26);
+        let record = finish.box_taken.name();
+        let Some(next) = finish.next else {
+            return Note::of(
+                NoteKind::NoEvent,
+                format!(
+                    "Finish Terror records {record} and settles the card. {NO_EVENT_AFTER_26JULY}"
+                ),
+            );
+        };
+        let faction = next.faction.name();
+        let card = self.current_card;
+        let mut words = format!("Finish Terror records {record}. ");
+        if cards::is_played(card) {
+            words += &format!("{faction} may execute card {card}'s Event (R 2.3.4, 5.2).");
+            if card == 17 {
+                words += &format!(" Shaded: \"{CARD_17_SHADED}\"");
+            }
+        } else {
+            words += &format!(
+                "That allows {faction} the Event (R 2.3.4), but card {card}'s Event is not built yet."
+            );
+        }
+        Note::of(NoteKind::Event, words)
     }
 
     pub(in crate::game) fn apply_kidnap(
@@ -367,14 +450,11 @@ impl Game {
         Ok(())
     }
 
-    fn roll_kidnap(&mut self, target: Target, revision: u64) -> Result<Kidnap, String> {
-        let mut random = SeededRandom::new(self.random);
-        let die = (random.index(6) + 1) as u8;
-        let payer = target.faction.index();
+    fn close_for_kidnap(&mut self, id: &str) -> Result<bool, String> {
         let space = self
             .spaces
             .iter_mut()
-            .find(|space| space.id == target.space)
+            .find(|space| space.id == id)
             .ok_or("Unknown Kidnap space.")?;
         let closed_casino = space.casino_count(State::Open) > 0;
         if closed_casino {
@@ -382,6 +462,14 @@ impl Game {
                 .close_casinos(1)
                 .map_err(|_| "There is no open Casino to close.")?;
         }
+        Ok(closed_casino)
+    }
+
+    fn roll_kidnap(&mut self, target: Target, revision: u64) -> Result<Kidnap, String> {
+        let mut random = SeededRandom::new(self.random);
+        let die = (random.index(6) + 1) as u8;
+        let payer = target.faction.index();
+        let closed_casino = self.close_for_kidnap(&target.space)?;
         let roll = Kidnap {
             space: target.space,
             target: target.faction,

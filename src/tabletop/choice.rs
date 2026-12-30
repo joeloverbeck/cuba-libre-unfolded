@@ -3585,6 +3585,9 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
             "OFFERED ONCE TERROR IS CHOSEN",
             Some("Kidnap is offered once Terror is chosen"),
         ),
+        "kidnap:roll" if choice.part(crate::Gist::CashBlocks).is_some() => {
+            ("NOT YET", Some("The target gives away all its Cash here"))
+        }
         "directorio:ambush" => ("WITH ATTACK", None),
         act if special_activities::SPECIAL_ACTIVITIES
             .iter()

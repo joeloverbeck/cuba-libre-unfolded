@@ -76,6 +76,102 @@ fn either_target_in_havana_pays_for_terror_and_one_casino_closes() {
     }
 }
 
+/// R 1.7, 4.3.3, 7.2–3. La Habana's one Guerrilla gains Control when
+/// the open Casino closes. The standard three open Casinos become two.
+/// Syndicate's 15 Resources can fall to 9–14, so its margin can be -21 to -16.
+#[test]
+fn closing_the_casino_previews_control_and_standings_without_predicting_the_die() {
+    use super::{any_role::offered, shuffled_deck::dealt};
+    let mut game = dealt(&[14, 5]);
+    game.play(&["terror", "kidnap:la-habana:syndicate"]);
+    let preview = offered(&game, "kidnap:roll").preview.as_ref().unwrap();
+    assert_eq!(preview.control.len(), 1);
+    let change = &preview.control[0];
+    assert_eq!(
+        (change.space.as_str(), change.from, change.to),
+        ("la-habana", None, Some(Faction::M26))
+    );
+    let text: Vec<_> = preview
+        .on_commit
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert!(
+        text.contains(&"La Habana: none → 26July Control"),
+        "{text:?}"
+    );
+    assert!(
+        text.contains(&"Syndicate 3 → 2 (margin -15 → -21 to -16)"),
+        "{text:?}"
+    );
+    assert!(preview.resources.is_empty());
+}
+
+/// Santiago's lone Guerrilla cannot outnumber its two Police, and the
+/// Guerrillas in Provinces have no open Casino to target (R 4.3.3).
+#[test]
+fn the_menu_does_not_promise_a_kidnap_where_none_can_open() {
+    use super::{
+        any_role::offered,
+        m26_march::{board, playing},
+    };
+    let mut game = playing(board(&[14, 5], &[("la-habana", 1, &[])]));
+    let option = offered(&game, "terror:kidnap");
+    assert!(option.remedies.is_empty());
+    assert!(option.explanation.contains("outnumber"));
+    game.play(&["terror"]);
+    assert!(
+        !game
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.opens_kidnap() && c.supported)
+    );
+}
+
+/// Government can transfer every marker it holds in Havana to the same Guerrilla
+/// (R 4.5.2). Neither holder's transfer by itself opens Kidnap.
+#[test]
+fn the_cash_remedy_can_take_two_transfers() {
+    use super::{
+        any_role::{offered, open},
+        m26_march::playing,
+    };
+    use cuba_libre_unfolded::{CashHolder, Group, Kind, State};
+    let mut start = havana();
+    let city = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    city.pieces.push(Group {
+        faction: Faction::Government,
+        kind: Kind::Troops,
+        state: State::Ordinary,
+        count: 2,
+    });
+    city.cash = vec![
+        CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1
+        };
+        2
+    ];
+    let mut game = playing(start);
+    game.play(&["terror"]);
+    let action = "kidnap:havana:government";
+    for receiver in ["underground", "underground:1"] {
+        let row = offered(&game, action);
+        assert!(!row.supported);
+        assert_eq!(
+            row.remedies,
+            ["Government transfers its Cash there to another faction"]
+        );
+        game.play(&[&format!(
+            "cash-transfer:havana:government:troops:1:to:26july:{receiver}"
+        )]);
+    }
+    assert!(open(&game, action));
+}
+
 /// R 4.3.3, Cash Ransom, including Government (Ruhnke, thread 1599638).
 /// A transfer between Open and Roll can change which target would pay Cash.
 #[test]
