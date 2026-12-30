@@ -43,8 +43,8 @@ const HANDOFF: [&str; 5] = [
     "terror",
     "kidnap",
     "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
 ];
 
 /// The client's own choice, from the look that it had: Directorio passes, and the human's

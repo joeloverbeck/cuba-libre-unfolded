@@ -1132,8 +1132,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -1220,7 +1220,7 @@ mod tests {
             get(&view, "terror:kidnap", "ROLL"),
             "26July takes 1–4 Resources from Government by the die, at least 1"
         );
-        step(&mut game, "terror:oriente");
+        step(&mut game, "terror:oriente:opposition");
         let view = game.observe();
         assert!(get(&view, "terror", "COST").contains("26July has 1."));
         for action in ["remove", "remove:santiago:underground:1", "done-removal"] {

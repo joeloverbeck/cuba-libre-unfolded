@@ -43,7 +43,7 @@ fn built_texts(card: u8) -> &'static [&'static str] {
 }
 
 /// The Operations that stage 2 of #785 brings to every card.
-const LATER: &[(Faction, &str)] = &[(M26, "Terror"), (Syndicate, "March"), (Syndicate, "Terror")];
+const LATER: &[(Faction, &str)] = &[(M26, "Kidnap"), (Syndicate, "March"), (Syndicate, "Terror")];
 
 /// What the games have to play.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,8 +93,12 @@ fn wanted() -> BTreeSet<Wanted> {
     };
     let built = |(by, _, name): &Cell| {
         let action = name.split(": ").next().unwrap();
-        let operation = action.trim_start_matches("Limited ").split(" with ").next();
-        !(LATER.iter()).any(|(faction, later)| faction.name() == *by && Some(*later) == operation)
+        let mut parts = action.trim_start_matches("Limited ").split(" with ");
+        !parts.any(|part| {
+            LATER
+                .iter()
+                .any(|(by_, later)| by_.name() == *by && *later == part)
+        })
     };
     let on_17 = playable(NEVER, Positions::Card17).into_iter();
     let on_17: BTreeSet<Wanted> = on_17.map(|cell| Wanted::on(17, cell)).collect();

@@ -207,8 +207,8 @@ const AFTER_TERROR: [&str; 8] = [
     "transfer",
     "ask:3:1",
     "authorize:1",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
     "directorio:pass",
     "government:pass",
 ];
@@ -216,8 +216,8 @@ const AFTER_KIDNAP: [&str; 7] = [
     "terror",
     "kidnap",
     "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
     "directorio:pass",
     "government:pass",
 ];
@@ -737,7 +737,7 @@ fn managing_pieces_before_the_first_space_needs_and_keeps_one_resource() {
         ("event:shaded", &["resolve-shaded"][..], "syndicate:rally"),
         (
             "terror",
-            &["terror:santiago", "end-terror"][..],
+            &["terror:santiago:opposition", "terror:finish"][..],
             "syndicate:limited-rally",
         ),
     ] {

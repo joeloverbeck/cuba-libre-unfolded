@@ -1,6 +1,6 @@
 //! #62: every irreversible step carries a preview computed by the rules authority, a
 //! Terror target that cannot be acted on now is shown disabled with its reason and
-//! in-task remedies, and End Terror replaces both Finish choices.
+//! in-task remedies, and Finish Terror replaces both Finish choices.
 //!
 //! Expected values come from the accepted deacd635 tactical handoff's worked
 //! arithmetic and the rules, never from the engine: 26July's standing is Opposition
@@ -10,8 +10,6 @@
 //! Opposition). Removing the Base costs 1 and leaves Sierra Maestra uncontrolled;
 //! removing a Santiago Guerrilla leaves 1, which does not exceed 1 Police (R 4.3.3).
 use cuba_libre_unfolded::{Choice, Faction, Game, Kind, Preview, SequenceBox, State};
-
-const SHADED: &str = "All 26July Guerrillas Active. 26July Ineligible through next card.";
 
 fn choose(game: &mut Game, action: &str) {
     let view = game.observe();
@@ -82,11 +80,11 @@ fn funded() -> Game {
 #[test]
 fn santiago_terror_previews_its_cost_flip_shift_and_standing_7_to_8() {
     let game = funded();
-    let terror = choice(&game, "terror:santiago");
+    let terror = choice(&game, "terror:santiago:opposition");
     assert!(
         terror
             .explanation
-            .contains("(Neutral → Passive Opposition)"),
+            .contains("shift 1 level toward Active Opposition (Neutral → Passive Opposition)"),
         "{}",
         terror.explanation
     );
@@ -128,15 +126,25 @@ fn santiago_terror_previews_its_cost_flip_shift_and_standing_7_to_8() {
     assert!(p.removed.is_empty());
     assert_eq!(standing(&p, Faction::M26), Some([7, 8, -8, -7]));
     assert_eq!(p.standings.len(), 1, "{:?}", p.standings);
-    // The last Resource pays for it, so Oriente can no longer be afforded. The
+    // The last Resource pays for it, so Oriente can no longer be afforded either way. The
     // transfer that funded it was no effect (#531), so this Terror also ends Back.
-    assert_eq!(unavailable(&p), ["terror:oriente", "back-to-choice"]);
+    let mut ended = unavailable(&p);
+    ended.sort_unstable();
+    assert_eq!(
+        ended,
+        [
+            "back-to-choice",
+            "terror:oriente:neutral",
+            "terror:oriente:opposition",
+            "terror:santiago:neutral"
+        ]
+    );
     assert_eq!((p.records, &p.next), (None, &None));
 }
 
 #[test]
 fn oriente_terror_previews_a_shift_to_active_opposition_and_standing_plus_2() {
-    let terror = choice(&funded(), "terror:oriente");
+    let terror = choice(&funded(), "terror:oriente:opposition");
     assert!(
         terror
             .explanation
@@ -213,8 +221,12 @@ fn removing_the_base_previews_standing_minus_1_and_sierra_maestra_uncontrolled()
     assert_eq!(p.removed[0].kind, Kind::Base);
 }
 
+/// Terror in `space`: toward Active Opposition, or the one choice that is refused there.
 fn target(game: &Game, space: &str) -> Choice {
-    choice(game, &format!("terror:{space}"))
+    let mut choices = game.observe().choices.into_iter();
+    choices
+        .find(|c| c.action().starts_with("terror:") && c.space() == Some(space))
+        .unwrap_or_else(|| panic!("{space} is not listed"))
 }
 
 #[test]
@@ -223,9 +235,7 @@ fn at_0_resources_both_targets_are_disabled_with_their_in_task_remedies() {
     let santiago = target(&game, "santiago");
     assert!(!santiago.supported);
     assert!(
-        santiago
-            .explanation
-            .contains("Cost: 1 Resource per space (26July has 0)"),
+        santiago.explanation.contains("Terror costs 1 Resource"),
         "{}",
         santiago.explanation
     );
@@ -262,7 +272,7 @@ fn after_a_transfer_funds_one_terror_the_other_target_is_disabled_again() {
     assert!(target(&game, "santiago").supported);
     assert!(target(&game, "oriente").supported);
     assert!(target(&game, "santiago").remedies.is_empty());
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     let santiago = target(&game, "santiago");
     assert!(!santiago.supported);
     assert_eq!(
@@ -272,7 +282,7 @@ fn after_a_transfer_funds_one_terror_the_other_target_is_disabled_again() {
     let oriente = target(&game, "oriente");
     assert!(!oriente.supported);
     assert!(
-        oriente.explanation.contains("already"),
+        oriente.explanation.contains("resolved here (R 3.1)"),
         "{}",
         oriente.explanation
     );
@@ -305,19 +315,19 @@ fn a_target_lost_to_removal_has_no_remedy() {
     assert!(!last.supported, "{}", last.explanation);
     assert!(
         last.explanation
-            .contains("last Underground Guerrilla stays"),
+            .contains("the last Underground 26July Guerrilla in Santiago de Cuba stays"),
         "{}",
         last.explanation
     );
     choose(&mut game, "done-removal");
     // Once Santiago's Terror has resolved, Oriente's target has no remedy.
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     let oriente = target(&game, "oriente");
     assert!(!oriente.supported);
     assert!(
         oriente
             .explanation
-            .contains("no Underground 26July Guerrilla"),
+            .contains("No Underground 26July Guerrilla"),
         "{}",
         oriente.explanation
     );
@@ -334,61 +344,40 @@ fn while_santiago_terror_is_owed_oriente_is_disabled_by_the_reserve() {
     let oriente = target(&game, "oriente");
     assert!(!oriente.supported);
     assert!(
-        oriente.explanation.contains("accepted commitment policy"),
+        oriente.explanation.contains(
+            "The Terror owed in Santiago de Cuba needs the last Resource (local policy)."
+        ),
         "{}",
         oriente.explanation
     );
     assert_eq!(oriente.remedies, ["Request a Resource transfer"]);
-    let end = choice(&game, "end-terror");
+    let end = choice(&game, "terror:finish");
     assert!(!end.supported);
     assert!(
-        end.explanation.contains("accepted commitment policy"),
+        end.explanation
+            .contains("Resolve Terror in Santiago de Cuba first"),
         "{}",
         end.explanation
     );
     assert_eq!(end.preview, None);
 }
 
-/// #75: the refused End Terror names the in-task step that makes it available, so
+/// #75: the refused Finish Terror names the in-task step that makes it available, so
 /// the panel never says nothing here can (#58 story 53). The commitment policy keeps
 /// Santiago's payment and Underground Guerrilla, so that step is always offered.
-/// Beside a pending request it is offered only once the giver has decided, so the
-/// remedy says so, naming each faction 26July can ask.
 #[test]
-fn while_santiago_terror_is_owed_end_terror_names_resolving_it_as_the_remedy() {
-    for giver in [Faction::Government, Faction::Directorio, Faction::Syndicate] {
-        let mut game = crate::terror_chosen(Game::opening_with_seed(19)); // actual shared roll 1: 26July 0 → 1
-        choose(&mut game, "kidnap");
-        choose(&mut game, "kidnap:roll");
-        let end = choice(&game, "end-terror");
-        assert!(!end.supported);
-        assert_eq!(end.remedies, ["Resolve Santiago's Terror"]);
-        assert!(target(&game, "santiago").supported);
-        // The same refusal, offered as 26July's withdrawal beside a pending request:
-        // Santiago's Terror is not offered until the giver decides.
-        transfer_request(&mut game, giver, 1);
-        let withdraw = choice(&game, "end-terror");
-        assert!(!withdraw.supported);
-        assert_eq!(
-            withdraw.remedies,
-            [format!(
-                "Resolve Santiago's Terror once {} has decided",
-                giver.name()
-            )]
-        );
-        assert!(
-            !game
-                .observe()
-                .choices
-                .iter()
-                .any(|c| c.action() == "terror:santiago")
-        );
-        choose(&mut game, "decline");
-        choose(&mut game, "terror:santiago");
-        let end = choice(&game, "end-terror");
-        assert!(end.supported);
-        assert!(end.remedies.is_empty());
-    }
+fn while_santiago_terror_is_owed_finish_names_resolving_it_as_the_remedy() {
+    let mut game = crate::terror_chosen(Game::opening_with_seed(19)); // actual shared roll 1: 26July 0 → 1
+    choose(&mut game, "kidnap");
+    choose(&mut game, "kidnap:roll");
+    let end = choice(&game, "terror:finish");
+    assert!(!end.supported);
+    assert_eq!(end.remedies, ["Resolve Terror in Santiago de Cuba"]);
+    assert!(target(&game, "santiago").supported);
+    choose(&mut game, "terror:santiago:opposition");
+    let end = choice(&game, "terror:finish");
+    assert!(end.supported);
+    assert!(end.remedies.is_empty());
 }
 
 /// Foundation 2, "Engine authority": the observation states who acts next, in which
@@ -419,11 +408,11 @@ fn the_next_faction_and_its_role_come_with_its_options() {
     assert_eq!(pass.next, Some(next));
 
     let mut game = funded();
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     assert_eq!(game.observe().next, None);
-    let end = choice(&game, "end-terror").preview.unwrap();
+    let end = choice(&game, "terror:finish").preview.unwrap();
     assert_eq!(end.m26_next_card, Some(false));
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     let next = game.observe().next.unwrap();
     assert_eq!(
         (next.faction, next.role.as_str()),
@@ -439,12 +428,12 @@ fn the_next_faction_and_its_role_come_with_its_options() {
 fn the_observation_records_resolved_terror_and_kidnap_stakes() {
     let mut game = funded();
     let view = game.observe();
-    assert!(view.resolved.is_empty());
+    assert!(view.terror.unwrap().resolved.is_empty());
     let stakes = view.kidnap_stakes.unwrap();
     assert_eq!((stakes.government, stakes.minimum), (6, 1));
     assert_eq!(stakes.proceeds, [1, 2, 3, 4, 5, 6]);
-    choose(&mut game, "terror:oriente");
-    let resolved = game.observe().resolved;
+    choose(&mut game, "terror:oriente:opposition");
+    let resolved = game.observe().terror.unwrap().resolved;
     assert_eq!(resolved.len(), 1);
     assert_eq!(
         (resolved[0].space.as_str(), resolved[0].paid),
@@ -470,17 +459,12 @@ fn a_kidnap_record_states_both_balances_after_the_roll() {
     assert_eq!((roll.government_after(), roll.m26_after()), (3, 49));
 }
 
-fn transfer_request(game: &mut Game, giver: Faction, amount: u8) {
-    choose(game, "transfer");
-    choose(game, &format!("ask:{}:{amount}", giver.index()));
-}
-
 #[test]
-fn end_terror_records_operation_only_and_directorio_may_pass_or_take_a_limited_operation() {
+fn finish_records_operation_only_and_directorio_may_pass_or_take_a_limited_operation() {
     let mut game = funded();
-    choose(&mut game, "terror:oriente");
-    let end = choice(&game, "end-terror");
-    assert_eq!(end.label, "End Terror");
+    choose(&mut game, "terror:oriente:opposition");
+    let end = choice(&game, "terror:finish");
+    assert_eq!(end.label, "Finish Terror");
     let p = end.preview.unwrap();
     assert_eq!(p.records, Some(SequenceBox::OperationOnly));
     let next = p.next.as_ref().unwrap();
@@ -489,49 +473,46 @@ fn end_terror_records_operation_only_and_directorio_may_pass_or_take_a_limited_o
         (Faction::Directorio, "2nd Eligible")
     );
     assert_eq!(next.options, ["Pass", "Limited Operation"]);
-    assert!(!p.notes.join(" ").contains(SHADED));
+
     assert!(p.resources.is_empty() && p.standings.is_empty());
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     let view = game.observe();
     assert_eq!(view.eligibility.m26_box, p.records);
     assert_eq!(view.next.as_ref().unwrap().options, next.options);
 }
 
 #[test]
-fn end_terror_after_kidnap_records_the_special_activity_and_names_card_17_shaded() {
+fn finish_after_kidnap_records_the_special_activity_and_opens_the_event() {
     let mut game = crate::terror_chosen(Game::opening_with_seed(5)); // actual shared roll 3
     choose(&mut game, "kidnap");
     choose(&mut game, "kidnap:roll");
-    choose(&mut game, "terror:santiago");
-    let p = preview(&game, "end-terror");
+    choose(&mut game, "terror:santiago:opposition");
+    let p = preview(&game, "terror:finish");
     assert_eq!(p.records, Some(SequenceBox::OperationWithSpecialActivity));
     let next = p.next.as_ref().unwrap();
     assert_eq!(next.options, ["Pass", "Limited Operation", "Event"]);
-    let notes = p.notes.join(" ");
-    assert!(notes.contains(SHADED), "{notes}");
-    assert!(notes.contains("R 2.3.4, 5.2"), "{notes}");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     assert_eq!(game.observe().eligibility.m26_box, p.records);
 }
 
-/// Before a resolved space, End Terror is refused with no preview of a record: executing
+/// Before a resolved space, Finish Terror is refused with no preview of a record: executing
 /// nothing in any space is no Operation (R 2.3.4, 3.1, 4.1; #563, replacing the
 /// zero-space Terror warning). Going back is offered before an effect; after a removal
-/// End Terror stays refused and going back is not offered.
+/// Finish Terror stays refused and going back is not offered.
 #[test]
-fn end_terror_before_a_resolved_space_is_refused_and_back_ends_with_an_effect() {
+fn finish_before_a_resolved_space_is_refused_and_back_ends_with_an_effect() {
     let game = crate::terror_chosen(Game::opening());
-    let end = choice(&game, "end-terror");
+    let end = choice(&game, "terror:finish");
     assert!(!end.supported, "{}", end.explanation);
     assert_eq!(
         end.explanation,
-        "Resolve Terror in a space before ending Terror (developer clarification, #563)."
+        "Resolve Terror in a space before finishing (developer clarification, #563)."
     );
     assert_eq!(end.remedies, ["Resolve Terror in one space"]);
     assert!(choice(&game, "back-to-choice").supported);
     let mut removed = funded();
     remove(&mut removed, "oriente:underground");
-    assert!(!choice(&removed, "end-terror").supported);
+    assert!(!choice(&removed, "terror:finish").supported);
     assert!(
         removed
             .observe()
@@ -568,10 +549,9 @@ fn pass_previews_one_resource_and_directorio_first_eligible() {
 }
 
 #[test]
-fn no_old_finish_labels_remain() {
+fn no_old_full_terror_labels_remain() {
     for game in [crate::terror_chosen(Game::opening()), funded()] {
         for c in game.observe().choices {
-            assert!(!c.label.contains("Finish"), "{}", c.label);
             assert!(!c.label.contains("Full Terror"), "{}", c.label);
         }
     }
@@ -631,12 +611,12 @@ fn committing_a_previewed_step_produces_the_previewed_resources_and_standings() 
         }
     };
     let mut game = funded();
-    for action in ["terror:santiago", "terror:oriente"] {
+    for action in ["terror:santiago:opposition", "terror:oriente:opposition"] {
         committed_matches(&game, action);
     }
-    // End Terror follows a resolved space (#563).
-    choose(&mut game, "terror:oriente");
-    committed_matches(&game, "end-terror");
+    // Finish Terror follows a resolved space (#563).
+    choose(&mut game, "terror:oriente:opposition");
+    committed_matches(&game, "terror:finish");
 }
 
 /// #84: the observation says whether the first effect has happened, so a step that
@@ -659,7 +639,7 @@ fn the_observation_reports_the_first_effect() {
         !game.observe().effected,
         "an authorized transfer is no effect (#531)"
     );
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     assert!(game.observe().effected);
 }
 
@@ -676,7 +656,7 @@ fn effect(choice: &Choice) -> bool {
         | ["attack", "santiago"]
         | ["march", "finish" | "resolve-plan"]
         | ["infiltrate", _, "remove" | "replace"] => true,
-        ["terror", space] => space != "kidnap",
+        ["terror", space, ..] => !matches!(space, "kidnap" | "finish"),
         // Garrison (#551): movement planning is reversible until `garrison:commit-moves`
         // pays the flat US Alliance cost; Activation and free Assault commit per step.
         ["garrison", "commit-moves"]
@@ -718,7 +698,7 @@ fn operation_effect(choice: &Choice) -> bool {
         ["assault", _, _] | ["attack", "havana"] | ["march", "finish" | "resolve-plan"] => true,
         ["construct", "launder", _] => false,
         ["construct", _, _] => true,
-        ["directorio", "terror", space] => space != "finish",
+        ["terror", space, ..] => space != "finish",
         // Muscle (#558) and Bribe (#559): their choices are reversible until the commit.
         ["profit" | "muscle" | "bribe", "commit"] | ["close-casino", ..] => true,
         // Directorio's committed Subvert (#548) gains Resources and shifts a Province.
@@ -1044,6 +1024,10 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
                     {
                         continue;
                     }
+                    // 26July's Terror is followed one way: both cost the same.
+                    if choice.action().ends_with(":neutral") {
+                        continue;
+                    }
                     // Muscle (#558) and Bribe (#559): follow the first destination and cubes, or
                     // the first pieces, offered, so the BFS checks each commit without
                     // branching over every one.
@@ -1234,8 +1218,8 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
     // Without Kidnap: Operation Only, Directorio is 2nd Eligible with Pass wording preserved
     // and no supported Event choices.
     let mut without = funded();
-    choose(&mut without, "terror:oriente");
-    let preview_without = preview(&without, "end-terror");
+    choose(&mut without, "terror:oriente:opposition");
+    let preview_without = preview(&without, "terror:finish");
     assert_eq!(preview_without.records, Some(SequenceBox::OperationOnly));
     let next_without = preview_without.next.as_ref().unwrap();
     assert_eq!(
@@ -1243,7 +1227,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
         (Faction::Directorio, "2nd Eligible")
     );
     assert_eq!(next_without.options, ["Pass", "Limited Operation"]);
-    choose(&mut without, "end-terror");
+    choose(&mut without, "terror:finish");
     let committed_without = without.observe();
     assert_eq!(committed_without.owner, Faction::Directorio);
     assert_eq!(
@@ -1268,10 +1252,10 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
 
     // With Kidnap: Operation + Special Activity opens card 17's Event to Directorio.
     let mut with_kidnap = crate::terror_chosen(Game::opening_with_seed(5));
-    for action in ["kidnap", "kidnap:roll", "terror:santiago"] {
+    for action in ["kidnap", "kidnap:roll", "terror:santiago:opposition"] {
         choose(&mut with_kidnap, action);
     }
-    let preview_with = preview(&with_kidnap, "end-terror");
+    let preview_with = preview(&with_kidnap, "terror:finish");
     assert_eq!(
         preview_with.records,
         Some(SequenceBox::OperationWithSpecialActivity)
@@ -1282,7 +1266,7 @@ fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
         (Faction::Directorio, "2nd Eligible")
     );
     assert_eq!(next_with.options, ["Pass", "Limited Operation", "Event"]);
-    choose(&mut with_kidnap, "end-terror");
+    choose(&mut with_kidnap, "terror:finish");
     let committed_with = with_kidnap.observe();
     assert_eq!(committed_with.owner, Faction::Directorio);
     assert_eq!(

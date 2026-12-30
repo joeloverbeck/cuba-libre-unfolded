@@ -55,8 +55,8 @@ const HANDOFF: [&str; 5] = [
     "terror",
     "kidnap",
     "kidnap:roll",
-    "terror:santiago",
-    "end-terror",
+    "terror:santiago:opposition",
+    "terror:finish",
 ];
 const SOON: Duration = Duration::from_secs(20);
 

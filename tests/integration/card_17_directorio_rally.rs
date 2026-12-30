@@ -537,8 +537,8 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ] {
         act(&mut session, action);
     }
@@ -577,13 +577,13 @@ fn limited_rally_follows_terror_with_or_without_kidnap() {
     let path = dir.path().join("card-17-zero-terror.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     act(&mut session, "terror");
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         act(&mut session, action);
     }
@@ -794,8 +794,8 @@ fn limited_rally_after_terror_without_kidnap_pays_one_space_and_settles() {
             "transfer",
             &ask,
             "authorize:1",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
         ],
     );
     let menu = session.observe();

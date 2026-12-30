@@ -266,7 +266,7 @@ fn operations(faction: Faction, limited: bool) -> [Vec<&'static str>; 2] {
             ],
             vec![],
         ],
-        (Faction::M26, _) => [vec!["rally", "march", "attack"], vec!["terror"]],
+        (Faction::M26, _) => [vec!["rally", "march", "attack", "terror"], vec![]],
         (Faction::Directorio, false) => [
             vec![
                 "directorio:rally",

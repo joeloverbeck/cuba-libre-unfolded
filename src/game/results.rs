@@ -170,7 +170,7 @@ impl Game {
     /// selection's outcome and that Profit is then used. Every other step lists its
     /// computed changes (`Game::preview_items`), the box recorded, the Eligibility the
     /// commit settles, the restriction an Event that ends the card records (card 17's
-    /// shaded text), then End Terror's Ineligibility for 26July (R 2.3.7) and the
+    /// shaded text), then Finish Terror's Ineligibility for 26July (R 2.3.7) and the
     /// withdrawal of a pending Transfer request (local policy, #58). The panels, the
     /// briefings, the step tags, the space and piece popovers and the seats all read
     /// this list (`Preview::on_commit`).
@@ -205,7 +205,8 @@ impl Game {
             // Card 17's shaded text: "26July Ineligible through next card" (R 5.1).
             items.push(restriction.item(self.current_card));
         }
-        if action == "end-terror" && matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
+        if action == "terror:finish" && matches!(self.transfer, Some(Transfer::Authorizing { .. }))
+        {
             items.push(ResultItem::new(
                 "The pending Transfer request is withdrawn (local policy, #58)",
             ));

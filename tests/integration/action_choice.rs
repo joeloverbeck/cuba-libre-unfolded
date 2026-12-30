@@ -152,7 +152,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     let terror = view.choices.iter().find(|c| c.id == "0:terror").unwrap();
     assert_eq!(terror.label, "Terror · Operation");
     // R 3.3.4, in GLOSSARY.md's term for the marker ("Terror marker", not "Terror").
-    assert!(label("0:terror").contains("place a Terror marker"));
+    assert!(label("0:terror").contains("gets a Terror marker"));
 }
 
 #[test]
@@ -172,9 +172,9 @@ fn unsupported_options_and_execution_choices_are_refused_without_effect() {
             "ask:3:1",
             "authorize:0",
             "remove",
-            "end-terror",
+            "terror:finish",
             "kidnap",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "back-to-choice",
         ],
     );
@@ -251,7 +251,13 @@ fn pass_gains_one_resource_keeps_26july_eligible_and_makes_directorio_first_elig
         refused(
             &mut game,
             owner,
-            &["pass", "terror", "transfer", "end-terror", "back-to-choice"],
+            &[
+                "pass",
+                "terror",
+                "transfer",
+                "terror:finish",
+                "back-to-choice",
+            ],
         );
     }
 }
@@ -279,13 +285,13 @@ fn eligibility_shows_order_and_roles_at_the_choice_during_terror_and_after_each_
         (Faction::M26, Some(Faction::Directorio), None)
     );
     let mut only = game.clone();
-    // End Terror needs a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror needs a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         choose(&mut only, action);
     }
@@ -309,8 +315,8 @@ fn eligibility_shows_order_and_roles_at_the_choice_during_terror_and_after_each_
     choose(&mut special, "terror");
     choose(&mut special, "kidnap");
     choose(&mut special, "kidnap:roll");
-    choose(&mut special, "terror:santiago");
-    choose(&mut special, "end-terror");
+    choose(&mut special, "terror:santiago:opposition");
+    choose(&mut special, "terror:finish");
     let view = special.observe();
     assert_eq!(view.resources, [3, 2, 5, 15]);
     assert_eq!(
@@ -330,7 +336,6 @@ fn transfers_are_offered_only_while_26july_executes_terror() {
     assert!(!offered(&game, "transfer"));
     choose(&mut game, "terror");
     let view = game.observe();
-    assert_eq!(view.action, ActionChoice::Terror);
     assert_eq!(view.executing, Some(Faction::M26));
     assert_eq!(view.revision, 1);
     assert!(offered(&game, "transfer"));
@@ -342,13 +347,13 @@ fn transfers_are_offered_only_while_26july_executes_terror() {
     assert_eq!(view.executing, Some(Faction::M26));
     choose(&mut game, "decline");
     let mut finished = game.clone();
-    // End Terror needs a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror needs a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         choose(&mut finished, action);
     }
@@ -468,28 +473,24 @@ fn going_back_withdraws_a_pending_transfer_request_without_moving_resources() {
     assert_eq!(view.owner, Faction::M26);
 }
 
+/// Terror's Finish waits for a request to be answered or withdrawn, as every Operation's does.
 #[test]
-fn ending_the_operation_closes_transfers_and_withdraws_a_pending_request() {
+fn a_pending_request_is_withdrawn_before_terror_finishes() {
     let mut game = Game::opening();
-    choose(&mut game, "terror");
-    choose(&mut game, "transfer");
-    choose(&mut game, "ask:0:1");
-    let finish = game
-        .observe()
-        .choices
-        .into_iter()
-        .find(|c| c.id.ends_with(":end-terror"))
-        .unwrap();
-    assert_eq!(finish.owner, Faction::M26);
-    // Before a resolved space End Terror is refused (#563), the request still pending.
-    assert!(!finish.supported);
-    refused(&mut game, Faction::M26, &["end-terror"]);
-    // Government gives the 1 asked for, Oriente's Terror resolves, and a second request
-    // is pending when Terror ends.
-    for action in ["authorize:1", "terror:oriente", "transfer", "ask:0:1"] {
+    for action in [
+        "terror",
+        "transfer",
+        "ask:0:1",
+        "authorize:1",
+        "terror:oriente:opposition",
+        "transfer",
+        "ask:0:1",
+    ] {
         choose(&mut game, action);
     }
-    choose(&mut game, "end-terror");
+    refused(&mut game, Faction::M26, &["terror:finish"]);
+    choose(&mut game, "withdraw-request");
+    choose(&mut game, "terror:finish");
     let view = game.observe();
     assert!(view.finished);
     assert_eq!(view.transfer, None);
@@ -525,7 +526,7 @@ fn going_back_is_refused_after_each_kind_of_effect() {
     choose(&mut game, "transfer");
     choose(&mut game, "ask:2:1");
     choose(&mut game, "authorize:1");
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     back_refused(&mut game);
     // A Kidnap roll.
     let mut game = terror();

@@ -1271,8 +1271,8 @@ fn families(
         ["attack", _] if turn.paid > 0 => named("in two spaces"),
         ["attack", _] => Ok(vec![]),
         // Terror.
-        ["end-terror"] | ["directorio", "terror", "finish"] => Ok(vec![]),
-        ["terror", id] | ["directorio", "terror", id] => named(match space(view, id).terrain {
+        ["terror", "finish"] => Ok(vec![]),
+        ["terror", id, ..] => named(match space(view, id).terrain {
             Terrain::City => "in a City",
             Terrain::EconomicCenter => "in an Economic Center",
             _ => "in a Province",
@@ -1497,8 +1497,8 @@ fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
     match *action.split(':').collect::<Vec<_>>().as_slice() {
         ["paid-rally", "exchange", "commit"] | ["construct", _, _] => true,
         ["paid-rally", _, "place" | "flip" | "base", ..] => true,
-        ["assault", _, _, ..] | ["terror", _] => true,
-        ["directorio", "terror", id] => id != "finish",
+        ["assault", _, _, ..] => true,
+        ["terror", id, ..] => id != "finish",
         ["attack", id] => id != "ambush" && !ATTACK_STEPS.contains(&id),
         ["garrison", "commit-moves"] | ["sweep", "commit"] => true,
         ["march", "finish" | "resolve-plan"] => !turn.groups.is_empty(),
@@ -1706,7 +1706,16 @@ impl Reader {
     /// What `view` offers beside what the rules allow: the menu, or the choices of this turn.
     fn compared(&self, view: &Observation) -> Vec<Compared> {
         match &self.turn {
-            Some(turn) => compare(turn, view),
+            Some(turn) => {
+                let mut compared = compare(turn, view);
+                // Until it is built, no Terror of 26July's offers it.
+                if self.brings_later(turn.actor, "Kidnap") {
+                    let mut kidnaps = compared.iter_mut();
+                    let kidnap = kidnaps.find(|c| c.what.ends_with("Kidnap's button"));
+                    kidnap.into_iter().for_each(|kidnap| kidnap.legal.clear());
+                }
+                compared
+            }
             None => {
                 let next = self.order[self.record.len()];
                 let limited = LIMITED.contains(&self.role);
@@ -1747,6 +1756,9 @@ impl Reader {
     /// The same of a choice the menu lists: an Operation, its Special Activity, or the Event.
     fn is_later(&self, choice: &Choice) -> bool {
         let action = choice.action();
+        if action == "terror:kidnap" && self.brings_later(choice.owner, "Kidnap") {
+            return true;
+        }
         let action = match activity_of(action) {
             Some("Kidnap") => "terror",
             Some("Ambush") => "attack",
@@ -2021,8 +2033,8 @@ impl Reader {
             }
             ["paid-rally", "exchange", ..] => {}
             ["paid-rally" | "rally" | "assault" | "construct", id, _, ..]
-            | ["terror" | "attack", id]
-            | ["directorio", "terror", id]
+            | ["attack", id]
+            | ["terror", id, ..]
             | ["train", "select", id] => {
                 turn.selected.insert(id.to_owned());
                 turn.placing = id.to_owned();
@@ -2418,7 +2430,7 @@ fn kind(action: &str) -> String {
 }
 
 /// How many kinds of comparison `card_17_legal` makes over these plays.
-const KINDS: usize = 179;
+const KINDS: usize = 181;
 
 /// Who a play means to have act 1st and 2nd; the factions before and between them Pass.
 /// Without a plan, Passes would leave Government and Syndicate few plays.
@@ -2948,8 +2960,8 @@ const ROUTES: &[Route] = &[
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:train",
             "train:select:santiago",
@@ -2967,8 +2979,8 @@ const ROUTES: &[Route] = &[
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:train",
             "transfer",
@@ -3074,8 +3086,8 @@ const ROUTES: &[Route] = &[
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:assault",
             "assault:santiago:26july",
@@ -3091,8 +3103,8 @@ const ROUTES: &[Route] = &[
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:santiago",
-                "end-terror",
+                "terror:santiago:opposition",
+                "terror:finish",
             ],
             &TRAIN_BUILDS_AND_RETURNS,
         ),

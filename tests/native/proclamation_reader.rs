@@ -119,7 +119,12 @@ fn pending_giver(prefix: &str) -> NativeRun {
 fn pending_giver_in(prefix: &str, issue: &str) -> NativeRun {
     let mut app = super::available_forces::unlaunched(prefix, issue);
     let mut seed = Session::create_seeded(&app.save, 2).unwrap();
-    for action in ["terror", "kidnap", "kidnap:roll", "terror:santiago"] {
+    for action in [
+        "terror",
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago:opposition",
+    ] {
         let view = seed.observe();
         seed.submit(
             view.owner,

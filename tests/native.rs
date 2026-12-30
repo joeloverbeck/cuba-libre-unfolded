@@ -493,7 +493,7 @@ impl Native {
 fn is_step(action: &str) -> bool {
     matches!(
         action,
-        "kidnap" | "transfer" | "remove" | "end-terror" | "back-to-choice"
+        "kidnap" | "transfer" | "remove" | "terror:finish" | "back-to-choice"
     )
 }
 /// The seat's name for a 26July group's piece: `santiago:underground` is the piece
@@ -1117,7 +1117,7 @@ fn native_kidnap_die_lands_on_each_face_and_restarts_landed() {
         app.capture(&format!("face-{die}-continued"));
         assert_eq!(continued["observation"], landed["observation"]);
         assert_eq!(std::fs::read(&app.save).unwrap(), committed);
-        app.choose("terror:santiago");
+        app.choose("terror:santiago:opposition");
         assert_eq!(app.table()["observation"]["owed_terror"], Value::Null);
         app.quit();
     }

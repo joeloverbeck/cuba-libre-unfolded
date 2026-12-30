@@ -1623,7 +1623,7 @@ impl Game {
         Some(format!("Needs {}", resources(self.coin_cost())))
     }
 
-    pub(super) fn apply_train(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
+    pub(super) fn apply_train(&mut self, action: &str) -> Result<(), String> {
         if action == OPEN {
             self.begin_operation(Steps::Train(Train::default()));
             return Ok(());
@@ -1639,7 +1639,7 @@ impl Game {
             || self.removal.is_some()
             || matches!(action, "transfer" | "remove")
         {
-            return self.execute(action, next_revision);
+            return self.execute(action);
         }
         if action == FINISH {
             let train = self.operations.train().ok_or("Train is not open.")?;

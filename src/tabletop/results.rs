@@ -533,10 +533,10 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "transfer",
             "give:0:4",
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -569,10 +569,10 @@ mod tests {
             &[
                 "kidnap",
                 "kidnap:roll",
-                "terror:santiago",
+                "terror:santiago:opposition",
                 "transfer",
                 "give:0:4",
-                "end-terror",
+                "terror:finish",
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
@@ -663,8 +663,8 @@ mod tests {
             &[
                 "kidnap",
                 "kidnap:roll",
-                "terror:santiago",
-                "end-terror",
+                "terror:santiago:opposition",
+                "terror:finish",
                 "event:unshaded",
                 "rally:beneficiary:26july",
             ],
@@ -678,7 +678,7 @@ mod tests {
             &mut out,
         );
         // A Resource request awaiting Government: Back withdraws it (local policy, #58);
-        // End Terror is refused before a resolved space (#563), and withdraws it after
+        // Finish Terror is refused before a resolved space (#563), and withdraws it after
         // Oriente's Terror.
         walk(
             crate::terror_chosen(Game::opening()),
@@ -691,7 +691,7 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
+                "terror:oriente:opposition",
                 "transfer",
                 "ask:0:2",
             ],
@@ -847,8 +847,8 @@ mod tests {
             ("resolve-shaded", "panel"),
             ("pass", "a briefing"),
             ("kidnap:roll", "a briefing"),
-            ("end-terror", "a step tag"),
-            ("terror:santiago", "space popover"),
+            ("terror:finish", "a step tag"),
+            ("terror:santiago:opposition", "space popover"),
             ("close-casino:pinar-del-rio:open-casino:1", "piece popover"),
             ("remove:pinar-del-rio:open-casino:1", "piece popover"),
             ("syndicate:pass", "a briefing"),
@@ -1538,7 +1538,7 @@ mod tests {
 
     /// The final review's close (OPS-4 resume, item 2): for every commit offered in
     /// the real positions the tests reach, `positions()` with the free Rally after
-    /// the unshaded Event, 26July's plain removal, End Terror's withdrawal of a
+    /// the unshaded Event, 26July's plain removal, Finish Terror's withdrawal of a
     /// pending request after a resolved space (#563) and the Profit holder's return with its Cash destinations, the commit is applied
     /// to a copy and each ON COMMIT item must have happened; and every change of a
     /// kind a list states (Resources, standings, Control, Terror markers, pieces in a
@@ -1604,8 +1604,8 @@ mod tests {
                         action.starts_with("remove:") && has("to Available") && !has("Cash"),
                     ),
                     (
-                        "End Terror withdrawing a pending request",
-                        action == "end-terror" && has("request is withdrawn"),
+                        "Finish Terror withdrawing a pending request",
+                        action == "terror:finish" && has("request is withdrawn"),
                     ),
                 ] {
                     if applies {

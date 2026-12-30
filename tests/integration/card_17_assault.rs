@@ -300,8 +300,8 @@ fn after_terror_in_santiago(path: &Path) -> Session {
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
     ] {
         act(&mut session, action);
@@ -532,8 +532,8 @@ fn a_short_limited_assault_keeps_directorios_transfer_and_passes_for_four() {
         "transfer",
         "ask:0:3",
         "authorize:3",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
     ] {
         act(&mut session, action);
@@ -649,8 +649,8 @@ fn back_from_a_limited_assault_after_kidnap_names_the_event_texts_it_returns_to(
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
     ] {
         act(&mut session, action);
@@ -722,8 +722,8 @@ fn a_limited_assault_after_terror_with_kidnap_settles_with_both_executors_inelig
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
         ],
     );

@@ -1092,11 +1092,7 @@ impl Game {
             .collect()
     }
 
-    pub(super) fn apply_garrison(
-        &mut self,
-        action: &str,
-        next_revision: u64,
-    ) -> Result<(), String> {
+    pub(super) fn apply_garrison(&mut self, action: &str) -> Result<(), String> {
         if action == OPEN {
             self.begin_operation(Steps::Garrison(Garrison::default()));
             return Ok(());
@@ -1112,7 +1108,7 @@ impl Game {
             || self.removal.is_some()
             || matches!(action, "transfer" | "remove")
         {
-            return self.execute(action, next_revision);
+            return self.execute(action);
         }
         if action == FINISH {
             let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;

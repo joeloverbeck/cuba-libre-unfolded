@@ -162,7 +162,7 @@ fn opening_26july_shaded_previews_transfers_removes_flips_and_hands_to_directori
         asking
             .choices
             .iter()
-            .all(|c| c.action() != "end-terror" && c.action() != "back-to-choice"),
+            .all(|c| c.action() != "terror:finish" && c.action() != "back-to-choice"),
         "Event transfer must not offer Terror withdrawals: {:?}",
         asking.choices
     );
@@ -804,8 +804,8 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
         "government:pass",
     ] {
@@ -893,8 +893,8 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
         "event:shaded",
         "resolve-shaded",
@@ -959,8 +959,8 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
     ] {
@@ -985,13 +985,13 @@ fn replacement_second_eligible_directorios_preserved_advance_and_operation_only_
     let path_e = dir.path().join("op-only-refuses-shaded.json");
     let mut s_e = Session::create_seeded(&path_e, 5).unwrap();
     act(&mut s_e, "terror");
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         act(&mut s_e, action);
     }

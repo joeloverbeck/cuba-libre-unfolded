@@ -365,13 +365,13 @@ fn opening_26july_unshaded_places_four_checks_range_zero_and_no_base_and_hands_t
     let path_d = dir.path().join("op-only-no-event.json");
     let mut op_only = Session::create_seeded(&path_d, 5).unwrap();
     act(&mut op_only, "terror");
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         act(&mut op_only, action);
     }
@@ -579,8 +579,8 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
     ] {
         act(&mut s_a, step);
@@ -650,8 +650,8 @@ fn government_replacement_second_eligible_unshaded_settles_card_17() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
         "event:unshaded",
         "rally:beneficiary:directorio",
@@ -808,8 +808,8 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
         "government:pass",
         "event:unshaded",
@@ -863,8 +863,8 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:unshaded",
         "rally:beneficiary:26july",
         "rally:sierra-maestra:place:4",

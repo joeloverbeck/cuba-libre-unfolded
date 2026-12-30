@@ -40,11 +40,16 @@ fn preview(game: &Game) -> CardFacts {
 /// Directorio decides as 2nd Eligible.
 fn handoff() -> Game {
     let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-    for action in ["kidnap", "kidnap:roll", "terror:santiago", "transfer"] {
+    for action in [
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago:opposition",
+        "transfer",
+    ] {
         choose(&mut game, action);
     }
     choose(&mut game, "give:0:1");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     game
 }
 
@@ -159,13 +164,13 @@ fn during_terror_the_event_waits_on_26july_s_operation() {
 #[test]
 fn an_operation_only_closes_the_event_for_the_card() {
     let mut game = crate::terror_chosen(Game::opening());
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         choose(&mut game, action);
     }

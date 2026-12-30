@@ -16,16 +16,17 @@ mod committed;
 pub(crate) use committed::CommittedStep;
 mod construct;
 mod counts;
-mod directorio_terror;
+pub use terror::TerrorView;
 #[cfg(all(test, feature = "tabletop"))]
-pub(crate) use directorio_terror::tests::prepare_cash_and_casinos;
-pub(crate) use directorio_terror::{Assassination, TerrorPhase};
+pub(crate) use terror::tests::prepare_cash_and_casinos;
+pub(crate) use terror::{AssassinatePhase, Assassination};
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
 mod launder;
 mod operation;
-use operation::{Activity, M26Terror, OperationInProgress, Operations, Steps};
+use operation::{Activity, OperationInProgress, Operations, Steps};
+use terror::Terror;
 pub(crate) mod manifesto;
 pub(crate) mod muscle;
 pub use muscle::{CubesFrom, MuscleMove, MuscleView};
@@ -51,6 +52,7 @@ mod sequence;
 mod start;
 pub use start::Start;
 pub(crate) mod sweep;
+mod terror;
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
@@ -80,8 +82,7 @@ pub(crate) mod actions {
     pub(crate) const WITHDRAW: &str = "withdraw-request";
 
     /// Whether `action`, offered while a Transfer request waits, is the withdrawal that the
-    /// authority gives the asker: the open Operation's Back, or [`WITHDRAW`]. End Terror also
-    /// withdraws a request, as part of what ending does.
+    /// authority gives the asker: the open Operation's Back, or [`WITHDRAW`].
     #[cfg(feature = "tabletop")]
     pub(crate) fn withdraws_request(action: &str) -> bool {
         matches!(action, BACK_TO_CHOICE | WITHDRAW)
@@ -638,8 +639,6 @@ pub enum ActionChoice {
     /// R 2.3.3: +1 Resource up to the cap, 26July stays Eligible, and the next
     /// Eligible faction in card order becomes 1st Eligible.
     Pass,
-    /// Terror is chosen: 26July executes it until End Terror.
-    Terror,
 }
 /// The Sequence of Play box a faction's cylinder occupies once its action is recorded
 /// (R 2.3, record steps; R 2.3.4).
@@ -824,22 +823,14 @@ pub(crate) const CARD_17_UNSHADED: &str =
 /// Card 17's shaded text from the admitted card face (Playbook p. 33).
 pub const CARD_17_SHADED: &str =
     "All 26July Guerrillas Active. 26July Ineligible through next card.";
-/// What Terror does in each space it resolves after paying, worded once (R 3.3.4).
-const TERROR_EFFECTS: &str = "flip 1 Underground Guerrilla there to Active, place a Terror marker and shift 1 level toward Active Opposition";
-/// The same with all 20 markers on the map, when none is placed (R 3.3.4).
-const TERROR_EFFECTS_WITHOUT_MARKER: &str = "flip 1 Underground Guerrilla there to Active and shift 1 level toward Active Opposition; all 20 Terror and Sabotage markers are on the map, so none is placed";
-/// Why End Terror is refused while a rolled Kidnap still owes Santiago's Terror.
-const SANTIAGO_OWED: &str = "Santiago Terror is owed: under the accepted commitment policy, its payment and Activation come before End Terror.";
+/// Why Finish Terror is refused while a rolled Kidnap still owes Santiago's Terror.
+const SANTIAGO_OWED: &str = "Santiago Terror is owed: under the accepted commitment policy, its payment and Activation come before Finish Terror.";
 /// The space where this task offers Kidnap (R 4.3.3): a City with Government
 /// Resources at stake.
 pub const KIDNAP_SPACE: &str = "santiago";
 /// A faction's Resources never exceed 49 (R 1.8); excess is lost.
 const RESOURCE_CAP: u8 = 49;
 const GOVERNMENT_PASS_INCOME: u8 = 3;
-/// What 26July pays for Terror in each City or Province it selects (R 3.3.4).
-pub const TERROR_COST: u8 = 1;
-/// The spaces 26July's opening Terror may target (R 3.3.4).
-const TERROR_SPACES: [&str; 2] = ["santiago", "oriente"];
 /// The remedy of a choice that another faction's Resources would make supported.
 const TRANSFER_REMEDY: &str = "Request a Resource transfer";
 /// The rules a Resource transfer falls under, whoever executes it: a negotiated
@@ -875,7 +866,7 @@ const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 const ORDINARY_POLICY: &str = "local policy, #563";
 /// The remedy of Santiago's Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
-/// The remedy of an End Terror refused before Terror has resolved a space (#563).
+/// The remedy of a Finish Terror refused before Terror has resolved a space (#563).
 const TERROR_SPACE_REMEDY: &str = "Resolve Terror in one space";
 /// What would open a space blocked with `remedies`, as one line of its tag (#170).
 fn remedy_line(remedies: &[String]) -> String {
@@ -1539,16 +1530,16 @@ pub struct Observation {
     /// Finish until the card turns: what its ended panel lists (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
-    /// Terror spaces paid by Directorio, present only while that Operation is open.
-    pub directorio_terror: Option<Vec<Resolved>>,
+    /// The Terror in progress and the spaces where it resolved.
+    pub terror: Option<TerrorView>,
     /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
-    /// is open or finished: what the panels list under DONE for a March, for Directorio's
-    /// Terror and for a paid Rally (#813). It is empty for the other Operations, and leaves out
+    /// is open or finished: what the panels list under DONE for a March, an Attack, a Terror and
+    /// a paid Rally (#813). It is empty for the other Operations, and leaves out
     /// the Special Activities that [`CommittedStep`] does not name. A seat does not get it.
     #[serde(skip_serializing)]
     pub(crate) committed_steps: Vec<CommittedStep>,
     #[serde(skip_serializing)]
-    pub(crate) directorio_terror_phase: Option<TerrorPhase>,
+    pub(crate) assassinate_phase: Option<AssassinatePhase>,
     #[serde(skip_serializing)]
     pub(crate) assassination: Option<Assassination>,
     /// The Operation currently executing, decided once by [`Game::active_operation`]
@@ -1575,9 +1566,6 @@ pub struct Observation {
     /// Syndicate's margin (R 7.2): what each Pass's ON COMMIT list promised.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recorded_standings: Vec<StandingChange>,
-    /// Each space where 26July's Terror resolved, in the order resolved (#171), at the
-    /// fixed per-space cost [`TERROR_COST`] it paid (R 3.3.4).
-    pub resolved: Vec<Resolved>,
     /// What a Kidnap roll could take now (R 4.3.3), from current Resources, until
     /// Kidnap is rolled or the action is recorded.
     pub kidnap_stakes: Option<KidnapStakes>,
@@ -1605,11 +1593,10 @@ pub struct Observation {
 /// surface does not handle it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveOperation {
-    Terror26July,
+    Terror,
     Attack,
     March,
     PaidRally,
-    DirectorioTerror,
     GovernmentTrain,
     GovernmentGarrison,
     GovernmentSweep,
@@ -1622,7 +1609,7 @@ impl ActiveOperation {
     /// The Operation of R 3 that it is, whichever faction executes it.
     pub(crate) fn operation(self) -> Operation {
         match self {
-            Self::Terror26July | Self::DirectorioTerror => Operation::Terror,
+            Self::Terror => Operation::Terror,
             Self::Attack => Operation::Attack,
             Self::March => Operation::March,
             Self::PaidRally => Operation::Rally,
@@ -1703,29 +1690,6 @@ pub struct Resolved {
     pub space: String,
     pub paid: u8,
     pub marker: bool,
-}
-impl Resolved {
-    /// The resolved Terror as a DONE item in the step form of a paid space (spec #353,
-    /// corrections item 12): what it paid and what the authority's Terror does in a
-    /// City or Province (R 3.3.4, `resolve_terror`): it Activates 1 Underground
-    /// Guerrilla, places a Terror marker if one is left and shifts 1 level toward Active Opposition,
-    /// such as "Terror in Oriente · paid 1 Resource · 1 Guerrilla Activated · Terror
-    /// marker placed · now Active Opposition". The level is the space's now, which
-    /// nothing else in the Terror task moves; the match does not keep the level before
-    /// (a save would have to), so a space already at Active Opposition reads the same.
-    pub fn done(&self, space: &Space) -> ResultItem {
-        let marker = if self.marker {
-            "Terror marker placed"
-        } else {
-            "no Terror marker left to place"
-        };
-        ResultItem::new(format!(
-            "Terror in {} · paid {} · 1 Guerrilla Activated · {marker} · now {}",
-            space.name,
-            resources(self.paid),
-            support_level(space.support)
-        ))
-    }
 }
 /// The rules authority's statement of where a choice acts on the map (#169).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -1853,8 +1817,8 @@ impl Choice {
         Some((slot, CashDestination::parse(space, slug)?))
     }
 
-    /// The action without its match revision: `terror:santiago` for the id
-    /// `3:terror:santiago`.
+    /// The action without its match revision: `terror:santiago:opposition` for the id
+    /// `3:terror:santiago:opposition`.
     pub fn action(&self) -> &str {
         Self::action_of(&self.id)
     }
@@ -2011,7 +1975,7 @@ pub struct Preview {
     /// What committing the step does, the one ON COMMIT list in the rules authority's
     /// words, one effect per item (spec #353): the changes above worded as items
     /// (`Game::preview_items`), then what they do not show, such as the box recorded,
-    /// the Eligibility the commit settles, 26July's Ineligibility after End Terror or
+    /// the Eligibility the commit settles, 26July's Ineligibility after Finish Terror or
     /// the proceeds a Kidnap roll can take; for Profit's commit, its selection's
     /// outcome (`Game::on_commit`). The decision panel, the briefings, the step tags,
     /// the space and piece popovers and the seats all read it; the notes never repeat
@@ -2281,7 +2245,6 @@ impl Game {
             })
             .collect();
         let space_reasons = self.space_reasons(&choices);
-        let m26_terror = self.m26_terror();
         Observation {
             revision: self.revision,
             owner: self.owner(),
@@ -2345,18 +2308,16 @@ impl Game {
             profit: self.profit_view(),
             muscle: self.muscle_view(),
             bribe: self.bribe_view(),
-            owed_terror: self
-                .directorio_terror_owed()
-                .or_else(|| self.owes_santiago().then(|| "santiago".into())),
+            owed_terror: self.owed_terror().map(str::to_owned),
             cash_ask: self.cash_asked(),
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
-            kidnap: m26_terror.and_then(|terror| terror.kidnap.clone()),
-            kidnap_open: m26_terror.is_some_and(|terror| terror.kidnap_open),
+            kidnap: self.kidnap().cloned(),
+            kidnap_open: self.operations.terror().is_some_and(Terror::kidnap_open),
             infiltrate_open: self.selecting_infiltrate(),
-            directorio_terror: self.directorio_terror_progress(),
+            terror: self.terror_view(),
             committed_steps: self.committed_steps(),
-            directorio_terror_phase: self.directorio_terror_phase(),
+            assassinate_phase: self.assassinate_phase(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),
             subvert_open: self.selecting_subvert(),
@@ -2380,10 +2341,9 @@ impl Game {
             },
             recorded_resources: self.recorded_resources(),
             recorded_standings: self.recorded_standings(),
-            resolved: m26_terror.map_or_else(Vec::new, |terror| terror.resolved.clone()),
             kidnap_stakes: (self.prepared_position()
                 && self.event.is_none()
-                && !self.kidnapped()
+                && self.kidnap().is_none()
                 && !self.sequence.acted(Faction::M26))
             .then(|| self.stakes()),
             space_reasons,
@@ -2441,8 +2401,10 @@ impl Game {
                     Some(self.air_strike_reason(space))
                 } else if self.selecting_reprisal() {
                     Some(self.reprisal_reason(space))
-                } else if self.operations.directorio_terror().is_some() {
-                    self.directorio_terror_reason(space, &here)
+                } else if let Some(terror) = self.operations.terror()
+                    && self.removal.is_none()
+                {
+                    self.terror_reason(terror, space, &here)
                 } else if self.profit_mode() {
                     Some(self.profit_reason(space))
                 } else if self.muscle_mode() {
@@ -2479,7 +2441,7 @@ impl Game {
                 } else if let Some(free_rally) = self.operations.event_rally() {
                     Some(self.free_rally_space_reason(free_rally, space, &here))
                 } else {
-                    self.terror_reason(space, &here)
+                    None
                 };
                 reason.map(|reason| SpaceReason {
                     space: space.id.clone(),
@@ -2487,57 +2449,6 @@ impl Game {
                 })
             })
             .collect()
-    }
-    /// Why `space` is in its map state while 26July executes Terror (#170), from the
-    /// Terror and Kidnap choices there (`here`): what a resolved Terror paid (R 3.3.4),
-    /// that Kidnap owes Terror there (R 4.3.3), what would open it, or why Terror
-    /// cannot act there. Where a supported choice acts and nothing is owed, it says
-    /// which choices those are and what Terror costs (#180).
-    fn terror_reason(&self, space: &Space, here: &[&Choice]) -> Option<String> {
-        let supported = |terror: bool| {
-            here.iter()
-                .any(|c| c.supported && c.action().starts_with("terror:") == terror)
-        };
-        // Kidnap may follow the Terror it accompanies, so the space is still selectable.
-        if self.terror_used(&space.id) && !supported(false) {
-            return Some(format!("Terror here paid {}", resources(TERROR_COST)));
-        }
-        if self.owes_santiago() && space.id == KIDNAP_SPACE {
-            return Some("Terror is owed here (R 4.3.3)".into());
-        }
-        match (supported(true), supported(false)) {
-            (true, true) => {
-                return Some(format!("Terror ({}) or Kidnap", resources(TERROR_COST)));
-            }
-            (true, false) => return Some(format!("Terror costs {}", resources(TERROR_COST))),
-            (false, true) => return Some("Kidnap can start here".into()),
-            (false, false) => {}
-        }
-        if let Some(blocked) = here.iter().find(|c| !c.remedies.is_empty()) {
-            return Some(remedy_line(&blocked.remedies));
-        }
-        let underground = space.pieces.iter().any(|p| {
-            p.faction == Faction::M26
-                && p.kind == Kind::Guerrilla
-                && p.state == State::Underground
-                && p.count > 0
-        });
-        if !underground {
-            return Some("No Underground 26July Guerrilla".into());
-        }
-        if here.is_empty() {
-            return None;
-        }
-        // Refused with no remedy though an Underground Guerrilla is there: nothing in
-        // this task can pay for it.
-        let cost = resources(TERROR_COST);
-        Some(
-            if self.owes_santiago() && self.resources[Faction::M26.index()] > 0 {
-                format!("{cost} is kept for Santiago")
-            } else {
-                format!("26July cannot pay {cost}")
-            },
-        )
     }
     /// The standings the recorded Passes changed: each faction's standing with the
     /// recorded balances as they were before, against now (R 7.2).
@@ -2622,7 +2533,7 @@ impl Game {
         let action = choice.id.split_once(':')?.1;
         let steps: &[&str] = match action {
             attack::ROLL => return None, // A preview cannot disclose an uncommitted face.
-            "kidnap" | "kidnap:roll" => return Some(self.kidnap_stakes(action)),
+            terror::KIDNAP | terror::KIDNAP_ROLL => return Some(self.kidnap_stakes(action)),
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
             // previews its own consequences.
             turning::SHADED if matches!(self.current_card, 20 | 21) => return None,
@@ -2632,15 +2543,10 @@ impl Game {
             // Choosing card 17's shaded Event only opens it: Resolve shaded Event
             // is the commit that flips and ends the card (OPS-4 resume, item 1).
             _ if Faction::from_pass_action(action).is_some() => &[action],
-            "end-terror"
-            | "resolve-shaded"
-            | "event:shaded"
-            | march::FINISH
-            | march::RESOLVE_PLAN => &[action],
-            _ if action.starts_with("terror:")
+            "resolve-shaded" | "event:shaded" | march::FINISH | march::RESOLVE_PLAN => &[action],
+            _ if action.starts_with(terror::PREFIX)
                 || action.starts_with(attack::PREFIX)
-                || action.starts_with(directorio_terror::PREFIX)
-                || action.starts_with(directorio_terror::ASSASSINATE_PREFIX)
+                || action.starts_with(terror::ASSASSINATE_PREFIX)
                 || (action.starts_with("rally:")
                     && self.operations.event_rally().is_some())
                 // Choosing a beneficiary with no qualifying space, or the last
@@ -3049,9 +2955,7 @@ impl Game {
         }
     }
     /// The facts a preview states besides its computed changes, with rule references.
-    /// Each decision family states its own, and a step no family claims states none,
-    /// except that a step making 26July's first effect during its Terror also states
-    /// that going back to the action choice ends (local policy, #58).
+    /// Each decision family states its own, and a step no family claims states none.
     fn notes(&self, after: &Game, action: &str) -> Vec<Note> {
         if action == fangio_shaded::COMMIT {
             return self
@@ -3067,8 +2971,6 @@ impl Game {
             notes.extend(after.second_piece_note());
         } else if let Some(faction) = Faction::from_pass_action(action) {
             notes.extend(self.pass_notes(faction, after));
-        } else if action == "end-terror" {
-            notes.extend(self.end_terror_notes());
         } else if matches!(action, "event:shaded" | "resolve-shaded") {
             notes.extend(self.shaded_event_notes(after, action));
         } else if action.starts_with("rally:") {
@@ -3080,11 +2982,6 @@ impl Game {
                     next.role
                 ));
             }
-        } else if action.starts_with("terror:") {
-            notes.push(Note::of(
-                NoteKind::Procedure,
-                format!("R 3.3.4: pay 1 Resource, {}.", self.terror_effects()),
-            ));
         } else if after.infiltrated() && !self.infiltrated() {
             if after.rally_payment_owed() {
                 notes.push("26July still owes a paid Rally space (R 4.1).");
@@ -3134,12 +3031,6 @@ impl Game {
         } else if let Some(note) = self.return_note(action) {
             notes.push(note);
         }
-        if self.operations.m26_terror().is_some()
-            && !self.operations.committed()
-            && after.operations.committed()
-        {
-            notes.push("This is the first effect: going back to the action choice ends (local policy, #58).");
-        }
         notes.into_vec()
     }
 
@@ -3186,28 +3077,6 @@ impl Game {
         })
     }
 
-    /// End Terror's notes: whether the faction that follows may then execute card 17's Event, a Terror
-    /// that resolved no space, the withdrawn request and the Back still offered.
-    fn end_terror_notes(&self) -> Vec<Note> {
-        let mut notes = said::Notes::default();
-        notes.push(match self.eligibility().second {
-            None => Note::of(NoteKind::NoEvent, NO_EVENT_AFTER_26JULY),
-            Some(second) if self.kidnapped() => Note::of(NoteKind::Event, format!("After a Special Activity, {} may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"", second.name())),
-            Some(second) => Note::of(NoteKind::NoEvent, format!("No Event for {}: it follows only an Operation with Special Activity (R 2.3.4).", second.name())),
-        });
-        // 26July's Ineligibility and the withdrawn request are items (`on_commit`).
-        if matches!(self.transfer, Some(Transfer::Authorizing { .. })) {
-            notes.push(Note::of(
-                NoteKind::PendingRequest,
-                "Nothing moves: the withdrawn request transfers no Resources.",
-            ));
-        }
-        if self.may_go_back() {
-            notes.push("No Terror effect has happened yet: Back to the action choice is still offered instead (local policy, #58), and any Resource transfer already made stays (R 1.5.1).");
-        }
-        notes.into_vec()
-    }
-
     /// Card 17's shaded Event: its text, its cost and the next decision once resolved.
     fn shaded_event_notes(&self, after: &Game, action: &str) -> Vec<String> {
         let mut notes = vec![CARD_17_SHADED.to_owned()];
@@ -3232,8 +3101,7 @@ impl Game {
 
     /// A return of own pieces outside the Operations whose families state
     /// their own notes in [`Game::notes`] (paid Rally, Construct, Assault): an open Casino
-    /// closing in place, a removal during card 17's Event, or 26July's removal during its
-    /// Terror (R 1.4.1, 1.4.5).
+    /// closing in place, or a removal during card 17's Event (R 1.4.1, 1.4.5).
     fn return_note(&self, action: &str) -> Option<&'static str> {
         if action.starts_with("close-casino:") {
             return Some(
@@ -3243,90 +3111,9 @@ impl Game {
         if !action.starts_with("remove:") {
             return None;
         }
-        if self.event.is_some() {
-            Some("R 1.4.1: the returned pieces go to Available Forces.")
-        } else if self.operations.m26_terror().is_some() {
-            Some(if action.ends_with(":1") {
-                "R 1.4.1: the piece returns to Available. Earlier Terror markers, support shifts and Kidnap results stay."
-            } else {
-                "R 1.4.1: the pieces return to Available. Earlier Terror markers, support shifts and Kidnap results stay."
-            })
-        } else {
-            None
-        }
-    }
-    /// What a Kidnap roll in Santiago could take from current Resources (R 4.3.3).
-    fn stakes(&self) -> KidnapStakes {
-        let government = self.resources[Faction::Government.index()];
-        let mut proceeds: Vec<u8> = (1..=6).map(|die| die.min(government)).collect();
-        proceeds.dedup();
-        KidnapStakes {
-            space: KIDNAP_SPACE.into(),
-            target: Faction::Government,
-            government,
-            minimum: proceeds[0],
-            proceeds,
-            commits_santiago: !self.terror_used(KIDNAP_SPACE),
-        }
-    }
-    /// Opening Kidnap and its roll: the target, the possible proceeds and their
-    /// guaranteed minimum from current Resources, the owed Santiago Terror and card 17's
-    /// Event for Directorio. Only facts certain before the roll are stated.
-    /// The roll's preview also lists what rolling commits as items (spec #353): the
-    /// proceeds the die can take, and Santiago's reserved Resource and Guerrilla when
-    /// the roll owes its Terror. Opening commits neither, so its notes state them.
-    fn kidnap_stakes(&self, action: &str) -> Preview {
-        let stakes = self.stakes();
-        let (government, commits_santiago) = (stakes.government, stakes.commits_santiago);
-        let roll = action == "kidnap:roll";
-        let mut preview = Preview {
-            on_commit: if roll {
-                vec![stakes.roll_item()]
-            } else {
-                vec![]
-            },
-            kidnap: Some(stakes),
-            ..Preview::default()
-        };
-        let mut notes = said::Notes::default();
-        notes.push(Note::of(NoteKind::Procedure, format!(
-            "R 4.3.3: roll a die and take that many Resources from Government, which has {government}; once it runs out, no more is taken."
-        )));
-        if action == "kidnap" {
-            notes.push(
-                "Opening rolls nothing: Cancel leaves the match and its randomness unchanged.",
-            );
-        }
-        if commits_santiago {
-            // The roll commits the reservation, so it is an item; opening only states it.
-            if roll {
-                preview.on_commit.push(ResultItem::new(
-                    "1 Resource and Santiago's last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)",
-                ));
-                notes.push(Note::of(NoteKind::OwesTerror, "Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling); End Terror is refused until it resolves."));
-            } else {
-                notes.push(Note::of(NoteKind::OwesTerror, "Rolling before Santiago's Terror owes it, under the accepted commitment policy (local, not a publisher ruling): 1 Resource and Santiago's last Underground Guerrilla stay reserved, and End Terror is refused until it resolves."));
-            }
-            preview.unavailable.push(Unavailable {
-                choice: "end-terror".into(),
-                label: "End Terror".into(),
-                reason: SANTIAGO_OWED.into(),
-            });
-        }
-        notes.push(match self.eligibility().second {
-            None => Note::of(NoteKind::NoEvent, NO_EVENT_AFTER_26JULY),
-            Some(second) => Note::of(NoteKind::Event, format!("End Terror then records Operation + Special Activity: {} may execute card 17's Event, either text (R 2.3.4, 5.2). Shaded: \"{CARD_17_SHADED}\"", second.name())),
-        });
-        if !self.operations.committed() {
-            notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).");
-            preview.unavailable.push(Unavailable {
-                choice: "back-to-choice".into(),
-                label: "Back to the action choice".into(),
-                reason: "No longer offered.".into(),
-            });
-        }
-        preview.notes = notes.into_vec();
-        preview
+        self.event
+            .is_some()
+            .then_some("R 1.4.1: the returned pieces go to Available Forces.")
     }
     /// The faction whose voluntary removal or Resource transfer is open (R 1.4.1, 1.5.1).
     fn side_decision(&self) -> Option<Faction> {
@@ -3531,14 +3318,6 @@ impl Game {
             })
     }
 
-    /// 26July's Terror on this card, in progress or finished.
-    fn m26_terror(&self) -> Option<&M26Terror> {
-        self.operations.latest(|steps| match steps {
-            Steps::M26Terror(terror) => Some(terror),
-            _ => None,
-        })
-    }
-
     /// Records a completed Event on the current card (R 5.1–5.2).
     fn record_event(&mut self, faction: Faction, text: Option<EventText>) {
         self.sequence.record(faction, CardActionKind::Event(text));
@@ -3673,20 +3452,6 @@ impl Game {
             next_card,
             event_restriction,
         }
-    }
-    /// Local policy (#58): back to the action choice until the first effect, from the
-    /// Operation menu or while a Transfer request awaits another faction.
-    fn may_go_back(&self) -> bool {
-        self.operations
-            .m26_terror()
-            .is_some_and(|terror| !terror.kidnap_open)
-            && !self.operations.committed()
-            && self.removal.is_none()
-            && match self.transfer {
-                None => true,
-                Some(Transfer::Authorizing { giver, .. }) => giver != Faction::M26,
-                Some(Transfer::Selecting { .. }) => false,
-            }
     }
     /// One faction's R 7.2/7.3 victory score and margin, optionally recording its
     /// contribution strings so `standings` and `standing_scores` share one authority.
@@ -4049,33 +3814,18 @@ impl Game {
         [
             self.march_offer(Faction::Directorio, limited),
             self.attack_offer(Faction::Directorio, limited),
-            self.directorio_terror_offer(limited),
+            self.terror_offer(Faction::Directorio, limited),
         ]
     }
 
-    /// 26July's Terror or its Kidnap, which this build plays only in the prepared test position.
-    fn m26_inspection(action: M26FirstAction, label: &str) -> M26FirstRow {
-        let (rule, what) = match action {
-            M26FirstAction::Terror => (
-                "R 3.3.4",
-                "select spaces with an Underground 26July Guerrilla. Terror shifts a City or Province toward Active Opposition or Sabotages an Economic Center.",
-            ),
-            M26FirstAction::TerrorKidnap => (
-                "R 4.1, 4.3.3",
-                "select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.",
-            ),
-            M26FirstAction::Rally
-            | M26FirstAction::RallyInfiltrate
-            | M26FirstAction::March
-            | M26FirstAction::MarchInfiltrate
-            | M26FirstAction::Attack
-            | M26FirstAction::AttackAmbush => unreachable!("this build plays {label}"),
-        };
+    /// 26July's Kidnap, which this build plays only in the prepared test position (#797).
+    fn m26_kidnap_inspection(label: &str) -> M26FirstRow {
         M26FirstRow {
             label: label.to_owned(),
             refusal: Some(Refusal::NotBuilt),
-            rule,
-            said: Said::colon(what).then(NOT_BUILT),
+            rule: opening_row_rule("terror:kidnap"),
+            said: Said::colon("select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.")
+                .then(NOT_BUILT),
             remedies: vec![],
         }
     }
@@ -4253,34 +4003,13 @@ impl Game {
             Steps::Assault(_) => self.assault_choices(),
             Steps::Rally(rally) => self.open_paid_rally_choices(rally),
             Steps::EventRally(rally) => self.with_side_choices(|| self.rally_choices(rally)),
-            Steps::DirectorioTerror(terror) => self.assassination_choices().unwrap_or_else(|| {
-                self.with_side_choices(|| self.directorio_terror_choices(terror))
-            }),
+            Steps::Terror(terror) if terror.kidnap_open() => self.open_kidnap_choices(terror),
+            Steps::Terror(terror) => self
+                .assassination_choices()
+                .unwrap_or_else(|| self.with_side_choices(|| self.terror_choices(terror))),
             Steps::March(march) => self.with_side_choices(|| self.march_choices(march)),
             Steps::Attack(attack) => self.with_side_choices(|| self.attack_choices(attack)),
-            Steps::M26Terror(terror) if terror.kidnap_open => self.open_kidnap_choices(),
-            Steps::M26Terror(_) => self.with_side_choices(|| self.terror_choices()),
         }
-    }
-
-    /// Kidnap, opened and not yet rolled.
-    fn open_kidnap_choices(&self) -> Vec<Choice> {
-        let mut roll = self.kidnap_offer();
-        roll.id = format!("{}:kidnap:roll", self.revision);
-        roll.label = "Roll the Kidnap die · commits the result".into();
-        // The roll is taken in the panel, where its stakes are: while Kidnap is
-        // open no choice acts on a map space, so the map targets nothing.
-        roll.site = None;
-        vec![
-            roll,
-            self.offer(
-                "kidnap:cancel",
-                "Cancel Kidnap · nothing rolled",
-                true,
-                "R 4.3.3 · local policy",
-                "Closes Kidnap without rolling: the match and its randomness stay unchanged, and it is no effect (local policy, #58).",
-            ),
-        ]
     }
 
     /// The `own` choices of an Operation or Event that takes its side decisions in one menu: an
@@ -4319,56 +4048,10 @@ impl Game {
                 choice.needs_transfer();
             }
             choice
-        } else if self
-            .operations
-            .directorio_terror()
-            .is_some_and(|_| !self.operations.committed())
-            && self
-                .directorio_terror_minimum(None)
-                .is_none_or(|cost| cost > self.resources[executor.index()])
+        } else if let Some(refusal) =
+            (self.operations.terror()).and_then(|terror| self.terror_removal_refusal(terror))
         {
-            let mut choice = self.offer(
-                "remove",
-                "Remove own pieces",
-                false,
-                NEEDS_A_SPACE_RULE,
-                "A removal commits Terror. Keep an affordable Terror space before removing pieces.",
-            )
-            .refused_as(Refusal::Rules);
-            if self
-                .directorio_terror_minimum(None)
-                .is_some_and(|cost| cost <= self.balance_after_transfers(executor))
-            {
-                choice.needs_transfer();
-            }
-            choice
-        } else if self.terror_owes_space() && !self.terror_has_a_space_beside(None) {
-            self.offer(
-                "remove",
-                "Remove own pieces",
-                false,
-                "R 1.4.1, 3.3.4",
-                format!(
-                    "A voluntary removal commits Terror, and Terror has no space to take place in ({ORDINARY_POLICY})."
-                ),
-            )
-            .refused_as(Refusal::Rules)
-        } else if self.terror_owes_space() && self.resources[Faction::M26.index()] < TERROR_COST {
-            let mut choice = self.offer(
-                "remove",
-                "Remove own pieces",
-                false,
-                "R 1.4.1",
-                format!(
-                    "Terror needs {} for a space before 26July removes pieces ({ORDINARY_POLICY}).",
-                    resources(TERROR_COST)
-                ),
-            )
-            .refused_as(Refusal::Rules);
-            if self.balance_after_transfers(Faction::M26) >= TERROR_COST {
-                choice.needs_transfer();
-            }
-            choice
+            refusal
         } else if executor == Faction::Syndicate {
             self.syndicate_manage_choice()
         } else {
@@ -4377,11 +4060,7 @@ impl Game {
                 "Remove own pieces",
                 true,
                 "R 1.4.1",
-                if self.operations.m26_terror().is_some() {
-                    Said::words("Voluntary removal:").cites().then(format!("removal mode marks each 26July Guerrilla and Base on the map; remove any quantity of a stack, one decision at a time, until Done. An owed Terror restricts removal, and so does Terror's first space: one Underground Guerrilla in Santiago or Oriente stays until Terror resolves a space ({ORDINARY_POLICY})."))
-                } else {
-                    Self::removal_words(executor)
-                },
+                Self::removal_words(executor),
             )
         };
         let mut side_choices = vec![self.transfer_choice(executor), remove_choice];
@@ -4389,12 +4068,12 @@ impl Game {
             side_choices.iter_mut().for_each(Self::label_with_owner);
             side_choices.extend(self.executor_side_choices(event_executor));
         }
-        // 26July's own Operations list them after their first row, but for Attack, whose rows are
-        // one list of targets. Every other decision lists them last.
+        // 26July's Rally and March list them after their first row. Every other decision lists them
+        // last.
         let after_first = self.operations.current().is_some_and(|operation| {
             operation.faction() == Faction::M26
                 && !operation.free()
-                && operation.operation() != Operation::Attack
+                && !matches!(operation.operation(), Operation::Attack | Operation::Terror)
         });
         let at = if after_first { 1 } else { choices.len() };
         choices.splice(at..at, side_choices);
@@ -4609,61 +4288,6 @@ impl Game {
         ]
     }
 
-    fn end_terror_choice(&self) -> Choice {
-        let owes_space = self.terror_owes_space();
-        let mut end = self.offer(
-            "end-terror",
-            "End Terror",
-            !self.owes_santiago() && !owes_space,
-            if owes_space {
-                NEEDS_A_SPACE_RULE
-            } else {
-                "R 2.3.4"
-            },
-            if self.owes_santiago() {
-                SANTIAGO_OWED.to_owned()
-            } else if owes_space {
-                // Executing nothing in any space is no Operation (#563).
-                format!("Resolve Terror in a space before ending Terror ({NEEDS_A_SPACE_SOURCE}).")
-            } else if self.kidnapped() {
-                "Ends 26July's Terror and records Operation + Special Activity (R 2.3.4)."
-                    .to_owned()
-            } else {
-                "Ends 26July's Terror and records Operation Only (R 2.3.4).".to_owned()
-            },
-        );
-        // The commitment policy guarantees the owed Terror's payment and its
-        // Underground Guerrilla, so resolving it is always possible here.
-        if self.owes_santiago() {
-            end.remedies.push("Resolve Santiago's Terror".to_owned());
-        }
-        // Before a resolved space, paying for one is the remedy while a Terror space can
-        // be paid now or after a remedy of its own (#563).
-        if owes_space {
-            let kidnap = (!self.kidnapped()).then(|| self.kidnap_offer());
-            if TERROR_SPACES
-                .map(|id| self.terror_target(id, kidnap.as_ref()))
-                .iter()
-                .any(|t| t.supported || !t.remedies.is_empty())
-            {
-                end.remedies.push(TERROR_SPACE_REMEDY.to_owned());
-            }
-        }
-        end
-    }
-
-    fn terror_back_choice(&self) -> Choice {
-        let mut back = self.offer(
-                "back-to-choice",
-                "Back to the action choice",
-                true,
-                "local policy",
-                format!("Local policy (#58), not a publisher ruling: until the first effect (a resolved Terror, a Kidnap roll or a removal), 26July may return to its action choice. A Resource transfer is not an effect (owner's decision of 2026-12-10, #531). A pending Transfer request is withdrawn. {TRANSFERS_STAND}"),
-            );
-        back.owner = Faction::M26;
-        back
-    }
-
     /// Another faction that decides once the open removal or transfer closes: the one
     /// placing under the Manifesto, or the one making the free Rally after a side decision
     /// of the Event's executor.
@@ -4790,17 +4414,6 @@ impl Game {
                     )
                 });
                 choices.push(self.withdrawal_choice(recipient));
-                if self.operations.m26_terror().is_some() {
-                    let mut end = self.end_terror_choice();
-                    end.label = format!("26July withdraws · {}", end.label);
-                    end.owner = Faction::M26;
-                    // Until the giver decides, 26July is offered the withdrawal and nothing
-                    // that a remedy needs, so the remedy says it waits (#58 story 53).
-                    for remedy in &mut end.remedies {
-                        *remedy = format!("{remedy} once {} has decided", giver.name());
-                    }
-                    choices.push(end);
-                }
                 Some(choices)
             }
             None => None,
@@ -4847,12 +4460,11 @@ impl Game {
             return None;
         }
         Some(match self.operations.current()?.steps() {
-            Steps::M26Terror(_) => self.terror_back_choice(),
             Steps::Attack(attack) => self.attack_back_choice(attack),
             Steps::March(march) => self.march_back_choice(march),
             Steps::Rally(rally) => self.paid_rally_back_choice(rally),
             Steps::EventRally(_) => return None,
-            Steps::DirectorioTerror(_) => self.directorio_terror_back_choice(),
+            Steps::Terror(terror) => self.terror_back_choice(terror),
             Steps::Train(_) => self.train_back_choice(),
             Steps::Garrison(_) => self.garrison_back_choice(),
             Steps::Sweep(_) => self.sweep_back_choice(),
@@ -4861,209 +4473,6 @@ impl Game {
         })
     }
 
-    fn terror_choices(&self) -> Vec<Choice> {
-        let mut choices = vec![self.end_terror_choice()];
-        let kidnap = (!self.kidnapped()).then(|| self.kidnap_offer());
-        choices.extend(TERROR_SPACES.map(|id| self.terror_target(id, kidnap.as_ref())));
-        choices.extend(kidnap);
-        if self.may_go_back() {
-            choices.push(self.terror_back_choice());
-        }
-        choices
-    }
-    /// Opening Kidnap in Santiago (R 4.1, 4.3.3): offered while it outnumbers the
-    /// Police and Santiago's Terror is resolved or guaranteed on every roll. The roll
-    /// is offered on the same terms.
-    fn kidnap_offer(&self) -> Choice {
-        let santiago = self.spaces.iter().find(|s| s.id == KIDNAP_SPACE).unwrap();
-        let count = |kind, faction, state: Option<State>| -> u8 {
-            santiago
-                .pieces
-                .iter()
-                .filter(|p| {
-                    p.kind == kind && p.faction == faction && state.is_none_or(|s| p.state == s)
-                })
-                .map(|p| p.count)
-                .sum()
-        };
-        let guerrillas = count(Kind::Guerrilla, Faction::M26, None);
-        let active = count(Kind::Guerrilla, Faction::M26, Some(State::Active));
-        let underground = count(Kind::Guerrilla, Faction::M26, Some(State::Underground));
-        let police = count(Kind::Police, Faction::Government, None);
-        let funded = self.resources[Faction::M26.index()] > 0
-            || self.resources[Faction::Government.index()] > 0;
-        let feasible = self.terror_used(KIDNAP_SPACE) || (underground > 0 && funded);
-        // Both states count toward outnumbering (R 4.3.3); the words give each count.
-        let noun = |n: u8| if n == 1 { "Guerrilla" } else { "Guerrillas" };
-        let counted = match (active, underground) {
-            (0, 0) => "0 Guerrillas".to_owned(),
-            (a, 0) => format!("{a} Active {}", noun(a)),
-            (0, u) => format!("{u} Underground {}", noun(u)),
-            (a, u) => format!("{guerrillas} Guerrillas ({a} Active, {u} Underground)"),
-        };
-        let mut kidnap = self.offer(
-            "kidnap",
-            "Kidnap · Santiago · Government",
-            guerrillas > police && feasible,
-            "R 4.1, 4.3.3",
-            Said::words(format!("{counted} vs {police} Police; must outnumber."))
-                .gist(Gist::Requirement)
-                .then(format!(
-                    "Die 1–6: proceeds {}–{} from Government.",
-                    self.resources[Faction::Government.index()].min(1),
-                    self.resources[Faction::Government.index()].min(6)
-                ))
-                .then(if feasible {
-                    "Santiago Terror was resolved or is guaranteed feasible on every roll; an early roll commits its payment and Underground Guerrilla."
-                } else {
-                    "Santiago needs an Underground Guerrilla and guaranteed payment without a promised Resource transfer or favorable roll."
-                })
-                .gist(Gist::Guaranteed(feasible)),
-        )
-        .at(KIDNAP_SPACE, true);
-        if kidnap.supported
-            && santiago
-                .cash
-                .iter()
-                .any(|held| held.faction == Faction::Government)
-        {
-            // Government can always pass it on: Kidnap needs a 26July Guerrilla there.
-            return self
-                .offer(
-                    "kidnap",
-                    kidnap.label,
-                    false,
-                    "R 4.1, 4.3.3",
-                    Said::words("Government holds Cash in Santiago, which Kidnap takes instead of rolling (R 4.3.3, 4.5.2). This build does not play that yet."),
-                )
-                .after_step("Government transfers its Cash there to another faction")
-                .at(KIDNAP_SPACE, true);
-        }
-        // Only payment can still change: nothing in this task places a Guerrilla,
-        // removes Police or makes an Active Guerrilla Underground again. With
-        // Government at 0, Kidnap takes nothing, so only a transfer to 26July funds it.
-        if guerrillas > police
-            && !feasible
-            && underground > 0
-            && self.executing().is_some()
-            && [Faction::Directorio, Faction::Syndicate]
-                .iter()
-                .any(|f| self.resources[f.index()] > 0)
-        {
-            kidnap.needs_transfer();
-        }
-        kidnap
-    }
-    /// A Terror target, listed even when 26July cannot act on it now: its reason and
-    /// the remedies possible in this task (R 3.1, 3.3.4).
-    fn terror_target(&self, id: &str, kidnap: Option<&Choice>) -> Choice {
-        let space = self.spaces.iter().find(|s| s.id == id).unwrap();
-        let m26 = self.resources[Faction::M26.index()];
-        let reserve = u8::from(self.owes_santiago() && id != "santiago");
-        let underground = space.pieces.iter().any(|p| {
-            p.faction == Faction::M26
-                && p.kind == Kind::Guerrilla
-                && p.state == State::Underground
-                && p.count > 0
-        });
-        let cost = format!(
-            "Cost: {} per space (26July has {m26}).",
-            resources(TERROR_COST)
-        );
-        let resolved = self.terror_used(id);
-        let reason = if resolved {
-            Some(
-                "Terror already resolved here: each space at most once per Operation (R 3.1)."
-                    .to_owned(),
-            )
-        } else if !underground {
-            // Nothing in this task places a Guerrilla, so a removed one has no remedy.
-            Some("There is no Underground 26July Guerrilla there to flip to Active.".to_owned())
-        } else if reserve > 0 && m26 <= reserve {
-            Some(format!(
-                "{cost} Santiago Terror is owed: the accepted commitment policy reserves 1 Resource for it, so Oriente needs another."
-            ))
-        } else if m26 == 0 {
-            Some(cost.clone())
-        } else {
-            None
-        };
-        let mut choice = self.offer(
-            &format!("terror:{id}"),
-            format!("Terror · {}", space.name),
-            reason.is_none(),
-            "R 3.3.4",
-            match reason {
-                // Without a Guerrilla to flip, the reason cites Terror's rule itself.
-                Some(reason) if !resolved && !underground => Said::stop(reason).cites(),
-                Some(reason) => Said::stop(reason),
-                None => Said::stop(format!(
-                    "{cost} Then {} ({} → {}).",
-                    self.terror_effects(),
-                    support_level(space.support),
-                    support_level(space.support_shifted_toward_active_opposition(1))
-                )),
-            },
-        );
-        // Not resolved and with a Guerrilla to flip, a refused Terror lacks only its cost.
-        let for_cost = !choice.supported && !resolved && underground;
-        if for_cost {
-            // Kidnap funds Santiago only when it would take at least 1 Resource.
-            if id == "santiago"
-                && kidnap.is_some_and(|k| k.supported)
-                && self.resources[Faction::Government.index()] > 0
-            {
-                choice.remedies.push(KIDNAP_REMEDY.to_owned());
-            }
-            if self.executing().is_some()
-                && [Faction::Government, Faction::Directorio, Faction::Syndicate]
-                    .iter()
-                    .any(|f| self.resources[f.index()] > 0)
-            {
-                choice.needs_transfer();
-            }
-        }
-        let unpayable = for_cost && choice.remedies.is_empty();
-        choice.at(id, true).stopped_by_cost(unpayable)
-    }
-    /// Whether the owed-Terror protection holds this group's last piece: the last
-    /// Santiago Underground Guerrilla while Santiago Terror is owed (accepted
-    /// commitment policy, local).
-    fn protects(&self, id: &str, state: State) -> bool {
-        self.owes_santiago() && id == "santiago" && state == State::Underground
-    }
-    /// Whether 26July's open Terror has resolved no space yet. Its End waits for one,
-    /// and a removal before it must leave a space Terror can still pay for and flip
-    /// (R 2.3.4, 3.1, 4.1; local policy, #563). An owed Santiago Terror already
-    /// guarantees its space under the commitment policy.
-    pub(super) fn terror_owes_space(&self) -> bool {
-        self.operations
-            .m26_terror()
-            .is_some_and(|terror| terror.resolved.is_empty())
-            && !self.owes_santiago()
-    }
-    /// Whether removing this group's last piece would leave no Underground 26July
-    /// Guerrilla in any Terror space while Terror owes its first space (#563).
-    fn holds_last_terror_guerrilla(&self, id: &str, group: &Group) -> bool {
-        self.terror_owes_space()
-            && group.faction == Faction::M26
-            && group.kind == Kind::Guerrilla
-            && group.state == State::Underground
-            && TERROR_SPACES.contains(&id)
-            && !self.terror_has_a_space_beside(Some(id))
-    }
-    /// Whether an Underground 26July Guerrilla stands in a Terror space other than `beside`.
-    fn terror_has_a_space_beside(&self, beside: Option<&str>) -> bool {
-        let underground = (Faction::M26, Kind::Guerrilla, State::Underground);
-        self.spaces
-            .iter()
-            .filter(|s| TERROR_SPACES.contains(&s.id.as_str()) && Some(s.id.as_str()) != beside)
-            .any(|s| {
-                s.pieces
-                    .iter()
-                    .any(|p| p.piece() == underground && p.count > 0)
-            })
-    }
     /// How many of the executing faction's group may be removed now.
     fn removable(&self, space: &Space, group: &Group) -> u8 {
         let last_attack_group = self.attack_owes_space()
@@ -5083,10 +4492,7 @@ impl Game {
         });
         let keep_one = last_attack_group
             || last_march_group
-            || self.directorio_terror_keeps_piece(space, group)
-            || (group.faction == Faction::M26
-                && (self.protects(&space.id, group.state)
-                    || self.holds_last_terror_guerrilla(&space.id, group)));
+            || self.terror_keeps_piece(space, group).is_some();
         group.count.saturating_sub(u8::from(keep_one))
     }
     /// Removal mode: every quantity of the executor's groups on the map (R 1.4.1). A
@@ -5112,8 +4518,6 @@ impl Game {
                 };
                 for n in 1..=p.count {
                     let pieces = if n == 1 { one } else { many };
-                    let space_name = s.name.as_str();
-                    let count = p.count;
                     let removal_refusal = || {
                         if n <= limit {
                             None
@@ -5121,39 +4525,14 @@ impl Game {
                             Some(Said::words(format!(
                                 "Under local policy, keep one {} Guerrilla in {} until the committed Attack is paid.",
                                 executor.name(),
-                                space_name
+                                s.name
                             )))
                         } else if self.operations.march().is_some() {
                             Some(Said::words(
                                 "Keep a Guerrilla that can make an affordable March move after a voluntary removal.",
                             ))
-                        } else if self.operations.directorio_terror().is_some() {
-                            Some(Said::words(format!(
-                                "Keep an Underground Directorio Guerrilla for the Terror that is still required in {space_name}."
-                            )))
-                        } else if self.holds_last_terror_guerrilla(&s.id, p) {
-                            Some(Said::words(format!(
-                                "Terror needs a space before it can end, so {space_name}'s last Underground Guerrilla stays until Terror resolves one ({ORDINARY_POLICY})."
-                            )))
-                        } else if limit == 0 {
-                            Some(
-                                Said::words(format!(
-                                    "Santiago Terror is owed. Under the accepted commitment policy (local, not a publisher ruling), {space_name}'s last Underground Guerrilla stays until that Terror resolves."
-                                ))
-                                .then(format!(
-                                    "It becomes removable once Terror in {space_name} has resolved."
-                                ))
-                                .gist(Gist::Until),
-                            )
                         } else {
-                            Some(Said::words(format!(
-                                "At most {limit}: {} protected while Santiago Terror is owed (accepted commitment policy, local).",
-                                if count == 2 {
-                                    "the other is"
-                                } else {
-                                    "the last one is"
-                                }
-                            )))
+                            self.terror_keeps_piece(s, p)
                         }
                     };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
@@ -5165,23 +4544,12 @@ impl Game {
                         );
                         continue;
                     }
-                    let explanation = if let Some(refusal) = removal_refusal() {
-                        refusal
-                    } else if self.event.is_some()
-                        || executor != Faction::M26
-                        || self.m26_terror().is_none()
-                    {
+                    let explanation = removal_refusal().unwrap_or_else(|| {
                         Said::colon(format!(
                             "return {n} {pieces} in {} to Available Forces.",
                             s.name
                         ))
-                    } else {
-                        Said::colon(format!(
-                            "return {n} {} {pieces} in {} to Available. Earlier Terror markers, support shifts and Kidnap results stay.",
-                            executor.name(),
-                            s.name
-                        ))
-                    };
+                    });
                     choices.push(self.offer(
                         &format!("remove:{}:{group}:{n}", s.id),
                         format!("{} · remove {n} {pieces}", s.name),
@@ -5252,35 +4620,10 @@ impl Game {
     pub fn opening() -> Self {
         Self::opening_with_seed(OPENING_SEED)
     }
-    fn owes_santiago(&self) -> bool {
-        self.kidnapped() && !self.terror_used(KIDNAP_SPACE)
-    }
-    /// The Kidnap that 26July's Terror has rolled (R 4.3.3), as long as the Terror is recorded.
-    pub(crate) fn kidnap(&self) -> Option<&Kidnap> {
-        self.m26_terror()?.kidnap.as_ref()
-    }
     /// The Attack in progress.
     #[cfg(feature = "tabletop")]
     pub(crate) fn attack(&self) -> Option<&Attack> {
         self.operations.attack()
-    }
-    /// Whether 26July's Terror has rolled for Kidnap.
-    fn kidnapped(&self) -> bool {
-        self.kidnap().is_some()
-    }
-    /// Whether 26July's Terror has resolved in the space `id` in this Operation. A Terror
-    /// marker there does not say so: an earlier card may have left it (R 3.1, 3.3.4).
-    fn terror_used(&self, id: &str) -> bool {
-        self.m26_terror()
-            .is_some_and(|terror| terror.resolved.iter().any(|done| done.space == id))
-    }
-    /// What Terror does in a space for 26July now, after paying (R 3.3.4).
-    fn terror_effects(&self) -> &'static str {
-        if self.marker_supply().available > 0 {
-            TERROR_EFFECTS
-        } else {
-            TERROR_EFFECTS_WITHOUT_MARKER
-        }
     }
     /// Checks and applies the offered choice.
     pub fn submit(&mut self, owner: Faction, revision: u64, choice: &str) -> Result<(), String> {
@@ -5490,69 +4833,60 @@ impl Game {
             paid_rally::EXCHANGE_CANCEL => self.apply_paid_rally_exchange_cancel()?,
             paid_rally::EXCHANGE_COMMIT => self.apply_paid_rally_exchange_commit()?,
             construct::OPEN | construct::LIMITED => {
-                return self.apply_construct(action, next_revision);
+                return self.apply_construct(action);
             }
-            _ if self.construct_is_open() => return self.apply_construct(action, next_revision),
-            assault::OPEN => return self.apply_assault(action, next_revision),
-            _ if self.assault_open() => return self.apply_assault(action, next_revision),
-            train::OPEN => return self.apply_train(action, next_revision),
-            _ if self.train_open() => return self.apply_train(action, next_revision),
-            garrison::OPEN => return self.apply_garrison(action, next_revision),
-            _ if self.garrison_open() => return self.apply_garrison(action, next_revision),
-            sweep::OPEN => return self.apply_sweep(action, next_revision),
-            _ if self.sweep_open() => return self.apply_sweep(action, next_revision),
+            _ if self.construct_is_open() => return self.apply_construct(action),
+            assault::OPEN => return self.apply_assault(action),
+            _ if self.assault_open() => return self.apply_assault(action),
+            train::OPEN => return self.apply_train(action),
+            _ if self.train_open() => return self.apply_train(action),
+            garrison::OPEN => return self.apply_garrison(action),
+            _ if self.garrison_open() => return self.apply_garrison(action),
+            sweep::OPEN => return self.apply_sweep(action),
+            _ if self.sweep_open() => return self.apply_sweep(action),
             "march" => self.begin_operation(Steps::March(March::open(Faction::M26))),
             "directorio:march" => {
                 self.begin_operation(Steps::March(March::open(Faction::Directorio)));
             }
-            directorio_terror::OPEN => {
-                self.begin_operation(Steps::DirectorioTerror(Default::default()));
+            terror::M26_TERROR => self.begin_operation(Steps::Terror(Terror::open(Faction::M26))),
+            terror::DIRECTORIO_TERROR => {
+                self.begin_operation(Steps::Terror(Terror::open(Faction::Directorio)));
             }
-            _ if action == directorio_terror::ASSASSINATE
-                || action.starts_with(directorio_terror::ASSASSINATE_PREFIX) =>
+            _ if action == terror::ASSASSINATE
+                || action.starts_with(terror::ASSASSINATE_PREFIX) =>
             {
                 self.apply_assassinate(action)?
             }
-            _ if action.starts_with(directorio_terror::PREFIX) => {
-                self.apply_directorio_terror(action)?
+            _ if action == terror::KIDNAP || action.starts_with(terror::KIDNAP_PREFIX) => {
+                self.apply_kidnap(action, next_revision)?
             }
+            _ if action.starts_with(terror::PREFIX) => self.apply_terror(action)?,
             _ if action.starts_with("march:") => self.apply_march(action)?,
             "attack" => self.begin_operation(Steps::Attack(Attack::open(Faction::M26))),
             attack::DIRECTORIO_ATTACK => {
                 self.begin_operation(Steps::Attack(Attack::open(Faction::Directorio)));
             }
             _ if action.starts_with(attack::PREFIX) => self.apply_attack(action, next_revision)?,
-            "terror" if self.operations.current().is_none() => {
-                self.action = ActionChoice::Terror;
-                self.begin_operation(Steps::M26Terror(M26Terror::default()));
-            }
             // Local policy (#58): withdraws a pending request; nothing has moved.
-            "back-to-choice" => {
-                if self.operations.m26_terror().is_some() {
-                    self.action = ActionChoice::Open;
-                }
-                self.leave_operation();
-            }
-            // Ending closes transfers and withdraws a pending request.
-            "end-terror" => self.finish_operation(),
+            "back-to-choice" => self.leave_operation(),
             "resolve-shaded" => self.execute_shaded_event(),
             _ if self.transfer.is_some()
                 || self.removal.is_some()
                 || actions::opens_transfer(action)
                 || actions::opens_removal(action) =>
             {
-                return self.execute(action, next_revision);
+                return self.execute(action);
             }
             _ if self.event == Some(EventStep::ChooseRallyBeneficiary) => {
                 self.select_rally_beneficiary(action)?;
             }
             _ if self.operations.event_rally().is_some() => self.resolve_rally(action)?,
-            _ => return self.execute(action, next_revision),
+            _ => return self.execute(action),
         }
         Ok(())
     }
-    /// Side decisions during execution, plus the original Terror and Kidnap steps.
-    fn execute(&mut self, action: &str, next_revision: u64) -> Result<(), String> {
+    /// Side decisions during execution.
+    fn execute(&mut self, action: &str) -> Result<(), String> {
         // Removal mode: only its own choices are offered, so `submit` has already
         // bound the space, group and quantity to a supported removal.
         let executor = match action {
@@ -5584,41 +4918,6 @@ impl Game {
         match self.transfer.clone() {
             None if actions::opens_removal(action) => {
                 self.removal = Some(Removal::Selecting { faction: executor });
-            }
-            None if action == "kidnap" => self.open_m26_terror().kidnap_open = true,
-            None if action == "kidnap:cancel" => self.open_m26_terror().kidnap_open = false,
-            None if action == "kidnap:roll" => {
-                self.effect = true;
-                let mut random = SeededRandom::new(self.random);
-                let die = (random.index(6) + 1) as u8;
-                let (government, m26) = (Faction::Government.index(), Faction::M26.index());
-                let roll = Kidnap {
-                    die,
-                    proceeds: die.min(self.resources[government]),
-                    government_before: self.resources[government],
-                    m26_before: self.resources[m26],
-                    random_before: self.random,
-                    revision: next_revision,
-                };
-                self.random = random.state();
-                self.resources[government] = roll.government_after();
-                self.resources[m26] = roll.m26_after();
-                let terror = self.open_m26_terror();
-                terror.kidnap_open = false;
-                terror.kidnap = Some(roll);
-            }
-            None if action.starts_with("terror:") => {
-                let id = action.strip_prefix("terror:").unwrap();
-                let marker = self.marker_supply().available > 0;
-                let space = self.spaces.iter_mut().find(|s| s.id == id).unwrap();
-                Self::resolve_terror(space, marker);
-                self.operations.pay(TERROR_COST, &mut self.resources);
-                self.open_m26_terror().resolved.push(Resolved {
-                    space: id.to_owned(),
-                    paid: TERROR_COST,
-                    marker,
-                });
-                self.effect = true;
             }
             None if actions::opens_transfer(action) => {
                 self.transfer = Some(Transfer::Selecting { faction: executor });
@@ -5709,11 +5008,6 @@ impl Game {
             .count += n;
         Ok(())
     }
-    fn open_m26_terror(&mut self) -> &mut M26Terror {
-        self.operations
-            .m26_terror_mut()
-            .expect("26July's Terror is open")
-    }
     /// An authorized Resource transfer, within the limits that offered it.
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {
         self.resources[giver.index()] -= amount;
@@ -5727,8 +5021,7 @@ impl Game {
     /// to the tabletop surfaces (#550 retro).
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
         Some(match self.open_operation()?.steps() {
-            Steps::M26Terror(_) => ActiveOperation::Terror26July,
-            Steps::DirectorioTerror(_) => ActiveOperation::DirectorioTerror,
+            Steps::Terror(_) => ActiveOperation::Terror,
             Steps::Attack(_) => ActiveOperation::Attack,
             Steps::March(_) => ActiveOperation::March,
             Steps::Rally(_) => ActiveOperation::PaidRally,
@@ -5784,15 +5077,8 @@ impl Game {
             })
         };
         Some(match operation.steps() {
-            Steps::M26Terror(_) if self.owes_santiago() => (1, Bound::Reserve),
-            Steps::DirectorioTerror(_) => (
-                self.directorio_terror_resource_reserve()?,
-                Bound::TerrorPayment,
-            ),
+            Steps::Terror(terror) => self.terror_resource_reserve(terror)?,
             _ if !operation.committed() => return None,
-            Steps::M26Terror(terror) if terror.resolved.is_empty() => {
-                (TERROR_COST, Bound::TerrorPayment)
-            }
             Steps::Attack(_) if self.attack_owes_space() => (1, Bound::AttackPayment),
             Steps::March(march)
                 if !march.has_moved()
@@ -5824,8 +5110,7 @@ impl Game {
                 },
                 activity_owed().unwrap_or(Bound::ConstructPayment { limited }),
             ),
-            Steps::M26Terror(_)
-            | Steps::Attack(_)
+            Steps::Attack(_)
             | Steps::March(_)
             | Steps::Rally(_)
             | Steps::Train(_)
@@ -5907,13 +5192,6 @@ impl Game {
             _ => return None,
         };
         direction.refusal(amount.parse().ok()?)
-    }
-    fn resolve_terror(space: &mut Space, marker: bool) {
-        space
-            .activate_one(Faction::M26)
-            .expect("Terror is offered where an Underground 26July Guerrilla is");
-        space.terror += u8::from(marker);
-        space.support = space.support_shifted_toward_active_opposition(1);
     }
     fn execute_shaded_event(&mut self) {
         let executor = self
@@ -6007,8 +5285,8 @@ mod pass_tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6046,8 +5324,8 @@ mod pass_tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6074,8 +5352,8 @@ mod pass_tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6125,8 +5403,8 @@ mod pass_tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6486,8 +5764,8 @@ mod space_reason_tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6615,8 +5893,8 @@ mod space_reason_tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6674,7 +5952,7 @@ mod space_reason_tests {
             choose(&mut game, terror);
         }
         for action in [
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -6725,8 +6003,8 @@ mod space_reason_tests {
                 .map(|c| c.remedies)
                 .collect()
         };
-        let one = &["terror:santiago"][..];
-        let two = &["terror:santiago", "terror:oriente"][..];
+        let one = &["terror:santiago:opposition"][..];
+        let two = &["terror:santiago:opposition", "terror:oriente:opposition"][..];
 
         // One short of the cost: Government 0, Syndicate 1. No transfer can make 2.
         let short = reach(one, [(1, 4), (2, 5), (3, 14)], &["havana"]);
@@ -6794,8 +6072,8 @@ mod space_reason_tests {
             choice.preview.clone().unwrap().notes
         };
         let pay = "assault:matanzas:none";
-        let one = &["terror:santiago"][..];
-        let two = &["terror:santiago", "terror:oriente"][..];
+        let one = &["terror:santiago:opposition"][..];
+        let two = &["terror:santiago:opposition", "terror:oriente:opposition"][..];
 
         // Exactly the cost afterwards: Government 2 - 2 = 0, Directorio 1, Syndicate 1.
         let unpaid = &["havana", "matanzas", "ec-oriente-sierra"][..];

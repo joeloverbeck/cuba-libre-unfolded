@@ -94,7 +94,7 @@ const FUNDED: [&str; 5] = [
     "transfer",
     "ask:3:2",
     "authorize:2",
-    "terror:oriente",
+    "terror:oriente:opposition",
 ];
 
 type Line = Vec<(Faction, Vec<&'static str>)>;
@@ -103,9 +103,14 @@ type Line = Vec<(Faction, Vec<&'static str>)>;
 /// its action does, and turning the card is in no action.
 fn lines() -> Vec<Line> {
     let terror = |inside: &[&'static str]| {
-        let mut line = vec!["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        let mut line = vec![
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+        ];
         line.extend(inside);
-        line.push("end-terror");
+        line.push("terror:finish");
         (M26, line)
     };
     // 26July has no Resources to begin with.
@@ -121,7 +126,7 @@ fn lines() -> Vec<Line> {
     let turn = || (Syndicate, vec!["advance-card"]);
     vec![
         vec![(M26, vec!["pass"])],
-        vec![(M26, with(&["end-terror"]))],
+        vec![(M26, with(&["terror:finish"]))],
         vec![
             terror(&asks),
             (
@@ -265,9 +270,9 @@ fn a_faction_that_changes_hands_is_whoevers_it_is_then() {
     table.none();
     table.seat(M26, false);
     table.none();
-    table.play(&["terror:santiago"]);
+    table.play(&["terror:santiago:opposition"]);
     table.none();
-    table.play(&["end-terror"]);
+    table.play(&["terror:finish"]);
     let (faction, complete, revisions, headline) = table.one();
     assert_eq!((faction, complete, revisions), (M26, true, [5, 7]));
     assert_eq!(headline, "26July ends Terror: Santiago de Cuba");
@@ -278,13 +283,13 @@ fn a_faction_that_changes_hands_is_whoevers_it_is_then() {
     table.none();
     // Handed over again with nothing decided, the agent's beginning is still told.
     table.seat(M26, false);
-    table.play(&["terror:santiago", "end-terror"]);
+    table.play(&["terror:santiago:opposition", "terror:finish"]);
     assert_eq!(table.one().2, [0, 7]);
 
     let mut table = Table::new(&[Government]);
     table.play(&FUNDED);
     table.seat(M26, true);
-    table.play(&["terror:santiago", "end-terror"]);
+    table.play(&["terror:santiago:opposition", "terror:finish"]);
     table.none();
     assert_eq!(table.editions.pile(), 0);
 }
@@ -306,7 +311,7 @@ fn a_faction_taken_back_and_undecided_loses_nothing() {
     let mut table = begun();
     table.seat(M26, false);
     table.none();
-    table.play(&["terror:oriente", "end-terror"]);
+    table.play(&["terror:oriente:opposition", "terror:finish"]);
     let [(faction, complete, revisions, headline)] = &table.read()[..] else {
         panic!("One edition");
     };
@@ -331,7 +336,7 @@ fn a_faction_taken_back_and_undecided_loses_nothing() {
         table.seat(M26, human);
         table.none();
     }
-    table.play(&["terror:oriente", "end-terror"]);
+    table.play(&["terror:oriente:opposition", "terror:finish"]);
     assert_eq!(table.one().2, [0, 6]);
 
     // The giver's answer, the human's own, decides nothing for 26July.
@@ -341,15 +346,15 @@ fn a_faction_taken_back_and_undecided_loses_nothing() {
     table.seat(Syndicate, true);
     table.play(&FUNDED[3..4]);
     table.seat(M26, false);
-    table.play(&["terror:oriente", "end-terror"]);
+    table.play(&["terror:oriente:opposition", "terror:finish"]);
     assert_eq!(table.one().2, [0, 6]);
 
     // Once the human decides for it, what went before is theirs.
     let mut table = begun();
-    table.play(&["terror:oriente"]);
+    table.play(&["terror:oriente:opposition"]);
     table.seat(M26, false);
     table.none();
-    table.play(&["end-terror"]);
+    table.play(&["terror:finish"]);
     assert_eq!(table.one().2, [5, 6]);
 
     // An agent's answer inside the human's own action is the human's action.
@@ -357,7 +362,7 @@ fn a_faction_taken_back_and_undecided_loses_nothing() {
     table.play(&FUNDED[..4]);
     table.none();
     table.seat(M26, false);
-    table.play(&["terror:oriente", "end-terror"]);
+    table.play(&["terror:oriente:opposition", "terror:finish"]);
     assert_eq!(table.one().2, [4, 6]);
 }
 
@@ -449,7 +454,7 @@ fn a_match_that_opens_has_no_edition_of_what_led_there() {
     table.play(&FUNDED);
     table.editions = Editions::from(&table.seen());
     table.none();
-    table.play(&["terror:santiago", "end-terror"]);
+    table.play(&["terror:santiago:opposition", "terror:finish"]);
     assert_eq!(table.one().2, [5, 7]);
 }
 
@@ -466,7 +471,7 @@ fn the_cards_editions_are_reopened() {
     editions.open_next();
     assert_eq!(editions.pile(), 0, "the open one is not on the pile yet");
     editions.put_away();
-    table.play(&["decline", "end-terror"]);
+    table.play(&["decline", "terror:finish"]);
     let editions = &mut table.editions;
     editions.open_next();
     assert_eq!(editions.pile(), 1);

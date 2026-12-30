@@ -296,8 +296,8 @@ fn second_eligible_after_event_gets_ordinary_train_and_after_operation_gets_limi
     let mut play = Session::create_seeded(&lim_path, 5).unwrap();
     act(&mut play, "pass");
     act(&mut play, "directorio:terror");
-    act(&mut play, "directorio:terror:havana");
-    act(&mut play, "directorio:terror:finish");
+    act(&mut play, "terror:havana");
+    act(&mut play, "terror:finish");
     let offer = play.observe();
     assert_eq!(offer.owner, Faction::Government);
     assert!(offer.choices.iter().any(|c| {
@@ -664,8 +664,8 @@ fn pending_transfer_withdrawal_refusals_reopens_and_two_police_base_exchange() {
     for step in [
         "pass",
         "directorio:terror",
-        "directorio:terror:havana",
-        "directorio:terror:finish",
+        "terror:havana",
+        "terror:finish",
         "government:train",
         "train:select:havana",
         "train:place:confirm", // 6 -> 4

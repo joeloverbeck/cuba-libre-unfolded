@@ -127,7 +127,7 @@ impl StepId {
         Self::EndTerror,
         Self::BackToChoice,
     ];
-    /// The step for the authority's action, such as `end-terror`. Back's row also carries the
+    /// The step for the authority's action, such as `terror:finish`. Back's row also carries the
     /// withdrawal of a waiting request ([`Self::listed_action`]).
     pub fn of(action: &str) -> Option<Self> {
         if action == WITHDRAW {
@@ -150,7 +150,7 @@ impl StepId {
             Self::Kidnap => "kidnap",
             Self::Transfer => "transfer",
             Self::Remove => "remove",
-            Self::EndTerror => "end-terror",
+            Self::EndTerror => "terror:finish",
             Self::BackToChoice => "back-to-choice",
         }
     }
@@ -164,7 +164,7 @@ impl StepId {
             Self::Kidnap => "Kidnap · Santiago · Special Activity",
             Self::Transfer => "Resource transfer",
             Self::Remove => "Remove own pieces",
-            Self::EndTerror => "End Terror",
+            Self::EndTerror => "Finish Terror",
             Self::BackToChoice => "Back to the action choice",
         }
     }
@@ -592,10 +592,10 @@ pub(super) fn commit(view: &Observation, pinned: Option<&str>, ui: &Interface) -
                 StepId::Remove => "Remove own pieces · removal mode".into(),
                 StepId::EndTerror => match c.preview.as_ref().and_then(|p| p.records) {
                     Some(SequenceBox::OperationWithSpecialActivity) => {
-                        "End Terror · Operation + Special Activity".into()
+                        "Finish Terror · Operation + Special Activity".into()
                     }
-                    Some(record) => format!("End Terror · records {}", record.name()),
-                    None => "End Terror".into(),
+                    Some(record) => format!("Finish Terror · records {}", record.name()),
+                    None => "Finish Terror".into(),
                 },
                 StepId::BackToChoice => id.label().into(),
             };
@@ -1215,7 +1215,7 @@ fn terror(commands: &mut Commands, art: &Art, view: &Observation, ui: &Interface
 }
 
 /// The steps that withdraw 26July's pending request now, to be pinned. The authority always
-/// offers the asker one withdrawal (#757). End Terror is another once it is supported; until
+/// offers the asker one withdrawal (#757). Finish Terror is another once it is supported; until
 /// then its own row and tag say what it waits for.
 fn withdrawing_steps(view: &Observation) -> String {
     let back = StepId::BackToChoice;
@@ -2115,7 +2115,7 @@ mod tests {
             (Faction::M26, 1, "1:transfer"),
             (Faction::M26, 2, "2:ask:3:1"),
             (Faction::Syndicate, 3, "3:authorize:1"),
-            (Faction::M26, 4, "4:terror:oriente"),
+            (Faction::M26, 4, "4:terror:oriente:opposition"),
             (Faction::M26, 5, "5:kidnap"),
             (Faction::M26, 6, "6:kidnap:roll"),
         ] {
@@ -2184,12 +2184,12 @@ mod tests {
                 "kidnap",
                 "transfer",
                 "remove",
-                "end-terror",
+                "terror:finish",
                 "back-to-choice"
             ]
         );
         // Both targets are still offered, on the map only.
-        for target in ["terror:santiago", "terror:oriente"] {
+        for target in ["terror:santiago:opposition", "terror:oriente:opposition"] {
             assert!(listed(&view, target).is_some(), "{target}");
             assert_eq!(StepId::of(target), None, "{target}");
             assert!(
@@ -2225,7 +2225,7 @@ mod tests {
                 "step:kidnap",
                 "step:transfer",
                 "step:remove",
-                "step:end-terror",
+                "step:terror:finish",
                 "step:back-to-choice",
                 "execution-commit"
             ]
@@ -2240,7 +2240,11 @@ mod tests {
     fn a_terror_is_committed_only_by_its_space_s_popover() {
         let game = crate::terror_chosen(Game::opening());
         let view = game.observe();
-        let blocked = commit(&view, Some("terror:santiago"), &Interface::default());
+        let blocked = commit(
+            &view,
+            Some("terror:santiago:opposition"),
+            &Interface::default(),
+        );
         assert!(!blocked.enabled);
         assert_eq!(blocked.label, "Click a step to choose it");
         let card = super::super::popover::content(&view, "santiago", None).unwrap();
@@ -2266,8 +2270,12 @@ mod tests {
         game.submit(Faction::Directorio, 3, "3:authorize:1")
             .unwrap();
         let view = game.observe();
-        assert!(listed(&view, "terror:oriente").unwrap().supported);
-        for pinned in [Some("terror:oriente"), None] {
+        assert!(
+            listed(&view, "terror:oriente:opposition")
+                .unwrap()
+                .supported
+        );
+        for pinned in [Some("terror:oriente:opposition"), None] {
             let panel = commit(&view, pinned, &Interface::default());
             assert!(!panel.enabled, "{pinned:?}");
             assert_eq!(panel.label, "Click a step to choose it");
@@ -2280,21 +2288,24 @@ mod tests {
         let card = super::super::popover::content(&view, "oriente", None).unwrap();
         let terror = card.rows.iter().find(|r| r.head == "Terror").unwrap();
         assert!(terror.chosen);
-        assert_eq!(terror.choice.as_deref(), Some("4:terror:oriente"));
+        assert_eq!(
+            terror.choice.as_deref(),
+            Some("4:terror:oriente:opposition")
+        );
         assert_eq!(
             terror.button.as_deref(),
             Some("Terror in Oriente · pay 1 Resource")
         );
     }
 
-    /// #75: while Santiago's Terror is owed, End Terror's tag names resolving it, the
+    /// #75: while Santiago's Terror is owed, Finish Terror's tag names resolving it, the
     /// authority's remedy, and never says nothing in this task can help.
     #[test]
     fn the_owed_end_terror_tag_names_resolving_santiago() {
         let mut game = crate::terror_chosen(Game::opening_with_seed(19));
         game.submit(Faction::M26, 1, "1:kidnap").unwrap();
         game.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
-        let b = tag_of(&game, "end-terror");
+        let b = tag_of(&game, "terror:finish");
         assert!(
             words(&b).contains("Santiago Terror is owed"),
             "{}",
@@ -2304,7 +2315,7 @@ mod tests {
         assert!(!words(&b).contains("Nothing in this task"));
         let steps = steps(&game.observe());
         assert_eq!(
-            step(&steps, "end-terror").status,
+            step(&steps, "terror:finish").status,
             Status::Pill(Pill::NotYet, "NOT YET · SANTIAGO OWED".into())
         );
         // The owed Terror is named on Santiago's popover, whose button pays it.
@@ -2330,7 +2341,7 @@ mod tests {
         );
     }
 
-    /// End Terror before anything happened (EX-A state 2): refused until Terror has
+    /// Finish Terror before anything happened (EX-A state 2): refused until Terror has
     /// resolved a space (R 2.3.4, 3.1, 4.1; #563), with paying for one as its remedy;
     /// no zero-space warning remains.
     #[test]
@@ -2340,12 +2351,12 @@ mod tests {
         let end = view
             .choices
             .iter()
-            .find(|c| c.action() == "end-terror")
+            .find(|c| c.action() == "terror:finish")
             .unwrap();
         assert!(!end.supported);
         assert_eq!(end.rule, "R 2.3.4, 3.1, 4.1");
         assert_eq!(end.remedies, ["Resolve Terror in one space"]);
-        let b = tag_of(&game, "end-terror");
+        let b = tag_of(&game, "terror:finish");
         let all = words(&b);
         assert!(
             all.contains(
@@ -2413,7 +2424,7 @@ mod tests {
         );
         let steps = steps(&view);
         assert!(step(&steps, "kidnap").held);
-        for waiting in ["transfer", "remove", "end-terror", "back-to-choice"] {
+        for waiting in ["transfer", "remove", "terror:finish", "back-to-choice"] {
             assert!(step(&steps, waiting).dim, "{waiting}");
             assert!(!step(&steps, waiting).interactive, "{waiting}");
         }
@@ -2481,7 +2492,12 @@ mod tests {
                 (19, vec!["kidnap", "kidnap:roll"]),
                 (
                     5,
-                    vec!["transfer", "ask:3:1", "authorize:1", "terror:oriente"],
+                    vec![
+                        "transfer",
+                        "ask:3:1",
+                        "authorize:1",
+                        "terror:oriente:opposition",
+                    ],
                 ),
             ] {
                 let mut game = crate::terror_chosen(Game::opening_with_seed(seed));
@@ -2516,10 +2532,10 @@ mod tests {
             Status::Note("withdraws the request".into(), false)
         );
         assert!(step(&steps, "back-to-choice").interactive);
-        // Before a resolved space End Terror is refused (#563), so it withdraws nothing;
+        // Before a resolved space Finish Terror is refused (#563), so it withdraws nothing;
         // resolving a space once Syndicate has decided is its remedy.
         assert_eq!(
-            step(&steps, "end-terror").status,
+            step(&steps, "terror:finish").status,
             Status::Pill(Pill::NotYet, "NOT YET".into())
         );
         let open = commit(&view, None, &Interface::default());
@@ -2539,14 +2555,14 @@ mod tests {
             strip_hint(&view, &Interface::default(), Faction::Syndicate),
             "Only Syndicate can answer. Pin Back to the action choice."
         );
-        // After Oriente's Terror, End Terror withdraws the request too: an item under ON
+        // After Oriente's Terror, Finish Terror withdraws the request too: an item under ON
         // COMMIT, and what does not move a rule note (spec #353).
         let mut game = crate::terror_chosen(Game::opening());
         for action in [
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
+            "terror:oriente:opposition",
             "transfer",
             "ask:3:3",
             "wait",
@@ -2563,10 +2579,10 @@ mod tests {
         let view = game.observe();
         let rows = super::steps(&view);
         assert_eq!(
-            step(&rows, "end-terror").status,
+            step(&rows, "terror:finish").status,
             Status::Note("withdraws the request".into(), false)
         );
-        assert!(step(&rows, "end-terror").interactive);
+        assert!(step(&rows, "terror:finish").interactive);
         // Oriente's Terror was an effect, so Back is gone (R 2.3.3 · local policy), and its
         // row carries the withdrawal until the request closes (#757): no row is added.
         assert_eq!(rows.len(), StepId::ALL.len());
@@ -2587,11 +2603,11 @@ mod tests {
         assert_eq!(tag_of(&game, "withdraw-request").title, row.label);
         assert_eq!(
             strip_hint(&view, &Interface::default(), Faction::Syndicate),
-            "Only Syndicate can answer. Pin Withdraw request or End Terror."
+            "Only Syndicate can answer. Pin Withdraw request or Finish Terror."
         );
         let pending = words(&tag_of(&game, "transfer"));
         assert!(
-            pending.contains("pin Withdraw request or End Terror."),
+            pending.contains("pin Withdraw request or Finish Terror."),
             "{pending}"
         );
         let mut withdrawn = game.clone();
@@ -2601,9 +2617,9 @@ mod tests {
             step(&rows, "back-to-choice").status,
             Status::Pill(Pill::Unavailable, "NO LONGER OFFERED".into())
         );
-        let end = commit(&view, Some("end-terror"), &Interface::default());
-        assert_eq!(end.name, format!("{}:end-terror", view.revision));
-        let end = tag_of(&game, "end-terror");
+        let end = commit(&view, Some("terror:finish"), &Interface::default());
+        assert_eq!(end.name, format!("{}:terror:finish", view.revision));
+        let end = tag_of(&game, "terror:finish");
         let list = end
             .entries
             .iter()
@@ -2767,8 +2783,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
             "rally:sierra-maestra:place:0",
@@ -2799,8 +2815,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "rally:beneficiary:26july",
             "rally:sierra-maestra:place:4",
@@ -3004,7 +3020,7 @@ mod tests {
     }
 
     /// Review of #84: an early Kidnap owes Santiago's Terror, and a request then
-    /// waits on its giver. End Terror would withdraw the request, but the authority
+    /// waits on its giver. Finish Terror would withdraw the request, but the authority
     /// refuses it until Santiago is resolved, so the row, its tag and the commit all
     /// say not yet, with the authority's reason and remedy, and the commit is disabled.
     /// Those three keep the authority's timing, once the giver has decided, for each faction
@@ -3026,17 +3042,17 @@ mod tests {
                 }
                 let view = game.observe();
                 assert_eq!(mode(&view), Mode::Transfer);
-                let end = listed(&view, "end-terror").unwrap();
+                let end = listed(&view, "terror:finish").unwrap();
                 assert!(!end.supported, "the authority refuses it");
                 assert_eq!(end.remedies, std::slice::from_ref(&remedy));
                 let steps = steps(&view);
-                let row = step(&steps, "end-terror");
+                let row = step(&steps, "terror:finish");
                 assert_eq!(
                     row.status,
                     Status::Pill(Pill::NotYet, "NOT YET · SANTIAGO OWED".into())
                 );
                 assert!(row.interactive && !row.bold);
-                let b = tag_of(&game, "end-terror");
+                let b = tag_of(&game, "terror:finish");
                 assert_eq!(b.entries[0].label, "NOT YET");
                 assert!(
                     words(&b).contains("Santiago Terror is owed"),
@@ -3044,11 +3060,11 @@ mod tests {
                     words(&b)
                 );
                 assert_eq!(b.entries[1].chips, std::slice::from_ref(&remedy));
-                let commit = commit(&view, Some("end-terror"), &Interface::default());
+                let commit = commit(&view, Some("terror:finish"), &Interface::default());
                 assert!(!commit.enabled);
-                assert_eq!(commit.label, "End Terror is not available yet");
+                assert_eq!(commit.label, "Finish Terror is not available yet");
                 let Action::Unsupported(reason) = commit.action else {
-                    panic!("a refused End Terror commits nothing")
+                    panic!("a refused Finish Terror commits nothing")
                 };
                 assert!(reason.contains("Santiago Terror is owed"), "{reason}");
                 assert!(
@@ -3056,11 +3072,11 @@ mod tests {
                     "{reason}"
                 );
                 // Back is no longer offered after the roll. The pending request's tag names
-                // the withdrawal in its place (#757), and not End Terror.
+                // the withdrawal in its place (#757), and not Finish Terror.
                 assert!(listed(&view, "back-to-choice").is_none());
                 let pending = words(&tag_of(&game, "transfer"));
                 assert!(pending.contains("pin Withdraw request."), "{pending}");
-                assert!(!pending.contains("End Terror"), "{pending}");
+                assert!(!pending.contains("Finish Terror"), "{pending}");
                 assert_eq!(
                     strip_hint(&view, &Interface::default(), giver),
                     format!("Only {g} can answer. Pin Withdraw request.")
@@ -3080,8 +3096,8 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:limited-operation",
             "paid-rally:camaguey-province:place:1",
             "paid-rally:finish",
@@ -3111,8 +3127,8 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ];
@@ -3191,8 +3207,8 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:oriente",
-            "end-terror",
+            "terror:oriente:opposition",
+            "terror:finish",
             "directorio:pass",
         ];
         const SA: [&str; 3] = ["transport-done", "air-strike-done", "reprisal-done"];
@@ -3573,11 +3589,7 @@ mod tests {
         ];
         for (then, did) in [
             (
-                &[
-                    "directorio:terror",
-                    "directorio:terror:havana",
-                    "directorio:terror:finish",
-                ][..],
+                &["directorio:terror", "terror:havana", "terror:finish"][..],
                 &[(
                     "directorio-terror-done:havana",
                     "Havana · paid 1 · 1 Activated · marker · Passive Support",
@@ -3615,11 +3627,7 @@ mod tests {
         let limited = submitted(dealt(40).game().unwrap(), &LIMITED_ON_40);
         let limited = submitted(
             limited,
-            &[
-                "directorio:terror",
-                "directorio:terror:havana",
-                "directorio:terror:finish",
-            ],
+            &["directorio:terror", "terror:havana", "terror:finish"],
         );
         assert_eq!(ended_steps(&limited), pairs(&[HAVANA]));
         let two = submitted(Game::opening(), &AFTER_EVENT);
@@ -3627,8 +3635,8 @@ mod tests {
             two,
             &[
                 "directorio:terror",
-                "directorio:terror:havana",
-                "directorio:terror:camaguey-province",
+                "terror:havana",
+                "terror:camaguey-province",
             ],
         );
         let did = pairs(&[
@@ -3639,7 +3647,7 @@ mod tests {
             ),
         ]);
         assert_eq!(open_steps(&two), did);
-        let two = submitted(two, &["directorio:terror:finish"]);
+        let two = submitted(two, &["terror:finish"]);
         assert_eq!(ended_steps(&two), did);
     }
 
@@ -3673,8 +3681,8 @@ mod tests {
                 game,
                 &[
                     "directorio:terror",
-                    "directorio:terror:ec-las-villas-camaguey",
-                    "directorio:terror:finish",
+                    "terror:ec-las-villas-camaguey",
+                    "terror:finish",
                 ],
             );
             let view = game.observe();
@@ -3875,10 +3883,10 @@ mod tests {
                     open,
                     at,
                     target,
-                    "directorio:terror:camaguey-province",
+                    "terror:camaguey-province",
                 ],
                 open: &[TROOP, TERROR],
-                finish: "directorio:terror:finish",
+                finish: "terror:finish",
                 ended: &[TROOP, TERROR],
             },
             Route {
@@ -3886,13 +3894,13 @@ mod tests {
                 start: &guarded,
                 actions: &[
                     "directorio:terror",
-                    "directorio:terror:camaguey-province",
+                    "terror:camaguey-province",
                     open,
                     at,
                     target,
                 ],
                 open: &[TERROR, TROOP],
-                finish: "directorio:terror:finish",
+                finish: "terror:finish",
                 ended: &[TERROR, TROOP],
             },
         ];
@@ -4045,14 +4053,14 @@ mod tests {
                 game,
                 &[
                     "directorio:terror",
-                    "directorio:terror:camaguey-province",
+                    "terror:camaguey-province",
                     "directorio:assassinate",
                     "directorio:assassinate:space:camaguey-province",
                 ],
             );
             let game = submitted(game, target);
             assert_eq!(open_steps(&game)[1..], did, "open");
-            let game = submitted(game, &["directorio:terror:finish"]);
+            let game = submitted(game, &["terror:finish"]);
             assert_eq!(ended_steps(&game)[1..], did, "ended");
         }
     }
@@ -4091,7 +4099,7 @@ mod tests {
                 if space.id == "havana" && !markers_left {
                     space.terror = crate::MARKER_SUPPLY;
                 }
-                actions.push(format!("directorio:terror:{}", space.id));
+                actions.push(format!("terror:{}", space.id));
             }
             actions.extend(
                 [
@@ -4124,7 +4132,7 @@ mod tests {
                     "{extents:?}"
                 );
             }
-            let ended = submitted(game, &["directorio:terror:finish"]).observe();
+            let ended = submitted(game, &["terror:finish"]).observe();
             assert_eq!(ended_growth(&ended, &human), 0.);
         }
     }
@@ -4273,8 +4281,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:pass",
                 "government:assault",
                 "assault:havana:syndicate",
@@ -4320,7 +4328,9 @@ mod tests {
                 .any(|e| e.label == "EVENT FOR SYNDICATE")
         );
 
-        for (revision, action) in (1u64..).zip(["kidnap", "kidnap:roll", "terror:santiago"]) {
+        for (revision, action) in
+            (1u64..).zip(["kidnap", "kidnap:roll", "terror:santiago:opposition"])
+        {
             game.submit(Faction::M26, revision, &format!("{revision}:{action}"))
                 .unwrap();
         }
@@ -4328,10 +4338,10 @@ mod tests {
         let end = view
             .choices
             .iter_mut()
-            .find(|c| c.action() == "end-terror")
+            .find(|c| c.action() == "terror:finish")
             .unwrap();
         end.preview.as_mut().unwrap().next.as_mut().unwrap().faction = Faction::Government;
-        let end = tag(&view, &Interface::default(), "end-terror").unwrap();
+        let end = tag(&view, &Interface::default(), "terror:finish").unwrap();
         assert!(
             end.entries
                 .iter()
@@ -4341,13 +4351,14 @@ mod tests {
 
     /// Each resolved Terror is a record line in the first section, in the order
     /// resolved, with what the authority recorded it paid (#171); a Terror marker alone
-    /// makes no record. The End Terror row words the authority's record.
+    /// makes no record. The Finish Terror row words the authority's record.
     #[test]
     fn the_first_section_records_each_resolved_terror_and_what_it_paid() {
         let mut game = crate::terror_chosen(Game::opening_with_seed(5));
         game.submit(Faction::M26, 1, "1:kidnap").unwrap();
         game.submit(Faction::M26, 2, "2:kidnap:roll").unwrap();
-        game.submit(Faction::M26, 3, "3:terror:santiago").unwrap();
+        game.submit(Faction::M26, 3, "3:terror:santiago:opposition")
+            .unwrap();
         let mut view = game.observe();
         assert_eq!(
             view.resolved,
@@ -4385,7 +4396,7 @@ mod tests {
             )]
         );
         assert_eq!(
-            step(&steps(&view), "end-terror").status,
+            step(&steps(&view), "terror:finish").status,
             Status::Note("records Operation + Special Activity".into(), false)
         );
         // What it paid is the authority's record, not the cost of a Terror.
@@ -4848,7 +4859,7 @@ mod tests {
             (M26, &["pass"], "26July · passed", "Recorded Pass (R 2.3.3)"),
             (
                 M26,
-                &["terror", "terror:oriente", "end-terror"],
+                &["terror", "terror:oriente:opposition", "terror:finish"],
                 "26July · Terror ended",
                 "Recorded Operation Only (R 2.3.4)",
             ),
@@ -4860,11 +4871,7 @@ mod tests {
             ),
             (
                 DIRECTORIO,
-                &[
-                    "directorio:terror",
-                    "directorio:terror:havana",
-                    "directorio:terror:finish",
-                ],
+                &["directorio:terror", "terror:havana", "terror:finish"],
                 "Directorio · Terror ended",
                 "Recorded Operation Only (R 2.3.4)",
             ),
@@ -4890,11 +4897,11 @@ mod tests {
                 ALL,
                 &[
                     "terror",
-                    "terror:oriente",
-                    "end-terror",
+                    "terror:oriente:opposition",
+                    "terror:finish",
                     "directorio:terror",
-                    "directorio:terror:havana",
-                    "directorio:terror:finish",
+                    "terror:havana",
+                    "terror:finish",
                 ],
                 "Directorio · Limited Terror ended",
                 "Recorded Limited Operation (R 2.3.4–5)",

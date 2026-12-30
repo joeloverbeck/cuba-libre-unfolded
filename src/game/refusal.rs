@@ -21,12 +21,13 @@ pub enum Refusal {
     /// The rules refuse it here, and no step of this decision changes that.
     Rules,
     /// The faction has no Guerrilla on the map, so the rules, and not this build, refuse March,
-    /// 26July's Infiltrate with it, or Syndicate's Terror (R 3.3.2, 3.3.4). Directorio's Terror,
-    /// which its offer refuses for want of an Underground Guerrilla, states `Rules`.
+    /// 26July's Infiltrate with it, or Syndicate's Terror (R 3.3.2, 3.3.4). A Terror refused for
+    /// want of an Underground Guerrilla states `NoSpace`.
     NoGuerrilla,
     /// No City or Province is at a level where the faction may Rally, so the rules refuse its Rally
     /// and 26July's Infiltrate with it (R 3.3.1, 4.1); or none is there for Syndicate's Construct
-    /// (R 3.3.5), or for an Attack and its Ambush (R 3.3.3, 4.3.2).
+    /// (R 3.3.5), for an Attack and its Ambush (R 3.3.3, 4.3.2), or for a Terror and 26July's
+    /// Kidnap (R 3.3.4, 4.3.3).
     NoSpace,
     /// It is the one already chosen, as the side that Profit is on.
     Chosen,
@@ -51,6 +52,15 @@ impl Choice {
                 | super::attack::DIRECTORIO_ATTACK
                 | super::attack::AMBUSH
                 | super::attack::DIRECTORIO_AMBUSH
+        )
+    }
+
+    /// Whether the choice opens Terror or leads to 26July's Kidnap in one.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn opens_terror(&self) -> bool {
+        matches!(
+            self.action(),
+            super::terror::M26_TERROR | super::terror::DIRECTORIO_TERROR | "terror:kidnap"
         )
     }
 

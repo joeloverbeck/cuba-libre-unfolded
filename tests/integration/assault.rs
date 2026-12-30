@@ -27,14 +27,19 @@ fn choose(game: &mut Game, action: &str) {
 #[test]
 fn funded_santiago_assault_returns_only_active_guerrillas_then_hands_off() {
     let mut funded = crate::terror_chosen(Game::opening_with_seed(2));
-    for action in ["kidnap", "kidnap:roll", "terror:santiago", "transfer"] {
+    for action in [
+        "kidnap",
+        "kidnap:roll",
+        "terror:santiago:opposition",
+        "transfer",
+    ] {
         choose(&mut funded, action);
     }
     let transfer = funded.observe();
     assert_eq!(transfer.resources, [1, 4, 5, 15]);
     assert_eq!(transfer.owner, Faction::M26);
     choose(&mut funded, "give:0:1");
-    choose(&mut funded, "end-terror");
+    choose(&mut funded, "terror:finish");
     assert_eq!(funded.observe().resources, [2, 3, 5, 15]);
     let random = funded.random_state();
 
@@ -175,10 +180,10 @@ fn havana_assault_closes_the_targeted_casino_without_returning_it() {
     for action in [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:4",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -296,10 +301,10 @@ fn all_thirteen_spaces_allow_inspection_and_pay_once_even_when_no_pieces_can_be_
     for action in [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:4",
-        "end-terror",
+        "terror:finish",
         "event:unshaded",
         "rally:beneficiary:26july",
         "rally:sierra-maestra:place:4",
@@ -397,7 +402,7 @@ fn all_thirteen_spaces_allow_inspection_and_pay_once_even_when_no_pieces_can_be_
 
 /// Seed 2's Kidnap roll is 5 (Government 6 → 1, 26July 0 → 5); Santiago's Terror then
 /// costs 26July 1 and flips one of its two Underground Guerrillas there to Active.
-const TERROR: [&str; 3] = ["kidnap", "kidnap:roll", "terror:santiago"];
+const TERROR: [&str; 3] = ["kidnap", "kidnap:roll", "terror:santiago:opposition"];
 
 /// A space's pieces in the handoff's notation: T Troops, P Police, U Underground and
 /// A Active Guerrillas, B Base, C open Casino, X closed Casino, by faction.
@@ -544,7 +549,7 @@ fn card_18_after(give: u8, event: &[&str]) -> Game {
         choose(&mut game, "transfer");
         choose(&mut game, &format!("give:0:{give}"));
     }
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     for action in event {
         choose(&mut game, action);
     }

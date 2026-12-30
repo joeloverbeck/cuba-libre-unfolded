@@ -65,10 +65,10 @@ fn advanced() -> Game {
     for action in [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "give:0:1",
-        "end-terror",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",

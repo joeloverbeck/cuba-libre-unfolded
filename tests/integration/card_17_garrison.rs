@@ -614,8 +614,8 @@ fn second_eligible_limited_garrison_after_op_with_sa_zero_moves_offers_no_assaul
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "directorio:pass",
     ] {
         act(&mut play, action);

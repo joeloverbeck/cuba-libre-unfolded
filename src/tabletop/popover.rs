@@ -3350,8 +3350,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:terror",
         ];
         for (played, space, subtitle, kind) in [
@@ -3405,7 +3405,7 @@ mod tests {
         for action in [
             "pass",
             "directorio:terror",
-            "directorio:terror:camaguey-province",
+            "terror:camaguey-province",
             "directorio:assassinate",
         ] {
             choose(&mut game, action);
@@ -3597,7 +3597,7 @@ mod tests {
         // Both are selectable: Terror is listed first in the authority's order.
         let first = card(&game, "santiago", None);
         assert_eq!(first.rows[0].head, "Terror");
-        let terror = card(&game, "santiago", Some("terror:santiago"));
+        let terror = card(&game, "santiago", Some("terror:santiago:opposition"));
         let row = terror.rows.iter().find(|r| r.chosen).unwrap();
         // Handoff arithmetic: 26July 1 → 0; Santiago Neutral → Passive Opposition,
         // Pop 1, so 26July 7 → 8 and margin −8 → −7. One effect per item, then the
@@ -3717,7 +3717,7 @@ mod tests {
             "transfer",
             "ask:3:1",
             "authorize:1",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "remove",
         ];
         let terror = notes(&terror, "sierra-maestra:base");
@@ -3871,7 +3871,7 @@ mod tests {
     /// 26July Guerrilla Active.
     fn assault(give: u8) -> Game {
         let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-        for action in ["kidnap", "kidnap:roll", "terror:santiago"] {
+        for action in ["kidnap", "kidnap:roll", "terror:santiago:opposition"] {
             choose(&mut game, action);
         }
         if give > 0 {
@@ -3879,7 +3879,7 @@ mod tests {
             choose(&mut game, &format!("give:0:{give}"));
         }
         for action in [
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -4296,8 +4296,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:train",
         ] {
@@ -4319,8 +4319,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:garrison",
         ] {
@@ -4462,8 +4462,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:sweep",
         ] {

@@ -1881,7 +1881,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         },
         // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
         crate::game::actions::BACK_TO_CHOICE => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
-        "end-terror" => match after.eligibility.m26_box {
+        "terror:finish" => match after.eligibility.m26_box {
             Some(record) => format!("Terror ended: {} recorded. Saved.", record.name()),
             None => "Terror ended. Saved.".into(),
         },
@@ -2415,10 +2415,10 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
+            "terror:santiago:opposition",
             "transfer",
             "give:0:1",
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -2776,18 +2776,23 @@ mod tests {
         }
     }
 
-    /// The End Terror notice names the box the authority recorded, not one guessed
+    /// The Finish Terror notice names the box the authority recorded, not one guessed
     /// from whether Kidnap was rolled.
     #[test]
     fn the_end_terror_notice_states_the_recorded_box() {
         let mut game = crate::terror_chosen(Game::opening());
-        // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
-        for action in ["transfer", "ask:3:1", "authorize:1", "terror:oriente"] {
+        // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
+        for action in [
+            "transfer",
+            "ask:3:1",
+            "authorize:1",
+            "terror:oriente:opposition",
+        ] {
             game.apply(action).unwrap();
         }
-        let only = noticed(&mut game.clone(), "end-terror", |_, _| {});
+        let only = noticed(&mut game.clone(), "terror:finish", |_, _| {});
         assert_eq!(only, "Terror ended: Operation Only recorded. Saved.");
-        let recorded = noticed(&mut game, "end-terror", |previous, after| {
+        let recorded = noticed(&mut game, "terror:finish", |previous, after| {
             previous.kidnap = Some(crate::Kidnap {
                 die: 3,
                 proceeds: 3,
@@ -2819,16 +2824,16 @@ mod tests {
         funded
             .submit(Faction::Syndicate, 3, "3:authorize:2")
             .unwrap();
-        let santiago = noticed(&mut funded.clone(), "terror:santiago", |_, _| {});
+        let santiago = noticed(&mut funded.clone(), "terror:santiago:opposition", |_, _| {});
         assert_eq!(
             santiago,
             "Terror saved in Santiago de Cuba: paid 1 Resource, flipped 1 Underground Guerrilla to Active, placed a Terror marker and shifted Neutral → Passive Opposition."
         );
-        let changed = noticed(&mut funded, "terror:santiago", |previous, _| {
+        let changed = noticed(&mut funded, "terror:santiago:opposition", |previous, _| {
             let choice = previous
                 .choices
                 .iter_mut()
-                .find(|c| c.action() == "terror:santiago")
+                .find(|c| c.action() == "terror:santiago:opposition")
                 .unwrap();
             let preview = choice.preview.as_mut().unwrap();
             preview.resources[0].to = preview.resources[0].from - 2;

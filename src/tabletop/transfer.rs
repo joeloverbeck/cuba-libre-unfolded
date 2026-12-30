@@ -2415,9 +2415,14 @@ mod tests {
     fn every_route_names_its_executing_activity() {
         // 26July's Terror in Santiago on card 17; then Alberto Bayo's shaded Event and
         // the advance to card 18.
-        const TERROR_IN_SANTIAGO: &[&str] = &["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        const TERROR_IN_SANTIAGO: &[&str] = &[
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+        ];
         const TO_CARD_18: &[&str] = &[
-            "end-terror",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -2432,7 +2437,7 @@ mod tests {
             (
                 &[
                     TERROR_IN_SANTIAGO,
-                    &["end-terror", "directorio:pass", "government:assault"],
+                    &["terror:finish", "directorio:pass", "government:assault"],
                 ],
                 "Government executes Assault",
             ),
@@ -2447,13 +2452,17 @@ mod tests {
                 "Government executes Assault",
             ),
             (
-                &[TERROR_IN_SANTIAGO, &["end-terror", "event:shaded"]],
+                &[TERROR_IN_SANTIAGO, &["terror:finish", "event:shaded"]],
                 "Directorio executes Alberto Bayo",
             ),
             (
                 &[
                     TERROR_IN_SANTIAGO,
-                    &["end-terror", "event:unshaded", "rally:beneficiary:26july"],
+                    &[
+                        "terror:finish",
+                        "event:unshaded",
+                        "rally:beneficiary:26july",
+                    ],
                 ],
                 "26July executes the free Rally",
             ),

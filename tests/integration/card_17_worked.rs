@@ -404,7 +404,7 @@ fn the_shaded_text_activates_26julys_guerrillas_where_they_marched() {
 fn directorios_removal_leaves_its_terror_one_space() {
     let (_dir, _, mut session) = played(&["pass", "directorio:terror"]);
     assert_eq!(
-        options(&session.observe(), "directorio:terror:"),
+        options(&session.observe(), "terror:"),
         set(["havana", "camaguey-province"])
     );
     play(
@@ -414,11 +414,8 @@ fn directorios_removal_leaves_its_terror_one_space() {
     let removed = session.observe();
     assert_eq!(available(&removed, Directorio, Guerrilla), 14);
     assert_eq!(removed.resources, [6, 1, 5, 15]);
-    assert_eq!(
-        options(&removed, "directorio:terror:"),
-        set(["camaguey-province"])
-    );
-    act(&mut session, "directorio:terror:camaguey-province");
+    assert_eq!(options(&removed, "terror:"), set(["camaguey-province"]));
+    act(&mut session, "terror:camaguey-province");
     let after = session.observe();
     assert_eq!(after.resources, [6, 1, 4, 15]);
     let camaguey = after.spaces.iter().find(|s| s.id == "camaguey-province");

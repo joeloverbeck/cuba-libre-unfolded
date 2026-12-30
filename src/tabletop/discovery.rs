@@ -832,7 +832,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
         _ if transfer => ("NEED FUNDS", remedy()),
-        "directorio:terror:finish" => ("NOT YET", "Resolve Terror in one space".into()),
+        "terror:finish" => ("NOT YET", "Resolve Terror in one space".into()),
         "march:finish" if row.explanation.starts_with("Choose a moving group") => {
             ("NOT YET", "Plan a March group".into())
         }
@@ -1159,7 +1159,7 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
                 ("directorio:ambush", "Choose Attack and pay for a space"),
                 ("directorio:assassinate", "Assassinate is unavailable"),
                 ("directorio:subvert", "Choose Rally or March"),
-                ("directorio:terror:finish", "Resolve Terror in one space"),
+                ("terror:finish", "Resolve Terror in one space"),
                 ("end-assault", "Pay for one space first"),
                 ("end-construct", "Pay for one space first"),
                 ("garrison:commit-moves", "Request a Resource transfer"),
@@ -1685,10 +1685,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         "Assassinate's Terror waits for a Resource",
         &[
             (assassinate, TRANSFER),
-            (
-                "directorio:terror:finish",
-                ("NOT YET", "Resolve Terror in one space"),
-            ),
+            ("terror:finish", ("NOT YET", "Resolve Terror in one space")),
         ],
     );
     funds(&mut game, Faction::Directorio, 0, 0);
@@ -1698,7 +1695,7 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         &[
             (assassinate, refused),
             (
-                "directorio:terror:finish",
+                "terror:finish",
                 ("UNAVAILABLE", "Finish Terror is unavailable"),
             ),
             ("remove", no_remove),
@@ -3240,8 +3237,8 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     for action in [
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:unshaded",
         "rally:beneficiary:26july",
     ] {
@@ -3253,7 +3250,7 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         "event:shaded",
         "resolve-shaded",
         "directorio:terror",
-        "directorio:terror:camaguey-province",
+        "terror:camaguey-province",
         "directorio:assassinate",
         "directorio:assassinate:space:camaguey-province",
         "directorio:assassinate:target:government:troops:1",
@@ -3419,7 +3416,7 @@ fn assassinate_choices_with_and_without_cash_fit_on_one_line() {
         let mut game = start.clone().game().unwrap();
         for action in [
             "directorio:terror",
-            "directorio:terror:las-villas",
+            "terror:las-villas",
             "directorio:assassinate",
             "directorio:assassinate:space:las-villas",
         ] {

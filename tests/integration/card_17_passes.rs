@@ -319,8 +319,8 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
     ] {
         act(&mut session, action);
     }
@@ -468,13 +468,13 @@ fn second_eligible_passes_on_kidnap_and_operation_only_routes() {
     let op_only_path = dir.path().join("op-only-passes.json");
     let mut op_only = Session::create_seeded(&op_only_path, 5).unwrap();
     act(&mut op_only, "terror");
-    // End Terror follows a resolved space (#563): Syndicate funds Oriente's.
+    // Finish Terror follows a resolved space (#563): Syndicate funds Oriente's.
     for action in [
         "transfer",
         "ask:3:1",
         "authorize:1",
-        "terror:oriente",
-        "end-terror",
+        "terror:oriente:opposition",
+        "terror:finish",
     ] {
         act(&mut op_only, action);
     }

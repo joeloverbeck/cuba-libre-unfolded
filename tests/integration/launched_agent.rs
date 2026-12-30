@@ -599,7 +599,7 @@ fn taking_one_agent_back_leaves_the_others_and_the_end_closes_only_this_tables()
             s.table()
                 .comes(SOON, move |_, room| room.commits.len() > commits)
         );
-        if action != "end-terror" {
+        if action != "terror:finish" {
             assert!(s.m26.told().1.contains("applied"), "{action}");
         }
     }
@@ -1016,8 +1016,8 @@ fn longest_menu(dir: &tempfile::TempDir, seen: &cuba_libre_unfolded::Observation
                     let kind = row["kind"].as_str().unwrap().trim_end_matches('s');
                     let faction = row["faction"].as_str().unwrap().replace("M26", "26July");
                     let state = row["state"].as_str().unwrap().replace("Ordinary", "");
-                    let count = format!("{} {faction}", row["count"]);
-                    let all = [&count, kind, &state, "to Available"];
+                    let count = row["count"].to_string();
+                    let all = [&count, &faction, kind, &state, "to Available"];
                     assert!(all.iter().all(|it| words.contains(it)), "{row}: {words}");
                 }
                 assert!(shortened.contains("`on_commit`"), "{shortened}");

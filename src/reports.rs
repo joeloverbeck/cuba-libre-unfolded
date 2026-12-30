@@ -26,7 +26,7 @@ use crate::{
     ActionChoice, AssaultResolution, CapturedGoods, Choice, ConstructPlan, ConstructResolution,
     Eligibility, EventOutcome, EventProgress, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
     Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
-    Resolved, Space, Standing, State, Transfer, title,
+    Space, Standing, State, TerrorView, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -273,8 +273,7 @@ struct Moment {
     transport_outcome: Option<crate::TransportOutcome>,
     air_strike_outcome: Option<crate::AirStrikeOutcome>,
     reprisal_outcome: Option<crate::ReprisalOutcome>,
-    resolved: Vec<Resolved>,
-    directorio_terror: Option<Vec<Resolved>>,
+    terror: Option<TerrorView>,
     assassination: Option<crate::game::Assassination>,
     train: Option<crate::TrainView>,
     garrison: Option<crate::GarrisonView>,
@@ -309,7 +308,7 @@ impl Moment {
             actor,
             executing: seen.executing,
             action: seen.action,
-            directorio_terror: seen.directorio_terror.clone(),
+            terror: seen.terror.clone(),
             assassination: seen.assassination.clone(),
             attack: seen.attack.clone(),
             march: seen.march.clone(),
@@ -342,7 +341,6 @@ impl Moment {
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
             air_strike_outcome: seen.air_strike.as_ref().and_then(|a| a.outcome.clone()),
             reprisal_outcome: seen.reprisal.as_ref().and_then(|r| r.outcome.clone()),
-            resolved: seen.resolved.clone(),
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
             sweep: seen.sweep.clone(),
@@ -406,12 +404,11 @@ impl Moment {
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             f if self.attack.as_ref().is_some_and(|a| a.faction() == f) => Action::Attack,
             f if self.march.as_ref().is_some_and(|m| m.faction() == f) => Action::March,
+            f if self.terror.as_ref().is_some_and(|t| t.faction == f) => Action::Terror,
             Faction::M26 => match self.action {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
-                ActionChoice::Terror => Action::Terror,
             },
-            Faction::Directorio if self.directorio_terror.is_some() => Action::Terror,
             Faction::Government if self.train.is_some() => Action::Train,
             Faction::Government if self.garrison.is_some() => Action::Garrison,
             Faction::Government if self.sweep.is_some() => Action::Sweep,
@@ -960,19 +957,10 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             }
         }
     }
-    for (faction, resolved, previous) in [
-        (
-            Faction::M26,
-            after.resolved.as_slice(),
-            before.resolved.len(),
-        ),
-        (
-            Faction::Directorio,
-            after.directorio_terror.as_deref().unwrap_or_default(),
-            before.directorio_terror.as_ref().map_or(0, Vec::len),
-        ),
-    ] {
-        for resolved in resolved.iter().skip(previous) {
+    if let Some(terror) = &after.terror {
+        let faction = terror.faction;
+        let previous = before.terror.as_ref().map_or(0, |was| was.resolved.len());
+        for resolved in terror.resolved.iter().skip(previous) {
             let (was, is) = (before.space(&resolved.space), after.space(&resolved.space));
             items.push(Item::Terror {
                 space: is.name.clone(),

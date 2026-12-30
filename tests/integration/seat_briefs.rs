@@ -46,9 +46,9 @@ fn after_shaded() -> Game {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "terror:oriente",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:oriente:opposition",
+        "terror:finish",
         "event:shaded",
         "transfer",
         "ask:3:4",
@@ -68,8 +68,8 @@ fn after_unshaded() -> Game {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:unshaded",
         "transfer",
         "give:3:5",
@@ -428,7 +428,7 @@ const RULES: [(Faction, [Operation; 4], [Activity; 3]); 4] = [
             ("Rally", "R 3.3.1", GRANTED_RALLY),
             ("March", "R 3.3.2", EVERY_ROLE),
             ("Attack", "R 3.3.3", EVERY_ROLE),
-            ("Terror", "R 3.3.4", NOT),
+            ("Terror", "R 3.3.4", EVERY_ROLE),
         ],
         [
             ("Infiltrate", "R 4.3.1", "Rally or March", FULL_ROLES),
@@ -592,7 +592,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
         | "syndicate:rally"
         | "syndicate:limited-rally" => vec![(choice.owner, "Rally")],
         "directorio:terror" => vec![(choice.owner, "Terror")],
-        terror if terror.starts_with("directorio:terror:") => vec![(Faction::Directorio, "Terror")],
+        terror if terror.starts_with("terror:") => vec![(Faction::Directorio, "Terror")],
         assassinate if assassinate.starts_with("directorio:assassinate") => {
             vec![(Directorio, "Assassinate")]
         }
@@ -617,7 +617,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             "construct" => vec![(choice.owner, "Construct")],
             "pass" | "event" | "resolve-shaded" | "executor" | "transfer" | "give" | "ask"
             | "authorize" | "decline" | "wait" | "reopen" | "back" | "back-to-choice"
-            | "remove" | "done-removal" | "end-terror" | "end-assault" | "end-construct"
+            | "remove" | "done-removal" | "terror:finish" | "end-assault" | "end-construct"
             | "advance-card" | "manifesto" | "the-twelve" | "fangio" | "cash-transfer"
             | "keep-cash" | "withdraw-request" => vec![],
             _ => panic!("{action}"),
@@ -889,12 +889,9 @@ fn what_a_brief_says_this_build_plays_is_what_the_authority_offers() {
         saw_m26_free_rally,
         dealings,
     } = summary;
-    // The prepared position alone opens these fixed actions, for their rule tests, and no game
-    // that a player starts does (#790).
-    for (faction, name) in [(M26, "Terror"), (M26, "Kidnap")] {
-        let prepared = found_ordinary.remove(&(faction.index(), name));
-        assert!(prepared, "{faction:?} {name}");
-    }
+    // The prepared position alone opens Kidnap, for its rule tests, and no game that a player
+    // starts does (#790).
+    assert!(found_ordinary.remove(&(M26.index(), "Kidnap")));
 
     assert!(
         saw_m26_free_rally,
@@ -1162,8 +1159,8 @@ fn the_brief_and_the_authoritys_menus_name_the_same_actions() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",

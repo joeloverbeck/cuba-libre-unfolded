@@ -16,7 +16,7 @@ fn pending_giver(save: &std::path::Path) -> crate::save::Session {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
+        "terror:santiago:opposition",
         "transfer",
         "ask:3:2",
     ] {

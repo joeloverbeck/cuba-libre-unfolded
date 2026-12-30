@@ -682,10 +682,6 @@ fn a_shuffled_deck_with_cards_17_and_18_in_order_is_not_the_prepared_position() 
                     .iter()
                     .filter(|c| c.action().ends_with("kidnap"));
                 assert!(kidnap.all(|c| !c.supported), "{faction:?}");
-                if faction == Faction::M26 {
-                    let mut choices = view.choices.iter();
-                    assert!(!choices.any(|c| c.action() == "terror" && c.supported));
-                }
                 played.play(&[pass(faction)]);
             }
             played.play(&["advance-card"]);

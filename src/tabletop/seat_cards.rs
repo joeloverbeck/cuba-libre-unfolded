@@ -905,7 +905,7 @@ mod tests {
         let m26 = Some((Faction::M26, SeatState::Thinking));
         assert_eq!(strip(&game.observe(), &ui), m26);
         // A step of its own that the human pinned to read stays without a commit.
-        ui.choice.pinned = Some("end-terror".into());
+        ui.choice.pinned = Some("terror:finish".into());
         assert_eq!(strip(&game.observe(), &ui), m26);
         assert_eq!(
             strip_focusable(&game.observe(), &ui).unwrap().0,
@@ -923,7 +923,7 @@ mod tests {
             strip(&view, &ui),
             Some((Faction::Government, SeatState::Gone))
         );
-        // Back withdraws the request; End Terror is refused before a resolved space (#563).
+        // Back withdraws the request; Finish Terror is refused before a resolved space (#563).
         ui.choice.pinned = Some("back-to-choice".into());
         assert_eq!(strip(&view, &ui), None);
         assert!(strip_focusable(&view, &ui).is_none());
@@ -935,7 +935,12 @@ mod tests {
     #[test]
     fn the_card_is_the_humans() {
         let mut game = crate::terror_chosen(Game::opening_with_seed(2));
-        for action in ["kidnap", "kidnap:roll", "terror:santiago", "end-terror"] {
+        for action in [
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+            "terror:finish",
+        ] {
             game.apply(action).unwrap();
         }
         let mut ui = Interface {

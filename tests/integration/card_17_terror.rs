@@ -27,7 +27,7 @@ fn first_eligible_pays_two_terror_spaces_and_reopens_through_governments_offer()
     let mut play = Session::create_seeded(&path, 5).unwrap();
     act(&mut play, "pass");
     act(&mut play, "directorio:terror");
-    act(&mut play, "directorio:terror:havana");
+    act(&mut play, "terror:havana");
     let paid_havana = play.observe();
     assert_eq!(paid_havana.owner, Faction::Directorio);
     assert_eq!(paid_havana.resources[Faction::Directorio as usize], 4);
@@ -35,11 +35,11 @@ fn first_eligible_pays_two_terror_spaces_and_reopens_through_governments_offer()
     drop(play);
     let mut play = Session::open(&path, None).unwrap();
     assert_eq!(play.observe(), paid_havana);
-    act(&mut play, "directorio:terror:camaguey-province");
+    act(&mut play, "terror:camaguey-province");
     let paid_both = play.observe();
     assert_eq!(paid_both.resources[Faction::Directorio as usize], 3);
     assert_terror(&paid_both, "camaguey-province", 0, 0);
-    act(&mut play, "directorio:terror:finish");
+    act(&mut play, "terror:finish");
     let next = play.observe();
     assert_eq!(next.owner, Faction::Government);
     assert_eq!(next.eligibility.second, Some(Faction::Government));
@@ -83,8 +83,8 @@ fn an_event_earns_full_terror_and_an_operation_earns_only_one_space() {
                 "terror",
                 "kidnap",
                 "kidnap:roll",
-                "terror:santiago",
-                "end-terror",
+                "terror:santiago:opposition",
+                "terror:finish",
             ][..],
             true,
         ),
@@ -102,12 +102,12 @@ fn an_event_earns_full_terror_and_an_operation_earns_only_one_space() {
             name == "after-operation-and-activity",
         );
         act(&mut play, "directorio:terror");
-        act(&mut play, "directorio:terror:havana");
+        act(&mut play, "terror:havana");
         let one = play.observe();
         let other = one
             .choices
             .iter()
-            .find(|c| c.action() == "directorio:terror:camaguey-province")
+            .find(|c| c.action() == "terror:camaguey-province")
             .unwrap();
         assert_eq!(other.supported, !limited);
         if limited {
@@ -117,9 +117,9 @@ fn an_event_earns_full_terror_and_an_operation_earns_only_one_space() {
             play = Session::open(&path, None).unwrap();
             assert_eq!(play.observe(), one);
         } else {
-            act(&mut play, "directorio:terror:camaguey-province");
+            act(&mut play, "terror:camaguey-province");
         }
-        act(&mut play, "directorio:terror:finish");
+        act(&mut play, "terror:finish");
         let ended = play.observe();
         let kind = if limited {
             CardActionKind::LimitedOperation(Operation::Terror)

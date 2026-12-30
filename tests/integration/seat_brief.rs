@@ -4,13 +4,13 @@
 use cuba_libre_unfolded::seat_brief::brief;
 
 /// An observing reply after Terror in Santiago: choices, one of them unsupported.
-const OBSERVED: &str = r#"{"ok":true,"mode":"seat","status":"observed","revision":4,"settled":true,"pending":[],"observation":{"revision":4,"owner":"M26","choices":[{"accompanies":null,"explanation":"Ends 26July's Terror and records Operation + Special Activity (R 2.3.4).","id":"4:end-terror","label":"End Terror","owner":"M26","preview":null,"remedies":[],"supported":true},{"accompanies":null,"explanation":"R 3.3.4. Terror already resolved here: each space at most once per Operation (R 3.1).","id":"4:terror:santiago","label":"Terror · Santiago de Cuba","owner":"M26","preview":null,"remedies":[],"supported":false}],"resources":[5,10,15,20]},"table":{"controls":[{"name":"option:terror","choice":null,"position":[10.0,20.0]}],"status":"26July"}}"#;
+const OBSERVED: &str = r#"{"ok":true,"mode":"seat","status":"observed","revision":4,"settled":true,"pending":[],"observation":{"revision":4,"owner":"M26","choices":[{"accompanies":null,"explanation":"Ends 26July's Terror and records Operation + Special Activity (R 2.3.4).","id":"4:terror:finish","label":"Finish Terror","owner":"M26","preview":null,"remedies":[],"supported":true},{"accompanies":null,"explanation":"R 3.3.4. Terror already resolved here: each space at most once per Operation (R 3.1).","id":"4:terror:santiago:opposition","label":"Terror · Santiago de Cuba","owner":"M26","preview":null,"remedies":[],"supported":false}],"resources":[5,10,15,20]},"table":{"controls":[{"name":"option:terror","choice":null,"position":[10.0,20.0]}],"status":"26July"}}"#;
 
 #[test]
 fn an_observing_reply_keeps_status_revision_settled_and_each_choice() {
     assert_eq!(
         brief(OBSERVED),
-        r#"{"status":"observed","revision":4,"settled":true,"choices":[{"id":"4:end-terror","label":"End Terror","supported":true},{"id":"4:terror:santiago","label":"Terror · Santiago de Cuba","supported":false,"explanation":"R 3.3.4. Terror already resolved here: each space at most once per Operation (R 3.1)."}]}"#
+        r#"{"status":"observed","revision":4,"settled":true,"choices":[{"id":"4:terror:finish","label":"Finish Terror","supported":true},{"id":"4:terror:santiago:opposition","label":"Terror · Santiago de Cuba","supported":false,"explanation":"R 3.3.4. Terror already resolved here: each space at most once per Operation (R 3.1)."}]}"#
     );
 }
 
@@ -25,10 +25,10 @@ fn a_refused_reply_keeps_its_error() {
 
 #[test]
 fn a_settle_still_in_progress_says_it_is_unsettled() {
-    let unsettled = r#"{"ok":false,"mode":"seat","status":"unsettled","revision":3,"settled":false,"pending":["Kidnap die landing"],"error":"Still in progress after 16 steps: Kidnap die landing.","observation":{"choices":[{"id":"3:end-terror","label":"End Terror","supported":true,"explanation":"Ends Terror."}]},"table":{}}"#;
+    let unsettled = r#"{"ok":false,"mode":"seat","status":"unsettled","revision":3,"settled":false,"pending":["Kidnap die landing"],"error":"Still in progress after 16 steps: Kidnap die landing.","observation":{"choices":[{"id":"3:terror:finish","label":"Finish Terror","supported":true,"explanation":"Ends Terror."}]},"table":{}}"#;
     assert_eq!(
         brief(unsettled),
-        r#"{"status":"unsettled","revision":3,"settled":false,"error":"Still in progress after 16 steps: Kidnap die landing.","choices":[{"id":"3:end-terror","label":"End Terror","supported":true}]}"#
+        r#"{"status":"unsettled","revision":3,"settled":false,"error":"Still in progress after 16 steps: Kidnap die landing.","choices":[{"id":"3:terror:finish","label":"Finish Terror","supported":true}]}"#
     );
 }
 

@@ -134,8 +134,8 @@ fn native_the_slip_and_save_quits_tag_clear_the_seat_cards() {
         "terror",
         "kidnap",
         "kidnap:roll",
-        "terror:santiago",
-        "end-terror",
+        "terror:santiago:opposition",
+        "terror:finish",
         "event:shaded",
         "resolve-shaded",
         "advance-card",
@@ -215,7 +215,7 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     let before = app.save_bytes();
 
     app.hand_over(M26, "26july");
-    // Going back withdraws; End Terror is refused before a resolved space (#563).
+    // Going back withdraws; Finish Terror is refused before a resolved space (#563).
     {
         let action = "back-to-choice";
         let pinned = app.press_by_keyboard(&format!("step:{action}"));
@@ -277,18 +277,23 @@ fn native_terror_withdrawal_follows_its_choice_owner() {
     // In the reverse assignment, 26July can end Terror while Government waits, once
     // Terror has resolved a space (#563): Syndicate funds Oriente's first.
     app.press("seat:26july:take-back");
-    for action in ["transfer", "ask:3:1", "authorize:1", "terror:oriente"] {
+    for action in [
+        "transfer",
+        "ask:3:1",
+        "authorize:1",
+        "terror:oriente:opposition",
+    ] {
         app.choose(action);
     }
     app.choose("transfer");
     app.hand_over(GOVERNMENT, "government");
     app.choose("ask:0:1");
-    let pinned = app.press_by_keyboard("step:end-terror");
+    let pinned = app.press_by_keyboard("step:terror:finish");
     assert_eq!(pinned["observation"]["owner"], "Government");
     assert_eq!(says(&pinned, "seat-strip-title"), None);
-    app.capture("human-end-terror");
+    app.capture("human-terror:finish");
     let revision = app.revision();
-    let ended = app.press_by_keyboard(&format!("{revision}:end-terror"));
+    let ended = app.press_by_keyboard(&format!("{revision}:terror:finish"));
     assert_eq!(ended["observation"]["revision"], revision + 1);
     assert_eq!(ended["observation"]["finished"], true);
     assert_eq!(ended["observation"]["transfer"], Value::Null);

@@ -193,7 +193,7 @@ fn routes() -> [Route; 11] {
             &["terror"],
             &["kidnap"],
             "kidnap:roll",
-            &["terror:santiago", "end-terror"],
+            &["terror:santiago:opposition", "terror:finish"],
         ),
         route(
             Directorio,

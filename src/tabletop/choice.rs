@@ -271,7 +271,7 @@ pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
 #[derive(Default)]
 pub(super) struct State {
     /// The pinned option, such as "pass", or during Terror the pinned step, such as
-    /// "end-terror" (#84): its tag stays open and the commit reads it.
+    /// "terror:finish" (#84): its tag stays open and the commit reads it.
     pub pinned: Option<String>,
     /// The human did not make the pin: the decision that opened the step drew its tag
     /// pinned.
@@ -2134,7 +2134,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             _ if view
                 .choices
                 .iter()
-                .any(|c| c.supported && c.action() == "directorio:terror:finish") =>
+                .any(|c| c.supported && c.action() == "terror:finish") =>
             {
                 "Finish Terror to record Directorio's action."
             }
@@ -5652,8 +5652,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:limited-operation"
             ]),
             "Directorio · Limited Rally"
@@ -5665,8 +5665,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
                 "directorio:pass",
                 "government:assault"
             ]),
@@ -5843,7 +5843,7 @@ mod tests {
         // stop. (A presented die holds the keyboard before any of these: `keys`.)
         let opening = Game::opening().observe();
         let mut suspended = vec![opening];
-        // Removal and End Terror follow the Resource Terror's first space needs (#563).
+        // Removal and Finish Terror follow the Resource Terror's first space needs (#563).
         for steps in [
             &["kidnap"][..],
             &["transfer"],
@@ -5852,8 +5852,8 @@ mod tests {
                 "transfer",
                 "ask:3:1",
                 "authorize:1",
-                "terror:oriente",
-                "end-terror",
+                "terror:oriente:opposition",
+                "terror:finish",
             ],
         ] {
             let mut game = game.clone();
@@ -5934,7 +5934,7 @@ mod tests {
                 "step:kidnap",
                 "step:transfer",
                 "step:remove",
-                "step:end-terror",
+                "step:terror:finish",
                 "step:back-to-choice",
                 "execution-commit",
                 "briefing-ribbon",
@@ -6062,8 +6062,8 @@ mod tests {
             "done-removal",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:unshaded",
             "",
         ] {
@@ -6071,7 +6071,7 @@ mod tests {
             for pinned in [
                 None,
                 Some("terror"),
-                Some("end-terror"),
+                Some("terror:finish"),
                 Some("event:shaded"),
             ] {
                 let mut ui = Interface {
@@ -6109,7 +6109,7 @@ mod tests {
         for stop in [
             "seat-strip:take-back",
             "option:event:shaded",
-            "step:end-terror",
+            "step:terror:finish",
             "space:santiago",
             "popover:row:kidnap",
             "seat:syndicate:take-back",
@@ -6124,13 +6124,13 @@ mod tests {
     fn assault(give: u8) -> Game {
         let mut game = crate::terror_chosen(Game::opening_with_seed(2));
         let mut actions = vec!["kidnap".to_owned(), "kidnap:roll".into()];
-        actions.push("terror:santiago".into());
+        actions.push("terror:santiago:opposition".into());
         if give > 0 {
             actions.extend(["transfer".to_owned(), format!("give:0:{give}")]);
         }
         actions.extend(
             [
-                "end-terror",
+                "terror:finish",
                 "event:shaded",
                 "resolve-shaded",
                 "advance-card",
@@ -6426,8 +6426,8 @@ mod tests {
         for action in [
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "event:shaded",
             "resolve-shaded",
             "advance-card",
@@ -7215,7 +7215,12 @@ mod tests {
     #[test]
     fn a_rally_panel_names_only_the_special_activity_its_rally_used() {
         let funded = ["rally", "transfer", "ask:3:1", "authorize:1"];
-        let after_kidnap = ["terror", "kidnap", "kidnap:roll", "terror:santiago"];
+        let after_kidnap = [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+        ];
         let syndicate = ["pass", "directorio:pass", "government:pass"];
         let profit = [
             "syndicate:rally",
@@ -7249,7 +7254,7 @@ mod tests {
             (
                 [
                     &after_kidnap[..],
-                    &["end-terror", "directorio:limited-operation"],
+                    &["terror:finish", "directorio:limited-operation"],
                 ]
                 .concat(),
                 Faction::Directorio,
@@ -8902,8 +8907,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
             "event:unshaded",
@@ -8980,8 +8985,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ] {
@@ -9026,8 +9031,8 @@ mod tests {
             "terror",
             "kidnap",
             "kidnap:roll",
-            "terror:santiago",
-            "end-terror",
+            "terror:santiago:opposition",
+            "terror:finish",
             "directorio:pass",
             "government:pass",
         ] {

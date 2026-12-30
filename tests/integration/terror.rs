@@ -1,4 +1,99 @@
-use cuba_libre_unfolded::{Faction, Game, Kind, MarkerSupply, State};
+//! 26July's Terror (R 3.3.4), in any space (#796) and in the prepared test position with its Kidnap.
+use super::{
+    any_role::{box_of, count, offered},
+    m26_march::{board, playing},
+    random_play::Match,
+};
+use cuba_libre_unfolded::{Faction, Game, Kind, MarkerSupply, Start, State};
+
+use Faction::*;
+use Kind::*;
+use State::*;
+
+/// Leaves `count` Terror markers in `id` before the first card.
+fn marked(start: &mut Start, id: &str, count: u8) {
+    let space = start.spaces.iter_mut().find(|space| space.id == id);
+    space.unwrap().terror = count;
+}
+
+/// The actions that take Terror in `id` now.
+fn ways(played: &Match, id: &str) -> Vec<String> {
+    let choices = played.now().choices.iter();
+    let there = choices.filter(|c| c.supported && c.space() == Some(id));
+    there.map(|c| c.action().to_owned()).collect()
+}
+
+/// The level of `id`, its Terror markers and whether it is Sabotaged.
+fn seen(played: &Match, id: &str) -> (i8, u8, bool) {
+    let mut spaces = played.now().spaces.iter();
+    let space = spaces.find(|space| space.id == id).unwrap();
+    (space.support, space.terror, space.sabotage)
+}
+
+/// The ticket's worked position (#796), on a card that nobody prepared. 26July takes four spaces,
+/// each after seeing the last result, and chooses the way that each Neutral or Opposition space
+/// shifts. A space with Support shifts the same way whichever it chooses.
+#[test]
+fn terror_in_four_spaces_shifts_each_the_way_that_26july_chose() {
+    const EC: &str = "ec-oriente-sierra";
+    let hidden = |count| (M26, Guerrilla, Underground, count);
+    // Card 14, Operation Fisherman, prints 26July first and Government second.
+    let mut start = board(
+        &[14, 5],
+        &[
+            ("havana", 2, &[(Government, Police, Ordinary, 1), hidden(2)]),
+            ("santiago", -1, &[hidden(1)]),
+            ("oriente", -1, &[(M26, Guerrilla, Active, 1), hidden(1)]),
+            ("las-villas", 0, &[(M26, Guerrilla, Active, 1)]),
+            (EC, 0, &[hidden(1)]),
+        ],
+    );
+    // A Terror of an earlier card left its marker in Oriente.
+    marked(&mut start, "oriente", 1);
+    let mut played = playing(start);
+    assert_eq!(played.now().resources, [15, 10, 5, 15]);
+    let opposition = played.now().standings[M26.index()].score;
+    played.play(&["terror"]);
+    let las_villas = offered(&played, "terror:las-villas");
+    assert!(!las_villas.supported && las_villas.explanation.contains("Underground"));
+
+    // Havana has Support, so toward Neutral and toward Active Opposition are one shift.
+    assert_eq!(ways(&played, "havana"), ["terror:havana"]);
+    played.play(&["terror:havana"]);
+    assert_eq!(seen(&played, "havana"), (1, 1, false));
+    assert_eq!(count(&played, "havana", (M26, Guerrilla, Active)), 1);
+    assert_eq!(count(&played, "havana", (M26, Guerrilla, Underground)), 1);
+    assert_eq!(played.now().resources[M26.index()], 9);
+    // Each space once in an Operation (R 3.1), though a Guerrilla there is still Underground.
+    assert_eq!(ways(&played, "havana"), [""; 0]);
+
+    let both = |id: &str| ["opposition", "neutral"].map(|way| format!("terror:{id}:{way}"));
+    assert_eq!(ways(&played, "santiago"), both("santiago"));
+    played.play(&["terror:santiago:neutral"]);
+    assert_eq!(seen(&played, "santiago"), (0, 1, false));
+    // The marker that is there does not keep Terror out, and the new one stacks with it.
+    assert_eq!(ways(&played, "oriente"), both("oriente"));
+    played.play(&["terror:oriente:opposition"]);
+    assert_eq!(seen(&played, "oriente"), (-2, 2, false));
+    assert_eq!(played.now().resources[M26.index()], 7);
+    // The economic center costs nothing and has no level to shift.
+    assert_eq!(ways(&played, EC), [format!("terror:{EC}")]);
+    played.play(&[&format!("terror:{EC}")]);
+    assert_eq!(seen(&played, EC), (0, 0, true));
+    assert_eq!(count(&played, EC, (M26, Guerrilla, Active)), 1);
+    assert_eq!(played.now().resources[M26.index()], 7);
+    // 20 markers, less 4 Terror and 1 Sabotage.
+    assert_eq!(played.now().marker_supply.available, 15);
+
+    // Santiago, Population 1, lost its Passive Opposition, and Oriente, Population 2, went from
+    // Passive to Active (R 1.6.2, 7.2).
+    assert_eq!(played.now().standings[M26.index()].score, opposition + 1);
+    played.play(&["terror:finish"]);
+    assert_eq!(box_of(&played, M26), Some("Operation Only"));
+    let next = played.now().next.clone().unwrap();
+    assert_eq!(next.faction, Government);
+    assert_eq!(next.options, ["Pass", "Limited Operation"]);
+}
 
 fn choose(game: &mut Game, action: &str) {
     let view = game.observe();
@@ -23,20 +118,21 @@ fn transfer_resources(game: &mut Game, giver: usize, amount: u8) {
 /// differs only in its order.
 #[test]
 fn each_resolved_terror_is_recorded_in_the_order_resolved() {
+    let in_order = |game: &Game| game.observe().terror.unwrap().resolved;
     let resolved = |first: &str, second: &str| {
         let mut game = crate::terror_chosen(Game::opening());
         transfer_resources(&mut game, 2, 2);
-        assert!(game.observe().resolved.is_empty());
-        choose(&mut game, &format!("terror:{first}"));
-        let after_first = game.observe();
-        assert_eq!(after_first.resolved.len(), 1);
-        assert_eq!(after_first.resolved[0].space, first);
-        choose(&mut game, &format!("terror:{second}"));
+        assert!(in_order(&game).is_empty());
+        choose(&mut game, &format!("terror:{first}:opposition"));
+        let after_first = in_order(&game);
+        assert_eq!(after_first.len(), 1);
+        assert_eq!(after_first[0].space, first);
+        choose(&mut game, &format!("terror:{second}:opposition"));
         let view = game.observe();
         assert_eq!(view.resources[Faction::M26.index()], 0);
         let terror: Vec<u8> = view.spaces.iter().map(|s| s.terror).collect();
         (
-            view.resolved
+            in_order(&game)
                 .iter()
                 .map(|r| (r.space.clone(), r.paid))
                 .collect::<Vec<_>>(),
@@ -75,13 +171,13 @@ fn the_marker_supply_follows_each_terror_and_not_its_preview() {
     let santiago = view
         .choices
         .iter()
-        .find(|c| c.id.ends_with("terror:santiago"))
+        .find(|c| c.id.ends_with("terror:santiago:opposition"))
         .unwrap();
     assert!(santiago.preview.is_some());
     assert_eq!(game.observe().marker_supply, supply(20, 0));
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     assert_eq!(game.observe().marker_supply, supply(19, 1));
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     assert_eq!(game.observe().marker_supply, supply(18, 2));
 }
 
@@ -93,7 +189,7 @@ fn oriente_terror_after_a_resource_transfer_updates_pieces_resources_standing_an
 {
     let mut game = crate::terror_chosen(Game::opening());
     transfer_resources(&mut game, 2, 1);
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     let view = game.observe();
     assert_eq!(view.resources, [6, 0, 4, 15]);
     let oriente = view.spaces.iter().find(|s| s.id == "oriente").unwrap();
@@ -113,7 +209,7 @@ fn oriente_terror_after_a_resource_transfer_updates_pieces_resources_standing_an
         }
     );
     assert_eq!((view.map_piece_count, view.available_piece_count), (29, 57));
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     assert_eq!(
         game.observe().next.unwrap().options,
         ["Pass", "Limited Operation"]
@@ -148,12 +244,12 @@ fn all_six_rolls_fund_the_owed_terror_and_change_affordable_continuations() {
             game.submit(
                 Faction::M26,
                 view.revision,
-                &format!("{}:end-terror", view.revision)
+                &format!("{}:terror:finish", view.revision)
             )
             .is_err()
         );
         assert_eq!(game, rolled);
-        choose(&mut game, "terror:santiago");
+        choose(&mut game, "terror:santiago:opposition");
         let view = game.observe();
         assert_eq!(view.resources, [government, remaining, 5, 15]);
         assert_eq!(view.standings[1].score, 8);
@@ -161,15 +257,15 @@ fn all_six_rolls_fund_the_owed_terror_and_change_affordable_continuations() {
         assert_eq!(
             view.choices
                 .iter()
-                .any(|c| c.id.ends_with("terror:oriente") && c.supported),
+                .any(|c| c.id.ends_with("terror:oriente:opposition") && c.supported),
             both.is_some()
         );
         if let Some(remaining) = both {
-            choose(&mut game, "terror:oriente");
+            choose(&mut game, "terror:oriente:opposition");
             assert_eq!(game.observe().resources, [government, remaining, 5, 15]);
             assert_eq!(game.observe().standings[1].score, 10);
         }
-        choose(&mut game, "end-terror");
+        choose(&mut game, "terror:finish");
         assert_eq!(
             game.observe().next.unwrap().options,
             ["Pass", "Limited Operation", "Event"]
@@ -196,13 +292,13 @@ fn owed_santiago_limits_spending_only_until_its_terror_is_resolved() {
     assert!(
         !v.choices
             .iter()
-            .any(|c| c.id.ends_with("terror:oriente") && c.supported)
+            .any(|c| c.id.ends_with("terror:oriente:opposition") && c.supported)
     );
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     transfer_resources(&mut game, 3, 1);
     choose(&mut game, "transfer");
     choose(&mut game, "give:2:1");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:finish");
     assert_eq!(game.observe().resources, [4, 0, 7, 14]);
 }
 
@@ -217,7 +313,7 @@ fn actual_resource_transfers_allow_both_target_orders_and_early_during_late_or_n
                     choose(&mut game, "kidnap");
                     choose(&mut game, "kidnap:roll");
                 }
-                choose(&mut game, &format!("terror:{target}"));
+                choose(&mut game, &format!("terror:{target}:opposition"));
             }
             if timing == Some(2) {
                 choose(&mut game, "kidnap");
@@ -248,7 +344,7 @@ fn actual_resource_transfers_allow_both_target_orders_and_early_during_late_or_n
                     .count(),
                 2
             );
-            choose(&mut game, "end-terror");
+            choose(&mut game, "terror:finish");
             assert_eq!(
                 game.observe()
                     .next
@@ -271,9 +367,9 @@ fn actual_resource_transfers_allow_both_target_orders_and_early_during_late_or_n
     let mut game = crate::terror_chosen(Game::opening_with_seed(19));
     choose(&mut game, "kidnap");
     choose(&mut game, "kidnap:roll");
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     transfer_resources(&mut game, 3, 1);
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     assert_eq!(game.observe().resources, [5, 0, 5, 14]);
     assert_eq!(game.observe().standings[1].score, 10);
 }
@@ -297,8 +393,8 @@ fn depleted_government_needs_real_funding_before_early_zero_proceeds_kidnap() {
     assert_eq!(game.observe().kidnap.as_ref().unwrap().proceeds, 0);
     assert_eq!(game.observe().kidnap.as_ref().unwrap().die, 3);
     assert_eq!(game.observe().resources, [0, 1, 10, 15]);
-    choose(&mut game, "terror:santiago");
-    choose(&mut game, "end-terror");
+    choose(&mut game, "terror:santiago:opposition");
+    choose(&mut game, "terror:finish");
     assert!(
         game.observe()
             .next
@@ -312,8 +408,8 @@ fn depleted_government_needs_real_funding_before_early_zero_proceeds_kidnap() {
 fn refused_targets_activities_funds_duplicates_and_stale_input_preserve_all_state() {
     let mut game = crate::terror_chosen(Game::opening());
     for action in [
-        "terror:santiago",
-        "terror:oriente",
+        "terror:santiago:opposition",
+        "terror:oriente:opposition",
         "terror:havana",
         "kidnap:oriente",
         "kidnap:syndicate",
@@ -334,21 +430,27 @@ fn refused_targets_activities_funds_duplicates_and_stale_input_preserve_all_stat
     choose(&mut game, "kidnap:roll");
     let before = game.clone();
     for (owner, revision, action) in [
-        (Faction::Government, 2, "2:terror:santiago"),
+        (Faction::Government, 2, "2:terror:santiago:opposition"),
         (Faction::M26, 1, "1:kidnap"),
         (Faction::M26, 2, "2:kidnap"),
-        (Faction::M26, 2, "2:end-terror"),
+        (Faction::M26, 2, "2:terror:finish"),
     ] {
         assert!(game.submit(owner, revision, action).is_err());
         assert_eq!(game, before);
     }
-    choose(&mut game, "terror:santiago");
+    choose(&mut game, "terror:santiago:opposition");
     let before = game.clone();
-    assert!(game.submit(Faction::M26, 3, "3:terror:santiago").is_err());
+    assert!(
+        game.submit(Faction::M26, 3, "3:terror:santiago:opposition")
+            .is_err()
+    );
     assert_eq!(game, before);
-    choose(&mut game, "terror:oriente");
+    choose(&mut game, "terror:oriente:opposition");
     let before = game.clone();
-    assert!(game.submit(Faction::M26, 4, "4:terror:oriente").is_err());
+    assert!(
+        game.submit(Faction::M26, 4, "4:terror:oriente:opposition")
+            .is_err()
+    );
     assert_eq!(game, before);
 }
 
@@ -370,7 +472,10 @@ fn active_only_missing_guerrillas_and_failed_outnumbering_refuse_without_rng_con
         assert!(game.submit(Faction::M26, 1, "1:kidnap").is_err());
         assert_eq!(game, before);
         if variant != 2 {
-            assert!(game.submit(Faction::M26, 1, "1:terror:santiago").is_err());
+            assert!(
+                game.submit(Faction::M26, 1, "1:terror:santiago:opposition")
+                    .is_err()
+            );
             assert_eq!(game, before);
         }
     }
