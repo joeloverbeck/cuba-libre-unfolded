@@ -1727,6 +1727,10 @@ pub struct Choice {
     /// The faction that may submit it. Usually the observation's owner; while a
     /// Transfer request awaits its giver, the faction that asked may withdraw it.
     pub owner: Faction,
+    /// The Operation named by this row when Government or Syndicate lists its
+    /// alternatives on Back. Support is decided separately, including Cash refusals.
+    #[serde(skip)]
+    pub back_operation: Option<Operation>,
     /// For a Special Activity listed at the action choice, the id of the Operation
     /// it accompanies (R 4.1).
     pub accompanies: Option<String>,
@@ -1753,6 +1757,11 @@ pub struct Choice {
     pub rule_notes: Vec<String>,
 }
 impl Choice {
+    fn opens(mut self, operation: Operation) -> Self {
+        self.back_operation = Some(operation);
+        self
+    }
+
     /// Words the choice gives under `rule`, composing its explanation from them.
     pub fn explain(&mut self, rule: &'static str, said: impl Into<Said>) {
         self.said = said.into();
@@ -3648,6 +3657,7 @@ impl Game {
             rule,
             said,
             owner: self.owner(),
+            back_operation: None,
             accompanies: None,
             remedies: vec![],
             refusal: None,
@@ -3856,51 +3866,34 @@ impl Game {
         self.transfer_choices()
     }
 
-    /// What `faction` may choose at the action choice that a Limited Operation's Back
-    /// returns it to, from the choices offered there: "Pass, either Event text or Limited
-    /// Assault" after Terror with Kidnap (R 2.3.4), "Pass or Limited Construct" after an
-    /// Operation Only. `left` is the match as Back leaves it.
+    /// Government's or Syndicate's alternatives on Back, in menu order. Read the
+    /// choices as Back leaves them, after transfers and final Cash refusals.
     pub(super) fn back_options(left: &Game, faction: Faction) -> String {
-        let offered: Vec<Choice> = left
+        let mut offered = left
             .choices()
             .into_iter()
             .filter(|c| c.owner == faction && c.supported)
-            .collect();
-        let find = |action: &str| offered.iter().find(|offer| offer.action() == action);
-        let has = |action: &str| find(action).is_some();
+            .peekable();
+        let limited = left.sequence.next_is_limited();
         let mut options = vec![];
-        if offered
-            .iter()
-            .any(|offer| Faction::from_pass_action(offer.action()).is_some())
-        {
-            options.push("Pass".to_owned());
-        }
-        match (has("event:unshaded"), has("event:shaded")) {
-            (true, true) => options.push("either Event text".into()),
-            (true, false) => options.push("the unshaded Event".into()),
-            (false, true) => options.push("the shaded Event".into()),
-            (false, false) => {}
-        }
-        for (action, full, limited) in [
-            (train::OPEN, "Train", "Limited Train"),
-            (garrison::OPEN, "Garrison", "Limited Garrison"),
-            (sweep::OPEN, "Sweep", "Limited Sweep"),
-            (assault::OPEN, "Assault", "Limited Assault"),
-            (
-                paid_rally::SYNDICATE_LIMITED,
-                "Limited Rally",
-                "Limited Rally",
-            ),
-            (construct::LIMITED, "Limited Construct", "Limited Construct"),
-            (paid_rally::LIMITED, "Limited Rally", "Limited Rally"),
-        ] {
-            if let Some(choice) = find(action) {
-                let name = if choice.label.contains("Limited") {
-                    limited
+        while let Some(choice) = offered.next() {
+            if choice.action() == faction.pass_action() {
+                options.push("Pass".to_owned());
+            } else if let Some(text) = choice.event_text() {
+                // A dual-use Event's two rows are consecutive in the role menu.
+                options.push(match text {
+                    None => "the Event".into(),
+                    Some(_) if offered.next_if(|c| c.event_text().is_some()).is_some() => {
+                        "either Event text".into()
+                    }
+                    Some(side) => format!("the {} Event", side.name()),
+                });
+            } else if let Some(operation) = choice.back_operation {
+                options.push(if limited {
+                    format!("Limited {}", operation.name())
                 } else {
-                    full
-                };
-                options.push(name.into());
+                    operation.name().to_owned()
+                });
             }
         }
         match options.as_slice() {
@@ -4237,10 +4230,12 @@ impl Game {
     /// Syndicate's four Operation rows (R 3.3.1, 3.3.2, 3.3.4, 3.3.5).
     fn syndicate_operations(&self, limited: bool, rally: Choice, construct: Choice) -> [Choice; 4] {
         [
-            rally,
-            self.march_offer(Faction::Syndicate, limited),
-            self.terror_offer(Faction::Syndicate, limited),
-            construct,
+            rally.opens(Operation::Rally),
+            self.march_offer(Faction::Syndicate, limited)
+                .opens(Operation::March),
+            self.terror_offer(Faction::Syndicate, limited)
+                .opens(Operation::Terror),
+            construct.opens(Operation::Construct),
         ]
     }
 

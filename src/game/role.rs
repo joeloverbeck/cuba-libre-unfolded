@@ -340,6 +340,7 @@ impl Game {
                 "{does} {owes}Until {until}, Government may go back to the action choice; a Resource transfer stays and does not commit it (R 1.5.1; {policy}). {then}"
             ),
         )
+        .opens(operation)
     }
 
     /// What finishing the Operation in progress records and hands over.
