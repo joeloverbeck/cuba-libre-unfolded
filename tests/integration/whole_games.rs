@@ -1,5 +1,6 @@
 //! Whole games of 48 Events from the printed standard set-up, played at random to the last card
-//! (#794, the check of #785's first stage). A game's seed is its deck, its rolls and its choices.
+//! (#794, #799). Reproduce a game's choices by running the batches from seed 0, since each
+//! batch aims for what earlier games missed.
 //!
 //! `card_17_whole`'s reader follows the decisions and holds the game to the Living Rules: the
 //! menu each role leaves, the spaces, prices and results that `card_17_legal` works out, the
@@ -21,7 +22,9 @@ use super::{
     session::act,
     shuffled_deck::{events, order},
 };
-use cuba_libre_unfolded::{Faction, Game, Kind, Observation, Start, Terrain, save::Session};
+use cuba_libre_unfolded::{
+    Faction, Game, Kind, Observation, Refusal, Start, Terrain, save::Session,
+};
 use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -41,9 +44,6 @@ fn built_texts(card: u8) -> &'static [&'static str] {
         _ => &[],
     }
 }
-
-/// Every Operation and Special Activity is now built across the deck (#798).
-const LATER: &[(Faction, &str)] = &[];
 
 /// What the games have to play.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -91,23 +91,12 @@ fn wanted() -> BTreeSet<Wanted> {
             .map(|(cell, _)| cell)
             .collect()
     };
-    let built = |(by, _, name): &Cell| {
-        if name == "Terror with Kidnap: takes Cash" {
-            return false; // Cash Ransom comes in stage 3.
-        }
-        let action = name.split(": ").next().unwrap();
-        let mut parts = action.trim_start_matches("Limited ").split(" with ");
-        !parts.any(|part| {
-            LATER
-                .iter()
-                .any(|(by_, later)| by_.name() == *by && *later == part)
-        })
-    };
     let on_17 = playable(NEVER, Positions::Card17).into_iter();
     let on_17: BTreeSet<Wanted> = on_17.map(|cell| Wanted::on(17, cell)).collect();
     let cells = playable(&never, Positions::WholeDeck)
         .into_iter()
-        .filter(built);
+        // Only Cash Ransom waits for stage 3.
+        .filter(|(_, _, name)| name != "Terror with Kidnap: takes Cash");
     let mut wanted: BTreeSet<Wanted> = cells
         .filter(|(_, _, name)| !name.starts_with("Event"))
         .map(|cell| Wanted::on(17, cell))
@@ -501,7 +490,6 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         plan.aims_at_card(now.current_card, &acting);
         let built = Built {
             events: built_texts(now.current_card),
-            later: LATER,
             moves_cash: false,
         };
         Reader::new(acting, built)
@@ -510,6 +498,31 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
     let mut reader = reads_card(&now, &mut plan);
     reader.conserves(&now);
     while !now.ended {
+        for choice in &now.choices {
+            if choice.refusal == Some(Refusal::CashBlocked) {
+                assert!(
+                    !choice.supported && choice.explanation.contains("Cash"),
+                    "{choice:?}"
+                );
+                assert!(now.spaces.iter().any(|space| !space.cash.is_empty()));
+            }
+            if choice.refusal == Some(Refusal::NotBuilt) {
+                let id = choice.action();
+                let unbuilt_event = match id {
+                    "event" => built_texts(now.current_card).is_empty(),
+                    "event:unshaded" => !built_texts(now.current_card).contains(&TEXTS[0]),
+                    "event:shaded" => !built_texts(now.current_card).contains(&TEXTS[1]),
+                    _ => false,
+                };
+                assert!(
+                    unbuilt_event
+                        || matches!(id, "paid-rally:launder:own" | "paid-rally:launder:other"),
+                    "card {}: {id} says not built yet: {}",
+                    now.current_card,
+                    choice.explanation
+                );
+            }
+        }
         let action = plan
             .pick(&now, &reader, &mut picks)
             .expect("somebody has a choice");
@@ -604,10 +617,20 @@ fn whole_games_reach_every_action_by_the_rules_and_reopen_as_they_were() {
             }
             game
         });
-        for game in &games {
-            missing.retain(|action| !game.actions.contains(action));
+        for (seed, game) in seeds.iter().zip(games) {
+            for played in game.actions {
+                if missing.remove(&played)
+                    && let Wanted::Action((by, role, name)) = played
+                {
+                    println!("{by} | {role:?} | {name} | {seed}");
+                }
+            }
         }
         if missing.is_empty() {
+            println!(
+                "All actions reached in {} whole games",
+                seeds.last().unwrap() + 1
+            );
             return;
         }
     }

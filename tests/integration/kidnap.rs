@@ -203,11 +203,8 @@ fn only_the_target_holding_cash_is_blocked_even_after_opening() {
     let mut game = playing(start);
     game.play(&["terror"]);
     let blocked = |c: &cuba_libre_unfolded::Choice| {
-        assert!(
-            !c.supported
-                && c.explanation.contains("Cash")
-                && c.explanation.contains("Not built yet")
-        );
+        assert!(!c.supported && c.explanation.contains("holds Cash"));
+        assert!(!c.explanation.to_lowercase().contains("not built yet"));
         assert!(c.preview.is_none());
     };
     blocked(offered(&game, "kidnap:havana:government"));

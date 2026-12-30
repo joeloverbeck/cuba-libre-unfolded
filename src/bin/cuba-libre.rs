@@ -55,7 +55,7 @@ fn run() -> Result<(), String> {
             }
             "--help" => {
                 println!(
-                    "cuba-libre --cards DIRECTORY --save FILE [--art art/atlas] [--recover-from ORIGINAL] [--agent-seat [--socket SOCKET] [--seat-size WIDTHxHEIGHT]]\nPrepared Terror task candidate. Recovery reads ORIGINAL.previous into an unused FILE. Development sessions idle out after 30 minutes."
+                    "cuba-libre --cards DIRECTORY --save FILE [--art art/atlas] [--recover-from ORIGINAL] [--agent-seat [--socket SOCKET] [--seat-size WIDTHxHEIGHT]]\nA new game starts from standard deployment with a shuffled Event deck. Recovery reads ORIGINAL.previous into an unused FILE. Development sessions idle out after 30 minutes."
                 );
                 #[cfg(feature = "occupancy-review")]
                 println!(

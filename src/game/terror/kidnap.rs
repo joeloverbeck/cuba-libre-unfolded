@@ -7,7 +7,7 @@ pub(in crate::game) const OPEN: &str = "kidnap";
 pub(in crate::game) const PREFIX: &str = "kidnap:";
 pub(in crate::game) const ROLL: &str = "kidnap:roll";
 const CANCEL: &str = "kidnap:cancel";
-const RULE: &str = "R 4.1, 4.3.3";
+pub(in crate::game) const RULE: &str = "R 4.1, 4.3.3";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -99,7 +99,6 @@ impl Game {
 
     /// Use the same targets, costs and remedies that choosing Terror will show.
     pub(in crate::game) fn kidnap_menu(&self, label: &str) -> M26FirstRow {
-        let rule = opening_row_rule("terror:kidnap");
         let choices = self.kidnap_offers(&Terror::open(M26));
         if choices
             .iter()
@@ -108,7 +107,7 @@ impl Game {
             return M26FirstRow {
                 label: format!("{label} · offered once chosen"),
                 refusal: Some(Refusal::EarlierStep),
-                rule,
+                rule: RULE,
                 said: Said::colon(
                     "Choose Terror. Where 26July Guerrillas outnumber Police, Kidnap once before, between or after its spaces. Target Government in a City or economic center, or Syndicate at an open Casino. One open Casino there closes either way.",
                 ),
@@ -122,9 +121,9 @@ impl Game {
             return M26FirstRow {
                 label: label.to_owned(),
                 refusal: Some(Refusal::EarlierStep),
-                rule,
+                rule: RULE,
                 said: Said::stop(
-                    "Every possible target holds Cash there. Cash Ransom is not built yet. Choose Terror and have the target transfer all its Cash in the space to another faction. If needed, request a Resource transfer to guarantee payment for Terror.",
+                    "Every possible target holds Cash there. This build cannot take Cash Ransom. Choose Terror and have the target transfer all its Cash in the space to another faction. If needed, request a Resource transfer to guarantee payment for Terror.",
                 )
                 .gist(Gist::CashBlocks),
                 remedies: vec!["Choose Terror and transfer the target's Cash".into()],
@@ -133,7 +132,7 @@ impl Game {
         M26FirstRow {
             label: label.to_owned(),
             refusal: Some(Refusal::Rules),
-            rule,
+            rule: RULE,
             said: Said::stop(
                 "No qualifying Kidnap space. In a City, economic center or space with an open Casino, 26July Guerrillas must outnumber Police and be able to carry out Terror there.",
             ),
@@ -207,11 +206,11 @@ impl Game {
             .gist(Gist::Requirement);
         if target.holds_cash(space) {
             let reason = requirement.then(format!(
-                "{name} holds Cash in {at}. Kidnap takes Cash instead of rolling (R 4.3.3, 4.5.2). {NOT_BUILT}"
+                "{name} holds Cash in {at}. Kidnap takes Cash instead of rolling (R 4.3.3, 4.5.2). This build cannot take Cash Ransom."
             )).gist(Gist::CashBlocks);
             let blocked = self
                 .offer(id, label, false, RULE, reason)
-                .refused_as(Refusal::NotBuilt);
+                .refused_as(Refusal::CashBlocked);
             // Every qualifying target has a 26July Guerrilla to receive all
             // the payer's Cash, including from several different holders.
             if guerrillas > police && feasible {

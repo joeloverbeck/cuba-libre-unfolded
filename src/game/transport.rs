@@ -228,7 +228,7 @@ impl Game {
                 Said::words("Wherever Transport could start, a Government Troop holds Cash, and this build does not Transport from there yet (R 4.2.1, 4.5.2).")
                     .gist(Gist::CashBlocks),
             )
-            .refused_as(Refusal::NotBuilt)
+            .refused_as(Refusal::CashBlocked)
         })
     }
 

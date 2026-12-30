@@ -1,4 +1,4 @@
-//! The accepted prepared Cuba Libre tactical task; not a full game.
+//! Cuba Libre Unfolded, with a shuffled Event deck and the four factions' actions.
 pub mod game;
 pub use game::*;
 pub mod agent_clients;

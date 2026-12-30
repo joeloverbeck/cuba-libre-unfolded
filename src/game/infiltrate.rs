@@ -9,7 +9,7 @@ pub(super) fn replaces(action: &str) -> bool {
     action.starts_with("infiltrate:") && action.ends_with(":replace")
 }
 pub(super) const CANCEL: &str = "infiltrate:cancel";
-const RULE: &str = "R 4.1, 4.3.1";
+pub(super) const RULE: &str = "R 4.1, 4.3.1";
 const REMOVE: &str = "remove";
 const REPLACE: &str = "replace";
 /// What Infiltrate may do with the cube (R 4.3.1), as its choices name it.
@@ -175,7 +175,7 @@ impl Game {
                     Said::words("Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.")
                         .gist(Gist::CashBlocks),
                 )
-                .refused_as(Refusal::NotBuilt)
+                .refused_as(Refusal::CashBlocked)
             });
         }
         let balance = self.resources[Faction::M26.index()];

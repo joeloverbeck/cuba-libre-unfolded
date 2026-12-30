@@ -727,7 +727,7 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         let santiago = reasons.iter().find(|r| r.space == "santiago");
         santiago.unwrap().reason.clone()
     };
-    assert_eq!(tag(&assault), "Cash blocks it; not built yet");
+    assert_eq!(tag(&assault), "Cash blocks it");
     let handed_over = "cash-transfer:santiago:26july:active:1:to:government:police";
     assault.play(&[handed_over, "assault:santiago:26july", "end-assault"]);
     assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
@@ -1016,7 +1016,7 @@ fn infiltrate_says_when_the_free_march_needs_a_troop_that_holds_cash() {
     let held = played(&start, &["march"]);
     let infiltrate = offered(&held, "infiltrate");
     assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
-    assert_eq!(infiltrate.refusal, Some(Refusal::NotBuilt));
+    assert_eq!(infiltrate.refusal, Some(Refusal::CashBlocked));
     assert!(infiltrate.remedies.is_empty(), "nobody there could take it");
 
     // With a Guerrilla there to take the Cash, and Resources that Syndicate could give for
@@ -1068,7 +1068,7 @@ fn a_space_of_infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_c
     assert!(offered(&held, "infiltrate:pinar-del-rio:replace").supported);
     let matanzas = offered(&held, "infiltrate:matanzas:remove");
     assert!(!matanzas.supported && matanzas.explanation.contains("holds Cash"));
-    assert_eq!(matanzas.refusal, Some(Refusal::NotBuilt));
+    assert_eq!(matanzas.refusal, Some(Refusal::CashBlocked));
 }
 
 /// Where Cash alone keeps Government's Troops from Transport (R 4.2.1), or an Active Guerrilla from
@@ -1139,7 +1139,7 @@ fn an_infiltrate_places_the_guerrilla_that_marches_where_cash_holds_the_others_b
     let mut march = played(&start, &["march", "infiltrate"]);
     let remove = offered(&march, "infiltrate:sierra-maestra:remove");
     assert!(!remove.supported && remove.explanation.contains("Cash"));
-    assert_eq!(remove.refusal, Some(Refusal::NotBuilt));
+    assert_eq!(remove.refusal, Some(Refusal::CashBlocked));
     assert!(remove.remedies.is_empty());
     march.play(&[
         "infiltrate:sierra-maestra:replace",
@@ -1173,7 +1173,7 @@ fn subvert_asks_for_no_resources_where_cash_holds_march_back() {
     let march = played(&start, &["pass", "directorio:march"]);
     let subvert = offered(&march, "subvert");
     assert!(!subvert.supported);
-    assert_eq!(subvert.refusal, Some(Refusal::NotBuilt));
+    assert_eq!(subvert.refusal, Some(Refusal::CashBlocked));
     assert!(subvert.explanation.contains("holds Cash"));
     assert!(subvert.remedies.is_empty());
 }

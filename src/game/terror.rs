@@ -7,7 +7,9 @@ mod assassinate;
 mod kidnap;
 pub(crate) use assassinate::{AssassinatePhase, Assassination};
 pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
-pub(super) use kidnap::{OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, ROLL as KIDNAP_ROLL};
+pub(super) use kidnap::{
+    OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, ROLL as KIDNAP_ROLL, RULE as KIDNAP_RULE,
+};
 
 /// Opens 26July's Terror, Directorio's and Syndicate's.
 pub(super) const M26_TERROR: &str = "terror";
@@ -653,11 +655,11 @@ impl Game {
         }
         let explanation = if terror.faction == Faction::Syndicate {
             format!(
-                "Managing pieces commits Terror. Keep a Terror space that you can pay for before managing pieces ({ORDINARY_POLICY})."
+                "Managing pieces commits Terror and requires an affordable Terror space ({ORDINARY_POLICY})."
             )
         } else {
             format!(
-                "A removal commits Terror. Keep a Terror space that you can pay for before removing pieces ({ORDINARY_POLICY})."
+                "A removal commits Terror and requires an affordable Terror space ({ORDINARY_POLICY})."
             )
         };
         let mut choice = self

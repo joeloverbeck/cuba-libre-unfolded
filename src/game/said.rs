@@ -383,14 +383,14 @@ mod tests {
     fn a_cited_part_gives_its_rule_before_its_stop_and_alone_without_it() {
         let said = Said::words("Attack targets enemy pieces.")
             .cites()
-            .then("Not built yet.");
+            .then("Needs 1 Resource.");
         assert_eq!(
             said.compose("R 3.3.3"),
-            "Attack targets enemy pieces (R 3.3.3). Not built yet."
+            "Attack targets enemy pieces (R 3.3.3). Needs 1 Resource."
         );
         assert_eq!(
             said.words_alone(),
-            "Attack targets enemy pieces. Not built yet."
+            "Attack targets enemy pieces. Needs 1 Resource."
         );
         assert_eq!(
             Said::words("No stop").cites().compose("R 1.4.1"),

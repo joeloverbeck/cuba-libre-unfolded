@@ -1170,7 +1170,7 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
     // 4a. Spec C6 rescue: Pinar del Río has its open Casino and a lone Cash-holding Syndicate
     //     Guerrilla at 0 Resources. Early Muscle IS supported because moving a Government Troop
     //     into Pinar del Río gives the Cash a receiver so the Guerrilla can March to the adjacent
-    //     EC for 0 Resources! Profit and Bribe (which cannot add a piece there) are Refusal::NotBuilt.
+    //     EC for 0 Resources! Profit and Bribe (which cannot add a piece there) are Refusal::CashBlocked.
     let mut cash_stranded = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)]);
     cash_stranded.resources[Faction::Syndicate.index()] = 0;
     {
@@ -1220,9 +1220,9 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
 
     // 4b. When Pinar del Río's Casino is closed (so Muscle cannot move a Troop there),
     //     early Muscle (at 0 or 4 Resources) and early Bribe (at 4 Resources) are refused with
-    //     Refusal::NotBuilt (Gist::CashBlocks). Early Profit opens on Close (removing the
+    //     Refusal::CashBlocked (Gist::CashBlocks). Early Profit opens on Close (removing the
     //     Syndicate Cash for +3 frees the Guerrilla to March), while `profit:side:place` is
-    //     refused with Refusal::NotBuilt.
+    //     refused with Refusal::CashBlocked.
     let mut unrescuable = cash_stranded;
     {
         let pinar = unrescuable
@@ -1247,8 +1247,8 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
     assert!(!zmuscle.supported);
     assert_eq!(
         zmuscle.refusal,
-        Some(Refusal::NotBuilt),
-        "Cash-blocked early Muscle at 0 Resources must be Refusal::NotBuilt: {}",
+        Some(Refusal::CashBlocked),
+        "Cash-blocked early Muscle at 0 Resources must be Refusal::CashBlocked: {}",
         zmuscle.explanation
     );
 
@@ -1264,8 +1264,8 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
         );
         assert_eq!(
             row.refusal,
-            Some(Refusal::NotBuilt),
-            "{sa} should be Refusal::NotBuilt when Cash blocks March: {}",
+            Some(Refusal::CashBlocked),
+            "{sa} should be Refusal::CashBlocked when Cash blocks March: {}",
             row.explanation
         );
     }
@@ -1279,8 +1279,8 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
     assert!(!place_side.supported);
     assert_eq!(
         place_side.refusal,
-        Some(Refusal::NotBuilt),
-        "profit:side:place should be Refusal::NotBuilt when Cash blocks March: {}",
+        Some(Refusal::CashBlocked),
+        "profit:side:place should be Refusal::CashBlocked when Cash blocks March: {}",
         place_side.explanation
     );
 }

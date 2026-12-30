@@ -3560,9 +3560,11 @@ fn refusal_pill(view: &Observation, choice: &Choice) -> Option<&'static str> {
         Refusal::NeedsTransfer => "NEED FUNDS",
         Refusal::PayFirst => "PAY FIRST",
         Refusal::EarlierStep => earlier_step(view, choice).0,
-        Refusal::OtherOperation | Refusal::Rules | Refusal::NoGuerrilla | Refusal::NoSpace => {
-            "UNAVAILABLE"
-        }
+        Refusal::CashBlocked
+        | Refusal::OtherOperation
+        | Refusal::Rules
+        | Refusal::NoGuerrilla
+        | Refusal::NoSpace => "UNAVAILABLE",
         Refusal::Chosen => "CHOSEN",
     })
 }
@@ -3579,6 +3581,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
     };
     match refusal(choice) {
         Refusal::NotBuilt => "Not built yet".into(),
+        Refusal::CashBlocked => "Cash blocks it".into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         Refusal::NoSpace if choice.opens_construct() => "No space for Construct".into(),
@@ -3784,8 +3787,8 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
                 lettering::Face::Regular,
             )
         };
-        // Room for the reasons that Kidnap waits for; one that is not built needs none.
-        let wide_pill = act == "terror:kidnap" && choice.refusal != Some(Refusal::NotBuilt);
+        // Room for Kidnap's longer reasons.
+        let wide_pill = act == "terror:kidnap";
         let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
@@ -4169,8 +4172,8 @@ pub(super) fn panel(
                 5,
             );
         }
-        // Room for the reasons that Kidnap waits for; one that is not built needs none.
-        let wide_pill = act == "terror:kidnap" && choice.refusal != Some(Refusal::NotBuilt);
+        // Room for Kidnap's longer reasons.
+        let wide_pill = act == "terror:kidnap";
         let pill_width = if wide_pill {
             fig::PILL_WIDE
         } else {
