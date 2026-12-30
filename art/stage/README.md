@@ -4,6 +4,8 @@
 
 Its images resolve through relative paths into `../atlas/`, so open it from inside a checkout.
 
+**Out of date in scale (found in #863):** the app now draws the map 2.025 times as wide as its file (`map::scale()`) with Home farther away, and the stage does not. A region's own size on screen is about right here, but the pieces beside it look twice as large as in the app. Judge a marker against the region that holds it, and scale it by `map::scale()` in the app if it must fill part of the map.
+
 ## Contents
 
 Scene `Preview_stage`, collection `Stage`:

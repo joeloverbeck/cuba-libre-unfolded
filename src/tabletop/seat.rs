@@ -976,7 +976,7 @@ mod tests {
     mod proclamation;
     mod the_twelve;
 
-    /// A renderer fixture for marker changes the supported cards cannot make.
+    /// A renderer fixture for Terror and Sabotage changes the supported cards cannot make.
     /// It uses the read-only occupancy review position and the real scene,
     /// without creating a choice or editing the admitted save.
     #[cfg(feature = "occupancy-review")]
@@ -1207,6 +1207,44 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
+            before = after;
+        }
+
+        // The ruin of an economic center makes both trips too (#863).
+        const MILL: &str = "ec-oriente-sierra";
+        for (sabotaged, direction) in [(true, "placement"), (false, "return")] {
+            let mut play = app.world_mut().resource_mut::<Play>();
+            let review = play.options.occupancy_review.as_mut().unwrap();
+            let mut spaces = review.position.spaces.iter_mut();
+            spaces.find(|space| space.id == MILL).unwrap().sabotage = sabotaged;
+            let after = review.observe();
+            let mut ui = app.world_mut().resource_mut::<Interface>();
+            ui.marker_travel.committed(&before, &after);
+            ui.dirty = true;
+            table_changed(&mut app);
+            let held = ask(&mut seat, &mut app, json!({"op":"settle","steps":20}));
+            assert_eq!(held["status"], "unsettled", "{held}");
+            let middle = ask(&mut seat, &mut app, json!({"op":"observe"}));
+            let motion = &middle["table"]["marker_travel"][0];
+            assert_eq!(
+                [&motion["space"], &motion["marker"], &motion["direction"]],
+                [MILL, "Sabotage", direction]
+            );
+            let ruins = |view: &Value| view["table"]["sabotage"].as_array().unwrap().len();
+            assert_eq!(ruins(&middle), 0, "none rests while one travels");
+            capture(
+                &mut seat,
+                &mut app,
+                &format!("sabotage-{direction}-travelling"),
+            );
+            let arrived = ask(&mut seat, &mut app, json!({"op":"settle"}));
+            assert_eq!(ruins(&arrived), usize::from(sabotaged));
+            assert_eq!(fs::read(&save).unwrap(), saved);
+            capture(
+                &mut seat,
+                &mut app,
+                &format!("sabotage-{direction}-settled"),
+            );
             before = after;
         }
     }

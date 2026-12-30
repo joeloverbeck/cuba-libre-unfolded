@@ -105,11 +105,18 @@ fn bind_fades(
     mut commands: Commands,
     parents: Query<&Children>,
     meshes: Query<&MeshMaterial3d<StandardMaterial>>,
-    mut flying: Query<&mut InFlight>,
+    mut flying: Query<(&mut InFlight, Has<sabotage::Ruin>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let Ok(mut visual) = flying.get_mut(ready.entity) else {
+    let Ok((mut visual, ruin)) = flying.get_mut(ready.entity) else {
         return;
+    };
+    // Blending writes no depth, so a building's far walls would show through its near ones,
+    // and it would change its look as it lands. Coverage fades in coarser steps and keeps it.
+    let fading = if ruin {
+        AlphaMode::AlphaToCoverage
+    } else {
+        AlphaMode::Blend
     };
     for child in parents.iter_descendants(ready.entity) {
         let Ok(mesh) = meshes.get(child) else {
@@ -120,7 +127,7 @@ fn bind_fades(
         };
         let original = material.base_color.alpha();
         material.base_color = material.base_color.with_alpha(original * visual.alpha);
-        material.alpha_mode = AlphaMode::Blend;
+        material.alpha_mode = fading;
         let fade = materials.add(material);
         commands.entity(child).insert((
             MeshMaterial3d(fade.clone()),

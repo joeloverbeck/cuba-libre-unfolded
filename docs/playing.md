@@ -121,7 +121,7 @@ When Directorio's Rally settles the card, its panel lists the paid spaces, the r
 26July or Directorio chooses **Terror**, then a space on the map where it has an Underground Guerrilla (R 3.3.4). The space's popover shows the result and has the one button that acts. Each Terror Activates one of those Guerrillas:
 
 - **In a City or Province** it costs 1 Resource, places a Terror marker and shifts Support or Opposition one level. Directorio shifts toward Neutral. 26July chooses, in the popover, between **toward Active Opposition** and **toward Neutral**. Where the space has Support both are the same shift, so the popover has one row.
-- **In an economic center** it costs nothing and places a Sabotage marker, unless the space already has one.
+- **In an economic center** it costs nothing and places a Sabotage marker, unless the space already has one. The marker is a smoking ruin on the center's gold disc, in place of its value, which the center's hover tag gives ([SABOTAGE.md](../art/atlas/SABOTAGE.md)).
 - **With all 20 markers on the map** none is placed, and the rest still happens.
 
 Before you commit, the popover also says what will not change: a marker that cannot be placed, or a level that already stands at the end you chose.

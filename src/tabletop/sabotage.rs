@@ -174,7 +174,7 @@ mod tests {
         for space in [MILL, "ec-pinar-la-habana", "oriente"] {
             world.spawn((Printed(space.into()), Visibility::default()));
         }
-        let mut hidden = |world: &mut World| {
+        let hidden = |world: &mut World| {
             world.run_system_once(cover_the_value).unwrap();
             let mut printed = world.query::<(&Printed, &Visibility)>();
             let printed = printed.iter(world);
