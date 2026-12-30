@@ -11,4 +11,4 @@ publish = false
 [dependencies]
 anyhow = "1"
 # At the same revision as the shared packages in the root `Cargo.toml`.
-unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "52bce6828273b813d4150e1e95937f799d84f683" }
+unfolded-dev-tools = { git = "https://github.com/joeloverbeck/unfolded-tabletop", rev = "7fbc4b0a1f156b64ec2f0b12c6539368835a4298" }

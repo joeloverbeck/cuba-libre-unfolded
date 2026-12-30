@@ -5,14 +5,15 @@ use super::launch::{Launch, Rooms};
 use super::profile::{GAME, MARKER};
 use super::why::{self, Refused};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use unfolded_client_launch::{Client, Launcher, Machine, start_of};
-use unfolded_client_terminals::{Arriving, Heard, Missing, Terminals, Window};
+use unfolded_client_terminals::{Arriving, Heard, Missing, NotWoken, Terminals, Window};
 
 /// How long a client may take to have its tools and show its prompt.
 const TO_ARRIVE: Duration = Duration::from_secs(60);
 
-/// How long its session may take from there to its first call of the table's tools.
+/// How long its session may take to call the table's tools after a wake attempt; with
+/// [`TO_ARRIVE`], the total limit from window opening on a new launch.
 const TO_CALL: Duration = Duration::from_secs(180);
 
 /// How long a session may be at work before it is told to go on.
@@ -64,24 +65,23 @@ impl Official {
         }
     }
 
-    /// Hear the first call that the session of `launch` makes from now on, or why none comes.
-    /// A client that ends without a reason of its own has `ended`.
+    /// Hear the first call that the session of `launch` makes after a wake attempt, or why
+    /// none comes.
     fn first_call(
         &self,
+        terminals: &Terminals,
         launch: &Launch,
         arriving: &Arriving,
-        patience: Duration,
-        ended: Says,
         stopped: Stopped,
     ) -> Result<(), Refused> {
         let client = launch.client;
         let mut came = Ok(());
         let mut hear = |heard| match heard {
-            Heard::Ended => came = Err(reason(launch, ended)),
+            Heard::Ended => came = Err(reason(launch, why::gone)),
             Heard::Silent => came = Err(why::silent(&self.launcher.readiness(client))),
             _ => {}
         };
-        Terminals::of(&launch.terminals).first_call(arriving, patience, stopped, &mut hear);
+        terminals.first_call(arriving, TO_CALL, stopped, &mut hear);
         came
     }
 }
@@ -121,43 +121,34 @@ impl Clients for Official {
             marker: MARKER,
         });
         let arriving = opened.map_err(|error| why::no_window(&error))?;
-        let mut came = Ok(());
-        let mut hear = |heard| match heard {
-            Heard::Ended => came = Err(reason(launch, why::ended)),
-            Heard::NotReady(Missing::Tools) => came = Err(why::no_tools(client)),
-            Heard::NotReady(_) => came = Err(why::not_up(client)),
-            _ => {}
-        };
-        terminals.arrive(&arriving, TO_ARRIVE, &stopped, &mut hear);
-        came?;
-        let patience = TO_ARRIVE + TO_CALL;
-        self.first_call(launch, &arriving, patience, why::ended, stopped)
+        match terminals.arrive_and_wait_for_call(
+            &arriving,
+            TO_ARRIVE,
+            TO_ARRIVE + TO_CALL,
+            stopped,
+            &mut |_| {},
+        ) {
+            Some(Heard::Called) | None => Ok(()),
+            Some(Heard::Ended) => Err(reason(launch, why::ended)),
+            Some(Heard::NotReady(Missing::Tools)) => Err(why::no_tools(client)),
+            Some(Heard::NotReady(_)) => Err(why::not_up(client)),
+            Some(Heard::Silent) => Err(why::silent(&self.launcher.readiness(client))),
+            Some(_) => Err(why::not_up(client)),
+        }
     }
 
     fn wake(&self, launch: &Launch, stopped: Stopped) -> Became {
         let terminals = Terminals::of(&launch.terminals);
-        let (window, client) = (launch.window.as_str(), launch.client);
-        let since = Instant::now();
-        while !terminals.is_idle(window, client) {
-            if stopped() {
-                return Became::Called;
-            }
-            if !terminals.is_open(window) {
-                return Became::Failed(reason(launch, why::gone));
-            }
-            if since.elapsed() >= TO_BE_IDLE {
-                return Became::AtWork(why::at_work(&self.launcher.readiness(client)));
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-        if stopped() {
-            return Became::Called;
-        }
-        match terminals.wake(window, client, GAME.returning) {
-            None => Became::Failed(reason(launch, why::gone)),
-            Some(arriving) => self
-                .first_call(launch, &arriving, TO_CALL, why::gone, stopped)
+        let client = launch.client;
+        match terminals.wake_when_idle(&launch.window, client, GAME.returning, TO_BE_IDLE, stopped)
+        {
+            Ok(arriving) => self
+                .first_call(&terminals, launch, &arriving, stopped)
                 .into(),
+            Err(NotWoken::Cancelled) => Became::Called,
+            Err(NotWoken::Busy) => Became::AtWork(why::at_work(&self.launcher.readiness(client))),
+            Err(NotWoken::Gone) => Became::Failed(reason(launch, why::gone)),
+            Err(_) => Became::Failed(reason(launch, why::gone)),
         }
     }
 
