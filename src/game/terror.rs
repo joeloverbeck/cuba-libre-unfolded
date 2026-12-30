@@ -54,6 +54,13 @@ enum Toward {
 }
 
 impl Toward {
+    fn words(self) -> &'static str {
+        match self {
+            Self::Neutral => "toward Neutral",
+            Self::ActiveOpposition => "toward Active Opposition",
+        }
+    }
+
     fn shifts(self, space: &Space) -> i8 {
         match self {
             Self::Neutral => space.support - space.support.signum(),
@@ -137,6 +144,22 @@ fn target(action: &str) -> Option<(&str, Toward)> {
         let id = target.strip_suffix(NEUTRAL).unwrap_or(target);
         (id, Toward::Neutral)
     })
+}
+
+/// The way that `action` names, where 26July chooses between two in its space.
+#[cfg(feature = "tabletop")]
+pub(crate) fn way(action: &str) -> Option<&'static str> {
+    let (id, toward) = target(action)?;
+    let named = action.len() > PREFIX.len() + id.len();
+    named.then(|| toward.words())
+}
+
+/// Why Finish Terror waits for the Terror owed in `space`.
+fn resolve_first(space: &Space) -> String {
+    format!(
+        "Resolve Terror in {} first: its Special Activity is done (R 4.1; local policy).",
+        space.name
+    )
 }
 
 impl Game {
@@ -321,10 +344,7 @@ impl Game {
     /// Terror in `space`, which shifts it `toward` where it is a City or Province.
     fn terror_way(&self, space: &Space, way: &str, toward: Toward) -> Choice {
         let populated = space.terrain != Terrain::EconomicCenter;
-        let direction = match toward {
-            Toward::Neutral => "toward Neutral",
-            Toward::ActiveOpposition => "toward Active Opposition",
-        };
+        let direction = toward.words();
         let name = &space.name;
         let label = if way.is_empty() {
             format!("Terror · {name}")
@@ -392,10 +412,7 @@ impl Game {
                 false,
                 NEEDS_A_SPACE_RULE,
                 match owed {
-                    Some(space) => format!(
-                        "Resolve Terror in {} first: its Special Activity is done (R 4.1; local policy).",
-                        space.name
-                    ),
+                    Some(space) => resolve_first(space),
                     None => format!(
                         "Resolve Terror in a space before finishing ({NEEDS_A_SPACE_SOURCE})."
                     ),

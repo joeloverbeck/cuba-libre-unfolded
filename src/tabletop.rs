@@ -1728,6 +1728,11 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         for _ in &preview.terror {
             done.push("placed a Terror marker".into());
         }
+        let sabotaged =
+            |view: &Observation| view.spaces.iter().any(|s| s.id == space && s.sabotage);
+        if sabotaged(after) && !sabotaged(previous) {
+            done.push("placed a Sabotage marker".into());
+        }
         for shift in &preview.support {
             done.push(format!("shifted {}", shift.label));
         }

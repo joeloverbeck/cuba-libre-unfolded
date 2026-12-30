@@ -677,9 +677,8 @@ mod tests {
             &["transfer", "ask:3:1", "authorize:1", "remove"],
             &mut out,
         );
-        // A Resource request awaiting Government: Back withdraws it (local policy, #58);
-        // Finish Terror is refused before a resolved space (#563), and withdraws it after
-        // Oriente's Terror.
+        // A Resource request awaiting Government: Back withdraws it (local policy, #58), and
+        // after Oriente's Terror its own withdrawal does (#757).
         walk(
             crate::terror_chosen(Game::opening()),
             &["transfer", "ask:0:2"],
@@ -1074,12 +1073,6 @@ mod tests {
             return Some(
                 after.eligibility.event_restriction.is_some()
                     && before.eligibility.event_restriction.is_none(),
-            );
-        }
-        if item == "The pending Transfer request is withdrawn (local policy, #58)" {
-            return Some(
-                matches!(before.transfer, Some(crate::Transfer::Authorizing { .. }))
-                    && after.transfer.is_none(),
             );
         }
         // Kidnap's roll before Santiago's Terror reserves what that Terror needs.
@@ -1532,8 +1525,8 @@ mod tests {
 
     /// The final review's close (OPS-4 resume, item 2): for every commit offered in
     /// the real positions the tests reach, `positions()` with the free Rally after
-    /// the unshaded Event, 26July's plain removal, Finish Terror's withdrawal of a
-    /// pending request after a resolved space (#563) and the Profit holder's return with its Cash destinations, the commit is applied
+    /// the unshaded Event, 26July's plain removal, the withdrawal of a
+    /// pending request and the Profit holder's return with its Cash destinations, the commit is applied
     /// to a copy and each ON COMMIT item must have happened; and every change of a
     /// kind a list states (Resources, standings, Control, Terror markers, pieces in a
     /// space) must be named by an item.

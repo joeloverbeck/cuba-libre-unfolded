@@ -153,7 +153,7 @@ struct Route {
 }
 
 /// Every Special Activity but Assassinate, which no known route from the opening commits:
-/// `game::directorio_terror`'s tests hold it on a prepared board.
+/// `game::terror`'s tests hold it on a prepared board.
 fn routes() -> [Route; 11] {
     let route =
         |faction, activity, turn: &[&'static str], before: &[_], commit, after: &[_]| Route {

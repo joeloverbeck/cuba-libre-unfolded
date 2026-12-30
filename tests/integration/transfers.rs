@@ -316,7 +316,7 @@ fn the_owed_terror_reserve_bounds_26july_s_own_transfers_until_it_resolves() {
     assert_eq!((ask.reserved, ask.limit, ask.bound), (0, 3, Bound::Balance));
     assert_eq!(
         refused(&mut game, M26, "give:2:3"),
-        "3 is more than 2: the owed Santiago Terror needs 1 of 26July's 3 Resources."
+        "3 is more than 2: the Terror that 26July owes needs 1 of its 3 Resources."
     );
     choose(&mut game, "give:2:2");
     assert_eq!(game.observe().resources, [3, 1, 7, 15]);

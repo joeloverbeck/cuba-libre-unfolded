@@ -131,7 +131,7 @@ fn prepared_position_exposes_complete_public_state_without_hidden_order() {
 /// match. After a funded Oriente Terror, Finish Terror records Operation Only, earns no
 /// Pass income, keeps card 17 and the deck, and hands Directorio its decision.
 #[test]
-fn end_terror_needs_a_resolved_space_and_refuses_wrong_authority() {
+fn finish_terror_needs_a_resolved_space_and_refuses_wrong_authority() {
     let initial = crate::terror_chosen(Game::opening());
     for (owner, revision, choice) in [
         (Faction::M26, 1, "1:terror:finish"),

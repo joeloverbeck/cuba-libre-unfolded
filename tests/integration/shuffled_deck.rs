@@ -666,7 +666,7 @@ fn alberto_bayo_s_shaded_text_names_no_card_that_the_deck_lacks() {
     }
 }
 
-/// The fixed Terror and Kidnap of the prepared test position belong to it alone: where a
+/// The Kidnap of the prepared test position belongs to it alone: where a
 /// shuffled deck turns *Alberto Bayo* and *Pact of Caracas* one after the other, 26July and
 /// Directorio have the choices of any other card on both (#792).
 #[test]

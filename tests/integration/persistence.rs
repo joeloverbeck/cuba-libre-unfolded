@@ -2240,7 +2240,7 @@ fn real_record_replacement_resumes_both_states_and_preserves_previous() {
 /// wait is local policy): the observation, the save and its previous record stay as
 /// they were, and a reopen shows the same position, from which Back is still offered.
 #[test]
-fn a_refused_end_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
+fn a_refused_finish_terror_or_unfunded_removal_leaves_the_save_and_previous_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("refused.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
@@ -3992,7 +3992,8 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
         assert_eq!(opening.owner, M26);
         // Living Rules §§2.3.3–2.3.4, 3.3.1–3.3.4 and 4.3.1–4.3.3 establish 26July's
         // ordered 1st Eligible Operation/Special Activity pairings on card 20. A Special
-        // Activity waits for its Operation; Terror is not built.
+        // Activity waits for its Operation. Terror needs an Underground 26July Guerrilla
+        // (R 3.3.4), and card 17's shaded Event left none.
         let rev = opening.revision;
         let listed: Vec<_> = opening
             .choices
@@ -4041,6 +4042,11 @@ fn the_twelve_preserves_the_played_havana_board_and_reopens_at_the_action_choice
                 .find(|c| c.action() == action)
                 .unwrap()
         };
+        assert!(
+            choice("terror")
+                .explanation
+                .contains("Underground 26July Guerrilla")
+        );
         let shaded = choice("event:shaded");
         if paid {
             assert!(

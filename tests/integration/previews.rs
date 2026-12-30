@@ -1,6 +1,6 @@
-//! #62: every irreversible step carries a preview computed by the rules authority, a
+//! #62: every irreversible step carries a preview computed by the rules authority, and a
 //! Terror target that cannot be acted on now is shown disabled with its reason and
-//! in-task remedies, and Finish Terror replaces both Finish choices.
+//! in-task remedies.
 //!
 //! Expected values come from the accepted deacd635 tactical handoff's worked
 //! arithmetic and the rules, never from the engine: 26July's standing is Opposition
@@ -1206,7 +1206,7 @@ fn every_position_up_to_the_first_effect_reports_whether_there_was_one() {
 }
 
 #[test]
-fn card_17_end_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
+fn card_17_finish_terror_preview_owner_and_choices_preserve_kidnap_distinction() {
     // Without Kidnap: Operation Only, Directorio is 2nd Eligible with Pass wording preserved
     // and no supported Event choices.
     let mut without = funded();

@@ -16,10 +16,6 @@ mod committed;
 pub(crate) use committed::CommittedStep;
 mod construct;
 mod counts;
-pub use terror::TerrorView;
-#[cfg(all(test, feature = "tabletop"))]
-pub(crate) use terror::tests::prepare_cash_and_casinos;
-pub(crate) use terror::{AssassinatePhase, Assassination};
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
@@ -53,6 +49,10 @@ mod start;
 pub use start::Start;
 pub(crate) mod sweep;
 pub(crate) mod terror;
+pub use terror::TerrorView;
+#[cfg(all(test, feature = "tabletop"))]
+pub(crate) use terror::tests::prepare_cash_and_casinos;
+pub(crate) use terror::{AssassinatePhase, Assassination};
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
@@ -823,8 +823,6 @@ pub(crate) const CARD_17_UNSHADED: &str =
 /// Card 17's shaded text from the admitted card face (Playbook p. 33).
 pub const CARD_17_SHADED: &str =
     "All 26July Guerrillas Active. 26July Ineligible through next card.";
-/// Why Finish Terror is refused while a rolled Kidnap still owes Santiago's Terror.
-const SANTIAGO_OWED: &str = "Santiago Terror is owed: under the accepted commitment policy, its payment and Activation come before Finish Terror.";
 /// The space where this task offers Kidnap (R 4.3.3): a City with Government
 /// Resources at stake.
 pub const KIDNAP_SPACE: &str = "santiago";
@@ -1148,8 +1146,8 @@ pub enum Bound {
     Balance,
     /// The recipient's 49 cap (R 1.8).
     Cap,
-    /// The Resource 26July keeps for an owed Santiago Terror (accepted commitment
-    /// policy, local).
+    /// The Resource a faction keeps for the Terror that its early Special Activity owes
+    /// (accepted commitment policy, local).
     Reserve,
     /// The Resources Syndicate keeps for the Construct payment that managing its
     /// pieces committed: a Limited Construct's one space or an ordinary one's first.
@@ -1169,7 +1167,7 @@ pub enum Bound {
     /// The Resources Government keeps for the Assault payment that a removal
     /// committed: a Limited Assault's one space or an ordinary one's first.
     AssaultPayment { limited: bool },
-    /// The Resource 26July keeps for Terror's first space after a removal committed
+    /// The Resource a faction keeps for Terror's first space after a removal committed
     /// the Terror (local policy, #563).
     TerrorPayment,
     /// Syndicate's committed Special Activity waits for its Rally's or Construct's first
@@ -1278,7 +1276,8 @@ impl TransferTerms {
                 self.held
             ),
             Bound::Reserve => format!(
-                "the owed Santiago Terror needs {} of 26July's {}",
+                "the Terror that {} owes needs {} of its {}",
+                self.giver.name(),
                 self.reserved,
                 resources(self.balance)
             ),
@@ -1729,8 +1728,7 @@ pub struct Choice {
     /// it supported, such as "Kidnap here first"; empty when nothing here can.
     pub remedies: Vec<String>,
     /// Why an unsupported choice is refused, for the decision panel (#755). Each refused one
-    /// that panel lists states its refusal; one that only the map or 26July's Terror panel
-    /// lists may state none.
+    /// that panel lists states its refusal; one that only the map lists may state none.
     #[serde(skip)]
     pub refusal: Option<Refusal>,
     /// Where on the map the choice acts and whether it changes anything there, for a

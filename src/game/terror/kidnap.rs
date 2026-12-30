@@ -218,7 +218,7 @@ impl Game {
             preview.unavailable.push(Unavailable {
                 choice: FINISH.into(),
                 label: "Finish Terror".into(),
-                reason: SANTIAGO_OWED.into(),
+                reason: resolve_first(self.space_named(KIDNAP_SPACE)),
             });
         }
         notes.push(match self.eligibility().second {

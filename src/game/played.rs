@@ -22,7 +22,7 @@ fn opening_at_card(card: u8) -> Game {
 }
 
 /// What each faction is offered in each role on a card of the deck, at the opening. The card is
-/// not *Alberto Bayo*, whose prepared position also opens 26July's fixed Terror.
+/// not *Alberto Bayo*, whose prepared position also opens 26July's Kidnap.
 static ROLE_MENUS: LazyLock<Vec<(Faction, &'static str, Vec<Choice>)>> = LazyLock::new(|| {
     let game = opening_at_card(23);
     let roles = [

@@ -823,8 +823,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ("Kidnap · from Government".into(), "Special Activity".into())
         } else if view.terror.is_some() {
             // The popover's title is the space; 26July's two ways there keep their own names.
-            let named = format!(" · {}", place.name);
-            (choice.label.replacen(&named, "", 1), "Operation".into())
+            let head = match crate::game::terror::way(choice.action()) {
+                Some(way) => format!("Terror · {way}"),
+                None => "Terror".into(),
+            };
+            (head, "Operation".into())
         } else {
             (choice.label.clone(), String::new())
         }
@@ -1067,8 +1070,10 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ..row
         });
     }
-    // The rolled Kidnap is history of the open Terror only: later Operations never show it.
-    if view.terror.is_some()
+    // The rolled Kidnap is history of 26July's open Terror only: later Operations, and
+    // Directorio's Terror on the same card, never show it.
+    let own = view.terror.as_ref();
+    if own.is_some_and(|terror| terror.faction == Faction::M26)
         && space == KIDNAP_SPACE
         && let Some(kidnap) = &view.kidnap
     {
@@ -3658,6 +3663,36 @@ mod tests {
             [kidnap.done("Santiago de Cuba").text]
         );
         assert_eq!(of(history, LineKind::RuleNote), ["The result stays."]);
+    }
+
+    /// 26July's Kidnap belongs to its own Terror, and not to the one that Directorio takes after it
+    /// on the same card.
+    #[test]
+    fn directorio_s_terror_does_not_list_26july_s_kidnap() {
+        let mut start = crate::Start::prepared(5);
+        let mut spaces = start.spaces.iter_mut();
+        let santiago = spaces.find(|space| space.id == "santiago").unwrap();
+        santiago.pieces.push(crate::Group {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            count: 1,
+        });
+        let mut game = start.game().unwrap();
+        for action in [
+            "terror",
+            "kidnap",
+            "kidnap:roll",
+            "terror:santiago:opposition",
+            "terror:finish",
+            "directorio:limited-operation",
+            "directorio:terror",
+        ] {
+            choose(&mut game, action);
+        }
+        let card = content(&game.observe(), "santiago", None).unwrap();
+        let heads: Vec<_> = card.rows.iter().map(|row| row.head.as_str()).collect();
+        assert_eq!(heads, ["Terror"]);
     }
 
     fn piece(game: &Game, key: &str, quantity: u8) -> Card {

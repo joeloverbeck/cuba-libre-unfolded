@@ -1686,7 +1686,7 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
     let offers = |of: &dyn Fn(&Choice) -> bool| view.choices.iter().any(of);
     if offers(&|c| c.supported && c.space().is_some()) {
         format!("{}{also}", super::execution::MAP_LINE)
-    } else if offers(&|c| c.supported && c.action() == "terror:finish") {
+    } else if offers(&|c| c.supported && c.action() == crate::game::terror::FINISH) {
         format!("Finish Terror to record {}'s action.", faction.name())
     } else if offers(&|c| c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)) {
         "Request a Resource transfer to fund Terror.".into()
@@ -4824,9 +4824,8 @@ fn run_in(
     root
 }
 
-/// What [`draw`] last drew: the revision, the shown option (pinned, with tabs), the
-/// open tab, the factions the human plays, on which the rows' places depend, and the
-/// window size.
+/// What [`draw`] last drew: the revision, the shown option and whether it is pinned, the
+/// factions the human plays, on which the rows' places depend, and the window size.
 type Drawn = (u64, Option<(String, bool)>, [bool; 4], [u32; 2]);
 
 /// The state [`draw`] draws from: it draws again when this changes.

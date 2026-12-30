@@ -164,7 +164,7 @@ fn removal_during_terror(save: &Path) -> App {
     click_control(&mut app, "popover:commit");
     assert_eq!(revision(&app), 5);
     assert!(still_flying(&app));
-    click_control(&mut app, "step:remove");
+    click_control(&mut app, "option:remove");
     click_control(&mut app, "5:remove");
     assert_eq!(revision(&app), 6);
     assert!(still_flying(&app));

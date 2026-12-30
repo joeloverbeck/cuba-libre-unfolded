@@ -598,8 +598,7 @@ fn beneath_ended(view: &Observation, ui: &Interface) -> (f32, f32) {
 /// How far the ended panel grows below its authored foot, in reference px, so that a long
 /// list stays above what is drawn beneath it, the card's advance or the inert strip, as the
 /// decision panel's rows do ([`choice::panel_growth`]; the owner's choice for #813,
-/// 2026-12-27). A panel whose lines fit does not grow, nor does 26July's open Terror, which
-/// is no ended panel.
+/// 2026-12-27). A panel whose lines fit does not grow.
 fn ended_growth(view: &Observation, ui: &Interface) -> f32 {
     let Some(last) = ended_shown(view, ui).and_then(|ended| ended.column.bottom) else {
         return 0.;
@@ -788,7 +787,6 @@ pub(super) fn previewed(
                 continue;
             }
             NoteKind::OwesTerror => "OWES SANTIAGO'S TERROR",
-            NoteKind::PendingRequest => "PENDING REQUEST",
         };
         entries.push(entry(label, note.text.clone()));
     }

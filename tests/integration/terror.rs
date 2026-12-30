@@ -250,6 +250,30 @@ fn an_open_terror_reopens_as_it_was_and_a_format_58_save_is_refused() {
 /// An economic center costs nothing, so with no Resources left it is the space that a removal
 /// must leave to Terror (local policy, #563), and a City then needs a Resource transfer.
 #[test]
+fn a_transfer_refused_for_an_owed_terror_names_the_faction_that_owes_it() {
+    let province = [
+        (Directorio, Guerrilla, Underground, 2),
+        (Government, Police, Ordinary, 1),
+    ];
+    // Card 29 prints Directorio first.
+    let start = board(&[29, 5], &[("camaguey-province", 0, &province)]);
+    let mut played = playing(start);
+    assert_eq!(played.now().resources[Directorio.index()], 5);
+    // Assassinate first owes the Terror in its space (R 4.1; local policy, #563).
+    let space = "directorio:assassinate:space:camaguey-province";
+    played.play(&["directorio:terror", "directorio:assassinate", space]);
+    let police = played.now().choices.iter().find(|c| c.supported).unwrap();
+    let police = police.action().to_owned();
+    played.play(&[&police, "transfer"]);
+    let terms = &played.now().transfer_terms;
+    let give = terms.iter().find(|terms| terms.giver == Directorio);
+    assert_eq!(
+        give.unwrap().refusal(5).unwrap(),
+        "5 is more than 4: the Terror that Directorio owes needs 1 of its 5 Resources."
+    );
+}
+
+#[test]
 fn without_resources_a_removal_keeps_the_free_economic_center() {
     const EC: &str = "ec-oriente-sierra";
     let hidden = (M26, Guerrilla, Underground, 1);

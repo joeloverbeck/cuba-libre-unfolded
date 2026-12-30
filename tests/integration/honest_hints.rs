@@ -373,7 +373,6 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
                     .collect()
             }
         }
-        "Resolve Santiago's Terror" => vec![vec!["terror:santiago:opposition".into()]],
         // #524: a Limited Assault's Finish waits for its one paid space, funded first
         // by a Resource transfer when Government cannot pay. #525: so does a Limited
         // Construct's, and a Construct's after Profit is committed.
