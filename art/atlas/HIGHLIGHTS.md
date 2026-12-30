@@ -121,7 +121,7 @@ Clicking a selectable or blocked space opens its popover (#58: "clicking a selec
 - **Selectable** rows first. The chosen row (the first by default) is shaded `desk` and shows its preview above the only button that acts; choosing another row only changes the preview.
 - **Not yet** rows: the reason and the remedies as chips.
 - **Unavailable** rows: the reason, and that nothing in this task can change it.
-- **Done** rows: the rolled Kidnap with its result as a DONE list.
+- **Done** rows: a resolved Terror there, and the rolled Kidnap with its result as a DONE list.
 
 **During Assault (#169)** the rows are the space's plans, in the authority's order: each plan that removes or closes at least one piece, headed "Target" and the factions it targets, which are only factions with a piece Assault can affect there, with the split when the capacity is short; then the one plan that removes nothing, headed "Removes nothing". Each row's kind is "Assault". The subtitle gives the terrain, "Government executing Assault" and Government's Resources.
 - **The chosen row's preview** is the authority's: the capacity arithmetic (R 3.2.4), the payment, whom the plan can affect and why a faction Assault cannot affect keeps its pieces, what it removes or closes in bold, any change of Control or standing in bold, and, when Government could then pay for no other space, a quiet note that says so.

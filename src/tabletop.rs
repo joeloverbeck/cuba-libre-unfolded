@@ -1706,7 +1706,8 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
     if action.starts_with(crate::game::terror::PREFIX)
         && let Some((space, preview)) = choice.and_then(|c| Some((c.space()?, c.preview.as_ref()?)))
     {
-        // What the authority previewed for this Terror, which committing applied.
+        // What the authority previewed for this Terror, which committing applied, and the
+        // Sabotage marker, which the preview has only in its items.
         let mut done = vec![];
         for r in preview.resources.iter().filter(|r| r.to < r.from) {
             done.push(format!("paid {}", resources(r.from - r.to)));

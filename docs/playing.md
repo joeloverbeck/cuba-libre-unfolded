@@ -193,7 +193,7 @@ Choose **Publish proclamation** to send the exact wording to all four factions. 
 
 "Remove own pieces" opens removal mode (#73). The map marks the executing faction's removable pieces and dims spaces holding none of its pieces ([HIGHLIGHTS.md, "Removal mode"](../art/atlas/HIGHLIGHTS.md#removal-mode-73)). Click a marked piece for the preview, Remove and Cancel, and a quantity selector when it is in a stack. Each Remove returns that many pieces to Available. The mode stays open until Done and survives Save · quit. After resuming, click a piece to reopen its popover.
 
-Supply, Control, standings and legal choices update at once. Earlier Terror, support shifts and Kidnap results stay. While Santiago Terror is owed, its last Underground Guerrilla is locked ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). During card 17's Event, the faction that executes it can remove its own pieces (and Syndicate can close open Casinos in place or return Casinos) before resolving shaded or choosing the Rally beneficiary. While the beneficiary Rallies, both can remove their own.
+Supply, Control, standings and legal choices update at once. Earlier Terror, support shifts and Kidnap results stay. While a Terror is owed, the last Underground Guerrilla in its space is locked ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). During card 17's Event, the faction that executes it can remove its own pieces (and Syndicate can close open Casinos in place or return Casinos) before resolving shaded or choosing the Rally beneficiary. While the beneficiary Rallies, both can remove their own.
 
 ## Alberto Bayo’s unshaded Event
 
