@@ -1529,8 +1529,6 @@ fn commits_activity(action: &str) -> bool {
 pub(super) struct Built {
     /// The texts of the card's Event that it plays, as `menu` names them.
     pub(super) events: &'static [&'static str],
-    /// The Operations that stage 2 brings, as `menu` names them for 1st Eligible.
-    pub(super) later: &'static [(Faction, &'static str)],
     /// Whether every action moves, turns over and removes a piece that holds Cash (R 4.5.2),
     /// which stage 3 brings.
     pub(super) moves_cash: bool,
@@ -1668,11 +1666,16 @@ impl Reader {
             self.fault(Rule::Playable, format!("no choice: {}", view.operation));
         }
         let reasons = view.space_reasons.iter().map(|r| &r.reason);
-        let built = view.choices.iter().filter(|c| !self.is_later(c));
-        let built: Vec<_> = built.collect();
+        let menu_open = self.turn.is_none();
+        let events = self.built.events;
+        let built = view.choices.iter().filter(|c| {
+            !(menu_open
+                && menu(First, c.action()).is_ok_and(|name| {
+                    name.starts_with("Event") && !events.contains(&name.as_str())
+                }))
+        });
         let held = view.spaces.iter().any(|space| !space.cash.is_empty());
         for (what, text) in built
-            .into_iter()
             .map(|c| (c.action(), &c.explanation))
             .chain(reasons.map(|r| ("a space", r)))
         {
@@ -1726,7 +1729,6 @@ impl Reader {
                     offered: choices.collect(),
                     legal: legal_menu(next, limited, view)
                         .into_iter()
-                        .filter(|name| !self.brings_later(next, name))
                         .chain(
                             EVENT
                                 .contains(&self.role)
@@ -1740,30 +1742,6 @@ impl Reader {
                 }]
             }
         }
-    }
-
-    /// Whether a later stage of #785 brings `faction` the action `menu` calls `name`.
-    fn brings_later(&self, faction: Faction, name: &str) -> bool {
-        let name = name.trim_start_matches("Limited ");
-        self.built.later.contains(&(faction, name))
-    }
-
-    /// The same of a choice the menu lists: an Operation, its Special Activity, or the Event.
-    fn is_later(&self, choice: &Choice) -> bool {
-        let action = choice.action();
-        let action = match activity_of(action) {
-            Some("Kidnap") => "terror",
-            Some("Ambush") => "attack",
-            // Their rows in the menu.
-            None if action == "terror:kidnap" => "terror",
-            None if action.ends_with(":ambush") => "attack",
-            _ => action,
-        };
-        self.turn.is_none()
-            && menu(First, action).is_ok_and(|name| {
-                self.brings_later(choice.owner, &name)
-                    || (name.starts_with("Event") && !self.built.events.contains(&name.as_str()))
-            })
     }
 
     /// `compared` without the missing choices that stage 3 of #785 brings: not every action
@@ -2372,7 +2350,6 @@ impl Play {
             ORDER.to_vec(),
             Built {
                 events: &TEXTS,
-                later: &[],
                 moves_cash: true,
             },
         );

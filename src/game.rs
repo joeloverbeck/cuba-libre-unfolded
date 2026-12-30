@@ -873,8 +873,6 @@ fn remedy_line(remedies: &[String]) -> String {
     }
     .into()
 }
-/// How a row that this build has not built closes ([`Refusal::NotBuilt`]).
-const NOT_BUILT: &str = "Not built yet.";
 /// The choice that makes the next card current.
 pub(crate) const ADVANCE_CARD: &str = "advance-card";
 /// The random state of `Game::opening`.
@@ -1557,9 +1555,6 @@ pub struct Observation {
     #[serde(skip_serializing)]
     pub(crate) active_operation: Option<ActiveOperation>,
     pub removal: Option<Removal>,
-    /// Whether this is the prepared test position's own card 17 (`Game::prepared_position`).
-    #[serde(skip_serializing)]
-    pub(crate) prepared_position: bool,
     /// Whether card 17's Event or the Manifesto is open (`Game::event_pending`).
     #[serde(skip_serializing)]
     pub(crate) event_pending: bool,
@@ -2260,7 +2255,6 @@ impl Game {
             also_executing: self.also_executing(),
             event_executor: self.event_executor,
             manifesto: self.manifesto.clone(),
-            prepared_position: self.prepared_position(),
             event_pending: self.event_pending(),
             the_twelve: self.twelve_view(),
             fangio_shaded: self.fangio_shaded_view(),
@@ -3718,35 +3712,6 @@ const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
 /// What 26July's Terror opens on card 17 where it is Eligible alone.
 const NO_EVENT_AFTER_26JULY: &str = "No Event: no Eligible faction follows 26July (R 2.3.4).";
 
-/// The rule of each of 26July's rows as 1st Eligible on card 17. The table cites it
-/// beside the row offered, and while 26July executes the row it chose (#508).
-const OPENING_RULES: [(&str, &str); 11] = [
-    ("pass", Game::pass_rule(false)),
-    ("event:unshaded", "R 2.3.4, 5.2"),
-    ("event:shaded", "R 2.3.4, 5.2"),
-    ("rally", "R 3.3.1"),
-    ("rally:infiltrate", "R 4.1, 4.3.1"),
-    ("march", "R 3.3.2"),
-    ("march:infiltrate", "R 4.1, 4.3.1"),
-    ("attack", "R 3.3.3"),
-    (attack::AMBUSH, "R 4.1, 4.3.2"),
-    ("terror", "R 3.3.4"),
-    ("terror:kidnap", "R 4.1, 4.3.3"),
-];
-
-/// The rule of 26July's card-17 opening row `action`, such as "R 3.3.4" for Terror.
-pub fn opening_rule(action: &str) -> Option<&'static str> {
-    OPENING_RULES
-        .iter()
-        .find(|(row, _)| *row == action)
-        .map(|(_, rule)| *rule)
-}
-
-/// The rule of a row in [`OPENING_RULES`].
-fn opening_row_rule(action: &str) -> &'static str {
-    opening_rule(action).expect("each opening row has its rule")
-}
-
 impl Game {
     /// 26July's eight 1st Eligible Operation and Special Activity rows in Living Rules
     /// order, with revision-bound `accompanies` links (R 3.3.1–3.3.4, 4.3.1–4.3.3).
@@ -3850,15 +3815,13 @@ impl Game {
     fn advance_choice(&self) -> Choice {
         let title = titles::title(self.preview_card().expect("a card follows"));
         if self.at_prepared_end() {
-            return self
-                .offer(
-                    ADVANCE_CARD,
-                    format!("Advance to {title}"),
-                    false,
-                    "R 2.3.8",
-                    turning::PREPARED_END,
-                )
-                .refused_as(Refusal::NotBuilt);
+            return self.offer(
+                ADVANCE_CARD,
+                format!("Advance to {title}"),
+                false,
+                "R 2.3.8",
+                turning::PREPARED_END,
+            );
         }
         self.offer(
             ADVANCE_CARD,

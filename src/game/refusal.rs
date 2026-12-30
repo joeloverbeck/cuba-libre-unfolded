@@ -7,8 +7,10 @@ use super::{Choice, TRANSFER_REMEDY};
 /// supported choice states none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Refusal {
-    /// This build does not play it.
+    /// An unimplemented Event text or Launder.
     NotBuilt,
+    /// This action cannot handle the Cash on a piece it would affect.
+    CashBlocked,
     /// A Resource transfer would pay for it. Stated only together with that remedy
     /// (`Choice::needs_transfer`).
     NeedsTransfer,

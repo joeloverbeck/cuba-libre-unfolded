@@ -1,5 +1,5 @@
 //! Briefings of the options, as the selected AC-B briefing tag shows them
-//! (`art/atlas/CHOICE.md`), with 26July's own as 1st Eligible in the prepared test position. Each says, in general terms, what
+//! (`art/atlas/CHOICE.md`), with 26July's own as 1st Eligible. Each says, in general terms, what
 //! the option does in eligible spaces and why a faction takes it, its cost against
 //! current Resources, what the next Eligible faction may do, and the rules. They state facts
 //! and never recommend a move (#58 story 7).
@@ -13,7 +13,7 @@ use super::choice::{
 };
 use super::results::{LineKind, OnCommit};
 use crate::game::CARD_17_UNSHADED;
-use crate::{CARD_17_SHADED, Choice, Faction, Observation, Preview, ResultItem};
+use crate::{CARD_17_SHADED, Choice, Faction, Observation, ResultItem};
 
 /// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, each with its kind
 /// (spec #353): a rule note, or an instruction where it says what to do now. A result list has
@@ -107,12 +107,6 @@ pub(super) fn said(choice: &Choice) -> String {
         Some(first) if first.is_lowercase() => first.to_uppercase().chain(letters).collect(),
         _ => words,
     }
-}
-
-/// The rule of 26July's card-17 opening row `option`: the listed choice's own, or the
-/// same rule from `game` once the row has left the menu while 26July executes it.
-fn row_rule(view: &Observation, option: &str) -> Option<&'static str> {
-    (listed(view, option).map(|c| c.rule)).or_else(|| crate::game::opening_rule(option))
 }
 
 /// The choice listed now whose id ends with `:{action}`.
@@ -254,82 +248,82 @@ fn either(options: &[String]) -> String {
     }
 }
 
-/// The rule of what the 2nd Eligible faction may do next on card 17, which the 26July
+/// The rule of what the 2nd Eligible faction may do next, which the 26July
 /// opening briefings' NEXT entries cite (not a choice's own rule).
 const NEXT_RULE: &str = "R 2.3.4";
 
-/// What follows 26July on card 17 where it is Eligible alone.
-const CARD_ENDS_AFTER_26JULY: &str = "No Eligible faction follows, so card 17 ends (R 2.3.7).";
-
-/// What the faction that follows 26July on card 17 may do, `offer` naming it, or that
+/// What the faction that follows 26July may do, `offer` naming it, or that
 /// nobody follows (R 2.3.2, 2.3.7).
-fn next_on_card_17(view: &Observation, offer: impl FnOnce(&str) -> String) -> String {
+fn after_26july(view: &Observation, offer: impl FnOnce(&str) -> String) -> String {
     view.eligibility.second.map_or_else(
-        || CARD_ENDS_AFTER_26JULY.to_owned(),
+        || {
+            format!(
+                "No Eligible faction follows, so card {} ends (R 2.3.7).",
+                view.current_card
+            )
+        },
         |second| offer(second.name()),
     )
 }
 
 /// What the 2nd Eligible faction may do once 26July's action is recorded (R 2.3.4).
 fn second_after_operation(view: &Observation) -> String {
-    next_on_card_17(view, |second| {
-        format!(
-            "{second}, 2nd Eligible: Pass or a Limited Operation; with a Special Activity, also card 17's Event (R 2.3.4)."
-        )
+    after_26july(view, |second| {
+        let event = if view.cards.current.status == crate::EventStatus::NotBuilt {
+            "The Event is unavailable in this build."
+        } else {
+            "A Special Activity also allows the Event."
+        };
+        format!("{second}, 2nd Eligible: Pass or a Limited Operation (R 2.3.4). {event}")
     })
 }
 
 fn second_after_event(view: &Observation) -> String {
-    next_on_card_17(view, |second| {
+    after_26july(view, |second| {
         format!(
             "{second}, 2nd Eligible: Pass, or an Operation with a Special Activity if desired (R 2.3.4)."
         )
     })
 }
 
-/// 26July's Pass: what it is and costs, then what the commit does under ON COMMIT, in
-/// the authority's items, and the notes: what stays unchanged, who decides next, and
-/// the rules.
+/// Keep the same income, cap and handoff notes as every other Pass. The preview
+/// supplies the effects and the successor's actual offer (R 2.3.3–4).
 fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = row_rule(view, "pass")?;
-    let choice = listed(view, "pass");
-    let preview: Option<&Preview> = choice.and_then(|c| c.preview.as_ref());
-    let next = preview.and_then(|p| p.next.as_ref());
+    let choice = listed(view, "pass")?;
     let mut entries = vec![
         entry(
             "PURPOSE",
-            "Takes no action on card 17 and gains a Resource.",
+            format!(
+                "Takes no action on card {}. Standings and Control unchanged.",
+                view.current_card
+            ),
         ),
         entry("COST", format!("None · 26July has {m26}.")),
     ];
-    entries.extend(choice.and_then(|c| on_commit(OnCommit::of(c))));
-    let mut notes = vec![];
-    if preview.is_some_and(|p| p.standings.is_empty() && p.control.is_empty()) {
-        notes.push("Standings and Control unchanged.".to_owned());
+    entries.extend(on_commit(OnCommit::of(choice)));
+    if let Some(preview) = &choice.preview {
+        let next = match &preview.next {
+            Some(next) => format!(
+                "{}, {}: {} ({NEXT_RULE}).",
+                next.faction.name(),
+                next.role,
+                either(&next.options)
+            ),
+            None => "No Eligible faction follows (R 2.3.7).".into(),
+        };
+        entries.push(entry("NEXT", next));
     }
-    if let Some(next) = next {
-        notes.push(format!(
-            "{} becomes {}: {}.",
-            next.faction.name(),
-            next.role,
-            either(&next.options)
-        ));
-    } else if view.eligibility.second.is_none() {
-        notes.push(CARD_ENDS_AFTER_26JULY.to_owned());
-    }
-    notes.push(format!("Rules: {rule}, {NEXT_RULE}."));
-    let rules = notes.join(" ");
     Some(Briefing {
         option: "pass".into(),
         title: "Pass".into(),
-        rule,
+        rule: choice.rule,
         entries,
-        rules,
+        rules: choice.rule_notes.join(" "),
     })
 }
 
 fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = row_rule(view, "terror")?;
+    let rule = listed(view, "terror")?.rule;
     Some(Briefing {
         option: "terror".into(),
         title: "Terror · Operation".into(),
@@ -356,14 +350,7 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
                     }
                 ),
             ),
-            entry(
-                "NEXT",
-                next_on_card_17(view, |second| {
-                    format!(
-                        "{second}, 2nd Eligible: Pass or a Limited Operation; after Kidnap, also card 17's Event (R 2.3.4)."
-                    )
-                }),
-            ),
+            entry("NEXT", second_after_operation(view)),
         ],
         rules: format!(
             "Rules: {rule}, {NEXT_RULE}. Going back to the action choice before the first effect is local policy."
@@ -371,10 +358,10 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
-/// 26July's paid Rally at the card-17 opening (#522): what it does and costs, its
+/// 26July's paid Rally as 1st Eligible (#522): what it does and costs, its
 /// steps, and who decides next (R 2.3.4, 3.3.1).
 fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = row_rule(view, "rally")?;
+    let rule = listed(view, "rally")?.rule;
     Some(Briefing {
         option: "rally".into(),
         title: "Rally · Operation".into(),
@@ -392,14 +379,9 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
             ),
             entry(
                 "STEPS",
-                "Select spaces on the map, each once. In each: pay, then place a Guerrilla or replace 2 Guerrillas with a Base; where 26July has a Base, place up to twice its Bases plus twice the Population, or flip every Guerrilla Underground. Finish records Operation Only.",
+                "Select spaces on the map, each once. In each: pay, then place a Guerrilla or replace 2 Guerrillas with a Base. Where 26July has a Base, place up to twice its Bases plus twice the Population, or flip every Guerrilla Underground. Infiltrate may accompany Rally.",
             ),
-            entry(
-                "NEXT",
-                next_on_card_17(view, |second| {
-                    format!("{second}, 2nd Eligible: Pass or a Limited Operation (R 2.3.4).")
-                }),
-            ),
+            entry("NEXT", second_after_operation(view)),
         ],
         rules: format!(
             "Rules: {rule}, {NEXT_RULE}. Going back to the action choice before the first effect is local policy."
@@ -421,7 +403,7 @@ fn kidnap_result(view: &Observation) -> Entry {
 }
 
 fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
-    let rule = row_rule(view, "terror:kidnap")?;
+    let rule = listed(view, "terror:kidnap")?.rule;
     let entries = vec![
         entry(
             "PURPOSE",
@@ -435,18 +417,11 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
         ),
         entry(
             "STEPS",
-            "Outnumber Police with 26July Guerrillas. Roll once and take up to the result. Close 1 open Casino there, whichever faction pays. Cash Ransom is not built yet.",
+            "Outnumber Police with 26July Guerrillas. Roll once and take up to the result. Close 1 open Casino there, whichever faction pays. A target holding Cash there is blocked in this build.",
         ),
         entry("STATUS", "Offered once Terror is chosen."),
         kidnap_result(view),
-        entry(
-            "NEXT",
-            next_on_card_17(view, |second| {
-                format!(
-                    "{second} may then also take card 17's Event (R 2.3.4, 5.2). Shaded: {CARD_17_SHADED}"
-                )
-            }),
-        ),
+        entry("NEXT", second_after_operation(view)),
     ];
     Some(Briefing {
         option: "terror:kidnap".into(),
@@ -640,10 +615,16 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    // What follows this is written for 26July's opening in the prepared test position.
+    // The full 26July briefings apply as 1st Eligible on any deck. Keep the actual
+    // refusal when a row is closed, and the card's own words for other Events.
+    let choice = listed(view, option)?;
     let restricted_kidnap = option == "terror:kidnap" && view.kidnap_stakes.is_none();
-    if restricted_kidnap || !(view.prepared_position && view.owner == Faction::M26) {
-        let choice = listed(view, option)?;
+    let first = view.owner == Faction::M26 && view.eligibility.first == Faction::M26;
+    if !first
+        || restricted_kidnap
+        || (choice.event_text().is_some() && view.current_card != 17)
+        || (!choice.supported && choice.refusal != Some(crate::Refusal::EarlierStep))
+    {
         let (entries, mut rules) = option_entries(choice, "OPTION");
         // An Event's text is chosen before it resolves: what it will do is in its notes.
         if rules.is_empty() && option.starts_with("event:") {
@@ -672,7 +653,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         "event:unshaded" => Briefing {
             option: option.into(),
             title: "Alberto Bayo · unshaded".into(),
-            rule: row_rule(view, option)?,
+            rule: choice.rule,
             entries: vec![
                 entry(
                     "PURPOSE",
@@ -683,25 +664,23 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                 entry("COST", format!("None · 26July has {m26}.")),
                 entry("NEXT", second_after_event(view)),
             ],
-            rules: format!("Rules: {}, R 5.5.", row_rule(view, option)?),
+            rules: format!("Rules: {}, R 5.5.", choice.rule),
         },
         "event:shaded" => {
-            let rule = row_rule(view, option)?;
-            let choice = listed(view, option);
+            let rule = choice.rule;
             let mut entries = vec![entry(
                 "PURPOSE",
                 format!(
                     "Card 17, Mexico blocks training by Cuban expat: {CARD_17_SHADED} Any faction may choose either text."
                 ),
             )];
-            entries.extend(choice.and_then(|c| on_commit(OnCommit::of(c))));
+            entries.extend(on_commit(OnCommit::of(choice)));
             entries.push(entry("COST", format!("None · 26July has {m26}.")));
             entries.push(entry("NEXT", second_after_event(view)));
-            let rules = match choice {
-                Some(c) if !c.rule_notes.is_empty() => {
-                    format!("{} Rules: {rule}.", c.rule_notes.join(" "))
-                }
-                _ => format!("Rules: {rule}."),
+            let rules = if choice.rule_notes.is_empty() {
+                format!("Rules: {rule}.")
+            } else {
+                format!("{} Rules: {rule}.", choice.rule_notes.join(" "))
             };
             Briefing {
                 option: option.into(),
@@ -712,7 +691,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             }
         }
         "attack" | "attack:ambush" => {
-            let rule = row_rule(view, option)?;
+            let rule = choice.rule;
             let (title, effect, cost) = if option == "attack" {
                 (
                     "Attack · Operation",
@@ -742,7 +721,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         }
         "rally" => rally(view, m26)?,
         "rally:infiltrate" | "march:infiltrate" => {
-            let rule = row_rule(view, option)?;
+            let rule = choice.rule;
             let when = if option == "rally:infiltrate" {
                 "Available in Rally before Finish. Early Infiltrate needs the Resource for the first Rally space."
             } else {
@@ -759,20 +738,13 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
                     ),
                     entry("WHEN", when),
                     entry("COST", free),
-                    entry(
-                        "NEXT",
-                        next_on_card_17(view, |second| {
-                            format!(
-                                "{second}, 2nd Eligible: Pass, a Limited Operation, or the Event."
-                            )
-                        }),
-                    ),
+                    entry("NEXT", second_after_operation(view)),
                 ],
                 rules: format!("Rules: {rule}, {NEXT_RULE}."),
             }
         }
         "march" => {
-            let rule = row_rule(view, option)?;
+            let rule = choice.rule;
             Briefing {
                 option: option.into(),
                 title: "March · Operation".into(),
@@ -921,6 +893,22 @@ mod tests {
         }
     }
 
+    /// The deck behind a position cannot change what 26July's options say (#799).
+    #[test]
+    fn the_prepared_opening_uses_the_same_briefings_as_any_deck() {
+        let mut start = crate::Start::prepared(5);
+        let prepared = start.game().unwrap().observe();
+        start.draw_deck.truncate(1);
+        let other = start.game().unwrap().observe();
+        for option in OPTIONS {
+            assert_eq!(
+                content(&other, option),
+                content(&prepared, option),
+                "{option}"
+            );
+        }
+    }
+
     /// A shuffled card 17 offers the same Kidnap as any card.
     #[test]
     fn a_shuffled_card_17_briefs_26july_on_kidnap() {
@@ -979,6 +967,7 @@ mod tests {
                 ("ON COMMIT", LineKind::ON_COMMIT),
                 ("PURPOSE", LineKind::RuleNote),
                 ("COST", LineKind::RuleNote),
+                ("NEXT", LineKind::RuleNote),
             ]
         );
         // 26July starts with 0 Resources; Pass records it in the Pass box (R 2.3.3).
@@ -992,35 +981,12 @@ mod tests {
         );
         assert_eq!(
             pass.rules,
-            "Standings and Control unchanged. Directorio becomes 1st Eligible: Pass, Operation (with or without a Special Activity) or Event. Rules: R 1.8, 2.3.3, R 2.3.4."
+            "Pass gains 1 Resource, up to 49. Directorio becomes 1st Eligible (R 1.8, 2.3.3)."
         );
-        // The next faction is the preview's, not a fixed sentence: changed there, the
-        // notes follow; without a preview they name no next faction and list nothing.
-        let mut changed = view.clone();
-        let pass = changed
-            .choices
-            .iter_mut()
-            .find(|c| c.action() == "pass")
-            .unwrap();
-        let preview = pass.preview.as_mut().unwrap();
-        preview.next.as_mut().unwrap().faction = Faction::Syndicate;
-        let rules = content(&changed, "pass").unwrap().rules;
-        assert!(rules.contains("Syndicate becomes 1st Eligible"), "{rules}");
-        assert!(!rules.contains("Directorio"), "{rules}");
-        let pass = changed
-            .choices
-            .iter_mut()
-            .find(|c| c.action() == "pass")
-            .unwrap();
-        pass.preview = None;
-        let without_preview = content(&changed, "pass").unwrap();
-        assert!(
-            without_preview
-                .entries
-                .iter()
-                .all(|e| e.kind != LineKind::ON_COMMIT)
+        assert_eq!(
+            get(&view, "pass", "NEXT"),
+            "Directorio, 1st Eligible: Pass, Operation (with or without a Special Activity) or Event (R 2.3.4)."
         );
-        assert!(!without_preview.rules.contains("Directorio"));
     }
 
     /// The owner's refinement: Operation briefings are general. They name no
@@ -1057,7 +1023,7 @@ mod tests {
         game.submit(Faction::M26, 0, "0:terror").unwrap();
         views.push(game.observe());
         for view in &views {
-            for option in OPTIONS {
+            for option in view.choices.iter().map(Choice::action) {
                 let words = text(&content(view, option).unwrap());
                 if let Some(advice) = advice_word(&words) {
                     panic!("{option}: {advice} in {words}");
@@ -1171,7 +1137,7 @@ mod tests {
         game.submit(Faction::M26, 0, "0:terror").unwrap();
         views.push(game.observe());
         for view in &views {
-            for option in OPTIONS {
+            for option in view.choices.iter().map(Choice::action) {
                 let b = content(view, option).unwrap();
                 for (line, seen, face) in value_lines(&b) {
                     let drawn = VALUES.width_in(face, &line, &seen);
@@ -1457,11 +1423,8 @@ mod tests {
         views.push(game.observe());
         let mut out = vec![];
         for view in &views {
-            let options = (view.choices.iter())
-                .map(|c| c.id.split_once(':').unwrap().1.to_owned())
-                .chain(OPTIONS.map(str::to_owned));
-            for option in options {
-                out.extend(content(view, &option));
+            for option in view.choices.iter().map(Choice::action) {
+                out.extend(content(view, option));
             }
         }
         out

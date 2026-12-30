@@ -253,43 +253,30 @@ fn four_unprepared_cards_cross_roles_boxes_actions_and_eligibility() {
     assert!(played.now().ended);
 }
 
-/// Each faction's Operations: those of this build, as 1st Eligible or after the Event and as a
-/// Limited Operation, then those that wait for later tickets of #785 (R 3.2, 3.3).
-fn operations(faction: Faction, limited: bool) -> [Vec<&'static str>; 2] {
+/// Operations available in the standard position (R 3.2, 3.3).
+fn operations(faction: Faction, limited: bool) -> &'static [&'static str] {
     match (faction, limited) {
-        (Faction::Government, _) => [
-            vec![
-                "government:train",
-                "government:garrison",
-                "government:sweep",
-                "government:assault",
-            ],
-            vec![],
+        (Faction::Government, _) => &[
+            "government:train",
+            "government:garrison",
+            "government:sweep",
+            "government:assault",
         ],
-        (Faction::M26, _) => [vec!["rally", "march", "attack", "terror"], vec![]],
-        (Faction::Directorio, false) => [
-            vec![
-                "directorio:rally",
-                "directorio:march",
-                "directorio:attack",
-                "directorio:terror",
-            ],
-            vec![],
+        (Faction::M26, _) => &["rally", "march", "attack", "terror"],
+        (Faction::Directorio, false) => &[
+            "directorio:rally",
+            "directorio:march",
+            "directorio:attack",
+            "directorio:terror",
         ],
-        (Faction::Directorio, true) => [
-            vec![
-                "directorio:limited-operation",
-                "directorio:march",
-                "directorio:attack",
-                "directorio:terror",
-            ],
-            vec![],
+        (Faction::Directorio, true) => &[
+            "directorio:limited-operation",
+            "directorio:march",
+            "directorio:attack",
+            "directorio:terror",
         ],
-        (Faction::Syndicate, false) => [vec!["syndicate:rally", "syndicate:construct"], vec![]],
-        (Faction::Syndicate, true) => [
-            vec!["syndicate:limited-rally", "syndicate:limited-operation"],
-            vec![],
-        ],
+        (Faction::Syndicate, false) => &["syndicate:rally", "syndicate:construct"],
+        (Faction::Syndicate, true) => &["syndicate:limited-rally", "syndicate:limited-operation"],
     }
 }
 
@@ -308,9 +295,8 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
             .filter(action);
         own.filter(keep).map(Choice::action).collect()
     };
-    let [built, unbuilt] = operations(faction, limited);
     let mut expected = BTreeSet::from([pass(faction)]);
-    expected.extend(&built);
+    expected.extend(operations(faction, limited));
     if event {
         // The Events that this build plays: both texts of 17 and 21, the one of 19, and the
         // shaded one of 20.
@@ -322,12 +308,9 @@ fn assert_menu(played: &Match, faction: Faction, limited: bool, event: bool) {
         });
     }
     assert_eq!(of(&|c| c.supported), expected, "{at}");
-    let refused: BTreeSet<&str> = of(&|c| c.refusal == Some(Refusal::NotBuilt))
-        .into_iter()
-        .filter(|action| !action.contains("event"))
-        .collect();
-    let unbuilt = unbuilt.iter().copied();
-    assert_eq!(refused, unbuilt.collect(), "{at}");
+    for action in of(&|c| c.refusal == Some(Refusal::NotBuilt)) {
+        assert!(action.starts_with("event"), "{at}: {action}");
+    }
     if faction == Faction::Syndicate {
         assert_eq!(
             of(&|c| c.refusal == Some(Refusal::NoGuerrilla)),

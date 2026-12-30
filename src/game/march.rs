@@ -633,9 +633,12 @@ impl Game {
                             && !march.has_moved()
                             && let Some(offer) = &mut subvert
                         {
-                            offer.explain("R 3.3.2, 4.5.2", Said::words(NO_MOVE_WITH_CASH));
+                            offer.explain(
+                                "R 3.3.2, 4.5.2",
+                                Said::words(NO_MOVE_WITH_CASH).gist(Gist::CashBlocks),
+                            );
                             offer.remedies.clear();
-                            offer.refusal = Some(Refusal::NotBuilt);
+                            offer.refusal = Some(Refusal::CashBlocked);
                         }
                         choices.extend(subvert);
                         (!limited && self.may_use_subvert()).then_some("Subvert")

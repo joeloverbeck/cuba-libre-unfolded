@@ -22,7 +22,7 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, and Cash Ransom.
+**Not built yet** marks every other Event, *The Twelve*'s unshaded text and Launder. If Cash blocks a choice, including Kidnap for Cash Ransom, its explanation says so and names a transfer where one would open it.
 
 ### The prepared test position
 

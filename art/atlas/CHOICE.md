@@ -22,6 +22,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 | Reason | Pill | Commit |
 |---|---|---|
 | `NotBuilt`: this build does not play it | INSPECT | "Not built yet" |
+| `CashBlocked`: Cash on a piece prevents the action and no immediate remedy is offered | UNAVAILABLE | "Cash blocks it" |
 | `NeedsTransfer`: a Resource transfer would pay for it | NEED FUNDS | "Request a Resource transfer" |
 | `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first" |
 | `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |
@@ -48,10 +49,10 @@ A place that is refused gives its reason in its popover.
 
 ## Briefing content
 
-The owner narrowed 26July's opening action briefings for #69. Each describes its option in general:
+The owner narrowed 26July's opening action briefings for #69. As 1st Eligible on any card, 26July sees each available option described in general.
 - what is done in eligible spaces, and why a faction takes it;
 - its cost against current Resources;
-- what Directorio may do next;
+- what the next Eligible faction may do, or that nobody follows;
 - the rule reference.
 
 26July's opening briefings name no province and compute no space's result. The map popover previews those (#72). Pass keeps its exact numbers from the rules authority's preview, because it involves no space. Briefings state facts and never recommend a move. The content lives in `src/tabletop/briefing.rs`.
@@ -145,7 +146,7 @@ Their briefings list the commit the same way. Each commit has one ON COMMIT list
 
 What the type holds (the final review's S2): an ON COMMIT line kind can only originate in `results::OnCommit` (`LineKind::OnCommitResult` carries a proof only it creates), which pairs it with an item of an offered commit's own list. What it does not hold: the kind is `Copy`, and three builders copy it to label a commit's whole list beside that list's words (the briefing's `on_commit`, the panel's `PanelText::on_commit` and The Twelve's drawing). That a list holds the commit's own items, all of them, once and in their order, and that they state what the commit makes, is held by tests, not by the type (`every_drawn_on_commit_list_is_its_offered_commit_s_own`, `every_on_commit_item_happens_and_every_listed_kind_of_change_is_listed`). Which lines draw the items, and in what order, is for `src/tabletop/pieces.rs` ([Pieces in results](#pieces-in-results-d--pieces-first)).
 
-Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON COMMIT. Its rules line tells what Resolve shaded Event will then commit. In the prepared opening, the menu's Kidnap briefing shows the sole supported target's stakes under ROLL. Without those stakes or outside the prepared opening, it uses the option's explanation. Opening a target commits no roll.
+Choosing card 17's shaded Event only opens it, so its briefing lists nothing ON COMMIT. Its rules line tells what Resolve shaded Event will then commit. When 26July is 1st Eligible, the menu's Kidnap briefing shows the sole supported target's stakes under ROLL. Without those stakes it uses the option's explanation. Opening a target commits no roll.
 - **Which commits:** every faction's Pass, Finish Assault, Finish Construct, Finish Rally and Resolve shaded Event (card 17). A commit that ends an Event also lists the box it records and its executor's Eligibility: the Manifesto's last placement or decline ("Records Event (R 2.3.4)", "26July stays Eligible for card 20", or whichever faction executed it) and The Twelve's return and Fangio's commit ("Syndicate becomes Ineligible for card 21", for whichever faction executed it); the free Rally step that completes card 17's unshaded Event lists card 18's Eligibility.
 - **Items:** a Resource change ("Syndicate Resources 16 → 17"), a standing it moves ("Syndicate 3 → 3 (margin -14 → -13)"), the flips, the box recorded ("Records Operation Only (R 2.3.4)", the box named as `GLOSSARY.md` names it), Eligibility ("26July stays Eligible for card 18", "Government becomes Ineligible for card 19"), and when the commit completes the card, each faction's Eligibility for the next card ("Directorio · Ineligible for card 20 · executed Rally").
 - **The box:** each commit that ends an action names the printed box it takes, which its role gives it ([GLOSSARY.md](../../GLOSSARY.md)): a plain Rally records Operation Only as 1st Eligible, and Operation after the Event as 2nd Eligible after the 1st Eligible's Event, on cards 19 and 21 too.

@@ -12,11 +12,6 @@ pub(super) struct Finishing {
 }
 
 impl Game {
-    /// Whether this is the prepared test position's own card 17.
-    pub(super) fn prepared_position(&self) -> bool {
-        self.prepared && self.current_card == 17
-    }
-
     /// The deciding faction's whole menu.
     pub(super) fn role_choices(&self) -> Vec<Choice> {
         let faction = (self.sequence.deciding(self.printed_order()))
@@ -134,14 +129,14 @@ impl Game {
             M26FirstAction::RallyInfiltrate if !rally.supported => M26FirstRow {
                 label: label.to_owned(),
                 refusal: rally.refusal,
-                rule: opening_row_rule("rally:infiltrate"),
+                rule: infiltrate::RULE,
                 said: Said::stop("Infiltrate goes with a Rally, and 26July has no space to Rally in."),
                 remedies: vec![],
             },
             M26FirstAction::RallyInfiltrate => M26FirstRow {
                 label: label.to_owned(),
                 refusal: Some(Refusal::EarlierStep),
-                rule: opening_row_rule("rally:infiltrate"),
+                rule: infiltrate::RULE,
                 said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
                 remedies: vec!["Choose Rally and fund its first space".into()],
             },
@@ -150,7 +145,7 @@ impl Game {
             M26FirstAction::MarchInfiltrate => M26FirstRow {
                 label: label.to_owned(),
                 refusal: Some(march.refusal.unwrap_or(Refusal::EarlierStep)),
-                rule: opening_row_rule("march:infiltrate"),
+                rule: infiltrate::RULE,
                 said: Said::stop(if march.supported {
                     "Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."
                 } else {
@@ -169,7 +164,7 @@ impl Game {
             M26FirstAction::TerrorKidnap if !terror.supported => M26FirstRow {
                 label: label.to_owned(),
                 refusal: terror.refusal,
-                rule: opening_row_rule("terror:kidnap"),
+                rule: terror::KIDNAP_RULE,
                 said: Said::stop("Kidnap goes with a Terror, and 26July has no Underground Guerrilla for one."),
                 remedies: vec![],
             },

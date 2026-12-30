@@ -390,7 +390,7 @@ fn special_activities(faction: Faction) -> [SpecialActivity; 3] {
                 "Kidnap",
                 "R 4.3.3",
                 "Terror",
-                "Once before, during or after Terror, in 1 of its spaces where 26July Guerrillas outnumber Police. Choose Government in a City or Economic Center, or Syndicate at an open Casino. Take a die roll of Resources up to the target's balance, losing any above 49. Close 1 open Casino there whichever pays. Rolling first commits you to Terror there. If the target holds Cash there, take 1 Cash instead of rolling (Cash Ransom is not built yet).",
+                "Once before, during or after Terror, in 1 of its spaces where 26July Guerrillas outnumber Police. Choose Government in a City or Economic Center, or Syndicate at an open Casino. Take a die roll of Resources up to the target's balance, losing any above 49. Close 1 open Casino there whichever pays. Rolling first commits you to Terror there. If the target holds Cash there, the rules call for 1 Cash instead of a roll. This build blocks that target until it transfers its Cash.",
             ),
         ],
         Faction::Directorio => [

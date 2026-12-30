@@ -765,15 +765,11 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
     );
 }
 
-/// How the rules word a choice that this build does not play, in every place they do.
-const NOT_PLAYED: [&str; 6] = [
-    "Not built yet.",
-    "This build does not play",
-    "not in this task, so it cannot be chosen here",
-    "outside this continuation",
-    "not executable in this build",
-    "This build offers voluntary Cash transfers for inspection only",
-];
+/// Only unbuilt Events and Launder have the inspection button (#799).
+fn unbuilt(row: &Choice) -> bool {
+    (row.action().starts_with("event") && row.explanation.contains("This build does not play"))
+        || row.action().starts_with("paid-rally:launder:")
+}
 
 /// The pill and the button that `CHOICE.md` ("Refused rows") gives the refused row of a
 /// choice that this build plays; `None` for a choice it does not list. It reads what the rules
@@ -945,10 +941,7 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
         ui.choice.pinned = Some(row.action().to_owned());
         let (_, pill) = choice::row_presentation(view, row);
         let button = choice::commit_label(view, &ui);
-        let played = (row.action() == "kidnap:roll" && !row.remedies.is_empty())
-            || !NOT_PLAYED
-                .iter()
-                .any(|words| row.explanation.contains(words));
+        let played = !unbuilt(row);
         let drawn = format!("{pill:?} {button:?}");
         let right = if played {
             words_of_a_played_refusal(view, row)
@@ -1305,7 +1298,7 @@ fn read_what_a_transfer_pays(rows: &mut Payable, game: &Game) {
     let refused: Vec<&Choice> = choice::panel_rows(&view, &Interface::default())
         .map(|(row, _)| row)
         .filter(|row| !row.supported)
-        .filter(|row| !NOT_PLAYED.iter().any(|w| row.explanation.contains(w)))
+        .filter(|row| !unbuilt(row))
         .collect();
     if refused.is_empty() {
         return;

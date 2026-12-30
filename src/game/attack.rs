@@ -703,7 +703,7 @@ impl Game {
                         RULE,
                         Said::words(cash::LEFT_BEHIND).gist(Gist::CashBlocks),
                     )
-                    .refused_as(Refusal::NotBuilt),
+                    .refused_as(Refusal::CashBlocked),
                 );
             }
         }

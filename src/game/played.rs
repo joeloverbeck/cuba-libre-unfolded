@@ -15,15 +15,9 @@ pub struct Played {
     pub free_rally: Option<u8>,
 }
 
-fn opening_at_card(card: u8) -> Game {
-    let mut game = Game::opening();
-    game.current_card = card;
-    game
-}
-
 /// What each faction is offered in each role on a card of the deck at the opening.
 static ROLE_MENUS: LazyLock<Vec<(Faction, &'static str, Vec<Choice>)>> = LazyLock::new(|| {
-    let game = opening_at_card(23);
+    let game = Start::standard(0).game().expect("standard deployment");
     let roles = [
         ("as 1st Eligible", Offered::First),
         ("as 2nd Eligible after the Event", Offered::AfterEvent),
