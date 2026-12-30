@@ -3787,7 +3787,7 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
                 lettering::Face::Regular,
             )
         };
-        // Room for the reasons that Kidnap waits for; one that is not built needs none.
+        // Room for Kidnap's longer reasons.
         let wide_pill = act == "terror:kidnap";
         let pill_width = if wide_pill {
             fig::PILL_WIDE
@@ -4172,7 +4172,7 @@ pub(super) fn panel(
                 5,
             );
         }
-        // Room for the reasons that Kidnap waits for; one that is not built needs none.
+        // Room for Kidnap's longer reasons.
         let wide_pill = act == "terror:kidnap";
         let pill_width = if wide_pill {
             fig::PILL_WIDE

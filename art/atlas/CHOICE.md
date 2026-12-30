@@ -49,13 +49,9 @@ A place that is refused gives its reason in its popover.
 
 ## Briefing content
 
-The owner narrowed 26July's opening action briefings for #69. As 1st Eligible on any card, 26July sees each available option described in general.
-- what is done in eligible spaces, and why a faction takes it;
-- its cost against current Resources;
-- what the next Eligible faction may do, or that nobody follows;
-- the rule reference.
+The owner narrowed 26July's opening action briefings for #69. As 1st Eligible on any card, 26July sees general briefings for Operations, the Special Activities that can accompany them, and Pass. The two texts of Alberto Bayo have their own outlines. Other Events, refusals and Kidnap without a single set of stakes use the offered choice's explanation. The general briefings describe the action, its purpose in eligible spaces, the cost against current Resources, what the next Eligible faction may do or that nobody follows, and the rule reference.
 
-26July's opening briefings name no province and compute no space's result. The map popover previews those (#72). Pass keeps its exact numbers from the rules authority's preview, because it involves no space. Briefings state facts and never recommend a move. The content lives in `src/tabletop/briefing.rs`.
+26July's general Operation briefings name no province and compute no space's result. The map popover previews those (#72). Pass keeps its exact numbers from the rules authority's preview, because it involves no space. Briefings state facts and never recommend a move. The content lives in `src/tabletop/briefing.rs`.
 
 After Terror with Kidnap, #118 uses the same header, option rows, tag and button for Directorio's handoff. The header uses Directorio's emblem and the tag uses the selected Directorio plate from [VICTORY.md](VICTORY.md). The handoff fills the Pass row, two Event rows and the first Operation row. Both Event tags show the card text, why Kidnap opened the Event and the recorded Terror and Kidnap result. The shaded tag lists the pending activations by space. After Directorio chooses shaded, the panel subtitle shows those activations above the Resolve row, including the case where no Underground 26July Guerrillas remain.
 

@@ -17,7 +17,7 @@ pub struct Played {
 
 /// What each faction is offered in each role on a card of the deck at the opening.
 static ROLE_MENUS: LazyLock<Vec<(Faction, &'static str, Vec<Choice>)>> = LazyLock::new(|| {
-    let game = Start::standard(0).game().expect("standard deployment");
+    let game = Game::standard_deployment();
     let roles = [
         ("as 1st Eligible", Offered::First),
         ("as 2nd Eligible after the Event", Offered::AfterEvent),

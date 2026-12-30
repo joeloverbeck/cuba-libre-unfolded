@@ -1,8 +1,7 @@
 //! Briefings of the options, as the selected AC-B briefing tag shows them
-//! (`art/atlas/CHOICE.md`), with 26July's own as 1st Eligible. Each says, in general terms, what
-//! the option does in eligible spaces and why a faction takes it, its cost against
-//! current Resources, what the next Eligible faction may do, and the rules. They state facts
-//! and never recommend a move (#58 story 7).
+//! (`art/atlas/CHOICE.md`). As 1st Eligible, 26July sees general Operation briefings with
+//! costs, the next Eligible faction's options and the rules. Event texts, refusals and
+//! steps within an action can have their own explanations. No briefing recommends a move.
 //!
 //! The owner narrowed the briefings for #69 (#58, issuecomment-6940684089): they name
 //! no province and compute no space's result, which the map popover previews (#72).
@@ -251,6 +250,7 @@ fn either(options: &[String]) -> String {
 /// The rule of what the 2nd Eligible faction may do next, which the 26July
 /// opening briefings' NEXT entries cite (not a choice's own rule).
 const NEXT_RULE: &str = "R 2.3.4";
+const UNBUILT_EVENT: &str = "The Event is unavailable in this build.";
 
 /// What the faction that follows 26July may do, `offer` naming it, or that
 /// nobody follows (R 2.3.2, 2.3.7).
@@ -270,7 +270,7 @@ fn after_26july(view: &Observation, offer: impl FnOnce(&str) -> String) -> Strin
 fn second_after_operation(view: &Observation) -> String {
     after_26july(view, |second| {
         let event = if view.cards.current.status == crate::EventStatus::NotBuilt {
-            "The Event is unavailable in this build."
+            UNBUILT_EVENT
         } else {
             "A Special Activity also allows the Event."
         };
@@ -303,12 +303,19 @@ fn pass(view: &Observation, m26: u8) -> Option<Briefing> {
     entries.extend(on_commit(OnCommit::of(choice)));
     if let Some(preview) = &choice.preview {
         let next = match &preview.next {
-            Some(next) => format!(
-                "{}, {}: {} ({NEXT_RULE}).",
-                next.faction.name(),
-                next.role,
-                either(&next.options)
-            ),
+            Some(next) => {
+                let mut offer = format!(
+                    "{}, {}: {} ({NEXT_RULE}).",
+                    next.faction.name(),
+                    next.role,
+                    either(&next.options)
+                );
+                if view.cards.current.status == crate::EventStatus::NotBuilt {
+                    offer.push(' ');
+                    offer.push_str(UNBUILT_EVENT);
+                }
+                offer
+            }
             None => "No Eligible faction follows (R 2.3.7).".into(),
         };
         entries.push(entry("NEXT", next));
@@ -342,11 +349,11 @@ fn terror(view: &Observation, m26: u8) -> Option<Briefing> {
             entry(
                 "STEPS",
                 format!(
-                    "Select spaces with an Underground 26July Guerrilla, each once. In each, flip 1 Underground Guerrilla there to Active. In a City or Province: pay, {}, shift 1 level the way 26July chooses. In an economic center: place Sabotage unless it has some. Each space's result is previewed before it commits.",
+                    "Select each space once and flip 1 Underground 26July Guerrilla there to Active. In a City or Province, pay and shift 1 level if possible. {} Each space's result is previewed before it commits.",
                     if view.marker_supply.available > 0 {
-                        "place a Terror marker"
+                        "While markers remain, place Terror in a City or Province or Sabotage in an economic center without it."
                     } else {
-                        "place no Terror marker while all 20 markers are on the map"
+                        "Place no Terror or Sabotage marker while all are on the map."
                     }
                 ),
             ),
@@ -907,6 +914,37 @@ mod tests {
                 "{option}"
             );
         }
+    }
+
+    #[test]
+    fn passing_on_an_unbuilt_event_keeps_its_limit_in_view() {
+        let view = crate::Start {
+            current_card: 14,
+            draw_deck: vec![5],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap()
+        .observe();
+        let next = get(&view, "pass", "NEXT");
+        assert!(next.contains("Government, 1st Eligible"), "{next}");
+        assert!(
+            next.contains("The Event is unavailable in this build."),
+            "{next}"
+        );
+    }
+
+    #[test]
+    fn terror_and_sabotage_share_the_last_marker() {
+        let mut start = crate::Start::prepared(5);
+        start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .terror = 20;
+        let steps = get(&start.game().unwrap().observe(), "terror", "STEPS");
+        assert!(steps.contains("no Terror or Sabotage marker"), "{steps}");
     }
 
     /// A shuffled card 17 offers the same Kidnap as any card.

@@ -163,7 +163,7 @@ the flips and each faction's eligibility for card 18. Card 18 stays in preview u
 
 During 26July's Terror, choose a space where its Active and Underground Guerrillas together outnumber Police. You can Kidnap once per Operation, before, between or after its Terrors. Limited Operations have no Special Activity (R 2.3.5, 4.1, 4.3.3).
 
-1. **Open** the target's row in the space's popover. Choose Government in a City or economic center, or Syndicate wherever there is an open Casino. A City with an open Casino offers both. If the target holds Cash there, Kidnap would take Cash instead. This build refuses that choice until Cash Ransom is playable.
+1. **Open** the target's row in the space's popover. Choose Government in a City or economic center, or Syndicate wherever there is an open Casino. A City with an open Casino offers both. If the target holds Cash there, Kidnap would take Cash instead. This build blocks the roll while the target holds Cash there. The target can give all its Cash in the space to another faction to clear that block.
 2. **Roll** to take the die result in Resources, up to the target's balance. Anything above 49 is lost. Close one open Casino there if present, whichever faction paid. **Cancel** leaves the die unrolled and the activity available.
 
 The [die](../art/atlas/KIDNAP.md) lands on the saved result. Click the tray or press Space or Enter to land it at once. **Continue Terror** or Enter returns to the Operation.

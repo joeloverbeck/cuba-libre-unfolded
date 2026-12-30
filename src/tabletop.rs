@@ -153,7 +153,7 @@ impl Play {
         }
         self.session
             .as_ref()
-            .map_or_else(Game::opening, |s| s.game().clone())
+            .map_or_else(Game::standard_deployment, |s| s.game().clone())
     }
 }
 #[derive(Resource)]
@@ -788,7 +788,7 @@ fn setup(
         Transform::from_scale(Vec3::new(map::scale(), 1., map::scale())),
     ));
     offshore::spawn(&mut commands, &mut meshes, &mut materials, &art);
-    let game = Game::opening();
+    let game = Game::standard_deployment();
     for label in &art.labels {
         let space = game.spaces.iter().find(|s| s.id == label.space).unwrap();
         let [x, y, w, h] = map::label_bounds(label);

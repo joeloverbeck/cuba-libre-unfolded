@@ -779,6 +779,15 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
     let transfer = remedy() == "Request a Resource transfer";
     let unavailable = |name: &str| ("UNAVAILABLE", format!("{name} is unavailable"));
     let of_limited = row.explanation.contains("A Limited Operation takes no");
+    if let Some(reason) = row.part(crate::Gist::CashBlocks) {
+        assert!(reason.contains("Cash"), "{reason}");
+        if row.remedies.is_empty() {
+            return Some(("UNAVAILABLE", "Cash blocks it".into()));
+        }
+        if remedy().ends_with("transfers its Cash there") {
+            return Some(("NOT YET", remedy()));
+        }
+    }
     Some(match row.action() {
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
@@ -1491,6 +1500,38 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         )],
     );
     read_refused_rows(&mut rows, &blocked.observe());
+    assert!(rows.values().all(Option::is_none), "{rows:?}");
+
+    // Transport's only Troop holds Cash with no receiver in the City (R 4.2.1, 4.5.2).
+    let mut start = crate::Start::prepared(5);
+    for space in &mut start.spaces {
+        if space.id == "havana" {
+            space.pieces = vec![crate::Group {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                count: 1,
+            }];
+            space.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            });
+        } else {
+            space.pieces.retain(|p| p.kind != Kind::Troops);
+        }
+    }
+    let mut held = start.game().unwrap();
+    for action in ["pass", "directorio:pass", "government:train"] {
+        held.apply(action).unwrap();
+    }
+    reads(
+        &held,
+        "no Cash receiver",
+        &[("transport", ("UNAVAILABLE", "Cash blocks it"))],
+    );
+    read_refused_rows(&mut rows, &held.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
 
     // Without a Guerrilla: 26July at the opening, and Directorio.

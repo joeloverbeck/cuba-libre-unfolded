@@ -2196,6 +2196,12 @@ impl Game {
         turned.chain([self.current_card]).collect()
     }
 
+    /// Standard deployment for reading the map and roles before a session opens.
+    /// A new session deals its own deck from a fresh seed.
+    pub(crate) fn standard_deployment() -> Self {
+        Start::standard(0).game().expect("standard deployment")
+    }
+
     /// The opening position: the prepared start ([`Start::prepared`]) at 26July's 1st
     /// Eligible action choice, at revision 0, with the given random state.
     pub fn opening_with_seed(seed: u64) -> Self {
@@ -3709,7 +3715,7 @@ const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
     ),
 ];
 
-/// What 26July's Terror opens on card 17 where it is Eligible alone.
+/// What 26July's Terror opens when no Eligible faction follows.
 const NO_EVENT_AFTER_26JULY: &str = "No Event: no Eligible faction follows 26July (R 2.3.4).";
 
 impl Game {
@@ -4568,8 +4574,7 @@ impl Game {
     pub fn random_state(&self) -> u64 {
         self.random
     }
-    /// The opening position with a fixed random state, for tests and for reading
-    /// fixed data such as terrain.
+    /// The prepared test position with a fixed random state.
     pub fn opening() -> Self {
         Self::opening_with_seed(OPENING_SEED)
     }
