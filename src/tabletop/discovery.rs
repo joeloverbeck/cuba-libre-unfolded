@@ -787,6 +787,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
         _ if transfer => ("NEED FUNDS", remedy()),
+        "terror:finish" if remedy().is_empty() => unavailable("Finish Terror"),
         "terror:finish" => ("NOT YET", remedy()),
         "march:finish" if row.explanation.starts_with("Choose a moving group") => {
             ("NOT YET", "Plan a March group".into())
