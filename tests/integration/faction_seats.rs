@@ -409,7 +409,9 @@ const TOLD: &[&str] = &[
     "cash_moves",
     "choice",
     "choices",
-    "commits_santiago",
+    "owes_terror",
+    "closes_casino",
+    "target_resources",
     "complete",
     "construct_paid",
     "continues",
@@ -3066,6 +3068,40 @@ fn m26_s_seat_plays_terror_as_1st_and_as_2nd_eligible() {
         let seen = ["las-villas", "santiago"].map(level);
         let sabotaged = space("ec-oriente-sierra")["sabotage"] == true;
         assert_eq!((seen, sabotaged), left, "card {card}");
+    }
+}
+
+/// The same Havana position as the table (#797). 26July can reconsider Government,
+/// then roll against Syndicate. The other seat reads the result and the new balances.
+#[test]
+fn m26_s_seat_kidnaps_from_syndicate_in_havana() {
+    let mut s = Sitting::starting(super::kidnap::havana());
+    let july = s.seat(M26);
+    let syndicate = s.seat(Syndicate);
+    for action in [
+        "terror",
+        "kidnap:havana:government",
+        "kidnap:cancel",
+        "kidnap:havana:syndicate",
+        "kidnap:roll",
+    ] {
+        same_choices_as_the_table(&mut s, &july, action);
+        s.applied(&july, action);
+    }
+    let view = s.observe(&july);
+    assert_eq!(view["state"]["owed_terror"], "havana");
+    assert_eq!(view["state"]["resources"], json!([2, 3, 5, 12]));
+    s.applied(&july, "terror:havana");
+    s.applied(&july, "terror:finish");
+    let after = s.observe(&syndicate);
+    assert_eq!(after["state"]["resources"], json!([2, 2, 5, 12]));
+    let report = after["results"].to_string();
+    for fact in [
+        "Kidnap in Havana",
+        "3 Resources from Syndicate",
+        "1 open Casino closes",
+    ] {
+        assert!(report.contains(fact), "{fact} in {report}");
     }
 }
 

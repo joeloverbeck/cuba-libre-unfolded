@@ -2143,7 +2143,7 @@ mod reader {
         twelve: Option<(Option<String>, Vec<String>)>,
         /// Unshaded Fangio (card 21): the City shifted, from/to support and 26July presence.
         fangio_shift: Option<(String, i8, i8, bool)>,
-        kidnapped: bool,
+        kidnapped: Option<(String, Faction)>,
         march: Vec<(Vec<MarchMove>, u8)>,
         infiltrate: Option<(String, Kind, bool)>,
         /// Subvert (R 4.4.1): the Province, its level and Population, and Directorio's
@@ -2487,8 +2487,10 @@ mod reader {
                         done.passed = Some([held(d), holds(d)]);
                     }
                     ("kidnap", _) if parts.get(1) == Some(&"roll") => {
-                        done.kidnapped = true;
-                        done.at("Santiago de Cuba");
+                        let stakes = seen.kidnap_stakes.as_ref().unwrap();
+                        let place = name(&stakes.space);
+                        done.at(&place);
+                        done.kidnapped = Some((place, stakes.target));
                     }
                     ("attack", _) if parts.len() > 1 && parts[1] != "finish" => {
                         let attack = next.attack.as_ref().expect("an open Attack");
@@ -3503,16 +3505,17 @@ mod reader {
                 executor.name()
             ));
         }
-        if done.kidnapped {
+        if let Some((space, payer)) = &done.kidnapped {
+            let name = payer.name();
             let kidnap = after.kidnap.as_ref().unwrap();
-            let taken = kidnap.die.min(kidnap.government_before);
+            let taken = kidnap.die.min(kidnap.target_before);
             let taken = if taken == 0 {
-                "Government has no Resources to take".to_owned()
+                format!("{name} has no Resources to take")
             } else {
-                format!("26July takes {} from Government", resources(taken.into()))
+                format!("26July takes {} from {name}", resources(taken.into()))
             };
             return Some(format!(
-                "Kidnap in Santiago de Cuba: the die shows {}, and {taken}.",
+                "Kidnap in {space}: the die shows {}, and {taken}.",
                 kidnap.die
             ));
         }
@@ -3595,8 +3598,8 @@ mod reader {
         for action in &done.casino_management {
             due.push(format!("Casino management in {}", action.space));
         }
-        if done.kidnapped {
-            due.push("Kidnap in Santiago de Cuba".into());
+        if let Some((space, _)) = &done.kidnapped {
+            due.push(format!("Kidnap in {space}"));
         }
         let operation = match executor {
             _ if done.attacks.iter().any(|told| told.paid) => "Attack",
@@ -4173,28 +4176,42 @@ mod reader {
             return Ok(());
         }
         if let Some(held) = scan(title, "Kidnap in {}") {
-            same("space", &held[0], &"Santiago de Cuba")?;
+            let (space, payer) = done.kidnapped.as_ref().ok_or("no committed Kidnap")?;
+            same("space", &held[0], &space.as_str())?;
             let kidnap = after.kidnap.as_ref().unwrap();
-            let taken = i32::from(kidnap.die.min(kidnap.government_before));
-            let (g, m) = (
-                i32::from(kidnap.government_before),
+            same("payer", &kidnap.target, payer)?;
+            let name = payer.name();
+            let taken = i32::from(kidnap.die.min(kidnap.target_before));
+            let (balance, m) = (
+                i32::from(kidnap.target_before),
                 i32::from(kidnap.m26_before),
             );
-            position.pay(Faction::Government, taken);
-            position.pay(Faction::M26, -taken);
+            let kept = taken.min(49 - m);
+            position.pay(*payer, taken);
+            position.pay(Faction::M26, -kept);
             let took = if taken == 0 {
-                "Government has no Resources to take.".to_owned()
+                format!("{name} has no Resources to take.")
             } else {
                 format!(
-                    "26July takes {} from Government: Government {g} → {}, 26July {m} → {}.",
+                    "26July takes {} from {name}: {name} {balance} → {}, 26July {m} → {}.",
                     resources(taken),
-                    g - taken,
-                    m + taken
+                    balance - taken,
+                    m + kept
                 )
             };
             same("die", &article.die, &Some(kidnap.die))?;
             let die = format!("The die shows {}.", kidnap.die);
-            return same("sentences", &article.lines, &vec![die, took]);
+            let mut sentences = vec![die, took];
+            if taken > kept {
+                sentences.push(format!("Lost above 49: {}.", resources(taken - kept)));
+            }
+            let casino = piece(space, Faction::Syndicate, Kind::Casino, State::Open);
+            if position.pieces.get(&casino).is_some_and(|&n| n > 0) {
+                position.add(space, Faction::Syndicate, Kind::Casino, State::Open, -1);
+                position.add(space, Faction::Syndicate, Kind::Casino, State::Closed, 1);
+                sentences.push("1 open Casino closes.".into());
+            }
+            return same("sentences", &article.lines, &sentences);
         }
         if let Some(held) = scan(title, "Terror in {}") {
             let space = held[0];

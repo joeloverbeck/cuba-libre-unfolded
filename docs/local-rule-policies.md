@@ -479,7 +479,7 @@ Early Bribe survives at every examined played position that holds both costs. No
 
 **Policy:** the app's new game (`Start::standard`) plays the 48 Events and no Propaganda card. When the last card settles, the game ends and names no winner, since no Propaganda Round has checked victory. It offers no choice after that. The table and the seats say so in those words.
 
-**Narrowing and scope (`EVID-9`):** this is an unfinished game and not a reading of the rules. What this build does not play yet, such as an Event or 26July's Kidnap, is refused in those words. Only the shuffled deck is concerned: the prepared test position's deck holds all 52 cards. Rechecked by `shuffled_deck::*` in the integration tests.
+**Narrowing and scope (`EVID-9`):** this is an unfinished game and not a reading of the rules. What this build does not play yet, such as an Event or Cash Ransom, is refused in those words. Only the shuffled deck is concerned: the prepared test position's deck holds all 52 cards. Rechecked by `shuffled_deck::*` in the integration tests.
 
 **Decided:** spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785), which the owner accepted, leaves out the Propaganda cards and ends the game without a winner. Its ticket [#789](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/789) left out cards 18 to 22, [#792](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/792) put 18, 19 and 22 in, and [#793](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/793) the other two. Propaganda Rounds belong to the next spec.
 

@@ -823,9 +823,6 @@ pub(crate) const CARD_17_UNSHADED: &str =
 /// Card 17's shaded text from the admitted card face (Playbook p. 33).
 pub const CARD_17_SHADED: &str =
     "All 26July Guerrillas Active. 26July Ineligible through next card.";
-/// The space where this task offers Kidnap (R 4.3.3): a City with Government
-/// Resources at stake.
-pub const KIDNAP_SPACE: &str = "santiago";
 /// A faction's Resources never exceed 49 (R 1.8); excess is lost.
 const RESOURCE_CAP: u8 = 49;
 const GOVERNMENT_PASS_INCOME: u8 = 3;
@@ -862,7 +859,7 @@ const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 /// The local policies that keep an ordinary Operation from being stranded: Back before
 /// its first effect, and a removal that waits until the faction can pay for a space.
 const ORDINARY_POLICY: &str = "local policy, #563";
-/// The remedy of Santiago's Terror that a Kidnap roll would fund.
+/// The remedy of a Terror that a Kidnap roll would fund.
 const KIDNAP_REMEDY: &str = "Kidnap here first";
 /// The remedy of a Finish Terror refused before Terror has resolved a space (#563).
 const TERROR_SPACE_REMEDY: &str = "Resolve Terror in one space";
@@ -1024,53 +1021,50 @@ pub fn removal_piece(group: &str) -> Option<(Kind, State)> {
 pub struct Kidnap {
     pub die: u8,
     pub proceeds: u8,
-    pub government_before: u8,
+    pub space: String,
+    pub target: Faction,
+    pub target_before: u8,
     pub m26_before: u8,
+    pub closed_casino: bool,
     pub random_before: u64,
     /// The match revision this roll created (#74). The die presentation chooses its
     /// tumble from it, independently of the die.
     pub revision: u64,
 }
 
-/// A Kidnap as the seats and the table receive it: without the random state before its roll,
-/// from which a reader could work back to the shuffle and the order of the draw deck.
+/// The table sees the result, never the state from which it could recover the draw deck.
 fn kidnap_without_random_state<S: serde::Serializer>(
     kidnap: &Option<Kidnap>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     #[derive(Serialize)]
-    struct Shown {
+    struct Shown<'a> {
+        space: &'a str,
+        target: Faction,
         die: u8,
         proceeds: u8,
-        government_before: u8,
+        target_before: u8,
         m26_before: u8,
+        closed_casino: bool,
         revision: u64,
     }
     kidnap
         .as_ref()
-        .map(|kidnap| {
-            let Kidnap {
-                die,
-                proceeds,
-                government_before,
-                m26_before,
-                random_before: _,
-                revision,
-            } = *kidnap;
-            Shown {
-                die,
-                proceeds,
-                government_before,
-                m26_before,
-                revision,
-            }
+        .map(|k| Shown {
+            space: &k.space,
+            target: k.target,
+            die: k.die,
+            proceeds: k.proceeds,
+            target_before: k.target_before,
+            m26_before: k.m26_before,
+            closed_casino: k.closed_casino,
+            revision: k.revision,
         })
         .serialize(serializer)
 }
 impl Kidnap {
-    /// Government's Resources after it paid the proceeds.
-    pub fn government_after(&self) -> u8 {
-        self.government_before - self.proceeds
+    pub fn target_after(&self) -> u8 {
+        self.target_before - self.proceeds
     }
     /// 26July's Resources after it received the proceeds, which stop at 49 (R 1.8).
     pub fn m26_after(&self) -> u8 {
@@ -1078,17 +1072,28 @@ impl Kidnap {
             .saturating_add(self.proceeds)
             .min(RESOURCE_CAP)
     }
-    /// The rolled Kidnap as a DONE item (spec #353), in the step form of a paid space
-    /// (#353 corrections item 12): where, the die and what Government paid, such as
-    /// "Kidnap in Santiago de Cuba · rolled 4 · Government paid 4 Resources",
-    /// with the space's name as the caller shows it. The balances are the roll's ON
-    /// COMMIT preview, not its record. The decision panel's DONE list draws it.
+    /// Excess is lost after the target pays (R 4.3.3).
+    pub fn lost(&self) -> u8 {
+        self.m26_before + self.proceeds - self.m26_after()
+    }
+
     pub fn done(&self, space: &str) -> ResultItem {
-        ResultItem::new(format!(
-            "Kidnap in {space} · rolled {} · Government paid {}",
+        let mut result = format!(
+            "rolled {} · {} paid {}",
             self.die,
+            self.target.name(),
             resources(self.proceeds)
-        ))
+        );
+        if self.lost() > 0 {
+            result += &format!(" · {} lost", self.lost());
+        }
+        let text = format!("Kidnap in {space} · {result}");
+        if self.closed_casino {
+            ResultItem::new(format!("{text} · closed 1 Casino"))
+                .drawn(PieceLine::closed(space, 1).say(format!("Kidnap · {result}")))
+        } else {
+            ResultItem::new(text)
+        }
     }
 }
 /// A Resource transfer in progress (R 1.5.1). `Selecting` is the transfer modal open for
@@ -2019,18 +2024,16 @@ pub struct AssaultPreview {
 /// What a Kidnap roll could take (R 4.3.3), from current Resources only.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct KidnapStakes {
-    /// The Kidnap space, Santiago in this task.
     pub space: String,
-    /// The targeted faction: Government, in a City or EC.
     pub target: Faction,
     /// The target's current Resources.
-    pub government: u8,
-    /// Every possible proceeds amount, ascending: `min(die, government)` for die 1–6.
+    pub target_resources: u8,
+    /// What leaves the target on rolls of 1–6, in ascending order, before the 49 limit.
     pub proceeds: Vec<u8>,
-    /// The guaranteed minimum, a roll of 1.
     pub minimum: u8,
-    /// Whether rolling now owes Santiago Terror (the accepted commitment policy).
-    pub commits_santiago: bool,
+    /// Rolling now commits 26July to Terror here.
+    pub owes_terror: bool,
+    pub closes_casino: bool,
 }
 impl KidnapStakes {
     /// What the roll takes, as its first ON COMMIT item (spec #353): "26July takes
@@ -2043,8 +2046,8 @@ impl KidnapStakes {
             self.minimum
         ))
     }
-    /// The proceeds the die can take, from `min(die, government)` for die 1–6: "1–N
-    /// Resources" while Government has N ≥ 2 (at most 6), "1 Resource" at 1, and
+    /// The proceeds the die can take, from the target on rolls of 1–6: "1–N
+    /// Resources" while the target has N ≥ 2 (at most 6), "1 Resource" at 1, and
     /// "0 Resources" at 0.
     pub fn range(&self) -> String {
         match self.proceeds[..] {
@@ -2338,11 +2341,7 @@ impl Game {
             },
             recorded_resources: self.recorded_resources(),
             recorded_standings: self.recorded_standings(),
-            kidnap_stakes: (self.prepared_position()
-                && self.event.is_none()
-                && self.kidnap().is_none()
-                && !self.sequence.acted(Faction::M26))
-            .then(|| self.stakes()),
+            kidnap_stakes: self.current_kidnap_stakes(),
             space_reasons,
         }
     }
@@ -2529,7 +2528,9 @@ impl Game {
         let action = choice.id.split_once(':')?.1;
         let steps: &[&str] = match action {
             attack::ROLL => return None, // A preview cannot disclose an uncommitted face.
-            terror::KIDNAP | terror::KIDNAP_ROLL => return Some(self.kidnap_stakes(action)),
+            _ if choice.opens_kidnap() || action == terror::KIDNAP_ROLL => {
+                return self.kidnap_preview(action);
+            }
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
             // previews its own consequences.
             turning::SHADED if matches!(self.current_card, 20 | 21) => return None,
@@ -2910,20 +2911,22 @@ impl Game {
         }
         // Transfers of Cash belong to its owners, not to the Operation.
         let later = later.decision_choices();
-        let suffix = |c: &Choice| {
-            c.id.split_once(':')
-                .map_or(String::new(), |(_, a)| a.to_owned())
-        };
         let mut unavailable = vec![];
         for choice in menu.decision_choices().iter().filter(|c| c.supported) {
-            let name = suffix(choice);
+            let name = choice.action();
             if name == action {
                 continue;
             }
-            let now = later.iter().find(|c| suffix(c) == name);
+            // Removing the last Guerrilla elsewhere can leave a single Kidnap row.
+            let now = later.iter().find(|c| {
+                c.action() == name
+                    || (choice.opens_kidnap()
+                        && c.action() == terror::KIDNAP
+                        && c.space() == choice.space())
+            });
             if now.is_none_or(|c| !c.supported) {
                 unavailable.push(Unavailable {
-                    choice: name,
+                    choice: name.to_owned(),
                     label: self.unavailable_label(choice),
                     reason: now
                         .map_or_else(|| "No longer offered.".into(), |c| c.explanation.clone()),
@@ -2945,7 +2948,7 @@ impl Game {
             Some(space) if Self::assault_payment_space(action).is_some() => {
                 format!("Assault in {} · {}", space.name, choice.label)
             }
-            Some(space) if Self::is_construct_action(action) => {
+            Some(space) if Self::is_construct_action(action) || choice.opens_kidnap() => {
                 format!("{} in {}", choice.label, space.name)
             }
             _ => choice.label.clone(),
@@ -3817,18 +3820,6 @@ impl Game {
             self.attack_offer(Faction::Directorio, limited),
             self.terror_offer(Faction::Directorio, limited),
         ]
-    }
-
-    /// 26July's Kidnap, which this build plays only in the prepared test position (#797).
-    fn m26_kidnap_inspection(label: &str) -> M26FirstRow {
-        M26FirstRow {
-            label: label.to_owned(),
-            refusal: Some(Refusal::NotBuilt),
-            rule: opening_row_rule("terror:kidnap"),
-            said: Said::colon("select a Terror space where 26July Guerrillas outnumber Police. It must be a City, an Economic Center or contain an open Casino.")
-                .then(NOT_BUILT),
-            remedies: vec![],
-        }
     }
 
     /// Turning the next card, which a settled card with one after it offers.

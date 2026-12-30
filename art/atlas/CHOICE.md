@@ -21,7 +21,7 @@ Every row that the rules refuse carries a pill, and pinning it disables the comm
 
 | Reason | Pill | Commit |
 |---|---|---|
-| `NotBuilt`: this build does not play it | INSPECT, on the ordinary plate for Kidnap too | "Not built yet" |
+| `NotBuilt`: this build does not play it | INSPECT | "Not built yet" |
 | `NeedsTransfer`: a Resource transfer would pay for it | NEED FUNDS | "Request a Resource transfer" |
 | `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first" |
 | `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |
@@ -162,7 +162,7 @@ The owner selected **D · Pieces first** on 2026-12-28 ([proposal](../proposals/
 - **An arrow** between pieces says what became what: a Guerrilla that turned, cubes replaced by a Guerrilla, or Cash and the piece that now holds it.
 - **A move** names its origin, an arrow and, in bold, its destination, as PLANNED does.
 - **An item with several effects** takes a line for each, all under its one tick or clock face: an Assault that removes Guerrillas and closes a Casino has two.
-- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. So do Kidnap's items.
+- **Items without pieces** keep their words: Resources, standings, Support, Control, markers, Eligibility and the box. When Kidnap closes a Casino, draw its open and closed faces with the roll and payment.
 - **Order:** DONE keeps the order in which things happened, Government's Special Activity among its Operation's steps in the open panel and its Finish briefing as in the ended panel. ON COMMIT puts the lines with pieces first, then the others.
 - **One line for several items:** pieces of which neighbouring items say the same in the same space stand together, "[Troops] 1 [Police] 2 **Havana** · to Available", on the first item's line under one mark. The other items have no line of their own.
 - **A popover** leaves its own space's name out of its lines.

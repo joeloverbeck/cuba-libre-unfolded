@@ -422,7 +422,7 @@ fn the_observation_records_resolved_terror_and_kidnap_stakes() {
     let view = game.observe();
     assert!(view.terror.unwrap().resolved.is_empty());
     let stakes = view.kidnap_stakes.unwrap();
-    assert_eq!((stakes.government, stakes.minimum), (6, 1));
+    assert_eq!((stakes.target_resources, stakes.minimum), (6, 1));
     assert_eq!(stakes.proceeds, [1, 2, 3, 4, 5, 6]);
     choose(&mut game, "terror:oriente:opposition");
     let resolved = game.observe().terror.unwrap().resolved;
@@ -443,12 +443,15 @@ fn a_kidnap_record_states_both_balances_after_the_roll() {
     let roll = cuba_libre_unfolded::Kidnap {
         die: 5,
         proceeds: 5,
-        government_before: 8,
+        space: "havana".into(),
+        target: Faction::Government,
+        closed_casino: false,
+        target_before: 8,
         m26_before: 46,
         random_before: 0,
         revision: 1,
     };
-    assert_eq!((roll.government_after(), roll.m26_after()), (3, 49));
+    assert_eq!((roll.target_after(), roll.m26_after()), (3, 49));
 }
 
 #[test]

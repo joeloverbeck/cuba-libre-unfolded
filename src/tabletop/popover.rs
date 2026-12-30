@@ -27,7 +27,7 @@ use super::pieces::{self, Body, Drawn, Setting};
 use super::results::{self, LineKind, OnCommit, said};
 use super::*;
 use crate::{
-    Choice, Gist, KIDNAP_SPACE, Lead, NoteKind, Observation, ResultItem,
+    Choice, Gist, Lead, NoteKind, Observation, ResultItem,
     targets::{PieceState, PieceTarget, SpaceState},
 };
 use bevy::text::LetterSpacing;
@@ -634,7 +634,7 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
             "The roll takes {} from {} (has {}); at least {}. {}",
             stakes.range(),
             stakes.target.name(),
-            stakes.government,
+            stakes.target_resources,
             stakes.minimum,
             choice.rule
         )));
@@ -819,8 +819,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             (choice.label.clone(), "March".into())
         } else if view.attack.is_some() {
             ("Attack".into(), "Operation".into())
-        } else if choice.action() == "kidnap" {
-            ("Kidnap · from Government".into(), "Special Activity".into())
+        } else if choice.opens_kidnap() {
+            (choice.label.clone(), "Special Activity".into())
         } else if view.terror.is_some() {
             // The popover's title is the space; 26July's two ways there keep their own names.
             let head = match crate::game::terror::way(choice.action()) {
@@ -987,7 +987,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
-                } else if choice.action() == "kidnap" {
+                } else if choice.opens_kidnap() {
                     "Open Kidnap · nothing rolled yet".into()
                 } else if view.terror.is_some() {
                     // What its preview pays: Terror in an economic center is free.
@@ -1027,7 +1027,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     {
         let (head, _) = head(choice);
         rows.push(Row {
-            head: head.replace(" · from Government", ""),
+            head,
             kind: if selected_for_activity(choice) {
                 "selected"
             } else {
@@ -1056,7 +1056,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         rows.push(Row {
             // History is done, not blocked: the one departure from the choice's mark.
             mark: if done { Mark::Done } else { row.mark },
-            head: head.replace(" · from Government", ""),
+            head,
             kind: if selected {
                 "selected"
             } else if done {
@@ -1074,8 +1074,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     // Directorio's Terror on the same card, never show it.
     let own = view.terror.as_ref();
     if own.is_some_and(|terror| terror.faction == Faction::M26)
-        && space == KIDNAP_SPACE
         && let Some(kidnap) = &view.kidnap
+        && space == kidnap.space
     {
         rows.push(Row {
             head: format!("Kidnap · rolled {}", kidnap.die),
@@ -3630,7 +3630,11 @@ mod tests {
             choose(&mut game, step);
         }
         let card = card(&game, "santiago", None);
-        let kidnap = card.rows.iter().find(|r| r.head == "Kidnap").unwrap();
+        let kidnap = card
+            .rows
+            .iter()
+            .find(|r| r.head == "Kidnap · from Government")
+            .unwrap();
         assert_eq!(kidnap.mark, Mark::Unavailable);
         assert_eq!(kidnap.no_remedy.as_deref(), Some(NO_REMEDY));
         // The Resource the removal waited for pays Santiago's Terror (#563).

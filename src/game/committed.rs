@@ -136,7 +136,7 @@ impl CommittedStep {
                 resources(done.gained)
             )),
             Self::Assassinate(done) => done.done(space(&done.space)),
-            Self::Kidnap(roll) => roll.done(&space(KIDNAP_SPACE).name),
+            Self::Kidnap(roll) => roll.done(&space(&roll.space).name),
         }
     }
 }

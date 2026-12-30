@@ -48,10 +48,15 @@ impl Game {
                 let mut after = self.clone();
                 after.apply_decision(transfer, self.revision + 1).is_ok()
                     && (offered || after.decides(choice.action()))
-                    && after.blocked_by_cash(choice.action()).is_none()
+                    // The roll's own offer checks the chosen target. Never roll to test a remedy.
+                    && (untried.contains(&choice.action())
+                        || after.blocked_by_cash(choice.action()).is_none())
             };
             if let Some((owner, _)) = transfers.iter().find(opens) {
-                let remedy = format!("{} transfers its Cash there", owner.name());
+                let mut remedy = format!("{} transfers its Cash there", owner.name());
+                if choice.opens_kidnap() || choice.action() == terror::KIDNAP_ROLL {
+                    remedy.push_str(" to another faction");
+                }
                 *choice = choice.clone().after_step(remedy);
             }
         }

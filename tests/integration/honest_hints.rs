@@ -484,7 +484,13 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             }
             sequences
         }
-        "Kidnap here first" => vec![vec!["kidnap".into(), "kidnap:roll".into()]],
+        "Kidnap here first" => game
+            .observe()
+            .choices
+            .iter()
+            .filter(|c| c.supported && c.opens_kidnap())
+            .map(|c| vec![c.action().to_owned(), "kidnap:roll".into()])
+            .collect(),
         // Finish Terror before a resolved space (#563): one supported Terror space now, or
         // one a remedy of its own makes supported.
         "Resolve Terror in one space" | "Resolve Terror in Santiago de Cuba" => {

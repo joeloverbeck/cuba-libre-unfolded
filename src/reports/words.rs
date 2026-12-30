@@ -234,15 +234,13 @@ fn pending(told: &Transfers) -> Option<String> {
     })
 }
 
-/// What a Kidnap took (R 4.3.3) from Government, the target in a City.
+/// What a Kidnap took from its chosen target (R 4.3.3).
 fn taken(kidnap: &Kidnap) -> String {
+    let name = kidnap.target.name();
     if kidnap.proceeds == 0 {
-        return "Government has no Resources to take".into();
+        return format!("{name} has no Resources to take");
     }
-    format!(
-        "26July takes {} from Government",
-        resources(kidnap.proceeds)
-    )
+    format!("26July takes {} from {name}", resources(kidnap.proceeds))
 }
 
 /// The Twelve's zero result, a local policy (`docs/local-rule-policies.md`).
@@ -879,22 +877,27 @@ fn kidnapped(space: &str, kidnap: &Kidnap) -> Article {
         String::new()
     } else {
         format!(
-            ": Government {} → {}, 26July {} → {}",
-            kidnap.government_before,
-            kidnap.government_after(),
+            ": {} {} → {}, 26July {} → {}",
+            kidnap.target.name(),
+            kidnap.target_before,
+            kidnap.target_after(),
             kidnap.m26_before,
             kidnap.m26_after()
         )
     };
+    let mut lines = vec![
+        format!("The die shows {}.", kidnap.die),
+        format!("{}{balances}.", taken(kidnap)),
+    ];
+    if kidnap.lost() > 0 {
+        lines.push(format!("Lost above 49: {}.", resources(kidnap.lost())));
+    }
+    if kidnap.closed_casino {
+        lines.push("1 open Casino closes.".into());
+    }
     Article {
         die: Some(kidnap.die),
-        ..article(
-            format!("Kidnap in {space}"),
-            vec![
-                format!("The die shows {}.", kidnap.die),
-                format!("{}{balances}.", taken(kidnap)),
-            ],
-        )
+        ..article(format!("Kidnap in {space}"), lines)
     }
 }
 

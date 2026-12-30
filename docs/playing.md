@@ -16,17 +16,17 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 | Faction | Operations | Special Activities |
 | --- | --- | --- |
 | Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
-| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush) |
+| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush), [Kidnap](#kidnap) |
 | Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), [Assassinate](#terror) |
 | Syndicate | [Rally](#syndicates-rally), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, 26July's Kidnap, and [Syndicate's March and Terror](#syndicates-march-and-terror).
+**Not built yet,** and refused in those words: every other Event of the deck, *The Twelve*'s unshaded text, Cash Ransom, and [Syndicate's March and Terror](#syndicates-march-and-terror).
 
 ### The prepared test position
 
-Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. It also plays 26July's [Kidnap](#kidnap-in-santiago), in Santiago only. Its cards then follow in order and it ends with card 23. They play there as in any deck. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
+Tests, and saves written for them, can begin at a prepared position instead: 26July's decision on card 17, with *Pact of Caracas* as the preview and 0 Resources for 26July. Its cards then follow in order and it ends with card 23. They play there as in any deck. The app never opens this position by itself: write such a save with `cuba-tools replay-save` without `--standard`, and launch on it.
 
 ## The shuffled deck
 
@@ -128,7 +128,7 @@ Before you commit, the popover also says what will not change: a marker that can
 
 A space can be chosen once per Operation, and again in a later one: Terror markers stack. Each result stands before you choose the next space, and the panel lists it under DONE. **Finish Terror** opens once a space is resolved; a Limited Terror takes one space and no Special Activity (R 2.3.5). Until the first effect, a resolved Terror, a Special Activity or a removal, you can go [back to the action choice](local-rule-policies.md#going-back-from-terror).
 
-Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July's Kidnap is [below](#kidnap-in-santiago). Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap).
+Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July can [Kidnap](#kidnap) in one of its Terror spaces. Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap).
 
 ## Subvert with Directorio's Rally or March
 
@@ -159,14 +159,16 @@ Pin the shaded Event to see the recorded Terror and Kidnap result, the pending a
 remove Directorio's pieces before you commit **Resolve shaded Event**. Then inspect
 the flips and each faction's eligibility for card 18. Card 18 stays in preview until you advance.
 
-## Kidnap in Santiago
+## Kidnap
 
-In the prepared test position, Kidnap is a row of Santiago's popover while 26July executes Terror. It takes two steps (R 4.1, 4.3.3).
+During 26July's Terror, choose a space where its Active and Underground Guerrillas together outnumber Police. You can Kidnap once per Operation, before, between or after its Terrors. Limited Operations have no Special Activity (R 2.3.5, 4.1, 4.3.3).
 
-1. **Open** shows the stakes without rolling: Government as the target, the possible proceeds (`min(die, Government's Resources)` for each face), the guaranteed minimum, any Santiago Terror it will owe, and card 17's Event for Directorio. While it is open, the panel offers only Roll and Cancel. Cancel changes nothing.
-2. **Roll** commits the die and transfers up to its result from Government, zero if Government is depleted. The die then tumbles in the panel's tray and lands on the committed face ([KIDNAP.md](../art/atlas/KIDNAP.md)). Click the tray, or press Space or Enter, to land it at once. **Continue Terror** (or Enter) returns to the Operation.
+1. **Open** the target's row in the space's popover. Choose Government in a City or economic center, or Syndicate wherever there is an open Casino. A City with an open Casino offers both. If the target holds Cash there, Kidnap would take Cash instead. This build refuses that choice until Cash Ransom is playable.
+2. **Roll** to take the die result in Resources, up to the target's balance. Anything above 49 is lost. Close one open Casino there if present, whichever faction paid. **Cancel** leaves the die unrolled and the activity available.
 
-Rolling before Santiago's Terror commits 26July to that Terror ([local policy](local-rule-policies.md#owed-terror-after-an-early-kidnap)). Outnumbering and that commitment gate opening and rolling alike.
+The [die](../art/atlas/KIDNAP.md) lands on the saved result. Click the tray or press Space or Enter to land it at once. **Continue Terror** or Enter returns to the Operation.
+
+The proceeds can pay for more Terrors. Even at 0 Resources, 26July can roll first if it can carry out Terror there on every roll. Until [that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap) resolves, keep its last Underground Guerrilla and the Resource it costs. An economic center costs nothing. Finish Terror must wait.
 
 ## Resource transfers
 

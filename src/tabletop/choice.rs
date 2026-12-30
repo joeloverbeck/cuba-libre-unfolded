@@ -1656,6 +1656,13 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
         return giver_decides(giver);
     }
     if view.kidnap_open {
+        if let Some(roll) = view
+            .choices
+            .iter()
+            .find(|c| c.action() == "kidnap:roll" && !c.supported)
+        {
+            return roll.explanation.clone();
+        }
         return "Roll the die for Kidnap, or cancel it.".into();
     }
     if let Some(phase) = view.assassinate_phase {
@@ -1677,7 +1684,7 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
         return format!("Resolve the Terror owed in {name}.");
     }
     let mut choices = view.choices.iter();
-    let kidnap = choices.any(|c| c.supported && c.action() == "kidnap");
+    let kidnap = choices.any(|c| c.supported && c.opens_kidnap());
     let also = if kidnap {
         " You may also use Kidnap."
     } else {
@@ -5253,6 +5260,28 @@ mod tests {
         assert_eq!(at(&assault, 0, 0, false), 0, "before Assault pays");
         assert_eq!(at(&assault, 1, 0, false), 1, "between its spaces");
         assert_eq!(at(&assault, 2, 0, false), 2, "after its spaces");
+    }
+
+    /// La Habana's open Casino lets 26July Kidnap from Syndicate even after its
+    /// only Guerrilla has turned Active during Terror (R 4.3.3).
+    #[test]
+    fn card_14_terror_names_kidnap_before_and_after_the_space() {
+        let mut game = crate::Start {
+            current_card: 14,
+            draw_deck: vec![5],
+            ..crate::Start::standard(1)
+        }
+        .game()
+        .unwrap();
+        for action in ["terror", "terror:la-habana"] {
+            game.apply(action).unwrap();
+            let panel = super::panel_lines(&game.observe());
+            assert!(panel.lines[0].words.contains("Kidnap"));
+        }
+        game.apply("kidnap:la-habana:syndicate").unwrap();
+        game.apply("kidnap:roll").unwrap();
+        let panel = super::panel_lines(&game.observe());
+        assert!(!panel.lines[0].words.contains("Kidnap"));
     }
 
     #[test]

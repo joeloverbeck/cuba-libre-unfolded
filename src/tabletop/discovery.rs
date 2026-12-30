@@ -806,7 +806,11 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         {
             ("UNAVAILABLE", "No space for Attack".into())
         }
-        "terror" | "directorio:terror" => ("UNAVAILABLE", "No space for Terror".into()),
+        "terror" | "directorio:terror" | "terror:kidnap"
+            if row.refusal == Some(crate::Refusal::NoSpace) =>
+        {
+            ("UNAVAILABLE", "No space for Terror".into())
+        }
         "attack:ambush" | "directorio:ambush"
             if of_limited || row.explanation.contains(" Underground ") && remedy().is_empty() =>
         {
@@ -1166,6 +1170,7 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
             &[
                 ("paid-rally:finish", "Pay for one space first"),
                 ("remove", "Request a Resource transfer"),
+                ("terror:kidnap", "No space for Terror"),
             ],
         ),
         (
@@ -3151,7 +3156,8 @@ fn deal_cash(start: &mut Start, n: usize) {
 /// The Operations, Special Activities and Events that these games reach and whose commits change
 /// pieces or Cash, as their choices' ids begin. Each faction's Terror and Assassinate are named
 /// apart.
-const DRAWN: [&str; 22] = [
+const DRAWN: [&str; 23] = [
+    "kidnap",
     "26July's Terror",
     "Directorio's Terror",
     "air-strike",

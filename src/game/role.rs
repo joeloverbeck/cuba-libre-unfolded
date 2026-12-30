@@ -12,8 +12,7 @@ pub(super) struct Finishing {
 }
 
 impl Game {
-    /// Whether this is the prepared test position's own card 17. Only there is 26July's Kidnap
-    /// open, for its rule tests, until #797 brings the real one.
+    /// Whether this is the prepared test position's own card 17.
     pub(super) fn prepared_position(&self) -> bool {
         self.prepared && self.current_card == 17
     }
@@ -117,7 +116,6 @@ impl Game {
     /// 26July's four Operations as 1st Eligible or after the Event, each Special Activity under
     /// the Operations it may accompany (R 4.3.1–4.3.3).
     fn m26_operations_and_activities(&self) -> [Choice; 8] {
-        let prepared = self.prepared_position();
         let rally = self.rally_offer(
             "rally",
             Faction::M26,
@@ -167,7 +165,6 @@ impl Game {
             M26FirstAction::Attack => Self::m26_row_of(&attack),
             M26FirstAction::AttackAmbush => Self::m26_row_of(&ambush),
             M26FirstAction::Terror => Self::m26_row_of(&terror),
-            M26FirstAction::TerrorKidnap if !prepared => Self::m26_kidnap_inspection(label),
             // Without a space for Terror, no step opens it.
             M26FirstAction::TerrorKidnap if !terror.supported => M26FirstRow {
                 label: label.to_owned(),
@@ -180,7 +177,7 @@ impl Game {
                 label: format!("{label} · offered once chosen"),
                 refusal: Some(Refusal::EarlierStep),
                 rule: opening_row_rule("terror:kidnap"),
-                said: Said::colon("Kidnap accompanies Terror in a space selected for that Terror, here Santiago. Choose Terror; Kidnap is then offered."),
+                said: Said::colon("Choose Terror. Where 26July Guerrillas outnumber Police, Kidnap once before, between or after its spaces. Target Government in a City or economic center, or Syndicate at an open Casino. One open Casino there closes either way."),
                 remedies: vec!["Choose Terror".to_owned()],
             },
         })

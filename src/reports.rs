@@ -263,8 +263,6 @@ struct Moment {
     /// The Cash owner a Finish asks now.
     cash_ask: Option<Faction>,
     removal: Option<Removal>,
-    /// Where Kidnap could be rolled.
-    kidnap_space: Option<String>,
     kidnap: Option<Kidnap>,
     infiltrated: bool,
     /// The Province that Subvert set to Neutral in the decision that led here (R 4.4.1). It
@@ -334,7 +332,6 @@ impl Moment {
             cash_transfer: None,
             cash_ask: seen.cash_ask,
             removal: seen.removal.clone(),
-            kidnap_space: seen.kidnap_stakes.as_ref().map(|s| s.space.clone()),
             kidnap: seen.kidnap.clone(),
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
             subverted: None,
@@ -846,9 +843,9 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             items.push(Item::Pass(balance(before, after, faction)));
         }
     }
-    if let (None, Some(kidnap), Some(id)) = (&before.kidnap, &after.kidnap, &before.kidnap_space) {
+    if let (None, Some(kidnap)) = (&before.kidnap, &after.kidnap) {
         items.push(Item::Kidnap {
-            space: name(id),
+            space: name(&kidnap.space),
             kidnap: kidnap.clone(),
         });
     }

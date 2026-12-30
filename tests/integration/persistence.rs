@@ -907,7 +907,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "59", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "60", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -2158,7 +2158,7 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
     for (field, value) in [
         ("die", 7u64),
         ("proceeds", 7),
-        ("government_before", 49),
+        ("target_before", 49),
         ("random_before", u64::MAX),
     ] {
         let mut record = rolled.clone();
