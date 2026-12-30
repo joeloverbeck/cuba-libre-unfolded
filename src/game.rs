@@ -2035,7 +2035,7 @@ pub struct KidnapStakes {
     pub closes_casino: bool,
 }
 impl KidnapStakes {
-    /// What the roll takes, as its first ON COMMIT item (spec #353): "26July takes
+    /// What the roll takes, as an ON COMMIT item (spec #353): "26July takes
     /// 1–6 Resources from Government by the die, at least 1" (R 4.3.3).
     pub fn roll_item(&self) -> ResultItem {
         ResultItem::new(format!(
