@@ -590,6 +590,9 @@ impl Game {
         space: &Space,
         here: &[&Choice],
     ) -> String {
+        if let Some(reason) = self.exchange_space_reason(space) {
+            return reason;
+        }
         if rally.resolutions.iter().any(|r| r.space == space.id) {
             return "Free Rally resolved (R 3.1)".into();
         }

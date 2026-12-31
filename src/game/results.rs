@@ -328,7 +328,7 @@ impl Game {
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
     /// choices whose commit ends an action. The Pass, Assault, paid Rally, Cash transfer
     /// and Manifesto families each state their own (`pass_rule_notes`,
-    /// `assault_rule_notes`, `paid_rally_rule_notes`, `cash_transfer_rule_notes`,
+    /// `assault_rule_notes`, `rally_commit_rule_notes`, `cash_transfer_rule_notes`,
     /// `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
     /// Underground Guerrilla, is stated here. Profit's commit states its own. After them comes the
     /// Cash that stays with the pieces which the commit turns (R 4.5.2). The explanation and preview
@@ -353,7 +353,7 @@ impl Game {
             notes = self.pass_rule_notes(faction, preview);
         } else if action == assault::FINISH {
             notes = self.assault_rule_notes(preview);
-        } else if let Some(rally) = self.paid_rally_rule_notes(action) {
+        } else if let Some(rally) = self.rally_commit_rule_notes(action) {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;

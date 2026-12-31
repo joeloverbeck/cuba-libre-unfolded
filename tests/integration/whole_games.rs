@@ -702,9 +702,10 @@ fn saves(route: &NamesFailure, game: &Played, at: usize) {
     opens(&saved("whole.json", whole), &whole.1);
 }
 
-/// The games played at once, and how many times. Each time aims at what no game has played yet.
+/// The games played at once, and how many times at most: a run ends once every action was played.
+/// Each time aims at what no game has played yet.
 const GAMES: u64 = 24;
-const BATCHES: u64 = 6;
+const BATCHES: u64 = 10;
 /// The card that each of the first games plays through `Session` and reopens.
 const SAVED: [usize; 3] = [3, 4, 5];
 

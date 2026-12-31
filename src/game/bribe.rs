@@ -454,7 +454,7 @@ fn selection_refusal(
         if piece.effect == BribeEffect::Remove && space.count(piece.group()) > free {
             "Selected for Bribe, and any other here holds Cash (R 4.5.2; local policy, #559)."
         } else if piece.cash > 0 {
-            "Selected for Bribe, and no other here holds as much Cash."
+            "Selected for Bribe, and no other here holds the same Cash."
         } else if space.count(piece.group()) > free {
             "Selected for Bribe, and every other here holds Cash."
         } else {
@@ -841,11 +841,13 @@ impl Game {
             self.space_named(&bribe.space).name
         );
         if let Some(refusal) = self.bribe_commit_refusal(bribe) {
-            // A piece joins the selection only where some Bribe with it can commit, so a
-            // selection that cannot commit has one piece and a second that serves.
+            // A piece joins the selection only where some Bribe with it can commit, so a selection
+            // that cannot commit has one piece and a second that serves, unless a piece that it
+            // would remove has received Cash since.
+            let stands = self.after_bribe(bribe).is_ok();
             return self
                 .offer(COMMIT, label, false, RULE, refusal)
-                .after_step(SECOND_REMEDY);
+                .after_step(if stands { SECOND_REMEDY } else { CLEAR_REMEDY });
         }
         let owed = self
             .activity_before_payment()

@@ -503,6 +503,11 @@ fn base_mix_options(space: &Space) -> Vec<BaseMixOption> {
                 .iter()
                 .map(|&(kind, k)| holder_tag(kind, k))
                 .collect();
+            // Of two alike, the one without Cash is named first.
+            let [a, b] = match (a.piece == b.piece, b.holder) {
+                (true, None) => [b, a],
+                _ => [a, b],
+            };
             let (named, label, detail) = if holders.is_empty() {
                 let label = match (some_hold, first == second) {
                     (false, _) => format!("Replace {pair} for Base"),

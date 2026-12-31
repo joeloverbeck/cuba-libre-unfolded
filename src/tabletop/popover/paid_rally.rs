@@ -476,12 +476,13 @@ fn pending_commit_card(
     let effect = pending.action();
     let preview = payment_preview(view, place, commit);
     let summary = if preview.is_some() {
-        let count_word = if pending.holders.len() == 1 {
-            "1 Cash holder"
-        } else {
-            "2 Cash holders"
-        };
-        format!("{count_word} · Cash destination ready.")
+        match pending.holders.len() {
+            // Their owner has transferred the Cash since they were picked.
+            0 => "Neither holds Cash now.",
+            1 => "1 Cash holder · Cash destination ready.",
+            _ => "2 Cash holders · Cash destination ready.",
+        }
+        .into()
     } else if stopped_by_cost(commit) {
         "Cash destination ready · needs 1 Resource.".into()
     } else {
@@ -1643,6 +1644,19 @@ mod tests {
 
         // 2. Opening pending exchange switches Camagüey's popover to CardKind::HolderReturn (slot 1).
         game.apply(two_act).unwrap();
+        // Where their owner transfers the Cash of both, nothing is left to ask about.
+        let mut given = game.clone();
+        for _ in 0..2 {
+            let give =
+                "cash-transfer:camaguey-province:directorio:underground:1:to:government:troops";
+            let view = given.observe();
+            let give = view.choices.iter().find(|c| c.action().starts_with(give));
+            let give = give.unwrap();
+            given.submit(FACTION, view.revision, &give.id).unwrap();
+        }
+        let card = super::super::content(&given.observe(), "camaguey-province", None).unwrap();
+        let pending = card.rally.as_ref().unwrap().pending.as_ref().unwrap();
+        assert_eq!(pending.summary, "Neither holds Cash now.");
         let view = game.observe();
         let slot1 = super::super::content(&view, "camaguey-province", None).unwrap();
         assert_eq!(slot1.kind, CardKind::HolderReturn);

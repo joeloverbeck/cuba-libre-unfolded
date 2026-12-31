@@ -890,7 +890,7 @@ impl Game {
 
     /// The rule notes under a Rally commit's ON COMMIT list: an exchange, a free Rally's too, and
     /// a declined Launder. `None` for another step.
-    pub(super) fn paid_rally_rule_notes(&self, action: &str) -> Option<Vec<String>> {
+    pub(super) fn rally_commit_rule_notes(&self, action: &str) -> Option<Vec<String>> {
         if action == DECLINE_LAUNDER {
             return Some(vec![self.paid_rally_decline_note()]);
         }

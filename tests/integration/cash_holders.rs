@@ -553,6 +553,8 @@ fn a_base_exchange_is_offered_once_for_each_pair_that_leaves_another_position() 
         offered(&played, "train:base:mix:2t"),
         ["", ":h:t1", ":h:t1-t2", ":h:t1-t3", ":h:t3"]
     );
+    let first = rows(&played, "train:base:mix:2t:h:t1").remove(0);
+    assert_eq!(first.1, "1 Troop + Troop (1 Cash)");
 
     let pieces = [(M26, Guerrilla, Underground, 5)];
     let start = board(&[14, 5], &[("santiago", 0, &pieces)]);
@@ -850,6 +852,80 @@ fn a_transfer_while_bribe_is_open_keeps_the_guerrilla_that_was_chosen() {
         assert_eq!(cash(&played, "havana"), [left]);
         assert_eq!(count(at(&played, "havana"), hidden(Syndicate)), 1);
     }
+}
+
+/// While 26July's free Rally asks where a holder's Cash goes, the map says that its other Base space
+/// waits, and a piece that the Event's executor would return is not called 26July's to choose for:
+/// here Directorio plays the Event and returns the Guerrilla that would take the Cash.
+#[test]
+fn the_free_rally_s_open_exchange_is_named_on_the_map_and_to_the_event_s_executor() {
+    let base = (M26, Base, Ordinary, 1);
+    let pieces = [
+        base,
+        (M26, Guerrilla, Underground, 2),
+        (Directorio, Guerrilla, Underground, 1),
+    ];
+    let start = board(
+        &[17, 40],
+        &[("sierra-maestra", 0, &pieces), ("oriente", 0, &[base])],
+    );
+    let mut played = playing(holding(start, "sierra-maestra", &[(hidden(M26), 1)]));
+    played.play(&[
+        "pass",
+        "event:unshaded",
+        "rally:beneficiary:26july",
+        "rally:sierra-maestra:base:2:holders:underground:1",
+    ]);
+    let reason = |played: &Match, id: &str| {
+        let mut reasons = played.now().space_reasons.iter();
+        reasons
+            .find(|reason| reason.space == id)
+            .unwrap()
+            .reason
+            .clone()
+    };
+    assert_eq!(
+        reason(&played, "sierra-maestra"),
+        "Choose Cash destination."
+    );
+    assert_eq!(reason(&played, "oriente"), "Pending exchange open.");
+    played.play(&[
+        "rally:exchange:cash:1:directorio:underground",
+        "executor:remove",
+    ]);
+    let mut choices = played.now().choices.iter();
+    let returns = choices.find(|c| c.action() == "remove:sierra-maestra:underground:1");
+    let notes = &returns.unwrap().preview.as_ref().unwrap().notes;
+    let named = "After Done, 26July's chosen Cash destination for its pending Base exchange in Sierra Maestra will be obsolete and must be replaced or cancelled.";
+    assert!(notes.iter().any(|note| note == named), "{notes:?}");
+}
+
+/// This build lets Bribe remove no piece that holds Cash (local policy, until #805). Where the piece
+/// that Syndicate chose to remove receives some, the commit is refused, and no second piece would
+/// help: the way on is to clear the selection.
+#[test]
+fn a_transfer_to_the_piece_that_bribe_would_remove_asks_to_clear_the_selection() {
+    let pieces = [
+        (Syndicate, Guerrilla, Active, 1),
+        (Government, Troops, Ordinary, 1),
+        (Government, Police, Ordinary, 1),
+    ];
+    let start = board(&[38, 40], &[("havana", 0, &pieces)]);
+    let police = (Government, Police, Ordinary);
+    let mut played = playing(holding(start, "havana", &[(police, 1)]));
+    played.play(&[
+        "syndicate:rally",
+        "bribe",
+        "bribe:remove:havana:troops",
+        "cash-transfer:havana:government:police:1:to:government:troops",
+    ]);
+    let mut choices = played.now().choices.iter();
+    let commit = choices.find(|c| c.action() == "bribe:commit").unwrap();
+    assert!(!commit.supported);
+    assert_eq!(commit.remedies, ["Clear Bribe's selection"]);
+    played.play(&["bribe:clear", "bribe:remove:havana:police", "bribe:commit"]);
+    assert_eq!(cash(&played, "havana"), ["Government Troops Ordinary 1"]);
+    assert_eq!(count(at(&played, "havana"), police), 0);
 }
 
 /// Bribe's briefing says what Cash each flip carries, once for each way that Guerrillas turn.

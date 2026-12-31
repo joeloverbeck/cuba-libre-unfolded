@@ -31,8 +31,8 @@ pub(crate) enum ExchangeStep<'a> {
         underground: u8,
         holders: Vec<(State, u8)>,
     },
-    /// `exchange:cash:<slot>:<destination>`: where the Cash of the holder at the 0-based `slot`
-    /// goes, by the destination's slug.
+    /// `exchange:cash:<slot>:<destination>`: where the Cash of the id's `<slot>`-th holder goes, by
+    /// the destination's slug. The id counts from 1, and `slot` here from 0.
     Cash {
         slot: usize,
         destination: &'a str,
@@ -44,8 +44,8 @@ pub(crate) enum ExchangeStep<'a> {
 
 impl<'a> ExchangeStep<'a> {
     pub(crate) fn parse(action: &'a str) -> Option<Self> {
-        let step = action.strip_prefix("paid-").unwrap_or(action);
-        let step = step.strip_prefix(rally::PREFIX)?;
+        let paid = action.strip_prefix(paid_rally::PAYMENT);
+        let step = paid.or_else(|| action.strip_prefix(rally::PREFIX))?;
         if let Some(cash) = step.strip_prefix(CASH) {
             let (slot, destination) = cash.split_once(':')?;
             let slot: usize = slot.parse().ok().filter(|s| matches!(s, 1 | 2))?;
@@ -844,18 +844,21 @@ impl Game {
             return vec![];
         };
         let space_name = &after.space_named(&after_pending.space).name;
+        // The faction that returns its pieces need not be the one that Rallies: the Event's
+        // executor returns its own during the free Rally.
+        let whose = self.exchanging().map_or("", |rally| rally.faction.name());
         let holders_were_ok = self.walk_pending_exchange(before_pending, 0).is_ok();
         let holders_now_ok = after.walk_pending_exchange(after_pending, 0).is_ok();
         if holders_were_ok && !holders_now_ok {
             return vec![format!(
-                "After Done, your pending Base exchange in {space_name} will be obsolete and must be cancelled."
+                "After Done, {whose}'s pending Base exchange in {space_name} will be obsolete and must be cancelled."
             )];
         }
         let commit_was_ok = self.validate_pending_commit(before_pending).is_ok();
         let commit_now_ok = after.validate_pending_commit(after_pending).is_ok();
         if commit_was_ok && !commit_now_ok {
             return vec![format!(
-                "After Done, your chosen Cash destination for {space_name}'s pending Base exchange will be obsolete and must be replaced or cancelled."
+                "After Done, {whose}'s chosen Cash destination for its pending Base exchange in {space_name} will be obsolete and must be replaced or cancelled."
             )];
         }
         vec![]
