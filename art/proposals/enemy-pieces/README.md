@@ -1,6 +1,6 @@
 # Enemy pieces to remove
 
-Three alternatives for [#846](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/846), and two merges, D and E, drawn after the owner's first look at them. Attack, Ambush and Assassinate give each enemy piece that differs a row of its own, 36 reference px apart, and since [#804](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/804) a piece with Cash has its own row too. In the fullest space the panel then runs past the seat cards.
+Three alternatives for [#846](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/846), two merges, D and E, drawn after the owner's first look, and a trial, F. Attack, Ambush and Assassinate give each enemy piece that differs a row of its own, 36 reference px apart, and since [#804](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/804) a piece with Cash has its own row too. In the fullest space the panel then runs past the seat cards.
 
 Every alternative shows the same eight situations:
 
@@ -80,6 +80,22 @@ The second merge. Above stand the pieces that can be removed now, a line for eac
 - **For:** where a piece stands says whether it can be taken, before anything is read. Each reason is said once, as the name of its line, so there is no key. Every line reads the same way, a name and then its pieces. After a first piece is taken the upper group shrinks to the one owner that is left.
 - **Against:** an owner's pieces can stand in two places, and below the band's heading only their colour says whose they are. It is the taller merge, by up to 62 px in these drawings.
 
+## F, a trial for the room at the right
+
+[![E beside F, a trial](f-trial.png)](f-trial.png)
+[![E beside F, a trial, continued](f-trial-2.png)](f-trial-2.png)
+
+The owner found E better than D, because in D the pieces that can and cannot be removed share a row. They asked whether the room at the right of E's upper lines is a fault, and suspected that Cash would fill it. It does: the widest line there can be, a Government with three different holders and a Base, reaches about four fifths of the way across. A line of only two pieces leaves most of it empty.
+
+F uses that room for "Remove nothing here", which answers the same question as the pieces. It is **not recommended**:
+
+- The room beside the pieces stays empty all the same, since the button has to stand above the widest line.
+- It saves only 23 px, and E already fits.
+- A lone button in the corner reads like one that closes the panel. While an agent decides it has no plate, and its words float there.
+- The other modes, Bribe, Muscle, Profit and Kidnap among them, keep their way out as an option of its own, so these three lists would be the exception.
+
+Four other uses were weighed and not drawn. The locked pieces at the right would bring back D's fault. Two owners on one line would bring back C's, and the lines would jump when Cash appears. Names in words would repeat the pieces. A count beside each piece could be read as how many the click removes.
+
 ## Once Attack takes Cash
 
 [![D and E, once an Attack can take a piece with its Cash](d-and-e-once-cash-is-taken.png)](d-and-e-once-cash-is-taken.png)
@@ -102,7 +118,7 @@ E answers the first question a player has, what can I take, by where the pieces 
 
 ## Sources and exports
 
-- **Layout:** [`enemy-pieces.figcraft`](enemy-pieces.figcraft) holds the eleven frames, 6144×3456 each, at the accepted panel's scale (reference ×2.7), with the `Atlas` colours of `art/atlas/atlas-action-choice.variables.json`. The PNGs are exported at scale 0.625. Open one at its original size to judge the type.
+- **Layout:** [`enemy-pieces.figcraft`](enemy-pieces.figcraft) holds the eleven frames of A to E, and [`f-trial.figcraft`](f-trial.figcraft) the two of F, 6144×3456 each, at the accepted panel's scale (reference ×2.7), with the `Atlas` colours of `art/atlas/atlas-action-choice.variables.json`. The PNGs are exported at scale 0.625. Open one at its original size to judge the type.
 - **Graphics:** only accepted Atlas exports. The lock is cut from `atlas-piece-protected.png`, and a build would export it from its VectorCraft source. The focus line is a plain outline that stands for the accepted focus mark, and the dark words a plain plate that stands for the accepted tag.
 - **Words:** the panel's own at `b4e1f8f0`, except the short reasons and the names in the lists.
 - **Tool:** FigCraft CLI 0.21.0, built on 2026-12-28 from `storytold/figcraft@97a4ddda3` (reflog and timestamp evidence, not a recorded build).
