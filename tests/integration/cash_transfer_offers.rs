@@ -808,6 +808,9 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
             .any(|h| h.faction == M26 && h.cash == 1)
     );
 
+    // Muscle (#803): when Cash lands on the selected Police cube in Santiago, `muscle_follows`
+    // drops Santiago's stale bare selection and Syndicate can immediately select `:cash:1`
+    // and commit (with Government retaining ownership of its Cash).
     let mut muscle = start_with(
         7,
         [false, false, false, true],
@@ -824,72 +827,24 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     assert!(choice(&muscle, "muscle:commit").supported);
     muscle.play(&["cash-transfer:santiago:26july:underground:1:to:government:police"]);
     assert_eq!(muscle.now().owner, Syndicate);
-    let blocked = choice(&muscle, "muscle:commit");
-    assert!(!blocked.supported);
+    assert!(muscle.now().muscle.as_ref().unwrap().from.is_empty());
+    assert!(choice(&muscle, "muscle:take:santiago:1:cash:1").supported);
+    muscle.play(&["muscle:take:santiago:1:cash:1", "muscle:commit"]);
+    let havana = muscle
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "havana")
+        .unwrap();
     assert!(
-        blocked.explanation.contains("Cash"),
-        "{}",
-        blocked.explanation
-    );
-    assert!(
-        blocked
-            .remedies
+        havana
+            .cash
             .iter()
-            .any(|r| r.contains("Government transfers its Cash")),
-        "{:?}",
-        blocked.remedies
+            .any(|h| h.faction == Government && h.kind == Kind::Police && h.cash == 1)
     );
-    muscle.play(&["cash-transfer:santiago:government:police:1:to:26july:underground"]);
-    assert!(choice(&muscle, "muscle:commit").supported);
 
-    // When Santiago is the only Police origin outside Havana, Cash landing on it leaves no
-    // other Police to choose, so `muscle:commit` names only the Cash transfer remedy.
-    let mut sole_origin = Start {
-        current_card: 7,
-        draw_deck: vec![45],
-        eligible: [false, false, false, true],
-        resources: [10, 10, 10, 15],
-        ..Start::standard(1)
-    };
-    for s in &mut sole_origin.spaces {
-        if s.id == "santiago" {
-            s.pieces
-                .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
-            s.pieces.push(Group {
-                faction: Government,
-                kind: Kind::Police,
-                state: State::Ordinary,
-                count: 1,
-            });
-            s.pieces.push(Group {
-                faction: M26,
-                kind: Kind::Guerrilla,
-                state: State::Underground,
-                count: 1,
-            });
-            s.cash.push(CashHolder {
-                faction: M26,
-                kind: Kind::Guerrilla,
-                state: State::Underground,
-                cash: 1,
-            });
-        } else if s.id != "havana" {
-            s.pieces
-                .retain(|g| !(g.faction == Government && g.kind == Kind::Police));
-        }
-    }
-    let mut sole_muscle = Match::at(sole_origin.game().unwrap());
-    sole_muscle.play(&[
-        "syndicate:construct",
-        "muscle",
-        "muscle:to:havana",
-        "muscle:take:santiago:1",
-        "cash-transfer:santiago:26july:underground:1:to:government:police",
-    ]);
-    let blocked = choice(&sole_muscle, "muscle:commit");
-    assert!(!blocked.supported);
-    assert_eq!(blocked.remedies, ["Government transfers its Cash there"]);
-
+    // Transport (#803): when Cash lands on a Troop in Havana, Transport immediately offers both
+    // the bare Troop move and `:cash:1` without Cash-blocking.
     let mut transport = start_with(
         7,
         [true, false, false, false],
@@ -901,23 +856,21 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     assert!(choice(&transport, "transport:move:la-habana:1").supported);
     transport.play(&["cash-transfer:havana:directorio:underground:1:to:government:troops"]);
     assert_eq!(transport.now().owner, Government);
-    let blocked = choice(&transport, "transport:move:la-habana:1");
-    assert!(!blocked.supported);
-    assert!(
-        blocked.explanation.contains("Cash"),
-        "{}",
-        blocked.explanation
-    );
-    assert!(
-        blocked
-            .remedies
-            .iter()
-            .any(|r| r.contains("Government transfers its Cash")),
-        "{:?}",
-        blocked.remedies
-    );
-    transport.play(&["cash-transfer:havana:government:troops:1:to:directorio:underground"]);
     assert!(choice(&transport, "transport:move:la-habana:1").supported);
+    assert!(choice(&transport, "transport:move:la-habana:1:cash:1").supported);
+    transport.play(&["transport:move:la-habana:1:cash:1"]);
+    let la_habana = transport
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "la-habana")
+        .unwrap();
+    assert!(
+        la_habana
+            .cash
+            .iter()
+            .any(|h| h.faction == Government && h.kind == Kind::Troops && h.cash == 1)
+    );
 
     // 7. Assassinate::Cash: M26's Cash in the space cannot transfer onto the assassinated Troop
     // holder 1, CAN transfer onto Troop holder 2, and Government keeps the Assassinate question.

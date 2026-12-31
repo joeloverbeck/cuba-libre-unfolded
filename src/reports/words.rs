@@ -407,12 +407,18 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 origin,
                 destination,
                 troops,
+                cash,
             } => Some(article(
                 "Transport",
                 vec![format!(
-                    "Government moved {} {} from {origin} to {destination}.",
+                    "Government moved {} {}{} from {origin} to {destination}.",
                     troops,
-                    if *troops == 1 { "Troop" } else { "Troops" }
+                    if *troops == 1 { "Troop" } else { "Troops" },
+                    if *cash > 0 {
+                        format!(" with {cash} Cash")
+                    } else {
+                        String::new()
+                    }
                 )],
             )),
             Item::AttackPayment { space } => Some(article(format!("Attack in {space}"), vec![format!("{} paid 1 Resource.", faction.name())])),
@@ -687,12 +693,21 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 there,
             } => {
                 let cubes = crate::game::muscle::kind_name(*kind);
+                let total_cash: u8 = from.iter().map(|origin| origin.cash).sum();
                 let mut lines: Vec<String> = from
                     .iter()
-                    .map(|(space, count, (was, is))| {
+                    .map(|origin| {
+                        let (was, is) = origin.cubes;
+                        let cash_words = if origin.cash > 0 {
+                            format!(" with {} Cash", origin.cash)
+                        } else {
+                            String::new()
+                        };
                         format!(
-                            "Syndicate moved {} from {space} to {destination}: {space} {was} → {is}.",
-                            crate::game::muscle::cube_words(*kind, *count)
+                            "Syndicate moved {}{cash_words} from {} to {destination}: {} {was} → {is}.",
+                            crate::game::muscle::cube_words(*kind, origin.count),
+                            origin.space,
+                            origin.space
                         )
                     })
                     .collect();
@@ -700,6 +715,9 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     "{destination}: Government {cubes} {} → {}.",
                     there.0, there.1
                 ));
+                if total_cash > 0 {
+                    lines.push("Government keeps ownership of the moved Cash.".into());
+                }
                 Some(article("Muscle", lines))
             }
             Item::Bribe {

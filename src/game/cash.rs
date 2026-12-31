@@ -21,15 +21,20 @@ pub(super) use leaving::{
 };
 pub use leaving::{CashDestination, ReturnedCash};
 pub(crate) use leaving::{destination, plain as plain_return, returned_cash};
-pub(super) use pick::{Pick, Way, split_holder};
+#[cfg(feature = "tabletop")]
+pub(crate) use pick::carried_cash;
+pub(super) use pick::{
+    Pick, Way, cash_slug, held_cubes_words, parse_cash_slug, pick_cash_amounts, split_holder,
+    step_cube_quantity, take_with_cash, unassigned_bare, unassigned_cash,
+};
 
-pub(super) const LEFT_BEHIND: &str = "A piece that this would move or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
+pub(super) const LEFT_BEHIND: &str = "A piece that this would remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 /// The space tag's one-line reason row where Cash blocks what would act there.
 pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
 
 impl Game {
     /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
-    /// (#785, story 54). Not every action carries, hands over or seizes Cash yet; one that
+    /// (#785, story 54). Not every action hands over or seizes Cash yet; one that
     /// would leave a marker behind, or that is refused once taken, is found by taking it on a
     /// copy. A choice that rolls is left alone, since a roll is never tried on a copy: Attack
     /// keeps Cash with its Guerrillas, and Kidnap refuses for itself.

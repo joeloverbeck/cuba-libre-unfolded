@@ -584,6 +584,9 @@ const TOLD: &[&str] = &[
     "activations",
     "pending_spaces",
     "sweep",
+    // Carried Cash on moving cubes in Garrison and Sweep (#803).
+    "police_cash",
+    "troops_cash",
 ];
 
 const HIDDEN_KEYS: [&str; 5] = ["random", "random_before", "draw_deck", "seed", "decisions"];

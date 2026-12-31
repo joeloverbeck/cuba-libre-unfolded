@@ -84,6 +84,7 @@ mod cash_wad;
 mod change_texts;
 mod construct_space;
 mod construct_transfers;
+mod cube_cash;
 mod editions;
 mod eligibility;
 mod faction_seats;

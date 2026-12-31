@@ -13,7 +13,8 @@ use super::*;
 pub(crate) const USE: &str = "muscle";
 /// Chooses the destination: `muscle:to:<space>`.
 pub(crate) const TO: &str = "muscle:to:";
-/// Sets how many cubes come from a space: `muscle:take:<space>:<count>`.
+/// Sets how many cubes (and optional Cash holders) come from a space:
+/// `muscle:take:<space>:<count>[:cash:<amounts>]`.
 pub(crate) const TAKE: &str = "muscle:take:";
 /// Takes a space out of the selection: `muscle:drop:<space>`.
 pub(crate) const DROP: &str = "muscle:drop:";
@@ -42,6 +43,29 @@ const USED: &str = "Muscle is then used for this action (R 4.1, 4.5.3)";
 pub struct CubesFrom {
     pub space: String,
     pub count: u8,
+    /// Cash held by each Cash-holding cube selected from this space, sorted descending.
+    pub cash: Vec<u8>,
+}
+
+impl CubesFrom {
+    pub fn cash_total(&self) -> u8 {
+        self.cash.iter().sum()
+    }
+
+    /// Choice action slug matching this origin selection (`muscle:take:<space>:<count>[:cash:<c>]`).
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn take_action(&self) -> String {
+        if self.cash.is_empty() {
+            format!("{TAKE}{}:{}", self.space, self.count)
+        } else {
+            format!(
+                "{TAKE}{}:{}:cash:{}",
+                self.space,
+                self.count,
+                cash::cash_slug(&self.cash)
+            )
+        }
+    }
 }
 
 /// One Muscle move: its destination and the cubes that go there, in map order.
@@ -57,12 +81,18 @@ impl MuscleMove {
         self.from.iter().map(|from| from.count).sum()
     }
 
+    fn cash_total(&self) -> u8 {
+        self.from.iter().map(CubesFrom::cash_total).sum()
+    }
+
+    /// The selection from `space`, if any.
+    fn selection(&self, space: &str) -> Option<&CubesFrom> {
+        self.from.iter().find(|from| from.space == space)
+    }
+
     /// The cubes selected from `space`.
     fn taken(&self, space: &str) -> u8 {
-        self.from
-            .iter()
-            .find(|from| from.space == space)
-            .map_or(0, |from| from.count)
+        self.selection(space).map_or(0, |from| from.count)
     }
 }
 
@@ -123,17 +153,15 @@ fn is_destination(space: &Space) -> bool {
     space.terrain == Terrain::EconomicCenter || open_casino(space)
 }
 
-/// Whether a Government cube of `kind` in `space` holds Cash. Cash is on the map
-/// before Syndicate's action only where a save starts with it; moving a holder is #803's.
-fn cubes_hold_cash(space: &Space, kind: Kind) -> bool {
-    space.holds(GOVERNMENT, kind)
+fn movable(space: &Space, kind: Kind) -> u8 {
+    total(&space.pieces, GOVERNMENT, kind).min(MAX_CUBES)
 }
 
-fn movable(space: &Space, kind: Kind) -> u8 {
-    if cubes_hold_cash(space, kind) {
-        0
+fn cube_with_cash_words(kind: Kind, count: u8, cash: u8) -> String {
+    if cash == 0 {
+        cube_words(kind, count)
     } else {
-        total(&space.pieces, GOVERNMENT, kind).min(MAX_CUBES)
+        format!("{} + {cash} Cash", cube_words(kind, count))
     }
 }
 
@@ -204,16 +232,38 @@ impl Game {
         })
     }
 
+    /// Keeps an open Muscle selection consistent when Cash moves onto or off a Government cube
+    /// of the moving kind: drops that origin from the selection so Syndicate re-selects with the
+    /// new Cash holders.
+    pub(in crate::game) fn muscle_follows(&mut self, moved: &cash::CashMoved) {
+        let Some(mut relocation) = self.muscle_selection().cloned() else {
+            return;
+        };
+        let kind = cube_kind(self.space_named(&relocation.destination));
+        if moved.touches(|f, k| f == GOVERNMENT && k == kind)
+            && relocation.from.iter().any(|f| f.space == moved.from.space)
+        {
+            relocation.from.retain(|f| f.space != moved.from.space);
+            self.set_syndicate_activity(SyndicateActivity::Muscle(MuscleState::SelectingCubes(
+                relocation,
+            )));
+        }
+    }
+
     /// The cubes that `relocation` moves from one of its origins, as a line of pieces.
     fn muscle_line(&self, relocation: &MuscleMove, from: &CubesFrom) -> PieceLine {
         let destination = self.space_named(&relocation.destination);
-        let cubes = Shown::cubes(cube_kind(destination), from.count);
-        PieceLine::new(&destination.name, [cubes])
+        let mut pieces = vec![Shown::cubes(cube_kind(destination), from.count)];
+        let cash = from.cash_total();
+        if cash > 0 {
+            pieces.push(Shown::cash(cash));
+        }
+        PieceLine::new(&destination.name, pieces)
             .from(&self.space_named(&from.space).name)
             .say("Muscle")
     }
 
-    /// "1 Police from Camagüey City and 1 Police from Santiago de Cuba to Havana".
+    /// "1 Police + 2 Cash from Camagüey City and 1 Police from Santiago de Cuba to Havana".
     fn muscle_sentence(&self, relocation: &MuscleMove) -> String {
         let destination = self.space_named(&relocation.destination);
         let kind = cube_kind(destination);
@@ -223,7 +273,7 @@ impl Game {
             .map(|from| {
                 format!(
                     "{} from {}",
-                    cube_words(kind, from.count),
+                    cube_with_cash_words(kind, from.count, from.cash_total()),
                     self.space_named(&from.space).name
                 )
             })
@@ -231,25 +281,35 @@ impl Game {
         format!("{} to {}", results::either_and(&origins), destination.name)
     }
 
-    /// Every relocation to `destination` the pieces allow (R 4.5.3): 1 or 2 cubes of its
-    /// kind from another space, or 1 from each of two.
+    /// Every relocation count pattern to `destination` the pieces allow (R 4.5.3): 1 or 2 cubes
+    /// of its kind from another space, or 1 from each of two. Picks one valid Cash assignment per
+    /// origin because carried Cash does not alter Control or early-Operation space legality.
     fn relocations_to(&self, destination: &Space) -> Vec<MuscleMove> {
         let kind = cube_kind(destination);
-        let origins: Vec<(&str, u8)> = self
+        let piece = (GOVERNMENT, kind, State::Ordinary);
+        let origins: Vec<(&Space, u8)> = self
             .spaces
             .iter()
             .filter(|space| space.id != destination.id)
-            .map(|space| (space.id.as_str(), movable(space, kind)))
+            .map(|space| (space, movable(space, kind)))
             .filter(|&(_, count)| count > 0)
             .collect();
-        let relocation = |from: &[(&str, u8)]| MuscleMove {
+        let entry = |space: &Space, count: u8| {
+            let cash = cash::Pick::ways(space, piece, count)
+                .into_iter()
+                .next()
+                .map_or_else(Vec::new, |pick| cash::pick_cash_amounts(space, &pick));
+            CubesFrom {
+                space: space.id.clone(),
+                count,
+                cash,
+            }
+        };
+        let relocation = |from: &[(&Space, u8)]| MuscleMove {
             destination: destination.id.clone(),
             from: from
                 .iter()
-                .map(|&(space, count)| CubesFrom {
-                    space: space.to_owned(),
-                    count,
-                })
+                .map(|&(space, count)| entry(space, count))
                 .collect(),
         };
         let mut all = vec![];
@@ -284,44 +344,14 @@ impl Game {
                 .into(),
             );
         }
-        let kind = cube_kind(self.space_named(&relocation.destination));
         match self.after_muscle(relocation) {
             Ok(after) => self.early_activity_refusal(&after, SpecialActivity::Muscle),
-            Err(refusal) => {
-                let cash = relocation
-                    .from
-                    .iter()
-                    .any(|from| cubes_hold_cash(self.space_named(&from.space), kind));
-                let said = Said::words(refusal);
-                Some(if cash {
-                    said.gist(Gist::CashBlocks)
-                } else {
-                    said
-                })
-            }
+            Err(refusal) => Some(Said::words(refusal)),
         }
     }
 
-    /// Why no relocation to `destination` can commit now, or `None` where one can. Where one could
-    /// but for the Cash of the cubes it needs, that is the reason.
+    /// Why no relocation to `destination` can commit now, or `None` where one can.
     fn destination_refusal(&self, destination: &Space) -> Option<Said> {
-        let refusal = self.relocations_refusal(destination)?;
-        let kind = cube_kind(destination);
-        let without = self.without_cash(|held| (held.faction, held.kind) == (GOVERNMENT, kind));
-        if without.is_some_and(|game| game.relocations_refusal(destination).is_none()) {
-            return Some(
-                Said::words(format!(
-                    "The Government {0} that Muscle needs here stand where one holds Cash, and this build does not move {0} from there yet (R 4.5.2, 4.5.3).",
-                    kind_name(kind)
-                ))
-                .gist(Gist::CashBlocks),
-            );
-        }
-        Some(refusal)
-    }
-
-    /// The same of the cubes that this build moves, which are not those beside Cash (`movable`).
-    fn relocations_refusal(&self, destination: &Space) -> Option<Said> {
         let mut refusal = Some(
             format!(
                 "No other space has Government {} that Muscle can move (R 4.5.3).",
@@ -365,11 +395,7 @@ impl Game {
         let mut refusal: Said =
             "No open Casino or economic center is on the map to protect (R 4.5.3).".into();
         for space in self.spaces.iter().filter(|space| is_destination(space)) {
-            let here = self.destination_refusal(space)?;
-            // Of several reasons, the Cash that shuts a destination is the one to act on.
-            if refusal.part_of(Gist::CashBlocks).is_none() {
-                refusal = here;
-            }
+            refusal = self.destination_refusal(space)?;
         }
         let helps =
             early && max_balance > balance && self.syndicate_funded().muscle_refusal().is_none();
@@ -431,7 +457,10 @@ impl Game {
                     let name = &self.space_named(&from.space).name;
                     choices.push(self.offer(
                         &format!("{DROP}{}", from.space),
-                        format!("{name} · {} ×", cube_words(kind, from.count)),
+                        format!(
+                            "{name} · {} ×",
+                            cube_with_cash_words(kind, from.count, from.cash_total())
+                        ),
                         true,
                         RULE,
                         format!(
@@ -488,16 +517,19 @@ impl Game {
             .collect()
     }
 
-    /// Why `count` cubes cannot come from `space` now, with whether taking a space out of
-    /// the selection would change that; `None` where they can.
+    /// Why `count` cubes (holding `cash`) cannot come from `space` now, with whether taking a
+    /// space out of the selection would change that; `None` where they can.
     fn take_refusal(
         &self,
         relocation: &MuscleMove,
         space: &Space,
         count: u8,
+        cash: &[u8],
     ) -> Option<(String, bool)> {
         let kind = cube_kind(self.space_named(&relocation.destination));
-        let here = relocation.taken(&space.id);
+        let piece = (GOVERNMENT, kind, State::Ordinary);
+        let selected = relocation.selection(&space.id);
+        let here = selected.map_or(0, |from| from.count);
         let refuse = |reason: String, drop: bool| Some((reason, drop));
         if space.id == relocation.destination {
             refuse(
@@ -518,19 +550,9 @@ impl Game {
                 ),
                 false,
             )
-        } else if cubes_hold_cash(space, kind) {
-            refuse(
-                format!(
-                    "A Government cube here holds Cash, and this build does not move a {} that holds Cash (R 4.5.2; #509).",
-                    if kind == Kind::Police {
-                        "Police cube"
-                    } else {
-                        "Troop"
-                    }
-                ),
-                false,
-            )
-        } else if here == count {
+        } else if let Err(err) = cash::take_with_cash(&mut space.clone(), piece, count, cash) {
+            refuse(err, false)
+        } else if selected.is_some_and(|from| from.count == count && from.cash == cash) {
             refuse(
                 "Selected for Muscle. Remove it in the panel to choose again.".into(),
                 true,
@@ -550,54 +572,71 @@ impl Game {
     fn origin_choices(&self, relocation: &MuscleMove) -> Vec<Choice> {
         let destination = self.space_named(&relocation.destination);
         let kind = cube_kind(destination);
+        let piece = (GOVERNMENT, kind, State::Ordinary);
         let mut choices = vec![];
         for space in self
             .spaces
             .iter()
             .filter(|space| space.id != destination.id)
         {
+            let has_cash = space.holds(GOVERNMENT, kind);
             for count in 1..=total(&space.pieces, GOVERNMENT, kind).min(MAX_CUBES) {
-                let refusal = self.take_refusal(relocation, space, count);
-                let mut row = self
-                    .offer(
-                        &format!("{TAKE}{}:{count}", space.id),
-                        format!("Move {}", cube_words(kind, count)),
-                        refusal.is_none(),
-                        RULE,
-                        refusal.as_ref().map_or_else(
-                            || {
-                                Said::words(format!(
-                                    "Select {} in {} to move to {} (R 4.5.3). Commit Muscle in the panel.",
-                                    cube_words(kind, count),
-                                    space.name,
-                                    destination.name
-                                ))
-                            },
-                            |(refusal, _)| {
-                                let said = Said::words(refusal);
-                                if cubes_hold_cash(space, kind) {
-                                    said.gist(Gist::CashBlocks)
-                                } else {
-                                    said
-                                }
-                            },
-                        ),
-                    )
-                    .at(&space.id, true);
-                if refusal.is_some_and(|(_, drop)| drop) {
-                    let others = relocation
-                        .from
-                        .iter()
-                        .filter(|f| f.space != space.id)
-                        .count();
-                    let remedy = if count == MAX_CUBES && others > 1 {
-                        DROP_BOTH_REMEDY
+                for pick in cash::Pick::ways(space, piece, count) {
+                    let cash = cash::pick_cash_amounts(space, &pick);
+                    let action = if cash.is_empty() {
+                        format!("{TAKE}{}:{count}", space.id)
                     } else {
-                        DROP_REMEDY
+                        format!("{TAKE}{}:{count}:cash:{}", space.id, cash::cash_slug(&cash))
                     };
-                    row.remedies.push(remedy.to_owned());
+                    let pick_words = has_cash.then(|| pick.words(space));
+                    let cash_total: u8 = cash.iter().sum();
+                    let cash_note = if cash_total > 0 {
+                        format!(
+                            " Carrying {cash_total} Cash (Government keeps ownership, R 4.5.2)."
+                        )
+                    } else {
+                        String::new()
+                    };
+                    let refusal = self.take_refusal(relocation, space, count, &cash);
+                    let mut row = self
+                        .offer(
+                            &action,
+                            format!("Move {}", cube_words(kind, count)),
+                            refusal.is_none(),
+                            if cash_total > 0 {
+                                "R 4.1, 4.5.3, 4.5.2"
+                            } else {
+                                RULE
+                            },
+                            refusal.as_ref().map_or_else(
+                                || {
+                                    Said::words(format!(
+                                        "Select {} in {} to move to {} (R 4.5.3).{cash_note} Commit Muscle in the panel.",
+                                        cube_with_cash_words(kind, count, cash_total),
+                                        space.name,
+                                        destination.name
+                                    ))
+                                },
+                                |(refusal, _)| Said::words(refusal),
+                            ),
+                        )
+                        .picking(pick_words.as_deref())
+                        .at(&space.id, true);
+                    if refusal.is_some_and(|(_, drop)| drop) {
+                        let others = relocation
+                            .from
+                            .iter()
+                            .filter(|f| f.space != space.id)
+                            .count();
+                        let remedy = if count == MAX_CUBES && others > 1 {
+                            DROP_BOTH_REMEDY
+                        } else {
+                            DROP_REMEDY
+                        };
+                        row.remedies.push(remedy.to_owned());
+                    }
+                    choices.push(row);
                 }
-                choices.push(row);
             }
         }
         choices
@@ -626,7 +665,11 @@ impl Game {
                 COMMIT,
                 label,
                 true,
-                RULE,
+                if relocation.cash_total() > 0 {
+                    "R 4.1, 4.5.3, 4.5.2"
+                } else {
+                    RULE
+                },
                 [
                     Some(format!(
                         "At once: {}. {USED}.",
@@ -644,13 +687,14 @@ impl Game {
         };
         if relocation.from.is_empty() {
             choice = choice.after_step(TAKE_REMEDY);
-        } else if !choice.supported && self.relocations_refusal(destination).is_none() {
+        } else if !choice.supported && self.destination_refusal(destination).is_none() {
             choice = choice.after_step(OTHER_CUBES_REMEDY);
         }
         choice
     }
 
-    /// Moves `relocation`'s cubes, checked whole before any moves.
+    /// Moves `relocation`'s cubes and any carried Cash (keeping Government ownership), checked
+    /// whole before any moves.
     fn relocate_cubes(&mut self, relocation: &MuscleMove) -> Result<(), String> {
         let mut checked = MuscleMove {
             destination: relocation.destination.clone(),
@@ -662,33 +706,27 @@ impl Game {
                 .iter()
                 .find(|space| space.id == from.space)
                 .ok_or("Unknown Muscle origin.")?;
-            if let Some((refusal, _)) = self.take_refusal(&checked, space, from.count) {
+            if let Some((refusal, _)) = self.take_refusal(&checked, space, from.count, &from.cash) {
                 return Err(refusal);
             }
             checked.from.push(from.clone());
         }
-        let index = |game: &Game, id: &str| {
-            game.spaces
+        let index = |spaces: &[Space], id: &str| {
+            spaces
                 .iter()
                 .position(|space| space.id == id)
                 .ok_or("Unknown Muscle space.")
         };
-        let to = index(self, &relocation.destination)?;
-        let kind = cube_kind(&self.spaces[to]);
+        let mut spaces = self.spaces.clone();
+        let to = index(&spaces, &relocation.destination)?;
+        let kind = cube_kind(&spaces[to]);
+        let piece = (GOVERNMENT, kind, State::Ordinary);
         for from in &relocation.from {
-            let at = index(self, &from.space)?;
-            let delta = i16::from(from.count);
-            let pieces = &mut self.spaces[at].pieces;
-            rally::adjust(pieces, GOVERNMENT, kind, State::Ordinary, -delta)?;
-            pieces.retain(|group| group.count > 0);
-            rally::adjust(
-                &mut self.spaces[to].pieces,
-                GOVERNMENT,
-                kind,
-                State::Ordinary,
-                delta,
-            )?;
+            let at = index(&spaces, &from.space)?;
+            let carried = cash::take_with_cash(&mut spaces[at], piece, from.count, &from.cash)?;
+            spaces[to].put(piece, from.count, &carried);
         }
+        self.spaces = spaces;
         Ok(())
     }
 
@@ -734,7 +772,11 @@ impl Game {
                 }))
             }
             (_, Some(mut relocation)) if let Some(rest) = action.strip_prefix(TAKE) => {
-                let (id, count) = rest
+                let (base, cash) = match rest.split_once(":cash:") {
+                    Some((base, slug)) => (base, cash::parse_cash_slug(slug)?),
+                    None => (rest, vec![]),
+                };
+                let (id, count) = base
                     .rsplit_once(':')
                     .and_then(|(id, count)| Some((id, count.parse::<u8>().ok()?)))
                     .ok_or("Unknown Muscle origin choice.")?;
@@ -743,13 +785,14 @@ impl Game {
                     .iter()
                     .find(|space| space.id == id)
                     .ok_or("Unknown Muscle origin.")?;
-                if let Some((refusal, _)) = self.take_refusal(&relocation, space, count) {
+                if let Some((refusal, _)) = self.take_refusal(&relocation, space, count, &cash) {
                     return Err(refusal);
                 }
                 relocation.from.retain(|from| from.space != id);
                 relocation.from.push(CubesFrom {
                     space: id.to_owned(),
                     count,
+                    cash,
                 });
                 relocation
                     .from
@@ -790,15 +833,16 @@ impl Game {
         };
         let kind = cube_kind(self.space_named(&relocation.destination));
         let here = total(&space.pieces, GOVERNMENT, kind);
-        let taken = relocation.taken(&space.id);
+        let selected = relocation.selection(&space.id);
         if space.id == relocation.destination {
             "Muscle's destination".into()
-        } else if taken > 0 {
-            format!("Selected · {}", cube_words(kind, taken))
+        } else if let Some(from) = selected {
+            format!(
+                "Selected · {}",
+                cube_with_cash_words(kind, from.count, from.cash_total())
+            )
         } else if here == 0 {
             format!("No {} (R 4.5.3)", kind_name(kind))
-        } else if cubes_hold_cash(space, kind) {
-            format!("Cash on {}", kind_name(kind))
         } else if relocation.cubes() == MAX_CUBES {
             format!("{MAX_CUBES} cubes selected")
         } else {
@@ -826,7 +870,7 @@ impl Game {
                 line.from = Some(format!("{} {counts}", space.name));
                 ResultItem::new(format!(
                     "Muscle moves {} from {} {counts}",
-                    cube_words(kind, from.count),
+                    cube_with_cash_words(kind, from.count, from.cash_total()),
                     space.name
                 ))
                 .drawn(line)
@@ -840,7 +884,8 @@ impl Game {
             .collect()
     }
 
-    /// The commit's notes: what moved, and whether the Operation still owes a space.
+    /// The commit's notes: what moved, Government ownership of any carried Cash, and whether the
+    /// Operation still owes a space.
     pub(super) fn muscle_notes(&self, after: &Game) -> Vec<String> {
         let Some(relocation) = self.muscle_selection() else {
             return vec![];
@@ -849,6 +894,9 @@ impl Game {
             "Syndicate moves {} (R 4.5.3).",
             self.muscle_sentence(relocation)
         )];
+        if relocation.cash_total() > 0 {
+            notes.push("Carried Cash moves with its cube and stays Government's (R 4.5.2).".into());
+        }
         if after.activity_owing_space().is_some() {
             notes.push(self.activity_owed_note());
         }

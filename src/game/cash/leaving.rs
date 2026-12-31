@@ -178,6 +178,12 @@ pub(in crate::game) struct CashMoved {
 }
 
 impl CashMoved {
+    /// Whether the moved Cash left or landed on a piece satisfying `predicate`.
+    pub fn touches(&self, predicate: impl Fn(Faction, Kind) -> bool) -> bool {
+        predicate(self.from.faction, self.from.kind)
+            || matches!(&self.to, CashDestination::Holder(to) if predicate(to.faction, to.kind))
+    }
+
     /// The piece that took the Cash, by its order in `space` now, or `None` where it is Available.
     pub fn taker(&self, space: &Space) -> Option<CashPlacement> {
         let CashDestination::Holder(to) = &self.to else {
@@ -441,6 +447,9 @@ impl Game {
         self.profit_follows(moved);
         self.bribe_follows(moved);
         self.march_follows(moved);
+        self.garrison_follows(moved);
+        self.sweep_follows(moved);
+        self.muscle_follows(moved);
     }
 
     /// What a holder's return does with its Cash, one effect per item (spec #353):

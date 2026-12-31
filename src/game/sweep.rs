@@ -22,8 +22,7 @@ pub(crate) const DEST_ADD_PREFIX: &str = "sweep:dest:add:";
 pub(super) const DEST_REMOVE_PREFIX: &str = "sweep:dest:remove:";
 pub(super) const MOVE_FOR_PREFIX: &str = "sweep:move:";
 pub(super) const ORIGIN_PREFIX: &str = "sweep:origin:";
-pub(super) const TROOPS_ADD: &str = "sweep:quantity:troops:add";
-pub(super) const TROOPS_REMOVE: &str = "sweep:quantity:troops:remove";
+pub(super) const QUANTITY_PREFIX: &str = "sweep:quantity:troops:";
 pub(super) const PLAN_MOVE: &str = "sweep:plan-move";
 pub(super) const CANCEL_MOVE: &str = "sweep:cancel-move";
 pub(crate) const UNDO_PREFIX: &str = "sweep:undo:";
@@ -41,6 +40,15 @@ pub(crate) fn troops_words(count: u8) -> String {
         "1 Troop".into()
     } else {
         format!("{count} Troops")
+    }
+}
+
+fn troops_with_cash_words(count: u8, cash: &[u8]) -> String {
+    let total_cash: u8 = cash.iter().sum();
+    if total_cash == 0 {
+        troops_words(count)
+    } else {
+        format!("{} + {total_cash} Cash", troops_words(count))
     }
 }
 
@@ -62,13 +70,23 @@ pub struct SweepMove {
     pub origin: String,
     pub destination: String,
     pub troops: u8,
+    /// Cash held by each Cash-holding Troop in this group, sorted descending.
+    pub troops_cash: Vec<u8>,
 }
 
 impl SweepMove {
+    fn bare_troops(&self) -> u8 {
+        self.troops - self.troops_cash.len() as u8
+    }
+
+    pub(crate) fn troops_cash_total(&self) -> u8 {
+        self.troops_cash.iter().sum()
+    }
+
     pub fn summary(&self, origin_name: &str, destination_name: &str) -> String {
         format!(
             "{origin_name} → {destination_name} · {}",
-            troops_words(self.troops)
+            troops_with_cash_words(self.troops, &self.troops_cash)
         )
     }
 
@@ -79,8 +97,12 @@ impl SweepMove {
     }
 
     fn line(&self, origin_name: &str, destination_name: &str) -> PieceLine {
-        let troops = Shown::cubes(Kind::Troops, self.troops);
-        PieceLine::new(destination_name, [troops]).from(origin_name)
+        let mut pieces = vec![Shown::cubes(Kind::Troops, self.troops)];
+        let cash = self.troops_cash_total();
+        if cash > 0 {
+            pieces.push(Shown::cash(cash));
+        }
+        PieceLine::new(destination_name, pieces).from(origin_name)
     }
 }
 
@@ -122,6 +144,7 @@ pub(crate) enum SweepPhase {
         origin: String,
         destination: String,
         troops: u8,
+        troops_cash: Vec<u8>,
     },
     Activating {
         pending_spaces: Vec<String>,
@@ -160,6 +183,7 @@ impl Sweep {
                 origin,
                 destination,
                 troops,
+                troops_cash,
             } => (
                 SweepPhaseView::PlanningQuantity,
                 Some(destination.clone()),
@@ -167,6 +191,7 @@ impl Sweep {
                     origin: origin.clone(),
                     destination: destination.clone(),
                     troops: *troops,
+                    troops_cash: troops_cash.clone(),
                 }),
             ),
             SweepPhase::Activating { .. } => (SweepPhaseView::Activating, None, None),
@@ -203,6 +228,43 @@ impl Sweep {
     fn remaining_troops(&self, space: &Space) -> u8 {
         count(space, FACTION, Kind::Troops, State::Ordinary)
             .saturating_sub(self.assigned_from(&space.id))
+    }
+
+    fn unassigned_bare_troops(&self, space: &Space) -> u8 {
+        let planned_bare: u8 = self
+            .moves
+            .iter()
+            .filter(|m| m.origin == space.id)
+            .map(SweepMove::bare_troops)
+            .sum();
+        cash::unassigned_bare(
+            space,
+            (FACTION, Kind::Troops, State::Ordinary),
+            planned_bare,
+        )
+    }
+
+    fn unassigned_troops_cash(&self, space: &Space) -> Vec<u8> {
+        let planned = self
+            .moves
+            .iter()
+            .filter(|m| m.origin == space.id)
+            .flat_map(|m| m.troops_cash.iter().copied());
+        cash::unassigned_cash(space, (FACTION, Kind::Troops, State::Ordinary), planned)
+    }
+
+    fn origin_cash_note(&self, origin: &Space) -> String {
+        match cash::held_cubes_words(Kind::Troops, &self.unassigned_troops_cash(origin)) {
+            Some(held) => format!("; includes {held} (Cash moves with its Troop, R 4.5.2)"),
+            None => String::new(),
+        }
+    }
+
+    fn clear_plan_in(&mut self, space: &str) {
+        self.moves.retain(|m| m.origin != space);
+        if matches!(&self.phase, SweepPhase::PlanningQuantity { origin, .. } if origin == space) {
+            self.phase = SweepPhase::Planning;
+        }
     }
 
     fn origin_allowed_for(&self, origin: &Space, destination: &str) -> bool {
@@ -267,6 +329,8 @@ pub struct SweepPlanning {
     pub origin: String,
     pub destination: String,
     pub troops: u8,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub troops_cash: Vec<u8>,
 }
 
 impl Game {
@@ -305,6 +369,22 @@ impl Game {
             }
         }
         self.operations.set_steps(Steps::Sweep(sweep));
+    }
+
+    /// Keeps an open unpaid Sweep plan consistent when Cash moves onto or off Government Troops:
+    /// drops uncommitted planned Troop moves or a quantity selection leaving that space while
+    /// preserving selected Sweep destinations.
+    pub(in crate::game) fn sweep_follows(&mut self, moved: &cash::CashMoved) {
+        let Some(mut sweep) = self.operations.sweep().cloned() else {
+            return;
+        };
+        if sweep.paid.is_some() {
+            return;
+        }
+        if moved.touches(|f, k| f == FACTION && k == Kind::Troops) {
+            sweep.clear_plan_in(&moved.from.space);
+            self.operations.set_steps(Steps::Sweep(sweep));
+        }
     }
 
     pub(super) fn update_sweep_after_activity(&mut self, moved_troops: bool) {
@@ -638,6 +718,7 @@ impl Game {
                 for origin in &self.spaces {
                     if sweep.origin_allowed_for(origin, destination) {
                         let rem = sweep.remaining_troops(origin);
+                        let cash_note = sweep.origin_cash_note(origin);
                         choices.push(
                             self.offer(
                                 &format!("{ORIGIN_PREFIX}{}", origin.id),
@@ -645,7 +726,7 @@ impl Game {
                                 true,
                                 if limited { "R 2.3.5, 3.2.3" } else { RULE },
                                 format!(
-                                    "Choose how many Troops move from {} into {} ({} left to assign; Police stay in place, R 3.2.3).",
+                                    "Choose how many Troops move from {} into {} ({} left to assign{cash_note}; Police stay in place, R 3.2.3).",
                                     origin.name,
                                     dest_space.name,
                                     troops_words(rem)
@@ -667,49 +748,91 @@ impl Game {
                 origin,
                 destination,
                 troops,
+                troops_cash,
             } => {
                 let origin_space = self.space_named(origin);
                 let dest_space = self.space_named(destination);
-                let rem_t = sweep.remaining_troops(origin_space);
-                if *troops < rem_t {
-                    choices.push(self.offer(
-                        TROOPS_ADD,
-                        format!("+1 Troop ({troops} → {})", troops + 1),
-                        true,
-                        RULE,
-                        format!(
-                            "Troops from {} to {}: {} of {rem_t}.",
-                            origin_space.name,
-                            dest_space.name,
-                            troops + 1
-                        ),
-                    ));
+                let bare = sweep.unassigned_bare_troops(origin_space);
+                let holders = sweep.unassigned_troops_cash(origin_space);
+                let has_holders = !holders.is_empty();
+                let selected_bare = *troops - troops_cash.len() as u8;
+                let mut offer_bucket =
+                    |available: u8, selected: u8, cash_amount: Option<u8>, has_holders: bool| {
+                        let (action_stem, rule, pick, desc) = match cash_amount {
+                            None => (
+                                QUANTITY_PREFIX.trim_end_matches(':').to_owned(),
+                                RULE,
+                                has_holders.then(|| "no Cash".to_owned()),
+                                if has_holders {
+                                    "Troops holding no Cash".to_owned()
+                                } else {
+                                    "Troops".to_owned()
+                                },
+                            ),
+                            Some(c) => (
+                                format!("{QUANTITY_PREFIX}cash:{c}"),
+                                "R 3.2.3, 4.5.2",
+                                Some(format!("holding {c} Cash")),
+                                format!("Troops holding {c} Cash"),
+                            ),
+                        };
+                        let tail = if cash_amount.is_some() {
+                            " Cash moves with its Troop (R 4.5.2)."
+                        } else {
+                            ""
+                        };
+                        for (op, sign, next) in [
+                            ("add", "+", (selected < available).then_some(selected + 1)),
+                            ("remove", "-", selected.checked_sub(1)),
+                        ] {
+                            let Some(next) = next else { continue };
+                            choices.push(
+                                self.offer(
+                                    &format!("{action_stem}:{op}"),
+                                    format!("{sign}1 Troop ({selected} → {next})"),
+                                    true,
+                                    rule,
+                                    format!(
+                                        "{desc} from {} to {}: {next} of {available}.{tail}",
+                                        origin_space.name, dest_space.name
+                                    ),
+                                )
+                                .picking(pick.as_deref())
+                                .at(destination, true),
+                            );
+                        }
+                    };
+                if bare > 0 {
+                    offer_bucket(bare, selected_bare, None, has_holders);
+                }
+                let mut distinct = holders.clone();
+                distinct.dedup();
+                for held_cash in distinct {
+                    let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
+                    let selected_c = troops_cash.iter().filter(|&&h| h == held_cash).count() as u8;
+                    offer_bucket(available_c, selected_c, Some(held_cash), true);
                 }
                 if *troops > 0 {
-                    choices.push(self.offer(
-                        TROOPS_REMOVE,
-                        format!("-1 Troop ({troops} → {})", troops - 1),
-                        true,
-                        RULE,
-                        format!(
-                            "Troops from {} to {}: {} of {rem_t}.",
-                            origin_space.name,
-                            dest_space.name,
-                            troops - 1
-                        ),
-                    ));
-                    choices.push(self.offer(
-                        PLAN_MOVE,
-                        format!("Plan move · {}", troops_words(*troops)),
-                        true,
-                        RULE,
-                        format!(
-                            "Add {} ({} → {}) to the Sweep move plan. Troops move simultaneously when Government commits and pays.",
-                            troops_words(*troops),
-                            origin_space.name,
-                            dest_space.name
-                        ),
-                    ));
+                    let has_cash = !troops_cash.is_empty();
+                    let cash_note = if has_cash {
+                        " Carried Cash moves with its Troops (R 4.5.2)."
+                    } else {
+                        ""
+                    };
+                    let moved = troops_with_cash_words(*troops, troops_cash);
+                    choices.push(
+                        self.offer(
+                            PLAN_MOVE,
+                            format!("Plan move · {moved}"),
+                            true,
+                            if has_cash { "R 3.2.3, 4.5.2" } else { RULE },
+                            format!(
+                                "Add {moved} ({} → {}) to the Sweep move plan. Troops move simultaneously when Government commits and pays.{cash_note}",
+                                origin_space.name, dest_space.name
+                            ),
+                        )
+                        .at(destination, true),
+                    );
                 }
                 choices.push(self.offer(
                     CANCEL_MOVE,
@@ -1133,42 +1256,21 @@ impl Game {
                 origin: origin.to_owned(),
                 destination: dest_id,
                 troops: 0,
+                troops_cash: vec![],
             };
             return Ok(());
         }
+        if let Some(tail) = action.strip_prefix(QUANTITY_PREFIX) {
+            return self.apply_sweep_quantity(tail);
+        }
         match action {
-            TROOPS_ADD | TROOPS_REMOVE => {
-                let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
-                let SweepPhase::PlanningQuantity {
-                    origin,
-                    destination,
-                    troops,
-                } = &sweep.phase
-                else {
-                    return Err("Not choosing Sweep Troop quantity.".into());
-                };
-                let rem_t = sweep.remaining_troops(self.space_named(origin));
-                let mut t = *troops;
-                match action {
-                    TROOPS_ADD if t < rem_t => t += 1,
-                    TROOPS_REMOVE if t > 0 => t -= 1,
-                    _ => return Err("Troop quantity is out of range.".into()),
-                }
-                let origin = origin.clone();
-                let destination = destination.clone();
-                self.operations.sweep_mut().unwrap().phase = SweepPhase::PlanningQuantity {
-                    origin,
-                    destination,
-                    troops: t,
-                };
-                return Ok(());
-            }
             PLAN_MOVE => {
                 let sweep = self.operations.sweep_mut().ok_or("Sweep is not open.")?;
                 let SweepPhase::PlanningQuantity {
                     origin,
                     destination,
                     troops,
+                    troops_cash,
                 } = &sweep.phase
                 else {
                     return Err("Not choosing Sweep Troop quantity.".into());
@@ -1180,6 +1282,7 @@ impl Game {
                     origin: origin.clone(),
                     destination: destination.clone(),
                     troops: *troops,
+                    troops_cash: troops_cash.clone(),
                 };
                 sweep.moves.push(mv);
                 sweep.phase = SweepPhase::Planning;
@@ -1217,6 +1320,34 @@ impl Game {
         Err("Unknown Sweep choice.".into())
     }
 
+    fn apply_sweep_quantity(&mut self, tail: &str) -> Result<(), String> {
+        let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
+        let SweepPhase::PlanningQuantity {
+            origin,
+            destination,
+            troops,
+            troops_cash,
+        } = &sweep.phase
+        else {
+            return Err("Not choosing Sweep Troop quantity.".into());
+        };
+        let origin_space = self.space_named(origin);
+        let bare = sweep.unassigned_bare_troops(origin_space);
+        let holders = sweep.unassigned_troops_cash(origin_space);
+        let mut t = *troops;
+        let mut t_cash = troops_cash.clone();
+        cash::step_cube_quantity(tail, bare, &holders, &mut t, &mut t_cash)?;
+        let origin = origin.clone();
+        let destination = destination.clone();
+        self.operations.sweep_mut().unwrap().phase = SweepPhase::PlanningQuantity {
+            origin,
+            destination,
+            troops: t,
+            troops_cash: t_cash,
+        };
+        Ok(())
+    }
+
     fn commit_sweep(&mut self) -> Result<(), String> {
         let limited = self.operations.limited();
         let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
@@ -1243,49 +1374,34 @@ impl Game {
                 self.alliance.name()
             ));
         }
-        // Guard (#552): refuse rather than silently dropping Cash on moving Troops.
-        for mv in &sweep.moves {
-            let origin = self.space_named(&mv.origin);
-            if origin.holds(FACTION, Kind::Troops) {
-                return Err(
-                    "Moving Government Troops that hold Cash is not supported in this build (R 4.5.2; #552)."
-                        .into(),
-                );
-            }
-        }
         let destinations = sweep.destinations.clone();
         let moves = sweep.moves.clone();
-        // Simultaneous movement: subtract from all origins before adding to destinations so no
-        // Troop moves twice and Troops leaving one selected destination count only at arrival.
+        let piece = (FACTION, Kind::Troops, State::Ordinary);
+        let mut spaces = self.spaces.clone();
+        // Simultaneous movement: take Troops and their Cash from all origins before placing them
+        // at destinations so no Troop moves twice and Troops leaving one selected destination
+        // count only at arrival (R 3.2.3, 4.5.2).
+        let mut carried: Vec<Vec<u8>> = Vec::with_capacity(moves.len());
         for mv in &moves {
-            let origin = self
-                .spaces
+            let origin = spaces
                 .iter_mut()
                 .find(|s| s.id == mv.origin)
                 .ok_or("Unknown Sweep origin.")?;
-            rally::adjust(
-                &mut origin.pieces,
-                FACTION,
-                Kind::Troops,
-                State::Ordinary,
-                -i16::from(mv.troops),
-            )?;
-            origin.pieces.retain(|g| g.count > 0);
+            carried.push(cash::take_with_cash(
+                origin,
+                piece,
+                mv.troops,
+                &mv.troops_cash,
+            )?);
         }
-        for mv in &moves {
-            let dest = self
-                .spaces
+        for (mv, cash) in moves.iter().zip(carried) {
+            let dest = spaces
                 .iter_mut()
                 .find(|s| s.id == mv.destination)
                 .ok_or("Unknown Sweep destination.")?;
-            rally::adjust(
-                &mut dest.pieces,
-                FACTION,
-                Kind::Troops,
-                State::Ordinary,
-                i16::from(mv.troops),
-            )?;
+            dest.put(piece, mv.troops, &cash);
         }
+        self.spaces = spaces;
         self.operations.pay(total_cost, &mut self.resources);
         let pending_spaces: Vec<String> = destinations
             .iter()
@@ -1898,8 +2014,8 @@ mod tests {
     }
 
     #[test]
-    fn cash_under_troops_refuses_their_move_and_cash_under_police_does_not() {
-        // 1. Government Cash on Troops at origin refuses moving Troops from that origin.
+    fn cash_under_troops_moves_with_sweep_while_police_cash_stays_untouched() {
+        // 1. Government Cash on Troops at origin moves with that Troop into the destination.
         let mut troop_cash = reach_1st_eligible_government();
         troop_cash
             .spaces
@@ -1917,14 +2033,25 @@ mod tests {
         troop_cash.apply("sweep:dest:add:la-habana").unwrap();
         troop_cash.apply("sweep:move:la-habana").unwrap();
         troop_cash.apply("sweep:origin:havana").unwrap();
-        troop_cash.apply("sweep:quantity:troops:add").unwrap();
+        troop_cash
+            .apply("sweep:quantity:troops:cash:1:add")
+            .unwrap();
         troop_cash.apply("sweep:plan-move").unwrap();
-        let err = troop_cash.apply("sweep:commit").unwrap_err();
-        assert!(err.contains("Cash"), "{err}");
-        // State did not mutate (still 6 Resources, still Planning).
-        assert_eq!(troop_cash.resources[Faction::Government.index()], 6);
+        troop_cash.apply("sweep:commit").unwrap();
+        troop_cash.apply("sweep:finish").unwrap();
+        assert_eq!(troop_cash.resources[Faction::Government.index()], 4);
+        assert!(troop_cash.space_named("havana").cash.is_empty());
+        assert_eq!(
+            troop_cash.space_named("la-habana").cash,
+            vec![CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            }]
+        );
 
-        // 2. Government Cash on Police at origin does NOT block moving Troops (Police never move).
+        // 2. Government Cash on Police at origin stays untouched when Troops Sweep out.
         let mut police_cash = reach_1st_eligible_government();
         police_cash
             .spaces
@@ -1946,5 +2073,14 @@ mod tests {
         police_cash.apply("sweep:plan-move").unwrap();
         police_cash.apply("sweep:commit").unwrap();
         police_cash.apply("sweep:finish").unwrap();
+        assert_eq!(
+            police_cash.space_named("havana").cash,
+            vec![CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Police,
+                state: State::Ordinary,
+                cash: 1,
+            }]
+        );
     }
 }
