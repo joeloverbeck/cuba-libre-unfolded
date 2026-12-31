@@ -155,33 +155,32 @@ impl Evening {
             launches.iter().find(|it| it.key == key).cloned()
         })
     }
-    fn until<T>(&self, mut comes: impl FnMut() -> Option<T>) -> T {
-        let end = std::time::Instant::now() + SOON;
-        loop {
-            if let Some(it) = comes() {
-                return it;
-            }
-            assert!(std::time::Instant::now() < end, "it never came");
-            thread::sleep(Duration::from_millis(1));
-        }
+    fn until<T>(&self, comes: impl FnMut() -> Option<T>) -> T {
+        poll("it never came", comes)
     }
     /// Wait for live agent news, skipping any superseded `given_up` mailbox entries.
     fn news(&mut self) -> Vec<News> {
-        let end = std::time::Instant::now() + SOON;
-        loop {
-            if self.agents.has_news() {
-                let got = self.agents.news();
-                if !got.is_empty() {
-                    return got;
-                }
-            }
-            assert!(std::time::Instant::now() < end, "no agent news arrived");
-            thread::sleep(Duration::from_millis(1));
-        }
+        poll("no agent news arrived", || {
+            self.agents
+                .has_news()
+                .then(|| self.agents.news())
+                .filter(|got| !got.is_empty())
+        })
     }
     fn decisions(&self) -> Vec<String> {
         let record: Value = serde_json::from_slice(&std::fs::read(&self.save).unwrap()).unwrap();
         serde_json::from_value(record["payload"]["decisions"].clone()).unwrap()
+    }
+}
+
+fn poll<T>(timeout: &str, mut comes: impl FnMut() -> Option<T>) -> T {
+    let end = std::time::Instant::now() + SOON;
+    loop {
+        if let Some(it) = comes() {
+            return it;
+        }
+        assert!(std::time::Instant::now() < end, "{timeout}");
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -924,8 +923,8 @@ fn start_fresh_news_ignores_superseded_wake_entry_in_mailbox() {
         .unwrap();
     hold_return.store(true, Ordering::SeqCst);
     evening.start_fresh(Directorio);
-    // Cancelled `Wake` has exited during `end()` and posted its `given_up` entry, while
-    // `StartFresh` is still paused before returning to `Agents::work`.
+    // Wait for the cancelled `Wake` to post its `given_up` entry while `StartFresh` is still
+    // paused before returning to `Agents::work`.
     evening.until(|| evening.agents.has_news().then_some(()));
 
     let came: Vec<Asked> = thread::scope(|scope| {

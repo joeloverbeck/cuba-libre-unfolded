@@ -738,7 +738,7 @@ pub(super) mod tests {
         /// Held while nothing may become of it, as in the frame of a press.
         held: Arc<Mutex<()>>,
         /// Held by a test that wants `start` to wait before publishing its new launch key.
-        start_held: Arc<AtomicBool>,
+        hold_start: Arc<AtomicBool>,
         starts: Arc<AtomicUsize>,
         wakes: Arc<AtomicUsize>,
     }
@@ -755,9 +755,11 @@ pub(super) mod tests {
         fn wakes(&self) -> usize {
             self.wakes.load(Ordering::SeqCst)
         }
-        fn comes(&self, stopped: Stopped) -> Result<(), Refused> {
+        fn begin(&self) -> Does {
             drop(self.held.lock().unwrap());
-            let does = *self.does.lock().unwrap();
+            *self.does.lock().unwrap()
+        }
+        fn comes(&self, does: Does, stopped: Stopped) -> Result<(), Refused> {
             while matches!(does, Does::Waits) && !stopped() {
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -776,17 +778,18 @@ pub(super) mod tests {
     impl Clients for StandIn {
         fn clear(&self, _: &Rooms) {}
         fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
-            while self.start_held.load(Ordering::SeqCst) && !stopped() {
+            while self.hold_start.load(Ordering::SeqCst) && !stopped() {
                 std::thread::sleep(Duration::from_millis(1));
             }
+            let does = self.begin();
             self.key.lock().unwrap().clone_from(&launch.key);
             self.starts.fetch_add(1, Ordering::SeqCst);
-            self.comes(stopped)
+            self.comes(does, stopped)
         }
         fn wake(&self, _: &Launch, stopped: Stopped) -> Became {
+            let does = self.begin();
             self.wakes.fetch_add(1, Ordering::SeqCst);
-            let does = *self.does.lock().unwrap();
-            match (does, self.comes(stopped)) {
+            match (does, self.comes(does, stopped)) {
                 (Does::IsAtWork, Err(why)) => Became::AtWork(why),
                 (_, came) => came.into(),
             }
@@ -803,7 +806,7 @@ pub(super) mod tests {
             does: Arc::new(Mutex::new(does)),
             key: Arc::default(),
             held: Arc::default(),
-            start_held: Arc::default(),
+            hold_start: Arc::default(),
             starts: Arc::new(AtomicUsize::new(0)),
             wakes: Arc::new(AtomicUsize::new(0)),
         };
@@ -969,7 +972,7 @@ pub(super) mod tests {
         play: Play,
         ui: Interface,
         now: Instant,
-        /// Count of `Agents::work` completions posted after the transport opened.
+        /// Count of `Agents::work` completions for work started after the transport opened.
         posted: Arc<AtomicUsize>,
         _dir: tempfile::TempDir,
     }
@@ -1136,8 +1139,8 @@ pub(super) mod tests {
         fn posted(&self) -> usize {
             self.posted.load(Ordering::SeqCst)
         }
-        /// Wait until `target` post-open worker completions have reached `Agents`'s mailbox,
-        /// then run a frame to drain them.
+        /// Wait until `target` completions of work started after the transport opened have
+        /// reached `Agents`'s mailbox, then run a frame to drain them.
         fn drain_posted(&mut self, target: usize) {
             until(|| self.posted() >= target);
             self.frame(vec![]);
@@ -2765,6 +2768,7 @@ pub(super) mod tests {
             evening.pass(60);
             evening.does(Does::Waits);
             evening.click();
+            until(|| evening.clients.wakes() == 1);
             evening.pass(1);
             assert_eq!(
                 evening.card(),
@@ -2839,13 +2843,13 @@ pub(super) mod tests {
             (SeatState::Waking, Some(Recovery::StartFresh))
         );
 
-        let start_held = Arc::clone(&evening.clients.start_held);
-        start_held.store(true, Ordering::SeqCst);
+        let hold_start = Arc::clone(&evening.clients.hold_start);
+        hold_start.store(true, Ordering::SeqCst);
         evening.does(Does::Calls);
         evening.click();
         // Force the superseded Wake to post its `given_up` mailbox entry while `StartFresh`
         // is still blocked before updating `StandIn::key`.
-        until(|| evening.posted() >= before_posted + 1);
+        until(|| evening.posted() > before_posted);
         let agents = evening.seats.agents.as_ref().unwrap();
         assert!(agents.has_news());
         assert!(!agents.has_live_news());
@@ -2857,7 +2861,7 @@ pub(super) mod tests {
             // depend on this delay.
             scope.spawn(move || {
                 std::thread::sleep(Duration::from_millis(40));
-                start_held.store(false, Ordering::SeqCst);
+                hold_start.store(false, Ordering::SeqCst);
             });
             evening.news();
         });

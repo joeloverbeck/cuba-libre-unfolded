@@ -283,7 +283,7 @@ impl Agents {
     }
 
     /// Whether there is queued [news](Self::news) from work that has not been given up.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "tabletop"))]
     pub(crate) fn has_live_news(&self) -> bool {
         letters(&self.mail)
             .iter()
