@@ -1887,6 +1887,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             let result = after.assault_paid.last().expect("Assault payment has a record");
             format!("Assault resolved in {}. Saved.", result.space_name())
         }
+        _ if crate::game::ExchangeStep::parse(action)
+            .is_some_and(|step| step != crate::game::ExchangeStep::Commit) => {
+            "Decision saved.".into()
+        }
         _ if action.starts_with("rally:") => match &after.event {
             Some(crate::EventProgress::Rally(rally)) => {
                 if !action.starts_with("rally:beneficiary:")

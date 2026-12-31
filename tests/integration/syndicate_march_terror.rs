@@ -859,7 +859,7 @@ fn format_60_save_is_refused_and_files_stay_byte_for_byte_intact() {
         .unwrap();
     drop(session);
 
-    // Rewrite envelope format from "61" to "60" with a valid checksum.
+    // Rewrite the envelope format to "60" with a valid checksum.
     let mut main_rec = record(&path);
     main_rec["identity"]["format"] = serde_json::json!("60");
     let main_bytes = reseal(&main_rec);
@@ -872,7 +872,7 @@ fn format_60_save_is_refused_and_files_stay_byte_for_byte_intact() {
         .expect("format 60 save must be refused")
         .to_string();
     assert!(
-        err.contains("in format 60; this build reads format 61"),
+        err.contains("in format 60; this build reads format 62"),
         "unexpected error: {err}"
     );
     assert_eq!(fs::read(&path).unwrap(), main_bytes);

@@ -18,7 +18,7 @@ struct Target {
 
 impl Target {
     fn holds_cash(&self, space: &Space) -> bool {
-        space.cash.iter().any(|held| held.faction == self.faction)
+        space.cash_of(self.faction) > 0
     }
 }
 

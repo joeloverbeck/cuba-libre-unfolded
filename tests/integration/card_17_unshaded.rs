@@ -357,6 +357,7 @@ fn opening_26july_unshaded_places_four_checks_range_zero_and_no_base_and_hands_t
         Some(EventProgress::Complete(EventOutcome::Unshaded(Rally {
             beneficiary: Directorio,
             resolutions: vec![],
+            pending_exchange: None,
         })))
     );
     assert_eq!(reopen(&path_c).game().observe(), after_nobase);

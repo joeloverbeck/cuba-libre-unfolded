@@ -189,13 +189,8 @@ fn cash_refusal(space: &Space, faction: Faction, target: AirStrikeTarget) -> Opt
     if target != AirStrikeTarget::Guerrilla {
         return None;
     }
-    let holders = space
-        .cash
-        .iter()
-        .filter(|h| h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Active)
-        .count();
-    let active = usize::from(count(space, faction, Kind::Guerrilla, Some(State::Active)));
-    (holders >= active).then(|| {
+    let active = (faction, Kind::Guerrilla, State::Active);
+    (space.free(active) == 0).then(|| {
         format!(
             "Every Active {} Guerrilla in {} holds Cash; striking one is not supported in this build (R 4.2.2, 4.5.2; local policy, #554).",
             faction.name(),

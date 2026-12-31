@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::{construct::destinations_after_return, results::target_label};
+use crate::game::{cash::destinations_after_return, results::target_label};
 
 const FACTION: Faction = Faction::Directorio;
 
@@ -315,8 +315,8 @@ impl Game {
                 removal_group(group.kind, group.state)
             );
             let target = target_label(group.faction, group.kind, group.state);
-            let held = space.cash.iter().filter(|holder| holder.of(group)).count();
-            if usize::from(group.count) > held {
+            let held = space.holders_of(group.piece()).len() as u8;
+            if group.count > held {
                 let (verb, explanation) = if group.kind == Kind::Casino {
                     (
                         "Close",

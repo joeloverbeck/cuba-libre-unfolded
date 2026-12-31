@@ -1,7 +1,7 @@
 //! Results as items (spec #353): the rules authority states what an action has done,
 //! or what a commit will do, as items in its own words. The interface lists the items
 //! under DONE or ON COMMIT; it never splits a sentence into items.
-use super::construct::cash_words;
+use super::cash::cash_words;
 use super::piece_lines::{TO_AVAILABLE, share_lines};
 use super::*;
 
@@ -328,17 +328,23 @@ impl Game {
     /// The rule notes that follow a commit's ON COMMIT list (spec #353), for the
     /// choices whose commit ends an action. The Pass, Assault, paid Rally, Cash transfer
     /// and Manifesto families each state their own (`pass_rule_notes`,
-    /// `assault_rule_notes`, `paid_rally_rule_notes`, `cash_transfer_rule_notes`,
+    /// `assault_rule_notes`, `rally_commit_rule_notes`, `cash_transfer_rule_notes`,
     /// `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
-    /// Underground Guerrilla, is stated here. Profit's commit states its own. The
-    /// explanation the held seats read states the same facts.
+    /// Underground Guerrilla, is stated here. Profit's commit states its own. After them comes the
+    /// Cash that stays with the pieces which the commit turns (R 4.5.2). The explanation and preview
+    /// that the held seats read state the same facts.
     pub(super) fn commit_notes(&self, choice: &mut Choice) {
-        if !choice.rule_notes.is_empty() {
-            return;
-        }
         let Some(preview) = &choice.preview else {
             return;
         };
+        // The Cash that turns with its pieces, last.
+        let notes = preview.notes.iter();
+        let carried = notes.filter(|note| note.kind == NoteKind::CarriedCash);
+        let carried: Vec<String> = carried.map(|note| note.text.clone()).collect();
+        if !choice.rule_notes.is_empty() {
+            choice.rule_notes.extend(carried);
+            return;
+        }
         let mut notes: Vec<String> = vec![];
         // A note a held seat reads in the preview too.
         let mut told_to_seats: Option<String> = None;
@@ -347,11 +353,11 @@ impl Game {
             notes = self.pass_rule_notes(faction, preview);
         } else if action == assault::FINISH {
             notes = self.assault_rule_notes(preview);
-        } else if let Some(rally) = self.paid_rally_rule_notes(action) {
+        } else if let Some(rally) = self.rally_commit_rule_notes(action) {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;
-        } else if action == attack::AMBUSH {
+        } else if attack::is_ambush(action) {
             // What follows the Guerrilla that it Activates.
             notes.extend(self.ambush_note());
         } else if action.starts_with(attack::REMOVE) {
@@ -382,6 +388,7 @@ impl Game {
         if let (Some(told), Some(preview)) = (told_to_seats, choice.preview.as_mut()) {
             preview.notes.push(told.into());
         }
+        notes.extend(carried);
         choice.rule_notes = notes;
     }
 }
@@ -658,7 +665,7 @@ impl Game {
         items.extend(told.into_iter().map(ResultItem::new));
         items.extend(preview.standings.iter().map(StandingChange::item));
         items.extend(self.holder_return_items(after, action));
-        items.extend(self.paid_rally_exchange_cash_items(after, action));
+        items.extend(self.exchange_cash_items(after, action));
         items.extend(self.train_base_cash_items(after, action));
         items
     }

@@ -546,16 +546,7 @@ fn event_effects(view: &Observation) -> (choice::Results, choice::Named) {
                     notes.push(note(&format!("rally-none:{}", step.space), words));
                 }
             }
-            rally
-                .resolutions
-                .iter()
-                .filter_map(|step| {
-                    Some((
-                        format!("rally-record:{}", step.space),
-                        step.free_done(space_name(view, &step.space), rally.beneficiary)?,
-                    ))
-                })
-                .collect()
+            choice::free_rally_done(view, rally, "rally")
         }
     };
     (effects, notes)

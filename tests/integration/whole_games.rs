@@ -11,7 +11,7 @@
 //!
 //! Not read: which choices the Events of cards 19 to 21 offer, and what they do to the map. Tests
 //! of their own assert that. What Cash blocks is let off where the game refuses it for that
-//! reason, until stage 3 of #785.
+//! reason, until #802 to #805 let holders move and leave.
 use super::{
     card_17_whole::{
         Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces,
@@ -23,7 +23,8 @@ use super::{
     shuffled_deck::{events, order},
 };
 use cuba_libre_unfolded::{
-    Faction, Game, Kind, Observation, Refusal, Start, Terrain, save::Session,
+    CashHolder, Faction, Game, Group, Kind, Observation, Refusal, Space, Start, State, Terrain,
+    save::Session,
 };
 use serde_json::json;
 use std::{
@@ -472,11 +473,114 @@ fn event_moves_resources(before: &Observation, by: Faction, action: &str, after:
     assert_eq!(after.resources, expected, "Resources after {action}");
 }
 
+/// A piece that only turns over keeps its Cash (R 4.5.2): the actions that turn pieces leave under
+/// each faction's pieces of a kind, in each space, what they held.
+fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observation) {
+    let turns = match action.split(':').collect::<Vec<_>>()[..] {
+        ["terror" | "attack", ..] | ["bribe", "commit"] | ["resolve-shaded"] => true,
+        ["garrison" | "sweep", "activate", ..] | ["march", ..] => true,
+        ["paid-rally" | "rally", _, how, ..] => how == "flip",
+        _ => false,
+    };
+    if !turns {
+        return;
+    }
+    let held = |view: &Observation| {
+        let under = |space: &Space| {
+            let holders = space.cash.iter();
+            let mut held: Vec<_> = holders
+                .map(|h| (h.faction.index(), h.kind as u8, h.cash))
+                .collect();
+            held.sort_unstable();
+            (space.id.clone(), held)
+        };
+        view.spaces.iter().map(under).collect::<Vec<_>>()
+    };
+    assert_eq!(held(before), held(after), "the Cash after {action}");
+}
+
+/// Terror and Ambush turn the one Guerrilla that `by` picked (R 3.3.4, 4.3.2): the `k`-th of the
+/// Underground ones there that hold Cash, or one without Cash. Where every one there holds the same,
+/// there is nothing to pick.
+fn turns_the_holder_picked(before: &Observation, by: Faction, action: &str, after: &Observation) {
+    let words: Vec<_> = action.split(':').collect();
+    let picks = match words[..] {
+        ["terror", space, ..] => before.spaces.iter().any(|s| s.id == space),
+        ["attack", "ambush", ..] => true,
+        _ => false,
+    };
+    if !picks {
+        return;
+    }
+    let hidden = (by, Kind::Guerrilla, State::Underground);
+    let held = |space: &Space| -> Vec<u8> {
+        let holders = space.cash.iter().filter(|held| held.piece() == hidden);
+        holders.map(|held| held.cash).collect()
+    };
+    let turned = before.spaces.iter().zip(&after.spaces);
+    let turned = turned.filter(|(was, is)| held(was) != held(is));
+    let turned: Vec<_> = turned.collect();
+    let mut picked = words.iter().skip_while(|word| **word != "holder").skip(1);
+    match (picked.next(), &turned[..]) {
+        (Some(k), [(was, is)]) => {
+            let mut left = held(was);
+            left.remove(k.parse::<usize>().unwrap() - 1);
+            assert_eq!(held(is), left, "the holders after {action}");
+        }
+        (None, []) => {}
+        (None, [(was, _)]) => {
+            let holders = held(was);
+            let pieces = was.pieces.iter().find(|group| group.piece() == hidden);
+            let all = usize::from(pieces.unwrap().count) == holders.len();
+            assert!(
+                all && holders.iter().all(|cash| *cash == holders[0]),
+                "{action}"
+            );
+        }
+        (picked, turned) => panic!("{action}: {picked:?} turned in {} spaces", turned.len()),
+    }
+}
+
+/// The standard set-up of `seed`. Every fourth game puts the four markers under pieces at once, so
+/// that its Operations meet Cash before Profit has placed any.
+fn start(seed: u64) -> Start {
+    let mut start = Start::standard(seed);
+    if seed % 4 == 3 {
+        let mut picks = Picks(seed);
+        let mut left = 4;
+        while left > 0 {
+            let space = &mut start.spaces[picks.below(13)];
+            let bare = |group: &&Group| {
+                let alike = |h: &&CashHolder| {
+                    (h.faction, h.kind, h.state) == (group.faction, group.kind, group.state)
+                };
+                let held = space.cash.iter().filter(alike).count();
+                matches!(group.kind, Kind::Guerrilla | Kind::Troops | Kind::Police)
+                    && usize::from(group.count) > held
+            };
+            let groups: Vec<Group> = space.pieces.iter().filter(bare).cloned().collect();
+            if groups.is_empty() {
+                continue;
+            }
+            let group = &groups[picks.below(groups.len())];
+            let cash = left.min(1 + picks.below(2) as u8);
+            space.cash.push(CashHolder {
+                faction: group.faction,
+                kind: group.kind,
+                state: group.state,
+                cash,
+            });
+            left -= cash;
+        }
+    }
+    start
+}
+
 /// Plays the game of `route.seed` to its last Event, aims at the `missing` actions, reads each
 /// decision and adds it to `route`.
 fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
     let seed = route.seed;
-    let mut game = Start::standard(seed).game().unwrap();
+    let mut game = start(seed).game().unwrap();
     let mut picks = Picks(seed);
     let mut plan = Plan::new(seed, missing);
     let mut played = Played {
@@ -523,6 +627,8 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
                 );
             }
         }
+        let ids: BTreeSet<_> = now.choices.iter().map(|choice| &choice.id).collect();
+        assert_eq!(ids.len(), now.choices.len(), "a choice is offered twice");
         let action = plan
             .pick(&now, &reader, &mut picks)
             .expect("somebody has a choice");
@@ -531,6 +637,8 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         let by = choice.owner;
         game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
+        keeps_cash_with_its_piece(&now, &action, &after);
+        turns_the_holder_picked(&now, by, &action, &after);
         // Only the Events of other cards than 17 are not read by the rules' names.
         let mut turns = reader.turn.iter();
         let event = turns.any(|turn| turn.name.starts_with("Event"));
@@ -569,8 +677,7 @@ fn saves(route: &NamesFailure, game: &Played, at: usize) {
     let dir = tempfile::tempdir().unwrap();
     let saved = |name: &str, (made, position): &(usize, Game)| {
         let path = dir.path().join(name);
-        let start = Start::standard(route.seed);
-        drop(Session::create_from(&path, start).unwrap());
+        drop(Session::create_from(&path, start(route.seed)).unwrap());
         let mut record = record(&path);
         record["payload"]["decisions"] = json!(route.decisions[..*made]);
         record["payload"]["position"] = json!(position);
@@ -595,9 +702,10 @@ fn saves(route: &NamesFailure, game: &Played, at: usize) {
     opens(&saved("whole.json", whole), &whole.1);
 }
 
-/// The games played at once, and how many times. Each time aims at what no game has played yet.
+/// The games played at once, and how many times at most: a run ends once every action was played.
+/// Each time aims at what no game has played yet.
 const GAMES: u64 = 24;
-const BATCHES: u64 = 6;
+const BATCHES: u64 = 10;
 /// The card that each of the first games plays through `Session` and reopens.
 const SAVED: [usize; 3] = [3, 4, 5];
 

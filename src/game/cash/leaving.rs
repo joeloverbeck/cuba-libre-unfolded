@@ -13,11 +13,14 @@
 //! any faction, as Profit mode's holder rows list them, or Available. One decision
 //! returns the piece and moves its Cash (including stacked Cash), so each holder's Cash
 //! has its own decision.
-use super::profit::cash_holders;
-use super::*;
-use crate::game::pile_facts::ordinal;
+use super::{
+    holder::{CashPlacement, Piece, can_hold, cash_holders, nth},
+    pick::Pick,
+};
+use crate::game::*;
 
-const HOLDER: &str = ":holder:";
+/// Before the order of the holder that a choice names.
+pub(super) const HOLDER: &str = ":holder:";
 const CASH: &str = ":cash:";
 const AVAILABLE: &str = "available";
 /// The rule a holder's return follows for its Cash, a rule note beside its items.
@@ -77,12 +80,10 @@ pub(crate) fn destination(action: &str) -> Option<CashDestination> {
 /// A holder's return, checked against the position it is decided in.
 struct Return {
     space: usize,
-    /// The returned holder's index in the space's `cash`.
-    holder: usize,
-    /// The returned holder's 1-based ordinal among holders of its group.
-    ordinal: u8,
-    kind: Kind,
-    state: State,
+    /// The pieces that return: one holder, and others holding no Cash.
+    pick: Pick,
+    /// The holder among them.
+    holder: CashPlacement,
     /// The Cash it holds.
     cash: u8,
     /// The space once the pieces and the holder's Cash have left it.
@@ -90,37 +91,27 @@ struct Return {
     destination: Option<CashDestination>,
 }
 
-/// The indices in `space.cash` of `group`'s holders, in their order.
-fn holders(space: &Space, group: &Group) -> Vec<usize> {
-    space
-        .cash
-        .iter()
-        .enumerate()
-        .filter(|(_, held)| held.of(group))
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// The pieces of `group` holding no Cash.
-fn free(space: &Space, group: &Group) -> u8 {
-    group.count - holders(space, group).len() as u8
-}
-
-/// `space` once `n` pieces of `group` and the holder at `holder` have left it.
-pub(in crate::game) fn without(space: &Space, group: &Group, n: u8, holder: usize) -> Space {
-    let mut after = space.clone();
-    after.cash.remove(holder);
-    for piece in &mut after.pieces {
-        if piece.piece() == group.piece() {
-            piece.count -= n;
-        }
+/// The return of `n` pieces alike `piece` from a space, of which the group's `k`-th holder is one.
+fn with_holder(piece: Piece, n: u8, k: u8) -> Pick {
+    Pick {
+        piece,
+        count: n,
+        holders: vec![k],
     }
-    after.pieces.retain(|p| p.count > 0);
-    after
 }
 
-/// Where the Cash of the holder a return takes may go: each Guerrilla or cube left in
-/// the space, as Profit mode's holder rows list them, then Available.
+impl Space {
+    /// This space once `pick` and the Cash of its holders have left it, or `None` where such
+    /// pieces are not there.
+    pub(in crate::game) fn without(&self, pick: &Pick) -> Option<Self> {
+        let mut after = self.clone();
+        after.take(pick)?;
+        Some(after)
+    }
+}
+
+/// Where the Cash of a piece that has left `after` may go: each Guerrilla or cube there, as Profit
+/// mode's holder rows list them, then Available.
 pub(in crate::game) fn destinations(after: &Space) -> Vec<CashDestination> {
     cash_holders(after)
         .into_iter()
@@ -129,7 +120,7 @@ pub(in crate::game) fn destinations(after: &Space) -> Vec<CashDestination> {
         .collect()
 }
 
-/// The holder's return that `action` names in `spaces` for `executor`: the group, the
+/// The holder's return that `action` names in `spaces` for `executor`: the pieces, the
 /// holder, and the destination if one is named and present. `None` for a return of
 /// pieces holding no Cash, or one that is not a legal holder's return.
 fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Return> {
@@ -141,19 +132,11 @@ fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Re
         Some((k, slug)) => (k, Some(slug)),
         None => (tail, None),
     };
-    let k: usize = k.parse().ok().filter(|k| *k > 0)?;
-    let ordinal = u8::try_from(k).ok()?;
+    let pick = with_holder((executor, kind, state), n, k.parse().ok()?);
     let index = spaces.iter().position(|s| s.id == id)?;
     let space = &spaces[index];
-    let group = space
-        .pieces
-        .iter()
-        .find(|p| p.piece() == (executor, kind, state))?;
-    let holder = *holders(space, group).get(k - 1)?;
-    if n == 0 || n - 1 > free(space, group) {
-        return None;
-    }
-    let after = without(space, group, n, holder);
+    let after = space.without(&pick)?;
+    let (holder, cash) = pick.held(space).pop()?;
     let destination = match slug {
         Some(slug) => {
             Some(CashDestination::parse(id, slug).filter(|d| destinations(&after).contains(d))?)
@@ -162,11 +145,9 @@ fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Re
     };
     Some(Return {
         space: index,
+        pick,
         holder,
-        ordinal,
-        kind,
-        state,
-        cash: space.cash[holder].cash,
+        cash,
         after,
         destination,
     })
@@ -180,6 +161,54 @@ pub(in crate::game) fn destinations_after_return(
 ) -> Vec<CashDestination> {
     holder_return(spaces, executor, &format!("remove:{selection}"))
         .map_or_else(Vec::new, |taken| destinations(&taken.after))
+}
+
+/// Cash that has left the piece that held it.
+pub(in crate::game) struct CashMoved {
+    /// That piece, by its order until then.
+    pub from: CashPlacement,
+    /// How much it held, all of which moved.
+    pub cash: u8,
+    /// Whether it has left the space too. Otherwise it stays there and holds no Cash.
+    pub left: bool,
+    /// Where the Cash went, by the receiving piece's order once the Cash had left its holder.
+    pub to: CashDestination,
+}
+
+impl CashMoved {
+    /// The piece that took the Cash, by its order in `space` now, or `None` where it is Available.
+    pub fn taker(&self, space: &Space) -> Option<CashPlacement> {
+        let CashDestination::Holder(to) = &self.to else {
+            return None;
+        };
+        // One that held none is now the last of its group's holders.
+        let last = space.holders_of(to.piece()).len() as u8;
+        Some(space.placement(to.piece(), Some(to.holder.unwrap_or(last))))
+    }
+
+    /// The piece that a choice named as `chosen`, by its order now that this Cash has moved in its
+    /// `space`, or `None` where it has left.
+    pub fn follow(&self, chosen: &CashPlacement, space: &Space) -> Option<CashPlacement> {
+        let piece = chosen.piece();
+        let emptied = self.from.holder.expect("the piece that held the Cash");
+        let holder = match chosen.holder {
+            Some(k) if piece == self.from.piece() && k == emptied => {
+                if self.left {
+                    return None;
+                }
+                None
+            }
+            Some(k) if piece == self.from.piece() && k > emptied => Some(k - 1),
+            holder => holder,
+        };
+        // With every piece of the group holding Cash now, a chosen one that held none is the one
+        // that took it.
+        let took = || {
+            let taker = self.taker(space).filter(|taker| taker.piece() == piece);
+            taker.filter(|_| space.free(piece) == 0)?.holder
+        };
+        Some(space.placement(piece, holder.or_else(took)))
+    }
 }
 
 /// Where a returned holder's Cash went, for a report to state (R 4.5.2).
@@ -208,8 +237,8 @@ pub(crate) fn returned_cash(
     Some(ReturnedCash {
         space: space.name.clone(),
         cash: taken.cash,
-        owner: space.cash[taken.holder].faction,
-        kind: taken.kind,
+        owner: taken.holder.faction,
+        kind: taken.holder.kind,
         destination: taken.destination?,
     })
 }
@@ -232,8 +261,9 @@ impl Game {
             space.id,
             removal_group(group.kind, group.state)
         );
-        let held = holders(space, group);
-        let free = free(space, group);
+        let piece = group.piece();
+        let held = space.holders_of(piece);
+        let free = space.free(piece);
         let (one, many) = piece_words(group.kind);
         let mut choices = vec![];
         if held.is_empty() {
@@ -281,15 +311,11 @@ impl Game {
         if n - 1 > free {
             return choices;
         }
-        for (k, &index) in held.iter().enumerate() {
-            let lead = format!("{plain}{HOLDER}{}", k + 1);
+        for (k, cash) in (1..).zip(held) {
+            let lead = format!("{plain}{HOLDER}{k}");
             // The first holder is named plainly and a later one by its ordinal, as
             // Profit's rows name them (GLOSSARY.md, "Cash holder").
-            let holder = if k == 0 {
-                format!("the {one} holding Cash")
-            } else {
-                format!("the {} {one} holding Cash", ordinal(k as u8 + 1))
-            };
+            let holder = format!("the {}{one} holding Cash", nth(k));
             let lead_label = match n {
                 1 => format!("Return {holder} to Available"),
                 _ => format!(
@@ -297,8 +323,8 @@ impl Game {
                     pieces_holding_none(group.kind, n - 1)
                 ),
             };
-            let cash = space.cash[index].cash;
-            let after = without(space, group, n, index);
+            let after = space.without(&with_holder(piece, n, k));
+            let after = after.expect("a holder and enough others are there");
             let destinations = destinations(&after);
             let reason = if destinations.len() == 1 {
                 Said::words(format!(
@@ -370,38 +396,31 @@ impl Game {
             "That piece is not there to return, or not there to receive the Cash (R 4.5.2).",
         )?;
         let destination = taken.destination.ok_or(CHOOSE_DESTINATION)?;
-        let space_id = self.spaces[taken.space].id.clone();
         let space = &mut self.spaces[taken.space];
-        let cash = space.cash.remove(taken.holder).cash;
-        let appended_to = if let CashDestination::Holder(to) = &destination {
-            let append = to.holder.is_none().then(|| {
-                let prior_holders = space
-                    .cash
-                    .iter()
-                    .filter(|held| held.piece() == to.piece())
-                    .count();
-                (to, prior_holders)
-            });
-            space.give_cash(to, cash);
-            append
-        } else {
-            None
-        };
-        self.return_own_pieces(executor, plain(selection))?;
-        self.on_holder_removed(&space_id, executor, taken.kind, taken.state, taken.ordinal);
-        if let Some((to, _)) = &appended_to {
-            self.fangio_follows_cash(&space_id, to.piece());
+        *space = taken.after;
+        if let CashDestination::Holder(to) = &destination {
+            space.give_cash(to, taken.cash);
         }
+        self.add_available(executor, taken.holder.kind, taken.pick.count);
+        self.follow_cash(&CashMoved {
+            from: taken.holder,
+            cash: taken.cash,
+            left: true,
+            to: destination,
+        });
         self.void_lost_fangio_choices();
-        self.on_paid_rally_holder_removed(
-            &space_id,
-            executor,
-            taken.kind,
-            taken.state,
-            taken.ordinal,
-            appended_to,
-        );
         Ok(())
+    }
+
+    /// Keeps every choice still open with the holder that it means, once Cash has left the piece
+    /// that held it: the pieces of a group are told apart by the order of their holders alone,
+    /// and Cash that moves changes it.
+    pub(in crate::game) fn follow_cash(&mut self, moved: &CashMoved) {
+        self.fangio_follows(moved);
+        self.rally_follows(moved);
+        self.train_follows(moved);
+        self.profit_follows(moved);
+        self.bribe_follows(moved);
     }
 
     /// What a holder's return does with its Cash, one effect per item (spec #353):
@@ -454,9 +473,8 @@ impl Game {
 /// The warning a holder's return gives when no Guerrilla or cube of `faction` stays in
 /// the space to receive the Cash.
 pub(in crate::game) fn no_own_holder_left(after: &Space, faction: Faction) -> Option<String> {
-    let stays = after.pieces.iter().any(|p| {
-        p.faction == faction && matches!(p.kind, Kind::Troops | Kind::Police | Kind::Guerrilla)
-    });
+    let mut there = after.pieces.iter();
+    let stays = there.any(|p| p.faction == faction && can_hold(p.kind));
     (!stays).then(|| {
         let who = if faction == Faction::Government {
             "Government cube".to_owned()
@@ -511,6 +529,7 @@ mod tests {
     const TWO_DIRECTORIO: &str = "the-twelve:remove:havana:directorio-underground-2";
     const PLAIN: &str = "remove:havana:underground:1";
     const HOLDER: &str = "remove:havana:underground:1:holder:1";
+    const SYNDICATE: Faction = Faction::Syndicate;
     const SYNDICATE_U: (Faction, Kind, State) = (SYNDICATE, Kind::Guerrilla, State::Underground);
 
     fn ok(game: &mut Game, action: &str) {

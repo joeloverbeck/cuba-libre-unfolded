@@ -10,8 +10,8 @@
 //! such as `directorio-underground-1,syndicate-underground-1`. With no Guerrilla on
 //! the map the Event removes none and needs no space: `the-twelve:remove-none`
 //! resolves it (local policy, #301; R 5.1.3).
-use super::counts::divisions;
 use super::*;
+use super::{counts::divisions, said::and_list};
 
 const REMOVE: &str = "the-twelve:remove:";
 /// Resolves the open Event when no Guerrilla is on the map (R 5.1.3).
@@ -229,18 +229,6 @@ pub(crate) fn describe(mix: &[Group]) -> String {
     and_list(&parts)
 }
 
-/// "Havana", "Havana and Oriente", "Havana, Santiago de Cuba and Oriente".
-fn and_list(parts: &[impl AsRef<str>]) -> String {
-    match parts {
-        [] => String::new(),
-        [one] => one.as_ref().to_owned(),
-        [init @ .., last] => {
-            let init: Vec<&str> = init.iter().map(AsRef::as_ref).collect();
-            format!("{} and {}", init.join(", "), last.as_ref())
-        }
-    }
-}
-
 fn state_word(state: State) -> &'static str {
     match state {
         State::Active => "Active",
@@ -259,14 +247,12 @@ impl Game {
     /// tied for the most, more Guerrillas must go than hold no Cash.
     pub(super) fn the_twelve_stranded(&self) -> Option<&'static str> {
         let tied = targets(&self.spaces);
-        let holders = |space: &Space| -> usize {
-            let held = space.cash.iter();
-            held.filter(|held| held.kind == Kind::Guerrilla).count()
+        let free = |space: &Space| -> u8 {
+            let held = space.pieces.iter();
+            let held = held.filter(|group| group.kind == Kind::Guerrilla);
+            held.map(|group| space.free(group.piece())).sum()
         };
-        let blocked = |space: &&Space| {
-            let free = usize::from(guerrillas(space)) - holders(space);
-            free < usize::from(quota(guerrillas(space)))
-        };
+        let blocked = |space: &&Space| free(space) < quota(guerrillas(space));
         (self.the_twelve_open() && !tied.is_empty() && tied.iter().all(blocked))
             .then_some(CASH_IN_THE_WAY)
     }

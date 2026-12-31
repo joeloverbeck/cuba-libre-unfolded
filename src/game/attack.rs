@@ -209,8 +209,8 @@ fn piece_words(group: &Group) -> String {
 /// Closed Casinos are none.
 struct Target<'a> {
     group: &'a Group,
-    /// How many of them hold Cash, which Attack does not capture yet (#800).
-    holders: usize,
+    /// How many of them hold no Cash. Attack does not capture Cash yet (#805).
+    free: u8,
     /// What keeps them there for now (R 3.3.3), or None.
     behind: Option<Behind>,
 }
@@ -221,7 +221,7 @@ struct Behind {
     guards: u8,
     /// Whose the first of them is.
     owner: Faction,
-    /// Whether one of them holds Cash, which Attack does not capture yet (#800).
+    /// Whether one of them holds Cash, which Attack does not capture yet (#805).
     holding: bool,
     /// "Troops and Police".
     names: String,
@@ -232,7 +232,7 @@ struct Behind {
 impl Target<'_> {
     /// Whether one can be taken now without the Cash of the piece that holds it.
     fn open(&self) -> bool {
-        self.behind.is_none() && usize::from(self.group.count) > self.holders
+        self.behind.is_none() && self.free > 0
     }
 }
 
@@ -254,7 +254,7 @@ fn targets(space: &Space, faction: Faction) -> Vec<Target<'_>> {
         .filter(|group| group.kind != Kind::Casino || group.state == State::Open)
         .map(|group| Target {
             group,
-            holders: space.cash.iter().filter(|held| held.of(group)).count(),
+            free: space.free(group.piece()),
             behind: behind(space, group),
         })
         .collect();
@@ -308,10 +308,7 @@ fn behind(space: &Space, group: &Group) -> Option<Behind> {
             .map(|(faction, kind, _)| total(&space.pieces, *faction, *kind))
             .sum(),
         owner: left[0].0,
-        holding: space.cash.iter().any(|held| {
-            left.iter()
-                .any(|(faction, kind, _)| held.faction == *faction && held.kind == *kind)
-        }),
+        holding: (left.iter()).any(|(faction, kind, _)| space.holds(*faction, *kind)),
         names,
         said,
     })
@@ -592,21 +589,34 @@ impl Game {
         } else {
             None
         };
+        let Some(refusal) = refusal else {
+            let hidden = (faction, Kind::Guerrilla, State::Underground);
+            choices.extend(Pick::one(space, hidden).into_iter().map(|way| {
+                // Its row stands alone in the panel, so it says who holds the Cash.
+                let which = way.words.map_or(String::new(), |words| match way.pick.holders[..] {
+                    [] => format!(" with {words}"),
+                    _ => format!(" {words}"),
+                });
+                let label = match which.is_empty() {
+                    true => String::new(),
+                    false => format!(" · Guerrilla{which}"),
+                };
+                self.offer(
+                    &format!("{AMBUSH}{}", way.id),
+                    format!("Ambush{label}"),
+                    true,
+                    ambush_rule(faction),
+                    format!("Activate 1 Underground {name} Guerrilla{which} in {at} only. The Attack succeeds without a roll and {takes}, then {goods}"),
+                )
+            }));
+            return choices;
+        };
         let mut ambush = self
-            .offer(
-                AMBUSH,
-                "Ambush",
-                refusal.is_none(),
-                ambush_rule(faction),
-                refusal.unwrap_or_else(|| {
-                    format!("Activate 1 Underground {name} Guerrilla in {at} only. The Attack succeeds without a roll and {takes}, then {goods}")
-                }),
-            )
+            .offer(AMBUSH, "Ambush", false, ambush_rule(faction), refusal)
             .refused_as(Refusal::Rules);
         let elsewhere =
             |space: &Space| !attack.attacked(&space.id) && underground(space, faction) > 0;
-        if !ambush.supported
-            && !self.operations.limited()
+        if !self.operations.limited()
             && self.balance_after_transfers(faction) >= COST
             && self.attack_spaces(faction).any(elsewhere)
         {
@@ -660,7 +670,7 @@ impl Game {
                 let first = first.name();
                 Said::words(format!("{first} has another piece there. Once the Attack has targeted {first}, it takes another faction's piece only when {first} has none left to take (R 1.4.1, 3.1; developer clarification, #795).")).gist(Gist::TargetedFirst)
             });
-            let mixed = first.is_none() && target.open() && target.holders > 0;
+            let mixed = first.is_none() && target.open() && target.free < target.group.count;
             let open = behind.is_none() && first.is_none();
             let next = blocked.filter(|blocked| *blocked != faction && open);
             let next = next.map(|blocked| {
@@ -775,12 +785,14 @@ impl Game {
                 self.finish_operation();
                 return Ok(());
             }
-            ROLL | AMBUSH => self.resolve_attack(action == AMBUSH, revision)?,
             REMOVE_NO_MORE => self.attack_result()?.remaining = 0,
             PLACE => return self.place_captured_goods(),
             PLACE_NONE => {
                 self.attack_result()?.captured_goods = CapturedGoods::NoneAvailable;
                 return Ok(());
+            }
+            _ if let Some(method) = Method::parse(action) => {
+                self.resolve_attack(method, revision)?
             }
             _ if let Some(target) = action.strip_prefix(REMOVE) => self.take_target(target)?,
             _ => {
@@ -817,9 +829,9 @@ impl Game {
         Ok(space.ok_or("Unknown Attack space.")?)
     }
 
-    fn resolve_attack(&mut self, ambush: bool, revision: u64) -> Result<(), String> {
+    fn resolve_attack(&mut self, method: Method, revision: u64) -> Result<(), String> {
         let (faction, id) = self.attacking()?;
-        let face = (!ambush).then(|| {
+        let face = matches!(method, Method::Roll).then(|| {
             let mut random = SeededRandom::new(self.random);
             let die = (random.index(6) + 1) as u8;
             self.random = random.state();
@@ -828,11 +840,15 @@ impl Game {
         let space = self.attacked_space_mut(&id)?;
         let strength = total(&space.pieces, faction, Kind::Guerrilla);
         // Attack Activates every Guerrilla there (R 3.3.3) and Ambush one (R 4.3.2).
-        let most = if ambush { 1 } else { u8::MAX };
-        let activated = underground(space, faction).min(most);
-        for _ in 0..activated {
-            space.activate_one(faction)?;
-        }
+        let hidden = (faction, Kind::Guerrilla, State::Underground);
+        let turned = match method {
+            Method::Roll => Pick::all(space, hidden),
+            Method::Ambush { holder } => {
+                Pick::named(space, hidden, holder).ok_or("Unknown choice.")?
+            }
+        };
+        space.turn(&turned, State::Active)?;
+        let activated = turned.count;
         let success = face.is_none_or(|die| die <= strength);
         let attack = self.operations.attack_mut().ok_or(NOT_OPEN)?;
         attack.open_space_mut().ok_or(NOT_OPEN)?.result = Some(AttackResult {
@@ -911,9 +927,34 @@ impl Game {
 
     /// The space whose Guerrilla the Ambush `action` turns, and its attacker.
     pub(super) fn ambushed_space(&self, action: &str) -> Option<(Faction, &str)> {
-        let attack = self.operations.attack().filter(|_| action == AMBUSH)?;
+        let attack = self.operations.attack().filter(|_| is_ambush(action))?;
         Some((attack.faction, attack.open_space()?.space.as_str()))
     }
+}
+
+/// How the attacker resolves the open space.
+enum Method {
+    Roll,
+    /// By the `holder`-th of its Underground Guerrillas that hold Cash, or by one without, where the
+    /// id names none ([`cash::Way::id`]).
+    Ambush {
+        holder: Option<u8>,
+    },
+}
+
+impl Method {
+    fn parse(action: &str) -> Option<Self> {
+        match cash::split_holder(action) {
+            (ROLL, None) => Some(Self::Roll),
+            (AMBUSH, holder) => Some(Self::Ambush { holder }),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `action` is Ambush in the open space, by any of the Guerrillas there.
+pub(crate) fn is_ambush(action: &str) -> bool {
+    matches!(Method::parse(action), Some(Method::Ambush { .. }))
 }
 
 const NOT_OPEN: &str = "No Attack space is open.";

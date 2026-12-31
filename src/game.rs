@@ -7,6 +7,7 @@ pub(crate) mod attack;
 pub use attack::{Attack, AttackResult, AttackedSpace, CapturedGoods};
 pub(crate) mod bribe;
 pub use bribe::{BribeEffect, BribeView, BribedPieces};
+mod activation;
 mod cards;
 pub(crate) mod cash;
 pub(crate) mod cash_transfer;
@@ -38,6 +39,7 @@ mod piece_lines;
 mod pile_facts;
 mod played;
 mod rally;
+mod rally_exchange;
 #[cfg(test)]
 mod raul;
 mod refusal;
@@ -106,15 +108,16 @@ pub use cards::{
     printed_order,
 };
 use cards::{FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED};
+use cash::Pick;
+pub(crate) use cash::returned_cash;
+pub use cash::{CashDestination, CashPlacement, HeldCash, PendingHolderCash, ReturnedCash};
 pub(crate) use construct::construct_name;
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::places_under_a_holder;
-pub(crate) use construct::returned_cash;
 pub use construct::{
-    CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructPlan,
-    ConstructResolution, HolderRow, ProfitSide, ProfitView, Selection,
+    CONSTRUCT_COST, CloseItem, CloseTag, CloseTarget, ConstructPlan, ConstructResolution,
+    HolderRow, ProfitSide, ProfitView, Selection,
 };
-pub use construct::{CashDestination, ReturnedCash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
 pub use garrison::{
@@ -125,7 +128,7 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 use paid_rally::PaidRally;
-pub use paid_rally::{PaidRallyView, PendingExchange, PendingHolderCash};
+pub use paid_rally::PaidRallyView;
 pub use piece_lines::{PieceLine, Shown, Token};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
@@ -133,6 +136,8 @@ pub use pile_facts::{
 };
 pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
+pub(crate) use rally_exchange::ExchangeStep;
+pub use rally_exchange::PendingExchange;
 pub use refusal::Refusal;
 pub use results::{ResultItem, next_card_item};
 pub use said::{Gist, Lead, Note, NoteKind, Said};
@@ -143,8 +148,8 @@ pub use sweep::{SweepActivation, SweepMove, SweepPhaseView, SweepPlanning, Sweep
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 pub use train::{
-    CivicActionOutcome, CivicActionStep, PendingCubeCash, PendingTrainBase, TrainBaseOutcome,
-    TrainPhaseView, TrainPlacing, TrainResolution, TrainView,
+    CivicActionOutcome, CivicActionStep, PendingTrainBase, TrainBaseOutcome, TrainPhaseView,
+    TrainPlacing, TrainResolution, TrainView,
 };
 #[cfg(feature = "tabletop")]
 pub(crate) use turning::EVENT;
@@ -416,43 +421,6 @@ impl CashHolder {
         self.piece() == group.piece()
     }
 }
-/// A Cash marker's holder as players are told it: the space, the owner (the holder's
-/// faction), the holding piece's kind and face, which of that group's holders it is
-/// (from 1), and the Cash it holds (R 4.5.2).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct HeldCash {
-    pub space: String,
-    pub owner: Faction,
-    pub kind: Kind,
-    pub state: State,
-    pub holder: u8,
-    pub cash: u8,
-}
-impl HeldCash {
-    /// The holding piece's faction (the owner), kind and face.
-    pub fn piece(&self) -> (Faction, Kind, State) {
-        (self.owner, self.kind, self.state)
-    }
-    /// Every held Cash on the map, in map order and each space's holder order.
-    pub fn on(spaces: &[Space]) -> Vec<Self> {
-        spaces
-            .iter()
-            .flat_map(|space| {
-                space.cash.iter().enumerate().map(|(i, held)| Self {
-                    space: space.id.clone(),
-                    owner: held.faction,
-                    kind: held.kind,
-                    state: held.state,
-                    holder: 1 + space.cash[..i]
-                        .iter()
-                        .filter(|other| other.piece() == held.piece())
-                        .count() as u8,
-                    cash: held.cash,
-                })
-            })
-            .collect()
-    }
-}
 #[derive(Debug, PartialEq, Eq)]
 enum CasinoFlipError {
     MissingSource,
@@ -512,46 +480,6 @@ impl Space {
             self.pieces.remove(source);
         } else {
             self.pieces[source].count = remaining;
-        }
-        Ok(())
-    }
-
-    /// Turns one of `faction`'s Underground Guerrillas Active, as Terror does (R 3.3.4). A
-    /// Guerrilla without Cash turns first; once only holders are left, the last one takes its
-    /// Cash with it (R 4.5.2).
-    fn activate_one(&mut self, faction: Faction) -> Result<(), String> {
-        let active = (faction, Kind::Guerrilla, State::Active);
-        let concealed = (faction, Kind::Guerrilla, State::Underground);
-        let group = self
-            .pieces
-            .iter_mut()
-            .find(|group| group.piece() == concealed)
-            .ok_or_else(|| format!("No Underground {} Guerrilla.", faction.name()))?;
-        group.count -= 1;
-        let holders = self
-            .cash
-            .iter()
-            .filter(|holder| holder.piece() == concealed)
-            .count();
-        if usize::from(group.count) < holders
-            && let Some(holder) = self
-                .cash
-                .iter_mut()
-                .rev()
-                .find(|holder| holder.piece() == concealed)
-        {
-            holder.state = State::Active;
-        }
-        self.pieces.retain(|group| group.count > 0);
-        if let Some(group) = self.pieces.iter_mut().find(|group| group.piece() == active) {
-            group.count += 1;
-        } else {
-            self.pieces.push(Group {
-                faction,
-                kind: Kind::Guerrilla,
-                state: State::Active,
-                count: 1,
-            });
         }
         Ok(())
     }
@@ -1750,13 +1678,25 @@ pub struct Choice {
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
     /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
-    /// for Profit's, Muscle's and Bribe's commits, the Passes, Finish Assault, Construct and Rally, and the
-    /// card 17 shaded Event (`Game::commit_notes`). The explanation states the same
-    /// facts.
+    /// for Profit's, Muscle's and Bribe's commits, the Passes, Finish Assault, Construct and Rally, the
+    /// card 17 shaded Event, and any commit that turns pieces with their Cash
+    /// (`Game::commit_notes`). The explanation or the preview states the same facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rule_notes: Vec<String>,
+    /// What tells the pieces that it takes from others of their kind by their Cash, where it is one
+    /// of several such choices: "no Cash", "holding 2 Cash". Its label ends with it.
+    #[serde(skip)]
+    pub pick: Option<String>,
 }
 impl Choice {
+    /// This choice for the pieces that `words` tell from others of their kind.
+    fn picking(mut self, words: Option<&str>) -> Self {
+        if let Some(words) = words {
+            self.label += &format!(" · {words}");
+            self.pick = Some(words.to_owned());
+        }
+        self
+    }
     fn opens(mut self, operation: Operation) -> Self {
         self.back_operation = Some(operation);
         self
@@ -1807,27 +1747,33 @@ impl Choice {
     pub(crate) fn paid_rally_action(&self) -> Option<RallyAction> {
         paid_rally::payment(self.action())
             .map(|(_, action)| action)
-            .or_else(|| {
-                paid_rally::exchange_open(self.action()).map(|(_, underground, _)| {
-                    RallyAction::ReplaceWithBase {
-                        underground,
-                        active: 2 - underground,
-                    }
-                })
-            })
+            .or_else(|| self.exchange_step()?.opens())
     }
 
+    /// Its Guerrillas that hold Cash, where it opens a Base exchange that returns such.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn paid_rally_exchange_holders(&self) -> Option<(u8, Vec<(State, u8)>)> {
-        paid_rally::exchange_open(self.action())
-            .map(|(_, underground, holders)| (underground, holders))
+    pub(crate) fn exchange_holders(&self) -> Option<Vec<(State, u8)>> {
+        match self.exchange_step()? {
+            ExchangeStep::Open { holders, .. } => Some(holders),
+            _ => None,
+        }
     }
 
+    /// The step of a Rally's Base exchange that it takes, where the exchange returns Cash holders.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn paid_rally_exchange_cash(&self) -> Option<(usize, CashDestination)> {
-        let space = self.space()?;
-        let (slot, slug) = paid_rally::exchange_cash(self.action())?;
-        Some((slot, CashDestination::parse(space, slug)?))
+    pub(crate) fn exchange_step(&self) -> Option<ExchangeStep<'_>> {
+        ExchangeStep::parse(self.action())
+    }
+
+    /// Where it sends the Cash of a Guerrilla that a Base exchange returns.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn exchange_cash(&self) -> Option<CashDestination> {
+        match self.exchange_step()? {
+            ExchangeStep::Cash { destination, .. } => {
+                CashDestination::parse(self.space()?, destination)
+            }
+            _ => None,
+        }
     }
 
     /// The action without its match revision: `terror:santiago:opposition` for the id
@@ -1876,16 +1822,16 @@ impl Choice {
     }
     /// For a voluntary return in removal mode: its space, group and quantity.
     pub fn removal(&self) -> Option<(&str, &str, u8)> {
-        piece_selection(construct::plain_return(self.action()).strip_prefix("remove:")?)
+        piece_selection(cash::plain_return(self.action()).strip_prefix("remove:")?)
     }
     /// Whether this is a return of a piece holding Cash (R 4.5.2), with or without its
     /// Cash's destination.
     pub fn returns_holder(&self) -> bool {
-        construct::plain_return(self.action()) != self.action()
+        cash::plain_return(self.action()) != self.action()
     }
     /// For a return of a piece holding Cash: where its Cash goes (R 4.5.2).
     pub fn cash_destination(&self) -> Option<CashDestination> {
-        construct::cash_destination(self.action())
+        cash::destination(self.action())
     }
     /// For a voluntary Casino closure: its space, open group and quantity.
     pub fn casino_closure(&self) -> Option<(&str, &str, u8)> {
@@ -2559,8 +2505,9 @@ impl Game {
             _ if action.starts_with(terror::PREFIX)
                 || action.starts_with(attack::PREFIX)
                 || action.starts_with(terror::ASSASSINATE_PREFIX)
-                || (action.starts_with("rally:")
-                    && self.operations.event_rally().is_some())
+                || (action.starts_with(rally::PREFIX)
+                    && self.operations.event_rally().is_some()
+                    && ExchangeStep::parse(action).is_none())
                 // Choosing a beneficiary with no qualifying space, or the last
                 // decline, completes the Event: its card-end results are listed.
                 || action.starts_with("rally:beneficiary:")
@@ -2583,7 +2530,7 @@ impl Game {
                 || action.starts_with(train::CIVIC_SPACE_PREFIX)
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
-                || action == paid_rally::EXCHANGE_COMMIT
+                || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
                 || action == paid_rally::FINISH
                 || action == paid_rally::DECLINE_LAUNDER
                 || cash_transfer::commits(action)
@@ -2799,12 +2746,8 @@ impl Game {
             preview.placement_available_forces = self.manifesto_available_forces_preview(after);
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
-        } else if action == paid_rally::EXCHANGE_COMMIT {
-            if let Some(pending) = self
-                .operations
-                .rally()
-                .and_then(|r| r.pending_exchange.as_ref())
-            {
+        } else if ExchangeStep::parse(action) == Some(ExchangeStep::Commit) {
+            if let Some(pending) = self.pending_exchange() {
                 preview.placement_available_forces =
                     self.paid_rally_placement(after, pending.action());
             }
@@ -2818,6 +2761,8 @@ impl Game {
             preview.management = self.syndicate_event_management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
+        let carried = self.turned_cash(after, &preview.flips);
+        preview.notes.extend(carried);
         preview.on_commit = self.on_commit(after, &preview, action);
         preview.exchanged_cash = self.exchanged_cash(after, action);
         preview
@@ -2912,10 +2857,10 @@ impl Game {
                     | "event:shaded"
                     | "resolve-shaded"
                     | construct::FINISH
-                    | paid_rally::EXCHANGE_COMMIT
                     | paid_rally::FINISH
                     | paid_rally::DECLINE_LAUNDER
             )
+            || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
             || Self::base_mix_commits_immediately(action)
             || action.starts_with(train::CIVIC_SPACE_PREFIX)
             || action.starts_with(garrison::ACTIVATE_PREFIX)
@@ -2999,7 +2944,10 @@ impl Game {
             notes.extend(self.pass_notes(faction, after));
         } else if matches!(action, "event:shaded" | "resolve-shaded") {
             notes.extend(self.shaded_event_notes(after, action));
-        } else if action.starts_with("rally:") {
+        } else if action.starts_with(rally::PREFIX) {
+            if ExchangeStep::parse(action) == Some(ExchangeStep::Commit) {
+                notes.extend(self.exchange_notes());
+            }
             notes.push("The free Rally adds no eligibility penalty (R 5.5).");
             if let Some(next) = after.next() {
                 notes.push(format!(
@@ -3058,6 +3006,7 @@ impl Game {
             notes.push(note);
         } else if let Some(note) = self.return_note(action) {
             notes.push(note);
+            notes.extend(self.exchange_removal_notes(after));
         }
         notes.into_vec()
     }
@@ -3664,6 +3613,7 @@ impl Game {
             site: None,
             preview: None,
             rule_notes: vec![],
+            pick: None,
         }
     }
 }
@@ -4491,7 +4441,7 @@ impl Game {
                     };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
                     // owner chooses where the Cash goes in the same decision.
-                    if s.cash.iter().any(|held| held.of(p)) {
+                    if !s.holders_of(p.piece()).is_empty() {
                         let label = format!("Return {n} {pieces} to Available");
                         choices.extend(
                             self.return_choices(s, p, n, &label, "R 1.4.1", |_| removal_refusal()),
@@ -4523,7 +4473,7 @@ impl Game {
         let rally_exhausted = self
             .operations
             .event_rally()
-            .is_some_and(|rally| self.rally_choices(rally).is_empty());
+            .is_some_and(|rally| self.rally_options(rally).is_empty());
         let event_settles = self.sequence.first_non_pass().is_some()
             || !self
                 .sequence
@@ -4598,7 +4548,7 @@ impl Game {
                             Some(reason)
                         } else if seen.parse::<u64>() == Ok(revision) {
                             self.construct_refusal(action)
-                                .or_else(|| self.paid_rally_exchange_refusal(action))
+                                .or_else(|| self.exchange_refusal(action))
                                 .or_else(|| self.paid_rally_refusal(action))
                         } else {
                             None
@@ -4776,15 +4726,7 @@ impl Game {
             _ if let Some((space, rally_action)) = paid_rally::payment(action) => {
                 self.apply_paid_rally(space, rally_action)?
             }
-            _ if paid_rally::exchange_open(action).is_some() => {
-                self.apply_paid_rally_exchange_open(action)?
-            }
-            _ if paid_rally::exchange_cash(action).is_some() => {
-                self.apply_paid_rally_exchange_cash(action)?
-            }
-            paid_rally::EXCHANGE_RECHOOSE => self.apply_paid_rally_exchange_rechoose()?,
-            paid_rally::EXCHANGE_CANCEL => self.apply_paid_rally_exchange_cancel()?,
-            paid_rally::EXCHANGE_COMMIT => self.apply_paid_rally_exchange_commit()?,
+            _ if let Some(step) = ExchangeStep::parse(action) => self.apply_exchange_step(step)?,
             construct::OPEN | construct::LIMITED => {
                 return self.apply_construct(action);
             }
@@ -4944,39 +4886,23 @@ impl Game {
         executor: Faction,
         selection: &str,
     ) -> Result<(), &'static str> {
-        let (space, group, n) = piece_selection(selection).ok_or("Unknown choice.")?;
+        let (id, group, n) = piece_selection(selection).ok_or("Unknown choice.")?;
         let (kind, state) = removal_piece(group).ok_or("Unknown choice.")?;
-        let target = self
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == space)
-            .ok_or("Unknown choice.")?;
-        let at = target
-            .pieces
-            .iter()
-            .position(|p| p.piece() == (executor, kind, state))
-            .ok_or("Unknown choice.")?;
-        let left = target.pieces[at]
-            .count
-            .checked_sub(n)
-            .ok_or("Unknown choice.")?;
+        let piece = (executor, kind, state);
+        let space = self.spaces.iter_mut().find(|space| space.id == id);
+        let space = space.filter(|space| space.count(piece) >= n);
+        let space = space.ok_or("Unknown choice.")?;
         // A piece holding Cash leaves only with its Cash's destination (R 4.5.2).
-        let holders = target
-            .cash
-            .iter()
-            .filter(|held| held.of(&target.pieces[at]))
-            .count();
-        if usize::from(left) < holders {
-            return Err(construct::CHOOSE_DESTINATION);
-        }
-        target.pieces[at].count = left;
-        target.pieces.retain(|p| p.count > 0);
-        self.available
-            .iter_mut()
-            .find(|p| p.faction == executor && p.kind == kind)
-            .unwrap()
-            .count += n;
+        let without_cash = Pick::free(piece, n);
+        space.take(&without_cash).ok_or(cash::CHOOSE_DESTINATION)?;
+        self.add_available(executor, kind, n);
         Ok(())
+    }
+    /// Returns pieces that have left the map to `faction`'s Available Forces.
+    fn add_available(&mut self, faction: Faction, kind: Kind, count: u8) {
+        let mut boxes = self.available.iter_mut();
+        let available = boxes.find(|group| (group.faction, group.kind) == (faction, kind));
+        available.expect("every piece has an Available box").count += count;
     }
     /// An authorized Resource transfer, within the limits that offered it.
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {
@@ -5169,33 +5095,12 @@ impl Game {
             .expect("shaded card 17 Event has an executor");
         let mut flips = Vec::new();
         for space in &mut self.spaces {
-            let m26_guerrilla = |p: &Group| p.faction == Faction::M26 && p.kind == Kind::Guerrilla;
-            let Some(underground) = space
-                .pieces
-                .iter()
-                .position(|p| m26_guerrilla(p) && p.state == State::Underground)
-            else {
+            let turned = Pick::all(space, (Faction::M26, Kind::Guerrilla, State::Underground));
+            let count = turned.count;
+            if count == 0 {
                 continue;
-            };
-            let count = space.pieces[underground].count;
-            if let Some(active) = space
-                .pieces
-                .iter_mut()
-                .find(|p| m26_guerrilla(p) && p.state == State::Active)
-            {
-                active.count += count;
-                space.pieces.remove(underground);
-            } else {
-                space.pieces[underground].state = State::Active;
             }
-            for held in &mut space.cash {
-                if held.faction == Faction::M26
-                    && held.kind == Kind::Guerrilla
-                    && held.state == State::Underground
-                {
-                    held.state = State::Active;
-                }
-            }
+            (space.turn(&turned, State::Active)).expect("every 26July Guerrilla there turns");
             flips.push(Flip {
                 space: space.id.clone(),
                 faction: Faction::M26,

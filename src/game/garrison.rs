@@ -14,6 +14,7 @@
 //!    Limited Garrison, any Assault must be in the single destination EC; moving to a City
 //!    or moving `0` cubes leaves no destination EC and offers no Assault (local policy,
 //!    #551).
+use super::activation::Activation;
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
@@ -310,7 +311,7 @@ pub(crate) fn faction_guerrilla_list(
         .join(", ")
 }
 
-fn faction_key(faction: Faction) -> &'static str {
+pub(super) fn faction_key(faction: Faction) -> &'static str {
     match faction {
         Faction::M26 => "m26",
         Faction::Directorio => "directorio",
@@ -729,19 +730,23 @@ impl Game {
                 for ec_id in pending_ecs {
                     let space = self.space_named(ec_id);
                     let cubes = govt_cubes(space);
-                    let underground = guerrillas_by_faction(space, State::Underground);
-                    for allocation in ordered_target_plans(&underground, cubes) {
-                        let spec = format_target_spec(&allocation);
-                        let label = target_plan_label("Activate", &allocation);
+                    for activation in Activation::all(space, cubes) {
+                        let Activation {
+                            allocation,
+                            spec,
+                            label,
+                            pick,
+                            ..
+                        } = &activation;
                         let desc = faction_guerrilla_list(
-                            &allocation,
+                            allocation,
                             "Underground Guerrilla",
                             "Underground Guerrillas",
                         );
                         choices.push(
                             self.offer(
                                 &format!("{ACTIVATE_PREFIX}{ec_id}:{spec}"),
-                                label,
+                                label.as_str(),
                                 true,
                                 "R 3.2.2, 3.1, 1.4.1",
                                 format!(
@@ -750,6 +755,7 @@ impl Game {
                                     if cubes == 1 { "cube" } else { "cubes" }
                                 ),
                             )
+                            .picking(pick.as_deref())
                             .at(ec_id, true),
                         );
                     }
@@ -1283,7 +1289,7 @@ impl Game {
         // Guard (#551): refuse rather than silently dropping Cash on moving cubes.
         for mv in &garrison.moves {
             let origin = self.space_named(&mv.origin);
-            if origin.cash.iter().any(|h| h.faction == FACTION) {
+            if origin.cash_of(FACTION) > 0 {
                 return Err(
                     "Moving Government cubes that hold Cash is not supported in this build (R 4.5.2; #551)."
                         .into(),
@@ -1374,45 +1380,12 @@ impl Game {
         if !pending_ecs.iter().any(|id| id == ec_id) {
             return Err("That Economic Center is not awaiting Activation.".into());
         }
-        let space = self.space_named(ec_id);
-        let cubes = govt_cubes(space);
-        let underground = guerrillas_by_faction(space, State::Underground);
-        let chosen = if spec == "none" {
-            vec![]
-        } else {
-            ordered_target_plans(&underground, cubes)
-                .into_iter()
-                .find(|alloc| format_target_spec(alloc) == spec)
-                .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?
-        };
-        if !chosen.is_empty() {
-            let space = self
-                .spaces
-                .iter_mut()
-                .find(|s| s.id == ec_id)
-                .expect("pending EC exists");
-            for &(faction, amount) in &chosen {
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Underground,
-                    -i16::from(amount),
-                )?;
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Active,
-                    i16::from(amount),
-                )?;
-            }
-            space.pieces.retain(|g| g.count > 0);
-        }
+        let capacity = govt_cubes(self.space_named(ec_id));
+        let activated = self.activate(ec_id, capacity, spec)?;
         let garrison = self.operations.garrison_mut().unwrap();
         garrison.activations.push(GarrisonActivation {
             space: ec_id.to_owned(),
-            activated: chosen,
+            activated,
         });
         if let GarrisonPhase::Activating {
             ref mut pending_ecs,
@@ -1447,9 +1420,8 @@ impl Game {
             .ok_or("That Assault target allocation is not legal under R 3.1 / 1.4.1 / 3.2.4.")?;
         // Guard (#551): refuse rather than silently losing Cash Seizure.
         for &(faction, _) in &chosen {
-            if space.cash.iter().any(|h| {
-                h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Active
-            }) {
+            let struck = (faction, Kind::Guerrilla, State::Active);
+            if !space.holders_of(struck).is_empty() {
                 return Err(
                     "Assaulting a Guerrilla that holds Cash (Seizure) is not supported in this build (R 3.2.4, 4.5.2; #551)."
                         .into(),

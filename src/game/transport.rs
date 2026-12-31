@@ -95,10 +95,7 @@ fn is_city_or_govt_base(space: &Space) -> bool {
 }
 
 fn origin_has_troop_cash(space: &Space) -> bool {
-    space
-        .cash
-        .iter()
-        .any(|h| h.faction == FACTION && h.kind == Kind::Troops)
+    space.holds(FACTION, Kind::Troops)
 }
 
 /// Why `space` cannot be chosen as a Transport origin now (R 4.2.1, 4.5.2).

@@ -904,6 +904,7 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
                 false => "Choose other cubes first".into(),
             },
         ),
+        "bribe:commit" if remedy() == "Clear Bribe's selection" => ("NOT YET", remedy()),
         "bribe:commit" => ("CHOOSE FIRST", "Choose a second piece first".into()),
         "profit:commit" => (
             "CHOOSE FIRST",

@@ -1,5 +1,10 @@
 //! The free Operation granted by Alberto Bayo's unshaded text.
+use super::cash::{Pick, Piece, cash_words};
+use super::rally_exchange::{PendingExchange, exchange_rows};
 use super::*;
+
+/// What the ids of the free Rally's choices begin with.
+pub(super) const PREFIX: &str = "rally:";
 
 /// One resolution per qualifying space, in the beneficiary's chosen order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -7,6 +12,8 @@ use super::*;
 pub struct Rally {
     pub beneficiary: Faction,
     pub resolutions: Vec<RallyResolution>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub pending_exchange: Option<PendingExchange>,
 }
 
 impl Rally {
@@ -58,7 +65,7 @@ impl RallyResolution {
             RallyAction::FlipUnderground(_) => "flip".into(),
             RallyAction::ReplaceWithBase { underground, .. } => format!("base:{underground}"),
         };
-        format!("rally:{}:{method}", self.space)
+        format!("{PREFIX}{}:{method}", self.space)
     }
 
     /// A free Rally space as a DONE item (spec #353, #365): the space and what Rally
@@ -87,8 +94,8 @@ impl RallyResolution {
         Some(ResultItem::new(format!("{space_name} · {did}")).drawn(line))
     }
 
-    /// A free Rally space that changed nothing, as a rule note: "Sierra Maestra: 26July
-    /// chose to place 0 Guerrillas, so no piece moved."
+    /// A free Rally space that changed nothing, or a flip that carried Cash Underground, as a rule
+    /// note: "Sierra Maestra: 26July chose to place 0 Guerrillas, so no piece moved."
     pub fn free_note(&self, space_name: &str, beneficiary: Faction) -> Option<String> {
         let f = beneficiary.name();
         match self.action {
@@ -98,9 +105,56 @@ impl RallyResolution {
             RallyAction::FlipUnderground(0) => {
                 Some(format!("{space_name}: no {f} Guerrilla changed face."))
             }
-            _ => None,
+            _ => self.carried_note(space_name, beneficiary),
         }
     }
+
+    /// Cash movements committed atomically with a Base exchange, one DONE item per
+    /// returned holder (spec #353, R 4.5.2).
+    pub fn cash_done(&self) -> Vec<ResultItem> {
+        self.cash_moves
+            .iter()
+            .map(|moved| results::cash_item(&moved.space, moved.cash, &moved.destination))
+            .collect()
+    }
+
+    /// The Cash that a flip carried Underground, as a rule note.
+    pub fn carried_note(&self, space_name: &str, faction: Faction) -> Option<String> {
+        let RallyAction::FlipUnderground(n) = self.action else {
+            return None;
+        };
+        (self.carried_cash > 0).then(|| {
+            format!(
+                "{space_name}: {} moved Underground with {name}'s {} and stays {name}'s (R 4.5.2).",
+                cash_words(self.carried_cash),
+                if n == 1 { "Guerrilla" } else { "Guerrillas" },
+                name = faction.name(),
+            )
+        })
+    }
+}
+
+/// The space and the procedure that `step` names: `<space>:place:<n>`, `<space>:flip:<n>`, or
+/// `<space>:base:<n>` for `n` Underground Guerrillas of the 2 that a Base replaces.
+pub(super) fn procedure(step: &str) -> Option<(&str, RallyAction)> {
+    let (space, method) = step.split_once(':')?;
+    let (procedure, amount) = method.split_once(':')?;
+    let amount: u8 = amount.parse().ok()?;
+    let action = match procedure {
+        "place" => RallyAction::Place(amount),
+        "base" if amount <= 2 => RallyAction::ReplaceWithBase {
+            underground: amount,
+            active: 2 - amount,
+        },
+        "flip" => RallyAction::FlipUnderground(amount),
+        _ => return None,
+    };
+    Some((space, action))
+}
+
+/// `faction`'s Guerrillas of one face.
+pub(super) fn guerrilla(faction: Faction, state: State) -> Piece {
+    (faction, Kind::Guerrilla, state)
 }
 
 impl RallyAction {
@@ -158,9 +212,11 @@ impl RallyAction {
             Self::ReplaceWithBase {
                 underground,
                 active,
-            } => {
-                format!("Replace {underground} Underground and {active} Active with a Base")
-            }
+            } => match (underground, active) {
+                (_, 0) => format!("Replace {underground} Underground with a Base"),
+                (0, _) => format!("Replace {active} Active with a Base"),
+                _ => format!("Replace {underground} Underground and {active} Active with a Base"),
+            },
         }
     }
 }
@@ -281,7 +337,8 @@ impl RallyTarget<'_> {
         )
     }
 
-    fn actions(&self, available_bases: u8) -> Vec<RallyAction> {
+    /// Its placements and its flip.
+    fn actions(&self) -> Vec<RallyAction> {
         let mut actions: Vec<_> = (0..=self.ceiling().min(self.available))
             .map(RallyAction::Place)
             .collect();
@@ -295,11 +352,6 @@ impl RallyTarget<'_> {
         if active > 0 {
             actions.push(RallyAction::FlipUnderground(active));
         }
-        actions.extend(base_exchanges(
-            self.space,
-            self.beneficiary,
-            available_bases,
-        ));
         actions
     }
 }
@@ -320,55 +372,90 @@ impl Game {
             .collect()
     }
 
-    fn rally_options(&self, rally: &Rally) -> Vec<(RallyResolution, String)> {
+    /// Every way to Rally free that commits at once.
+    pub(super) fn rally_options(&self, rally: &Rally) -> Vec<RallyResolution> {
         let beneficiary = rally.beneficiary;
-        let available = count(&self.available, beneficiary, Kind::Guerrilla, None);
-        let available_bases = count(&self.available, beneficiary, Kind::Base, None);
-        rally
-            .remaining_spaces(&self.spaces)
-            .flat_map(|space| {
-                let target = RallyTarget {
-                    space,
-                    beneficiary,
-                    available,
-                    bases: count(&space.pieces, beneficiary, Kind::Base, None),
-                };
-                target
-                    .actions(available_bases)
-                    .into_iter()
-                    .map(move |action| {
-                        (
-                            RallyResolution::simple(space.id.clone(), action),
-                            target.explanation(action),
-                        )
-                    })
-            })
-            .collect()
+        let options = rally.remaining_spaces(&self.spaces).flat_map(|space| {
+            let target = self.rally_target(space, beneficiary);
+            let free = |state| space.free(guerrilla(beneficiary, state));
+            let bases = base_exchanges(space, beneficiary, self.rally_bases(beneficiary));
+            let bases = bases.filter(move |exchange| match *exchange {
+                RallyAction::ReplaceWithBase {
+                    underground,
+                    active,
+                } => underground <= free(State::Underground) && active <= free(State::Active),
+                _ => false,
+            });
+            let actions = target.actions().into_iter().chain(bases);
+            actions.map(|action| RallyResolution::simple(space.id.clone(), action))
+        });
+        options.collect()
+    }
+
+    fn rally_target<'a>(&self, space: &'a Space, beneficiary: Faction) -> RallyTarget<'a> {
+        RallyTarget {
+            space,
+            beneficiary,
+            available: count(&self.available, beneficiary, Kind::Guerrilla, None),
+            bases: count(&space.pieces, beneficiary, Kind::Base, None),
+        }
+    }
+
+    /// `beneficiary`'s Bases in Available Forces.
+    fn rally_bases(&self, beneficiary: Faction) -> u8 {
+        count(&self.available, beneficiary, Kind::Base, None)
     }
 
     pub(super) fn rally_choices(&self, rally: &Rally) -> Vec<Choice> {
+        if let Some(pending) = &rally.pending_exchange {
+            return self.pending_exchange_choices(pending);
+        }
+        let beneficiary = rally.beneficiary;
         let remaining_count = rally.remaining_spaces(&self.spaces).count();
         // Foundation 2: when the beneficiary has a genuine choice of Operation space
         // (>1 qualifying Base space, or continuing a multi-space Rally after resolving
         // an earlier space), space selection belongs on the map (`Site`). At the
         // untouched opening, Sierra Maestra is 26July's only qualifying Base space.
-        let on_map = remaining_count > 1 || !rally.resolutions.is_empty();
-        self.rally_options(rally)
-            .into_iter()
-            .map(|(step, explanation)| {
-                let mut choice = self.offer(
-                    &step.id(),
-                    step.action.description(),
-                    true,
-                    "R 3.3.1, 5.5",
-                    explanation,
-                );
-                if on_map {
-                    choice = choice.at(&step.space, step.action.changes());
-                }
-                choice
-            })
-            .collect()
+        // An exchange that asks where Cash goes is made at its space on the map, so the only
+        // space is chosen there too where one could.
+        let bases = self.rally_bases(beneficiary);
+        let asks = |space| {
+            let mut rows = exchange_rows(space, beneficiary, bases).into_iter();
+            rows.any(|row| row.asks.is_some())
+        };
+        let on_map = remaining_count > 1
+            || !rally.resolutions.is_empty()
+            || rally.remaining_spaces(&self.spaces).any(asks);
+        let mut choices = vec![];
+        for space in rally.remaining_spaces(&self.spaces) {
+            let target = self.rally_target(space, beneficiary);
+            let mut offer =
+                |id: &str, action: RallyAction, pick: Option<&str>, rule, said: String| {
+                    let choice = self.offer(id, action.description(), true, rule, said);
+                    let choice = choice.picking(pick);
+                    choices.push(match on_map {
+                        true => choice.at(&space.id, action.changes()),
+                        false => choice,
+                    });
+                };
+            for action in target.actions() {
+                let id = RallyResolution::simple(space.id.clone(), action).id();
+                let said = target.explanation(action);
+                offer(&id, action, None, "R 3.3.1, 5.5", said);
+            }
+            for row in exchange_rows(space, beneficiary, bases) {
+                let id = format!("{PREFIX}{}", row.step);
+                let (rule, said) = match row.asks {
+                    None => ("R 3.3.1, 5.5", target.explanation(row.action)),
+                    Some(asks) => (
+                        "R 3.3.1, 4.5.2, 5.5",
+                        format!("{asks} before the Base is placed. Cost: 0 Resources."),
+                    ),
+                };
+                offer(&id, row.action, row.pick.as_deref(), rule, said);
+            }
+        }
+        choices
     }
 
     pub(super) fn select_rally_beneficiary(&mut self, action: &str) -> Result<(), String> {
@@ -382,6 +469,7 @@ impl Game {
             Steps::EventRally(Rally {
                 beneficiary,
                 resolutions: vec![],
+                pending_exchange: None,
             }),
         );
         self.continue_rally();
@@ -391,17 +479,26 @@ impl Game {
     pub(super) fn resolve_rally(&mut self, action: &str) -> Result<(), String> {
         let rally = self.operations.event_rally().expect("the Rally is open");
         let beneficiary = rally.beneficiary;
-        let step = self
+        let mut step = self
             .rally_options(rally)
             .into_iter()
-            .map(|(step, _)| step)
             .find(|step| step.id() == action)
             .ok_or("Unknown Rally choice.")?;
+        if matches!(step.action, RallyAction::FlipUnderground(_)) {
+            let space = self.space_named(&step.space);
+            let turned = Pick::all(space, guerrilla(beneficiary, State::Active));
+            step.carried_cash = turned.cash(space);
+        }
         self.change_rally_pieces(beneficiary, &step)?;
+        self.record_free_rally(step);
+        Ok(())
+    }
+
+    /// Records what the free Rally did in a space, and goes on or completes the Event.
+    pub(super) fn record_free_rally(&mut self, step: RallyResolution) {
         let rally = self.operations.event_rally_mut();
         rally.expect("the Rally is open").resolutions.push(step);
         self.continue_rally();
-        Ok(())
     }
 
     /// Completes the free Rally, and the Event with it, once no space is left for it.
@@ -410,6 +507,9 @@ impl Game {
         if !self.rally_options(rally).is_empty() {
             return;
         }
+        // An exchange that was open lost its space.
+        let rally = self.operations.event_rally_mut();
+        rally.expect("the Rally is open").pending_exchange = None;
         let faction = self
             .event_executor
             .expect("unshaded card 17 Event has an executor");
@@ -435,11 +535,21 @@ impl Game {
         if step.action == RallyAction::Place(0) {
             return Ok(());
         }
+        if let RallyAction::FlipUnderground(n) = step.action {
+            // R 4.5.2: Cash markers placed beneath a Guerrilla move with it when it flips
+            // Underground, preserving ownership and stacked Cash counts.
+            let active = (beneficiary, Kind::Guerrilla, State::Active);
+            let all = cash::Pick::all(space, active);
+            if all.count != n {
+                return Err("Rally turns all Guerrillas there Underground (R 3.3.1).".into());
+            }
+            return space.turn(&all, State::Underground);
+        }
         let mut pieces = space.pieces.clone();
         let mut available = self.available.clone();
         let (active, underground, base) = match step.action {
             RallyAction::Place(n) => (0, i16::from(n), 0),
-            RallyAction::FlipUnderground(n) => (-i16::from(n), i16::from(n), 0),
+            RallyAction::FlipUnderground(_) => unreachable!("turned above"),
             RallyAction::ReplaceWithBase {
                 active,
                 underground,
@@ -468,20 +578,6 @@ impl Game {
             }
         }
         space.pieces = pieces;
-        if let RallyAction::FlipUnderground(n) = step.action
-            && n > 0
-        {
-            // R 4.5.2: Cash markers placed beneath a Guerrilla move with it when it flips
-            // Underground, preserving ownership and stacked Cash counts.
-            for held in &mut space.cash {
-                if held.faction == beneficiary
-                    && held.kind == Kind::Guerrilla
-                    && held.state == State::Active
-                {
-                    held.state = State::Underground;
-                }
-            }
-        }
         self.available = available;
         Ok(())
     }
@@ -494,6 +590,9 @@ impl Game {
         space: &Space,
         here: &[&Choice],
     ) -> String {
+        if let Some(reason) = self.exchange_space_reason(space) {
+            return reason;
+        }
         if rally.resolutions.iter().any(|r| r.space == space.id) {
             return "Free Rally resolved (R 3.1)".into();
         }
@@ -622,7 +721,7 @@ mod tests {
         };
         // Below the ceiling, Available is the limit: 3 Guerrillas allow 3 of 4.
         let short = target(3);
-        assert_eq!(short.actions(3).last(), Some(&RallyAction::Place(3)));
+        assert_eq!(short.actions().last(), Some(&RallyAction::Place(3)));
         let text = short.explanation(RallyAction::Place(3));
         assert!(
             text.starts_with(

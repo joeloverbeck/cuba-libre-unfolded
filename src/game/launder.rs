@@ -18,12 +18,7 @@ impl Game {
         let mut count = 0u8;
         let mut spaces = Vec::new();
         for space in &self.spaces {
-            let here: u8 = space
-                .cash
-                .iter()
-                .filter(|held| held.faction == faction)
-                .map(|held| held.cash)
-                .sum();
+            let here = space.cash_of(faction);
             if here > 0 {
                 count += here;
                 spaces.push(space.name.as_str());

@@ -9,7 +9,7 @@
 //! standings and exact replay (ADR 0003) restores pending selections on restart. One
 //! commit (`fangio:shaded:commit`) applies every selected effect atomically, awards no
 //! Profit income and records the Event.
-use super::construct::cash_holders;
+use super::cash::{CashMoved, cash_holders};
 use super::*;
 
 pub(super) const OPEN: &str = "fangio:shaded:open:";
@@ -299,50 +299,18 @@ impl Game {
         next
     }
 
-    /// Updates or invalidates any pending shaded Fangio selection in `space_id` after a
-    /// Cash holder (1-based `removed_k` among holders of `(faction, kind, state)`) was
-    /// removed by mid-Event voluntary removal (R 1.4.1, 4.5.2).
-    pub(in crate::game) fn on_holder_removed(
-        &mut self,
-        space_id: &str,
-        faction: Faction,
-        kind: Kind,
-        state: State,
-        removed_k: u8,
-    ) {
+    /// Keeps each pending placement with the piece it names once Cash has left a piece in its space
+    /// (R 4.5.2). A piece that left the map is not replaced by the one that takes its place in the
+    /// order of its group's holders: its space is chosen again.
+    pub(in crate::game) fn fangio_follows(&mut self, moved: &CashMoved) {
         let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
             return;
         };
-        for effect in &mut event.selections {
-            let ShadedEffect::PlaceCash(placement) = effect else {
-                continue;
-            };
-            if placement.space != space_id || placement.piece() != (faction, kind, state) {
-                continue;
-            }
-            match placement.holder {
-                Some(k) if k == removed_k => {
-                    if !event.obsolete.iter().any(|s| s == space_id) {
-                        event.obsolete.push(space_id.to_owned());
-                    }
-                }
-                Some(j) if j > removed_k => {
-                    placement.holder = Some(j - 1);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// Keeps each pending placement with the piece it names while a Cash owner's transfer moves
-    /// the Cash of that piece or of one like it (R 4.5.2): the pieces of a group are told apart
-    /// only by whether they hold Cash, and then by their order.
-    pub(in crate::game) fn fangio_follows_transfer(&mut self, moved: &CashTransfer) {
-        let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
-            return;
-        };
-        let space = self.spaces.iter().find(|s| s.id == moved.from.space);
-        let space = space.expect("the transfer's space");
+        let space = self
+            .spaces
+            .iter()
+            .find(|space| space.id == moved.from.space);
+        let space = space.expect("the space of the Cash");
         for effect in &mut event.selections {
             let ShadedEffect::PlaceCash(placement) = effect else {
                 continue;
@@ -350,49 +318,12 @@ impl Game {
             if placement.space != space.id {
                 continue;
             }
-            let piece = placement.piece();
-            if piece == moved.from.piece()
-                && let (Some(selected), Some(emptied)) = (placement.holder, moved.from.holder)
-            {
-                placement.holder = match selected.cmp(&emptied) {
-                    std::cmp::Ordering::Less => Some(selected),
-                    // The selected piece now holds none.
-                    std::cmp::Ordering::Equal => None,
-                    std::cmp::Ordering::Greater => Some(selected - 1),
-                };
-            }
-        }
-        let (space, piece) = (space.id.clone(), moved.to.piece());
-        self.fangio_follows_cash(&space, piece);
-    }
-
-    /// Keeps a pending placement with the piece it names once Cash has come to `piece` in
-    /// `space_id`. With every piece of the group holding Cash now, the selected one that held none
-    /// is the one that took it, last in their order.
-    pub(in crate::game) fn fangio_follows_cash(
-        &mut self,
-        space_id: &str,
-        piece: (Faction, Kind, State),
-    ) {
-        let Some(event) = self.fangio_shaded.as_mut().filter(|event| !event.committed) else {
-            return;
-        };
-        let space = self.spaces.iter().find(|s| s.id == space_id);
-        let space = space.expect("the space of the Cash");
-        let held = space.cash.iter().filter(|held| held.piece() == piece);
-        let holders = held.count();
-        let group = space.pieces.iter().filter(|group| group.piece() == piece);
-        let pieces: u8 = group.map(|group| group.count).sum();
-        if holders != usize::from(pieces) {
-            return;
-        }
-        for effect in &mut event.selections {
-            if let ShadedEffect::PlaceCash(placement) = effect
-                && placement.space == space_id
-                && placement.piece() == piece
-                && placement.holder.is_none()
-            {
-                placement.holder = u8::try_from(holders).ok();
+            match moved.follow(placement, space) {
+                Some(piece) => *placement = piece,
+                None if !event.obsolete.contains(&space.id) => {
+                    event.obsolete.push(space.id.clone());
+                }
+                None => {}
             }
         }
     }

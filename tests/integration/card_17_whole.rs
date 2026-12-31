@@ -30,6 +30,7 @@ use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles},
     card_17_legal::{Compared, asks_for_cash, compare, follows, legal_menu},
     card_17_worked::FREE_FLIP,
+    cash_holders::cash_faults,
     explore::{Explored, Picks, all_explored, parallel, pick_by_kind},
     random_play::{Match, play_on},
     routes::{Route, chain},
@@ -1090,7 +1091,7 @@ pub(super) fn activity_of(action: &str) -> Option<&'static str> {
         "profit" => "Profit",
         "muscle" => "Muscle",
         "bribe" => "Bribe",
-        "attack" if action == "attack:ambush" => "Ambush",
+        "attack" if action.starts_with("attack:ambush") => "Ambush",
         _ => return None,
     })
 }
@@ -1138,7 +1139,7 @@ fn families(
             },
             ["infiltrate", _, "replace"] => part("replaces a cube"),
             ["infiltrate", _, "remove"] => part("removes a cube"),
-            ["attack", "ambush"] | ["subvert", _] | ["transport", "move", ..] => base(),
+            ["attack", "ambush", ..] | ["subvert", _] | ["transport", "move", ..] => base(),
             ["air-strike", "strike", _, _, "guerrilla"] => part("removes a Guerrilla"),
             ["air-strike", "strike", _, _, "base"] => part("removes a Base"),
             ["air-strike", "strike", _, _, "casino"] => part("closes a Casino"),
@@ -1199,7 +1200,8 @@ fn families(
         }
         ["rally", _, "place", "0"] => named("changes nothing at a Base"),
         ["rally", _, "place", _] => named("recruits at a Base"),
-        ["rally", _, "base", _] => named("replaces 2 Guerrillas with a Base"),
+        ["rally", "exchange", ..] => Ok(vec![]),
+        ["rally", _, "base", ..] => named("replaces 2 Guerrillas with a Base"),
         ["rally", _, "flip"] => named("flips its Guerrillas Underground"),
         // Rally.
         ["paid-rally", "finish"] | ["paid-rally", "exchange", ..] => Ok(vec![]),
@@ -1515,9 +1517,8 @@ fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
 fn commits_activity(action: &str) -> bool {
     let action = action.strip_prefix("directorio:").unwrap_or(action);
     match *action.split(':').collect::<Vec<_>>().as_slice() {
-        ["profit" | "muscle" | "bribe", "commit"] | ["kidnap", "roll"] | ["attack", "ambush"] => {
-            true
-        }
+        ["profit" | "muscle" | "bribe", "commit"] | ["kidnap", "roll"] => true,
+        ["attack", "ambush", ..] => true,
         ["infiltrate", _, _] | ["transport", "move", ..] | ["air-strike", "strike", ..] => true,
         ["reprisal", "here" | "move", ..] | ["assassinate", "target", ..] => true,
         ["subvert", id] => id != "cancel",
@@ -1979,6 +1980,9 @@ impl Reader {
                     turn.free_rally = Some((Directorio, 0));
                 }
             }
+            // An exchange that returns Cash holders ends with its commit.
+            ["rally", _, "base", _, "holders", ..]
+            | ["rally", "exchange", "cash" | "rechoose" | "cancel", ..] => {}
             ["rally", _, _, ..] => {
                 let (by, spaces) = turn.free_rally.as_mut().expect("a faction Rallies");
                 *spaces += 1;
@@ -1988,9 +1992,11 @@ impl Reader {
                 }
             }
             ["bribe", "remove", _, group] => turn.bribed.push((true, group.into())),
-            ["bribe", "flip", _, group] => turn.bribed.push((false, group.into())),
-            ["bribe", "drop", how, group] => {
-                let dropped = (how == "remove", group.to_owned());
+            // The words after the group say how much Cash the Guerrilla holds, which a transfer can
+            // change.
+            ["bribe", "flip", _, group, ..] => turn.bribed.push((false, group.into())),
+            ["bribe", "drop", how, group, ..] => {
+                let dropped = (how == "remove", group.into());
                 let at = turn.bribed.iter().position(|b| *b == dropped).unwrap();
                 turn.bribed.remove(at);
             }
@@ -2021,11 +2027,11 @@ impl Reader {
             _ => {}
         }
         match *action.split(':').collect::<Vec<_>>().as_slice() {
-            ["paid-rally", "exchange", "cancel"] => {
+            ["paid-rally" | "rally", "exchange", "cancel"] => {
                 turn.selected.remove(&turn.placing);
                 turn.unpaid.clear();
             }
-            ["paid-rally", "exchange", ..] => {}
+            ["paid-rally" | "rally", "exchange", ..] => {}
             ["paid-rally" | "rally" | "assault" | "construct", id, _, ..]
             | ["attack", id]
             | ["terror", id, ..]
@@ -2190,24 +2196,10 @@ impl Reader {
                 );
             }
         }
-        let held: u32 = view
-            .spaces
-            .iter()
-            .flat_map(|s| &s.cash)
-            .map(|c| u32::from(c.cash))
-            .sum();
-        if held + u32::from(view.cash_available) != 4 {
-            self.fault(Rule::Conserved, format!("{held} Cash held, not 4 in all"));
+        for fault in cash_faults(view) {
+            self.fault(Rule::Conserved, fault);
         }
         for there in &view.spaces {
-            for holder in &there.cash {
-                if pieces(there, holder.faction, holder.kind, Some(holder.state)) == 0 {
-                    self.fault(
-                        Rule::Conserved,
-                        format!("Cash under no piece in {}", there.id),
-                    );
-                }
-            }
             let bases: u32 = [Government, M26, Directorio]
                 .map(|f| pieces(there, f, Kind::Base, None))
                 .iter()

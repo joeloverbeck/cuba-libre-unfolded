@@ -463,9 +463,9 @@ impl Game {
                 let left = holders.map(|group| group.count).sum::<u8>() - removed_count;
                 let cash_stays = left == 1
                     && space
-                        .cash
+                        .holders()
                         .iter()
-                        .any(|held| removed.is_none_or(|group| group.piece() != held.piece()));
+                        .any(|(held, _)| removed.is_none_or(|group| group.piece() != held.piece()));
                 total(&space.pieces, faction, Kind::Guerrilla) > removed_count && !cash_stays
             })
             .flat_map(|origin| {
@@ -491,7 +491,7 @@ impl Game {
     pub(super) fn clear_march_plan_after_removal(&mut self, selection: &str) {
         if let Some(march) = self.operations.march_mut() {
             let (space, piece, quantity) =
-                piece_selection(construct::plain_return(selection)).expect("accepted removal");
+                piece_selection(cash::plain_return(selection)).expect("accepted removal");
             if let Some((Kind::Guerrilla, state)) = removal_piece(piece) {
                 let face = usize::from(state == State::Active);
                 march.deduct_moved(space, face, quantity);
@@ -510,7 +510,7 @@ impl Game {
 
     /// Clears uncommitted March plans when Profit places Cash under a Syndicate Guerrilla in a
     /// planned origin (March does not carry Cash yet, #802).
-    pub(super) fn clear_march_plan_on_cash(&mut self, placements: &[construct::CashPlacement]) {
+    pub(super) fn clear_march_plan_on_cash(&mut self, placements: &[CashPlacement]) {
         if let Some(march) = self.operations.march_mut() {
             let affects_planned = placements.iter().any(|p| {
                 p.faction == march.faction
@@ -874,16 +874,11 @@ impl Game {
                 .iter_mut()
                 .find(|space| space.id == group.origin)
                 .unwrap();
-            for (face, amount) in FACES.into_iter().zip(group.count).filter(|(_, n)| *n > 0) {
-                rally::adjust(
-                    &mut origin.pieces,
-                    march.faction,
-                    Kind::Guerrilla,
-                    face,
-                    -i16::from(amount),
-                )?;
+            for (face, amount) in FACES.into_iter().zip(group.count) {
+                // That a holder may go, with its Cash, is #802's.
+                let moving = Pick::free((march.faction, Kind::Guerrilla, face), amount);
+                origin.take(&moving).ok_or(cash::LEFT_BEHIND)?;
             }
-            origin.pieces.retain(|group| group.count > 0);
         }
         for group in std::mem::take(&mut march.groups) {
             let destination = self

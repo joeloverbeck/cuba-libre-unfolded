@@ -6,6 +6,7 @@ use super::super::lettering::Column;
 use super::*;
 #[cfg(test)]
 use crate::Group;
+use crate::game::ExchangeStep;
 use crate::{
     CashDestination, Gist, Kind, NoteKind, PendingExchange, RallyAction, Space, State,
     support_level,
@@ -23,6 +24,11 @@ const BOTTOM_MARGIN: f32 = 16.;
 
 /// The Exchange row's height, its separator included.
 const EXCHANGE_ROW: f32 = 50.;
+
+/// The most exchanges that name their Guerrillas on one line, as many as have room for their names,
+/// and how far below it the next line starts.
+const CHIPS: usize = 6;
+const CHIP_LINE: f32 = 41.;
 
 /// Where the payment preview starts: below `faction`'s procedure rows.
 fn effect_top(faction: Faction) -> f32 {
@@ -66,12 +72,14 @@ fn cash_lines_layout(cash_lines: &[String]) -> (Vec<(f32, f32, f32, String)>, f3
 }
 
 pub(super) fn height(card: &Card) -> f32 {
-    let effect_height = card
+    let rally = card
         .rally
         .as_ref()
-        .and_then(|r| r.preview.as_ref())
-        .map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
-    effect_top(card.rows[0].owner) + effect_height + BUTTON_GAP + BUTTON_HEIGHT + BOTTOM_MARGIN
+        .expect("a Rally's card has its procedures");
+    let effect_height =
+        (rally.preview.as_ref()).map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
+    let top = rally.effect_top(card.rows[0].owner);
+    top + effect_height + BUTTON_GAP + BUTTON_HEIGHT + BOTTOM_MARGIN
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -224,12 +232,9 @@ struct RecoveryFaces {
 }
 
 fn holder_cash_count(place: &Space, owner: Faction, state: State, k: u8) -> u8 {
-    place
-        .cash
-        .iter()
-        .filter(|h| h.faction == owner && h.kind == Kind::Guerrilla && h.state == state)
-        .nth(usize::from(k).saturating_sub(1))
-        .map_or(0, |h| h.cash)
+    let held = place.holders_of((owner, Kind::Guerrilla, state));
+    let at = usize::from(k).saturating_sub(1);
+    held.get(at).copied().unwrap_or(0)
 }
 
 fn exchange_chip_and_summary(
@@ -345,7 +350,9 @@ fn exchange_chip_and_summary(
     }
 }
 
-fn pending_destination_card(
+/// A Rally's choice of where the Cash of a Guerrilla that its Base exchange returns goes, paid or
+/// free.
+pub(super) fn pending_destination_card(
     view: &Observation,
     place: &Space,
     pending: &PendingExchange,
@@ -357,7 +364,7 @@ fn pending_destination_card(
     let dest_choices: Vec<&Choice> = here
         .iter()
         .copied()
-        .filter(|c| c.paid_rally_exchange_cash().is_some())
+        .filter(|c| c.exchange_cash().is_some())
         .collect();
     let first = dest_choices.first()?;
     let owner = first.owner;
@@ -366,7 +373,7 @@ fn pending_destination_card(
     } else {
         "Active"
     };
-    let live_cash = holder_cash_count(place, owner, holder.state, holder.holder).max(holder.cash);
+    let live_cash = holder_cash_count(place, owner, holder.state, holder.holder);
     let title = if pending.holders.len() > 1 {
         format!(
             "{} · Cash destination {} of {}",
@@ -406,8 +413,8 @@ fn pending_destination_card(
     };
     for choice in dest_choices {
         let is_chosen = selected == Some(choice.action());
-        let kind = match choice.paid_rally_exchange_cash() {
-            Some((_, CashDestination::Holder(p))) => format!("{} owns it", p.faction.name()),
+        let kind = match choice.exchange_cash() {
+            Some(CashDestination::Holder(p)) => format!("{} owns it", p.faction.name()),
             _ => "nobody owns it".into(),
         };
         rows.push(Row {
@@ -426,7 +433,7 @@ fn pending_destination_card(
     let cancel_id = view
         .choices
         .iter()
-        .find(|c| c.action() == crate::game::paid_rally::EXCHANGE_CANCEL && c.supported)
+        .find(|c| c.exchange_step() == Some(ExchangeStep::Cancel) && c.supported)
         .map(|c| (c.owner, c.id.clone()));
     Some(Card {
         kind: CardKind::HolderReturn,
@@ -440,7 +447,7 @@ fn pending_destination_card(
         stepper: None,
         cancel: cancel_id.is_some(),
         cancel_submit: cancel_id,
-        footer: "Choose a destination, then return to the Rally payment preview.".into(),
+        footer: "Choose a destination, then return to the Rally preview.".into(),
         rally: None,
         twelve: None,
     })
@@ -455,28 +462,33 @@ fn pending_commit_card(
     let commit = here
         .iter()
         .copied()
-        .find(|c| c.action() == crate::game::paid_rally::EXCHANGE_COMMIT)?;
+        .find(|c| c.exchange_step() == Some(ExchangeStep::Commit))?;
     let rechoose = view
         .choices
         .iter()
-        .find(|c| c.action() == crate::game::paid_rally::EXCHANGE_RECHOOSE && c.supported)
+        .find(|c| c.exchange_step() == Some(ExchangeStep::Rechoose) && c.supported)
         .map(|c| c.id.clone());
     let cancel = view
         .choices
         .iter()
-        .find(|c| c.action() == crate::game::paid_rally::EXCHANGE_CANCEL && c.supported)
+        .find(|c| c.exchange_step() == Some(ExchangeStep::Cancel) && c.supported)
         .map(|c| c.id.clone());
     let effect = pending.action();
     let preview = payment_preview(view, place, commit);
+    // No holder is left where their owner has transferred the Cash since they were picked.
     let summary = if preview.is_some() {
-        let count_word = if pending.holders.len() == 1 {
-            "1 Cash holder"
-        } else {
-            "2 Cash holders"
-        };
-        format!("{count_word} · Cash destination ready.")
+        match pending.holders.len() {
+            0 => "Neither holds Cash now.",
+            1 => "1 Cash holder · Cash destination ready.",
+            _ => "2 Cash holders · Cash destination ready.",
+        }
+        .into()
     } else if stopped_by_cost(commit) {
-        "Cash destination ready · needs 1 Resource.".into()
+        match pending.holders.len() {
+            0 => "Neither holds Cash now · needs 1 Resource.",
+            _ => "Cash destination ready · needs 1 Resource.",
+        }
+        .into()
     } else {
         "Pending Base exchange is obsolete.".into()
     };
@@ -530,6 +542,14 @@ fn pending_commit_card(
     })
 }
 
+/// The button that opens a Base exchange which returns `holders` Guerrillas that hold Cash.
+pub(super) fn asks_where_cash_goes(holders: usize) -> &'static str {
+    match holders {
+        2 => "Choose Cash destinations",
+        _ => "Choose Cash destination",
+    }
+}
+
 pub(super) fn content(
     view: &Observation,
     place: &Space,
@@ -571,10 +591,8 @@ pub(super) fn content(
         .unwrap_or(initial);
     let faction = choice.owner;
 
-    let exchange_has_holders = choices
-        .iter()
-        .any(|(_, c)| c.paid_rally_exchange_holders().is_some());
-    let opens_cash = choice.paid_rally_exchange_holders();
+    let exchange_has_holders = choices.iter().any(|(_, c)| c.exchange_holders().is_some());
+    let opens_cash = choice.exchange_holders();
 
     let arithmetic = recruit
         .map(|(_, choice)| choice.first_line())
@@ -599,9 +617,8 @@ pub(super) fn content(
     let button = choice.supported.then(|| match effect {
         RallyAction::Place(0) => "Pay 1  ·  Place 0 Guerrillas".into(),
         RallyAction::Place(_) => format!("Pay 1  ·  {}", choice.label),
-        RallyAction::ReplaceWithBase { .. } => match opens_cash.as_ref().map(|(_, h)| h.len()) {
-            Some(2) => "Choose Cash destinations".into(),
-            Some(_) => "Choose Cash destination".into(),
+        RallyAction::ReplaceWithBase { .. } => match opens_cash.as_ref().map(Vec::len) {
+            Some(holders) => asks_where_cash_goes(holders).into(),
             None => "Pay 1  ·  Exchange for 1 Base".into(),
         },
         RallyAction::FlipUnderground(_) => "Pay 1  ·  Turn Guerrillas Underground".into(),
@@ -610,7 +627,7 @@ pub(super) fn content(
     let options: Vec<OptionRow> = choices
         .iter()
         .map(|(opt_effect, opt_choice)| {
-            let holders = opt_choice.paid_rally_exchange_holders();
+            let holders = opt_choice.exchange_holders();
             let (control, chip, summary) = match opt_effect {
                 RallyAction::ReplaceWithBase {
                     underground,
@@ -621,7 +638,7 @@ pub(super) fn content(
                         opt_choice.owner,
                         *underground,
                         *active,
-                        holders.as_ref().map(|(_, h)| h.as_slice()),
+                        holders.as_deref(),
                     );
                     (Some(ctrl), Some(ch), Some(sum))
                 }
@@ -864,6 +881,20 @@ impl Procedures {
         let variants: Vec<_> = self.options_for(procedure).collect();
         (variants.len() > 1).then_some(variants)
     }
+
+    /// How much taller the selected row is for the lines of exchanges after its first.
+    fn more_chip_lines(&self) -> f32 {
+        let named = self.selected_variants(Procedure::Exchange);
+        let named = named.filter(|variants| variants.iter().any(|option| option.chip.is_some()));
+        named.map_or(0., |variants| {
+            (variants.len().div_ceil(CHIPS) - 1) as f32 * CHIP_LINE
+        })
+    }
+
+    /// Where the payment preview starts, below as many lines of exchanges as there are.
+    fn effect_top(&self, faction: Faction) -> f32 {
+        effect_top(faction) + self.more_chip_lines()
+    }
 }
 
 fn submit_as_rally_owner(card: &Card, choice: &str) -> Action {
@@ -1010,7 +1041,7 @@ pub(super) fn draw(
     let mut top = 84.;
     for (procedure, collapsed) in Procedure::rows(faction) {
         let height = if procedure == selected {
-            collapsed + 55.
+            collapsed + 55. + rally.more_chip_lines()
         } else {
             collapsed
         };
@@ -1033,7 +1064,7 @@ pub(super) fn draw(
         .map_or(BASE_EFFECT_HEIGHT, |p| cash_lines_layout(&p.cash_lines).1);
     let effect = layout.node(
         body,
-        [20., effect_top(faction), 390., effect_height],
+        [20., rally.effect_top(faction), 390., effect_height],
         "rally-payment-preview",
     );
     layout.text(
@@ -1086,7 +1117,7 @@ pub(super) fn draw(
         }
     }
 
-    let button_top = effect_top(faction) + effect_height + BUTTON_GAP;
+    let button_top = rally.effect_top(faction) + effect_height + BUTTON_GAP;
     let button = [20., button_top, 390., BUTTON_HEIGHT];
     if let Some(label) = &card.rows[0].button {
         let pay = layout.solid(body, button, "popover-commit", PRIMARY);
@@ -1236,8 +1267,9 @@ fn draw_variants(
     selected: RallyAction,
     variants: &[&OptionRow],
 ) {
-    let count = variants.len() as f32;
     let has_chips = variants.iter().any(|o| o.chip.is_some());
+    let on_a_line = if has_chips { CHIPS } else { variants.len() };
+    let count = variants.len().min(on_a_line) as f32;
     let max_width = if has_chips { 74. } else { 47. };
     let width = ((345. - 8. * (count - 1.)) / count).min(max_width);
     let font_size = if has_chips { 14.5 } else { 18. };
@@ -1248,7 +1280,12 @@ fn draw_variants(
         let (name, label) = option.variant();
         let cell = layout.solid(
             row,
-            [53. + index as f32 * (width + 8.), 61., width, 33.],
+            [
+                53. + (index % on_a_line) as f32 * (width + 8.),
+                61. + (index / on_a_line) as f32 * CHIP_LINE,
+                width,
+                33.,
+            ],
             &name,
             if chosen { INK } else { PAPER },
         );
@@ -1442,6 +1479,7 @@ fn payment_row(
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::lettering::{Face, line_width};
     use super::*;
     use crate::{CashHolder, Game};
     const FACTION: Faction = Faction::Directorio;
@@ -1610,6 +1648,26 @@ mod tests {
 
         // 2. Opening pending exchange switches Camagüey's popover to CardKind::HolderReturn (slot 1).
         game.apply(two_act).unwrap();
+        // Where their owner transfers the Cash of both, nothing is left to ask about.
+        let mut given = game.clone();
+        for _ in 0..2 {
+            let give =
+                "cash-transfer:camaguey-province:directorio:underground:1:to:government:troops";
+            let view = given.observe();
+            let give = view.choices.iter().find(|c| c.action().starts_with(give));
+            let give = give.unwrap();
+            given.submit(FACTION, view.revision, &give.id).unwrap();
+        }
+        let card = super::super::content(&given.observe(), "camaguey-province", None).unwrap();
+        let pending = card.rally.as_ref().unwrap().pending.as_ref().unwrap();
+        assert_eq!(pending.summary, "Neither holds Cash now.");
+        given.resources[FACTION.index()] = 0;
+        let card = super::super::content(&given.observe(), "camaguey-province", None).unwrap();
+        let pending = card.rally.as_ref().unwrap().pending.as_ref().unwrap();
+        assert_eq!(
+            pending.summary,
+            "Neither holds Cash now · needs 1 Resource."
+        );
         let view = game.observe();
         let slot1 = super::super::content(&view, "camaguey-province", None).unwrap();
         assert_eq!(slot1.kind, CardKind::HolderReturn);
@@ -1668,6 +1726,63 @@ mod tests {
                 "popover:commit"
             ]
         );
+    }
+
+    /// Four Underground Guerrillas, two of them holding 2 and 1 Cash, and three Active ones, one
+    /// holding 1, make 12 pairs, the most that leave different positions. Each has a chip with
+    /// room for its name, on two lines, and the rest of the card moves down for the second.
+    #[test]
+    fn the_most_exchanges_stand_on_two_lines_with_room_for_each_name() {
+        let mut game = Game::opening_with_seed(crate::save::Session::KIDNAP_ROLLS_1);
+        for action in crate::game::CAMAGUEY_RALLY_ACTIONS {
+            game.apply(action).unwrap();
+        }
+        let cam_idx = (game.spaces.iter())
+            .position(|s| s.id == "camaguey-province")
+            .unwrap();
+        let space = &mut game.spaces[cam_idx];
+        space.cash.clear();
+        let own = |group: &Group| (group.faction, group.kind) == (FACTION, Kind::Guerrilla);
+        space.pieces.retain(|group| !own(group));
+        for (state, count, held) in [
+            (State::Underground, 4, &[2, 1][..]),
+            (State::Active, 3, &[1][..]),
+        ] {
+            let (faction, kind) = (FACTION, Kind::Guerrilla);
+            space.pieces.push(Group {
+                faction,
+                kind,
+                state,
+                count,
+            });
+            space.cash.extend(held.iter().map(|&cash| CashHolder {
+                faction,
+                kind,
+                state,
+                cash,
+            }));
+        }
+        let on_map = game.spaces.iter().flat_map(|space| &space.pieces);
+        let on_map: u8 = on_map
+            .filter(|group| own(group))
+            .map(|group| group.count)
+            .sum();
+        let available = game.available.iter_mut().find(|group| own(group));
+        available.unwrap().count = 15 - on_map;
+        let view = game.observe();
+        let mix = Some("paid-rally:camaguey-province:base:1");
+        let card = super::super::content(&view, "camaguey-province", mix).unwrap();
+        let rally = card.rally.as_ref().unwrap();
+        let variants = rally.selected_variants(Procedure::Exchange).unwrap();
+        assert_eq!(variants.len(), 12);
+        assert_eq!(rally.more_chip_lines(), CHIP_LINE);
+        let room = (345. - 8. * (CHIPS as f32 - 1.)) / CHIPS as f32;
+        for option in variants {
+            let (_, name) = option.variant();
+            let wide = line_width(Face::Bold, 14.5, &name);
+            assert!(wide <= room, "{name} is {wide} wide, with room for {room}");
+        }
+        assert_eq!(rally.effect_top(FACTION), EFFECT_TOP + CHIP_LINE);
     }
 
     #[test]

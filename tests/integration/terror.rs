@@ -239,13 +239,13 @@ fn an_open_terror_reopens_as_it_was_and_earlier_formats_are_refused() {
     let previous = unfolded_record_replacement::previous_path(&path);
     let mut record: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    for format in ["58", "59"] {
+    for format in ["58", "59", "61"] {
         record["identity"]["format"] = serde_json::json!(format);
         std::fs::write(&path, reseal(&record)).unwrap();
         let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
         let before = files();
         let error = Session::open(&path, None).err().unwrap().to_string();
-        let why = format!("in format {format}; this build reads format 61");
+        let why = format!("in format {format}; this build reads format 62");
         assert!(error.contains(&why), "{error}");
         assert_eq!(files(), before);
     }

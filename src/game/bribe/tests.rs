@@ -264,10 +264,10 @@ fn bribe_may_occur_in_an_economic_center() {
     }
 }
 
-/// A piece that holds Cash is refused as a target, keeps its Cash, and does not count as another
-/// of its faction's for Bribe (local policy, #559; R 4.5.2).
+/// A piece that holds Cash is not removed (local policy, #559), and keeps its Cash. A Guerrilla that
+/// does may flip with it (R 4.5.2, 4.5.4), so it counts as another of its faction's for Bribe.
 #[test]
-fn a_piece_that_holds_cash_is_no_target_and_counts_as_no_other() {
+fn a_piece_that_holds_cash_is_not_removed_and_its_guerrilla_counts_as_another() {
     let underground = guerrilla(M26, UNDERGROUND);
     let mut game = three_passes();
     hold(&mut game, "santiago", underground);
@@ -285,7 +285,6 @@ fn a_piece_that_holds_cash_is_no_target_and_counts_as_no_other() {
     // Oriente's only Guerrilla and Camagüey City's only Troop hold Cash.
     for action in [
         "bribe:remove:oriente:26july-underground",
-        "bribe:flip:oriente:26july-underground",
         "bribe:remove:camaguey-city:troops",
     ] {
         let reason = refused(&mut game, action);
@@ -295,7 +294,15 @@ fn a_piece_that_holds_cash_is_no_target_and_counts_as_no_other() {
         );
     }
     let reason = |game: &Game, space| game.bribe_reason(game.space_named(space));
-    assert_eq!(reason(&game, "oriente"), "Cash on every piece");
+    assert_eq!(reason(&game, "oriente"), "Bribe can act here");
+    let mut cubes = game.clone();
+    let mut spaces = cubes.spaces.iter_mut();
+    let oriente = spaces.find(|space| space.id == "oriente").unwrap();
+    oriente.pieces.clear();
+    oriente.cash.clear();
+    deploy(&mut cubes, "oriente", TROOPS, 1);
+    hold(&mut cubes, "oriente", TROOPS);
+    assert_eq!(reason(&cubes, "oriente"), "Cash on every piece");
     assert_eq!(reason(&game, "camaguey-city"), "Bribe can act here");
     // One of 2 in Santiago, and one Police cube of 2, is free: it goes alone, and the
     // holder stays with its Cash.
@@ -314,22 +321,11 @@ fn a_piece_that_holds_cash_is_no_target_and_counts_as_no_other() {
         assert_eq!(cash(&game), before);
         assert_eq!(game.cash_violation(), None);
     }
-    // So 26July has no other for Bribe beside its free one in Santiago, and that one may go
-    // together with one of Directorio's 2 (#845). Without the Cash they may not.
-    let one_each = [
-        "bribe:remove:santiago:26july-underground",
-        "bribe:remove:santiago:directorio-underground",
-    ];
+    // Its holder is another that Bribe could flip in Santiago, so its free one may not go together
+    // with one of Directorio's 2 there (R 3.1; #845).
     deploy(&mut game, "santiago", guerrilla(DIRECTORIO, UNDERGROUND), 2);
-    let mut without = game.clone();
-    for space in &mut without.spaces {
-        space.cash.clear();
-    }
-    play(&mut game, &one_each);
-    play(&mut game, &["bribe:commit"]);
-    assert_eq!(cash(&game), before);
-    play(&mut without, &one_each[..1]);
-    let reason = refused(&mut without, one_each[1]);
+    play(&mut game, &["bribe:remove:santiago:26july-underground"]);
+    let reason = refused(&mut game, "bribe:remove:santiago:directorio-underground");
     assert!(
         reason.contains("26July and Directorio each have another"),
         "{reason}"

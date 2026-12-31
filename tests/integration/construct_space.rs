@@ -267,6 +267,31 @@ fn a_space_in_bribe_mode_says_when_only_cash_is_in_its_way() {
     refused_for_cash(&played, &rows[1]);
 }
 
+/// Syndicate has selected one of the two that Bribe takes in Matanzas when its Cash goes to the
+/// other. No second piece serves then, and no other Bribe would, so the commit names the Cash and
+/// not a step that could not help (#800).
+#[test]
+fn a_selected_bribe_whose_second_piece_receives_cash_names_the_cash() {
+    let two: &[_] = &[
+        (Syndicate, Guerrilla, Underground, 1),
+        (M26, Guerrilla, Underground, 2),
+    ];
+    let start = start(&[40, 1], &[("matanzas", 0, two)]);
+    let mut played = playing(with_cash(start, Syndicate));
+    played.play(&[
+        OPERATION,
+        "bribe",
+        "bribe:remove:matanzas:26july-underground",
+    ]);
+    let commit = offered(&played, "bribe:commit");
+    assert_eq!(commit.remedies, ["Choose a second piece for Bribe"]);
+    played.play(&["cash-transfer:matanzas:syndicate:underground:1:to:26july:underground"]);
+    let commit = offered(&played, "bribe:commit");
+    assert!(!commit.supported && commit.explanation.contains("holds Cash"));
+    assert_eq!(commit.refusal, Some(Refusal::CashBlocked));
+    assert!(commit.remedies.is_empty(), "{:?}", commit.remedies);
+}
+
 /// Before Construct's first space, a Bribe in Oriente could keep it one. In Matanzas none could,
 /// with the Troop's Cash or without it, so the space does not blame the Cash (#836).
 #[test]
