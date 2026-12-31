@@ -693,18 +693,21 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 there,
             } => {
                 let cubes = crate::game::muscle::kind_name(*kind);
-                let total_cash: u8 = from.iter().map(|(_, _, cash, _)| *cash).sum();
+                let total_cash: u8 = from.iter().map(|origin| origin.cash).sum();
                 let mut lines: Vec<String> = from
                     .iter()
-                    .map(|(space, count, cash, (was, is))| {
-                        let cash_words = if *cash > 0 {
-                            format!(" with {cash} Cash")
+                    .map(|origin| {
+                        let (was, is) = origin.cubes;
+                        let cash_words = if origin.cash > 0 {
+                            format!(" with {} Cash", origin.cash)
                         } else {
                             String::new()
                         };
                         format!(
-                            "Syndicate moved {}{cash_words} from {space} to {destination}: {space} {was} → {is}.",
-                            crate::game::muscle::cube_words(*kind, *count)
+                            "Syndicate moved {}{cash_words} from {} to {destination}: {} {was} → {is}.",
+                            crate::game::muscle::cube_words(*kind, origin.count),
+                            origin.space,
+                            origin.space
                         )
                     })
                     .collect();

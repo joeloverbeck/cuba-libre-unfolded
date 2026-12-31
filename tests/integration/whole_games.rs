@@ -474,13 +474,41 @@ fn event_moves_resources(before: &Observation, by: Faction, action: &str, after:
 }
 
 /// A piece that only turns over keeps its Cash (R 4.5.2): the actions that turn pieces leave under
-/// each faction's pieces of a kind, in each space, what they held. A March moves Cash only with
-/// the marching faction's Guerrillas, conserving the exact multiset of their markers across the
-/// map and leaving every other piece's Cash in place.
+/// each faction's pieces of a kind, in each space, what they held. Moving actions conserve the
+/// exact multiset of Cash on the moving piece kind(s) across the map, keep ownership intact
+/// (including Government's ownership under Syndicate's Muscle, R 4.5.2, 4.5.3), leave every other
+/// piece's Cash in place, and leave `cash_available` unchanged.
 fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observation) {
     let words: Vec<_> = action.split(':').collect();
-    if matches!(words[..], ["march", "finish" | "resolve-plan"]) {
-        let mover = before.march.as_ref().expect("open March").faction();
+    let moving: Option<(Faction, &'static [Kind])> = match words[..] {
+        ["march", "finish" | "resolve-plan"] => Some((
+            before.march.as_ref().expect("open March").faction(),
+            &[Kind::Guerrilla][..],
+        )),
+        ["garrison", "commit-moves"] => {
+            Some((Faction::Government, &[Kind::Troops, Kind::Police][..]))
+        }
+        ["sweep", "commit"] | ["transport", "move", ..] => {
+            Some((Faction::Government, &[Kind::Troops][..]))
+        }
+        ["muscle", "commit"] => {
+            let kind = before
+                .muscle
+                .as_ref()
+                .expect("open Muscle")
+                .kind
+                .expect("Muscle destination kind");
+            let kinds: &'static [Kind] = match kind {
+                Kind::Troops => &[Kind::Troops],
+                Kind::Police => &[Kind::Police],
+                _ => unreachable!("Muscle moves only Government cubes"),
+            };
+            Some((Faction::Government, kinds))
+        }
+        _ => None,
+    };
+    if let Some((owner, kinds)) = moving {
+        let is_moving = |h: &&CashHolder| h.faction == owner && kinds.contains(&h.kind);
         let held_other = |view: &Observation| {
             view.spaces
                 .iter()
@@ -488,7 +516,7 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
                     let mut held: Vec<_> = space
                         .cash
                         .iter()
-                        .filter(|h| !(h.faction == mover && h.kind == Kind::Guerrilla))
+                        .filter(|h| !is_moving(h))
                         .map(|h| (h.faction.index(), h.kind as u8, h.cash))
                         .collect();
                     held.sort_unstable();
@@ -496,13 +524,13 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
                 })
                 .collect::<Vec<_>>()
         };
-        let mover_cash = |view: &Observation| {
-            let mut amounts: Vec<u8> = view
+        let moving_cash = |view: &Observation| {
+            let mut amounts: Vec<(u8, u8)> = view
                 .spaces
                 .iter()
                 .flat_map(|space| &space.cash)
-                .filter(|h| h.faction == mover && h.kind == Kind::Guerrilla)
-                .map(|h| h.cash)
+                .filter(is_moving)
+                .map(|h| (h.kind as u8, h.cash))
                 .collect();
             amounts.sort_unstable();
             amounts
@@ -513,9 +541,9 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
             "other Cash after {action}"
         );
         assert_eq!(
-            mover_cash(before),
-            mover_cash(after),
-            "moving faction Cash multiset after {action}"
+            moving_cash(before),
+            moving_cash(after),
+            "moving piece Cash multiset after {action}"
         );
         assert_eq!(
             before.cash_available, after.cash_available,

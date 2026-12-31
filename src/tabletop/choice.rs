@@ -2015,9 +2015,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
                     let to =
                         space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
-                    format!(
-                        "Choose Troops to move from {from} to {to} on {to}, then plan or cancel."
-                    )
+                    format!("Choose Troops in {to} on the map (from {from}), then plan or cancel.")
                 }
                 None => "Choose Troops to move on the destination, then plan or cancel.".into(),
             },
@@ -9527,5 +9525,112 @@ mod tests {
             decide(&mut muscle, action);
         }
         check("Muscle SelectingCubes (2 Cash origins)", &muscle.observe());
+
+        // Muscle to all 3 long EC destinations (both supported and refused with `CHOOSE FIRST`)
+        // plus widest drop row from `Pinar del Río–La Habana EC` carrying 4 Cash.
+        for (dest, origin, refused_construct) in [
+            ("ec-pinar-la-habana", "las-villas", true),
+            ("ec-oriente-sierra", "ec-pinar-la-habana", false),
+            ("ec-las-villas-camaguey", "ec-pinar-la-habana", false),
+        ] {
+            let mut ec_start = Start {
+                current_card: 38,
+                draw_deck: vec![5],
+                ..Start::standard(1)
+            };
+            ec_start.resources[Faction::Syndicate.index()] = 10;
+            for space in &mut ec_start.spaces {
+                if refused_construct {
+                    // Make Las Villas the sole Government/Syndicate-Controlled space (3 Gov
+                    // Troops vs 1 M26 Guerrilla): moving 1 Troop still allows Muscle, while
+                    // moving 2 Troops loses Control and refuses `muscle:commit` (`CHOOSE FIRST`).
+                    space.pieces.clear();
+                    space.cash.clear();
+                    if space.id == "las-villas" {
+                        space.pieces.extend([
+                            Group {
+                                faction: Faction::Government,
+                                kind: Kind::Troops,
+                                state: PieceState::Ordinary,
+                                count: 3,
+                            },
+                            Group {
+                                faction: Faction::M26,
+                                kind: Kind::Guerrilla,
+                                state: PieceState::Underground,
+                                count: 1,
+                            },
+                        ]);
+                        space.cash.extend([
+                            CashHolder {
+                                faction: Faction::Government,
+                                kind: Kind::Troops,
+                                state: PieceState::Ordinary,
+                                cash: 2,
+                            },
+                            CashHolder {
+                                faction: Faction::Government,
+                                kind: Kind::Troops,
+                                state: PieceState::Ordinary,
+                                cash: 2,
+                            },
+                        ]);
+                    }
+                } else if space.id == origin {
+                    space.pieces.push(Group {
+                        faction: Faction::Government,
+                        kind: Kind::Troops,
+                        state: PieceState::Ordinary,
+                        count: 2,
+                    });
+                    space.cash.push(CashHolder {
+                        faction: Faction::Government,
+                        kind: Kind::Troops,
+                        state: PieceState::Ordinary,
+                        cash: 2,
+                    });
+                    space.cash.push(CashHolder {
+                        faction: Faction::Government,
+                        kind: Kind::Troops,
+                        state: PieceState::Ordinary,
+                        cash: 2,
+                    });
+                } else if space.id == "havana" {
+                    // Keep total Government Troops <= 15.
+                    if let Some(troops) = space
+                        .pieces
+                        .iter_mut()
+                        .find(|g| g.faction == Faction::Government && g.kind == Kind::Troops)
+                    {
+                        troops.count = troops.count.saturating_sub(2);
+                    }
+                }
+            }
+            let mut ec_muscle = ec_start.game().unwrap();
+            let op = if refused_construct {
+                "syndicate:construct"
+            } else {
+                "syndicate:rally"
+            };
+            for action in [
+                op,
+                "muscle",
+                &format!("muscle:to:{dest}"),
+                &format!("muscle:take:{origin}:2:cash:2,2"),
+            ] {
+                decide(&mut ec_muscle, action);
+            }
+            let view = ec_muscle.observe();
+            let commit_choice = view
+                .choices
+                .iter()
+                .find(|c| c.action() == "muscle:commit")
+                .expect("muscle:commit offered");
+            assert_eq!(
+                commit_choice.supported, !refused_construct,
+                "unexpected muscle:commit supported state for {dest}"
+            );
+            check(&format!("Muscle to {dest} from {origin}"), &view);
+        }
     }
 }

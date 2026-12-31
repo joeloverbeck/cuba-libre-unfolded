@@ -211,6 +211,7 @@ impl PlannedGroup<'_> {
     fn compact_space(name: &str) -> &str {
         match name {
             "Pinar del Río–La Habana EC" => "Pinar–La Habana EC",
+            "Las Villas–Camagüey EC" => "Villas–Camagüey EC",
             "Oriente–Sierra Maestra EC" => "Oriente–Sierra EC",
             other => other,
         }
@@ -1631,6 +1632,36 @@ pub(super) mod tests {
             ]
         );
         assert_eq!(g_list.too_wide(), Vec::<String>::new());
+
+        // Check every distinct (origin, destination) pair on the map at the widest Garrison
+        // payload (15T + 2 Cash, 15P + 2 Cash) so no legal pair can overflow `fig::ROW_W`.
+        let routes = g_list.routes();
+        let pieces = g_list.groups[0].pieces.clone();
+        let sample_choice = g_list.groups[0].choice;
+        for origin in &g_view.spaces {
+            for dest in &g_view.spaces {
+                if origin.id == dest.id {
+                    continue;
+                }
+                let group = PlannedGroup {
+                    choice: sample_choice,
+                    origin: &origin.name,
+                    destination: &dest.name,
+                    pieces: pieces.clone(),
+                };
+                let (from, to) = group.route(routes);
+                let right = routes
+                    + line_width(Face::Regular, at::SIZE, &from)
+                    + line_width(Face::Bold, at::SIZE, to);
+                assert!(
+                    right <= fig::ROW_W,
+                    "route `{from}{to}` ({} -> {}) ends at {right:.1} > {:.1}",
+                    origin.id,
+                    dest.id,
+                    fig::ROW_W
+                );
+            }
+        }
 
         let mut s_start = position(7, Faction::Government, &[Kind::Troops]);
         for space in &mut s_start.spaces {

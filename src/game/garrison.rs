@@ -333,30 +333,22 @@ impl Garrison {
     }
 
     fn unassigned_bare(&self, space: &Space, kind: Kind) -> u8 {
-        let piece = (FACTION, kind, State::Ordinary);
-        let assigned_bare: u8 = self
+        let planned_bare: u8 = self
             .moves
             .iter()
             .filter(|m| m.origin == space.id)
             .map(|m| m.bare(kind))
             .sum();
-        space.free(piece).saturating_sub(assigned_bare)
+        cash::unassigned_bare(space, (FACTION, kind, State::Ordinary), planned_bare)
     }
 
     fn unassigned_cash(&self, space: &Space, kind: Kind) -> Vec<u8> {
-        let piece = (FACTION, kind, State::Ordinary);
-        let mut holders = space.holders_of(piece);
-        for mv in self.moves.iter().filter(|m| m.origin == space.id) {
-            for &amount in mv.cash_for(kind) {
-                let pos = holders
-                    .iter()
-                    .position(|&held| held == amount)
-                    .expect("planned Cash holder is present");
-                holders.remove(pos);
-            }
-        }
-        holders.sort_unstable_by(|a, b| b.cmp(a));
-        holders
+        let planned = self
+            .moves
+            .iter()
+            .filter(|m| m.origin == space.id)
+            .flat_map(|m| m.cash_for(kind).iter().copied());
+        cash::unassigned_cash(space, (FACTION, kind, State::Ordinary), planned)
     }
 
     fn origin_cash_note(&self, origin: &Space) -> String {
@@ -544,14 +536,7 @@ impl Game {
         if garrison.paid.is_some() {
             return;
         }
-        let is_cube =
-            |f: Faction, k: Kind| f == FACTION && matches!(k, Kind::Troops | Kind::Police);
-        let touches_from = is_cube(moved.from.faction, moved.from.kind);
-        let touches_to = matches!(
-            &moved.to,
-            CashDestination::Holder(to) if is_cube(to.faction, to.kind)
-        );
-        if touches_from || touches_to {
+        if moved.touches(|f, k| f == FACTION && matches!(k, Kind::Troops | Kind::Police)) {
             garrison.clear_plan_in(&moved.from.space);
             self.operations.set_steps(Steps::Garrison(garrison));
         }
@@ -817,6 +802,57 @@ impl Game {
             } => {
                 let origin_space = self.space_named(origin);
                 let dest_space = self.space_named(destination);
+                let mut offer_bucket = |slug: &str,
+                                        singular: &str,
+                                        plural: &str,
+                                        available: u8,
+                                        selected: u8,
+                                        cash_amount: Option<u8>,
+                                        has_holders: bool| {
+                    let (action_stem, rule, pick, desc) = match cash_amount {
+                        None => (
+                            format!("{QUANTITY_PREFIX}{slug}"),
+                            RULE,
+                            has_holders.then(|| "no Cash".to_owned()),
+                            if has_holders {
+                                format!("{plural} holding no Cash")
+                            } else {
+                                plural.to_owned()
+                            },
+                        ),
+                        Some(c) => (
+                            format!("{QUANTITY_PREFIX}{slug}:cash:{c}"),
+                            "R 3.2.2, 4.5.2",
+                            Some(format!("holding {c} Cash")),
+                            format!("{plural} holding {c} Cash"),
+                        ),
+                    };
+                    let tail = if cash_amount.is_some() {
+                        " Cash moves with its cube (R 4.5.2)."
+                    } else {
+                        ""
+                    };
+                    for (op, sign, next) in [
+                        ("add", "+", (selected < available).then_some(selected + 1)),
+                        ("remove", "-", selected.checked_sub(1)),
+                    ] {
+                        let Some(next) = next else { continue };
+                        choices.push(
+                            self.offer(
+                                &format!("{action_stem}:{op}"),
+                                format!("{sign}1 {singular} ({selected} → {next})"),
+                                true,
+                                rule,
+                                format!(
+                                    "{desc} from {} to {}: {next} of {available}.{tail}",
+                                    origin_space.name, dest_space.name
+                                ),
+                            )
+                            .picking(pick.as_deref())
+                            .at(destination, true),
+                        );
+                    }
+                };
                 for (kind, slug, singular, plural, selected_total, selected_cash) in [
                     (
                         Kind::Troops,
@@ -840,42 +876,15 @@ impl Game {
                     let has_holders = !holders.is_empty();
                     let selected_bare = selected_total - selected_cash.len() as u8;
                     if bare > 0 {
-                        let pick = has_holders.then_some("no Cash");
-                        let note = if has_holders { " holding no Cash" } else { "" };
-                        if selected_bare < bare {
-                            let next = selected_bare + 1;
-                            choices.push(
-                                self.offer(
-                                    &format!("{QUANTITY_PREFIX}{slug}:add"),
-                                    format!("+1 {singular} ({selected_bare} → {next})"),
-                                    true,
-                                    RULE,
-                                    format!(
-                                        "{plural}{note} from {} to {}: {next} of {bare}.",
-                                        origin_space.name, dest_space.name
-                                    ),
-                                )
-                                .picking(pick)
-                                .at(destination, true),
-                            );
-                        }
-                        if selected_bare > 0 {
-                            let next = selected_bare - 1;
-                            choices.push(
-                                self.offer(
-                                    &format!("{QUANTITY_PREFIX}{slug}:remove"),
-                                    format!("-1 {singular} ({selected_bare} → {next})"),
-                                    true,
-                                    RULE,
-                                    format!(
-                                        "{plural}{note} from {} to {}: {next} of {bare}.",
-                                        origin_space.name, dest_space.name
-                                    ),
-                                )
-                                .picking(pick)
-                                .at(destination, true),
-                            );
-                        }
+                        offer_bucket(
+                            slug,
+                            singular,
+                            plural,
+                            bare,
+                            selected_bare,
+                            None,
+                            has_holders,
+                        );
                     }
                     let mut distinct = holders.clone();
                     distinct.dedup();
@@ -883,41 +892,15 @@ impl Game {
                         let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
                         let selected_c =
                             selected_cash.iter().filter(|&&h| h == held_cash).count() as u8;
-                        let pick = format!("holding {held_cash} Cash");
-                        if selected_c < available_c {
-                            let next = selected_c + 1;
-                            choices.push(
-                                self.offer(
-                                    &format!("{QUANTITY_PREFIX}{slug}:cash:{held_cash}:add"),
-                                    format!("+1 {singular} ({selected_c} → {next})"),
-                                    true,
-                                    "R 3.2.2, 4.5.2",
-                                    format!(
-                                        "{plural} holding {held_cash} Cash from {} to {}: {next} of {available_c}. Cash moves with its cube (R 4.5.2).",
-                                        origin_space.name, dest_space.name
-                                    ),
-                                )
-                                .picking(Some(&pick))
-                                .at(destination, true),
-                            );
-                        }
-                        if selected_c > 0 {
-                            let next = selected_c - 1;
-                            choices.push(
-                                self.offer(
-                                    &format!("{QUANTITY_PREFIX}{slug}:cash:{held_cash}:remove"),
-                                    format!("-1 {singular} ({selected_c} → {next})"),
-                                    true,
-                                    "R 3.2.2, 4.5.2",
-                                    format!(
-                                        "{plural} holding {held_cash} Cash from {} to {}: {next} of {available_c}. Cash moves with its cube (R 4.5.2).",
-                                        origin_space.name, dest_space.name
-                                    ),
-                                )
-                                .picking(Some(&pick))
-                                .at(destination, true),
-                            );
-                        }
+                        offer_bucket(
+                            slug,
+                            singular,
+                            plural,
+                            available_c,
+                            selected_c,
+                            Some(held_cash),
+                            true,
+                        );
                     }
                 }
                 let selected_total = troops + police;
@@ -1498,35 +1481,17 @@ impl Game {
         else {
             return Err("Not choosing Garrison cube quantities.".into());
         };
-        let parts: Vec<&str> = rest.split(':').collect();
-        let (kind, held_cash, delta) = match parts.as_slice() {
-            ["troops", "add"] => (Kind::Troops, None, 1i8),
-            ["troops", "remove"] => (Kind::Troops, None, -1i8),
-            ["police", "add"] => (Kind::Police, None, 1i8),
-            ["police", "remove"] => (Kind::Police, None, -1i8),
-            ["troops", "cash", c, "add"] => (
-                Kind::Troops,
-                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
-                1i8,
-            ),
-            ["troops", "cash", c, "remove"] => (
-                Kind::Troops,
-                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
-                -1i8,
-            ),
-            ["police", "cash", c, "add"] => (
-                Kind::Police,
-                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
-                1i8,
-            ),
-            ["police", "cash", c, "remove"] => (
-                Kind::Police,
-                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
-                -1i8,
-            ),
-            _ => return Err("Unknown Garrison quantity choice.".into()),
-        };
+        let (kind, tail) = rest
+            .split_once(':')
+            .and_then(|(k, tail)| match k {
+                "troops" => Some((Kind::Troops, tail)),
+                "police" => Some((Kind::Police, tail)),
+                _ => None,
+            })
+            .ok_or("Unknown Garrison quantity choice.")?;
         let origin_space = self.space_named(origin);
+        let bare = garrison.unassigned_bare(origin_space, kind);
+        let holders = garrison.unassigned_cash(origin_space, kind);
         let (mut t, mut p, mut tc, mut pc) =
             (*troops, *police, troops_cash.clone(), police_cash.clone());
         let (total_sel, cash_sel) = if kind == Kind::Troops {
@@ -1534,38 +1499,7 @@ impl Game {
         } else {
             (&mut p, &mut pc)
         };
-        match held_cash {
-            None => {
-                let bare = garrison.unassigned_bare(origin_space, kind);
-                let sel_bare = *total_sel - cash_sel.len() as u8;
-                if delta > 0 && sel_bare < bare {
-                    *total_sel += 1;
-                } else if delta < 0 && sel_bare > 0 {
-                    *total_sel -= 1;
-                } else {
-                    return Err("Cube quantity is out of range.".into());
-                }
-            }
-            Some(c) => {
-                if c == 0 || c > CASH_MARKERS {
-                    return Err("Invalid Cash amount.".into());
-                }
-                let holders = garrison.unassigned_cash(origin_space, kind);
-                let available_c = holders.iter().filter(|&&h| h == c).count() as u8;
-                let selected_c = cash_sel.iter().filter(|&&h| h == c).count() as u8;
-                if delta > 0 && selected_c < available_c {
-                    cash_sel.push(c);
-                    cash_sel.sort_unstable_by(|a, b| b.cmp(a));
-                    *total_sel += 1;
-                } else if delta < 0 && selected_c > 0 {
-                    let pos = cash_sel.iter().position(|&h| h == c).unwrap();
-                    cash_sel.remove(pos);
-                    *total_sel -= 1;
-                } else {
-                    return Err("Cube quantity is out of range.".into());
-                }
-            }
-        }
+        cash::step_cube_quantity(tail, bare, &holders, total_sel, cash_sel)?;
         let origin = origin.clone();
         let destination = destination.clone();
         self.operations.garrison_mut().unwrap().phase = GarrisonPhase::PlanningQuantity {

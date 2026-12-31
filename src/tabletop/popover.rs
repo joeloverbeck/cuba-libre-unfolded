@@ -693,6 +693,15 @@ fn head_and_pick(choice: &Choice, kind: &str) -> (String, String) {
     (head.unwrap_or(&choice.label).to_owned(), pick.clone())
 }
 
+/// Concise commit button for a cube pick whose carried Cash distinguishes sibling rows (#803).
+fn cash_pick_button(choice: &Choice, prefix: &str) -> String {
+    let base = choice.label.split(" · ").next().unwrap_or(&choice.label);
+    match crate::game::cash::carried_cash(choice.action()) {
+        0 => format!("{prefix}{base} (no Cash)"),
+        sum => format!("{prefix}{base} (+{sum} Cash)"),
+    }
+}
+
 /// The Base exchange that an open Rally, paid or free, waits on, with the faction that makes it.
 fn pending_exchange(view: &Observation) -> Option<(Faction, &PendingExchange)> {
     let paid = view.paid_rally.as_ref();
@@ -905,15 +914,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     {
                         "Move Troops from here".into()
                     } else if choice.pick.is_some() {
-                        let base = choice.label.split(" · ").next().unwrap_or(&choice.label);
-                        match choice.action().split_once(":cash:") {
-                            Some((_, slug)) => {
-                                let sum: u8 =
-                                    slug.split(',').filter_map(|s| s.parse::<u8>().ok()).sum();
-                                format!("{base} (+{sum} Cash)")
-                            }
-                            None => format!("{base} (no Cash)"),
-                        }
+                        cash_pick_button(choice, "")
                     } else {
                         choice.label.clone()
                     }
@@ -944,15 +945,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     // The row's head names the piece; with it the button would not fit.
                     "Choose this Cash holder".into()
                 } else if muscle && choice.pick.is_some() {
-                    let base = choice.label.split(" · ").next().unwrap_or(&choice.label);
-                    match choice.action().split_once(":cash:") {
-                        Some((_, slug)) => {
-                            let sum: u8 =
-                                slug.split(',').filter_map(|s| s.parse::<u8>().ok()).sum();
-                            format!("Choose · {base} (+{sum} Cash)")
-                        }
-                        None => format!("Choose · {base} (no Cash)"),
-                    }
+                    cash_pick_button(choice, "Choose · ")
                 } else if profit || fangio_shaded || muscle {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {

@@ -103,7 +103,7 @@ pub(super) enum Transport {
     Used(TransportOutcome),
 }
 
-/// Whether `action` commits a Transport move (`transport:move:<dest>:<count>`).
+/// Whether `action` commits a Transport move (`transport:move:<dest>:<count>[:cash:<amounts>]`).
 pub(super) fn resolves(action: &str) -> bool {
     action.starts_with(MOVE_PREFIX)
 }

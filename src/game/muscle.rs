@@ -13,7 +13,8 @@ use super::*;
 pub(crate) const USE: &str = "muscle";
 /// Chooses the destination: `muscle:to:<space>`.
 pub(crate) const TO: &str = "muscle:to:";
-/// Sets how many cubes come from a space: `muscle:take:<space>:<count>`.
+/// Sets how many cubes (and optional Cash holders) come from a space:
+/// `muscle:take:<space>:<count>[:cash:<amounts>]`.
 pub(crate) const TAKE: &str = "muscle:take:";
 /// Takes a space out of the selection: `muscle:drop:<space>`.
 pub(crate) const DROP: &str = "muscle:drop:";
@@ -239,13 +240,7 @@ impl Game {
             return;
         };
         let kind = cube_kind(self.space_named(&relocation.destination));
-        let is_moving = |f: Faction, k: Kind| f == GOVERNMENT && k == kind;
-        let touches_from = is_moving(moved.from.faction, moved.from.kind);
-        let touches_to = matches!(
-            &moved.to,
-            CashDestination::Holder(to) if is_moving(to.faction, to.kind)
-        );
-        if (touches_from || touches_to)
+        if moved.touches(|f, k| f == GOVERNMENT && k == kind)
             && relocation.from.iter().any(|f| f.space == moved.from.space)
         {
             relocation.from.retain(|f| f.space != moved.from.space);
@@ -655,7 +650,7 @@ impl Game {
         } else {
             format!(
                 "Move {} to {}",
-                cube_with_cash_words(kind, relocation.cubes(), relocation.cash_total()),
+                cube_words(kind, relocation.cubes()),
                 destination.name
             )
         };

@@ -3189,8 +3189,9 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    // Game 425 has a paid Rally whose Base exchange returns Cash, which few have.
-    let seeds: Vec<u64> = (0..160).chain([425]).collect();
+    // Game 425 has a paid Rally whose Base exchange returns Cash; 337 has Garrison carrying Cash;
+    // 2729 has Sweep carrying Cash — multi-step sequences that few random games reach.
+    let seeds: Vec<u64> = (0..160).chain([337, 425, 2729]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3307,13 +3308,14 @@ fn drawn_results_are_what_changed_on_the_board() {
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
     // What places, moves or returns Cash. No DONE list has a transfer or a returned piece;
-    // Assassinate, paid Rally Base exchange, Syndicate's March (Syndicate starts with no
-    // Guerrillas on the map), and Garrison/Sweep (multi-step quantity staging) have their own
-    // worked test below.
+    // Assassinate, paid Rally Base exchange, and Syndicate's March (Syndicate starts with no
+    // Guerrillas on the map) have their own worked test below.
     for kind in [
         "fangio",
         "profit",
         "reprisal",
+        "garrison",
+        "sweep",
         "transport",
         "muscle",
         "26July's March",
@@ -3383,8 +3385,9 @@ const DRAWN: [&str; 26] = [
 
 /// The same for commits that shuffled games reach too seldom: the free Rally of card 17's
 /// unshaded Event, an Assassinate whose target holds Cash, a paid Rally Base exchange whose
-/// returned Guerrilla holds Cash, Syndicate's March with Cash, and a mixed-face March that
-/// Activates Cash-holding Guerrillas.
+/// returned Guerrilla holds Cash, Syndicate's March with Cash, a mixed-face March that
+/// Activates Cash-holding Guerrillas, and worked Garrison, Sweep, Transport and Muscle moves
+/// carrying Cash (#803).
 #[test]
 fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     let mut rally = crate::terror_chosen(Game::opening_with_seed(5));

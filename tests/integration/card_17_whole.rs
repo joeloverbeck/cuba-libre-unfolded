@@ -1529,8 +1529,8 @@ fn commits_activity(action: &str) -> bool {
 pub(super) struct Built {
     /// The texts of the card's Event that it plays, as `menu` names them.
     pub(super) events: &'static [&'static str],
-    /// Whether every action moves, turns over and removes a piece that holds Cash (R 4.5.2),
-    /// which stage 3 brings.
+    /// Whether every action removes a piece that holds Cash (R 4.5.2), which #804 and #805 bring;
+    /// turning and moving Cash holders are complete (#800, #802, #803).
     pub(super) moves_cash: bool,
 }
 
@@ -1744,12 +1744,12 @@ impl Reader {
         }
     }
 
-    /// `compared` without the missing choices that stage 3 of #785 brings: not every action
-    /// moves, turns over or removes a piece that holds Cash yet (R 4.5.2; local policy, "Actions
-    /// that Cash blocks"). Such a choice has to be refused with that reason, in its row or on its
-    /// space, and Cash has to lie on the map: in the space it names or where the piece comes from.
-    /// That is any space for a destination of Muscle, and for Infiltrate, whose March may start
-    /// anywhere.
+    /// `compared` without the missing choices that #804 and #805 bring: turning and moving Cash
+    /// holders are complete (#800, #802, #803), while removals and Seizure still wait for Cash
+    /// handling (R 4.5.2; local policy, "Actions that Cash blocks"). Such a choice has to be
+    /// refused with that reason, in its row or on its space, and Cash has to lie on the map: in
+    /// the space it names or where the piece comes from. That is any space for Infiltrate, whose
+    /// March may start anywhere.
     fn without_what_waits_for_cash(
         &self,
         mut compared: Vec<Compared>,
@@ -1776,9 +1776,7 @@ impl Reader {
             } = compared;
             legal.retain(|choice| {
                 let named = choice.split(':').next().unwrap();
-                let anywhere = [": muscle", ": infiltrate"]
-                    .iter()
-                    .any(|w| what.ends_with(w));
+                let anywhere = what.ends_with(": infiltrate");
                 let is_space = !anywhere && view.spaces.iter().any(|s| s.id == named);
                 let here = |s: &Space| !is_space || s.id == named || Some(s.id.as_str()) == from;
                 let held = view.spaces.iter().any(|s| here(s) && !s.cash.is_empty());

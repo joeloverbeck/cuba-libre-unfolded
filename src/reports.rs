@@ -465,6 +465,14 @@ struct Balance {
     to: u8,
 }
 
+/// One origin of a committed Muscle relocation, for the Action report.
+struct MuscleOrigin {
+    space: String,
+    count: u8,
+    cash: u8,
+    cubes: (u8, u8),
+}
+
 /// One thing an action did. A `space` is a space's name.
 enum Item {
     AttackPayment {
@@ -591,7 +599,7 @@ enum Item {
     Muscle {
         destination: String,
         kind: Kind,
-        from: Vec<(String, u8, u8, (u8, u8))>,
+        from: Vec<MuscleOrigin>,
         there: (u8, u8),
     },
     /// Bribe's committed result: its space, what Syndicate paid, and the pieces it returned
@@ -1155,13 +1163,11 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             from: muscle
                 .from
                 .iter()
-                .map(|from| {
-                    (
-                        name(&from.space),
-                        from.count,
-                        from.cash_total(),
-                        change(&from.space),
-                    )
+                .map(|from| MuscleOrigin {
+                    space: name(&from.space),
+                    count: from.count,
+                    cash: from.cash_total(),
+                    cubes: change(&from.space),
                 })
                 .collect(),
             there: change(destination),
@@ -1520,7 +1526,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
                 destination, from, ..
             } => from
                 .iter()
-                .map(|(space, ..)| space)
+                .map(|origin| &origin.space)
                 .chain([destination])
                 .collect(),
             Item::AirStrike { space, .. } | Item::Bribe { space, .. } => vec![space],

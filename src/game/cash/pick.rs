@@ -59,6 +59,99 @@ pub(in crate::game) fn parse_cash_slug(slug: &str) -> Result<Vec<u8>, &'static s
     Ok(amounts)
 }
 
+/// Total carried Cash named by an action's `:cash:<amounts>` suffix, or `0` if none.
+#[cfg(feature = "tabletop")]
+pub(crate) fn carried_cash(action: &str) -> u8 {
+    action
+        .split_once(":cash:")
+        .and_then(|(_, slug)| parse_cash_slug(slug).ok())
+        .map_or(0, |amounts| amounts.into_iter().sum())
+}
+
+/// Unassigned bare pieces of `piece` left in `space` after subtracting `planned_bare`.
+pub(in crate::game) fn unassigned_bare(space: &Space, piece: Piece, planned_bare: u8) -> u8 {
+    space.free(piece).saturating_sub(planned_bare)
+}
+
+/// Unassigned Cash-holding amounts of `piece` left in `space` after subtracting `planned_cash`,
+/// sorted descending.
+pub(in crate::game) fn unassigned_cash(
+    space: &Space,
+    piece: Piece,
+    planned_cash: impl IntoIterator<Item = u8>,
+) -> Vec<u8> {
+    let mut holders = space.holders_of(piece);
+    for amount in planned_cash {
+        let pos = holders
+            .iter()
+            .position(|&held| held == amount)
+            .expect("planned Cash holder is present");
+        holders.remove(pos);
+    }
+    holders.sort_unstable_by(|a, b| b.cmp(a));
+    holders
+}
+
+/// Applies a staged cube quantity step (`add`, `remove`, `cash:<c>:add`, `cash:<c>:remove`)
+/// against `bare` unassigned bare cubes and `holders` unassigned Cash amounts, updating
+/// `total` and `selected_cash` (sorted descending).
+pub(in crate::game) fn step_cube_quantity(
+    tail: &str,
+    bare: u8,
+    holders: &[u8],
+    total: &mut u8,
+    selected_cash: &mut Vec<u8>,
+) -> Result<(), String> {
+    let (cash_amount, add) = match tail {
+        "add" => (None, true),
+        "remove" => (None, false),
+        other => {
+            let rest = other
+                .strip_prefix("cash:")
+                .ok_or("Unknown quantity choice.")?;
+            let (amt_str, op) = rest.split_once(':').ok_or("Unknown quantity choice.")?;
+            let amt: u8 = amt_str.parse().map_err(|_| "Invalid Cash amount.")?;
+            if amt == 0 || amt > CASH_MARKERS {
+                return Err("Invalid Cash amount.".into());
+            }
+            let add = match op {
+                "add" => true,
+                "remove" => false,
+                _ => return Err("Unknown quantity choice.".into()),
+            };
+            (Some(amt), add)
+        }
+    };
+    match cash_amount {
+        None => {
+            let selected_bare = *total - selected_cash.len() as u8;
+            if add && selected_bare < bare {
+                *total += 1;
+            } else if !add && selected_bare > 0 {
+                *total -= 1;
+            } else {
+                return Err("Cube quantity is out of range.".into());
+            }
+        }
+        Some(amount) => {
+            let available = holders.iter().filter(|&&h| h == amount).count();
+            let selected = selected_cash.iter().filter(|&&h| h == amount).count();
+            if add && selected < available {
+                *total += 1;
+                selected_cash.push(amount);
+                selected_cash.sort_unstable_by(|a, b| b.cmp(a));
+            } else if !add && selected > 0 {
+                let pos = selected_cash.iter().position(|&h| h == amount).unwrap();
+                selected_cash.remove(pos);
+                *total -= 1;
+            } else {
+                return Err("Cube quantity is out of range.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Cash amounts held by the holders in `pick` in `space`, sorted descending.
 pub(in crate::game) fn pick_cash_amounts(space: &Space, pick: &Pick) -> Vec<u8> {
     let mut amounts: Vec<u8> = pick.held(space).into_iter().map(|(_, cash)| cash).collect();

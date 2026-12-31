@@ -231,30 +231,26 @@ impl Sweep {
     }
 
     fn unassigned_bare_troops(&self, space: &Space) -> u8 {
-        let piece = (FACTION, Kind::Troops, State::Ordinary);
-        let assigned_bare: u8 = self
+        let planned_bare: u8 = self
             .moves
             .iter()
             .filter(|m| m.origin == space.id)
             .map(SweepMove::bare_troops)
             .sum();
-        space.free(piece).saturating_sub(assigned_bare)
+        cash::unassigned_bare(
+            space,
+            (FACTION, Kind::Troops, State::Ordinary),
+            planned_bare,
+        )
     }
 
     fn unassigned_troops_cash(&self, space: &Space) -> Vec<u8> {
-        let piece = (FACTION, Kind::Troops, State::Ordinary);
-        let mut holders = space.holders_of(piece);
-        for mv in self.moves.iter().filter(|m| m.origin == space.id) {
-            for &amount in &mv.troops_cash {
-                let pos = holders
-                    .iter()
-                    .position(|&held| held == amount)
-                    .expect("planned Troop Cash holder is present");
-                holders.remove(pos);
-            }
-        }
-        holders.sort_unstable_by(|a, b| b.cmp(a));
-        holders
+        let planned = self
+            .moves
+            .iter()
+            .filter(|m| m.origin == space.id)
+            .flat_map(|m| m.troops_cash.iter().copied());
+        cash::unassigned_cash(space, (FACTION, Kind::Troops, State::Ordinary), planned)
     }
 
     fn origin_cash_note(&self, origin: &Space) -> String {
@@ -385,13 +381,7 @@ impl Game {
         if sweep.paid.is_some() {
             return;
         }
-        let is_troop = |f: Faction, k: Kind| f == FACTION && k == Kind::Troops;
-        let touches_from = is_troop(moved.from.faction, moved.from.kind);
-        let touches_to = matches!(
-            &moved.to,
-            CashDestination::Holder(to) if is_troop(to.faction, to.kind)
-        );
-        if touches_from || touches_to {
+        if moved.touches(|f, k| f == FACTION && k == Kind::Troops) {
             sweep.clear_plan_in(&moved.from.space);
             self.operations.set_steps(Steps::Sweep(sweep));
         }
@@ -766,84 +756,61 @@ impl Game {
                 let holders = sweep.unassigned_troops_cash(origin_space);
                 let has_holders = !holders.is_empty();
                 let selected_bare = *troops - troops_cash.len() as u8;
+                let mut offer_bucket =
+                    |available: u8, selected: u8, cash_amount: Option<u8>, has_holders: bool| {
+                        let (action_stem, rule, pick, desc) = match cash_amount {
+                            None => (
+                                QUANTITY_PREFIX.trim_end_matches(':').to_owned(),
+                                RULE,
+                                has_holders.then(|| "no Cash".to_owned()),
+                                if has_holders {
+                                    "Troops holding no Cash".to_owned()
+                                } else {
+                                    "Troops".to_owned()
+                                },
+                            ),
+                            Some(c) => (
+                                format!("{QUANTITY_PREFIX}cash:{c}"),
+                                "R 3.2.3, 4.5.2",
+                                Some(format!("holding {c} Cash")),
+                                format!("Troops holding {c} Cash"),
+                            ),
+                        };
+                        let tail = if cash_amount.is_some() {
+                            " Cash moves with its Troop (R 4.5.2)."
+                        } else {
+                            ""
+                        };
+                        for (op, sign, next) in [
+                            ("add", "+", (selected < available).then_some(selected + 1)),
+                            ("remove", "-", selected.checked_sub(1)),
+                        ] {
+                            let Some(next) = next else { continue };
+                            choices.push(
+                                self.offer(
+                                    &format!("{action_stem}:{op}"),
+                                    format!("{sign}1 Troop ({selected} → {next})"),
+                                    true,
+                                    rule,
+                                    format!(
+                                        "{desc} from {} to {}: {next} of {available}.{tail}",
+                                        origin_space.name, dest_space.name
+                                    ),
+                                )
+                                .picking(pick.as_deref())
+                                .at(destination, true),
+                            );
+                        }
+                    };
                 if bare > 0 {
-                    let pick = has_holders.then_some("no Cash");
-                    let note = if has_holders { " holding no Cash" } else { "" };
-                    if selected_bare < bare {
-                        let next = selected_bare + 1;
-                        choices.push(
-                            self.offer(
-                                &format!("{QUANTITY_PREFIX}add"),
-                                format!("+1 Troop ({selected_bare} → {next})"),
-                                true,
-                                RULE,
-                                format!(
-                                    "Troops{note} from {} to {}: {next} of {bare}.",
-                                    origin_space.name, dest_space.name
-                                ),
-                            )
-                            .picking(pick)
-                            .at(destination, true),
-                        );
-                    }
-                    if selected_bare > 0 {
-                        let next = selected_bare - 1;
-                        choices.push(
-                            self.offer(
-                                &format!("{QUANTITY_PREFIX}remove"),
-                                format!("-1 Troop ({selected_bare} → {next})"),
-                                true,
-                                RULE,
-                                format!(
-                                    "Troops{note} from {} to {}: {next} of {bare}.",
-                                    origin_space.name, dest_space.name
-                                ),
-                            )
-                            .picking(pick)
-                            .at(destination, true),
-                        );
-                    }
+                    offer_bucket(bare, selected_bare, None, has_holders);
                 }
                 let mut distinct = holders.clone();
                 distinct.dedup();
                 for held_cash in distinct {
                     let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
                     let selected_c = troops_cash.iter().filter(|&&h| h == held_cash).count() as u8;
-                    let pick = format!("holding {held_cash} Cash");
-                    if selected_c < available_c {
-                        let next = selected_c + 1;
-                        choices.push(
-                            self.offer(
-                                &format!("{QUANTITY_PREFIX}cash:{held_cash}:add"),
-                                format!("+1 Troop ({selected_c} → {next})"),
-                                true,
-                                "R 3.2.3, 4.5.2",
-                                format!(
-                                    "Troops holding {held_cash} Cash from {} to {}: {next} of {available_c}. Cash moves with its Troop (R 4.5.2).",
-                                    origin_space.name, dest_space.name
-                                ),
-                            )
-                            .picking(Some(&pick))
-                            .at(destination, true),
-                        );
-                    }
-                    if selected_c > 0 {
-                        let next = selected_c - 1;
-                        choices.push(
-                            self.offer(
-                                &format!("{QUANTITY_PREFIX}cash:{held_cash}:remove"),
-                                format!("-1 Troop ({selected_c} → {next})"),
-                                true,
-                                "R 3.2.3, 4.5.2",
-                                format!(
-                                    "Troops holding {held_cash} Cash from {} to {}: {next} of {available_c}. Cash moves with its Troop (R 4.5.2).",
-                                    origin_space.name, dest_space.name
-                                ),
-                            )
-                            .picking(Some(&pick))
-                            .at(destination, true),
-                        );
-                    }
+                    offer_bucket(available_c, selected_c, Some(held_cash), true);
                 }
                 if *troops > 0 {
                     let has_cash = !troops_cash.is_empty();
@@ -1364,60 +1331,12 @@ impl Game {
         else {
             return Err("Not choosing Sweep Troop quantity.".into());
         };
-        let (cash_amount, add) = match tail {
-            "add" => (None, true),
-            "remove" => (None, false),
-            other => {
-                let rest = other
-                    .strip_prefix("cash:")
-                    .ok_or("Unknown Sweep quantity choice.")?;
-                let (amt_str, op) = rest
-                    .split_once(':')
-                    .ok_or("Unknown Sweep quantity choice.")?;
-                let amt: u8 = amt_str.parse().map_err(|_| "Invalid Cash amount.")?;
-                if amt == 0 || amt > CASH_MARKERS {
-                    return Err("Invalid Cash amount.".into());
-                }
-                let add = match op {
-                    "add" => true,
-                    "remove" => false,
-                    _ => return Err("Unknown Sweep quantity choice.".into()),
-                };
-                (Some(amt), add)
-            }
-        };
         let origin_space = self.space_named(origin);
+        let bare = sweep.unassigned_bare_troops(origin_space);
+        let holders = sweep.unassigned_troops_cash(origin_space);
         let mut t = *troops;
         let mut t_cash = troops_cash.clone();
-        match cash_amount {
-            None => {
-                let bare = sweep.unassigned_bare_troops(origin_space);
-                let selected_bare = t - t_cash.len() as u8;
-                if add && selected_bare < bare {
-                    t += 1;
-                } else if !add && selected_bare > 0 {
-                    t -= 1;
-                } else {
-                    return Err("Troop quantity is out of range.".into());
-                }
-            }
-            Some(amount) => {
-                let holders = sweep.unassigned_troops_cash(origin_space);
-                let available = holders.iter().filter(|&&h| h == amount).count();
-                let selected = t_cash.iter().filter(|&&h| h == amount).count();
-                if add && selected < available {
-                    t += 1;
-                    t_cash.push(amount);
-                    t_cash.sort_unstable_by(|a, b| b.cmp(a));
-                } else if !add && selected > 0 {
-                    let pos = t_cash.iter().position(|&h| h == amount).unwrap();
-                    t_cash.remove(pos);
-                    t -= 1;
-                } else {
-                    return Err("Cash-holding Troop quantity is out of range.".into());
-                }
-            }
-        }
+        cash::step_cube_quantity(tail, bare, &holders, &mut t, &mut t_cash)?;
         let origin = origin.clone();
         let destination = destination.clone();
         self.operations.sweep_mut().unwrap().phase = SweepPhase::PlanningQuantity {
