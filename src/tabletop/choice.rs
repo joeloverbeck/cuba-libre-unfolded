@@ -1081,15 +1081,15 @@ pub(super) fn column(view: &Observation, ui: &Interface) -> PanelText {
     if text.is_empty() {
         return text;
     }
-    let mut lowest = lowest_first_row(view, ui, pages::SEAT_CARDS) - fig::ROWS_GAP;
-    let groups = planned::offered(view, ui).count();
+    let first_row = lowest_first_row(view, ui, pages::SEAT_CARDS);
+    let mut lowest = first_row - fig::ROWS_GAP;
+    let groups = planned::removals(view, ui).count();
     if let (Some(bottom), 1..) = (text.bottom, groups) {
         let line = fig::ASSAULT_RECORD[1];
         let done = text.done_rows();
-        // The room for both lists' lines and page lines, below DONE's heading and PLANNED's.
+        // The lines of both lists together: all that PLANNED would have if DONE had none.
         let first = bottom - line * done as f32;
-        let room = lowest - first - fig::LIST_GAP - fig::LIST_ITEMS;
-        let room = (room / line).max(0.) as usize;
+        let room = planned::lines_below(first, first_row);
         lowest = first + line * (room - pages::left_for_plan(room, done, groups)) as f32;
     }
     text.paged(lowest, ui.choice.done)

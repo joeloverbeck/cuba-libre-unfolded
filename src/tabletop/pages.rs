@@ -344,13 +344,13 @@ mod tests {
     /// A position's name, how it is reached and how many items each of its pages holds.
     type Position<'a> = (&'a str, &'a dyn Fn() -> Game, &'a [usize]);
 
-    /// Fails with every fault that `positions` have, which are looked at together.
-    fn sound(positions: &[Position]) {
+    /// Fails with every fault that `look` finds in `positions`, which are looked at together.
+    fn none_wrong<T: Sync>(positions: &[T], look: impl Fn(&T) -> Vec<String> + Sync) {
+        let look = &look;
         let wrong: Vec<String> = std::thread::scope(|scope| {
             let looks: Vec<_> = positions
                 .iter()
-                .map(|&(what, game, pages)| (what, game(), pages))
-                .map(|(what, game, pages)| scope.spawn(move || faults(what, &game, pages)))
+                .map(|position| scope.spawn(move || look(position)))
                 .collect();
             looks
                 .into_iter()
@@ -358,6 +358,15 @@ mod tests {
                 .collect()
         });
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Fails with every fault that the DONE lists of `positions` have.
+    fn sound(positions: &[Position]) {
+        let positions = positions.iter();
+        let games: Vec<(&str, Game, &[usize])> = positions
+            .map(|&(what, game, pages)| (what, game(), pages))
+            .collect();
+        none_wrong(&games, |(what, game, pages)| faults(what, game, pages));
     }
 
     fn cubes_alone() -> Game {
@@ -525,8 +534,8 @@ mod tests {
         Tallest(Faction),
     }
 
-    /// `faction`'s March open beside `cash`, with as many of its Guerrillas on the map as the
-    /// game's limits leave.
+    /// `faction`'s March open beside `cash`, with all its Guerrillas on the map, or 13 of
+    /// 26July's or Directorio's 15 beside the tallest lines of another faction.
     fn march_beside(faction: Faction, cash: Cash) -> Game {
         let mut start = match faction {
             Faction::Syndicate => syndicate_start(),
@@ -535,23 +544,15 @@ mod tests {
         let cube = |kind| (Faction::Government, kind, State::Ordinary);
         match cash {
             Cash::Cubes(holders) => {
+                let cubes = [Kind::Troops, Kind::Police].map(cube);
                 let places = ["havana", "santiago"];
-                let cubes = [Kind::Troops, Kind::Police];
                 let all = cubes
                     .into_iter()
-                    .flat_map(|kind| places.map(|id| (id, kind)));
-                for (id, kind) in all.take(holders) {
+                    .flat_map(|cube| places.map(|id| (id, cube)));
+                for (id, cube) in all.take(holders) {
                     let mut spaces = start.spaces.iter_mut();
                     let space = spaces.find(|space| space.id == id).unwrap();
-                    let (faction, kind, state) = cube(kind);
-                    let cash = 1;
-                    let holder = CashHolder {
-                        faction,
-                        kind,
-                        state,
-                        cash,
-                    };
-                    space.cash.push(holder);
+                    space.cash.push(holding(cube));
                 }
             }
             Cash::Tallest(of) => {
@@ -561,16 +562,17 @@ mod tests {
                 ];
                 hold_cash_in_centers(&mut start, [&held, &held]);
                 for space in &mut start.spaces {
-                    if CENTERS.contains(&space.id.as_str()) {
+                    let id = space.id.as_str();
+                    if CENTERS.contains(&id) {
                         continue;
                     }
-                    // For the limits: two spaces have none, and Syndicate has all 6 in the two
-                    // Centers, or 4 there where it holds no Cash.
+                    // The two Centers have 3 of its Guerrillas where it holds the Cash, and
+                    // otherwise 2, so that the others have room for 9 of 15, or 2 of 6.
                     let marches = match faction {
                         Faction::Syndicate => {
-                            of != faction && ["havana", "la-habana"].contains(&space.id.as_str())
+                            of != faction && ["havana", "la-habana"].contains(&id)
                         }
-                        _ => !["matanzas", "pinar-del-rio"].contains(&space.id.as_str()),
+                        _ => !["matanzas", "pinar-del-rio"].contains(&id),
                     };
                     space.pieces.retain(|group| {
                         group.kind != Kind::Guerrilla || marches && group.faction == faction
@@ -675,11 +677,14 @@ mod tests {
     /// and every item stands on one that Tab reaches. Both are whole where they fit. Otherwise
     /// each may have half of the lines, and what one does not need is the other's.
     ///
-    /// The lines there are, measured for #844 with a person and with an agent deciding: 14 and 11
-    /// beside 4 cubes, 18 and 14 beside 2, and 10 and 14 beside the marching faction's tallest
-    /// lines (12 and 9 beside another's). Syndicate, with two more option rows, has 9 and 6 beside
-    /// the cubes, 5 and 10 beside its own tallest lines, and 8 and 5 beside another's. After a
-    /// Special Activity 26July and Directorio have 18 and 15 beside the cubes.
+    /// The lines there are with a person and with an agent deciding, from
+    /// `planned::lines_below` in a throwaway test for #844 on 2026-12-31: 14 and 11 beside 4
+    /// cubes, 17 and 14 beside 2, and 10 and 14 beside the marching faction's tallest lines (12
+    /// and 9 beside another's). Syndicate, with two more option rows, has 9 and 6 beside the
+    /// cubes, 5 and 10 beside its own tallest lines, and 8 and 5 beside another's. The two rows
+    /// that go once 26July has used Infiltrate, or Directorio Subvert, make 4 more lines. Beside
+    /// another's tallest lines there is most of a line more from the 9th group moved, or
+    /// Syndicate's 3rd: 26July then has 14 after Infiltrate, with an agent deciding.
     #[test]
     fn a_march_partly_moved_beside_cash_divides_the_room_between_its_lists() {
         use Faction::{Directorio, M26, Syndicate};
@@ -744,6 +749,14 @@ mod tests {
                 whole([&[2], &[3]]),
             ),
             (
+                (Directorio, Cash::Tallest(M26), 7, None, 2),
+                [[&[8], &[2]], [&[6, 2], &[2]]],
+            ),
+            (
+                (Syndicate, Cash::Tallest(Directorio), 2, None, 4),
+                [[&[3], &[4]], [&[1, 1, 1], &[2, 2]]],
+            ),
+            (
                 (Syndicate, Cash::Tallest(Directorio), 4, None, 2),
                 [[&[5], &[2]], [&[2, 2, 1], &[2]]],
             ),
@@ -756,11 +769,16 @@ mod tests {
                 [[&[15], &[2]], [&[12, 3], &[2]]],
             ),
             (
-                (Syndicate, Cash::Cubes(4), 4, Some("profit"), 2),
+                (M26, Cash::Tallest(Directorio), 10, Some("infiltrate"), 3),
+                [[&[12], &[3]], [&[10, 2], &[3]]],
+            ),
+            (
+                (Syndicate, Cash::Tallest(Directorio), 4, Some("profit"), 2),
                 whole([&[8], &[2]]),
             ),
         ];
-        let look = |&((faction, cash, moved, activity, planned), pages): &(Split, [Pages; 2])| {
+        none_wrong(positions, |&(split, pages)| {
+            let (faction, cash, moved, activity, planned) = split;
             let what =
                 format!("{faction:?}, {cash:?}, {moved} moved, {activity:?}, {planned} planned");
             let game = partly_moved(march_beside(faction, cash), moved);
@@ -770,24 +788,14 @@ mod tests {
                 wrong.push(format!("{what}: pages of {found:?}, not {pages:?}"));
             }
             wrong
-        };
-        let wrong: Vec<String> = std::thread::scope(|scope| {
-            let looks: Vec<_> = positions
-                .iter()
-                .map(|at| scope.spawn(move || look(at)))
-                .collect();
-            looks
-                .into_iter()
-                .flat_map(|look| look.join().unwrap())
-                .collect()
         });
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    /// While both lists turn pages, each keeps its page and its pin when the other one turns. A
-    /// group just planned is in view, and what was done last is again.
+    /// While both lists turn pages, each keeps its page when the other one turns, and a planned
+    /// group its pin and its focus until PLANNED turns. A group just planned is in view, and what
+    /// was done last is again.
     #[test]
-    fn each_list_beside_the_other_keeps_its_page_and_its_pin() {
+    fn each_list_keeps_its_page_while_the_other_turns() {
         let mut game = partly_moved(march_beside(Faction::M26, Cash::Cubes(4)), 7);
         let mut ui = Interface::default();
         for groups in 1..=8 {
@@ -804,17 +812,20 @@ mod tests {
         while turned(&view, &mut ui, "planned:previous") {}
         let (groups, newest) = (plan(&view, &ui), done(&view, &ui)[0].clone());
         choice::activate(&mut ui, &Action::Pin(groups[0].as_str().into()));
+        let focus = Some(format!("option:{}", groups[0]));
+        ui.choice.focus.clone_from(&focus);
 
         assert!(turned(&view, &mut ui, PREVIOUS));
         assert_ne!(done(&view, &ui)[0], newest);
         assert_eq!(plan(&view, &ui), groups);
         assert_eq!(ui.choice.pinned.as_ref(), Some(&groups[0]));
+        assert_eq!(ui.choice.focus, focus);
 
         let older = done(&view, &ui)[0].clone();
         assert!(turned(&view, &mut ui, "planned:next"));
         assert_ne!(plan(&view, &ui), groups);
         assert_eq!(done(&view, &ui)[0], older);
-        assert_eq!(ui.choice.pinned, None);
+        assert_eq!((ui.choice.pinned, ui.choice.focus), (None, None));
     }
 
     /// Enter on a page control keeps the focus on its own list where the other one turns too.

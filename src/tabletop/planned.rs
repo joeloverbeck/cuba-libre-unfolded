@@ -208,17 +208,24 @@ pub(super) struct List<'a> {
 
 /// The choices that the authority offers to remove a planned group, one for each that the panel
 /// lists.
-pub(super) fn offered<'a>(
+pub(super) fn removals<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = &'a Choice> + use<'a> {
     choice::panel_options(view, ui).filter(|choice| removes(choice.action()))
 }
 
+/// How many lines the list has room for beneath a column that ends at `above`, where the panel's
+/// first option row stands no lower than `first_row` (frame units).
+pub(super) fn lines_below(above: f32, first_row: f32) -> usize {
+    let items = above + fig::LIST_GAP + fig::LIST_ITEMS;
+    ((first_row - fig::ROWS_GAP - items) / at::LINE).max(0.) as usize
+}
+
 /// The plan that the panel lists at `view`: the groups that the authority offers to remove, or
 /// `None` where it offers none.
 pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>> {
-    let offered: Vec<&Choice> = offered(view, ui).collect();
+    let offered: Vec<&Choice> = removals(view, ui).collect();
     if offered.is_empty() {
         return None;
     }
@@ -245,12 +252,11 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
         })
         .collect();
     let above = choice::column(view, ui).bottom;
-    let top = above.expect("a plan stands below the Operation's instruction") + fig::LIST_GAP;
+    let above = above.expect("a plan stands below the Operation's instruction");
     // How many lines leave the panel's end above the seat cards. Where the plan needs pages, the
     // last of them is the page line's.
     let first_row = choice::lowest_first_row(view, ui, pages::SEAT_CARDS);
-    let room = first_row - fig::ROWS_GAP - (top + fig::LIST_ITEMS);
-    let fits = (room / at::LINE).max(0.) as usize;
+    let fits = lines_below(above, first_row);
     let per_page = if groups.len() <= fits.min(pages::MOST + 1) {
         groups.len()
     } else {
@@ -260,7 +266,7 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
     let first = ui.choice.planned.line.min(last) / per_page * per_page;
     Some(List {
         groups,
-        top,
+        top: above + fig::LIST_GAP,
         per_page,
         first,
     })
@@ -652,15 +658,13 @@ pub(super) mod tests {
 
     /// 26July's March open, with 15 Guerrillas on the map.
     pub(in crate::tabletop) fn m26_march() -> Game {
-        let start = position(7, Faction::M26, &[Kind::Guerrilla]);
-        submitted(submitted(start.game().unwrap(), &PASSES), &["march"])
+        marching(position(7, Faction::M26, &[Kind::Guerrilla]), Faction::M26)
     }
 
     /// Directorio's March open, with 15 Guerrillas on the map.
     fn directorio_march() -> Game {
         let start = position(7, Faction::Directorio, &[Kind::Guerrilla]);
-        let actions = ["government:pass", "directorio:march"];
-        submitted(start.game().unwrap(), &actions)
+        marching(start, Faction::Directorio)
     }
 
     /// All 6 Syndicate Guerrillas on the map, on card 7.
@@ -1196,6 +1200,16 @@ pub(super) mod tests {
     /// A piece that holds Cash: its faction, kind and face.
     pub(in crate::tabletop) type Holder = (Faction, Kind, crate::State);
 
+    /// `piece` with 1 Cash.
+    pub(in crate::tabletop) fn holding((faction, kind, state): Holder) -> crate::CashHolder {
+        crate::CashHolder {
+            faction,
+            kind,
+            state,
+            cash: 1,
+        }
+    }
+
     /// The two Economic Centers with long names, where Cash transfers stand tallest.
     pub(in crate::tabletop) const CENTERS: [&str; 2] = ["ec-pinar-la-habana", "ec-oriente-sierra"];
 
@@ -1220,13 +1234,7 @@ pub(super) mod tests {
                 count: 1 + u8::from(holders.contains(&(faction, kind, state))),
             };
             space.pieces = every.iter().map(group).collect();
-            let holder = |&(faction, kind, state): &Holder| crate::CashHolder {
-                faction,
-                kind,
-                state,
-                cash: 1,
-            };
-            space.cash = holders.iter().map(holder).collect();
+            space.cash = holders.iter().copied().map(holding).collect();
         }
     }
 
