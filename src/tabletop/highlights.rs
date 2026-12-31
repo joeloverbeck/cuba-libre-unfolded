@@ -78,17 +78,14 @@ pub(super) fn refresh(play: Res<Play>, roll: Res<die::Roll>, mut targeting: ResM
     if targeting.key == Some(key) {
         return;
     }
-    let view = play
-        .session
-        .as_ref()
-        .map_or_else(|| game.observe(), Session::observe);
+    let view = play.position_view();
     targeting.targets = (play.session.is_some() && !die)
         .then(|| space_targets(&view))
         .flatten();
     targeting.removal = (play.session.is_some() && !die)
         .then(|| removal_targets(&view))
         .flatten();
-    targeting.view = Some(view);
+    targeting.view = Some((*view).clone());
     targeting.key = Some(key);
 }
 

@@ -11,7 +11,7 @@
 use super::seat_cards::{Press, Recovery, answers, focus_after};
 use super::*;
 use crate::agent_clients::{Agents, Asked, Became, Client, News, Refused, Rooms};
-use crate::faction_seats::{self as seats, Answer, Host, Player, SeatState, Stands};
+use crate::faction_seats::{self as seats, Answer, Host, Player, SeatState, Stands, Turn};
 use crate::reports::Report;
 use crate::save::{Proclamation, Submit};
 use serde_json::{Value, json};
@@ -78,7 +78,7 @@ impl FactionSeats {
     fn press(
         &mut self,
         press: Press,
-        game: Option<&Game>,
+        turn: Option<Turn>,
         ui: &mut Interface,
         waker: &Option<Waker>,
         now: Instant,
@@ -107,7 +107,7 @@ impl FactionSeats {
                 }
             }
             Press::Wake(faction)
-                if self.available_recovery(faction, game, now) == Some(Recovery::Wake) =>
+                if self.available_recovery(faction, turn, now) == Some(Recovery::Wake) =>
             {
                 notice::forget_trouble(ui, faction);
                 let agents = self.agents.as_mut()?;
@@ -123,7 +123,7 @@ impl FactionSeats {
                 }
             }
             Press::StartFresh(faction)
-                if self.available_recovery(faction, game, now) == Some(Recovery::StartFresh) =>
+                if self.available_recovery(faction, turn, now) == Some(Recovery::StartFresh) =>
             {
                 notice::forget_trouble(ui, faction);
                 let agents = self.agents.as_mut()?;
@@ -226,10 +226,10 @@ impl FactionSeats {
     /// Nothing is wrong any more with an agent that the table hears from, and it needs no
     /// waking. What was wrong with a client that ran is over once it has ended, and nothing is
     /// left to do about an agent's once the match can go no further.
-    fn settle_troubles(&mut self, game: &Game, ui: &mut Interface, now: Instant) {
-        let goes_on = Stands::of(game).goes_on();
+    fn settle_troubles(&mut self, turn: Turn, ui: &mut Interface, now: Instant) {
+        let goes_on = turn.stands.goes_on();
         for faction in Faction::ALL {
-            match self.host.state(faction, game, now) {
+            match self.host.state(faction, turn, now) {
                 SeatState::AtTable | SeatState::Thinking => {
                     if let Some(agents) = &mut self.agents {
                         agents.heard(faction);
@@ -250,8 +250,8 @@ impl FactionSeats {
     }
 
     /// What `faction`'s card shows and which recovery it may execute now.
-    fn seat_card(&self, faction: Faction, game: &Game, now: Instant) -> SeatCard {
-        let state = self.host.state(faction, game, now);
+    fn seat_card(&self, faction: Faction, turn: Turn, now: Instant) -> SeatCard {
+        let state = self.host.state(faction, turn, now);
         let agents = self.agents.as_ref();
         let Some(agents) = agents.filter(|it| it.client(faction).is_some()) else {
             return SeatCard {
@@ -274,7 +274,7 @@ impl FactionSeats {
             SeatState::Silent { .. } | SeatState::Gone => (state, Some(Recovery::StartFresh)),
             _ => (state, None),
         };
-        if !Stands::of(game).goes_on() {
+        if !turn.stands.goes_on() {
             return SeatCard {
                 state,
                 shown: None,
@@ -299,19 +299,19 @@ impl FactionSeats {
     fn available_recovery(
         &self,
         faction: Faction,
-        game: Option<&Game>,
+        turn: Option<Turn>,
         now: Instant,
     ) -> Option<Recovery> {
-        game.and_then(|game| self.seat_card(faction, game, now).available)
+        turn.and_then(|turn| self.seat_card(faction, turn, now).available)
     }
 
     /// Each faction's seat as its card shows it: the host's state of it with what is known
     /// of the agent that the table started there, and what the card offers when that agent
     /// does not play. A recovery that was [just pressed](Self::just_pressed) stands there
     /// still.
-    fn shown(&self, game: &Game, now: Instant) -> [(SeatState, Option<Recovery>); 4] {
+    fn shown(&self, turn: Turn, now: Instant) -> [(SeatState, Option<Recovery>); 4] {
         Faction::ALL.map(|faction| {
-            let card = self.seat_card(faction, game, now);
+            let card = self.seat_card(faction, turn, now);
             (card.state, card.shown)
         })
     }
@@ -338,9 +338,12 @@ impl FactionSeats {
         waker: &Option<Waker>,
         now: Instant,
     ) {
-        let game = play.session.as_ref().map(Session::game);
         for press in pressed {
-            if let Some(notice) = self.press(press, game, ui, waker, now) {
+            let turn = play
+                .session
+                .as_ref()
+                .map(|session| Turn::observed(&session.shared_observation()));
+            if let Some(notice) = self.press(press, turn, ui, waker, now) {
                 eprintln!("Faction seats: {}", notice.text);
                 ui.notice = notice;
             }
@@ -466,6 +469,10 @@ impl seats::Table for Sitting<'_> {
         self.session().game()
     }
 
+    fn observation(&self) -> Arc<Observation> {
+        self.session().shared_observation()
+    }
+
     fn reports(&self) -> Vec<Report> {
         self.session().reports()
     }
@@ -584,7 +591,9 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
     let Some(session) = &play.session else {
         return;
     };
-    seats.settle_troubles(session.game(), ui, now);
+    let seen = session.shared_observation();
+    let turn = Turn::observed(&seen);
+    seats.settle_troubles(turn, ui, now);
     let players = seats.host.players();
     let mixed = players.contains(&Player::Human) && players.contains(&Player::Agent);
     if ui.mixed_seats != mixed {
@@ -597,7 +606,7 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
             ui.transfer.focus = None;
         }
     }
-    let shown = seats.shown(session.game(), now);
+    let shown = seats.shown(turn, now);
     let recoveries = shown.map(|(_, recovery)| recovery);
     if ui.recoveries != recoveries {
         ui.recoveries = recoveries;
@@ -610,11 +619,8 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
         ui.dirty = true;
         if ui.played() != played {
             let played = ui.played();
-            ui.editions.seated(
-                &session.observe(),
-                |told| session.reports_since(told),
-                played,
-            );
+            ui.editions
+                .seated(&seen, |told| session.reports_since(told), played);
         }
     }
     super::seat_cards::follow_recovery(ui);
@@ -622,8 +628,7 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
         ui.choosing = None;
         ui.dirty = true;
     }
-    let game = session.game();
-    transfer::sync_keyboard(game.revision, game.transfer.as_ref(), game.owner(), ui);
+    transfer::sync_keyboard(seen.revision, seen.transfer.as_ref(), seen.owner, ui);
 }
 
 /// The table closes with the app, and its sessions are told before the app is gone.
@@ -659,15 +664,14 @@ pub(super) fn due(world: &mut World) -> bool {
     let shows = |(faction, shown): (Faction, _)| {
         shown == (ui.seats[faction.index()], ui.recoveries[faction.index()])
     };
-    let mut shown = Faction::ALL
-        .into_iter()
-        .zip(seats.shown(session.game(), now));
+    let turn = Turn::observed(&session.shared_observation());
+    let mut shown = Faction::ALL.into_iter().zip(seats.shown(turn, now));
     seats.transport.as_ref().is_some_and(Transport::waiting)
         || seats.agents.as_ref().is_some_and(Agents::has_news)
         || !shown.all(shows)
         || seats
             .host
-            .due(session.game(), holding.is_empty(), Reply::hung_up, now)
+            .due(turn, holding.is_empty(), Reply::hung_up, now)
         || (held && showing)
 }
 
@@ -679,11 +683,12 @@ pub(super) fn observe(world: &mut World) -> Value {
     let Some(session) = &world.resource::<Play>().session else {
         return Value::Null;
     };
-    let game = session.game();
+    let seen = session.shared_observation();
+    let turn = Turn::observed(&seen);
     let now = Instant::now();
     let factions: Vec<Value> = Faction::ALL
         .into_iter()
-        .zip(seats.shown(game, now))
+        .zip(seats.shown(turn, now))
         .map(|(faction, (state, recovery))| {
             let mut seat = json!(state);
             seat["offers"] = json!(recovery);
@@ -696,9 +701,9 @@ pub(super) fn observe(world: &mut World) -> Value {
             seat
         })
         .collect();
-    let owner = game.owner();
-    let awaited = (Stands::of(game) == Stands::Open && seats.host.player(owner) != Player::Human)
-        .then_some(owner);
+    let owner = seen.owner;
+    let awaited =
+        (turn.stands == Stands::Open && seats.host.player(owner) != Player::Human).then_some(owner);
     json!({
         "factions": factions,
         "awaits": awaited,

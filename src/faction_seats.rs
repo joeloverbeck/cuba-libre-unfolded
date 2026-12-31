@@ -37,10 +37,10 @@ mod view;
 pub use brief::{Brief, Pieces};
 pub use view::{Stands, View};
 
-use crate::{Faction, Game, Observation, Transfer, reports::Report, save::Proclamation};
+use crate::{Choice, Faction, Game, Observation, Transfer, reports::Report, save::Proclamation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Instant};
+use std::{cell::LazyCell, collections::BTreeMap, sync::Arc, time::Instant};
 use unfolded_agent_players::seats::{
     self, Accepted, AfterSubmit, Ended, Event, Heard, Holder, Joining, Outcome, Pending, Refusal,
     Released, Seats, Submitted, Then, Told, Waiting,
@@ -87,6 +87,10 @@ pub enum SeatState {
 /// The table a session plays at, as the host reaches it.
 pub trait Table {
     fn game(&self) -> &Game;
+    /// The current position, shared by tables that already observed it for play.
+    fn observation(&self) -> Arc<Observation> {
+        Arc::new(self.game().observe())
+    }
     /// A report of each action of the match so far, whole, in order.
     fn reports(&self) -> Vec<Report>;
     /// Each public proclamation, whole, in publication order.
@@ -295,13 +299,39 @@ fn waited_on(game: &Game) -> Option<Faction> {
     }
 }
 
-/// The faction whose decision this build plays now, whoever plays the faction.
-fn decides(game: &Game) -> Option<Faction> {
-    let owner = game.owner();
-    game.choices()
-        .iter()
-        .any(|choice| choice.owner == owner && choice.supported && !choice.turns_the_card())
-        .then_some(owner)
+/// What the host needs to show the seats and wake a waiting faction. An open
+/// decision can include choices owned by a faction other than its decider.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    revision: u64,
+    owner: Faction,
+    pub(crate) stands: Stands,
+    decides: Option<Faction>,
+}
+
+impl Turn {
+    pub(crate) fn observed(seen: &Observation) -> Self {
+        Self::new(seen.revision, seen.owner, &seen.choices, seen.ended)
+    }
+
+    fn new(revision: u64, owner: Faction, choices: &[Choice], ended: bool) -> Self {
+        let decides = choices
+            .iter()
+            .any(|choice| choice.owner == owner && choice.supported && !choice.turns_the_card())
+            .then_some(owner);
+        Self {
+            revision,
+            owner,
+            stands: Stands::among(choices, ended),
+            decides,
+        }
+    }
+}
+
+impl From<&Game> for Turn {
+    fn from(game: &Game) -> Self {
+        Self::new(game.revision, game.owner(), &game.choices(), game.ended())
+    }
 }
 
 impl<R> Host<R> {
@@ -446,30 +476,29 @@ impl<R> Host<R> {
     }
 
     /// What the table shows of `faction`'s seat.
-    pub fn state(&self, faction: Faction, game: &Game, now: Instant) -> SeatState {
-        match self.seats.holder(&faction) {
-            Holder::Human => return SeatState::Human,
-            _ if game.owner() == faction && Stands::of(game) == Stands::BuildEnds => {
-                return SeatState::BuildEnds;
-            }
-            Holder::Unclaimed => {
-                return match self.launched.get(&faction.index()) {
-                    Some(it) if !it.sat && !matches!(it.program, Program::Ended) => {
-                        SeatState::Starting
-                    }
-                    _ => SeatState::Gone,
-                };
-            }
-            Holder::Session(_) => {}
+    pub fn state(&self, faction: Faction, turn: impl Into<Turn>, now: Instant) -> SeatState {
+        let holder = self.seats.holder(&faction);
+        if matches!(holder, Holder::Human) {
+            return SeatState::Human;
         }
-        let decides = decides(game) == Some(faction);
+        let turn = turn.into();
+        if turn.owner == faction && turn.stands == Stands::BuildEnds {
+            return SeatState::BuildEnds;
+        }
+        if matches!(holder, Holder::Unclaimed) {
+            return match self.launched.get(&faction.index()) {
+                Some(it) if !it.sat && !matches!(it.program, Program::Ended) => SeatState::Starting,
+                _ => SeatState::Gone,
+            };
+        }
+        let decides = turn.decides == Some(faction);
         // A session waits for as long as something can still come.
-        if !decides && !Stands::of(game).goes_on() {
+        if !decides && !turn.stands.goes_on() {
             return SeatState::AtTable;
         }
         let silence = self
             .seats
-            .silence(&faction, self.decision(faction, game), now)
+            .silence(&faction, self.decision(faction, turn), now)
             .unwrap_or_default();
         match silence.as_secs() / 60 {
             0 if decides => SeatState::Thinking,
@@ -492,7 +521,7 @@ impl<R> Host<R> {
     /// not, including ending a held wait whose client has died.
     pub fn due(
         &self,
-        game: &Game,
+        turn: impl Into<Turn>,
         settled: bool,
         hung_up: impl Fn(&R) -> bool,
         now: Instant,
@@ -501,12 +530,13 @@ impl<R> Host<R> {
         if open.chain(&self.let_go).any(&hung_up) {
             return true;
         }
+        let turn = turn.into();
         self.seats.due(
-            game.revision,
+            turn.revision,
             settled,
             hung_up,
             |id, &faction| {
-                decision_for(&self.sessions, Some(id), faction, game)
+                decision_for(&self.sessions, Some(id), faction, turn)
                     .map(Event::<std::convert::Infallible>::Decision)
             },
             now,
@@ -593,7 +623,7 @@ impl<R> Host<R> {
             }
             Request::Wait { .. } => {
                 self.settle(table);
-                let pending = self.pending(faction, table.game());
+                let pending = self.pending(faction, Turn::observed(&table.observation()));
                 match self.seats.wait(&id, reply, None, pending, now) {
                     Waiting::Refused(reply) => {
                         let reason =
@@ -637,16 +667,18 @@ impl<R> Host<R> {
         self.let_go.retain(|reply| !hung_up(reply));
         self.release_ended(&hung_up);
         self.settle(table);
-        let game = table.game();
+        // A poll with no waiting session needs no observation. A waiting session
+        // and its answer see the same position, after settling any held choices.
+        let seen = LazyCell::new(|| table.observation());
+        let turn = LazyCell::new(|| Turn::observed(&seen));
         let frame = self.seats.frame(
             hung_up,
             |id, &faction| {
-                decision_for(&self.sessions, Some(id), faction, game)
+                decision_for(&self.sessions, Some(id), faction, *turn)
                     .map(Event::<std::convert::Infallible>::Decision)
             },
             now,
         );
-        let mut seen: Option<Observation> = None;
         let mut answers = Vec::new();
         for woken in frame.answers {
             let (status, reason) = match woken.told {
@@ -655,8 +687,7 @@ impl<R> Host<R> {
                 Told::Elapsed => unreachable!("No wait has a period"),
                 Told::News(nothing) => match nothing {},
             };
-            let seen = seen.get_or_insert_with(|| game.observe());
-            let mut answer = self.view_answer(&woken.identity, woken.seat, status, seen, table);
+            let mut answer = self.view_answer(&woken.identity, woken.seat, status, &seen, table);
             if let Some(reason) = reason {
                 answer["reason"] = json!(reason);
             }
@@ -794,7 +825,7 @@ impl<R> Host<R> {
         table: &mut impl Table,
         now: Instant,
     ) -> Vec<Answer<R>> {
-        let decision = self.decision(faction, table.game());
+        let decision = self.decision(faction, Turn::observed(&table.observation()));
         let (status, error, following) = match submitted {
             Ok(submission) => (submission.1.word(), None, Some(submission)),
             Err(reason) => ("refused", Some(reason), None),
@@ -846,17 +877,17 @@ impl<R> Host<R> {
     }
 
     /// The revision of `faction`'s own decision that its session may be told of.
-    fn decision(&self, faction: Faction, game: &Game) -> Option<u64> {
+    fn decision(&self, faction: Faction, turn: Turn) -> Option<u64> {
         let id = match self.seats.holder(&faction) {
             Holder::Session(id) => Some(id),
             _ => None,
         };
-        decision_for(&self.sessions, id.as_deref(), faction, game)
+        decision_for(&self.sessions, id.as_deref(), faction, turn)
     }
 
     /// What there is for `faction`'s session as it waits.
-    fn pending(&self, faction: Faction, game: &Game) -> Pending {
-        self.decision(faction, game)
+    fn pending(&self, faction: Faction, turn: Turn) -> Pending {
+        self.decision(faction, turn)
             .map_or(Pending::Nothing, Pending::Decision)
     }
 
@@ -870,7 +901,7 @@ impl<R> Host<R> {
         table: &impl Table,
     ) -> Value {
         let released = self.seats.read(id, None);
-        let mut answer = self.view_answer(id, faction, status, &table.game().observe(), table);
+        let mut answer = self.view_answer(id, faction, status, &table.observation(), table);
         if let Some(error) = error {
             answer["ok"] = json!(false);
             answer["error"] = json!(error);
@@ -912,15 +943,15 @@ fn decision_for(
     sessions: &[Session],
     id: Option<&str>,
     faction: Faction,
-    game: &Game,
+    turn: Turn,
 ) -> Option<u64> {
-    let revision = game.revision;
+    let revision = turn.revision;
     let set_aside = id.is_some_and(|id| {
         sessions
             .iter()
             .any(|known| known.id == id && known.set_aside == Some(revision))
     });
-    (decides(game) == Some(faction) && !set_aside).then_some(revision)
+    (turn.decides == Some(faction) && !set_aside).then_some(revision)
 }
 
 const MODE: &str = "faction";

@@ -485,8 +485,8 @@ pub struct Session {
     known_previous: Option<Payload>,
     /// What the decisions did (#207). In no save: an opened one's follow from its own.
     reports: Reports,
-    /// The observation the reports just read. Only a committed decision changes the
-    /// position. Frames and seat replies can share this session's view until then.
+    /// The current position's observation. In play this is the view reports read on
+    /// replay or commit. A test fixture also refreshes it after editing the position.
     observation: Arc<Observation>,
     /// A source-derived rule fixture: a position for a rule case the played routes do
     /// not set up, edited in memory from a played one. It is never written, so no save
@@ -656,7 +656,8 @@ impl Session {
                 "Stale proclamation view. Use the current revision and card.".into(),
             ));
         }
-        if !Stands::of(game).permits_proclamation(game.observe().card_complete()) {
+        let seen = &self.observation;
+        if !Stands::among(&seen.choices, seen.ended).permits_proclamation(seen.card_complete()) {
             return Err(Submit::Refused(
                 "The current card is closed to proclamations.".into(),
             ));

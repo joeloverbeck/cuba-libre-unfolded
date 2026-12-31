@@ -144,8 +144,14 @@ impl Play {
         if let Some(review) = &self.options.occupancy_review {
             return Arc::new(review.observe());
         }
+        self.position_view()
+    }
+
+    /// Highlights use the underlying position even in an occupancy review, before
+    /// its display-only Cash and choice adjustments.
+    fn position_view(&self) -> Arc<Observation> {
         self.session.as_ref().map_or_else(
-            || Arc::new(Game::standard_deployment().observe()),
+            || Arc::new(self.game().observe()),
             Session::shared_observation,
         )
     }
