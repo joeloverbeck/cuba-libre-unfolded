@@ -31,7 +31,7 @@ impl Game {
             Faction::Government if limited => self.government_limited_operations().to_vec(),
             Faction::Government => self.government_first_operations_and_activities().to_vec(),
             Faction::M26 if limited => self.m26_limited_operations().to_vec(),
-            Faction::M26 => self.m26_operations_and_activities().to_vec(),
+            Faction::M26 => Vec::from(self.m26_operations_and_activities()),
             Faction::Directorio if limited => {
                 let mut choices = vec![self.limited_rally_choice(faction)];
                 choices.extend(self.directorio_other_operations(true));
@@ -119,68 +119,56 @@ impl Game {
                 "pay 1 Resource in each selected Neutral or Opposition City or Province to place or conceal 26July forces. Choose Infiltrate during Rally if its conditions are met. While 26July executes Rally, Resource transfers are open (R 1.5.1; offering them from this choice is local policy). Going back to this choice is allowed until the first effect (local policy).",
             ),
         );
-        let march = self.march_offer(Faction::M26, false);
-        let attack = self.attack_offer(Faction::M26, false);
-        let ambush = self.ambush_row(Faction::M26);
-        let terror = self.terror_offer(Faction::M26, false);
-        self.m26_first_operations_and_activities(|action, label| match action {
-            M26FirstAction::Rally => Self::m26_row_of(&rally),
-            // Without a space for Rally, no step opens it.
-            M26FirstAction::RallyInfiltrate if !rally.supported => M26FirstRow {
-                label: label.to_owned(),
-                refusal: rally.refusal,
-                rule: infiltrate::RULE,
-                said: Said::stop("Infiltrate goes with a Rally, and 26July has no space to Rally in."),
-                remedies: vec![],
-            },
-            M26FirstAction::RallyInfiltrate => M26FirstRow {
-                label: label.to_owned(),
-                refusal: Some(Refusal::EarlierStep),
-                rule: infiltrate::RULE,
-                said: Said::stop("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available."),
-                remedies: vec!["Choose Rally and fund its first space".into()],
-            },
-            M26FirstAction::March => Self::m26_row_of(&march),
-            // Without a Guerrilla for March, no step opens it.
-            M26FirstAction::MarchInfiltrate => M26FirstRow {
-                label: label.to_owned(),
-                refusal: Some(march.refusal.unwrap_or(Refusal::EarlierStep)),
-                rule: infiltrate::RULE,
-                said: Said::stop(if march.supported {
-                    "Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target."
-                } else {
-                    "Infiltrate goes with a March, and 26July has no Guerrilla on the map to March."
-                }),
-                remedies: if march.supported {
-                    vec!["Choose March".into()]
-                } else {
-                    vec![]
-                },
-            },
-            M26FirstAction::Attack => Self::m26_row_of(&attack),
-            M26FirstAction::AttackAmbush => Self::m26_row_of(&ambush),
-            M26FirstAction::Terror => Self::m26_row_of(&terror),
-            // Without a space for Terror, no step opens it.
-            M26FirstAction::TerrorKidnap if !terror.supported => M26FirstRow {
-                label: label.to_owned(),
-                refusal: terror.refusal,
-                rule: terror::KIDNAP_RULE,
-                said: Said::stop("Kidnap goes with a Terror, and 26July has no Underground Guerrilla for one."),
-                remedies: vec![],
-            },
-            M26FirstAction::TerrorKidnap => self.kidnap_menu(label),
-        })
-    }
+        let with_rally = |words| {
+            self.offer(
+                "rally:infiltrate",
+                "Infiltrate · with Rally",
+                false,
+                infiltrate::RULE,
+                Said::stop(words),
+            )
+        };
+        let rally_infiltrate = match rally.refusal {
+            Some(reason) => with_rally("Infiltrate goes with a Rally, and 26July has no space to Rally in.")
+                .refused_as(reason),
+            None => with_rally("Choose Rally, then Infiltrate before Finish Rally when a legal target and an affordable or played Rally space are available.")
+                .after_step("Choose Rally and fund its first space"),
+        };
 
-    /// The row of 26July's menu that states `offer`.
-    fn m26_row_of(offer: &Choice) -> M26FirstRow {
-        M26FirstRow {
-            label: offer.label.clone(),
-            refusal: offer.refusal,
-            rule: offer.rule,
-            said: offer.said.clone(),
-            remedies: offer.remedies.clone(),
+        let march = self.march_offer(Faction::M26, false);
+        let with_march = |words| {
+            self.offer(
+                "march:infiltrate",
+                "Infiltrate · with March",
+                false,
+                infiltrate::RULE,
+                Said::stop(words),
+            )
+        };
+        let march_infiltrate = match march.refusal {
+            Some(reason) => with_march("Infiltrate goes with a March, and 26July has no Guerrilla on the map to March.")
+                .refused_as(reason),
+            None => with_march("Choose March, then Infiltrate before Finish March. A target needs Underground 26July Guerrillas in or adjacent to it. Move groups first to open a target.")
+                .after_step("Choose March"),
+        };
+
+        let terror = self.terror_offer(Faction::M26, false);
+        let kidnap = self.kidnap_menu(&terror);
+        let mut rows = [
+            rally,
+            rally_infiltrate,
+            march,
+            march_infiltrate,
+            self.attack_offer(Faction::M26, false),
+            self.ambush_row(Faction::M26),
+            terror,
+            kidnap,
+        ];
+        let (pairs, _) = rows.as_chunks_mut::<2>();
+        for [operation, activity] in pairs {
+            activity.accompanies = Some(operation.id.clone());
         }
+        rows
     }
 
     /// The row that opens `faction`'s Rally, which does what `does` says. It is refused while
@@ -406,5 +394,39 @@ impl Finishing {
             ),
             None => format!("{records} and settles card {card} (R 2.3.7)."),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R 2.3.4 leaves 26July the same Operations and Special Activities after an Event as
+    /// when it is 1st Eligible. Every Event this build plays has 26July first in the printed
+    /// order, so record just Government's unshaded Event on Armored Cars in the Sequence of Play.
+    #[test]
+    fn m26_keeps_all_four_operation_and_activity_pairs_after_an_event() {
+        let mut start = Start {
+            current_card: 1,
+            draw_deck: vec![2],
+            ..Start::standard(1)
+        };
+        let mut game = start.game().unwrap();
+        game.sequence.record(
+            Faction::Government,
+            CardActionKind::Event(Some(EventText::Unshaded)),
+        );
+        let after = game.observe();
+        assert_eq!(after.owner, Faction::M26);
+        assert_eq!(after.choices[0].action(), "pass");
+        assert_eq!(after.choices.len(), 9);
+
+        start.eligible[Faction::Government.index()] = false;
+        let first = start.game().unwrap().observe();
+        assert_eq!(first.owner, Faction::M26);
+        assert_eq!(
+            &after.choices[1..],
+            first.choices.last_chunk::<8>().unwrap()
+        );
     }
 }

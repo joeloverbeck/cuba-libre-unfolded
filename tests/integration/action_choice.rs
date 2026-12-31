@@ -19,7 +19,7 @@
 //! the first effect; transfers open once Terror is chosen; a pending Transfer request
 //! is withdrawn by going back or by ending the Operation.
 use cuba_libre_unfolded::{
-    ActionChoice, EventOutcome, EventProgress, Faction, Game, RallyAction, SequenceBox,
+    ActionChoice, EventOutcome, EventProgress, Faction, Game, RallyAction, Refusal, SequenceBox,
 };
 
 use crate::inspection_only::INSPECTION_ONLY;
@@ -121,23 +121,29 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
     );
     assert!(view.choices.iter().all(|c| c.owner == Faction::M26));
     // Card 17's two texts, from the admitted card face.
+    let choice = |id: &str| view.choices.iter().find(|c| c.id == id).unwrap();
     let label = |id: &str| {
-        let c = view.choices.iter().find(|c| c.id == id).unwrap();
+        let c = choice(id);
         format!("{} {}", c.label, c.explanation)
     };
     assert!(label("0:event:unshaded").contains("free Rallies in each space it has a Base"));
     assert!(label("0:event:shaded").contains("All 26July Guerrillas Active"));
     // Infiltrate is a live choice inside its Operation, not an opening commitment.
     assert!(!label("0:rally").contains("not in this task"));
-    assert!(label("0:rally:infiltrate").contains("Choose Rally"));
-    assert!(label("0:march:infiltrate").contains("Choose March"));
+    let with_rally = choice("0:rally:infiltrate");
+    assert!(with_rally.explanation.contains("Choose Rally"));
+    assert_eq!(with_rally.refusal, Some(Refusal::EarlierStep));
+    assert_eq!(
+        with_rally.remedies,
+        ["Choose Rally and fund its first space"]
+    );
+    let with_march = choice("0:march:infiltrate");
+    assert!(with_march.explanation.contains("Choose March"));
+    assert_eq!(with_march.refusal, Some(Refusal::EarlierStep));
+    assert_eq!(with_march.remedies, ["Choose March"]);
     // Kidnap is part of this task, chosen during Terror rather than refused as absent.
     assert!(!label("0:terror:kidnap").contains("not in this task"));
-    let kidnap = view
-        .choices
-        .iter()
-        .find(|c| c.id == "0:terror:kidnap")
-        .unwrap();
+    let kidnap = choice("0:terror:kidnap");
     assert_eq!(kidnap.label, "Kidnap · with Terror · offered once chosen");
     assert_eq!(kidnap.remedies, ["Choose Terror"]);
     assert!(
@@ -149,7 +155,7 @@ fn the_task_opens_on_the_first_eligible_decision_with_every_26july_option_listed
             ))
             .all(|c| c.remedies.is_empty())
     );
-    let terror = view.choices.iter().find(|c| c.id == "0:terror").unwrap();
+    let terror = choice("0:terror");
     assert_eq!(terror.label, "Terror · Operation");
     // R 3.3.4, in GLOSSARY.md's term for the marker ("Terror marker", not "Terror").
     assert!(label("0:terror").contains("gets a Terror marker"));
