@@ -566,8 +566,8 @@ mod tests {
                     if CENTERS.contains(&id) {
                         continue;
                     }
-                    // The two Centers have 3 of its Guerrillas where it holds the Cash, and
-                    // otherwise 2, so that the others have room for 9 of 15, or 2 of 6.
+                    // The two Centers have 3 of its Guerrillas each where it holds the Cash, and
+                    // otherwise 2 each, so that the others have room for 9 of 15, or 2 of 6.
                     let marches = match faction {
                         Faction::Syndicate => {
                             of != faction && ["havana", "la-habana"].contains(&id)
