@@ -33,6 +33,7 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use unfolded_record_replacement::{
     previous_path,
@@ -484,6 +485,9 @@ pub struct Session {
     known_previous: Option<Payload>,
     /// What the decisions did (#207). In no save: an opened one's follow from its own.
     reports: Reports,
+    /// The observation the reports just read. Only a committed decision changes the
+    /// position. Frames and seat replies can share this session's view until then.
+    observation: Arc<Observation>,
     /// A source-derived rule fixture: a position for a rule case the played routes do
     /// not set up, edited in memory from a played one. It is never written, so no save
     /// holds it.
@@ -531,10 +535,12 @@ impl Session {
             .start
             .game()
             .expect("a session's start was admitted with its save");
+        let (reports, observation) = Reports::replayed(started, &payload.decisions);
         Self {
             path: path.to_path_buf(),
             baseline,
-            reports: Reports::replayed(started, &payload.decisions),
+            reports,
+            observation: Arc::new(observation),
             payload,
             known_previous: None,
             #[cfg(test)]
@@ -548,13 +554,18 @@ impl Session {
     pub(crate) fn prepare_rule_fixture(&mut self, edit: impl FnOnce(&mut Game)) {
         edit(&mut self.payload.position);
         self.payload.position.revision += 1;
+        self.observation = Arc::new(self.game().observe());
         self.fixture = true;
     }
     pub fn game(&self) -> &Game {
         &self.payload.position
     }
     pub fn observe(&self) -> Observation {
-        self.payload.position.observe()
+        (*self.observation).clone()
+    }
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn shared_observation(&self) -> Arc<Observation> {
+        Arc::clone(&self.observation)
     }
     /// Every faction's public proclamation, in publication order.
     pub fn proclamations(&self) -> &[Proclamation] {
@@ -605,7 +616,8 @@ impl Session {
         candidate.decisions.push(action.to_owned());
         self.commit(candidate, Expected::Decision { action })
             .map_err(Submit::Save)?;
-        self.reports.record_decision(&self.observe(), action);
+        self.observation = Arc::new(self.game().observe());
+        self.reports.record_decision(&self.observation, action);
         Ok(())
     }
     /// Publishes on behalf of an author whose controller the table has checked.

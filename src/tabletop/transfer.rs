@@ -603,7 +603,7 @@ pub(super) fn keys(
     if play.session.is_none() || keys.get_just_pressed().next().is_none() {
         return;
     }
-    let view = play.game().observe();
+    let view = play.observe();
     ui.transfer.sync(view.revision, view.transfer.as_ref());
     if !has_keyboard(view.transfer.as_ref(), view.owner, &ui) {
         return;
@@ -682,7 +682,7 @@ fn slide(change: On<ValueChange<f32>>, mut ui: ResMut<Interface>, play: Res<Play
     if ui.proclamation_reader.is_open() || ui.composer.is_open() {
         return;
     }
-    let view = play.game().observe();
+    let view = play.observe();
     let limit = content(&view, &ui.transfer).terms.map_or(0, |t| t.limit);
     let amount = (change.value.round().max(0.) as u8).min(limit);
     if ui.transfer.amount() != amount || ui.transfer.entry.is_empty() {
@@ -736,7 +736,7 @@ pub(super) fn draw(
     let s = reference_pixel(&window);
     // A press or drag on the slider keeps its entity until release.
     if held.iter().any(|(d, pressed)| d.dragging || pressed) {
-        let view = game.observe();
+        let view = play.observe();
         let shown = content(&view, &ui.transfer);
         if let Some(terms) = &shown.terms {
             follow(&mut live, terms, &shown, s);
@@ -767,7 +767,7 @@ pub(super) fn draw(
     if game.transfer.is_none() {
         return;
     }
-    let view = game.observe();
+    let view = play.observe();
     let extra = window.width() - WIDTH * s;
     let centered = Vec2::new(extra / 2., 0.);
     if !shown(view.transfer.as_ref(), view.owner, &ui) {
@@ -2336,7 +2336,7 @@ fn pending(
 
 /// The modal's presentation state as the seat reads it.
 pub(super) fn observe(world: &mut World) -> serde_json::Value {
-    let view = world.resource::<Play>().game().observe();
+    let view = world.resource::<Play>().observe();
     let ui = world.resource::<Interface>();
     let shown_now = shown(view.transfer.as_ref(), view.owner, ui);
     let content = content(&view, &ui.transfer);

@@ -287,7 +287,7 @@ pub(super) fn draw(
     let s = reference_pixel(&window);
     // The tag opens above the piles, which lie against the window's bottom.
     let left = bottom(&window);
-    let view = play.game().observe();
+    let view = play.observe();
     // The tag states the model's cards, which are a card ahead of the table's while a
     // played card is in the air: as a pile's tag, it shows again as the cards land, on
     // the card that then lies there, and a pin holds through the motion.

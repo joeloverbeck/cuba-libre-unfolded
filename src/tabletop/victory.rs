@@ -261,7 +261,7 @@ pub(super) fn draw(
         | Target::ProfitTag(_) => None,
     });
     let shown = standing.map(|faction| {
-        let mut shown = content(&play.game().observe(), *faction);
+        let mut shown = content(&play.observe(), *faction);
         let height = height(&shown);
         let x = (center(*faction) - 234.).clamp(40., WIDTH - 508.);
         shown.bounds = [

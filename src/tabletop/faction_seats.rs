@@ -1600,7 +1600,12 @@ pub(super) mod tests {
             self.app.world().resource::<Play>().observe().revision
         }
         fn observe(&self) -> Observation {
-            self.app.world().resource::<Play>().observe()
+            self.app
+                .world()
+                .resource::<Play>()
+                .observe()
+                .as_ref()
+                .clone()
         }
         fn marked(&self) -> focus_mark::Marked {
             let world = self.app.world();

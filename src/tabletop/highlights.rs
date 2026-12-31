@@ -78,7 +78,10 @@ pub(super) fn refresh(play: Res<Play>, roll: Res<die::Roll>, mut targeting: ResM
     if targeting.key == Some(key) {
         return;
     }
-    let view = game.observe();
+    let view = play
+        .session
+        .as_ref()
+        .map_or_else(|| game.observe(), Session::observe);
     targeting.targets = (play.session.is_some() && !die)
         .then(|| space_targets(&view))
         .flatten();
