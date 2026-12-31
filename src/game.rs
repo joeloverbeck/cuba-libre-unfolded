@@ -1450,21 +1450,15 @@ pub struct Observation {
     /// committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
-    /// How far Government's open Operation had gone when its Special Activity committed, by which
-    /// the table's lists place it among the steps (R 4.1). Agents read `finished_operation`'s.
-    #[serde(skip)]
-    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
-    pub(crate) activity_after: Option<OperationProgress>,
     /// Government's finished Operation and its Special Activity, from its
-    /// Finish until the card turns: what its ended panel lists (#656).
+    /// Finish until the card turns, even when another faction acts next (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
     /// The Terror in progress and the spaces where it resolved.
     pub terror: Option<TerrorView>,
     /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
-    /// is open or finished: what the panels list under DONE for a March, an Attack, a Terror and
-    /// a paid Rally (#813). It is empty for the other Operations, and leaves out
-    /// the Special Activities that [`CommittedStep`] does not name. A seat does not get it.
+    /// is open or finished. The panels list Construct, free Rally and Syndicate's Special
+    /// Activities separately. A seat does not get this internal list.
     #[serde(skip_serializing)]
     pub(crate) committed_steps: Vec<CommittedStep>,
     #[serde(skip_serializing)]
@@ -2282,8 +2276,6 @@ impl Game {
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
             reprisal: self.reprisal_view(),
-            activity_after: (self.operations.current())
-                .and_then(OperationInProgress::activity_after),
             finished_operation: self.finished_operation_view(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self

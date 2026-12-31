@@ -7,11 +7,9 @@
 //! no province and compute no space's result, which the map popover previews (#72).
 //! Pass keeps its exact numbers, from the rules authority's preview, since it involves
 //! no space. Current Resources come from the observation; the wording only places them.
-use super::choice::{
-    assault_done_items, garrison_done_items, sweep_done_items, train_done_items, with_activity,
-};
+use super::choice::committed_done;
 use super::results::{LineKind, OnCommit};
-use crate::game::CARD_17_UNSHADED;
+use crate::game::{ActiveOperation, CARD_17_UNSHADED};
 use crate::{CARD_17_SHADED, Choice, Faction, Observation, ResultItem};
 
 /// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, each with its kind
@@ -121,7 +119,6 @@ fn operation_briefing(
     choice: &Choice,
     finish_action: &str,
     default_label: &'static str,
-    done: Vec<ResultItem>,
 ) -> Briefing {
     let label = match option {
         opt if opt == finish_action || opt == crate::game::actions::BACK_TO_CHOICE => "OPTION",
@@ -139,8 +136,13 @@ fn operation_briefing(
         _ => default_label,
     };
     let mut entries = vec![];
-    if option == finish_action && !choice.on_commit().is_empty() && !done.is_empty() {
-        entries.push(self::done(done));
+    if option == finish_action && !choice.on_commit().is_empty() && !view.committed_steps.is_empty()
+    {
+        let items = committed_done(view)
+            .into_iter()
+            .map(|(_, item)| item)
+            .collect();
+        entries.push(done(items));
     }
     let (commit, rules) = option_entries(choice, label);
     entries.extend(commit);
@@ -151,91 +153,6 @@ fn operation_briefing(
         entries,
         rules,
     }
-}
-
-/// The briefing of a step while Government executes Sweep (#552).
-fn sweep_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let done = view
-        .sweep
-        .as_ref()
-        .map(|sweep| {
-            with_activity(view, sweep_done_items(view, sweep))
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default();
-    operation_briefing(
-        view,
-        option,
-        choice,
-        crate::game::sweep::FINISH,
-        "SWEEP",
-        done,
-    )
-}
-
-/// The briefing of a step while Government executes Garrison (#551).
-fn garrison_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let done = view
-        .garrison
-        .as_ref()
-        .map(|garrison| {
-            with_activity(view, garrison_done_items(view, garrison))
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default();
-    operation_briefing(
-        view,
-        option,
-        choice,
-        crate::game::garrison::FINISH,
-        "GARRISON",
-        done,
-    )
-}
-
-/// The briefing of a step while Government executes Train (#550).
-fn train_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    let done = view
-        .train
-        .as_ref()
-        .map(|train| {
-            with_activity(view, train_done_items(view, train))
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default();
-    operation_briefing(
-        view,
-        option,
-        choice,
-        crate::game::train::FINISH,
-        "TRAIN",
-        done,
-    )
-}
-
-/// The briefing of a step while Government executes Assault.
-fn assault_briefing(view: &Observation, option: &str, choice: &Choice) -> Briefing {
-    // Finish Assault repeats each paid space under DONE, as the panel lists it, then
-    // what Finish records under ON COMMIT (#360). An Assault plan is no panel option:
-    // its space's popover previews it (#169).
-    let done = with_activity(view, assault_done_items(view))
-        .into_iter()
-        .map(|(_, line)| line)
-        .collect();
-    operation_briefing(
-        view,
-        option,
-        choice,
-        crate::game::assault::FINISH,
-        "ASSAULT",
-        done,
-    )
 }
 
 /// "A, B or C".
@@ -546,17 +463,23 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if super::choice::opens_on_the_map(view) {
         return Some(map_event_briefing(view, option, listed(view, option)?));
     }
-    if view.train.is_some() {
-        return Some(train_briefing(view, option, listed(view, option)?));
-    }
-    if view.garrison.is_some() {
-        return Some(garrison_briefing(view, option, listed(view, option)?));
-    }
-    if view.sweep.is_some() {
-        return Some(sweep_briefing(view, option, listed(view, option)?));
-    }
-    if view.government_assaults() {
-        return Some(assault_briefing(view, option, listed(view, option)?));
+    let government = match view.active_operation() {
+        Some(ActiveOperation::GovernmentTrain) => Some((crate::game::train::FINISH, "TRAIN")),
+        Some(ActiveOperation::GovernmentGarrison) => {
+            Some((crate::game::garrison::FINISH, "GARRISON"))
+        }
+        Some(ActiveOperation::GovernmentSweep) => Some((crate::game::sweep::FINISH, "SWEEP")),
+        Some(ActiveOperation::GovernmentAssault) => Some((crate::game::assault::FINISH, "ASSAULT")),
+        _ => None,
+    };
+    if let Some((finish, label)) = government {
+        return Some(operation_briefing(
+            view,
+            option,
+            listed(view, option)?,
+            finish,
+            label,
+        ));
     }
     if view
         .event
