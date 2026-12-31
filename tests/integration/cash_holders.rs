@@ -902,7 +902,7 @@ fn the_free_rally_s_open_exchange_is_named_on_the_map_and_to_the_event_s_executo
 
 /// This build lets Bribe remove no piece that holds Cash (local policy, until #805). Where the piece
 /// that Syndicate chose to remove receives some, the commit is refused, and no second piece would
-/// help: the way on is to clear the selection.
+/// help. Clearing the selection does, and so does moving the Cash on.
 #[test]
 fn a_transfer_to_the_piece_that_bribe_would_remove_asks_to_clear_the_selection() {
     let pieces = [
