@@ -695,9 +695,9 @@ fn guerrillas_that_attack_keep_their_cash() {
 
 /// What this build cannot yet do with Cash is refused where it is offered, with that reason,
 /// and leaves the faction another way on (#785, story 54). Where handing the marker to another
-/// piece opens it (R 4.5.2), that is the remedy. Assault would seize the Cash and
-/// March would carry it (R 4.5.2), and Kidnap would take Government's marker instead of
-/// rolling (R 4.3.3, Cash Ransom).
+/// piece opens it (R 4.5.2), that is the remedy. Assault would seize the Cash (#805) and
+/// Kidnap would take Government's marker instead of rolling (R 4.3.3, Cash Ransom), while
+/// March now carries Cash with its Guerrilla (#802).
 #[test]
 fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     let refused = |played: &Match, action: &str| {

@@ -349,8 +349,10 @@ fn several_groups_with_cash_reach_one_destination_and_markers_are_counted_right(
     );
 }
 
-/// The preview (`ON COMMIT`), its `PieceLine` data, the DONE result and the Action report
-/// all name the Cash that moves (including when a group Activates).
+/// The preview (`ON COMMIT`), its `PieceLine` data, the committed March result and the
+/// Action report all name the Cash that moves (including when a group Activates).
+/// (`tabletop::discovery::a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed`
+/// checks the rendered `DONE` list against the board.)
 #[test]
 fn preview_result_and_action_report_name_the_cash_that_moves() {
     let ug = (M26, Guerrilla, Underground);
@@ -615,6 +617,112 @@ fn wave_two_caps_moved_guerrillas_and_lets_unmoved_guerrilla_carry_cash() {
         held_in(&played, "oriente"),
         vec![(M26, Guerrilla, Underground, 2)]
     );
+
+    // Wave 2 edge cases:
+    // (a) Unmovable face (remaining == 0 on Underground, remaining == 1 on Active):
+    //     Wave 1 moves 1 Underground (holding 2 Cash) into Sierra Maestra which has 1 unmoved
+    //     Active Guerrilla. Wave 2's origin explanation omits the unmovable Underground Cash,
+    //     and Quantity emits zero `march:quantity:0:...` choices.
+    let mut unmovable = playing(holding(
+        board(
+            &[14, 5],
+            &[
+                ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
+                ("sierra-maestra", -2, &[(M26, Guerrilla, Active, 1)]),
+                ("oriente", 0, &[]),
+            ],
+        ),
+        "santiago",
+        &[(ug, 2)],
+    ));
+    unmovable.play(&[
+        "march",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0:cash:2:0",
+        "march:resolve-plan",
+    ]);
+    let origin_row = offered(&unmovable, "march:origin:sierra-maestra");
+    assert!(
+        !origin_row.explanation.contains("Cash"),
+        "unmovable face should not be advertised in origin_cash_note: {}",
+        origin_row.explanation
+    );
+    unmovable.play(&["march:origin:sierra-maestra", "march:destination:oriente"]);
+    let ug_rows: Vec<_> = unmovable
+        .now()
+        .choices
+        .iter()
+        .filter(|c| c.action().starts_with("march:quantity:0:"))
+        .collect();
+    assert!(
+        ug_rows.is_empty(),
+        "remaining == 0 on Underground must emit no Underground quantity rows: {ug_rows:?}"
+    );
+    assert!(offered(&unmovable, "march:group:0:1").supported);
+
+    // (b) Bucket larger than remaining (remaining == 1, bare == 2 with zero Cash on the map;
+    //     and remaining == 1, equal Cash holders == [1, 1]): never emits an impossible +1 row
+    //     (amount == 2 > remaining == 1) with a dishonest remedy.
+    let mut bare_cap = playing(board(
+        &[14, 5],
+        &[
+            ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
+            ("sierra-maestra", -2, &[(M26, Guerrilla, Underground, 1)]),
+            ("oriente", 0, &[]),
+        ],
+    ));
+    bare_cap.play(&[
+        "march",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0",
+        "march:resolve-plan",
+        "march:origin:sierra-maestra",
+        "march:destination:oriente",
+    ]);
+    assert!(
+        !bare_cap
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:quantity:0:2"),
+        "must not offer impossible march:quantity:0:2 when remaining == 1"
+    );
+
+    let mut equal_cash_cap = playing(holding(
+        holding(
+            board(
+                &[14, 5],
+                &[
+                    ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
+                    ("sierra-maestra", -2, &[(M26, Guerrilla, Underground, 1)]),
+                    ("oriente", 0, &[]),
+                ],
+            ),
+            "santiago",
+            &[(ug, 1)],
+        ),
+        "sierra-maestra",
+        &[(ug, 1)],
+    ));
+    equal_cash_cap.play(&[
+        "march",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0:cash:1:0",
+        "march:resolve-plan",
+        "march:origin:sierra-maestra",
+        "march:destination:oriente",
+    ]);
+    assert!(
+        !equal_cash_cap
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:quantity:0:cash:1:2"),
+        "must not offer impossible march:quantity:0:cash:1:2 when remaining == 1"
+    );
 }
 
 /// Voluntary Cash transfers and Syndicate Profit Place/Close that touch a planned origin's
@@ -644,7 +752,7 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
     let start = holding(start, "havana", &[(police, 1)]);
     let mut played = playing(start);
 
-    // Plan Oriente -> EC and Havana -> La Habana.
+    // Plan Oriente -> EC and open Quantity selection for Havana -> La Habana.
     played.play(&[
         "march",
         "march:origin:oriente",
@@ -652,20 +760,36 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
         "march:group:1:0",
         "march:origin:havana",
         "march:destination:la-habana",
-        "march:group:2:0",
     ]);
-    // Transfer between Government Police and Troops does NOT touch 26July's plan.
-    played.play(&["cash-transfer:havana:government:police:1:to:government:troops"]);
-    assert!(offered(&played, "march:undo:0").supported);
-    assert!(offered(&played, "march:undo:1").supported);
-    assert_eq!(
-        held_in(&played, "havana"),
-        vec![(Government, Troops, Ordinary, 1)]
-    );
+    assert!(offered(&played, "march:group:2:0").supported);
 
-    // Transfer from Government Troops onto 26July Underground drops ONLY Havana's planned group;
-    // Oriente -> EC remains as undo:0.
+    // Transfer between Government Police and Troops does NOT touch 26July's open Quantity selection.
+    played.play(&["cash-transfer:havana:government:police:1:to:government:troops"]);
+    assert!(offered(&played, "march:group:2:0").supported);
+
+    // Transfer onto 26July Underground cancels Havana's open Quantity selection while keeping
+    // Oriente -> EC intact as undo:0.
     played.play(&["cash-transfer:havana:government:troops:1:to:26july:underground"]);
+    assert!(
+        !played
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.action().starts_with("march:group:")),
+        "transfer onto origin Guerrilla must cancel open Quantity selection"
+    );
+    assert!(offered(&played, "march:undo:0").supported);
+    assert!(offered(&played, "march:undo:0").label.contains("Oriente"));
+
+    // Plan Havana -> La Habana with Cash, then transfer Cash back off 26July Underground:
+    // drops ONLY Havana's planned group (undo:1) while preserving Oriente -> EC (undo:0).
+    played.play(&[
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:2:0:cash:1:0",
+    ]);
+    assert!(offered(&played, "march:undo:1").supported);
+    played.play(&["cash-transfer:havana:26july:underground:1:to:government:troops"]);
     assert!(offered(&played, "march:undo:0").supported);
     assert!(
         !played
@@ -674,10 +798,9 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
             .iter()
             .any(|c| c.action() == "march:undo:1")
     );
-    assert!(offered(&played, "march:undo:0").label.contains("Oriente"));
-
-    // Re-plan Havana -> La Habana with the newly received Cash holder and finish.
+    // Transfer back onto 26July, re-plan Havana -> La Habana with Cash, and finish.
     played.play(&[
+        "cash-transfer:havana:government:troops:1:to:26july:underground",
         "march:origin:havana",
         "march:destination:la-habana",
         "march:group:2:0:cash:1:0",
@@ -691,10 +814,10 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
         vec![(M26, Guerrilla, Underground, 1)]
     );
 
-    // Syndicate Profit Close removing Cash from a planned Syndicate Guerrilla drops that origin's
-    // plan so Syndicate re-plans cleanly without stale Cash.
+    // Syndicate Profit Place on a planned Syndicate Guerrilla drops ONLY that origin's plan,
+    // preserving a planned group from another origin (Oriente -> EC).
     let syn_ug = (Syndicate, Guerrilla, Underground);
-    let syn_start = board(
+    let syn_place_start = board(
         &[38, 5],
         &[
             (
@@ -706,12 +829,77 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
                 ],
             ),
             ("la-habana", 0, &[]),
+            ("oriente", 0, &[(Syndicate, Guerrilla, Underground, 1)]),
+            ("ec-oriente-sierra", 0, &[]),
         ],
     );
-    let syn_start = holding(syn_start, "havana", &[(syn_ug, 1)]);
-    let mut syn = playing(syn_start);
+    let mut syn_place = playing(syn_place_start);
+    syn_place.play(&[
+        "syndicate:march",
+        "march:origin:oriente",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0",
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:1:0",
+        "profit",
+        "profit:place:havana:syndicate:underground",
+        "profit:commit",
+    ]);
+    assert!(
+        offered(&syn_place, "march:undo:0")
+            .label
+            .contains("Oriente")
+    );
+    assert!(
+        !syn_place
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:undo:1"),
+        "Profit Place on Havana Syndicate Guerrilla must drop only Havana's plan"
+    );
+    syn_place.play(&[
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:1:0:cash:1:0",
+        "march:finish",
+    ]);
+    assert_cash_clean(syn_place.now());
+    assert_eq!(count(&syn_place, "ec-oriente-sierra", syn_ug), 1);
+    assert_eq!(
+        held_in(&syn_place, "la-habana"),
+        vec![(Syndicate, Guerrilla, Underground, 1)]
+    );
+
+    // Syndicate Profit Close removing Cash from a planned Syndicate Guerrilla drops ONLY that
+    // origin's plan, preserving Oriente -> EC, so Syndicate re-plans Havana as bare 1:0.
+    let syn_close_start = holding(
+        board(
+            &[38, 5],
+            &[
+                (
+                    "havana",
+                    0,
+                    &[
+                        (Syndicate, Guerrilla, Underground, 1),
+                        (Syndicate, Casino, Open, 1),
+                    ],
+                ),
+                ("la-habana", 0, &[]),
+                ("oriente", 0, &[(Syndicate, Guerrilla, Underground, 1)]),
+                ("ec-oriente-sierra", 0, &[]),
+            ],
+        ),
+        "havana",
+        &[(syn_ug, 1)],
+    );
+    let mut syn = playing(syn_close_start);
     syn.play(&[
         "syndicate:march",
+        "march:origin:oriente",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0",
         "march:origin:havana",
         "march:destination:la-habana",
         "march:group:1:0:cash:1:0",
@@ -720,8 +908,14 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
         "profit:close:havana:cash:underground:1:1",
         "profit:commit",
     ]);
-    // Stale Cash-carrying plan was cleared; Syndicate re-plans as bare 1:0 and finishes.
-    assert!(!offered(&syn, "march:finish").supported);
+    assert!(offered(&syn, "march:undo:0").label.contains("Oriente"));
+    assert!(
+        !syn.now()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:undo:1"),
+        "Profit Close on Havana Cash must drop only Havana's plan"
+    );
     syn.play(&[
         "march:origin:havana",
         "march:destination:la-habana",
@@ -730,6 +924,7 @@ fn cash_transfer_and_profit_clear_only_affected_origin_plan() {
     ]);
     assert_cash_clean(syn.now());
     assert_eq!(syn.now().cash_available, 4);
+    assert_eq!(count(&syn, "ec-oriente-sierra", syn_ug), 1);
     assert_eq!(count(&syn, "la-habana", syn_ug), 1);
     assert_eq!(held_in(&syn, "la-habana"), vec![]);
 }

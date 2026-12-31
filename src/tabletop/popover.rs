@@ -1075,7 +1075,13 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .filter(blocked)
         .filter(|c| !c.remedies.is_empty())
     {
-        let (head, _) = head(choice);
+        let (mut head, _) = head(choice);
+        if view.march.is_some()
+            && choice.action().starts_with("march:quantity:")
+            && let Some(pick) = &choice.pick
+        {
+            head = format!("{head} · {pick}");
+        }
         rows.push(Row {
             head,
             kind: if selected_for_activity(choice) {
@@ -4725,5 +4731,31 @@ mod tests {
                 assert_eq!(chosen.button.as_deref(), Some("Plan move"));
             }
         }
+
+        // Wave 2: move 2 Cash-holding Underground Guerrillas into Sierra Maestra (which has 1
+        // unmoved bare Underground Guerrilla), leaving remaining = 1 beside bare = 1 and
+        // holders = [2, 1]. Both blocked +1 Cash rows keep their Cash label in the row head
+        // beside "not yet" so they stay distinct at a glance.
+        choose(&mut game, "march:quantity:0:0");
+        choose(&mut game, "march:group:2:0:cash:2,1:0");
+        choose(&mut game, "march:resolve-plan");
+        choose(&mut game, "march:origin:sierra-maestra");
+        choose(&mut game, "march:destination:oriente");
+        let wave2_view = game.observe();
+        let wave2 = content(&wave2_view, "oriente", None).unwrap();
+        assert_eq!(check_card_fit(&wave2), Vec::<String>::new());
+        let blocked: Vec<(&str, &str)> = wave2
+            .rows
+            .iter()
+            .filter(|r| r.kind == "not yet")
+            .map(|r| (r.head.as_str(), r.kind.as_str()))
+            .collect();
+        assert_eq!(
+            blocked,
+            vec![
+                ("Underground +1 · 1 selected · holding 2 Cash", "not yet"),
+                ("Underground +1 · 1 selected · holding 1 Cash", "not yet"),
+            ]
+        );
     }
 }

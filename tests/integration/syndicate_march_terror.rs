@@ -1189,6 +1189,35 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
         (Faction::Syndicate, 1)
     );
 
+    // Close Pinar del Río's Casino too so no rescue into Pinar del Río is possible: early Muscle
+    // at 0 Resources, and early Muscle, Bribe and Profit Place at 4 Resources, stay supported
+    // because the Cash-holding Guerrilla still Marches to the adjacent EC for 0.
+    {
+        let pinar = cash_free_march
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "pinar-del-rio")
+            .unwrap();
+        for g in &mut pinar.pieces {
+            if g.kind == Kind::Casino {
+                g.state = State::Closed;
+            }
+        }
+    }
+    let mut zero_res_closed = cash_free_march.clone().game().unwrap();
+    choose(&mut zero_res_closed, "syndicate:march");
+    let zmuscle = zero_res_closed
+        .observe()
+        .choices
+        .into_iter()
+        .find(|c| c.action() == "muscle")
+        .unwrap();
+    assert!(
+        zmuscle.supported,
+        "Muscle at 0 Resources stays supported even with Pinar del Río's Casino closed: {}",
+        zmuscle.explanation
+    );
+
     cash_free_march.resources[Faction::Syndicate.index()] = 4;
     let mut funded = cash_free_march.game().unwrap();
     choose(&mut funded, "syndicate:march");

@@ -66,11 +66,17 @@ struct Move<'a> {
 
 /// The plan as it stands, in the order planned, which is the order of its choices.
 fn moves(view: &Observation) -> Vec<Move<'_>> {
-    let planned = |origin, destination, pieces: [(Piece, u8); 2]| Move {
-        origin,
-        destination,
-        pieces: pieces.into_iter().filter(|(_, count)| *count > 0).collect(),
-    };
+    fn planned<'a>(
+        origin: &'a str,
+        destination: &'a str,
+        pieces: impl IntoIterator<Item = (Piece, u8)>,
+    ) -> Move<'a> {
+        Move {
+            origin,
+            destination,
+            pieces: pieces.into_iter().filter(|(_, count)| *count > 0).collect(),
+        }
+    }
     if let Some(march) = &view.march {
         let faction = march.faction();
         march
@@ -78,17 +84,16 @@ fn moves(view: &Observation) -> Vec<Move<'_>> {
             .map(|(origin, destination, [underground, active], cash)| {
                 let u_cash: u8 = cash[0].iter().sum();
                 let a_cash: u8 = cash[1].iter().sum();
-                let pieces = [
-                    (Piece::Underground(faction), underground),
-                    (Piece::Cash, u_cash),
-                    (Piece::Active(faction), active),
-                    (Piece::Cash, a_cash),
-                ];
-                Move {
-                    origin: &origin.id,
-                    destination: &destination.id,
-                    pieces: pieces.into_iter().filter(|(_, count)| *count > 0).collect(),
-                }
+                planned(
+                    &origin.id,
+                    &destination.id,
+                    [
+                        (Piece::Underground(faction), underground),
+                        (Piece::Cash, u_cash),
+                        (Piece::Active(faction), active),
+                        (Piece::Cash, a_cash),
+                    ],
+                )
             })
             .collect()
     } else if let Some(garrison) = &view.garrison {

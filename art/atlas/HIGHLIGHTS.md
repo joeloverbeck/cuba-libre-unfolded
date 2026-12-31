@@ -133,7 +133,7 @@ Clicking a selectable or blocked space opens its popover (#58: "clicking a selec
 
 **During the Manifesto (#241)** the rows are the legal piece mixes, in the authority's order. The subtitle names the deciding faction's pieces that qualify the space. The chosen row shows the pieces to be placed, their Available counts, and what happens to Control and standings. The same commit control labels the addition of one piece or two.
 
-**During March planning** quantity rows adjust bare Guerrillas and, when any Guerrilla of that face in the origin holds Cash (#802), each Cash amount separately, headed `<Face> −1 · <n> selected` / `<Face> +1 · <n> selected` with `"no Cash"` or `"holding <n> Cash"` beside the head and **Select one fewer** / **Select one more** buttons. The group row names the origin, destination, selected Guerrillas and any carried Cash, and its button reads **Plan move**.
+**During March planning** quantity rows adjust bare Guerrillas and, when any Guerrilla of that face in the origin holds Cash (#802), each Cash amount separately, headed `<Face> −1 · <n> selected` / `<Face> +1 · <n> selected` with `"no Cash"` or `"holding <n> Cash"` beside the head (or appended to the head beside `"not yet"` when a row waits on deselecting another Guerrilla of that face) and **Select one fewer** / **Select one more** buttons. The group row names the origin, destination, selected Guerrillas and any carried Cash, and its button reads **Plan move**.
 
 The [selected paid Rally design](paid-rally/README.md) groups Directorio’s choices by procedure and shows the selected quantity and payment preview in the space popover.
 

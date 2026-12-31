@@ -234,10 +234,14 @@ impl March {
         origin.free(piece) - assigned_bare
     }
 
-    /// Note naming unassigned Cash holders in `origin`, or empty when none hold Cash.
+    /// Note naming unassigned Cash holders in `origin` on faces that still have movable
+    /// Guerrillas, or empty when none can carry Cash from here.
     fn origin_cash_note(&self, origin: &Space) -> String {
         let mut parts = Vec::new();
         for (face, label) in ["Underground", "Active"].into_iter().enumerate() {
+            if self.remaining(origin, face) == 0 {
+                continue;
+            }
             let cash = self.unassigned_cash(origin, face);
             if cash.is_empty() {
                 continue;
@@ -852,35 +856,61 @@ impl Game {
                 let dest_space = self.march_space(destination);
                 for (face, label) in ["Underground", "Active"].into_iter().enumerate() {
                     let remaining = march.remaining(origin_space, face);
+                    if remaining == 0 {
+                        continue;
+                    }
                     let bare = march.unassigned_bare(origin_space, face);
                     let holders = march.unassigned_cash(origin_space, face);
                     let has_holders = !holders.is_empty();
                     let selected_bare = count[face] - cash[face].len() as u8;
-                    if bare > 0 {
-                        if let Some(amount) = selected_bare.checked_sub(1) {
-                            let words = if has_holders {
+                    let mut offer_bucket = |held_cash: Option<u8>, selected: u8, available: u8| {
+                        let pick = match held_cash {
+                            Some(c) => Some(format!("holding {c} Cash")),
+                            None => has_holders.then(|| "no Cash".to_owned()),
+                        };
+                        let rule = if held_cash.is_some() {
+                            "R 3.3.2, 4.5.2"
+                        } else {
+                            RULE
+                        };
+                        let action_id = |amount: u8| match held_cash {
+                            Some(c) => format!("march:quantity:{face}:cash:{c}:{amount}"),
+                            None => format!("march:quantity:{face}:{amount}"),
+                        };
+                        let ok_words = |amount: u8| match held_cash {
+                            Some(c) => format!(
+                                "{label} Guerrillas holding {c} Cash selected: {amount}. Their Cash moves with them (R 4.5.2)."
+                            ),
+                            None if has_holders => {
                                 format!("{label} Guerrillas holding no Cash selected: {amount}.")
-                            } else {
-                                format!("{label} Guerrillas selected: {amount}.")
-                            };
+                            }
+                            None => format!("{label} Guerrillas selected: {amount}."),
+                        };
+                        if let Some(amount) = selected.checked_sub(1) {
                             choices.push(
                                 self.offer(
-                                    &format!("march:quantity:{face}:{amount}"),
+                                    &action_id(amount),
                                     format!("Select one fewer {label} · {amount} selected"),
                                     true,
-                                    RULE,
-                                    words,
+                                    rule,
+                                    ok_words(amount),
                                 )
-                                .picking(has_holders.then_some("no Cash"))
+                                .picking(pick.as_deref())
                                 .at(destination, true),
                             );
                         }
-                        if selected_bare < bare {
-                            let amount = selected_bare + 1;
+                        if selected < available.min(remaining) {
+                            let amount = selected + 1;
                             let can_add = count[face] < remaining;
-                            let words = if !can_add {
+                            let words = if can_add {
+                                ok_words(amount)
+                            } else {
+                                let bucket = match held_cash {
+                                    Some(c) => format!("holding {c} Cash"),
+                                    None => "holding no Cash".to_owned(),
+                                };
                                 format!(
-                                    "Cannot add an {label} Guerrilla holding no Cash: at most {remaining} {label} {} can still move from {} (others already moved; R 3.3.2). Deselect another {label} Guerrilla first.",
+                                    "Cannot add an {label} Guerrilla {bucket}: at most {remaining} {label} {} can still move from {} (others already moved; R 3.3.2). Deselect another {label} Guerrilla first.",
                                     if remaining == 1 {
                                         "Guerrilla"
                                     } else {
@@ -888,20 +918,16 @@ impl Game {
                                     },
                                     origin_space.name
                                 )
-                            } else if has_holders {
-                                format!("{label} Guerrillas holding no Cash selected: {amount}.")
-                            } else {
-                                format!("{label} Guerrillas selected: {amount}.")
                             };
                             let mut choice = self
                                 .offer(
-                                    &format!("march:quantity:{face}:{amount}"),
+                                    &action_id(amount),
                                     format!("Select one more {label} · {amount} selected"),
                                     can_add,
-                                    RULE,
+                                    rule,
                                     words,
                                 )
-                                .picking(has_holders.then_some("no Cash"))
+                                .picking(pick.as_deref())
                                 .at(destination, true);
                             if !can_add {
                                 choice = choice
@@ -909,6 +935,9 @@ impl Game {
                             }
                             choices.push(choice);
                         }
+                    };
+                    if bare > 0 {
+                        offer_bucket(None, selected_bare, bare);
                     }
                     let mut distinct = holders.clone();
                     distinct.dedup();
@@ -916,56 +945,7 @@ impl Game {
                         let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
                         let selected_c =
                             cash[face].iter().filter(|&&h| h == held_cash).count() as u8;
-                        let pick = format!("holding {held_cash} Cash");
-                        if let Some(amount) = selected_c.checked_sub(1) {
-                            choices.push(
-                                self.offer(
-                                    &format!("march:quantity:{face}:cash:{held_cash}:{amount}"),
-                                    format!("Select one fewer {label} · {amount} selected"),
-                                    true,
-                                    "R 3.3.2, 4.5.2",
-                                    format!(
-                                        "{label} Guerrillas holding {held_cash} Cash selected: {amount}. Their Cash moves with them (R 4.5.2)."
-                                    ),
-                                )
-                                .picking(Some(&pick))
-                                .at(destination, true),
-                            );
-                        }
-                        if selected_c < available_c {
-                            let amount = selected_c + 1;
-                            let can_add = count[face] < remaining;
-                            let words = if can_add {
-                                format!(
-                                    "{label} Guerrillas holding {held_cash} Cash selected: {amount}. Their Cash moves with them (R 4.5.2)."
-                                )
-                            } else {
-                                format!(
-                                    "Cannot add an {label} Guerrilla holding {held_cash} Cash: at most {remaining} {label} {} can still move from {} (others already moved; R 3.3.2). Deselect another {label} Guerrilla first.",
-                                    if remaining == 1 {
-                                        "Guerrilla"
-                                    } else {
-                                        "Guerrillas"
-                                    },
-                                    origin_space.name
-                                )
-                            };
-                            let mut choice = self
-                                .offer(
-                                    &format!("march:quantity:{face}:cash:{held_cash}:{amount}"),
-                                    format!("Select one more {label} · {amount} selected"),
-                                    can_add,
-                                    "R 3.3.2, 4.5.2",
-                                    words,
-                                )
-                                .picking(Some(&pick))
-                                .at(destination, true);
-                            if !can_add {
-                                choice = choice
-                                    .after_step(format!("Select one fewer {label} Guerrilla"));
-                            }
-                            choices.push(choice);
-                        }
+                        offer_bucket(Some(held_cash), selected_c, available_c);
                     }
                 }
                 let total_cash: u8 = cash[0].iter().sum::<u8>() + cash[1].iter().sum::<u8>();
@@ -1119,6 +1099,9 @@ impl Game {
                 let space = self.march_space(origin);
                 let holders = march.unassigned_cash(space, face);
                 let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
+                if held_cash == 0 || available_c == 0 {
+                    return Err("Invalid Cash amount.".into());
+                }
                 let remaining = march.remaining(space, face);
                 let current_c = cash[face].iter().filter(|&&h| h == held_cash).count() as u8;
                 let other_count = count[face] - current_c;
@@ -1145,44 +1128,23 @@ impl Game {
                     count,
                     cash,
                 },
-                ["march", "group", u, a],
-            ) => {
-                let parsed = [
-                    u.parse::<u8>().map_err(|_| "Invalid March group.")?,
-                    a.parse::<u8>().map_err(|_| "Invalid March group.")?,
-                ];
-                if parsed != *count
-                    || !cash[0].is_empty()
-                    || !cash[1].is_empty()
-                    || count[0] + count[1] == 0
-                {
-                    return Err("Invalid March group.".into());
-                }
-                march.groups.push(MovingGroup {
-                    origin: origin.clone(),
-                    destination: destination.clone(),
-                    count: *count,
-                    cash: cash.clone(),
-                });
-                MarchSelection::Origin
-            }
-            (
-                MarchSelection::Quantity {
-                    origin,
-                    destination,
-                    count,
-                    cash,
-                },
-                ["march", "group", u, a, "cash", u_cash, a_cash],
+                ["march", "group", u, a, rest @ ..],
             ) => {
                 let parsed_count = [
                     u.parse::<u8>().map_err(|_| "Invalid March group.")?,
                     a.parse::<u8>().map_err(|_| "Invalid March group.")?,
                 ];
-                let parsed_cash = [parse_cash_slug(u_cash)?, parse_cash_slug(a_cash)?];
+                let (parsed_cash, expects_cash) = match rest {
+                    [] => ([Vec::new(), Vec::new()], false),
+                    ["cash", u_cash, a_cash] => {
+                        ([parse_cash_slug(u_cash)?, parse_cash_slug(a_cash)?], true)
+                    }
+                    _ => return Err("Invalid March group.".into()),
+                };
+                let has_cash = !cash[0].is_empty() || !cash[1].is_empty();
                 if parsed_count != *count
                     || parsed_cash != *cash
-                    || (cash[0].is_empty() && cash[1].is_empty())
+                    || has_cash != expects_cash
                     || count[0] + count[1] == 0
                 {
                     return Err("Invalid March group.".into());
