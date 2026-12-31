@@ -712,7 +712,7 @@ pub(super) mod tests {
     use crate::agent_clients::{Clients, Launch, Refused, Stopped};
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     /// What the clients of a computer do.
@@ -737,6 +737,8 @@ pub(super) mod tests {
         key: Arc<Mutex<String>>,
         /// Held while nothing may become of it, as in the frame of a press.
         held: Arc<Mutex<()>>,
+        /// Held by a test that wants `start` to wait before publishing its new launch key.
+        start_held: Arc<AtomicBool>,
         starts: Arc<AtomicUsize>,
         wakes: Arc<AtomicUsize>,
     }
@@ -759,6 +761,7 @@ pub(super) mod tests {
             while matches!(does, Does::Waits) && !stopped() {
                 std::thread::sleep(Duration::from_millis(1));
             }
+            drop(self.held.lock().unwrap());
             match does {
                 Does::Calls => Ok(()),
                 _ => Err(Refused {
@@ -773,8 +776,11 @@ pub(super) mod tests {
     impl Clients for StandIn {
         fn clear(&self, _: &Rooms) {}
         fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
-            self.starts.fetch_add(1, Ordering::SeqCst);
+            while self.start_held.load(Ordering::SeqCst) && !stopped() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             self.key.lock().unwrap().clone_from(&launch.key);
+            self.starts.fetch_add(1, Ordering::SeqCst);
             self.comes(stopped)
         }
         fn wake(&self, _: &Launch, stopped: Stopped) -> Became {
@@ -797,6 +803,7 @@ pub(super) mod tests {
             does: Arc::new(Mutex::new(does)),
             key: Arc::default(),
             held: Arc::default(),
+            start_held: Arc::default(),
             starts: Arc::new(AtomicUsize::new(0)),
             wakes: Arc::new(AtomicUsize::new(0)),
         };
@@ -962,6 +969,8 @@ pub(super) mod tests {
         play: Play,
         ui: Interface,
         now: Instant,
+        /// Count of `Agents::work` completions posted after the transport opened.
+        posted: Arc<AtomicUsize>,
         _dir: tempfile::TempDir,
     }
 
@@ -976,6 +985,7 @@ pub(super) mod tests {
                 play: test_play(dir.path().join("match.json")),
                 ui: Interface::default(),
                 now: Instant::now(),
+                posted: Arc::default(),
                 _dir: dir,
             }
         }
@@ -998,8 +1008,16 @@ pub(super) mod tests {
             evening
         }
         fn frame(&mut self, pressed: Vec<Press>) {
+            // Once the transport is open, a waker passed here reaches only `Agents::start` /
+            // `Agents::wake` (never `Transport::open`), so it counts mailbox posts alone.
+            let waker = self.seats.transport.is_some().then(|| -> Waker {
+                let posted = Arc::clone(&self.posted);
+                Arc::new(move || {
+                    posted.fetch_add(1, Ordering::SeqCst);
+                })
+            });
             let (play, ui) = (&mut self.play, &mut self.ui);
-            self.seats.frame(play, ui, pressed, true, &None, self.now);
+            self.seats.frame(play, ui, pressed, true, &waker, self.now);
         }
         /// The agent has looked at the table, and its client is lost.
         fn lost() -> Self {
@@ -1112,7 +1130,16 @@ pub(super) mod tests {
         }
         /// The frame that hears what became of what was last asked.
         fn news(&mut self) {
-            until(|| self.seats.agents.as_ref().unwrap().has_news());
+            until(|| self.seats.agents.as_ref().unwrap().has_live_news());
+            self.frame(vec![]);
+        }
+        fn posted(&self) -> usize {
+            self.posted.load(Ordering::SeqCst)
+        }
+        /// Wait until `target` post-open worker completions have reached `Agents`'s mailbox,
+        /// then run a frame to drain them.
+        fn drain_posted(&mut self, target: usize) {
+            until(|| self.posted() >= target);
             self.frame(vec![]);
         }
         fn does(&self, does: Does) {
@@ -1384,6 +1411,8 @@ pub(super) mod tests {
             let _kept = evening.looks(&key);
             evening.pass(60);
             evening.does(Does::Waits);
+            let before = evening.posted();
+            let cancelled = if fresh { 2 } else { 1 };
             evening.press(Press::Wake(PLAYED));
             if fresh {
                 evening.pass(1);
@@ -1392,7 +1421,8 @@ pub(super) mod tests {
             }
             evening.press(Press::TakeBack(PLAYED));
             assert_eq!(evening.card(), (SeatState::Human, None));
-            evening.news();
+            evening.drain_posted(before + cancelled);
+            assert!(!evening.seats.agents.as_ref().unwrap().has_news());
             assert_eq!(evening.card(), (SeatState::Human, None));
             assert_eq!(evening.troubles(), [""; 0]);
             assert!(evening.is_undecided());
@@ -1528,7 +1558,7 @@ pub(super) mod tests {
             self.activate(name, place, via_enter);
         }
         fn news(&mut self) {
-            until(|| self.seats.agents.as_ref().unwrap().has_news());
+            until(|| self.seats.agents.as_ref().unwrap().has_live_news());
             self.frame();
         }
         fn asks(&mut self, request: &Value) -> UnixStream {
@@ -2790,6 +2820,57 @@ pub(super) mod tests {
         }
     }
 
+    /// #883: when a superseded `Wake` posts its discarded mailbox entry before the
+    /// replacement `StartFresh` thread writes its launch key, `Evening::news` must not wake
+    /// on the stale entry; it waits for the live `StartFresh` completion.
+    #[test]
+    fn superseded_wake_news_does_not_satisfy_live_start_fresh_wait() {
+        let mut evening = Evening::handed_over(Does::Calls);
+        let first_key = evening.key();
+        let (_runs, old_player) = evening.looks(&first_key);
+        evening.pass(60);
+        evening.does(Does::Waits);
+        let before_posted = evening.posted();
+        evening.click();
+        until(|| evening.clients.wakes() == 1);
+        evening.pass(1);
+        assert_eq!(
+            evening.card(),
+            (SeatState::Waking, Some(Recovery::StartFresh))
+        );
+
+        let start_held = Arc::clone(&evening.clients.start_held);
+        start_held.store(true, Ordering::SeqCst);
+        evening.does(Does::Calls);
+        evening.click();
+        // Force the superseded Wake to post its `given_up` mailbox entry while `StartFresh`
+        // is still blocked before updating `StandIn::key`.
+        until(|| evening.posted() >= before_posted + 1);
+        let agents = evening.seats.agents.as_ref().unwrap();
+        assert!(agents.has_news());
+        assert!(!agents.has_live_news());
+        assert_eq!(evening.key(), first_key);
+
+        std::thread::scope(|scope| {
+            // Keep `StartFresh` paused briefly while `evening.news()` runs so a wait on raw
+            // `has_news()` would return early with `first_key`; the live-news wait does not
+            // depend on this delay.
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(40));
+                start_held.store(false, Ordering::SeqCst);
+            });
+            evening.news();
+        });
+
+        let fresh_key = evening.key();
+        assert_ne!(fresh_key, first_key);
+        assert_eq!(evening.client(PLAYED), Some(Client::Codex));
+        let old = evening.answered(&json!({"op": "observe", "player": old_player}));
+        assert_eq!(old["status"], "closed", "{old}");
+        let _kept = evening.looks(&fresh_key);
+        assert!(evening.is_undecided());
+    }
+
     /// #801 (AC 6): On the live table (`Screen`), the human can split and transfer Cash via the
     /// panel's Cash icons while an agent decides (rejecting the agent's stale submission without
     /// effect), and an agent can transfer Cash while the human decides (keeping the human's turn,
@@ -2834,6 +2915,7 @@ pub(super) mod tests {
             play,
             ui: Interface::default(),
             now: Instant::now(),
+            posted: Arc::default(),
             _dir: dir,
         });
 
