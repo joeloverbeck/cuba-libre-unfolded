@@ -35,16 +35,16 @@ pub(super) struct FocusMark {
 
 /// The controls that are marked.
 #[derive(Default, Debug, PartialEq)]
-struct Marked {
+pub(super) struct Marked {
     /// The control Enter would press.
-    pressed: Option<Target>,
+    pub(super) pressed: Option<Target>,
     /// Whether Tab has reached the amount field.
-    field: bool,
+    pub(super) field: bool,
 }
 /// A control to mark: one by its seat name, or the modal's primary button, whose name
 /// follows the amount before it is drawn again.
 #[derive(Debug, PartialEq)]
-enum Target {
+pub(super) enum Target {
     Control(String),
     Primary,
 }
@@ -68,7 +68,7 @@ fn carries(action: &Action) -> bool {
 /// What is marked, from the same orders and defaults that the keyboard reads. A card in
 /// the air (`flying`), an open edition and a presented die take Enter before any control
 /// does.
-fn marked(
+pub(super) fn marked(
     view: &Observation,
     ui: &Interface,
     targeting: &highlights::Targeting,

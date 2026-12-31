@@ -1418,9 +1418,7 @@ fn click(
     };
     ui.clicked = true;
     // The transfer modal has the keyboard again, which a card's question had.
-    if transfer::shown(view.transfer.as_ref(), view.owner, &ui) && seat_cards::put_away(&mut ui) {
-        ui.dirty = true;
-    }
+    transfer::take_keyboard(view.transfer.as_ref(), view.owner, &mut ui);
     match &control.action {
         // Hover disclosures never change a decision.
         Action::Standing(_)
@@ -1562,7 +1560,9 @@ fn decide(play: &mut Play, ui: &mut Interface, owner: Faction, rev: u64, name: &
         ui.notice = notice::Notice::failed(&failure);
     }
     // A committed decision takes its pin and focus with it.
-    ui.choice.decided(&play.game().observe());
+    let after = play.game().observe();
+    ui.choice.decided(&after);
+    transfer::sync_keyboard(after.revision, after.transfer.as_ref(), after.owner, ui);
 }
 /// Submits a decision, the human's or an agent's, through the checked submission, which
 /// saves it, and has the table show it: the position it made.

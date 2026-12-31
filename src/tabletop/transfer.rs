@@ -202,6 +202,32 @@ pub(super) fn has_keyboard(transfer: Option<&Transfer>, decides: Faction, ui: &I
     shown(transfer, decides, ui) && !focus.is_some_and(|it| super::seat_cards::answers(ui, it))
 }
 
+/// Syncs the transfer modal's input state and keeps any open seat-card question in
+/// agreement after a match or seat-ownership change: if the modal now has the
+/// keyboard ([`has_keyboard`]), no seat card may stay asking "Choose its agent".
+/// When focus is still on a question's answer (for example when an agent's
+/// request arrives while the human is choosing a client), [`has_keyboard`] is
+/// false and the question keeps the keyboard.
+pub(super) fn sync_keyboard(
+    revision: u64,
+    transfer: Option<&Transfer>,
+    decides: Faction,
+    ui: &mut Interface,
+) {
+    ui.transfer.sync(revision, transfer);
+    if has_keyboard(transfer, decides, ui) && super::seat_cards::put_away(ui) {
+        ui.dirty = true;
+    }
+}
+
+/// Gives the keyboard back to an already-shown transfer modal on a non-seat
+/// control click or slider change, dismissing any open seat-card question.
+pub(super) fn take_keyboard(transfer: Option<&Transfer>, decides: Faction, ui: &mut Interface) {
+    if shown(transfer, decides, ui) && super::seat_cards::put_away(ui) {
+        ui.dirty = true;
+    }
+}
+
 /// The giver's colour key, or "ink" while the executing faction composes.
 fn tone(view: &Observation) -> &'static str {
     match &view.transfer {
@@ -661,7 +687,7 @@ fn slide(change: On<ValueChange<f32>>, mut ui: ResMut<Interface>, play: Res<Play
     let amount = (change.value.round().max(0.) as u8).min(limit);
     if ui.transfer.amount() != amount || ui.transfer.entry.is_empty() {
         // As a click on another of the modal's controls does.
-        super::seat_cards::put_away(&mut ui);
+        take_keyboard(view.transfer.as_ref(), view.owner, &mut ui);
         ui.transfer.set(amount);
         ui.dirty = true;
     }
@@ -2840,5 +2866,40 @@ mod tests {
         // TM-B: 2 of 15 sits 89.6 reference px along the 672 px track.
         assert!((position(ask, 2) - 89.6).abs() < 0.01);
         assert_eq!(position(ask, 15), fig::SLIDER[0]);
+    }
+
+    #[test]
+    fn a_slider_change_takes_the_keyboard_back_from_a_seat_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut play = super::test_play(dir.path().join("slider.json"));
+        let session = play.session.as_mut().unwrap();
+        for action in ["terror", "transfer", "ask:3:3"] {
+            let seen = session.observe();
+            let id = format!("{}:{action}", seen.revision);
+            session.submit(seen.owner, seen.revision, &id).unwrap();
+        }
+        let mut ui = Interface::default();
+        let view = play.game().observe();
+        ui.transfer.sync(view.revision, view.transfer.as_ref());
+        ui.choosing = Some(Faction::Directorio);
+        ui.choice.focus = Some("seat:directorio:claude".into());
+        assert!(!has_keyboard(view.transfer.as_ref(), view.owner, &ui));
+
+        let mut app = App::new();
+        app.insert_resource(play).insert_resource(ui);
+        let entity = app.world_mut().spawn_empty().observe(slide).id();
+        app.world_mut().trigger(ValueChange {
+            source: entity,
+            value: 2.0_f32,
+            is_final: true,
+        });
+        let ui = app.world().resource::<Interface>();
+        let view = app.world().resource::<Play>().game().observe();
+        assert_eq!(
+            (ui.choosing, ui.transfer.amount()),
+            (None, 2),
+            "slider change dismisses seat question and updates amount"
+        );
+        assert!(has_keyboard(view.transfer.as_ref(), view.owner, ui));
     }
 }
