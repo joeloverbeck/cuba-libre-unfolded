@@ -272,7 +272,7 @@ impl Game {
     ) -> Option<ManagementPreview> {
         action
             .strip_prefix(CLOSE)
-            .or_else(|| plain_return(action).strip_prefix(RETURN))
+            .or_else(|| cash::plain_return(action).strip_prefix(RETURN))
             .and_then(piece_selection)?;
         Some(ManagementPreview {
             casinos_available: [self.casino_inventory(), after.casino_inventory()],
@@ -287,7 +287,7 @@ impl Game {
     ) -> Option<ManagementPreview> {
         let (id, _, _) = action
             .strip_prefix(CLOSE)
-            .or_else(|| plain_return(action).strip_prefix(RETURN))
+            .or_else(|| cash::plain_return(action).strip_prefix(RETURN))
             .and_then(piece_selection)?;
         let was_legal = |game: &Self, here: &Space| {
             ConstructPlan::ALL

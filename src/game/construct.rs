@@ -1,26 +1,16 @@
 //! Syndicate Construct (R 2.3.5, 3.3.5).
 use super::*;
 
-mod holder_return;
 mod management;
 mod profit;
 
-pub(in crate::game) use holder_return::{
-    CASH_MOVES, CHOOSE_DESTINATION, cash_words, destinations as cash_destinations,
-    destinations_after_return, no_own_holder_left, without,
-};
-pub use holder_return::{CashDestination, ReturnedCash};
-pub(crate) use holder_return::{
-    destination as cash_destination, plain as plain_return, returned_cash,
-};
 #[cfg(feature = "tabletop")]
 pub(super) use profit::USE as PROFIT_USE;
 #[cfg(feature = "tabletop")]
 pub(crate) use profit::places_under_a_holder;
-pub(super) use profit::{COMMIT as PROFIT_COMMIT, cash_holders, holder_kind, open_casino};
+pub(super) use profit::{COMMIT as PROFIT_COMMIT, open_casino};
 pub use profit::{
-    CashPlacement, CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState,
-    ProfitView, Selection,
+    CloseItem, CloseTag, CloseTarget, HolderRow, ProfitSide, ProfitState, ProfitView, Selection,
 };
 
 pub const CONSTRUCT_COST: u8 = 5;

@@ -1,7 +1,7 @@
 //! Results as items (spec #353): the rules authority states what an action has done,
 //! or what a commit will do, as items in its own words. The interface lists the items
 //! under DONE or ON COMMIT; it never splits a sentence into items.
-use super::construct::cash_words;
+use super::cash::cash_words;
 use super::piece_lines::{TO_AVAILABLE, share_lines};
 use super::*;
 

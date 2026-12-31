@@ -8,7 +8,9 @@
 //! `cash-transfer:<space>:<holder>:to:<receiver>` names both pieces as `profit:place`
 //! names a receiving piece. The receiver's ordinal among its group's holders is counted
 //! once the moving Cash has left its holder.
-use super::construct::{cash_holders, cash_words, without};
+use super::cash::{
+    CashDestination, CashMoved, CashPlacement, Pick, cash_holders, cash_words, holder_kind,
+};
 use super::*;
 
 const PREFIX: &str = "cash-transfer:";
@@ -100,7 +102,7 @@ impl CashTransfer {
             "Transfer {} to {} {}",
             cash_words(self.cash),
             self.to.faction.name(),
-            construct::holder_kind(self.to.kind)
+            holder_kind(self.to.kind)
         )
     }
 
@@ -120,7 +122,7 @@ fn piece(at: &CashPlacement) -> String {
     format!(
         "{}'s {}{}",
         at.faction.name(),
-        construct::holder_kind(at.kind),
+        holder_kind(at.kind),
         at.face_parenthetical()
     )
 }
@@ -187,16 +189,8 @@ pub(crate) fn held(space: &Space) -> Vec<Held> {
     cash_holders(space)
         .into_iter()
         .filter_map(|at| {
-            let nth = usize::from(at.holder?) - 1;
-            let index = space
-                .cash
-                .iter()
-                .enumerate()
-                .filter(|(_, held)| held.piece() == at.piece())
-                .nth(nth)?
-                .0;
-            let group = space.pieces.iter().find(|g| g.piece() == at.piece())?;
-            let beside = without(space, group, 1, index);
+            let index = space.holder_index(at.piece(), at.holder?)?;
+            let beside = space.without(&Pick::holder(at.piece(), at.holder?))?;
             let (alike, others): (Vec<_>, Vec<_>) = cash_holders(&beside)
                 .into_iter()
                 .partition(|to| to.holder.is_none() && to.piece() == at.piece());
@@ -224,10 +218,8 @@ pub(crate) fn held(space: &Space) -> Vec<Held> {
 
 /// The Cash that the piece `at` holds in `space`.
 fn held_by(space: &Space, at: &CashPlacement) -> u8 {
-    let mut group = space.cash.iter().filter(|held| held.piece() == at.piece());
-    at.holder
-        .and_then(|n| group.nth(usize::from(n) - 1))
-        .map_or(0, |held| held.cash)
+    let holder = at.holder.and_then(|k| space.holder_index(at.piece(), k));
+    holder.map_or(0, |index| space.cash[index].cash)
 }
 
 /// The holders in `space` once the Cash at `index` has gone to `to`. Holders of one group are
@@ -529,7 +521,11 @@ impl Game {
             .expect("the named holder's space");
         let cash = space.cash.remove(index).cash;
         space.give_cash(&transfer.to, cash);
-        self.fangio_follows_transfer(&transfer);
+        self.follow_cash(&CashMoved {
+            from: transfer.from,
+            left: false,
+            to: CashDestination::Holder(transfer.to),
+        });
         if self.cash_ask.is_some() {
             self.record_or_ask_cash_owner();
         }

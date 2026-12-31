@@ -3,6 +3,26 @@
 //! are recorded in each space's `cash`, so a save records them with the position.
 use super::{results::pieces, *};
 
+mod exchange;
+mod holder;
+mod leaving;
+mod pick;
+
+pub use exchange::PendingHolderCash;
+pub(super) use exchange::{
+    DestinationStage, Exchange, ExchangeWalk, Gone, Replaced, exchange_follows,
+};
+pub use holder::{CashPlacement, HeldCash};
+pub(crate) use holder::{Piece, cash_holders};
+pub(super) use holder::{holder_kind, nth};
+pub(super) use leaving::{
+    CASH_MOVES, CHOOSE_DESTINATION, CashMoved, cash_words, destinations, destinations_after_return,
+    no_own_holder_left,
+};
+pub use leaving::{CashDestination, ReturnedCash};
+pub(crate) use leaving::{destination, plain as plain_return, returned_cash};
+pub(super) use pick::Pick;
+
 pub(super) const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 /// The space tag's one-line reason row where Cash blocks what would act there.
 pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
@@ -100,7 +120,7 @@ impl Game {
         debug_assert_eq!(after.random, self.random, "{action} rolls");
         match taken {
             // An Attack asks nobody where the Cash of a piece it removes goes (R 3.3.3).
-            Err(reason) if reason == construct::CHOOSE_DESTINATION => Some(LEFT_BEHIND.into()),
+            Err(reason) if reason == CHOOSE_DESTINATION => Some(LEFT_BEHIND.into()),
             Err(reason) => Some(reason),
             Ok(()) if after.cash_violation().is_some() => Some(LEFT_BEHIND.into()),
             Ok(()) if after.march_stranded() && !self.march_stranded() => {
@@ -172,28 +192,6 @@ pub(in crate::game) fn cash_breaches(spaces: &[Space]) -> Vec<String> {
         }
     }
     breaches
-}
-
-impl Space {
-    /// Puts `cash` markers under the piece `to` names: one of its group's existing
-    /// holders, or a piece of the group holding none (R 4.5.2).
-    pub(in crate::game) fn give_cash(&mut self, to: &CashPlacement, cash: u8) {
-        let existing = to.holder.and_then(|n| {
-            self.cash
-                .iter_mut()
-                .filter(|held| held.piece() == to.piece())
-                .nth(usize::from(n) - 1)
-        });
-        match existing {
-            Some(held) => held.cash += cash,
-            None => self.cash.push(CashHolder {
-                faction: to.faction,
-                kind: to.kind,
-                state: to.state,
-                cash,
-            }),
-        }
-    }
 }
 
 /// Rule fixtures: Cash put on the map directly, where a test needs a position without

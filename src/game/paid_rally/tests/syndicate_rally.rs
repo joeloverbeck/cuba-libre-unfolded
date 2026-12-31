@@ -34,8 +34,8 @@ fn deploy(game: &mut Game, space: &str, state: State, count: u8) {
 fn guerrillas(game: &Game, space: &str) -> (u8, u8) {
     let space = game.spaces.iter().find(|s| s.id == space).unwrap();
     (
-        guerrilla_count(space, State::Underground, SYNDICATE),
-        guerrilla_count(space, State::Active, SYNDICATE),
+        space.count(guerrilla(SYNDICATE, State::Underground)),
+        space.count(guerrilla(SYNDICATE, State::Active)),
     )
 }
 

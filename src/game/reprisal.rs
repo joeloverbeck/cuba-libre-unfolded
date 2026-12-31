@@ -172,20 +172,13 @@ pub(crate) fn moves_cash(action: &str) -> bool {
 /// them by their Cash: moving either of two holders of equal Cash leaves the same
 /// position, so the count lists each distinct choice once.
 fn holder_choices(space: &Space, faction: Faction, state: State) -> Vec<Option<u8>> {
-    let piece = (faction, Kind::Guerrilla, state);
-    let mut held: Vec<u8> = space
-        .cash
+    let ways = Pick::ways(space, (faction, Kind::Guerrilla, state), 1);
+    let mut held: Vec<Option<u8>> = ways
         .iter()
-        .filter(|h| h.piece() == piece)
-        .map(|h| h.cash)
+        .map(|way| (!way.holders.is_empty()).then(|| way.cash(space)))
         .collect();
-    let free = usize::from(total_of(&space.pieces, piece)) > held.len();
     held.sort_unstable();
-    held.dedup();
-    free.then_some(None)
-        .into_iter()
-        .chain(held.into_iter().map(Some))
-        .collect()
+    held
 }
 
 /// A Guerrilla's face, as the rules name it.
@@ -689,23 +682,14 @@ impl Game {
     ) -> Result<Relocation, String> {
         let piece = (faction, Kind::Guerrilla, state);
         let origin = &mut self.spaces[from];
-        rally::adjust(&mut origin.pieces, faction, Kind::Guerrilla, state, -1)?;
-        origin.pieces.retain(|g| g.count > 0);
-        let carried = match cash {
-            None => None,
-            Some(n) => {
-                let at = origin
-                    .cash
-                    .iter()
-                    .position(|h| h.piece() == piece && h.cash == n)
-                    .ok_or("No such Cash holder.")?;
-                Some(origin.cash.remove(at))
-            }
-        };
+        let mut ways = Pick::ways(origin, piece, 1).into_iter();
+        let chosen = ways
+            .find(|way| (!way.holders.is_empty()).then(|| way.cash(origin)) == cash)
+            .ok_or("No such Guerrilla to relocate.")?;
+        let carried = origin.take(&chosen).ok_or("No such Guerrilla.")?;
         let destination = &mut self.spaces[to];
-        rally::adjust(&mut destination.pieces, faction, Kind::Guerrilla, state, 1)?;
-        let cash = carried.as_ref().map_or(0, |h| h.cash);
-        destination.cash.extend(carried);
+        destination.put(piece, 1, &carried);
+        let cash = carried.iter().sum();
         Ok(Relocation {
             faction,
             state,

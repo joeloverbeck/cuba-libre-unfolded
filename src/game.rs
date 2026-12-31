@@ -106,15 +106,16 @@ pub use cards::{
     printed_order,
 };
 use cards::{FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED};
+use cash::Pick;
+pub(crate) use cash::returned_cash;
+pub use cash::{CashDestination, CashPlacement, HeldCash, PendingHolderCash, ReturnedCash};
 pub(crate) use construct::construct_name;
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::places_under_a_holder;
-pub(crate) use construct::returned_cash;
 pub use construct::{
-    CONSTRUCT_COST, CashPlacement, CloseItem, CloseTag, CloseTarget, ConstructPlan,
-    ConstructResolution, HolderRow, ProfitSide, ProfitView, Selection,
+    CONSTRUCT_COST, CloseItem, CloseTag, CloseTarget, ConstructPlan, ConstructResolution,
+    HolderRow, ProfitSide, ProfitView, Selection,
 };
-pub use construct::{CashDestination, ReturnedCash};
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
 pub use garrison::{
@@ -125,7 +126,7 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 use paid_rally::PaidRally;
-pub use paid_rally::{PaidRallyView, PendingExchange, PendingHolderCash};
+pub use paid_rally::{PaidRallyView, PendingExchange};
 pub use piece_lines::{PieceLine, Shown, Token};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
@@ -143,8 +144,8 @@ pub use sweep::{SweepActivation, SweepMove, SweepPhaseView, SweepPlanning, Sweep
 pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 pub use train::{
-    CivicActionOutcome, CivicActionStep, PendingCubeCash, PendingTrainBase, TrainBaseOutcome,
-    TrainPhaseView, TrainPlacing, TrainResolution, TrainView,
+    CivicActionOutcome, CivicActionStep, PendingTrainBase, TrainBaseOutcome, TrainPhaseView,
+    TrainPlacing, TrainResolution, TrainView,
 };
 #[cfg(feature = "tabletop")]
 pub(crate) use turning::EVENT;
@@ -414,43 +415,6 @@ impl CashHolder {
     /// Whether this piece is one of `group`'s.
     pub fn of(&self, group: &Group) -> bool {
         self.piece() == group.piece()
-    }
-}
-/// A Cash marker's holder as players are told it: the space, the owner (the holder's
-/// faction), the holding piece's kind and face, which of that group's holders it is
-/// (from 1), and the Cash it holds (R 4.5.2).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct HeldCash {
-    pub space: String,
-    pub owner: Faction,
-    pub kind: Kind,
-    pub state: State,
-    pub holder: u8,
-    pub cash: u8,
-}
-impl HeldCash {
-    /// The holding piece's faction (the owner), kind and face.
-    pub fn piece(&self) -> (Faction, Kind, State) {
-        (self.owner, self.kind, self.state)
-    }
-    /// Every held Cash on the map, in map order and each space's holder order.
-    pub fn on(spaces: &[Space]) -> Vec<Self> {
-        spaces
-            .iter()
-            .flat_map(|space| {
-                space.cash.iter().enumerate().map(|(i, held)| Self {
-                    space: space.id.clone(),
-                    owner: held.faction,
-                    kind: held.kind,
-                    state: held.state,
-                    holder: 1 + space.cash[..i]
-                        .iter()
-                        .filter(|other| other.piece() == held.piece())
-                        .count() as u8,
-                    cash: held.cash,
-                })
-            })
-            .collect()
     }
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -1876,16 +1840,16 @@ impl Choice {
     }
     /// For a voluntary return in removal mode: its space, group and quantity.
     pub fn removal(&self) -> Option<(&str, &str, u8)> {
-        piece_selection(construct::plain_return(self.action()).strip_prefix("remove:")?)
+        piece_selection(cash::plain_return(self.action()).strip_prefix("remove:")?)
     }
     /// Whether this is a return of a piece holding Cash (R 4.5.2), with or without its
     /// Cash's destination.
     pub fn returns_holder(&self) -> bool {
-        construct::plain_return(self.action()) != self.action()
+        cash::plain_return(self.action()) != self.action()
     }
     /// For a return of a piece holding Cash: where its Cash goes (R 4.5.2).
     pub fn cash_destination(&self) -> Option<CashDestination> {
-        construct::cash_destination(self.action())
+        cash::destination(self.action())
     }
     /// For a voluntary Casino closure: its space, open group and quantity.
     pub fn casino_closure(&self) -> Option<(&str, &str, u8)> {
@@ -4491,7 +4455,7 @@ impl Game {
                     };
                     // Any group holding Cash uses R 4.5.2 holder-return choices so the
                     // owner chooses where the Cash goes in the same decision.
-                    if s.cash.iter().any(|held| held.of(p)) {
+                    if !s.holders_of(p.piece()).is_empty() {
                         let label = format!("Return {n} {pieces} to Available");
                         choices.extend(
                             self.return_choices(s, p, n, &label, "R 1.4.1", |_| removal_refusal()),
@@ -4944,39 +4908,23 @@ impl Game {
         executor: Faction,
         selection: &str,
     ) -> Result<(), &'static str> {
-        let (space, group, n) = piece_selection(selection).ok_or("Unknown choice.")?;
+        let (id, group, n) = piece_selection(selection).ok_or("Unknown choice.")?;
         let (kind, state) = removal_piece(group).ok_or("Unknown choice.")?;
-        let target = self
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == space)
-            .ok_or("Unknown choice.")?;
-        let at = target
-            .pieces
-            .iter()
-            .position(|p| p.piece() == (executor, kind, state))
-            .ok_or("Unknown choice.")?;
-        let left = target.pieces[at]
-            .count
-            .checked_sub(n)
-            .ok_or("Unknown choice.")?;
+        let piece = (executor, kind, state);
+        let space = self.spaces.iter_mut().find(|space| space.id == id);
+        let space = space.filter(|space| space.count(piece) >= n);
+        let space = space.ok_or("Unknown choice.")?;
         // A piece holding Cash leaves only with its Cash's destination (R 4.5.2).
-        let holders = target
-            .cash
-            .iter()
-            .filter(|held| held.of(&target.pieces[at]))
-            .count();
-        if usize::from(left) < holders {
-            return Err(construct::CHOOSE_DESTINATION);
-        }
-        target.pieces[at].count = left;
-        target.pieces.retain(|p| p.count > 0);
-        self.available
-            .iter_mut()
-            .find(|p| p.faction == executor && p.kind == kind)
-            .unwrap()
-            .count += n;
+        let without_cash = Pick::free(piece, n);
+        space.take(&without_cash).ok_or(cash::CHOOSE_DESTINATION)?;
+        self.to_available(executor, kind, n);
         Ok(())
+    }
+    /// Returns pieces that have left the map to `faction`'s Available Forces.
+    fn to_available(&mut self, faction: Faction, kind: Kind, count: u8) {
+        let mut boxes = self.available.iter_mut();
+        let available = boxes.find(|group| (group.faction, group.kind) == (faction, kind));
+        available.expect("every piece has an Available box").count += count;
     }
     /// An authorized Resource transfer, within the limits that offered it.
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {
@@ -5169,33 +5117,12 @@ impl Game {
             .expect("shaded card 17 Event has an executor");
         let mut flips = Vec::new();
         for space in &mut self.spaces {
-            let m26_guerrilla = |p: &Group| p.faction == Faction::M26 && p.kind == Kind::Guerrilla;
-            let Some(underground) = space
-                .pieces
-                .iter()
-                .position(|p| m26_guerrilla(p) && p.state == State::Underground)
-            else {
+            let turned = Pick::all(space, (Faction::M26, Kind::Guerrilla, State::Underground));
+            let count = turned.count;
+            if count == 0 {
                 continue;
-            };
-            let count = space.pieces[underground].count;
-            if let Some(active) = space
-                .pieces
-                .iter_mut()
-                .find(|p| m26_guerrilla(p) && p.state == State::Active)
-            {
-                active.count += count;
-                space.pieces.remove(underground);
-            } else {
-                space.pieces[underground].state = State::Active;
             }
-            for held in &mut space.cash {
-                if held.faction == Faction::M26
-                    && held.kind == Kind::Guerrilla
-                    && held.state == State::Underground
-                {
-                    held.state = State::Active;
-                }
-            }
+            (space.turn(&turned, State::Active)).expect("every 26July Guerrilla there turns");
             flips.push(Flip {
                 space: space.id.clone(),
                 faction: Faction::M26,

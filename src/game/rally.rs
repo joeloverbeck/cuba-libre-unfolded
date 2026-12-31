@@ -435,11 +435,21 @@ impl Game {
         if step.action == RallyAction::Place(0) {
             return Ok(());
         }
+        if let RallyAction::FlipUnderground(n) = step.action {
+            // R 4.5.2: Cash markers placed beneath a Guerrilla move with it when it flips
+            // Underground, preserving ownership and stacked Cash counts.
+            let active = (beneficiary, Kind::Guerrilla, State::Active);
+            let all = cash::Pick::all(space, active);
+            if all.count != n {
+                return Err("Rally turns all Guerrillas there Underground (R 3.3.1).".into());
+            }
+            return space.turn(&all, State::Underground);
+        }
         let mut pieces = space.pieces.clone();
         let mut available = self.available.clone();
         let (active, underground, base) = match step.action {
             RallyAction::Place(n) => (0, i16::from(n), 0),
-            RallyAction::FlipUnderground(n) => (-i16::from(n), i16::from(n), 0),
+            RallyAction::FlipUnderground(_) => unreachable!("turned above"),
             RallyAction::ReplaceWithBase {
                 active,
                 underground,
@@ -468,20 +478,6 @@ impl Game {
             }
         }
         space.pieces = pieces;
-        if let RallyAction::FlipUnderground(n) = step.action
-            && n > 0
-        {
-            // R 4.5.2: Cash markers placed beneath a Guerrilla move with it when it flips
-            // Underground, preserving ownership and stacked Cash counts.
-            for held in &mut space.cash {
-                if held.faction == beneficiary
-                    && held.kind == Kind::Guerrilla
-                    && held.state == State::Active
-                {
-                    held.state = State::Underground;
-                }
-            }
-        }
         self.available = available;
         Ok(())
     }

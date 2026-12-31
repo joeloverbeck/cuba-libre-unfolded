@@ -1283,7 +1283,7 @@ impl Game {
         // Guard (#551): refuse rather than silently dropping Cash on moving cubes.
         for mv in &garrison.moves {
             let origin = self.space_named(&mv.origin);
-            if origin.cash.iter().any(|h| h.faction == FACTION) {
+            if origin.cash_of(FACTION) > 0 {
                 return Err(
                     "Moving Government cubes that hold Cash is not supported in this build (R 4.5.2; #551)."
                         .into(),
@@ -1447,9 +1447,8 @@ impl Game {
             .ok_or("That Assault target allocation is not legal under R 3.1 / 1.4.1 / 3.2.4.")?;
         // Guard (#551): refuse rather than silently losing Cash Seizure.
         for &(faction, _) in &chosen {
-            if space.cash.iter().any(|h| {
-                h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Active
-            }) {
+            let struck = (faction, Kind::Guerrilla, State::Active);
+            if !space.holders_of(struck).is_empty() {
                 return Err(
                     "Assaulting a Guerrilla that holds Cash (Seizure) is not supported in this build (R 3.2.4, 4.5.2; #551)."
                         .into(),

@@ -1513,12 +1513,7 @@ pub(super) fn piece_content(
     };
     // Whether `n` of the group's pieces hold no Cash, so their plain return can be
     // offered, or is refused for another reason the row then states.
-    let held = place
-        .cash
-        .iter()
-        .filter(|h| h.piece() == (executor, target.kind, target.state))
-        .count() as u8;
-    let enough_free = n <= target.count.saturating_sub(held);
+    let enough_free = n <= place.free((executor, target.kind, target.state));
     let holder_rows = holder::rows(view, choice(n)?, selected, &button, enough_free);
     let removal = if holder_rows.is_empty() {
         choice(n).filter(|c| c.supported)?

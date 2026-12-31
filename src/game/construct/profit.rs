@@ -6,7 +6,10 @@
 //! moment, or leaves with nothing done. Each selection is a decision, so a restart in
 //! Profit mode resumes it exactly.
 use super::*;
-use crate::game::pile_facts::ordinal;
+use crate::game::{
+    cash::{cash_holders, nth},
+    pile_facts::ordinal,
+};
 
 pub(in crate::game) const USE: &str = "profit";
 const PLACE: &str = "profit:place:";
@@ -55,14 +58,6 @@ fn unselected(side: ProfitSide) -> &'static str {
 }
 /// Why an empty Close is refused: it would do only what leaving Profit mode does.
 const EMPTY_CLOSE: &str = "Choose a +3 tag on the map. Profit closes at least one Casino or Cash; to do nothing, leave Profit mode (local policy).";
-
-/// The name of a piece kind that can hold Cash, as Profit's rows and records say it.
-pub(in crate::game) fn holder_kind(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Troops | Kind::Police => super::super::muscle::kind_name(kind),
-        _ => "Guerrilla",
-    }
-}
 
 /// Profit's two sides (R 4.5.1): it takes one or the other, never both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,20 +148,7 @@ pub(crate) fn places_under_a_holder(action: &str) -> bool {
         .is_some_and(|placement| placement.holder.is_some())
 }
 
-/// One piece chosen to receive a Cash marker: a Guerrilla or cube of the space's group
-/// of this faction, kind and face, either one holding no Cash or that group's
-/// `holder`-th piece already holding some (R 4.5.2: a piece may hold several).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CashPlacement {
-    pub space: String,
-    pub faction: Faction,
-    pub kind: Kind,
-    pub state: State,
-    /// Which of the group's holders receives it, from 1; `None` for a piece holding none.
-    pub holder: Option<u8>,
-}
-
+/// The ids of Profit's Place side.
 impl CashPlacement {
     /// The action that chooses it: `profit:place:havana:syndicate:underground`, with
     /// `:<n>` for the group's n-th holder.
@@ -177,135 +159,6 @@ impl CashPlacement {
     fn parse(action: &str) -> Option<Self> {
         let (space, slug) = action.strip_prefix(PLACE)?.split_once(':')?;
         Self::from_slug(space, slug)
-    }
-
-    /// The receiving piece as choice ids name it: `<faction>:<group>`, with `:<n>` for
-    /// the group's n-th holder (`syndicate:underground`, `government:troops:1`).
-    pub(in crate::game) fn slug(&self) -> String {
-        let mut slug = format!(
-            "{}:{}",
-            self.faction.slug(),
-            removal_group(self.kind, self.state)
-        );
-        if let Some(n) = self.holder {
-            slug.push_str(&format!(":{n}"));
-        }
-        slug
-    }
-
-    /// The piece in `space` that `slug` names, as [`Self::slug`] writes it.
-    pub(in crate::game) fn from_slug(space: &str, slug: &str) -> Option<Self> {
-        let mut parts = slug.split(':');
-        let word = parts.next()?;
-        let faction = Faction::ALL.into_iter().find(|f| f.slug() == word)?;
-        let (kind, state) = removal_piece(parts.next()?)
-            .filter(|(kind, _)| matches!(kind, Kind::Troops | Kind::Police | Kind::Guerrilla))?;
-        let holder = match parts.next() {
-            None => None,
-            Some(n) => Some(n.parse().ok().filter(|n| *n > 0)?),
-        };
-        parts.next().is_none().then(|| Self {
-            space: space.to_owned(),
-            faction,
-            kind,
-            state,
-            holder,
-        })
-    }
-
-    /// The receiving piece's faction (the Cash's owner), kind and face.
-    pub fn piece(&self) -> (Faction, Kind, State) {
-        (self.faction, self.kind, self.state)
-    }
-
-    /// The piece, as a holder row names it: "Syndicate Guerrilla · Underground", or,
-    /// for a piece already holding Cash, "… · holding Cash" and from the group's 2nd
-    /// such piece "… · 2nd holding Cash".
-    pub fn row_label(&self) -> String {
-        let face = match (self.kind, self.state) {
-            (Kind::Guerrilla, State::Active) => " · Active",
-            (Kind::Guerrilla, _) => " · Underground",
-            _ => "",
-        };
-        let held = self
-            .holder
-            .map_or(String::new(), |n| format!(" · {}holding Cash", nth(n)));
-        format!(
-            "{} {}{face}{held}",
-            self.faction.name(),
-            holder_kind(self.kind)
-        )
-    }
-
-    /// Single-line row label for compact panel rows and commit buttons (such as
-    /// Government Train's Base-exchange Cash transfer), preserving Guerrilla face
-    /// (`Active` / `Underground`) and `GLOSSARY.md`'s plain-first, ordinal-later Cash
-    /// holder naming (#550 retrospective).
-    pub fn compact_row_label(&self) -> String {
-        let kind = match self.kind {
-            Kind::Troops => "Troop",
-            Kind::Police => "Police",
-            Kind::Guerrilla => "Guerrilla",
-            Kind::Base => "Base",
-            Kind::Casino => "Casino",
-        };
-        let face = match (self.kind, self.state) {
-            (Kind::Guerrilla, State::Active) => " · Active",
-            (Kind::Guerrilla, _) => " · Underground",
-            _ => "",
-        };
-        let held = match self.holder {
-            None => String::new(),
-            Some(1) => {
-                if self.kind == Kind::Guerrilla {
-                    " · Cash".into()
-                } else {
-                    " · holding Cash".into()
-                }
-            }
-            Some(n) => {
-                if self.kind == Kind::Guerrilla {
-                    format!(" · {}Cash", nth(n))
-                } else {
-                    format!(" · {}holding Cash", nth(n))
-                }
-            }
-        };
-        format!("{} {kind}{face}{held}", self.faction.name())
-    }
-
-    /// Parenthetical Guerrilla face suffix (`" (Active)"` / `" (Underground)"`) for
-    /// explanations alongside [`Self::under`], empty for non-Guerrillas.
-    pub fn face_parenthetical(&self) -> &'static str {
-        match (self.kind, self.state) {
-            (Kind::Guerrilla, State::Active) => " (Active)",
-            (Kind::Guerrilla, _) => " (Underground)",
-            _ => "",
-        }
-    }
-
-    /// The piece under which the Cash goes: "under Syndicate's Guerrilla", "under
-    /// Syndicate's Guerrilla holding Cash", "under Syndicate's 2nd Guerrilla holding Cash".
-    pub fn under(&self) -> String {
-        let held = self
-            .holder
-            .map_or(String::new(), |_| " holding Cash".to_owned());
-        format!(
-            "under {}'s {}{}{held}",
-            self.faction.name(),
-            self.holder.map_or(String::new(), nth),
-            holder_kind(self.kind)
-        )
-    }
-
-    /// The Cash it places and who owns it, as the preview, the panel's record and the
-    /// report state it: "Havana: 1 Cash under Syndicate's Guerrilla, Syndicate owns it".
-    pub fn sentence(&self, space: &str) -> String {
-        format!(
-            "{space}: 1 Cash {}, {} owns it",
-            self.under(),
-            self.faction.name()
-        )
     }
 }
 
@@ -393,7 +246,7 @@ impl CloseItem {
         };
         let holds = |state| {
             let guerrilla = (SYNDICATE, Kind::Guerrilla, state);
-            space.cash.iter().any(|held| held.piece() == guerrilla)
+            !space.holders_of(guerrilla).is_empty()
         };
         let both_faces = holds(State::Underground) && holds(State::Active);
         (holder > 1 || both_faces).then(|| format!("{}{} holder's", nth(holder), face(state)))
@@ -501,32 +354,6 @@ pub struct ProfitView {
     pub done: Vec<ResultItem>,
 }
 
-/// The pieces of `space` that can receive Cash, one per holder group as the table
-/// draws them: each Guerrilla or cube group's pieces holding none, then each of its
-/// holders (R 4.5.1–4.5.2).
-pub(crate) fn cash_holders(space: &Space) -> Vec<CashPlacement> {
-    let mut holders = vec![];
-    for group in space
-        .pieces
-        .iter()
-        .filter(|g| matches!(g.kind, Kind::Troops | Kind::Police | Kind::Guerrilla))
-    {
-        let held = space.cash.iter().filter(|h| h.of(group)).count();
-        let placement = |holder| CashPlacement {
-            space: space.id.clone(),
-            faction: group.faction,
-            kind: group.kind,
-            state: group.state,
-            holder,
-        };
-        if usize::from(group.count) > held {
-            holders.push(placement(None));
-        }
-        holders.extend((1..=held as u8).map(|n| placement(Some(n))));
-    }
-    holders
-}
-
 /// Every open Casino and every Syndicate Cash marker in `space`, each a +3 item of the
 /// Close side (R 4.5.1).
 fn close_items(space: &Space) -> Vec<CloseItem> {
@@ -538,19 +365,13 @@ fn close_items(space: &Space) -> Vec<CloseItem> {
     let mut items: Vec<CloseItem> = (1..=space.casino_count(State::Open))
         .map(|n| item(CloseTarget::Casino, n))
         .collect();
-    for (i, held) in space.cash.iter().enumerate() {
-        if held.faction != SYNDICATE {
-            continue;
-        }
-        let holder = 1 + space.cash[..i]
-            .iter()
-            .filter(|other| other.piece() == held.piece())
-            .count() as u8;
+    let holders = space.holders().into_iter();
+    for (at, cash) in holders.filter(|(at, _)| at.faction == SYNDICATE) {
         let target = CloseTarget::Cash {
-            state: held.state,
-            holder,
+            state: at.state,
+            holder: at.holder.expect("a holder's order"),
         };
-        items.extend((1..=held.cash).map(|n| item(target, n)));
+        items.extend((1..=cash).map(|n| item(target, n)));
     }
     items
 }
@@ -584,15 +405,6 @@ fn close_candidates(items: &[CloseItem]) -> Vec<Vec<CloseItem>> {
 
 pub(in crate::game) fn open_casino(space: &Space) -> bool {
     space.casino_count(State::Open) > 0
-}
-
-/// A holder's ordinal word, from the 2nd: "" for the 1st, "2nd " for the 2nd.
-fn nth(holder: u8) -> String {
-    if holder > 1 {
-        format!("{} ", ordinal(holder))
-    } else {
-        String::new()
-    }
 }
 
 /// A Guerrilla's face, as Profit's rows say it.
@@ -1221,7 +1033,7 @@ impl Game {
         let space = self.space_named(&placement.space);
         let piece = (placement.faction, placement.kind, placement.state);
         let line = PieceLine::cash_under(&space.name, 1, placement).say("Profit");
-        if space.cash.iter().any(|held| held.piece() == piece) {
+        if !space.holders_of(piece).is_empty() {
             (placement.sentence(&space.name), line)
         } else {
             let under = placement.under();
@@ -1395,15 +1207,8 @@ impl Game {
                             continue;
                         };
                         let piece = (SYNDICATE, Kind::Guerrilla, state);
-                        if let Some(i) = space
-                            .cash
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, h)| h.piece() == piece)
-                            .nth(usize::from(holder) - 1)
-                            .map(|(i, _)| i)
-                        {
-                            removed[i] += 1;
+                        if let Some(index) = space.holder_index(piece, holder) {
+                            removed[index] += 1;
                         }
                     }
                     for (held, removed) in space.cash.iter_mut().zip(removed) {

@@ -1244,11 +1244,7 @@ impl Game {
         // Guard (#552): refuse rather than silently dropping Cash on moving Troops.
         for mv in &sweep.moves {
             let origin = self.space_named(&mv.origin);
-            if origin
-                .cash
-                .iter()
-                .any(|h| h.faction == FACTION && h.kind == Kind::Troops)
-            {
+            if origin.holds(FACTION, Kind::Troops) {
                 return Err(
                     "Moving Government Troops that hold Cash is not supported in this build (R 4.5.2; #552)."
                         .into(),

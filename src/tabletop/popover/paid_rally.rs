@@ -224,12 +224,9 @@ struct RecoveryFaces {
 }
 
 fn holder_cash_count(place: &Space, owner: Faction, state: State, k: u8) -> u8 {
-    place
-        .cash
-        .iter()
-        .filter(|h| h.faction == owner && h.kind == Kind::Guerrilla && h.state == state)
-        .nth(usize::from(k).saturating_sub(1))
-        .map_or(0, |h| h.cash)
+    let held = place.holders_of((owner, Kind::Guerrilla, state));
+    let at = usize::from(k).saturating_sub(1);
+    held.get(at).copied().unwrap_or(0)
 }
 
 fn exchange_chip_and_summary(
@@ -366,7 +363,7 @@ fn pending_destination_card(
     } else {
         "Active"
     };
-    let live_cash = holder_cash_count(place, owner, holder.state, holder.holder).max(holder.cash);
+    let live_cash = holder_cash_count(place, owner, holder.state, holder.holder);
     let title = if pending.holders.len() > 1 {
         format!(
             "{} · Cash destination {} of {}",

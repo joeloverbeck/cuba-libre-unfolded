@@ -90,13 +90,7 @@ impl Game {
             .into_iter()
             .find(|kind| total(&space.pieces, Faction::Government, *kind) > 0)
             .ok_or("No Government cube to remove or replace.")?;
-        let count = usize::from(total(&space.pieces, Faction::Government, cube));
-        let holders = space
-            .cash
-            .iter()
-            .filter(|holder| holder.faction == Faction::Government && holder.kind == cube)
-            .count();
-        if count == holders {
+        if space.free((Faction::Government, cube, State::Ordinary)) == 0 {
             // This needs the Cash owner's decision (R 4.5.2) before 26July commandeers (#804).
             return Err(cash::CASH_BLOCKS);
         }

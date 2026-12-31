@@ -209,8 +209,8 @@ fn piece_words(group: &Group) -> String {
 /// Closed Casinos are none.
 struct Target<'a> {
     group: &'a Group,
-    /// How many of them hold Cash, which Attack does not capture yet (#800).
-    holders: usize,
+    /// How many of them hold no Cash. Attack does not capture Cash yet (#805).
+    free: u8,
     /// What keeps them there for now (R 3.3.3), or None.
     behind: Option<Behind>,
 }
@@ -221,7 +221,7 @@ struct Behind {
     guards: u8,
     /// Whose the first of them is.
     owner: Faction,
-    /// Whether one of them holds Cash, which Attack does not capture yet (#800).
+    /// Whether one of them holds Cash, which Attack does not capture yet (#805).
     holding: bool,
     /// "Troops and Police".
     names: String,
@@ -232,7 +232,7 @@ struct Behind {
 impl Target<'_> {
     /// Whether one can be taken now without the Cash of the piece that holds it.
     fn open(&self) -> bool {
-        self.behind.is_none() && usize::from(self.group.count) > self.holders
+        self.behind.is_none() && self.free > 0
     }
 }
 
@@ -254,7 +254,7 @@ fn targets(space: &Space, faction: Faction) -> Vec<Target<'_>> {
         .filter(|group| group.kind != Kind::Casino || group.state == State::Open)
         .map(|group| Target {
             group,
-            holders: space.cash.iter().filter(|held| held.of(group)).count(),
+            free: space.free(group.piece()),
             behind: behind(space, group),
         })
         .collect();
@@ -308,10 +308,7 @@ fn behind(space: &Space, group: &Group) -> Option<Behind> {
             .map(|(faction, kind, _)| total(&space.pieces, *faction, *kind))
             .sum(),
         owner: left[0].0,
-        holding: space.cash.iter().any(|held| {
-            left.iter()
-                .any(|(faction, kind, _)| held.faction == *faction && held.kind == *kind)
-        }),
+        holding: (left.iter()).any(|(faction, kind, _)| space.holds(*faction, *kind)),
         names,
         said,
     })
@@ -660,7 +657,7 @@ impl Game {
                 let first = first.name();
                 Said::words(format!("{first} has another piece there. Once the Attack has targeted {first}, it takes another faction's piece only when {first} has none left to take (R 1.4.1, 3.1; developer clarification, #795).")).gist(Gist::TargetedFirst)
             });
-            let mixed = first.is_none() && target.open() && target.holders > 0;
+            let mixed = first.is_none() && target.open() && target.free < target.group.count;
             let open = behind.is_none() && first.is_none();
             let next = blocked.filter(|blocked| *blocked != faction && open);
             let next = next.map(|blocked| {

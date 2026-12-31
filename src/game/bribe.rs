@@ -64,7 +64,7 @@ impl BribedPieces {
     }
 
     fn same_group(&self, other: &Self) -> bool {
-        (self.faction, self.kind, self.state) == (other.faction, other.kind, other.state)
+        self.group() == other.group()
     }
 
     /// The face these pieces stand on afterwards.
@@ -141,6 +141,10 @@ impl BribedPieces {
             BribeEffect::Flip => FLIP,
         };
         format!("{prefix}{space}:{}", self.slug())
+    }
+
+    fn group(&self) -> cash::Piece {
+        (self.faction, self.kind, self.state)
     }
 
     fn effect_slug(&self) -> &'static str {
@@ -292,27 +296,13 @@ fn targets(space: &Space) -> Vec<BribedPieces> {
 
 /// How many pieces of `piece`'s group `space` has.
 fn here(space: &Space, piece: &BribedPieces) -> u8 {
-    space
-        .pieces
-        .iter()
-        .filter(|group| {
-            (group.faction, group.kind, group.state) == (piece.faction, piece.kind, piece.state)
-        })
-        .map(|group| group.count)
-        .sum()
+    space.count(piece.group())
 }
 
 /// How many of them Bribe may affect: those holding no Cash. Cash is on
 /// the map before Syndicate's action only where a save starts with it; Contraband is #804's.
 fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
-    let holders = space
-        .cash
-        .iter()
-        .filter(|held| {
-            (held.faction, held.kind, held.state) == (piece.faction, piece.kind, piece.state)
-        })
-        .count();
-    here(space, piece).saturating_sub(u8::try_from(holders).unwrap_or(u8::MAX))
+    space.free(piece.group())
 }
 
 /// Whether `space` holds at least one Active Syndicate Guerrilla that Bribe can flip

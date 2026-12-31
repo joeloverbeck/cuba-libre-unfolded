@@ -259,14 +259,12 @@ impl Game {
     /// tied for the most, more Guerrillas must go than hold no Cash.
     pub(super) fn the_twelve_stranded(&self) -> Option<&'static str> {
         let tied = targets(&self.spaces);
-        let holders = |space: &Space| -> usize {
-            let held = space.cash.iter();
-            held.filter(|held| held.kind == Kind::Guerrilla).count()
+        let free = |space: &Space| -> u8 {
+            let held = space.pieces.iter();
+            let held = held.filter(|group| group.kind == Kind::Guerrilla);
+            held.map(|group| space.free(group.piece())).sum()
         };
-        let blocked = |space: &&Space| {
-            let free = usize::from(guerrillas(space)) - holders(space);
-            free < usize::from(quota(guerrillas(space)))
-        };
+        let blocked = |space: &&Space| free(space) < quota(guerrillas(space));
         (self.the_twelve_open() && !tied.is_empty() && tied.iter().all(blocked))
             .then_some(CASH_IN_THE_WAY)
     }

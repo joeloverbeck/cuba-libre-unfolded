@@ -126,10 +126,7 @@ fn is_destination(space: &Space) -> bool {
 /// Whether a Government cube of `kind` in `space` holds Cash. Cash is on the map
 /// before Syndicate's action only where a save starts with it; moving a holder is #803's.
 fn cubes_hold_cash(space: &Space, kind: Kind) -> bool {
-    space
-        .cash
-        .iter()
-        .any(|held| held.faction == GOVERNMENT && held.kind == kind)
+    space.holds(GOVERNMENT, kind)
 }
 
 fn movable(space: &Space, kind: Kind) -> u8 {
