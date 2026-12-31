@@ -27,14 +27,28 @@ pub struct TransportOutcome {
     pub origin: String,
     pub destination: String,
     pub troops: u8,
+    /// Cash held by each Cash-holding Troop that moved, sorted descending.
+    pub cash: Vec<u8>,
 }
 
 impl TransportOutcome {
+    pub fn cash_total(&self) -> u8 {
+        self.cash.iter().sum()
+    }
+
     pub fn summary(&self, origin_name: &str, destination_name: &str) -> String {
-        format!(
-            "Transport · {origin_name} → {destination_name} · {}",
-            troops_words(self.troops)
-        )
+        let total_cash = self.cash_total();
+        if total_cash == 0 {
+            format!(
+                "Transport · {origin_name} → {destination_name} · {}",
+                troops_words(self.troops)
+            )
+        } else {
+            format!(
+                "Transport · {origin_name} → {destination_name} · {} + {total_cash} Cash",
+                troops_words(self.troops)
+            )
+        }
     }
 
     /// Transport as a DONE item.
@@ -44,8 +58,12 @@ impl TransportOutcome {
     }
 
     fn line(&self, origin_name: &str, destination_name: &str) -> PieceLine {
-        let troops = Shown::cubes(Kind::Troops, self.troops);
-        PieceLine::new(destination_name, [troops])
+        let mut pieces = vec![Shown::cubes(Kind::Troops, self.troops)];
+        let total_cash = self.cash_total();
+        if total_cash > 0 {
+            pieces.push(Shown::cash(total_cash));
+        }
+        PieceLine::new(destination_name, pieces)
             .from(origin_name)
             .say("Transport")
     }
@@ -94,20 +112,12 @@ fn is_city_or_govt_base(space: &Space) -> bool {
     space.terrain == Terrain::City || total(&space.pieces, FACTION, Kind::Base) > 0
 }
 
-fn origin_has_troop_cash(space: &Space) -> bool {
-    space.holds(FACTION, Kind::Troops)
-}
-
-/// Why `space` cannot be chosen as a Transport origin now (R 4.2.1, 4.5.2).
+/// Why `space` cannot be chosen as a Transport origin now (R 4.2.1).
 fn transport_origin_refusal(space: &Space) -> Option<&'static str> {
     if !is_city_or_govt_base(space) {
         Some("Transport origin must be a City or a Province with a Government Base (R 4.2.1).")
     } else if total(&space.pieces, FACTION, Kind::Troops) == 0 {
         Some("No Government Troops in this space to Transport (R 4.2.1).")
-    } else if origin_has_troop_cash(space) {
-        Some(
-            "Transporting Government Troops that hold Cash is not supported in this build (R 4.2.1, 4.5.2; #553).",
-        )
     } else {
         None
     }
@@ -183,7 +193,7 @@ impl Game {
             .iter()
             .any(|space| transport_origin_refusal(space).is_none());
         if !has_origin {
-            return self.transport_held_by_cash();
+            return None;
         }
         let cost = self.coin_cost();
         let balance = self.resources[FACTION.index()];
@@ -212,23 +222,6 @@ impl Game {
         Some(choice)
     }
 
-    /// Transport's row where Cash alone keeps every origin shut (#785, story 54), and none where
-    /// no origin has Troops.
-    fn transport_held_by_cash(&self) -> Option<Choice> {
-        let held = |space: &Space| is_city_or_govt_base(space) && origin_has_troop_cash(space);
-        self.spaces.iter().any(held).then(|| {
-            self.offer(
-                OPEN,
-                "Transport",
-                false,
-                RULE,
-                Said::words("Wherever Transport could start, a Government Troop holds Cash, and this build does not Transport from there yet (R 4.2.1, 4.5.2).")
-                    .gist(Gist::CashBlocks),
-            )
-            .refused_as(Refusal::CashBlocked)
-        })
-    }
-
     /// Concise one-line map tag reason while Transport mode is open.
     pub(super) fn transport_reason(&self, space: &Space) -> String {
         match self.operations.transport() {
@@ -239,8 +232,6 @@ impl Game {
                     let troops = total(&space.pieces, FACTION, Kind::Troops);
                     if troops == 0 {
                         "No Troops".into()
-                    } else if origin_has_troop_cash(space) {
-                        "Cash on Troops".into()
                     } else {
                         format!("Transport · up to {}", troops_words(troops.min(MAX_TROOPS)))
                     }
@@ -267,6 +258,14 @@ impl Game {
                     }
                     let troops = total(&space.pieces, FACTION, Kind::Troops);
                     let cap = troops.min(MAX_TROOPS);
+                    let mut holders = space.holders_of((FACTION, Kind::Troops, State::Ordinary));
+                    holders.sort_unstable_by(|a, b| b.cmp(a));
+                    let cash_note = match cash::held_cubes_words(Kind::Troops, &holders) {
+                        Some(held) => {
+                            format!("; includes {held} (Cash moves with its Troop, R 4.5.2)")
+                        }
+                        None => String::new(),
+                    };
                     choices.push(
                         self.offer(
                             &format!("{ORIGIN_PREFIX}{}", space.id),
@@ -274,7 +273,7 @@ impl Game {
                             true,
                             RULE,
                             format!(
-                                "Select {} as the Transport origin (up to {} of {} present; Police stay in place, R 4.2.1).",
+                                "Select {} as the Transport origin (up to {} of {} present{cash_note}; Police stay in place, R 4.2.1).",
                                 space.name,
                                 troops_words(cap),
                                 troops_words(troops)
@@ -295,29 +294,55 @@ impl Game {
                 let origin_space = self.space_named(origin);
                 let origin_troops = total(&origin_space.pieces, FACTION, Kind::Troops);
                 let max_move = origin_troops.min(MAX_TROOPS);
+                let piece = (FACTION, Kind::Troops, State::Ordinary);
+                let has_cash = origin_space.holds(FACTION, Kind::Troops);
                 for dest in &self.spaces {
                     if dest.id == *origin {
                         continue;
                     }
+                    let dest_troops = total(&dest.pieces, FACTION, Kind::Troops);
                     for count in 1..=max_move {
-                        let dest_troops = total(&dest.pieces, FACTION, Kind::Troops);
                         let moved = troops_words(count);
-                        choices.push(
-                            self.offer(
-                                &format!("{MOVE_PREFIX}{}:{count}", dest.id),
-                                format!("Transport {moved}"),
-                                true,
-                                RULE,
+                        for pick in cash::Pick::ways(origin_space, piece, count) {
+                            let cash = cash::pick_cash_amounts(origin_space, &pick);
+                            let action = if cash.is_empty() {
+                                format!("{MOVE_PREFIX}{}:{count}", dest.id)
+                            } else {
                                 format!(
-                                    "Move {moved} from {} ({origin_troops} → {}) to {} ({dest_troops} → {}). Control updates immediately (R 4.2.1, 1.7).",
-                                    origin_space.name,
-                                    origin_troops - count,
-                                    dest.name,
-                                    dest_troops + count
-                                ),
-                            )
-                            .at(&dest.id, true),
-                        );
+                                    "{MOVE_PREFIX}{}:{count}:cash:{}",
+                                    dest.id,
+                                    cash::cash_slug(&cash)
+                                )
+                            };
+                            let pick_words = has_cash.then(|| pick.words(origin_space));
+                            let cash_total: u8 = cash.iter().sum();
+                            let cash_note = if cash_total > 0 {
+                                format!(" Carrying {cash_total} Cash (R 4.5.2).")
+                            } else {
+                                String::new()
+                            };
+                            choices.push(
+                                self.offer(
+                                    &action,
+                                    format!("Transport {moved}"),
+                                    true,
+                                    if cash_total > 0 {
+                                        "R 4.1, 4.2.1, 4.5.2"
+                                    } else {
+                                        RULE
+                                    },
+                                    format!(
+                                        "Move {moved} from {} ({origin_troops} → {}) to {} ({dest_troops} → {}).{cash_note} Control updates immediately (R 4.2.1, 1.7).",
+                                        origin_space.name,
+                                        origin_troops - count,
+                                        dest.name,
+                                        dest_troops + count
+                                    ),
+                                )
+                                .picking(pick_words.as_deref())
+                                .at(&dest.id, true),
+                            );
+                        }
                     }
                 }
                 choices.push(self.offer(
@@ -411,9 +436,15 @@ impl Game {
             Some(Transport::SelectingDestination { origin }) => origin.clone(),
             _ => return Err("Not selecting a Transport destination.".into()),
         };
-        let (dest_id, count_str) = action
+        let tail = action
             .strip_prefix(MOVE_PREFIX)
-            .and_then(|tail| tail.rsplit_once(':'))
+            .ok_or("Unknown Transport destination choice.")?;
+        let (base, cash) = match tail.split_once(":cash:") {
+            Some((base, slug)) => (base, cash::parse_cash_slug(slug)?),
+            None => (tail, vec![]),
+        };
+        let (dest_id, count_str) = base
+            .rsplit_once(':')
             .ok_or("Unknown Transport destination choice.")?;
         let count: u8 = count_str
             .parse()
@@ -445,27 +476,17 @@ impl Game {
         if count > available {
             return Err("Not enough Government Troops in the origin space (R 4.2.1).".into());
         }
-        let delta = i16::from(count);
-        rally::adjust(
-            &mut self.spaces[origin_idx].pieces,
-            FACTION,
-            Kind::Troops,
-            State::Ordinary,
-            -delta,
-        )?;
-        self.spaces[origin_idx].pieces.retain(|g| g.count > 0);
-        rally::adjust(
-            &mut self.spaces[dest_idx].pieces,
-            FACTION,
-            Kind::Troops,
-            State::Ordinary,
-            delta,
-        )?;
+        let piece = (FACTION, Kind::Troops, State::Ordinary);
+        let mut spaces = self.spaces.clone();
+        let carried = cash::take_with_cash(&mut spaces[origin_idx], piece, count, &cash)?;
+        spaces[dest_idx].put(piece, count, &carried);
+        self.spaces = spaces;
         self.operations
             .set_activity(Activity::Transport(Transport::Used(TransportOutcome {
                 origin: origin_id,
                 destination: dest_id.to_owned(),
                 troops: count,
+                cash,
             })));
         self.after_government_activity_commit(true);
         Ok(())
@@ -483,9 +504,15 @@ impl Game {
         let dest_before = self.space_named(&outcome.destination);
         let from_t = total(&origin_before.pieces, FACTION, Kind::Troops);
         let to_t = total(&dest_before.pieces, FACTION, Kind::Troops);
+        let cash_total = outcome.cash_total();
+        let cash_words = if cash_total > 0 {
+            format!(" + {cash_total} Cash")
+        } else {
+            String::new()
+        };
         vec![
             ResultItem::new(format!(
-                "Transport {} Government {}: {} ({} → {}) → {} ({} → {})",
+                "Transport {} Government {}{cash_words}: {} ({} → {}) → {} ({} → {})",
                 outcome.troops,
                 if outcome.troops == 1 {
                     "Troop"
@@ -926,11 +953,10 @@ mod tests {
         );
     }
 
-    /// Rule fixture: Defensive Cash guard refuses Transporting from an origin with Government
-    /// Cash on Troops without mutating state, while Cash on Police does not block Transporting
-    /// Troops.
+    /// Rule fixture: Transport carries Cash with Cash-holding Troops while leaving Police Cash
+    /// untouched at origin (R 4.2.1, 4.5.2).
     #[test]
-    fn defensive_cash_guard_blocks_troop_cash_only_and_leaves_police_cash_legal() {
+    fn transport_moves_cash_holding_troops_and_leaves_police_cash_untouched() {
         let mut troop_cash = reach_1st_eligible_govt();
         hold(
             &mut troop_cash,
@@ -940,25 +966,22 @@ mod tests {
         );
         troop_cash.apply("government:assault").unwrap();
         troop_cash.apply(OPEN).unwrap();
-        let view = troop_cash.observe();
-        assert!(
-            !view
-                .choices
-                .iter()
-                .any(|c| c.action() == "transport:origin:havana")
-        );
-        let reason = view
-            .space_reasons
-            .iter()
-            .find(|r| r.space == "havana")
+        troop_cash.apply("transport:origin:havana").unwrap();
+        troop_cash
+            .apply("transport:move:sierra-maestra:2:cash:1")
             .unwrap();
-        assert_eq!(reason.reason, "Cash on Troops");
-        assert!(troop_cash.apply("transport:origin:havana").is_err());
-        let err = troop_cash
-            .apply_transport_origin("transport:origin:havana")
-            .unwrap_err();
-        assert!(err.contains("Cash"), "{err}");
-        assert_eq!(troops(&troop_cash, "havana"), 6);
+        assert_eq!(troops(&troop_cash, "havana"), 4);
+        assert_eq!(troops(&troop_cash, "sierra-maestra"), 2);
+        assert!(space(&troop_cash, "havana").cash.is_empty());
+        assert_eq!(
+            space(&troop_cash, "sierra-maestra").cash,
+            vec![CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            }]
+        );
 
         let mut police_cash = reach_1st_eligible_govt();
         hold(
@@ -975,6 +998,15 @@ mod tests {
             .unwrap();
         assert_eq!(troops(&police_cash, "havana"), 4);
         assert_eq!(troops(&police_cash, "sierra-maestra"), 2);
+        assert_eq!(
+            space(&police_cash, "havana").cash,
+            vec![CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Police,
+                state: State::Ordinary,
+                cash: 1,
+            }]
+        );
     }
 
     #[test]
@@ -1281,6 +1313,8 @@ mod tests {
                 destination: "camaguey-city".into(),
                 troops: 1,
                 police: 0,
+                troops_cash: vec![],
+                police_cash: vec![],
             },
             garrison::GarrisonPhase::Activating {
                 pending_ecs: vec!["ec-oriente-sierra".into()],
@@ -1327,6 +1361,7 @@ mod tests {
                 origin: "havana".into(),
                 destination: "sierra-maestra".into(),
                 troops: 1,
+                troops_cash: vec![],
             },
             sweep::SweepPhase::Activating {
                 pending_spaces: vec!["sierra-maestra".into()],

@@ -100,7 +100,12 @@ fn moves(view: &Observation) -> Vec<Move<'_>> {
         let moves = garrison.moves.iter();
         moves
             .map(|m| {
-                let pieces = [(Piece::Troops, m.troops), (Piece::Police, m.police)];
+                let pieces = [
+                    (Piece::Troops, m.troops),
+                    (Piece::Cash, m.troops_cash_total()),
+                    (Piece::Police, m.police),
+                    (Piece::Cash, m.police_cash_total()),
+                ];
                 planned(&m.origin, &m.destination, pieces)
             })
             .collect()
@@ -108,7 +113,10 @@ fn moves(view: &Observation) -> Vec<Move<'_>> {
         let moves = sweep.moves.iter();
         moves
             .map(|m| {
-                let pieces = [(Piece::Troops, m.troops), (Piece::Police, 0)];
+                let pieces = [
+                    (Piece::Troops, m.troops),
+                    (Piece::Cash, m.troops_cash_total()),
+                ];
                 planned(&m.origin, &m.destination, pieces)
             })
             .collect()
@@ -200,9 +208,32 @@ impl PlannedGroup<'_> {
             })
     }
 
-    /// Its origin with the arrow, as drawn before the destination.
-    fn from(&self) -> String {
-        format!("{} → ", self.origin)
+    fn compact_space(name: &str) -> &str {
+        match name {
+            "Pinar del Río–La Habana EC" => "Pinar–La Habana EC",
+            "Oriente–Sierra Maestra EC" => "Oriente–Sierra EC",
+            other => other,
+        }
+    }
+
+    /// Its origin with the arrow, and destination, as drawn on one line within `routes..fig::ROW_W`.
+    /// Uses full space names whenever they fit, shortening long Economic Center names only when
+    /// carried Cash icons alongside both cube kinds would otherwise overflow the panel column.
+    fn route(&self, routes: f32) -> (String, &str) {
+        let fits = |from: &str, to: &str| {
+            routes
+                + line_width(Face::Regular, at::SIZE, from)
+                + line_width(Face::Bold, at::SIZE, to)
+                <= fig::ROW_W
+        };
+        let full_from = format!("{} → ", self.origin);
+        if fits(&full_from, self.destination) {
+            return (full_from, self.destination);
+        }
+        (
+            format!("{} → ", Self::compact_space(self.origin)),
+            Self::compact_space(self.destination),
+        )
     }
 }
 
@@ -337,9 +368,10 @@ impl List<'_> {
     pub(super) fn too_wide(&self) -> Vec<String> {
         let routes = self.routes();
         let right = |group: &PlannedGroup| {
+            let (from, destination) = group.route(routes);
             routes
-                + line_width(Face::Regular, at::SIZE, &group.from())
-                + line_width(Face::Bold, at::SIZE, group.destination)
+                + line_width(Face::Regular, at::SIZE, &from)
+                + line_width(Face::Bold, at::SIZE, destination)
         };
         let wide = self.groups.iter().filter(|g| right(g) > fig::ROW_W);
         wide.map(|g| format!("`{}` ends at {:.1}", g.choice.label, right(g)))
@@ -561,7 +593,7 @@ pub(super) fn draw(
                 format!("{name}-count:{n}"),
             );
         }
-        let from = group.from();
+        let (from, destination) = group.route(routes);
         words(
             commands,
             &from,
@@ -572,7 +604,7 @@ pub(super) fn draw(
         let x = routes + line_width(Face::Regular, at::SIZE, &from);
         words(
             commands,
-            group.destination,
+            destination,
             [x, top + at::WORDS, at::SIZE],
             (Face::Bold, INK),
             format!("{name}-destination"),
@@ -698,8 +730,14 @@ pub(super) mod tests {
                     break;
                 };
                 next = stepped(&next, &[second]).expect("the place has another end");
-                let adds = ["troops", "police"].map(|c| format!("{operation}:quantity:{c}:add"));
-                next = stepped(&next, &[&adds[0], &adds[1]]).expect("a cube to add");
+                let adds = [
+                    format!("{operation}:quantity:troops:add"),
+                    format!("{operation}:quantity:police:add"),
+                    format!("{operation}:quantity:troops:cash:"),
+                    format!("{operation}:quantity:police:cash:"),
+                ];
+                let refs: Vec<&str> = adds.iter().map(String::as_str).collect();
+                next = stepped(&next, &refs).expect("a cube to add");
                 game = submitted(next, &[&format!("{operation}:plan-move")]);
             }
         }
@@ -1521,5 +1559,119 @@ pub(super) mod tests {
             ]
         );
         assert_eq!(list.too_wide(), Vec::<String>::new());
+    }
+
+    /// Widest planned Garrison (15T + 2 Cash, 15P + 2 Cash) and Sweep (15T + 4 Cash) groups draw
+    /// Cash beside their cubes and still fit one line (#803).
+    #[test]
+    fn widest_garrison_and_sweep_groups_with_cash_draw_cash_and_fit_one_line() {
+        use crate::State::Ordinary;
+
+        let mut g_start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
+        for space in &mut g_start.spaces {
+            space.pieces.retain(|g| {
+                g.faction != Faction::Government || !matches!(g.kind, Kind::Troops | Kind::Police)
+            });
+            if space.id == "ec-pinar-la-habana" {
+                space.pieces.extend([
+                    Group {
+                        faction: Faction::Government,
+                        kind: Kind::Troops,
+                        state: Ordinary,
+                        count: 15,
+                    },
+                    Group {
+                        faction: Faction::Government,
+                        kind: Kind::Police,
+                        state: Ordinary,
+                        count: 15,
+                    },
+                ]);
+                space.cash.extend([
+                    crate::CashHolder {
+                        faction: Faction::Government,
+                        kind: Kind::Troops,
+                        state: Ordinary,
+                        cash: 2,
+                    },
+                    crate::CashHolder {
+                        faction: Faction::Government,
+                        kind: Kind::Police,
+                        state: Ordinary,
+                        cash: 2,
+                    },
+                ]);
+            }
+        }
+        let mut garrison = submitted(
+            g_start.game().unwrap(),
+            &[
+                "government:garrison",
+                "garrison:origin:ec-pinar-la-habana",
+                "garrison:destination:ec-oriente-sierra",
+                "garrison:quantity:troops:cash:2:add",
+                "garrison:quantity:police:cash:2:add",
+            ],
+        );
+        for kind in ["troops", "police"] {
+            for _ in 0..14 {
+                garrison = submitted(garrison, &[&format!("garrison:quantity:{kind}:add")]);
+            }
+        }
+        let garrison = submitted(garrison, &["garrison:plan-move"]);
+        let g_view = garrison.observe();
+        let g_list = list(&g_view, &Interface::default()).expect("garrison plan");
+        assert_eq!(
+            g_list.groups[0].pieces,
+            vec![
+                (Piece::Troops, 15),
+                (Piece::Cash, 2),
+                (Piece::Police, 15),
+                (Piece::Cash, 2),
+            ]
+        );
+        assert_eq!(g_list.too_wide(), Vec::<String>::new());
+
+        let mut s_start = position(7, Faction::Government, &[Kind::Troops]);
+        for space in &mut s_start.spaces {
+            space
+                .pieces
+                .retain(|g| g.faction != Faction::Government || g.kind != Kind::Troops);
+            if space.id == "ec-las-villas-camaguey" {
+                space.pieces.push(Group {
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: Ordinary,
+                    count: 15,
+                });
+                space.cash.push(crate::CashHolder {
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: Ordinary,
+                    cash: 4,
+                });
+            }
+        }
+        let mut sweep = submitted(
+            s_start.game().unwrap(),
+            &[
+                "government:sweep",
+                "sweep:dest:add:camaguey-province",
+                "sweep:move:camaguey-province",
+                "sweep:origin:ec-las-villas-camaguey",
+                "sweep:quantity:troops:cash:4:add",
+            ],
+        );
+        for _ in 0..14 {
+            sweep = submitted(sweep, &["sweep:quantity:troops:add"]);
+        }
+        let sweep = submitted(sweep, &["sweep:plan-move"]);
+        let s_view = sweep.observe();
+        let s_list = list(&s_view, &Interface::default()).expect("sweep plan");
+        assert_eq!(
+            s_list.groups[0].pieces,
+            vec![(Piece::Troops, 15), (Piece::Cash, 4)]
+        );
+        assert_eq!(s_list.too_wide(), Vec::<String>::new());
     }
 }

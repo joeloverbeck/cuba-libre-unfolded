@@ -1,8 +1,8 @@
 //! Some pieces of a group, told apart by the Cash they hold, and what an action does to them. The
 //! Cash stays with its piece whatever the piece does (R 4.5.2), so every action that turns pieces
 //! which may hold Cash does it here, and so do Base exchanges, Reprisal's move, March's departures,
-//! Bribe's removals and every return of a faction's own pieces (`leaving`). The moves and removals
-//! that still change counts alone take no piece that holds Cash (#803 to #805).
+//! Garrison, Sweep, Transport, Muscle, Bribe's removals and every return of a faction's own pieces
+//! (`leaving`). The removals that still change counts alone take no piece that holds Cash (#804 and #805).
 use super::{
     holder::{CashPlacement, Piece, holder_kind},
     leaving::HOLDER,
@@ -34,6 +34,101 @@ pub(in crate::game) fn split_holder(action: &str) -> (&str, Option<u8>) {
     let split = action.rsplit_once(HOLDER);
     let split = split.and_then(|(rest, k)| Some((rest, k.parse().ok()?)));
     split.map_or((action, None), |(rest, k)| (rest, Some(k)))
+}
+
+/// Canonical comma-separated Cash amounts for non-empty holder lists (sorted descending),
+/// as Transport and Muscle `:cash:` action slugs use it.
+pub(in crate::game) fn cash_slug(cash: &[u8]) -> String {
+    cash.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// Parses a non-empty comma-separated list of Cash amounts (`1..=CASH_MARKERS`), sorted descending.
+pub(in crate::game) fn parse_cash_slug(slug: &str) -> Result<Vec<u8>, &'static str> {
+    if slug.is_empty() {
+        return Err("Invalid Cash amount.");
+    }
+    let mut amounts = Vec::new();
+    for part in slug.split(',') {
+        let amount: u8 = part.parse().map_err(|_| "Invalid Cash amount.")?;
+        if amount == 0 || amount > CASH_MARKERS {
+            return Err("Invalid Cash amount.");
+        }
+        amounts.push(amount);
+    }
+    amounts.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(amounts)
+}
+
+/// Cash amounts held by the holders in `pick` in `space`, sorted descending.
+pub(in crate::game) fn pick_cash_amounts(space: &Space, pick: &Pick) -> Vec<u8> {
+    let mut amounts: Vec<u8> = pick.held(space).into_iter().map(|(_, cash)| cash).collect();
+    amounts.sort_unstable_by(|a, b| b.cmp(a));
+    amounts
+}
+
+/// Takes `count` pieces of `piece` from `space`, including holders carrying `cash` (each > 0),
+/// and returns the carried Cash amounts. Leaves `space` unchanged on error.
+pub(in crate::game) fn take_with_cash(
+    space: &mut Space,
+    piece: Piece,
+    count: u8,
+    cash: &[u8],
+) -> Result<Vec<u8>, String> {
+    if cash.len() > usize::from(count) {
+        return Err("More Cash holders named than pieces moving (R 4.5.2).".into());
+    }
+    let held = space.holders_of(piece);
+    let mut used = vec![false; held.len()];
+    let mut holders = Vec::with_capacity(cash.len());
+    for &wanted in cash {
+        let Some(pos) = held
+            .iter()
+            .enumerate()
+            .find(|&(i, &amount)| !used[i] && amount == wanted)
+            .map(|(i, _)| i)
+        else {
+            return Err(format!(
+                "{} does not have a matching Cash holder to move (R 4.5.2).",
+                space.name
+            ));
+        };
+        used[pos] = true;
+        holders.push(pos as u8 + 1);
+    }
+    let pick = Pick {
+        piece,
+        count,
+        holders,
+    };
+    space.take(&pick).ok_or_else(|| {
+        format!(
+            "{} does not have enough matching pieces to move (R 4.5.2).",
+            space.name
+        )
+    })
+}
+
+/// Describes a slice of Cash-holding cubes (sorted descending) for origin explanations, e.g.
+/// `"1 Troop holding 2 Cash"` or `"2 Troops holding 1 Cash each"`.
+pub(in crate::game) fn held_cubes_words(kind: Kind, cash: &[u8]) -> Option<String> {
+    if cash.is_empty() {
+        return None;
+    }
+    let unit = match (kind, cash.len()) {
+        (Kind::Troops, 1) => "Troop",
+        (Kind::Troops, _) => "Troops",
+        (Kind::Police, 1) => "Police cube",
+        (Kind::Police, _) => "Police cubes",
+        (_, 1) => "piece",
+        (_, _) => "pieces",
+    };
+    let held = if cash.len() > 1 && cash.iter().all(|&amount| amount == cash[0]) {
+        format!("{} Cash each", cash[0])
+    } else {
+        let each: Vec<String> = cash.iter().map(u8::to_string).collect();
+        format!("{} Cash", and_list(&each))
+    };
+    Some(format!("{} {unit} holding {held}", cash.len()))
 }
 
 impl Pick {

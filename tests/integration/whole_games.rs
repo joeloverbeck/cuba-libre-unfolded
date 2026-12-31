@@ -11,7 +11,7 @@
 //!
 //! Not read: which choices the Events of cards 19 to 21 offer, and what they do to the map. Tests
 //! of their own assert that. What Cash blocks is let off where the game refuses it for that
-//! reason, until #803 to #805 let holders move and leave.
+//! reason, until #804 and #805 let holders leave or be taken.
 use super::{
     card_17_whole::{
         Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces,

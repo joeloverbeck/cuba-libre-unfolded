@@ -973,7 +973,7 @@ fn march_cash_reopens_identically_and_format_63_save_is_refused() {
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 63; this build reads format 64"),
+        error.contains("in format 63; this build reads format 65"),
         "{error}"
     );
     assert_eq!(files(), before);

@@ -800,13 +800,13 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if assassinate {
             (choice.label.clone(), "Assassinate".into())
         } else if transport {
-            (choice.label.clone(), "Transport".into())
+            head_and_pick(choice, "Transport")
         } else if air_strike {
             (choice.label.clone(), "Air Strike".into())
         } else if reprisal {
             (choice.label.clone(), "Reprisal".into())
         } else if muscle {
-            (choice.label.clone(), "Muscle".into())
+            head_and_pick(choice, "Muscle")
         } else if bribe {
             head_and_pick(choice, "Bribe")
         } else if profit {
@@ -904,6 +904,16 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         .starts_with(crate::game::transport::ORIGIN_PREFIX)
                     {
                         "Move Troops from here".into()
+                    } else if choice.pick.is_some() {
+                        let base = choice.label.split(" · ").next().unwrap_or(&choice.label);
+                        match choice.action().split_once(":cash:") {
+                            Some((_, slug)) => {
+                                let sum: u8 =
+                                    slug.split(',').filter_map(|s| s.parse::<u8>().ok()).sum();
+                                format!("{base} (+{sum} Cash)")
+                            }
+                            None => format!("{base} (no Cash)"),
+                        }
                     } else {
                         choice.label.clone()
                     }
@@ -933,6 +943,16 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 {
                     // The row's head names the piece; with it the button would not fit.
                     "Choose this Cash holder".into()
+                } else if muscle && choice.pick.is_some() {
+                    let base = choice.label.split(" · ").next().unwrap_or(&choice.label);
+                    match choice.action().split_once(":cash:") {
+                        Some((_, slug)) => {
+                            let sum: u8 =
+                                slug.split(',').filter_map(|s| s.parse::<u8>().ok()).sum();
+                            format!("Choose · {base} (+{sum} Cash)")
+                        }
+                        None => format!("Choose · {base} (no Cash)"),
+                    }
                 } else if profit || fangio_shaded || muscle {
                     format!("Choose · {}", choice.label)
                 } else if fangio_unshaded {
@@ -965,6 +985,20 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         "Move cubes from here".into()
                     } else if action.starts_with("garrison:destination:") {
                         "Garrison here · choose cubes".into()
+                    } else if action == "garrison:plan-move" {
+                        "Plan move".into()
+                    } else if action.starts_with("garrison:quantity:troops:") {
+                        if action.ends_with(":add") {
+                            "+1 Troop".into()
+                        } else {
+                            "-1 Troop".into()
+                        }
+                    } else if action.starts_with("garrison:quantity:police:") {
+                        if action.ends_with(":add") {
+                            "+1 Police".into()
+                        } else {
+                            "-1 Police".into()
+                        }
                     } else if action.starts_with("garrison:activate:") {
                         if action.ends_with(":none") {
                             "Activate none here".into()
@@ -986,6 +1020,14 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         "Remove from Sweep".into()
                     } else if action.starts_with("sweep:origin:") {
                         "Move Troops from here".into()
+                    } else if action == "sweep:plan-move" {
+                        "Plan move".into()
+                    } else if action.starts_with("sweep:quantity:troops:") {
+                        if action.ends_with(":add") {
+                            "+1 Troop".into()
+                        } else {
+                            "-1 Troop".into()
+                        }
                     } else if action.starts_with("sweep:activate:") {
                         if action.ends_with(":none") {
                             "Activate none here".into()
@@ -1060,10 +1102,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     // The quantity Muscle already takes from here, or the piece Bribe already affects.
     let selected_for_activity = |choice: &Choice| {
         muscle
-            && view.muscle.iter().flat_map(|m| &m.from).any(|from| {
-                choice.action()
-                    == format!("{}{}:{}", crate::game::muscle::TAKE, from.space, from.count)
-            })
+            && view
+                .muscle
+                .iter()
+                .flat_map(|m| &m.from)
+                .any(|from| choice.action() == from.take_action())
             || bribe
                 && view
                     .bribe
@@ -1076,8 +1119,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .filter(|c| !c.remedies.is_empty())
     {
         let (mut head, _) = head(choice);
-        if view.march.is_some()
-            && choice.action().starts_with("march:quantity:")
+        if ((view.march.is_some() && choice.action().starts_with("march:quantity:")) || muscle)
             && let Some(pick) = &choice.pick
         {
             head = format!("{head} · {pick}");
@@ -4757,5 +4799,185 @@ mod tests {
                 ("Underground +1 · 1 selected · holding 1 Cash", "not yet"),
             ]
         );
+    }
+
+    /// #803: Garrison, Sweep, Transport and Muscle popovers with mixed bare and distinct Cash
+    /// holders label rows via `head_and_pick`, use concise buttons, and fit the popover cleanly.
+    #[test]
+    fn garrison_sweep_transport_and_muscle_popovers_with_cash_holders_fit_and_name_cash() {
+        let mut start = crate::Start {
+            current_card: 1,
+            draw_deck: vec![5],
+            ..crate::Start::standard(1)
+        };
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.cash.extend([
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: State::Ordinary,
+                cash: 2,
+            },
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            },
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: State::Ordinary,
+                cash: 1,
+            },
+        ]);
+
+        // 1. Garrison destination popover with bare + distinct Cash-holding Troops and Police.
+        let no_duplicate_pick = |label: &str, card: &Card| {
+            for row in &card.rows {
+                if !row.kind.is_empty() && row.kind != "selected" && row.kind != "not yet" {
+                    assert!(
+                        !row.head.contains(&row.kind),
+                        "{label}: row head {:?} repeats kind {:?}",
+                        row.head,
+                        row.kind
+                    );
+                }
+            }
+        };
+        let mut garrison = start.clone().game().unwrap();
+        for action in [
+            "government:garrison",
+            "garrison:origin:havana",
+            "garrison:destination:ec-oriente-sierra",
+            "garrison:quantity:troops:cash:2:add",
+            "garrison:quantity:police:cash:1:add",
+        ] {
+            choose(&mut garrison, action);
+        }
+        let g_view = garrison.observe();
+        for action in [
+            "garrison:quantity:troops:add",
+            "garrison:quantity:troops:cash:2:remove",
+            "garrison:quantity:troops:cash:1:add",
+            "garrison:quantity:police:cash:1:remove",
+            "garrison:plan-move",
+        ] {
+            let card = content(&g_view, "ec-oriente-sierra", Some(action)).unwrap();
+            no_duplicate_pick("garrison", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "garrison {action}"
+            );
+        }
+
+        // 2. Sweep destination popover with bare + distinct Cash-holding Troops.
+        let mut sweep = start.clone().game().unwrap();
+        for action in [
+            "government:sweep",
+            "sweep:dest:add:la-habana",
+            "sweep:move:la-habana",
+            "sweep:origin:havana",
+            "sweep:quantity:troops:cash:2:add",
+        ] {
+            choose(&mut sweep, action);
+        }
+        let s_view = sweep.observe();
+        for action in [
+            "sweep:quantity:troops:add",
+            "sweep:quantity:troops:cash:2:remove",
+            "sweep:quantity:troops:cash:1:add",
+            "sweep:plan-move",
+        ] {
+            let card = content(&s_view, "la-habana", Some(action)).unwrap();
+            no_duplicate_pick("sweep", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "sweep {action}"
+            );
+        }
+
+        // 3. Transport destination popover with 1..=3 mixed bare + 2-Cash + 1-Cash Troops.
+        let mut transport = start.game().unwrap();
+        for action in ["government:assault", "transport", "transport:origin:havana"] {
+            choose(&mut transport, action);
+        }
+        let t_view = transport.observe();
+        for action in [
+            "transport:move:sierra-maestra:1",
+            "transport:move:sierra-maestra:2:cash:2",
+            "transport:move:sierra-maestra:3:cash:2,1",
+        ] {
+            let card = content(&t_view, "sierra-maestra", Some(action)).unwrap();
+            no_duplicate_pick("transport", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "transport {action}"
+            );
+        }
+
+        // 4. Muscle origin popover with bare + distinct Cash-holding Police (both open and selected).
+        let mut m_start = crate::Start {
+            current_card: 38,
+            draw_deck: vec![5],
+            ..crate::Start::standard(1)
+        };
+        m_start.resources[Faction::Syndicate.index()] = 10;
+        let cam = m_start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "camaguey-city")
+            .unwrap();
+        cam.pieces
+            .iter_mut()
+            .find(|g| g.faction == Faction::Government && g.kind == crate::Kind::Police)
+            .unwrap()
+            .count = 3;
+        cam.cash.extend([
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: State::Ordinary,
+                cash: 2,
+            },
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: State::Ordinary,
+                cash: 1,
+            },
+        ]);
+        let mut muscle = m_start.game().unwrap();
+        for action in [
+            "syndicate:rally",
+            "muscle",
+            "muscle:to:havana",
+            "muscle:take:camaguey-city:1:cash:2",
+        ] {
+            choose(&mut muscle, action);
+        }
+        let m_view = muscle.observe();
+        for action in [
+            "muscle:take:camaguey-city:1",
+            "muscle:take:camaguey-city:2:cash:2,1",
+        ] {
+            let card = content(&m_view, "camaguey-city", Some(action)).unwrap();
+            no_duplicate_pick("muscle", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "muscle {action}"
+            );
+            assert!(
+                card.rows
+                    .iter()
+                    .any(|r| r.kind == "selected" && r.head.contains("holding 2 Cash")),
+                "selected Muscle Cash row should keep its pick label: {:?}",
+                card.rows
+            );
+        }
     }
 }

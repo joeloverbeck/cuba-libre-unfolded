@@ -101,34 +101,45 @@ pub(in crate::game) fn payable(game: &Game) -> Vec<String> {
         .collect()
 }
 
-/// Cash on a cube of the moving kind keeps every cube of that kind in its space, and the
-/// Cash with its holder (R 4.5.2; #509). Cash on the other kind keeps nothing back.
+/// Cash on a cube of the moving kind moves with that cube while Government keeps ownership of
+/// the Cash (R 4.5.2, 4.5.3); Cash on the other kind stays untouched.
 #[test]
-fn an_origin_whose_moving_kind_holds_cash_is_refused_and_keeps_the_cash() {
+fn muscle_moves_cash_holding_cubes_while_government_keeps_ownership() {
     let mut game = three_passes();
     crate::game::cash::fixture::hold(&mut game, "camaguey-city", POLICE, 1);
     crate::game::cash::fixture::hold(&mut game, "santiago", TROOPS, 1);
     play(
         &mut game,
-        &["syndicate:construct", "muscle", "muscle:to:havana"],
+        &[
+            "syndicate:construct",
+            "muscle",
+            "muscle:to:havana",
+            "muscle:take:camaguey-city:1:cash:1",
+            "muscle:take:santiago:1",
+            "muscle:commit",
+        ],
     );
-    for action in ["muscle:take:camaguey-city:1", "muscle:take:camaguey-city:2"] {
-        let reason = refused(&mut game, action);
-        assert!(
-            reason.contains("holds Cash") && reason.contains("#509"),
-            "{reason}"
-        );
-    }
-    let reason = game.muscle_reason(game.space_named("camaguey-city"));
-    assert!(reason.contains("Cash"), "{reason}");
-    let cash = |game: &Game| {
-        ["camaguey-city", "santiago"].map(|space| game.space_named(space).cash.clone())
-    };
-    let before = cash(&game);
-    play(&mut game, &["muscle:take:santiago:1", "muscle:commit"]);
-    assert_eq!(cash(&game), before);
-    assert_eq!(count(&game, "camaguey-city", POLICE), 2);
-    assert_eq!(count(&game, "havana", POLICE), 5);
+    assert!(game.space_named("camaguey-city").cash.is_empty());
+    assert_eq!(
+        game.space_named("havana").cash,
+        vec![CashHolder {
+            faction: GOVERNMENT,
+            kind: Kind::Police,
+            state: State::Ordinary,
+            cash: 1,
+        }]
+    );
+    assert_eq!(
+        game.space_named("santiago").cash,
+        vec![CashHolder {
+            faction: GOVERNMENT,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1,
+        }]
+    );
+    assert_eq!(count(&game, "camaguey-city", POLICE), 1);
+    assert_eq!(count(&game, "havana", POLICE), 6);
 }
 
 /// The cubes may come from any other space, an economic center included (R 4.5.3): Troops

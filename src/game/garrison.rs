@@ -22,10 +22,7 @@ use super::*;
 pub(super) const OPEN: &str = "government:garrison";
 pub(super) const ORIGIN_PREFIX: &str = "garrison:origin:";
 pub(super) const DESTINATION_PREFIX: &str = "garrison:destination:";
-pub(super) const TROOPS_ADD: &str = "garrison:quantity:troops:add";
-pub(super) const TROOPS_REMOVE: &str = "garrison:quantity:troops:remove";
-pub(super) const POLICE_ADD: &str = "garrison:quantity:police:add";
-pub(super) const POLICE_REMOVE: &str = "garrison:quantity:police:remove";
+pub(super) const QUANTITY_PREFIX: &str = "garrison:quantity:";
 pub(super) const PLAN_MOVE: &str = "garrison:plan-move";
 pub(super) const CANCEL_MOVE: &str = "garrison:cancel-move";
 pub(crate) const UNDO_PREFIX: &str = "garrison:undo:";
@@ -46,13 +43,96 @@ pub struct GarrisonMove {
     pub destination: String,
     pub troops: u8,
     pub police: u8,
+    /// Cash held by each Cash-holding Troop in this group, sorted descending.
+    pub troops_cash: Vec<u8>,
+    /// Cash held by each Cash-holding Police cube in this group, sorted descending.
+    pub police_cash: Vec<u8>,
+}
+
+fn cube_mix_with_cash_words(
+    troops: u8,
+    troops_cash: &[u8],
+    police: u8,
+    police_cash: &[u8],
+) -> String {
+    let t_cash: u8 = troops_cash.iter().sum();
+    let p_cash: u8 = police_cash.iter().sum();
+    if t_cash == 0 && p_cash == 0 {
+        return cube_mix_words(troops, police);
+    }
+    let troops_part = (troops > 0).then(|| {
+        let base = cube_mix_words(troops, 0);
+        if t_cash > 0 {
+            format!("{base} + {t_cash} Cash")
+        } else {
+            base
+        }
+    });
+    let police_part = (police > 0).then(|| {
+        let base = cube_mix_words(0, police);
+        if p_cash > 0 {
+            format!("{base} + {p_cash} Cash")
+        } else {
+            base
+        }
+    });
+    match (troops_part, police_part) {
+        (Some(t), Some(p)) => format!("{t} and {p}"),
+        (Some(t), None) => t,
+        (None, Some(p)) => p,
+        (None, None) => cube_mix_words(0, 0),
+    }
+}
+
+fn short_cube_mix_with_cash_words(
+    troops: u8,
+    troops_cash: &[u8],
+    police: u8,
+    police_cash: &[u8],
+) -> String {
+    let total_cash: u8 = troops_cash.iter().sum::<u8>() + police_cash.iter().sum::<u8>();
+    let base = short_cube_mix_words(troops, police);
+    if total_cash == 0 {
+        base
+    } else {
+        format!("{base} + {total_cash} Cash")
+    }
 }
 
 impl GarrisonMove {
+    fn bare(&self, kind: Kind) -> u8 {
+        match kind {
+            Kind::Troops => self.troops - self.troops_cash.len() as u8,
+            Kind::Police => self.police - self.police_cash.len() as u8,
+            _ => 0,
+        }
+    }
+
+    fn cash_for(&self, kind: Kind) -> &[u8] {
+        match kind {
+            Kind::Troops => &self.troops_cash,
+            Kind::Police => &self.police_cash,
+            _ => &[],
+        }
+    }
+
+    pub fn troops_cash_total(&self) -> u8 {
+        self.troops_cash.iter().sum()
+    }
+
+    pub fn police_cash_total(&self) -> u8 {
+        self.police_cash.iter().sum()
+    }
+
     pub fn summary(&self, origin_name: &str, destination_name: &str) -> String {
         format!(
             "{origin_name} → {destination_name} · {}",
-            cube_mix_words(self.troops, self.police)
+            cube_mix_with_cash_words(
+                self.troops,
+                &self.troops_cash,
+                self.police,
+                &self.police_cash
+            )
         )
     }
 
@@ -63,8 +143,13 @@ impl GarrisonMove {
     }
 
     fn line(&self, origin_name: &str, destination_name: &str) -> PieceLine {
-        let cubes = Shown::cube_mix(self.troops, self.police);
-        PieceLine::new(destination_name, cubes).from(origin_name)
+        let pieces = [
+            Shown::cubes(Kind::Troops, self.troops),
+            Shown::cash(self.troops_cash_total()),
+            Shown::cubes(Kind::Police, self.police),
+            Shown::cash(self.police_cash_total()),
+        ];
+        PieceLine::new(destination_name, pieces).from(origin_name)
     }
 }
 
@@ -150,6 +235,8 @@ pub(crate) enum GarrisonPhase {
         destination: String,
         troops: u8,
         police: u8,
+        troops_cash: Vec<u8>,
+        police_cash: Vec<u8>,
     },
     Activating {
         pending_ecs: Vec<String>,
@@ -193,6 +280,8 @@ impl Garrison {
                 destination,
                 troops,
                 police,
+                troops_cash,
+                police_cash,
             } => (
                 GarrisonPhaseView::PlanningQuantity,
                 Some(origin.clone()),
@@ -201,6 +290,8 @@ impl Garrison {
                     destination: destination.clone(),
                     troops: *troops,
                     police: *police,
+                    troops_cash: troops_cash.clone(),
+                    police_cash: police_cash.clone(),
                 }),
             ),
             GarrisonPhase::Activating { .. } => (GarrisonPhaseView::Activating, None, None),
@@ -239,6 +330,56 @@ impl Garrison {
             present_t.saturating_sub(used_t),
             present_p.saturating_sub(used_p),
         )
+    }
+
+    fn unassigned_bare(&self, space: &Space, kind: Kind) -> u8 {
+        let piece = (FACTION, kind, State::Ordinary);
+        let assigned_bare: u8 = self
+            .moves
+            .iter()
+            .filter(|m| m.origin == space.id)
+            .map(|m| m.bare(kind))
+            .sum();
+        space.free(piece).saturating_sub(assigned_bare)
+    }
+
+    fn unassigned_cash(&self, space: &Space, kind: Kind) -> Vec<u8> {
+        let piece = (FACTION, kind, State::Ordinary);
+        let mut holders = space.holders_of(piece);
+        for mv in self.moves.iter().filter(|m| m.origin == space.id) {
+            for &amount in mv.cash_for(kind) {
+                let pos = holders
+                    .iter()
+                    .position(|&held| held == amount)
+                    .expect("planned Cash holder is present");
+                holders.remove(pos);
+            }
+        }
+        holders.sort_unstable_by(|a, b| b.cmp(a));
+        holders
+    }
+
+    fn origin_cash_note(&self, origin: &Space) -> String {
+        let parts: Vec<String> = [Kind::Troops, Kind::Police]
+            .into_iter()
+            .filter_map(|kind| cash::held_cubes_words(kind, &self.unassigned_cash(origin, kind)))
+            .collect();
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; includes {} (Cash moves with its cube, R 4.5.2)",
+                parts.join(" and ")
+            )
+        }
+    }
+
+    fn clear_plan_in(&mut self, space: &str) {
+        self.moves.retain(|m| m.origin != space);
+        if matches!(&self.phase, GarrisonPhase::PlanningQuantity { origin, .. } if origin == space)
+        {
+            self.phase = GarrisonPhase::PlanningOrigin;
+        }
     }
 
     fn destination_allowed(&self, origin: &Space, destination: &Space, limited: bool) -> bool {
@@ -294,6 +435,10 @@ pub struct GarrisonPlanning {
     pub destination: String,
     pub troops: u8,
     pub police: u8,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub troops_cash: Vec<u8>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub police_cash: Vec<u8>,
 }
 
 pub(crate) fn faction_guerrilla_list(
@@ -387,6 +532,29 @@ impl Game {
             garrison.phase = self.garrison_after_activations(&garrison.activations);
         }
         self.operations.set_steps(Steps::Garrison(garrison));
+    }
+
+    /// Keeps an open unpaid Garrison plan consistent when Cash moves onto or off a Government
+    /// cube: drops uncommitted planned moves or a quantity selection leaving that space so
+    /// Government re-plans with the new Cash holders.
+    pub(in crate::game) fn garrison_follows(&mut self, moved: &cash::CashMoved) {
+        let Some(mut garrison) = self.operations.garrison().cloned() else {
+            return;
+        };
+        if garrison.paid.is_some() {
+            return;
+        }
+        let is_cube =
+            |f: Faction, k: Kind| f == FACTION && matches!(k, Kind::Troops | Kind::Police);
+        let touches_from = is_cube(moved.from.faction, moved.from.kind);
+        let touches_to = matches!(
+            &moved.to,
+            CashDestination::Holder(to) if is_cube(to.faction, to.kind)
+        );
+        if touches_from || touches_to {
+            garrison.clear_plan_in(&moved.from.space);
+            self.operations.set_steps(Steps::Garrison(garrison));
+        }
     }
 
     /// Garrison's phase once `resolved` Economic Centers have had their Activation (R 3.2.2):
@@ -538,6 +706,7 @@ impl Game {
                             .iter()
                             .any(|dest| garrison.destination_allowed(origin, dest, limited))
                     {
+                        let cash_note = garrison.origin_cash_note(origin);
                         choices.push(
                             self.offer(
                                 &format!("{ORIGIN_PREFIX}{}", origin.id),
@@ -545,7 +714,7 @@ impl Game {
                                 true,
                                 RULE,
                                 format!(
-                                    "Choose a City or Economic Center destination for cubes from {} ({} left to assign).",
+                                    "Choose a City or Economic Center destination for cubes from {} ({} left to assign{cash_note}).",
                                     origin.name,
                                     cube_mix_words(rem_t, rem_p)
                                 ),
@@ -643,80 +812,145 @@ impl Game {
                 destination,
                 troops,
                 police,
+                troops_cash,
+                police_cash,
             } => {
                 let origin_space = self.space_named(origin);
                 let dest_space = self.space_named(destination);
-                let (rem_t, rem_p) = garrison.remaining_cubes(origin_space);
-                if *troops < rem_t {
-                    choices.push(self.offer(
-                        TROOPS_ADD,
-                        format!("+1 Troop ({troops} → {})", troops + 1),
-                        true,
-                        RULE,
-                        format!(
-                            "Troops from {} to {}: {} of {rem_t}.",
-                            origin_space.name,
-                            dest_space.name,
-                            troops + 1
-                        ),
-                    ));
-                }
-                if *troops > 0 {
-                    choices.push(self.offer(
-                        TROOPS_REMOVE,
-                        format!("-1 Troop ({troops} → {})", troops - 1),
-                        true,
-                        RULE,
-                        format!(
-                            "Troops from {} to {}: {} of {rem_t}.",
-                            origin_space.name,
-                            dest_space.name,
-                            troops - 1
-                        ),
-                    ));
-                }
-                if *police < rem_p {
-                    choices.push(self.offer(
-                        POLICE_ADD,
-                        format!("+1 Police ({police} → {})", police + 1),
-                        true,
-                        RULE,
-                        format!(
-                            "Police from {} to {}: {} of {rem_p}.",
-                            origin_space.name,
-                            dest_space.name,
-                            police + 1
-                        ),
-                    ));
-                }
-                if *police > 0 {
-                    choices.push(self.offer(
-                        POLICE_REMOVE,
-                        format!("-1 Police ({police} → {})", police - 1),
-                        true,
-                        RULE,
-                        format!(
-                            "Police from {} to {}: {} of {rem_p}.",
-                            origin_space.name,
-                            dest_space.name,
-                            police - 1
-                        ),
-                    ));
+                for (kind, slug, singular, plural, selected_total, selected_cash) in [
+                    (
+                        Kind::Troops,
+                        "troops",
+                        "Troop",
+                        "Troops",
+                        *troops,
+                        troops_cash.as_slice(),
+                    ),
+                    (
+                        Kind::Police,
+                        "police",
+                        "Police",
+                        "Police",
+                        *police,
+                        police_cash.as_slice(),
+                    ),
+                ] {
+                    let bare = garrison.unassigned_bare(origin_space, kind);
+                    let holders = garrison.unassigned_cash(origin_space, kind);
+                    let has_holders = !holders.is_empty();
+                    let selected_bare = selected_total - selected_cash.len() as u8;
+                    if bare > 0 {
+                        let pick = has_holders.then_some("no Cash");
+                        let note = if has_holders { " holding no Cash" } else { "" };
+                        if selected_bare < bare {
+                            let next = selected_bare + 1;
+                            choices.push(
+                                self.offer(
+                                    &format!("{QUANTITY_PREFIX}{slug}:add"),
+                                    format!("+1 {singular} ({selected_bare} → {next})"),
+                                    true,
+                                    RULE,
+                                    format!(
+                                        "{plural}{note} from {} to {}: {next} of {bare}.",
+                                        origin_space.name, dest_space.name
+                                    ),
+                                )
+                                .picking(pick)
+                                .at(destination, true),
+                            );
+                        }
+                        if selected_bare > 0 {
+                            let next = selected_bare - 1;
+                            choices.push(
+                                self.offer(
+                                    &format!("{QUANTITY_PREFIX}{slug}:remove"),
+                                    format!("-1 {singular} ({selected_bare} → {next})"),
+                                    true,
+                                    RULE,
+                                    format!(
+                                        "{plural}{note} from {} to {}: {next} of {bare}.",
+                                        origin_space.name, dest_space.name
+                                    ),
+                                )
+                                .picking(pick)
+                                .at(destination, true),
+                            );
+                        }
+                    }
+                    let mut distinct = holders.clone();
+                    distinct.dedup();
+                    for held_cash in distinct {
+                        let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
+                        let selected_c =
+                            selected_cash.iter().filter(|&&h| h == held_cash).count() as u8;
+                        let pick = format!("holding {held_cash} Cash");
+                        if selected_c < available_c {
+                            let next = selected_c + 1;
+                            choices.push(
+                                self.offer(
+                                    &format!("{QUANTITY_PREFIX}{slug}:cash:{held_cash}:add"),
+                                    format!("+1 {singular} ({selected_c} → {next})"),
+                                    true,
+                                    "R 3.2.2, 4.5.2",
+                                    format!(
+                                        "{plural} holding {held_cash} Cash from {} to {}: {next} of {available_c}. Cash moves with its cube (R 4.5.2).",
+                                        origin_space.name, dest_space.name
+                                    ),
+                                )
+                                .picking(Some(&pick))
+                                .at(destination, true),
+                            );
+                        }
+                        if selected_c > 0 {
+                            let next = selected_c - 1;
+                            choices.push(
+                                self.offer(
+                                    &format!("{QUANTITY_PREFIX}{slug}:cash:{held_cash}:remove"),
+                                    format!("-1 {singular} ({selected_c} → {next})"),
+                                    true,
+                                    "R 3.2.2, 4.5.2",
+                                    format!(
+                                        "{plural} holding {held_cash} Cash from {} to {}: {next} of {available_c}. Cash moves with its cube (R 4.5.2).",
+                                        origin_space.name, dest_space.name
+                                    ),
+                                )
+                                .picking(Some(&pick))
+                                .at(destination, true),
+                            );
+                        }
+                    }
                 }
                 let selected_total = troops + police;
                 if selected_total > 0 {
-                    choices.push(self.offer(
-                        PLAN_MOVE,
-                        format!("Plan move · {}", short_cube_mix_words(*troops, *police)),
-                        true,
-                        RULE,
-                        format!(
-                            "Add {} ({} → {}) to the Garrison move plan. Cubes move when Government commits and pays.",
-                            cube_mix_words(*troops, *police),
-                            origin_space.name,
-                            dest_space.name
-                        ),
-                    ));
+                    let has_cash = !troops_cash.is_empty() || !police_cash.is_empty();
+                    let cash_note = if has_cash {
+                        " Carried Cash moves with its cubes (R 4.5.2)."
+                    } else {
+                        ""
+                    };
+                    choices.push(
+                        self.offer(
+                            PLAN_MOVE,
+                            format!(
+                                "Plan move · {}",
+                                short_cube_mix_with_cash_words(
+                                    *troops,
+                                    troops_cash,
+                                    *police,
+                                    police_cash
+                                )
+                            ),
+                            true,
+                            if has_cash { "R 3.2.2, 4.5.2" } else { RULE },
+                            format!(
+                                "Add {} ({} → {}) to the Garrison move plan. Cubes move when Government commits and pays.{cash_note}",
+                                cube_mix_with_cash_words(*troops, troops_cash, *police, police_cash),
+                                origin_space.name,
+                                dest_space.name
+                            ),
+                        )
+                        .at(destination, true),
+                    );
                 }
                 choices.push(self.offer(
                     CANCEL_MOVE,
@@ -1169,40 +1403,15 @@ impl Game {
                 destination: dest.to_owned(),
                 troops: 0,
                 police: 0,
+                troops_cash: vec![],
+                police_cash: vec![],
             };
             return Ok(());
         }
+        if let Some(rest) = action.strip_prefix(QUANTITY_PREFIX) {
+            return self.apply_garrison_quantity(rest);
+        }
         match action {
-            TROOPS_ADD | TROOPS_REMOVE | POLICE_ADD | POLICE_REMOVE => {
-                let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
-                let GarrisonPhase::PlanningQuantity {
-                    origin,
-                    destination,
-                    troops,
-                    police,
-                } = &garrison.phase
-                else {
-                    return Err("Not choosing Garrison cube quantities.".into());
-                };
-                let (rem_t, rem_p) = garrison.remaining_cubes(self.space_named(origin));
-                let (mut t, mut p) = (*troops, *police);
-                match action {
-                    TROOPS_ADD if t < rem_t => t += 1,
-                    TROOPS_REMOVE if t > 0 => t -= 1,
-                    POLICE_ADD if p < rem_p => p += 1,
-                    POLICE_REMOVE if p > 0 => p -= 1,
-                    _ => return Err("Cube quantity is out of range.".into()),
-                }
-                let origin = origin.clone();
-                let destination = destination.clone();
-                self.operations.garrison_mut().unwrap().phase = GarrisonPhase::PlanningQuantity {
-                    origin,
-                    destination,
-                    troops: t,
-                    police: p,
-                };
-                return Ok(());
-            }
             PLAN_MOVE => {
                 let garrison = self
                     .operations
@@ -1213,6 +1422,8 @@ impl Game {
                     destination,
                     troops,
                     police,
+                    troops_cash,
+                    police_cash,
                 } = &garrison.phase
                 else {
                     return Err("Not choosing Garrison cube quantities.".into());
@@ -1225,6 +1436,8 @@ impl Game {
                     destination: destination.clone(),
                     troops: *troops,
                     police: *police,
+                    troops_cash: troops_cash.clone(),
+                    police_cash: police_cash.clone(),
                 };
                 garrison.moves.push(mv);
                 garrison.phase = GarrisonPhase::PlanningOrigin;
@@ -1272,6 +1485,100 @@ impl Game {
         Err("Unknown Garrison choice.".into())
     }
 
+    fn apply_garrison_quantity(&mut self, rest: &str) -> Result<(), String> {
+        let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
+        let GarrisonPhase::PlanningQuantity {
+            origin,
+            destination,
+            troops,
+            police,
+            troops_cash,
+            police_cash,
+        } = &garrison.phase
+        else {
+            return Err("Not choosing Garrison cube quantities.".into());
+        };
+        let parts: Vec<&str> = rest.split(':').collect();
+        let (kind, held_cash, delta) = match parts.as_slice() {
+            ["troops", "add"] => (Kind::Troops, None, 1i8),
+            ["troops", "remove"] => (Kind::Troops, None, -1i8),
+            ["police", "add"] => (Kind::Police, None, 1i8),
+            ["police", "remove"] => (Kind::Police, None, -1i8),
+            ["troops", "cash", c, "add"] => (
+                Kind::Troops,
+                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
+                1i8,
+            ),
+            ["troops", "cash", c, "remove"] => (
+                Kind::Troops,
+                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
+                -1i8,
+            ),
+            ["police", "cash", c, "add"] => (
+                Kind::Police,
+                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
+                1i8,
+            ),
+            ["police", "cash", c, "remove"] => (
+                Kind::Police,
+                Some(c.parse::<u8>().map_err(|_| "Invalid Cash amount.")?),
+                -1i8,
+            ),
+            _ => return Err("Unknown Garrison quantity choice.".into()),
+        };
+        let origin_space = self.space_named(origin);
+        let (mut t, mut p, mut tc, mut pc) =
+            (*troops, *police, troops_cash.clone(), police_cash.clone());
+        let (total_sel, cash_sel) = if kind == Kind::Troops {
+            (&mut t, &mut tc)
+        } else {
+            (&mut p, &mut pc)
+        };
+        match held_cash {
+            None => {
+                let bare = garrison.unassigned_bare(origin_space, kind);
+                let sel_bare = *total_sel - cash_sel.len() as u8;
+                if delta > 0 && sel_bare < bare {
+                    *total_sel += 1;
+                } else if delta < 0 && sel_bare > 0 {
+                    *total_sel -= 1;
+                } else {
+                    return Err("Cube quantity is out of range.".into());
+                }
+            }
+            Some(c) => {
+                if c == 0 || c > CASH_MARKERS {
+                    return Err("Invalid Cash amount.".into());
+                }
+                let holders = garrison.unassigned_cash(origin_space, kind);
+                let available_c = holders.iter().filter(|&&h| h == c).count() as u8;
+                let selected_c = cash_sel.iter().filter(|&&h| h == c).count() as u8;
+                if delta > 0 && selected_c < available_c {
+                    cash_sel.push(c);
+                    cash_sel.sort_unstable_by(|a, b| b.cmp(a));
+                    *total_sel += 1;
+                } else if delta < 0 && selected_c > 0 {
+                    let pos = cash_sel.iter().position(|&h| h == c).unwrap();
+                    cash_sel.remove(pos);
+                    *total_sel -= 1;
+                } else {
+                    return Err("Cube quantity is out of range.".into());
+                }
+            }
+        }
+        let origin = origin.clone();
+        let destination = destination.clone();
+        self.operations.garrison_mut().unwrap().phase = GarrisonPhase::PlanningQuantity {
+            origin,
+            destination,
+            troops: t,
+            police: p,
+            troops_cash: tc,
+            police_cash: pc,
+        };
+        Ok(())
+    }
+
     fn commit_garrison_moves(&mut self) -> Result<(), String> {
         let cost = self.coin_cost();
         if self.resources[FACTION.index()] < cost {
@@ -1286,16 +1593,6 @@ impl Game {
         if garrison.phase != GarrisonPhase::PlanningOrigin {
             return Err("Finish or cancel the in-progress move before committing.".into());
         }
-        // Guard (#551): refuse rather than silently dropping Cash on moving cubes.
-        for mv in &garrison.moves {
-            let origin = self.space_named(&mv.origin);
-            if origin.cash_of(FACTION) > 0 {
-                return Err(
-                    "Moving Government cubes that hold Cash is not supported in this build (R 4.5.2; #551)."
-                        .into(),
-                );
-            }
-        }
         let moves = garrison.moves.clone();
         if limited
             && let Some(first) = moves.first()
@@ -1303,58 +1600,68 @@ impl Game {
         {
             return Err("Limited Garrison moves must share a single destination (R 2.3.5).".into());
         }
-        // Simultaneous movement: subtract from all origins before adding to destinations.
+        // Simultaneous movement: take all departing cubes and their Cash from every origin
+        // before placing arrivals in destinations so circular moves and convergence preserve
+        // every cube's own Cash stack (R 3.2.2, 4.5.2).
+        struct Departed {
+            destination: String,
+            troops: u8,
+            troops_cash: Vec<u8>,
+            police: u8,
+            police_cash: Vec<u8>,
+        }
+        let mut spaces = self.spaces.clone();
+        let mut taken = Vec::with_capacity(moves.len());
         for mv in &moves {
-            let origin = self
-                .spaces
+            let origin = spaces
                 .iter_mut()
                 .find(|s| s.id == mv.origin)
                 .ok_or("Unknown Garrison origin.")?;
-            if mv.troops > 0 {
-                rally::adjust(
-                    &mut origin.pieces,
-                    FACTION,
-                    Kind::Troops,
-                    State::Ordinary,
-                    -i16::from(mv.troops),
-                )?;
-            }
-            if mv.police > 0 {
-                rally::adjust(
-                    &mut origin.pieces,
-                    FACTION,
-                    Kind::Police,
-                    State::Ordinary,
-                    -i16::from(mv.police),
-                )?;
-            }
-            origin.pieces.retain(|g| g.count > 0);
+            let troops_cash = if mv.troops > 0 {
+                cash::take_with_cash(
+                    origin,
+                    (FACTION, Kind::Troops, State::Ordinary),
+                    mv.troops,
+                    &mv.troops_cash,
+                )?
+            } else {
+                vec![]
+            };
+            let police_cash = if mv.police > 0 {
+                cash::take_with_cash(
+                    origin,
+                    (FACTION, Kind::Police, State::Ordinary),
+                    mv.police,
+                    &mv.police_cash,
+                )?
+            } else {
+                vec![]
+            };
+            taken.push(Departed {
+                destination: mv.destination.clone(),
+                troops: mv.troops,
+                troops_cash,
+                police: mv.police,
+                police_cash,
+            });
         }
-        for mv in &moves {
-            let dest = self
-                .spaces
+        for group in taken {
+            let dest = spaces
                 .iter_mut()
-                .find(|s| s.id == mv.destination)
+                .find(|s| s.id == group.destination)
                 .ok_or("Unknown Garrison destination.")?;
-            if mv.troops > 0 {
-                rally::adjust(
-                    &mut dest.pieces,
-                    FACTION,
-                    Kind::Troops,
-                    State::Ordinary,
-                    i16::from(mv.troops),
-                )?;
-            }
-            if mv.police > 0 {
-                rally::adjust(
-                    &mut dest.pieces,
-                    FACTION,
-                    Kind::Police,
-                    State::Ordinary,
-                    i16::from(mv.police),
-                )?;
-            }
+            dest.put(
+                (FACTION, Kind::Troops, State::Ordinary),
+                group.troops,
+                &group.troops_cash,
+            );
+            dest.put(
+                (FACTION, Kind::Police, State::Ordinary),
+                group.police,
+                &group.police_cash,
+            );
         }
+        self.spaces = spaces;
         self.operations.pay(cost, &mut self.resources);
         let phase = self.garrison_after_activations(&[]);
         let limited_destination = if limited {
@@ -1468,6 +1775,9 @@ impl Game {
 mod tests {
     use super::*;
     use crate::game::cash::fixture::hold;
+
+    const TROOPS_ADD: &str = "garrison:quantity:troops:add";
+    const POLICE_ADD: &str = "garrison:quantity:police:add";
 
     fn submit(game: &mut Game, action: &str) {
         let view = game.observe();
@@ -1974,8 +2284,8 @@ mod tests {
     }
 
     #[test]
-    fn cash_holder_guard_refuses_without_mutation() {
-        // Moving Government cube holding Cash is refused cleanly without mutating state.
+    fn cash_holder_moves_with_garrison_while_assault_seizure_guard_holds() {
+        // Moving Government cube holding Cash carries its Cash to the destination (#803).
         let mut game = reach_first_eligible_govt();
         hold(
             &mut game,
@@ -1986,17 +2296,13 @@ mod tests {
         submit(&mut game, OPEN);
         submit(&mut game, "garrison:origin:havana");
         submit(&mut game, "garrison:destination:ec-pinar-la-habana");
-        submit(&mut game, TROOPS_ADD);
+        submit(&mut game, "garrison:quantity:troops:cash:1:add");
         submit(&mut game, PLAN_MOVE);
-        let before = game.clone();
-        let rev = game.observe().revision;
-        assert!(
-            game.submit(FACTION, rev, &format!("{rev}:{COMMIT_MOVES}"))
-                .is_err()
-        );
-        assert_eq!(game, before);
+        submit(&mut game, COMMIT_MOVES);
+        assert_eq!(game.space_named("havana").cash_of(FACTION), 0);
+        assert_eq!(game.space_named("ec-pinar-la-habana").cash_of(FACTION), 1);
 
-        // Assaulting an Active Guerrilla holding Cash is refused cleanly without mutating state.
+        // Assaulting an Active Guerrilla holding Cash is still refused until #804.
         let mut assault_game = reach_first_eligible_govt();
         put_piece(
             &mut assault_game,

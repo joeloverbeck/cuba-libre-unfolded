@@ -1503,34 +1503,34 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     read_refused_rows(&mut rows, &blocked.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
 
-    // Transport's only Troop holds Cash with no receiver in the City (R 4.2.1, 4.5.2).
+    // Air Strike's only target holds Cash with no receiver in the Province (R 4.2.2, 4.5.2; #804).
     let mut start = crate::Start::prepared(5);
     for space in &mut start.spaces {
-        if space.id == "havana" {
+        if space.id == "matanzas" {
             space.pieces = vec![crate::Group {
-                faction: Faction::Government,
-                kind: Kind::Troops,
-                state: State::Ordinary,
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Active,
                 count: 1,
             }];
             space.cash.push(crate::CashHolder {
-                faction: Faction::Government,
-                kind: Kind::Troops,
-                state: State::Ordinary,
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Active,
                 cash: 1,
             });
         } else {
-            space.pieces.retain(|p| p.kind != Kind::Troops);
+            space.pieces.clear();
         }
     }
     let mut held = start.game().unwrap();
-    for action in ["pass", "directorio:pass", "government:train"] {
+    for action in ["pass", "directorio:pass", "government:assault"] {
         held.apply(action).unwrap();
     }
     reads(
         &held,
         "no Cash receiver",
-        &[("transport", ("UNAVAILABLE", "Cash blocks it"))],
+        &[("air-strike", ("UNAVAILABLE", "Cash blocks it"))],
     );
     read_refused_rows(&mut rows, &held.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
@@ -3190,7 +3190,7 @@ fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
     // Game 425 has a paid Rally whose Base exchange returns Cash, which few have.
-    let seeds: Vec<u64> = (0..140).chain([425]).collect();
+    let seeds: Vec<u64> = (0..160).chain([425]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3307,12 +3307,15 @@ fn drawn_results_are_what_changed_on_the_board() {
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
     // What places, moves or returns Cash. No DONE list has a transfer or a returned piece;
-    // Assassinate, paid Rally Base exchange, and Syndicate's March (Syndicate starts with no
-    // Guerrillas on the map) have their own test below.
+    // Assassinate, paid Rally Base exchange, Syndicate's March (Syndicate starts with no
+    // Guerrillas on the map), and Garrison/Sweep (multi-step quantity staging) have their own
+    // worked test below.
     for kind in [
         "fangio",
         "profit",
         "reprisal",
+        "transport",
+        "muscle",
         "26July's March",
         "Directorio's March",
     ] {
@@ -3515,6 +3518,111 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     ] {
         explore::choose(&mut activated_march, action);
     }
+    // #803: Garrison, Sweep, Transport and Muscle carrying Cash draw PieceLines matching the board.
+    let mut garrison_cash = Game::opening();
+    garrison_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .cash
+        .extend([
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: crate::State::Ordinary,
+                cash: 2,
+            },
+            crate::CashHolder {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: crate::State::Ordinary,
+                cash: 1,
+            },
+        ]);
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:garrison",
+        "garrison:origin:havana",
+        "garrison:destination:ec-oriente-sierra",
+        "garrison:quantity:troops:cash:2:add",
+        "garrison:quantity:police:cash:1:add",
+        "garrison:plan-move",
+    ] {
+        explore::choose(&mut garrison_cash, action);
+    }
+    let mut sweep_cash = Game::opening();
+    sweep_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .cash
+        .push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Troops,
+            state: crate::State::Ordinary,
+            cash: 2,
+        });
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:sweep",
+        "sweep:dest:add:la-habana",
+        "sweep:move:la-habana",
+        "sweep:origin:havana",
+        "sweep:quantity:troops:cash:2:add",
+        "sweep:plan-move",
+    ] {
+        explore::choose(&mut sweep_cash, action);
+    }
+    let mut transport_cash = Game::opening();
+    transport_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "havana")
+        .unwrap()
+        .cash
+        .push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Troops,
+            state: crate::State::Ordinary,
+            cash: 2,
+        });
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "transport",
+        "transport:origin:havana",
+    ] {
+        explore::choose(&mut transport_cash, action);
+    }
+    let mut muscle_cash = Game::opening();
+    muscle_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "camaguey-city")
+        .unwrap()
+        .cash
+        .push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Police,
+            state: crate::State::Ordinary,
+            cash: 2,
+        });
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "muscle",
+        "muscle:to:havana",
+        "muscle:take:camaguey-city:1:cash:2",
+    ] {
+        explore::choose(&mut muscle_cash, action);
+    }
     for (mut game, action) in [
         (rally, "rally:sierra-maestra:place:4"),
         (
@@ -3524,6 +3632,10 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         (paid_rally_cash, "paid-rally:exchange:commit"),
         (syndicate_march, "march:finish"),
         (activated_march, "march:resolve-plan"),
+        (garrison_cash, "garrison:commit-moves"),
+        (sweep_cash, "sweep:commit"),
+        (transport_cash, "transport:move:sierra-maestra:2:cash:2"),
+        (muscle_cash, "muscle:commit"),
     ] {
         let before = game.observe();
         let id = format!("{}:{action}", before.revision);

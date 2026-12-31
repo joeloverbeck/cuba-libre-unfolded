@@ -525,6 +525,7 @@ enum Item {
         origin: String,
         destination: String,
         troops: u8,
+        cash: u8,
     },
     /// Government's committed Air Strike, with its space's display name.
     AirStrike {
@@ -585,12 +586,12 @@ enum Item {
         available: (u8, u8),
         resources: Balance,
     },
-    /// Muscle's committed result: each origin with the cubes it gave and those before and
-    /// after, then the destination's (R 4.5.3).
+    /// Muscle's committed result: each origin with the cubes it gave, any carried Cash and those
+    /// before and after, then the destination's (R 4.5.3, 4.5.2).
     Muscle {
         destination: String,
         kind: Kind,
-        from: Vec<(String, u8, (u8, u8))>,
+        from: Vec<(String, u8, u8, (u8, u8))>,
         there: (u8, u8),
     },
     /// Bribe's committed result: its space, what Syndicate paid, and the pieces it returned
@@ -876,6 +877,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             origin: name(&outcome.origin),
             destination: name(&outcome.destination),
             troops: outcome.troops,
+            cash: outcome.cash_total(),
         });
     }
     if before.air_strike_outcome.is_none()
@@ -1153,7 +1155,14 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             from: muscle
                 .from
                 .iter()
-                .map(|from| (name(&from.space), from.count, change(&from.space)))
+                .map(|from| {
+                    (
+                        name(&from.space),
+                        from.count,
+                        from.cash_total(),
+                        change(&from.space),
+                    )
+                })
                 .collect(),
             there: change(destination),
         });

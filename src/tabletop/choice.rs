@@ -1885,10 +1885,10 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     let to =
                         space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
                     format!(
-                        "Choose Troops and Police to move from {from} to {to}, then plan or cancel."
+                        "Choose Troops and Police in {to} on the map (from {from}), then plan or cancel."
                     )
                 }
-                None => "Choose Troops and Police to move, then plan or cancel.".into(),
+                None => "Choose Troops and Police on the map, then plan or cancel.".into(),
             },
             GarrisonPhaseView::Activating => {
                 "Choose an Economic Center on the map to Activate Underground Guerrillas.".into()
@@ -2015,9 +2015,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
                     let to =
                         space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
-                    format!("Choose Troops to move from {from} to {to}, then plan or cancel.")
+                    format!(
+                        "Choose Troops to move from {from} to {to} on {to}, then plan or cancel."
+                    )
                 }
-                None => "Choose Troops to move, then plan or cancel.".into(),
+                None => "Choose Troops to move on the destination, then plan or cancel.".into(),
             },
             SweepPhaseView::Activating => {
                 "Choose a selected space on the map to Activate Underground Guerrillas.".into()
@@ -3430,7 +3432,6 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
                 _ => "Choose a holder on the map first",
             }),
         ),
-        muscle::COMMIT if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         muscle::COMMIT => (
             "CHOOSE FIRST",
             Some(match &view.muscle {
@@ -5541,10 +5542,10 @@ mod tests {
         assert_eq!(ui.choice.pinned.as_deref(), Some("bribe:commit"));
     }
 
-    /// #801: when a Cash transfer blocks Muscle's selected cubes and no other cubes can move,
-    /// the panel's pill and commit read the Cash transfer remedy rather than "Choose other cubes".
+    /// #803: when a Cash transfer lands on a cube in Muscle's selected origin, Muscle drops that
+    /// stale origin so Syndicate re-selects with the new Cash holders.
     #[test]
-    fn muscle_commit_blocked_by_cash_reads_its_cash_remedy() {
+    fn mid_muscle_cash_transfer_drops_stale_origin_and_asks_syndicate_to_reselect() {
         use crate::{CashHolder, Group, Kind, Start, State as PieceState};
         let mut start = Start {
             current_card: 7,
@@ -5599,15 +5600,21 @@ mod tests {
         )
         .unwrap();
         let view = game.observe();
+        assert!(view.muscle.as_ref().unwrap().from.is_empty());
         let commit = view
             .choices
             .iter()
             .find(|c| c.action() == crate::game::muscle::COMMIT)
             .unwrap();
-        assert_eq!(refusal_pill(&view, commit), Some("NOT YET"));
+        assert_eq!(refusal_pill(&view, commit), Some("CHOOSE FIRST"));
         assert_eq!(
             refusal_words(&view, commit),
-            "Government transfers its Cash there"
+            "Choose cubes on the map first"
+        );
+        assert!(
+            view.choices
+                .iter()
+                .any(|c| c.action() == "muscle:take:santiago:1:cash:1" && c.supported)
         );
     }
 
@@ -9359,5 +9366,166 @@ mod tests {
             assert_eq!(panel_title(&view), expected_title);
             check_view(expected_title, &view);
         }
+    }
+
+    /// #803: worst-case 4-Cash Garrison/Sweep PlanningQuantity, Transport and Muscle panels stay
+    /// cleanly above the seat cards and pass row/commit fit checks.
+    #[test]
+    fn cube_cash_planning_and_activity_panels_stay_above_seat_cards() {
+        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
+
+        let check = |label: &str, view: &Observation| {
+            let violations = check_panel_row_and_commit_fit(view);
+            assert!(
+                violations.is_empty(),
+                "{label} panel fit violations:\n{}",
+                violations.join("\n")
+            );
+            assert_eq!(
+                over_the_seat_cards(view, &Interface::default()),
+                None,
+                "{label} overlapped the seat cards"
+            );
+        };
+
+        // 4 Cash markers across 2 long-named ECs (worst-case Cash-transfer height) while planning
+        // Garrison / Sweep quantities and Transport. Trim Havana's Troops so total stays <= 15.
+        let mut g_start = Start {
+            current_card: 1,
+            draw_deck: vec![5],
+            ..Start::standard(1)
+        };
+        g_start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .pieces
+            .iter_mut()
+            .find(|g| g.faction == Faction::Government && g.kind == Kind::Troops)
+            .unwrap()
+            .count = 3;
+        for (id, held) in [
+            (
+                "ec-pinar-la-habana",
+                &[
+                    (Faction::Government, Kind::Troops, PieceState::Ordinary),
+                    (Faction::Government, Kind::Police, PieceState::Ordinary),
+                ][..],
+            ),
+            (
+                "ec-oriente-sierra",
+                &[
+                    (Faction::M26, Kind::Guerrilla, PieceState::Underground),
+                    (
+                        Faction::Directorio,
+                        Kind::Guerrilla,
+                        PieceState::Underground,
+                    ),
+                ][..],
+            ),
+        ] {
+            let space = g_start.spaces.iter_mut().find(|s| s.id == id).unwrap();
+            space.pieces = vec![
+                Group {
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: PieceState::Ordinary,
+                    count: 3,
+                },
+                Group {
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: PieceState::Ordinary,
+                    count: 3,
+                },
+                Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: PieceState::Underground,
+                    count: 2,
+                },
+                Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: PieceState::Underground,
+                    count: 2,
+                },
+            ];
+            space.cash = held
+                .iter()
+                .map(|&(faction, kind, state)| CashHolder {
+                    faction,
+                    kind,
+                    state,
+                    cash: 1,
+                })
+                .collect();
+        }
+        // Garrison PlanningQuantity (all quantity controls live in the destination popover!).
+        let mut garrison = g_start.clone().game().unwrap();
+        for action in [
+            "government:garrison",
+            "garrison:origin:ec-pinar-la-habana",
+            "garrison:destination:ec-oriente-sierra",
+        ] {
+            decide(&mut garrison, action);
+        }
+        check("Garrison PlanningQuantity (4 Cash)", &garrison.observe());
+
+        // Sweep PlanningQuantity (all quantity controls live in the destination popover!).
+        let mut sweep = g_start.clone().game().unwrap();
+        for action in [
+            "government:sweep",
+            "sweep:dest:add:la-habana",
+            "sweep:move:la-habana",
+            "sweep:origin:ec-pinar-la-habana",
+        ] {
+            decide(&mut sweep, action);
+        }
+        check("Sweep PlanningQuantity (4 Cash)", &sweep.observe());
+
+        // Transport SelectingDestination with Cash transfers on panel.
+        let mut transport = g_start.game().unwrap();
+        for action in ["government:assault", "transport", "transport:origin:havana"] {
+            decide(&mut transport, action);
+        }
+        check(
+            "Transport SelectingDestination (4 Cash)",
+            &transport.observe(),
+        );
+
+        // Muscle SelectingCubes with 2 selected Cash-carrying origins + Cash transfers on panel.
+        let mut m_start = Start {
+            current_card: 38,
+            draw_deck: vec![5],
+            ..Start::standard(1)
+        };
+        m_start.resources[Faction::Syndicate.index()] = 10;
+        for (id, cash) in [("camaguey-city", 2u8), ("santiago", 1u8)] {
+            m_start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == id)
+                .unwrap()
+                .cash
+                .push(CashHolder {
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: PieceState::Ordinary,
+                    cash,
+                });
+        }
+        let mut muscle = m_start.game().unwrap();
+        for action in [
+            "syndicate:rally",
+            "muscle",
+            "muscle:to:havana",
+            "muscle:take:camaguey-city:1:cash:2",
+            "muscle:take:santiago:1:cash:1",
+        ] {
+            decide(&mut muscle, action);
+        }
+        check("Muscle SelectingCubes (2 Cash origins)", &muscle.observe());
     }
 }

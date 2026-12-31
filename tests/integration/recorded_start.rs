@@ -1093,10 +1093,10 @@ fn a_space_of_infiltrate_is_supported_when_the_free_march_carries_cash() {
     assert!(offered(&held, "infiltrate:matanzas:remove").supported);
 }
 
-/// Where Cash alone keeps Government's Troops from Transport (R 4.2.1), or an Active Guerrilla from
-/// Air Strike (R 4.2.2), the row says so and names the transfer that opens it.
+/// Transport moves Cash-holding Troops (#803), while Air Strike still refuses an Active Guerrilla
+/// holding Cash until #804 and names the transfer that opens it (R 4.2.1, 4.2.2, 4.5.2).
 #[test]
-fn transport_and_air_strike_say_when_cash_is_what_blocks_them() {
+fn transport_allows_troop_cash_while_air_strike_says_when_cash_blocks_it() {
     let assault = ["pass", "directorio:pass", "government:assault"];
     let mut start = Start::prepared(5);
     for space in &mut start.spaces {
@@ -1132,15 +1132,16 @@ fn transport_and_air_strike_say_when_cash_is_what_blocks_them() {
         });
     }
     let held = played(&start, &assault);
-    for (row, owner) in [("transport", "Government"), ("air-strike", "Directorio")] {
-        let row = offered(&held, row);
-        assert!(
-            !row.supported && row.explanation.contains("holds Cash"),
-            "{row:?}"
-        );
-        assert_eq!(row.refusal, Some(Refusal::EarlierStep));
-        assert_eq!(row.remedies, [format!("{owner} transfers its Cash there")]);
-    }
+    // Transport stays supported even when Havana's Troops hold Cash (#803).
+    assert!(offered(&held, "transport").supported);
+    // Air Strike is still blocked by Cash on the sole Active Guerrilla (#804).
+    let strike = offered(&held, "air-strike");
+    assert!(
+        !strike.supported && strike.explanation.contains("holds Cash"),
+        "{strike:?}"
+    );
+    assert_eq!(strike.refusal, Some(Refusal::EarlierStep));
+    assert_eq!(strike.remedies, ["Directorio transfers its Cash there"]);
 }
 
 /// Where 26July's only Guerrilla holds Cash, Infiltrate remove is still supported because
@@ -1212,11 +1213,10 @@ fn subvert_is_supported_when_directorio_s_only_guerrilla_holds_cash() {
     assert_eq!(ec.cash.len(), 1);
 }
 
-/// Muscle takes Troops from another space to an economic center (R 4.5.3). Where each space that
-/// has any also has Cash under one, which this build does not move yet, the refusal names the Cash
-/// and never says that there are no Troops (#794).
+/// Muscle takes Troops from another space to an economic center (R 4.5.3), including Troops
+/// holding Cash (#803); it refuses only when no other space holds Government Troops.
 #[test]
-fn muscle_says_when_cash_is_what_holds_the_troops_back() {
+fn muscle_moves_cash_holding_troops_and_refuses_when_none_exist() {
     let troops = |space: &Space| -> u8 {
         let troops = space.pieces.iter().filter(|g| g.kind == Kind::Troops);
         troops.map(|g| g.count).sum()
@@ -1245,10 +1245,24 @@ fn muscle_says_when_cash_is_what_holds_the_troops_back() {
         state: State::Ordinary,
         cash: 1,
     });
-    let held = played(&start, &rally);
-    let refused = offered(&held, to);
-    assert!(!refused.supported && refused.explanation.contains("holds Cash"));
-    assert_eq!(refused.remedies, ["Government transfers its Cash there"]);
+    let mut held = played(&start, &rally);
+    assert!(offered(&held, to).supported);
+    held.play(&[to, "muscle:take:havana:1:cash:1", "muscle:commit"]);
+    let ec = held
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "ec-pinar-la-habana")
+        .unwrap();
+    assert_eq!(
+        ec.cash,
+        vec![CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1,
+        }]
+    );
 
     start.spaces[HAVANA].cash.clear();
     start.spaces[HAVANA]
