@@ -38,8 +38,8 @@ use super::{
     shuffled_deck::order,
 };
 use cuba_libre_unfolded::{
-    CardAction, CardActionKind, Choice, EventText, Faction, Group, Kind, Observation, Space, State,
-    Terrain, save::Session,
+    CardAction, CardActionKind, Choice, CloseTarget, EventText, Faction, Group, Kind, Observation,
+    Space, State, Terrain, save::Session,
 };
 use std::{
     cell::RefCell,
@@ -1760,7 +1760,8 @@ impl Reader {
         }
         let mut waiting = view.clone();
         for choice in &mut waiting.choices {
-            choice.supported |= choice.explanation.contains("holds Cash");
+            choice.supported |= choice.explanation.contains("holds Cash")
+                || choice.explanation.contains("hold Cash");
         }
         let waiting = self.compared(&waiting);
         let tags = view.space_reasons.iter();
@@ -2010,18 +2011,55 @@ impl Reader {
                 turn.origin.clear();
                 turn.destination.clear();
             }
-            ["profit", "commit"]
-                if before.profit.as_ref().is_some_and(|profit| {
-                    profit.placements.iter().any(|p| {
-                        p.faction == Syndicate
-                            && p.kind == Kind::Guerrilla
-                            && turn.groups.iter().any(|(o, _)| *o == p.space)
-                    })
-                }) =>
-            {
-                turn.groups.clear();
-                turn.origin.clear();
-                turn.destination.clear();
+            ["profit", "commit"] => {
+                if let Some(profit) = &before.profit {
+                    let touched: BTreeSet<&str> = profit
+                        .placements
+                        .iter()
+                        .filter(|p| p.faction == Syndicate && p.kind == Kind::Guerrilla)
+                        .map(|p| p.space.as_str())
+                        .chain(
+                            profit
+                                .closings
+                                .iter()
+                                .filter(|item| matches!(item.target, CloseTarget::Cash { .. }))
+                                .map(|item| item.space.as_str()),
+                        )
+                        .collect();
+                    if !touched.is_empty() {
+                        turn.groups.retain(|(o, _)| !touched.contains(o.as_str()));
+                        if touched.contains(turn.origin.as_str()) && !turn.destination.is_empty() {
+                            turn.origin.clear();
+                            turn.destination.clear();
+                        }
+                    }
+                }
+            }
+            [
+                "cash-transfer",
+                space,
+                from,
+                from_piece,
+                _,
+                "to",
+                to,
+                to_piece,
+                ..,
+            ] => {
+                let actor = match turn.actor {
+                    Government => "government",
+                    M26 => "26july",
+                    Directorio => "directorio",
+                    Syndicate => "syndicate",
+                };
+                let is_guerrilla = |f, p| f == actor && matches!(p, "underground" | "active");
+                if is_guerrilla(from, from_piece) || is_guerrilla(to, to_piece) {
+                    turn.groups.retain(|(o, _)| o != space);
+                    if turn.origin == space && !turn.destination.is_empty() {
+                        turn.origin.clear();
+                        turn.destination.clear();
+                    }
+                }
             }
             _ => {}
         }

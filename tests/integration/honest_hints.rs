@@ -335,6 +335,23 @@ fn performances(game: &Game, remedy: &str) -> Vec<Vec<String>> {
             }
             Vec::new()
         }
+        "Select one fewer Underground Guerrilla" | "Select one fewer Active Guerrilla" => {
+            let prefix = if remedy.contains("Underground") {
+                "march:quantity:0:"
+            } else {
+                "march:quantity:1:"
+            };
+            game.observe()
+                .choices
+                .into_iter()
+                .filter(|c| {
+                    c.supported
+                        && c.action().starts_with(prefix)
+                        && c.label.starts_with("Select one fewer")
+                })
+                .map(|c| vec![c.action().to_owned()])
+                .collect()
+        }
         // 26July's Kidnap waits for its Terror, and Directorio's Assassinate for its own, not a
         // Limited one, which may need a transfer for the space that Assassinate accompanies.
         "Choose Terror" => {

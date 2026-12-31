@@ -762,7 +762,8 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     assert!(choice(&emptied_exchange, "paid-rally:exchange:commit").supported);
     emptied_exchange.play(&["paid-rally:exchange:commit"]);
 
-    // 6. Planned March, Muscle and Transport recompute when Cash lands on the planned pieces.
+    // 6. Planned March drops its stale group from the touched origin so the player re-plans with
+    //    Cash (#802); Muscle and Transport recompute when Cash lands on the planned pieces.
     let mut march = start_with(
         7,
         [false, true, false, false],
@@ -779,9 +780,33 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     assert!(choice(&march, "march:finish").supported);
     march.play(&["cash-transfer:havana:government:police:1:to:26july:underground"]);
     assert_eq!(march.now().owner, M26);
+    assert!(
+        !march
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.action() == "march:undo:0"),
+        "Cash transfer onto planned origin drops stale group"
+    );
     assert!(!choice(&march, "march:finish").supported);
-    march.play(&["cash-transfer:havana:26july:underground:1:to:government:police"]);
-    assert!(choice(&march, "march:finish").supported);
+    march.play(&[
+        "march:origin:havana",
+        "march:destination:la-habana",
+        "march:group:2:0:cash:1:0",
+        "march:finish",
+    ]);
+    let la_habana = march
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "la-habana")
+        .unwrap();
+    assert!(
+        la_habana
+            .cash
+            .iter()
+            .any(|h| h.faction == M26 && h.cash == 1)
+    );
 
     let mut muscle = start_with(
         7,

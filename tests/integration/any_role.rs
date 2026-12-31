@@ -510,13 +510,14 @@ fn only_the_executing_faction_opens_a_transfer_on_any_card() {
     assert_eq!(openers, [true; 4], "each faction opened one somewhere");
 }
 
-/// Cash moves with its piece (R 4.5.2), which this build's March does not play yet. So a March
-/// of both Directorio Guerrillas in Havana is refused, with that reason, on a card where
-/// Syndicate's Profit gave one of them Cash a moment before. Once Directorio hands the Cash to
-/// a Police cube there, the same March is open.
+/// Assault removes Active enemy Guerrillas (R 3.2.4), and capturing Cash on removal is not played
+/// yet (#805). So an Assault on Havana's Active Directorio Guerrilla is refused, with that reason,
+/// on an unprepared card where Syndicate's Profit gave it Cash and Directorio's Terror turned it
+/// Active. Once Directorio hands the Cash to a Police cube there, the same Assault is open.
 #[test]
 fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card() {
-    // Anastasia prints Syndicate, Directorio, Government, 26July.
+    // Anastasia (45) prints Syndicate, Directorio, Government, 26July; Armored Cars (1) prints
+    // Government first.
     let mut played = dealt(&[45, 1]);
     played.play(&[
         "syndicate:construct",
@@ -525,27 +526,28 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card(
         "profit:commit",
         "construct:havana:place",
         "end-construct",
-        "directorio:march",
-        "march:origin:havana",
-        "march:destination:la-habana",
-        "march:group:2:0",
+        "directorio:terror",
+        "terror:havana:holder:1",
+        "terror:finish",
+        "advance-card",
+        "government:assault",
     ]);
-    let finish = offered(&played, "march:finish");
-    assert!(!finish.supported);
+    let assault = offered(&played, "assault:havana:directorio");
+    assert!(!assault.supported);
     assert!(
-        finish.explanation.contains("holds Cash, and this build")
-            && finish.explanation.contains("R 4.5.2"),
+        assault.explanation.contains("holds Cash, and this build")
+            && assault.explanation.contains("R 4.5.2"),
         "{}",
-        finish.explanation
+        assault.explanation
     );
-    assert_eq!(finish.remedies, ["Directorio transfers its Cash there"]);
+    assert_eq!(assault.remedies, ["Directorio transfers its Cash there"]);
     played.play(&[
-        "cash-transfer:havana:directorio:underground:1:to:government:police",
-        "march:finish",
+        "cash-transfer:havana:directorio:active:1:to:government:police",
+        "assault:havana:directorio",
+        "end-assault",
     ]);
-    let there = (Faction::Directorio, Kind::Guerrilla, State::Underground);
-    assert_eq!(count(&played, "havana", there), 0);
-    assert_eq!(count(&played, "la-habana", there), 2);
+    let active = (Faction::Directorio, Kind::Guerrilla, State::Active);
+    assert_eq!(count(&played, "havana", active), 0);
 }
 
 /// R 4.5.2: "The owner may transfer the Cash to another Guerrilla or cube in the same space at

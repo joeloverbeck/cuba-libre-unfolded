@@ -872,7 +872,7 @@ fn format_60_save_is_refused_and_files_stay_byte_for_byte_intact() {
         .expect("format 60 save must be refused")
         .to_string();
     assert!(
-        err.contains("in format 60; this build reads format 63"),
+        err.contains("in format 60; this build reads format 64"),
         "unexpected error: {err}"
     );
     assert_eq!(fs::read(&path).unwrap(), main_bytes);
@@ -1067,44 +1067,34 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
         );
     }
 
-    // 2. Profit Place Cash on Syndicate's sole movable Guerrilla in a space with no other
-    //    Guerrilla or cube (Pinar del Río, which starts with only an open Casino) before
-    //    March's first move: even when La Habana is already selected (1 of 2 spaces), selecting
-    //    Pinar del Río's sole Guerrilla must be refused WITHOUT the dishonest
-    //    "Remove a space from Profit's selection" remedy, and direct submission must fail.
-    let mut profit_guard = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)])
+    // 2. Profit Place Cash on Syndicate's sole movable Guerrilla in Pinar del Río before March's
+    //    first move is legal (#802): that Guerrilla carries its Cash to the adjacent EC.
+    let mut profit_carry = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)])
         .game()
         .unwrap();
-    choose(&mut profit_guard, "syndicate:march");
-    choose(&mut profit_guard, "profit");
-    // Open Casino in La Habana holds a 26July Guerrilla; select La Habana first.
-    choose(
-        &mut profit_guard,
+    for action in [
+        "syndicate:march",
+        "profit",
         "profit:place:la-habana:26july:underground",
-    );
-    let view = profit_guard.observe();
-    let bad_place = view
-        .choices
-        .iter()
-        .find(|c| c.action() == "profit:place:pinar-del-rio:syndicate:underground")
-        .expect("profit:place row for Pinar del Río's sole Syndicate Guerrilla");
-    assert!(!bad_place.supported, "must refuse stranding March");
-    assert!(
-        bad_place.remedies.is_empty(),
-        "removing La Habana would NOT make placing Cash on Pinar del Río's sole Guerrilla legal: {:?}",
-        bad_place.remedies
-    );
-    assert!(
-        profit_guard
-            .submit(
-                Faction::Syndicate,
-                view.revision,
-                &format!(
-                    "{}:profit:place:pinar-del-rio:syndicate:underground",
-                    view.revision
-                ),
-            )
-            .is_err()
+        "profit:place:pinar-del-rio:syndicate:underground",
+        "profit:commit",
+        "march:origin:pinar-del-rio",
+        "march:destination:ec-pinar-la-habana",
+        "march:group:1:0:cash:1:0",
+        "march:finish",
+    ] {
+        choose(&mut profit_carry, action);
+    }
+    let ec = profit_carry
+        .observe()
+        .spaces
+        .into_iter()
+        .find(|s| s.id == "ec-pinar-la-habana")
+        .unwrap();
+    assert_eq!(ec.cash.len(), 1);
+    assert_eq!(
+        (ec.cash[0].faction, ec.cash[0].cash),
+        (Faction::Syndicate, 1)
     );
 
     // 3. Closing a Casino during March (`close-casino:`) clears uncommitted `march.groups`.
@@ -1138,14 +1128,14 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
         "close-casino during March must clear uncommitted planned groups"
     );
 
-    // 4a. Spec C6 rescue: Pinar del Río has its open Casino and a lone Cash-holding Syndicate
-    //     Guerrilla at 0 Resources. Early Muscle IS supported because moving a Government Troop
-    //     into Pinar del Río gives the Cash a receiver so the Guerrilla can March to the adjacent
-    //     EC for 0 Resources! Profit and Bribe (which cannot add a piece there) are Refusal::CashBlocked.
-    let mut cash_stranded = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)]);
-    cash_stranded.resources[Faction::Syndicate.index()] = 0;
+    // 4. With #802 carrying Cash with March, a lone Cash-holding Syndicate Guerrilla in Pinar
+    //    del Río can March to the adjacent EC for 0 Resources without transferring its Cash
+    //    first, even when Pinar del Río's Casino is closed. Early Muscle (at 0 Resources), early
+    //    Profit Place, and early Bribe (at 4 Resources) are all supported.
+    let mut cash_free_march = syndicate_start(40, &[("pinar-del-rio", State::Underground, 1)]);
+    cash_free_march.resources[Faction::Syndicate.index()] = 0;
     {
-        let pinar = cash_stranded
+        let pinar = cash_free_march
             .spaces
             .iter_mut()
             .find(|s| s.id == "pinar-del-rio")
@@ -1158,9 +1148,9 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
             cash: 1,
         });
     }
-    let mut muscle_rescue = cash_stranded.clone().game().unwrap();
-    choose(&mut muscle_rescue, "syndicate:march");
-    let view = muscle_rescue.observe();
+    let mut muscle_then_carry = cash_free_march.clone().game().unwrap();
+    choose(&mut muscle_then_carry, "syndicate:march");
+    let view = muscle_then_carry.observe();
     let muscle = view
         .choices
         .iter()
@@ -1168,35 +1158,42 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
         .unwrap();
     assert!(
         muscle.supported,
-        "Muscle at 0 Resources must be offered to move a Troop into Pinar del Río and rescue March: {}",
+        "Muscle at 0 Resources is offered when Cash-holding Guerrilla can March to EC for 0: {}",
         muscle.explanation
     );
     for action in [
         "muscle",
-        "muscle:to:pinar-del-rio",
-        "muscle:take:havana:1",
+        "muscle:to:havana",
+        "muscle:take:santiago:1",
         "muscle:commit",
-        "cash-transfer:pinar-del-rio:syndicate:underground:1:to:government:troops",
         "march:origin:pinar-del-rio",
         "march:destination:ec-pinar-la-habana",
-        "march:group:1:0",
+        "march:group:1:0:cash:1:0",
         "march:finish",
     ] {
-        choose(&mut muscle_rescue, action);
+        choose(&mut muscle_then_carry, action);
     }
     assert_eq!(
-        muscle_rescue.observe().eligibility.syndicate_box,
+        muscle_then_carry.observe().eligibility.syndicate_box,
         Some(SequenceBox::OperationWithSpecialActivity)
     );
+    let ec = muscle_then_carry
+        .observe()
+        .spaces
+        .into_iter()
+        .find(|s| s.id == "ec-pinar-la-habana")
+        .unwrap();
+    assert_eq!(ec.cash.len(), 1);
+    assert_eq!(
+        (ec.cash[0].faction, ec.cash[0].cash),
+        (Faction::Syndicate, 1)
+    );
 
-    // 4b. When Pinar del Río's Casino is closed (so Muscle cannot move a Troop there),
-    //     early Muscle (at 0 or 4 Resources) and early Bribe (at 4 Resources) are refused with
-    //     Refusal::CashBlocked (Gist::CashBlocks). Early Profit opens on Close (removing the
-    //     Syndicate Cash for +3 frees the Guerrilla to March), while `profit:side:place` is
-    //     refused with Refusal::CashBlocked.
-    let mut unrescuable = cash_stranded;
+    // Close Pinar del Río's Casino too so no rescue into Pinar del Río is possible: early Muscle
+    // at 0 Resources, and early Muscle, Bribe and Profit Place at 4 Resources, stay supported
+    // because the Cash-holding Guerrilla still Marches to the adjacent EC for 0.
     {
-        let pinar = unrescuable
+        let pinar = cash_free_march
             .spaces
             .iter_mut()
             .find(|s| s.id == "pinar-del-rio")
@@ -1207,51 +1204,44 @@ fn early_special_activity_reserves_cash_guards_and_close_casino_in_march_and_ter
             }
         }
     }
-    let mut zero_res_unrescuable = unrescuable.clone().game().unwrap();
-    choose(&mut zero_res_unrescuable, "syndicate:march");
-    let zview = zero_res_unrescuable.observe();
-    let zmuscle = zview
+    let mut zero_res_closed = cash_free_march.clone().game().unwrap();
+    choose(&mut zero_res_closed, "syndicate:march");
+    let zmuscle = zero_res_closed
+        .observe()
         .choices
-        .iter()
+        .into_iter()
         .find(|c| c.action() == "muscle")
         .unwrap();
-    assert!(!zmuscle.supported);
-    assert_eq!(
-        zmuscle.refusal,
-        Some(Refusal::CashBlocked),
-        "Cash-blocked early Muscle at 0 Resources must be Refusal::CashBlocked: {}",
+    assert!(
+        zmuscle.supported,
+        "Muscle at 0 Resources stays supported even with Pinar del Río's Casino closed: {}",
         zmuscle.explanation
     );
 
-    unrescuable.resources[Faction::Syndicate.index()] = 4;
-    let mut funded_unrescuable = unrescuable.game().unwrap();
-    choose(&mut funded_unrescuable, "syndicate:march");
-    let fview = funded_unrescuable.observe();
-    for sa in ["muscle", "bribe"] {
+    cash_free_march.resources[Faction::Syndicate.index()] = 4;
+    let mut funded = cash_free_march.game().unwrap();
+    choose(&mut funded, "syndicate:march");
+    let fview = funded.observe();
+    for sa in ["muscle", "bribe", "profit"] {
         let row = fview.choices.iter().find(|c| c.action() == sa).unwrap();
         assert!(
-            !row.supported,
-            "{sa} should be refused while Cash strands March"
-        );
-        assert_eq!(
-            row.refusal,
-            Some(Refusal::CashBlocked),
-            "{sa} should be Refusal::CashBlocked when Cash blocks March: {}",
+            row.supported,
+            "{sa} should be supported when Cash-holding Guerrilla can March to EC for 0: {}",
             row.explanation
         );
     }
-    choose(&mut funded_unrescuable, "profit");
-    let pview = funded_unrescuable.observe();
-    let place_side = pview
-        .choices
-        .iter()
-        .find(|c| c.action() == "profit:side:place")
-        .unwrap();
-    assert!(!place_side.supported);
+    choose(&mut funded, "profit");
+    let pview = funded.observe();
     assert_eq!(
-        place_side.refusal,
-        Some(Refusal::CashBlocked),
-        "profit:side:place should be Refusal::CashBlocked when Cash blocks March: {}",
-        place_side.explanation
+        pview.profit.as_ref().and_then(|p| p.side),
+        Some(cuba_libre_unfolded::ProfitSide::Place),
+        "Profit should open directly on Place when Cash-holding Guerrilla can March for 0"
+    );
+    assert!(
+        pview
+            .choices
+            .iter()
+            .any(|c| c.supported && c.action().starts_with("profit:place:")),
+        "profit:place rows should be supported when Cash-holding Guerrilla can March for 0"
     );
 }

@@ -11,7 +11,7 @@
 //!
 //! Not read: which choices the Events of cards 19 to 21 offer, and what they do to the map. Tests
 //! of their own assert that. What Cash blocks is let off where the game refuses it for that
-//! reason, until #802 to #805 let holders move and leave.
+//! reason, until #803 to #805 let holders move and leave.
 use super::{
     card_17_whole::{
         Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces,
@@ -474,9 +474,56 @@ fn event_moves_resources(before: &Observation, by: Faction, action: &str, after:
 }
 
 /// A piece that only turns over keeps its Cash (R 4.5.2): the actions that turn pieces leave under
-/// each faction's pieces of a kind, in each space, what they held.
+/// each faction's pieces of a kind, in each space, what they held. A March moves Cash only with
+/// the marching faction's Guerrillas, conserving the exact multiset of their markers across the
+/// map and leaving every other piece's Cash in place.
 fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observation) {
-    let turns = match action.split(':').collect::<Vec<_>>()[..] {
+    let words: Vec<_> = action.split(':').collect();
+    if matches!(words[..], ["march", "finish" | "resolve-plan"]) {
+        let mover = before.march.as_ref().expect("open March").faction();
+        let held_other = |view: &Observation| {
+            view.spaces
+                .iter()
+                .map(|space| {
+                    let mut held: Vec<_> = space
+                        .cash
+                        .iter()
+                        .filter(|h| !(h.faction == mover && h.kind == Kind::Guerrilla))
+                        .map(|h| (h.faction.index(), h.kind as u8, h.cash))
+                        .collect();
+                    held.sort_unstable();
+                    (space.id.clone(), held)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mover_cash = |view: &Observation| {
+            let mut amounts: Vec<u8> = view
+                .spaces
+                .iter()
+                .flat_map(|space| &space.cash)
+                .filter(|h| h.faction == mover && h.kind == Kind::Guerrilla)
+                .map(|h| h.cash)
+                .collect();
+            amounts.sort_unstable();
+            amounts
+        };
+        assert_eq!(
+            held_other(before),
+            held_other(after),
+            "other Cash after {action}"
+        );
+        assert_eq!(
+            mover_cash(before),
+            mover_cash(after),
+            "moving faction Cash multiset after {action}"
+        );
+        assert_eq!(
+            before.cash_available, after.cash_available,
+            "Cash Available after {action}"
+        );
+        return;
+    }
+    let turns = match words[..] {
         ["terror" | "attack", ..] | ["bribe", "commit"] | ["resolve-shaded"] => true,
         ["garrison" | "sweep", "activate", ..] | ["march", ..] => true,
         ["paid-rally" | "rally", _, how, ..] => how == "flip",

@@ -66,21 +66,34 @@ struct Move<'a> {
 
 /// The plan as it stands, in the order planned, which is the order of its choices.
 fn moves(view: &Observation) -> Vec<Move<'_>> {
-    let planned = |origin, destination, pieces: [(Piece, u8); 2]| Move {
-        origin,
-        destination,
-        pieces: pieces.into_iter().filter(|(_, count)| *count > 0).collect(),
-    };
+    fn planned<'a>(
+        origin: &'a str,
+        destination: &'a str,
+        pieces: impl IntoIterator<Item = (Piece, u8)>,
+    ) -> Move<'a> {
+        Move {
+            origin,
+            destination,
+            pieces: pieces.into_iter().filter(|(_, count)| *count > 0).collect(),
+        }
+    }
     if let Some(march) = &view.march {
         let faction = march.faction();
         march
             .planned(&view.spaces)
-            .map(|(origin, destination, [underground, active])| {
-                let pieces = [
-                    (Piece::Underground(faction), underground),
-                    (Piece::Active(faction), active),
-                ];
-                planned(&origin.id, &destination.id, pieces)
+            .map(|(origin, destination, [underground, active], cash)| {
+                let u_cash: u8 = cash[0].iter().sum();
+                let a_cash: u8 = cash[1].iter().sum();
+                planned(
+                    &origin.id,
+                    &destination.id,
+                    [
+                        (Piece::Underground(faction), underground),
+                        (Piece::Cash, u_cash),
+                        (Piece::Active(faction), active),
+                        (Piece::Cash, a_cash),
+                    ],
+                )
             })
             .collect()
     } else if let Some(garrison) = &view.garrison {
@@ -537,7 +550,8 @@ pub(super) fn draw(
         for (n, ((piece, count), [left, counted])) in (1..).zip(group.placed()) {
             let [below, height] = at::PIECE;
             let x = fig::ROW_X + at::PIECES + left;
-            let place = [x, top + below, piece.size(height)[0], height];
+            let [w, h] = piece.size(height);
+            let place = [x, top + below + (height - h) / 2., w, h];
             piece.draw(commands, art, place, format!("{name}-piece:{n}"), s, o);
             words(
                 commands,
@@ -631,21 +645,59 @@ pub(super) mod tests {
             _ => ["march:origin:", "march:destination:"],
         };
         for _ in 0..most {
-            let Some(mut next) = stepped(&game, &[first]) else {
-                break;
-            };
-            next = stepped(&next, &[second]).expect("the place has another end");
             if operation == "march" {
-                for fewer in ["march:quantity:0:2", "march:quantity:0:1"] {
-                    next = stepped(&next, &[fewer]).unwrap_or(next);
+                let origins: Vec<String> = game
+                    .observe()
+                    .choices
+                    .into_iter()
+                    .filter(|c| c.supported && c.action().starts_with(first))
+                    .map(|c| c.action().to_owned())
+                    .collect();
+                if origins.is_empty() {
+                    break;
                 }
-                // One Guerrilla: an Underground one alone, or the Active one that is left.
-                let alone = stepped(&next, &["march:quantity:1:0"]);
-                let alone = alone.and_then(|next| stepped(&next, &["march:group:1:0"]));
-                game = alone
-                    .or_else(|| stepped(&next, &["march:group:1:0", "march:group:0:1"]))
-                    .expect("one Guerrilla to plan");
+                let mut fallback = None;
+                let mut chosen = None;
+                for origin in &origins {
+                    let mut next = submitted(game.clone(), &[origin]);
+                    next = stepped(&next, &[second]).expect("the place has another end");
+                    while offered(&next, &["march:group:1:0", "march:group:0:1"]).is_none() {
+                        let choices = next.observe().choices;
+                        let is_fewer = |c: &&crate::Choice| {
+                            c.supported
+                                && c.action().starts_with("march:quantity:")
+                                && c.label.starts_with("Select one fewer")
+                        };
+                        let fewer = choices
+                            .iter()
+                            .filter(is_fewer)
+                            .find(|c| c.action().contains(":cash:"))
+                            .or_else(|| {
+                                choices
+                                    .iter()
+                                    .filter(is_fewer)
+                                    .find(|c| c.action().starts_with("march:quantity:1:"))
+                            })
+                            .or_else(|| choices.iter().find(is_fewer))
+                            .map(|c| c.action().to_owned())
+                            .expect("a quantity row to trim");
+                        next = submitted(next, &[&fewer]);
+                    }
+                    let group = offered(&next, &["march:group:1:0", "march:group:0:1"])
+                        .expect("one Guerrilla to plan");
+                    let planned = submitted(next, &[&group]);
+                    if !group.contains(":cash:") {
+                        chosen = Some(planned);
+                        break;
+                    }
+                    fallback.get_or_insert(planned);
+                }
+                game = chosen.or(fallback).expect("one Guerrilla to plan");
             } else {
+                let Some(mut next) = stepped(&game, &[first]) else {
+                    break;
+                };
+                next = stepped(&next, &[second]).expect("the place has another end");
                 let adds = ["troops", "police"].map(|c| format!("{operation}:quantity:{c}:add"));
                 next = stepped(&next, &[&adds[0], &adds[1]]).expect("a cube to add");
                 game = submitted(next, &[&format!("{operation}:plan-move")]);
@@ -1405,5 +1457,69 @@ pub(super) mod tests {
             assert_eq!(drawn, counts);
             assert_eq!(list.too_wide(), Vec::<String>::new());
         }
+    }
+
+    /// A planned March group carrying Cash on both faces on the widest route draws Cash beside
+    /// each face and still fits one line.
+    #[test]
+    fn a_widest_march_group_with_cash_draws_cash_and_fits_one_line() {
+        use crate::State::{Active, Underground};
+        let mut start = position(7, Faction::M26, &[Kind::Guerrilla]);
+        for space in &mut start.spaces {
+            space
+                .pieces
+                .retain(|g| g.faction != Faction::M26 || g.kind != Kind::Guerrilla);
+            if space.id == "ec-las-villas-camaguey" {
+                space.pieces.extend([
+                    Group {
+                        faction: Faction::M26,
+                        kind: Kind::Guerrilla,
+                        state: Underground,
+                        count: 5,
+                    },
+                    Group {
+                        faction: Faction::M26,
+                        kind: Kind::Guerrilla,
+                        state: Active,
+                        count: 10,
+                    },
+                ]);
+                space.cash.extend([
+                    crate::CashHolder {
+                        faction: Faction::M26,
+                        kind: Kind::Guerrilla,
+                        state: Underground,
+                        cash: 2,
+                    },
+                    crate::CashHolder {
+                        faction: Faction::M26,
+                        kind: Kind::Guerrilla,
+                        state: Active,
+                        cash: 2,
+                    },
+                ]);
+            }
+        }
+        let march = submitted(
+            submitted(start.game().unwrap(), &PASSES),
+            &[
+                "march",
+                "march:origin:ec-las-villas-camaguey",
+                "march:destination:camaguey-province",
+                "march:group:5:10:cash:2:2",
+            ],
+        );
+        let view = march.observe();
+        let list = list(&view, &Interface::default()).expect("a plan");
+        assert_eq!(
+            list.groups[0].pieces,
+            vec![
+                (Piece::Underground(Faction::M26), 5),
+                (Piece::Cash, 2),
+                (Piece::Active(Faction::M26), 10),
+                (Piece::Cash, 2),
+            ]
+        );
+        assert_eq!(list.too_wide(), Vec::<String>::new());
     }
 }

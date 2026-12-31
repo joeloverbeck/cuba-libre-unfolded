@@ -618,7 +618,7 @@ fn returning_a_holder_in_the_middle_of_march_moves_its_cash_and_march_goes_on() 
             "march",
             "march:origin:santiago",
             "march:destination:sierra-maestra",
-            "march:quantity:0:2",
+            "march:quantity:0:cash:2:0",
             "march:group:2:0",
             "remove",
         ]);
@@ -641,7 +641,7 @@ fn returning_a_holder_in_the_middle_of_march_moves_its_cash_and_march_goes_on() 
         assert_eq!(played.now().cash_available, available);
         played.play(&["march:origin:santiago", "march:destination:sierra-maestra"]);
         if moves == 1 {
-            played.play(&["march:quantity:0:1"]);
+            played.play(&["march:quantity:0:cash:2:0"]);
         }
         played.play(&[&format!("march:group:{moves}:0"), "march:finish"]);
         assert_eq!(cash(&played, "santiago"), left);
@@ -970,9 +970,9 @@ fn bribe_says_what_cash_turns_with_the_guerrillas_it_flips() {
     }
 }
 
-/// Two Guerrillas March past each other, and the one that leaves Santiago holds Cash. The board
-/// afterwards would have a Guerrilla there to hold it, but R 4.5.2 has the Cash move with its own.
-/// Until #802 carries it, March refuses the plan.
+/// Two Guerrillas March past each other, and the one that leaves Santiago holds Cash. Even though
+/// another Guerrilla takes its place in Santiago, R 4.5.2 has the Cash move with its own piece to
+/// Sierra Maestra (#802).
 #[test]
 fn march_does_not_leave_cash_to_a_guerrilla_that_takes_its_holder_s_place() {
     let one = [(M26, Guerrilla, Underground, 1)];
@@ -985,19 +985,16 @@ fn march_does_not_leave_cash_to_a_guerrilla_that_takes_its_holder_s_place() {
         "march",
         "march:origin:santiago",
         "march:destination:sierra-maestra",
-        "march:group:1:0",
+        "march:group:1:0:cash:2:0",
         "march:origin:sierra-maestra",
         "march:destination:santiago",
         "march:group:1:0",
+        "march:finish",
     ]);
-    let choices = &played.now().choices;
-    let finish = choices.iter().find(|c| c.action() == "march:finish");
-    let finish = finish.unwrap();
-    assert!(!finish.supported);
-    assert!(
-        finish.explanation.contains("holds Cash"),
-        "{}",
-        finish.explanation
+    assert!(cash(&played, "santiago").is_empty());
+    assert_eq!(
+        cash(&played, "sierra-maestra"),
+        ["26July Guerrilla Underground 2"]
     );
 }
 

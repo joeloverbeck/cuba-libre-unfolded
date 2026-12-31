@@ -26,7 +26,6 @@ pub(super) use pick::{Pick, Way, split_holder};
 pub(super) const LEFT_BEHIND: &str = "A piece that this would move or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 /// The space tag's one-line reason row where Cash blocks what would act there.
 pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
-const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";
 
 impl Game {
     /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
@@ -123,9 +122,6 @@ impl Game {
             Err(reason) if reason == CHOOSE_DESTINATION => Some(LEFT_BEHIND.into()),
             Err(reason) => Some(reason),
             Ok(()) if after.cash_violation().is_some() => Some(LEFT_BEHIND.into()),
-            Ok(()) if after.march_stranded() && !self.march_stranded() => {
-                Some(MARCH_STRANDED.into())
-            }
             Ok(()) => after.the_twelve_stranded().map(str::to_owned),
         }
     }

@@ -286,7 +286,7 @@ impl CommittedStep {
             Self::MarchPaid(paid) => ResultItem::new(format!("Paid {} total", resources(*paid))),
             Self::MarchMove(faction, group) => {
                 let [origin, destination] = [space(&group.origin), space(&group.destination)];
-                march::group_item(*faction, origin, destination, group.count)
+                march::group_item(*faction, origin, destination, group.count, &group.cash)
             }
             Self::Terror(faction, terror) => terror_done(*faction, terror, space(&terror.space)),
             Self::Attack(faction, attacked) => {

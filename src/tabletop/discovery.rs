@@ -3043,40 +3043,53 @@ fn drawn_change<'a>(lines: impl Iterator<Item = &'a crate::PieceLine>) -> Change
         let says = |words: &[&str]| line.words.iter().any(|w| words.contains(&&**w));
         let leaves = says(&["to Available", "returned", "removed"]);
         let origin = origin_of(line);
-        let (cash, pieces): (Vec<&crate::Shown>, Vec<&crate::Shown>) =
-            (line.pieces.iter()).partition(|shown| shown.token == crate::Token::Cash);
-        let cash: i32 = cash
+        // Pair each piece with any immediately following Cash token (e.g., [UG, Cash, AC, Cash],
+        // [Holder, Cash] -> [Receiver], [Guerrilla, Cash] from origin); leading standalone Cash
+        // (no piece on the line) is handled separately.
+        let mut pairs: Vec<(&crate::Shown, i32)> = vec![];
+        let mut standalone_cash: i32 = 0;
+        let mut total_cash: i32 = 0;
+        for shown in &line.pieces {
+            if shown.token == crate::Token::Cash {
+                let c = i32::from(shown.count.unwrap());
+                total_cash += c;
+                if let Some((_, attached)) = pairs.last_mut() {
+                    *attached += c;
+                } else {
+                    standalone_cash += c;
+                }
+            } else {
+                pairs.push((shown, 0));
+            }
+        }
+        let count: i32 = pairs
             .iter()
-            .map(|shown| i32::from(shown.count.unwrap()))
-            .sum();
-        let count: i32 = pieces
-            .iter()
-            .filter_map(|shown| shown.count)
+            .filter_map(|(shown, _)| shown.count)
             .map(i32::from)
             .sum();
-        if pieces.is_empty() && line.became.is_empty() && leaves {
-            *change.entry(available()).or_default() += cash;
+        if pairs.is_empty() && line.became.is_empty() && leaves {
+            *change.entry(available()).or_default() += standalone_cash;
         }
         let mut add = |space: &str, token: crate::Token, held, n: i32| {
             let key = (space.to_owned(), format!("{token:?}"), held);
             *change.entry(key).or_default() += n;
         };
-        for shown in pieces {
+        for (shown, piece_cash) in pairs {
             let n = shown.count.map_or(0, i32::from);
             // Cash leaves the piece beside it, or moves with it.
-            if cash > 0 {
+            if piece_cash > 0 {
                 add(
                     origin.as_ref().unwrap_or(&line.space),
                     shown.token,
                     true,
-                    -cash,
+                    -piece_cash,
                 );
             }
             match &origin {
                 Some(origin) => {
                     add(origin, shown.token, false, -n);
                     add(&line.space, shown.token, false, n);
-                    add(&line.space, shown.token, true, cash);
+                    add(&line.space, shown.token, true, piece_cash);
                 }
                 None if leaves || !line.became.is_empty() => {
                     add(&line.space, shown.token, false, -n)
@@ -3092,12 +3105,12 @@ fn drawn_change<'a>(lines: impl Iterator<Item = &'a crate::PieceLine>) -> Change
             }
         }
         for shown in &line.became {
-            let gained = if cash > 0 {
-                cash
+            let gained = if total_cash > 0 {
+                total_cash
             } else {
                 shown.count.map_or(count, i32::from)
             };
-            add(&line.space, shown.token, cash > 0, gained);
+            add(&line.space, shown.token, total_cash > 0, gained);
         }
     }
     change.retain(|_, n| *n != 0);
@@ -3126,20 +3139,38 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
     let lines = || items.iter().filter_map(|item| item.piece_lines()).flatten();
     let origins: Vec<String> = lines().filter_map(origin_of).collect();
     let told = drawn_change(lines());
-    // Under a piece like the one that leaves with it, Cash seems to stay.
-    let held = |change: &Change| -> Change {
-        let under = |(space, piece, held): &(String, String, bool)| {
-            let pieces = (space.clone(), piece.clone(), false);
-            *held
-                && told.contains_key(&(space.clone(), piece.clone(), true))
-                && told.get(&pieces).is_none_or(|n| *n > 0)
-        };
-        let change = change.iter().filter(|(key, _)| under(key));
-        change.map(|(key, n)| (key.clone(), *n)).collect()
+    // Under a piece like the one that leaves with it, Cash seems to stay. At move origins,
+    // pieces and their carried Cash are drawn with arrival faces (#816), so merge faces there.
+    let held_of = |source: &Change| -> Change {
+        let mut out = Change::new();
+        for ((space, token, _), n) in source.iter().filter(|((.., held), _)| *held) {
+            let normalized = if origins.contains(space) {
+                token.replace("Active", "Underground")
+            } else {
+                token.clone()
+            };
+            *out.entry((space.clone(), normalized, true)).or_default() += n;
+        }
+        out.retain(|_, n| *n != 0);
+        out
+    };
+    let told_held = held_of(&told);
+    let change_held = held_of(change);
+    let pieces_told = pieces_of(&told, &origins);
+    let kept = |source: &Change| -> Change {
+        source
+            .iter()
+            .filter(|((space, piece, _), _)| {
+                let key = (space.clone(), piece.clone(), false);
+                told_held.contains_key(&(space.clone(), piece.clone(), true))
+                    && pieces_told.get(&key).is_none_or(|n| *n > 0)
+            })
+            .map(|(key, n)| (key.clone(), *n))
+            .collect()
     };
     let drawn = cash_gained(&told);
-    let right = pieces_of(&told, &origins) == pieces_of(change, &origins)
-        && held(&told) == held(change)
+    let right = pieces_told == pieces_of(change, &origins)
+        && kept(&told_held) == kept(&change_held)
         && (cash_gained(change).iter())
             .all(|(key, n)| drawn.get(key).is_some_and(|drawn| drawn >= n));
     (told, right)
@@ -3275,9 +3306,16 @@ fn drawn_results_are_what_changed_on_the_board() {
     }
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
-    // What places or returns Cash. No DONE list has a transfer or a returned piece, and an
-    // Assassinate or paid Rally Base exchange with Cash has its own test.
-    for kind in ["fangio", "profit", "reprisal"] {
+    // What places, moves or returns Cash. No DONE list has a transfer or a returned piece;
+    // Assassinate, paid Rally Base exchange, and Syndicate's March (Syndicate starts with no
+    // Guerrillas on the map) have their own test below.
+    for kind in [
+        "fangio",
+        "profit",
+        "reprisal",
+        "26July's March",
+        "Directorio's March",
+    ] {
         every.extend(["ON COMMIT", "DONE"].map(|list| format!("{list} {kind} with Cash")));
     }
     every.extend(["cash-transfer", "remove"].map(|kind| format!("ON COMMIT {kind} with Cash")));
@@ -3340,9 +3378,10 @@ const DRAWN: [&str; 26] = [
     "transport",
 ];
 
-/// The same for three commits that shuffled games reach too seldom: the free Rally of card 17's
-/// unshaded Event, an Assassinate whose target holds Cash, and a paid Rally Base exchange whose
-/// returned Guerrilla holds Cash.
+/// The same for commits that shuffled games reach too seldom: the free Rally of card 17's
+/// unshaded Event, an Assassinate whose target holds Cash, a paid Rally Base exchange whose
+/// returned Guerrilla holds Cash, Syndicate's March with Cash, and a mixed-face March that
+/// Activates Cash-holding Guerrillas.
 #[test]
 fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
@@ -3397,6 +3436,85 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     ] {
         explore::choose(&mut paid_rally_cash, action);
     }
+    let mut syndicate_march_start = Start {
+        current_card: 17,
+        draw_deck: vec![1],
+        ..Start::standard(1)
+    };
+    syndicate_march_start.resources[Faction::Syndicate.index()] = 10;
+    let pinar = syndicate_march_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "pinar-del-rio")
+        .unwrap();
+    pinar.pieces.push(crate::Group {
+        faction: Faction::Syndicate,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        count: 1,
+    });
+    pinar.cash.push(crate::CashHolder {
+        faction: Faction::Syndicate,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        cash: 2,
+    });
+    let mut syndicate_march = syndicate_march_start.game().unwrap();
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:march",
+        "march:origin:pinar-del-rio",
+        "march:destination:ec-pinar-la-habana",
+        "march:group:1:0:cash:2:0",
+    ] {
+        explore::choose(&mut syndicate_march, action);
+    }
+    let mut activated_march_start = Start {
+        current_card: 17,
+        draw_deck: vec![1],
+        ..Start::standard(1)
+    };
+    activated_march_start.resources[Faction::M26.index()] = 10;
+    activated_march_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "santiago")
+        .unwrap()
+        .support = 1;
+    let sierra = activated_march_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap();
+    sierra.pieces.push(crate::Group {
+        faction: Faction::M26,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Active,
+        count: 1,
+    });
+    sierra.cash.push(crate::CashHolder {
+        faction: Faction::M26,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        cash: 2,
+    });
+    sierra.cash.push(crate::CashHolder {
+        faction: Faction::M26,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Active,
+        cash: 1,
+    });
+    let mut activated_march = activated_march_start.game().unwrap();
+    for action in [
+        "march",
+        "march:origin:sierra-maestra",
+        "march:destination:santiago",
+        "march:group:2:1:cash:2:1",
+    ] {
+        explore::choose(&mut activated_march, action);
+    }
     for (mut game, action) in [
         (rally, "rally:sierra-maestra:place:4"),
         (
@@ -3404,6 +3522,8 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
             "directorio:assassinate:commandeer:directorio:active",
         ),
         (paid_rally_cash, "paid-rally:exchange:commit"),
+        (syndicate_march, "march:finish"),
+        (activated_march, "march:resolve-plan"),
     ] {
         let before = game.observe();
         let id = format!("{}:{action}", before.revision);
@@ -3419,6 +3539,10 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
             let (told, right) = draws(items, &change);
             assert!(right, "{action} drew {told:?}, not {change:?}: {items:#?}");
         }
+        assert_eq!(
+            choice::misdrawn(commit.on_commit(), &done),
+            Vec::<String>::new()
+        );
     }
 }
 

@@ -440,6 +440,7 @@ impl Game {
         self.train_follows(moved);
         self.profit_follows(moved);
         self.bribe_follows(moved);
+        self.march_follows(moved);
     }
 
     /// What a holder's return does with its Cash, one effect per item (spec #353):

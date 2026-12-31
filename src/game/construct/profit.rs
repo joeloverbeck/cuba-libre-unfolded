@@ -1287,9 +1287,19 @@ impl Game {
                     return Err(refusal.words_alone());
                 }
                 self.apply_selection(&selection);
-                if let Selection::Place(placements) = &selection {
-                    self.clear_march_plan_on_cash(placements);
-                }
+                let cash_spaces: Vec<String> = match &selection {
+                    Selection::Place(placements) => placements
+                        .iter()
+                        .filter(|p| p.faction == Faction::Syndicate && p.kind == Kind::Guerrilla)
+                        .map(|p| p.space.clone())
+                        .collect(),
+                    Selection::Close(items) => items
+                        .iter()
+                        .filter(|item| matches!(item.target, CloseTarget::Cash { .. }))
+                        .map(|item| item.space.clone())
+                        .collect(),
+                };
+                self.clear_march_plan_on_profit(&cash_spaces);
                 self.set_syndicate_activity(SyndicateActivity::Profit(ProfitState::Committed(
                     selection,
                 )));
