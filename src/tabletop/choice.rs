@@ -3457,6 +3457,9 @@ fn refusal_pill(view: &Observation, choice: &Choice) -> Option<&'static str> {
     })
 }
 
+/// What the panel says of a piece whose Cash stops the action.
+pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
+
 /// What the commit reads for a pinned choice that the rules refuse (CHOICE.md, "Refused
 /// rows").
 fn refusal_words(view: &Observation, choice: &Choice) -> String {
@@ -3469,7 +3472,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
     };
     match refusal(choice) {
         Refusal::NotBuilt => "Not built yet".into(),
-        Refusal::CashBlocked => "Cash blocks it".into(),
+        Refusal::CashBlocked => CASH_BLOCKS.into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         Refusal::NoSpace if choice.opens_construct() => "No space for Construct".into(),
@@ -3548,10 +3551,17 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
     }
 }
 
-/// The faction whose piece the open space's Attack removed last.
-pub(super) fn targeted(view: &Observation) -> Option<Faction> {
+/// The faction that the open space's Attack has targeted, where `choice` is refused because its
+/// pieces come first (R 3.1).
+pub(super) fn waits_for(view: &Observation, choice: &Choice) -> Option<Faction> {
+    choice.part(crate::Gist::TargetedFirst)?;
     let open = view.attack.as_ref()?.open_space()?;
     Some(open.result.as_ref()?.removed.last()?.faction)
+}
+
+/// What the panel says of a piece that waits for the pieces of `first`.
+pub(super) fn come_first(first: Faction) -> String {
+    format!("{}'s pieces come first", first.name())
 }
 
 /// What the commit reads for a choice that nothing in this decision makes available, naming
@@ -3561,10 +3571,8 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     let act = choice.action();
     // Its label names the piece, too long for the button.
     if act.starts_with(attack::REMOVE) {
-        return match targeted(view) {
-            Some(first) if choice.part(crate::Gist::TargetedFirst).is_some() => {
-                format!("{}'s pieces come first", first.name())
-            }
+        return match waits_for(view, choice) {
+            Some(first) => come_first(first),
             _ if act.ends_with("casino") => "The Casino is safe".into(),
             _ => "The Base comes last".into(),
         };
@@ -3634,9 +3642,10 @@ pub(super) fn withdrawal_label_width(view: &Observation, ui: &Interface) -> Opti
 }
 
 /// Checks that every option row on `view`'s decision panel, offered or refused, fits on one
-/// line inside its row (leaving clear margin before any status pill), that a planned group and
-/// a Cash holder with its receivers fit on their lines, and that the commit button that pinning
-/// any of them shows fits on one line at `COMMIT_SIZE` (#550 retro, #755, #821).
+/// line inside its row (leaving clear margin before any status pill), that a planned group, the
+/// enemy pieces with their words, and a Cash holder with its receivers fit on their lines, and that
+/// the commit button that pinning any of them shows fits on one line at `COMMIT_SIZE` (#550 retro,
+/// #755, #821, #846).
 #[cfg(test)]
 pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> {
     let mut violations = vec![];

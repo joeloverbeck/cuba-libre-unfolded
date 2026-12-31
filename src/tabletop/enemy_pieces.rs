@@ -70,7 +70,7 @@ enum Stays {
     /// This action does not take a piece's Cash yet (#805).
     HoldingCash,
     /// The success has targeted another faction, whose other pieces come first (R 3.1).
-    Targeted(Option<Faction>),
+    Targeted(Faction),
     /// A Base or a Casino, while the pieces that protect it are there (R 3.3.3).
     Protected,
 }
@@ -78,28 +78,27 @@ enum Stays {
 impl Stays {
     fn of(view: &Observation, choice: &Choice) -> Self {
         if choice.part(Gist::CashBlocks).is_some() {
-            Self::HoldingCash
-        } else if choice.part(Gist::TargetedFirst).is_some() {
-            Self::Targeted(choice::targeted(view))
-        } else {
-            Self::Protected
+            return Self::HoldingCash;
         }
+        choice::waits_for(view, choice).map_or(Self::Protected, Self::Targeted)
     }
 
     /// The name of its line.
     fn line(self) -> String {
         match self {
             Self::HoldingCash => HOLDING_CASH.into(),
-            Self::Targeted(Some(first)) => format!("{} first", first.name()),
-            Self::Targeted(None) | Self::Protected => OTHERS_FIRST.into(),
+            Self::Targeted(first) => format!("{} first", first.name()),
+            Self::Protected => OTHERS_FIRST.into(),
         }
     }
 
     /// What it says of `piece`.
     fn words(self, piece: &EnemyPiece) -> String {
         match (self, piece.kind) {
-            (Self::HoldingCash, _) => "Cash blocks it".into(),
-            (Self::Targeted(Some(first)), _) => format!("{}'s pieces come first", first.name()),
+            (Self::HoldingCash, _) => choice::CASH_BLOCKS.into(),
+            // Beside the words of its Cash only the shorter ones of its line fit.
+            (Self::Targeted(_), _) if piece.holds != [0] => self.line(),
+            (Self::Targeted(first), _) => choice::come_first(first),
             (_, Kind::Casino) => "safe while Syndicate Guerrillas, Troops or Police stay".into(),
             _ if piece.faction == Faction::Government => "after all its cubes".into(),
             _ => "after all its Guerrillas".into(),
@@ -234,7 +233,7 @@ pub(super) fn block<'a>(view: &'a Observation, ui: &Interface, first: f32) -> Op
             target.enemy.holds.clone(),
         )
     });
-    let (taken, kept): (Vec<_>, Vec<_>) = targets
+    let (taken, mut kept): (Vec<_>, Vec<_>) = targets
         .into_iter()
         .partition(|target| target.stays.is_none());
     let from = fig::ROW_X + first_button();
@@ -287,8 +286,6 @@ pub(super) fn block<'a>(view: &'a Observation, ui: &Interface, first: f32) -> Op
         let heading = "CANNOT BE REMOVED NOW";
         block.headings.push(("enemy-pieces:cannot", heading, top));
         top += at::HEADING;
-        let mut reasons: Vec<String> = vec![];
-        let mut kept = kept;
         // The reasons in their order, each with its pieces in theirs.
         kept.sort_by_key(|target| match target.stays {
             Some(Stays::HoldingCash) => 0,
@@ -298,14 +295,13 @@ pub(super) fn block<'a>(view: &'a Observation, ui: &Interface, first: f32) -> Op
         let [inside, down, apart, owners] = at::KEPT;
         let [across, up] = at::AROUND;
         for mut target in kept {
-            let reason = target.stays.expect("it stays").line();
-            if reasons.last() != Some(&reason) {
+            let name = LineName::Reason(target.stays.expect("it stays").line());
+            if block.lines.last().is_none_or(|line| line.name != name) {
                 block.lines.push(Line {
-                    name: LineName::Reason(reason.clone()),
+                    name,
                     top,
                     targets: vec![],
                 });
-                reasons.push(reason);
                 top += at::REASON;
             }
             let line = block.lines.last_mut().expect("its reason's line");
@@ -389,7 +385,7 @@ impl<'a> Block<'a> {
 }
 
 /// Draws the block. While an agent decides, the pieces that can be removed have no plates, as its
-/// options have none; they still open their briefings.
+/// options have none; they still open their briefings. A pinned piece without a plate has a ring.
 pub(super) fn draw(
     commands: &mut Commands,
     art: &Art,
@@ -451,7 +447,7 @@ pub(super) fn draw(
             let pin = Action::Pin(action.into());
             let area = planned::area(commands, target.place, &part, pin, s, o);
             let pinned = ui.choice.pinned.as_deref() == Some(action);
-            if target.stays.is_none() && (pinned || ui.can_confirm(target.choice)) {
+            if ui.can_confirm(target.choice) {
                 cash_transfers::button(commands, area, pinned, s);
             } else if pinned {
                 cash_transfers::ring(commands, area, INK, s);
@@ -778,12 +774,14 @@ mod tests {
     type Held = Vec<(&'static str, Vec<(Kept, u8)>)>;
 
     /// Every way to hold the 4 Cash markers in Las Villas and other spaces, or in others alone, by
-    /// each kind in turn, and the tallest Cash lines that there can be.
+    /// Government's cubes, whose Cash an agent's turn lists too, and by a mix of other pieces, and
+    /// the tallest Cash lines that there can be.
     fn spreads() -> Vec<Held> {
-        let givers = [[T, P, T, P], [T, D, S, M], [P, MA, DA, SA]];
+        let cubes = [T, P, T, P];
+        let mixes = [[T, D, S, M], [P, MA, DA, SA]];
         let mut spreads: Vec<Held> = vec![];
-        for (share, givers) in shares().iter().zip(givers.iter().cycle()) {
-            for there in [true, false] {
+        for (share, mix) in shares().iter().zip(mixes.iter().cycle()) {
+            for (there, givers) in [(true, &cubes), (true, mix), (false, &cubes), (false, mix)] {
                 let mut givers = givers.iter().cycle();
                 let spaces = there.then_some("las-villas").into_iter().chain(LONG);
                 let held = spaces.zip(share).map(|(space, held)| {
@@ -802,7 +800,7 @@ mod tests {
     }
 
     /// The pieces for `held` without the Cash: `faction`'s Guerrillas beside every kind and face of
-    /// enemy piece in Las Villas, more of them than Police (R 4.4.3), and beside Government's Troops
+    /// enemy piece in Las Villas, more of them than Police (R 4.4.3), and beside a Troop and a Casino
     /// in Matanzas, enough for a roll of 3 (R 3.3.3), and every kind in the spaces of `held`, as far
     /// as the game has them (R 1.4.1).
     fn beside(held: &Held, faction: Faction) -> Start {
@@ -815,7 +813,7 @@ mod tests {
         for (space, held) in held {
             wanted.extend(held.iter().map(|(kept, _)| (*space, *kept)));
         }
-        wanted.extend([T, T].map(|kept| ("matanzas", kept)));
+        wanted.extend([T, CASINO].map(|kept| ("matanzas", kept)));
         wanted.extend([BASE, CASINO].map(|kept| ("las-villas", kept)));
         let enemies = EVERY.into_iter().filter(|kept| kept.0 != faction);
         wanted.extend(enemies.map(|kept| ("las-villas", kept)));
@@ -856,7 +854,8 @@ mod tests {
     }
 
     /// `mode`'s list in Las Villas for `faction`, after the same Operation in Matanzas if it was
-    /// there `earlier`.
+    /// there `earlier`. An Attack there removes a Troop and closes the Casino, which DONE tells on
+    /// lines of their own.
     fn opened(mut start: Start, faction: Faction, mode: Mode, earlier: bool) -> Game {
         start.eligible = Faction::ALL.map(|eligible| eligible == faction);
         let mut game = start.game().unwrap();
@@ -876,8 +875,8 @@ mod tests {
         let attack = if faction == M26 { "attack" } else { ATTACK[0] };
         take(&mut game, &[attack]);
         if earlier {
-            let troops = SECOND[3];
-            take(&mut game, &["attack:matanzas", before, troops, troops]);
+            let casino = "attack:remove:syndicate:open-casino";
+            take(&mut game, &["attack:matanzas", before, SECOND[3], casino]);
             // Captured Goods, where the build asks for them (R 3.3.3).
             if (game.observe().choices.iter()).any(|choice| choice.action() == "attack:place") {
                 take(&mut game, &["attack:place"]);
@@ -902,6 +901,53 @@ mod tests {
         }
         games.push(first);
         games
+    }
+
+    /// Where each Guerrilla of a faction that waits for the targeted one holds Cash, its words name
+    /// that Cash too, and still fit (#846).
+    #[test]
+    fn the_words_of_a_waiting_faction_that_all_holds_cash_fit() {
+        let read = |faction: Faction, first: Faction, waiting: Kept, held: &[u8]| {
+            let own = |state| (faction, Kind::Guerrilla, state);
+            let mut pieces = vec![own(State::Underground)];
+            pieces.extend([own(State::Active); 5]);
+            pieces.extend(match first {
+                Government => [T; 2],
+                first => [(first, Kind::Guerrilla, State::Active); 2],
+            });
+            pieces.extend(held.iter().map(|_| waiting));
+            let held: Vec<(Kept, u8)> = held.iter().map(|&cash| (waiting, cash)).collect();
+            let start = dealt(&[("las-villas", &pieces, &held)]);
+            let mut game = opened(start, faction, Mode::Attack, false);
+            take(&mut game, &[&format!("attack:remove:{}:", first.slug())]);
+            let view = game.observe();
+            let block = choice::enemy_pieces(&view, &seated(&[])).unwrap();
+            assert_eq!(block.too_wide(), [""; 0]);
+            let mut waits = block.targets().filter(|(line, _)| {
+                line.name == LineName::Reason(format!("{} first", first.name()))
+            });
+            let (_, target) = waits.next().expect("the waiting holders");
+            assert!(waits.next().is_none());
+            target.words()
+        };
+        for (faction, waiting) in [(Directorio, [M, MA, S, SA]), (M26, [D, DA, S, SA])] {
+            for waiting in waiting {
+                let others = Faction::ALL.into_iter();
+                for first in others.filter(|first| ![faction, waiting.0].contains(first)) {
+                    for held in [&[1][..], &[1, 3]] {
+                        read(faction, first, waiting, held);
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            read(Directorio, Government, S, &[1]),
+            "Syndicate Guerrilla · Underground · holding 1 Cash · Government first"
+        );
+        assert_eq!(
+            read(M26, Government, D, &[1, 3]),
+            "Directorio Guerrilla · Underground · holding 1 or 3 Cash · Government first"
+        );
     }
 
     /// However the 4 Cash markers are spread between the attacked space and others, for a person
@@ -938,9 +984,16 @@ mod tests {
                     found.extend(dropped.iter().map(|act| format!("{act} has no place")));
                     for agents in [&[][..], &[faction]] {
                         let ui = seated(agents);
-                        assert!(choice::enemy_pieces(&view, &ui).is_some());
+                        let block = choice::enemy_pieces(&view, &ui).expect("the list");
                         let over = choice::over_the_seat_cards(&view, &ui);
                         found.extend(over.map(|extents| format!("agents {agents:?}: {extents}")));
+                        let stops = choice::panel_focusable(&view, &ui);
+                        for (_, target) in block.targets() {
+                            let option = format!("option:{}", target.choice.action());
+                            if stops.iter().all(|(stop, _)| *stop != option) {
+                                found.push(format!("agents {agents:?}: no stop at {option}"));
+                            }
+                        }
                         ends.push(choice::panel_extents(&view, &ui).bottom);
                     }
                     let what = format!("{faction:?} {mode:?}, earlier {earlier}, {held:?}");
@@ -959,10 +1012,9 @@ mod tests {
         });
         let wrong: Vec<&String> = read.iter().flat_map(|(wrong, _)| wrong).collect();
         assert_eq!(wrong, [""; 0]);
-        // The lowest that the drawings' own scan found: 3 holders there, 1 elsewhere, an earlier
-        // space and an agent deciding.
+        // The tallest: 1103 in the drawings' own scan, and 18 for the line of the closed Casino.
         let ends = read.into_iter().flat_map(|(_, ends)| ends);
         let lowest = ends.fold(0., f32::max);
-        assert!((lowest - 1103.).abs() < 1., "{lowest}");
+        assert!((lowest - 1121.).abs() < 1., "{lowest}");
     }
 }

@@ -9,7 +9,7 @@
 //! piece set aside.
 use super::cash::{
     CashDestination, CashMoved, CashPlacement, Pick, cash_holders, cash_words, held_piece,
-    holder_kind,
+    holder_kind, holding,
 };
 use super::*;
 
@@ -154,11 +154,7 @@ impl Receiver {
     /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
     /// alike but for their Cash, so the amount says which one is meant.
     pub(crate) fn label(&self) -> String {
-        let piece = held_piece(self.at.piece());
-        match self.holds {
-            0 => piece,
-            holds => format!("{piece} · holding {}", cash_words(holds)),
-        }
+        holding(held_piece(self.at.piece()), &[self.holds])
     }
 }
 

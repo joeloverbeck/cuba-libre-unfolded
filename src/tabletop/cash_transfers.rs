@@ -854,11 +854,13 @@ pub(super) fn ring(commands: &mut Commands, area: Entity, ink: Color, s: f32) {
 }
 
 /// The place of the plate with the words `said` of a control whose left is `x`: from the control's
-/// left, moved within the rows, and its top at `top` (frame units).
+/// left, moved within the rows, and its top at `top` (frame units). Words wider than the rows begin
+/// at their left.
 pub(super) fn plate_at(said: &str, x: f32, top: f32) -> [f32; 4] {
     let [back, _, height, inset, _, size] = at::WORDS;
     let wide = line_width(Face::Regular, size, said) + 2. * inset;
-    let left = (x - back).clamp(fig::ROW_X, fig::ROW_X + fig::ROW_W - wide);
+    let left = (x - back).min(fig::ROW_X + fig::ROW_W - wide);
+    let left = left.max(fig::ROW_X);
     [left, top, wide, height]
 }
 

@@ -105,7 +105,7 @@ That Cash blocks a removal is no rule of the game. This build does not play it y
 ## Common to all of them
 
 - What may be taken does not change. Attack still refuses pieces with Cash, and Assassinate still takes them.
-- Pieces alike in owner, kind, face and Cash share one button, as they share one row today.
+- Pieces alike in owner, kind, face and Cash share one button, as Attack's share one row today.
 - A piece that may not be taken can still be pointed at and focused, and then gives its reason.
 - "Remove nothing here", the other rows, the Cash transfers, the commit and the agent's strip keep their accepted form.
 - While an agent decides nothing in the list has a plate, as today, since only its seat can choose.

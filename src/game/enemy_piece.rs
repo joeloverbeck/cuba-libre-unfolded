@@ -1,7 +1,7 @@
 //! The enemy pieces that Attack, Ambush and Assassinate offer to remove, as data the table reads
 //! (#846): the decision panel draws them from it, and works no piece out from a choice's id or
 //! its words.
-use super::cash::{cash_words, held_piece};
+use super::cash::{held_piece, holding};
 use super::results::target_label;
 use super::*;
 
@@ -26,15 +26,7 @@ impl EnemyPiece {
             Kind::Base | Kind::Casino => target_label(faction, kind, state),
             _ => held_piece((faction, kind, state)),
         };
-        match &self.holds[..] {
-            [0] => piece,
-            [least @ .., most] => {
-                let mut amounts: Vec<String> = least.iter().map(u8::to_string).collect();
-                amounts.push(cash_words(*most));
-                format!("{piece} · holding {}", amounts.join(" or "))
-            }
-            [] => unreachable!("a choice stands for a piece"),
-        }
+        holding(piece, &self.holds)
     }
 }
 
